@@ -133,7 +133,7 @@ impl Area for Terminal {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub(crate) mod tests {
     use std::future::Future;
     use std::path::{Path, PathBuf};
@@ -210,6 +210,7 @@ pub(crate) mod tests {
     }
 
     /// What the tab wrote to this page, once it holds `wanted`.
+    #[cfg(unix)]
     async fn written(screen: &mut Screen, wanted: &str) -> String {
         let mut all = String::new();
         while !all.contains(wanted) {
@@ -233,6 +234,7 @@ pub(crate) mod tests {
         .await;
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_page_opens_a_tab_in_the_sessions_folder_types_in_it_and_closes_it() {
         on_a_session(|app, _| async move {
@@ -263,6 +265,7 @@ pub(crate) mod tests {
         .await;
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_page_that_detaches_or_leaves_hears_no_more_of_the_tab() {
         on_a_session(|app, work| async move {

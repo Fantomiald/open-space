@@ -280,7 +280,7 @@ mod tests {
     use futures_util::StreamExt;
     use serde_json::{Value, json};
     use shared::types::ComputerSupport;
-    use tokio::task::{LocalSet, spawn_local};
+    use tokio::task::LocalSet;
     use tokio::time::timeout;
 
     use crate::app::App;
@@ -390,7 +390,7 @@ mod tests {
             say(&app, &page, json!({ "t": "presence", "active": true }));
             let web = app.computer.web().unwrap();
             let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "open_app", "arguments": { "app": "TextEdit" } } });
-            let asked = spawn_local(web.handle("kept".to_owned(), call.to_string()));
+            let asked = tokio::task::spawn_local(web.handle("kept".to_owned(), call.to_string()));
             let (mut card, mut toasts) = (Value::Null, 0);
             while card.is_null() || toasts == 0 {
                 let message = screen.next().await;

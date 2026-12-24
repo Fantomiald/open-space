@@ -241,6 +241,7 @@ fn gives_the_verdicts_node_gives() {
 }
 
 /// Whether `said` holds everything `sample` does: the parser may add what a line left out, never drop or change.
+#[cfg(not(windows))]
 fn holds(said: &Value, sample: &Value) -> bool {
     match (said, sample) {
         (Value::Object(said), Value::Object(sample)) => sample.iter().all(|(key, value)| said.get(key).is_some_and(|said| holds(said, value))),

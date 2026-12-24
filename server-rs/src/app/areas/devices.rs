@@ -634,7 +634,7 @@ impl Devices {
         Self { inner, web }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     async fn apply_phone_access(&self) {
         self.inner.apply_phone_access().await;
     }
