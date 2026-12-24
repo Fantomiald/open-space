@@ -3,7 +3,7 @@
 //! question with several choices, or an answer of one's own, goes on with Next.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use atrium_core::protocol::{PermissionDecision, PermissionPrompt, Question, Session};
 use atrium_core::rules::js;
@@ -65,7 +65,7 @@ fn pick(app: &mut Atrium, id: &str, request: &str, label: &str, tx: &mut Tx) {
     *chosen = vec![label.to_owned()];
     asked.other.remove(&question.question);
     if many {
-        asked.next = Some((asked.step + 1, Instant::now() + ADVANCE));
+        asked.next = Some((asked.step + 1, super::clock() + ADVANCE));
         tx.wake_after(ADVANCE);
     }
 }

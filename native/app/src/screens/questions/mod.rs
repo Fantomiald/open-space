@@ -74,7 +74,7 @@ impl Place for Questions {
     }
 
     fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
-        let now = Instant::now();
+        let now = clock();
         let mut changed = limit::poll(app, tx);
         let window = tx.window_key().map(str::to_owned);
         for asked in app.questions.asked.values_mut().filter(|asked| asked.window == window) {
@@ -119,6 +119,14 @@ fn prompt<'a>(app: &'a Atrium, id: &str, request: &str) -> Option<&'a Permission
     session(app, id)?.permissions.first().filter(|prompt| prompt.request_id == request)
 }
 
+/// The time what waits here is counted on: one that a change of the computer's date leaves alone.
+#[cfg(not(test))]
+fn clock() -> Instant {
+    Instant::now()
+}
+#[cfg(test)]
+use tests::clock;
+
 fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_millis() as f64)
 }
@@ -155,7 +163,7 @@ fn appeared(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
         }
     }
     let Some(asked) = asked_mut(app, id, request) else { return };
-    let until = Instant::now() + GUARD;
+    let until = clock() + GUARD;
     asked.hold = Some(asked.hold.map_or(until, |hold| hold.max(until)));
     asked.window = tx.window_key().map(str::to_owned);
     tx.wake_after(GUARD);
@@ -171,7 +179,7 @@ fn give(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx, send: impl FnOnc
         return;
     }
     if let Some(asked) = asked_mut(app, id, request) {
-        asked.hold = Some(Instant::now() + RETRY);
+        asked.hold = Some(clock() + RETRY);
         tx.wake_after(RETRY);
     }
 }

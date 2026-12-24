@@ -1,6 +1,7 @@
 //! The questions of two sessions, one under the other as side by side in the window, on news the test gives. What is
 //! answered is read as it would leave.
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
@@ -15,6 +16,15 @@ use serde_json::{Value, json};
 use super::{KeyRows, Questions, RunKeys, hear_limits, open_run_keys, secret_rows, trigger_keys};
 use crate::theme::sizes;
 use crate::{Atrium, Panel};
+
+thread_local! {
+    /// it only moves when a test says so: a slow machine changes nothing
+    static CLOCK: Cell<Instant> = Cell::new(Instant::now());
+}
+
+pub(super) fn clock() -> Instant {
+    CLOCK.get()
+}
 
 const KEY: &str = "sk-made-up-1234567890";
 
@@ -104,14 +114,9 @@ impl Bench {
         }
     }
 
-    /// Time goes by, for what waits here and for the guard every answer shares.
+    /// Time goes by, for what waits here.
     fn pass(&mut self, seconds: f64) {
-        let gone = Duration::from_secs_f64(seconds);
-        for asked in self.rt.state.questions.asked.values_mut() {
-            let back = |at: Instant| at.checked_sub(gone).unwrap_or(at);
-            asked.hold = asked.hold.map(back);
-            asked.next = asked.next.map(|(step, at)| (step, back(at)));
-        }
+        CLOCK.set(CLOCK.get() + Duration::from_secs_f64(seconds));
         self.draw();
     }
 
