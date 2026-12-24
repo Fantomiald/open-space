@@ -41,6 +41,9 @@ test('the command line says what to build, this computer by default', () => {
 test('what cannot be built here is refused', () => {
   assert.throws(() => options([], 'darwin', 'arm64'), /app\|release\|publish/);
   assert.throws(() => options(['app', '--max'], 'darwin', 'arm64'), /--max/);
+  // an update file of one chip would take the other's place: an ARM installer offered to every PC
+  for (const chip of ['--arm64', '--x64']) assert.throws(() => options(['publish', chip], 'darwin', 'arm64'), /publish.*both chips|one chip/i);
+  assert.throws(() => options(['publish', '--win', '--arm64'], 'darwin', 'arm64'), /one chip/);
   // never in a program that is given out
   assert.throws(() => options(['release', '--headless-tools'], 'darwin', 'arm64'), /--headless-tools/);
   assert.throws(() => options(['app', '--mac'], 'linux', 'x64'), /macOS app is built on macOS/);

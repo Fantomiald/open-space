@@ -9,6 +9,9 @@ use rune::Tx;
 
 const USAGE: &str = "usage: ATRIUM_PAIR=<pair link> atrium-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>] [--size <W>x<H>] [--theme dark|light] [--script <file.json>]";
 
+/// The name the windows give a Linux desktop (`WM_CLASS`, Wayland `app_id`): that of the package's `atrium.desktop`.
+const LINUX_APP_ID: &str = "atrium";
+
 #[derive(Debug, Default, PartialEq)]
 struct Args {
     shot: Option<String>,
@@ -69,6 +72,9 @@ fn quit(atrium: &mut Atrium, _: &mut Tx) {
 fn main() -> ExitCode {
     // before any other thread, and before the window picks how it is drawn
     webview::choose_display();
+    if cfg!(target_os = "linux") {
+        rune::set_app_id(LINUX_APP_ID);
+    }
 
     let tooling = cfg!(any(debug_assertions, feature = "tooling"));
     let started = args(std::env::args().skip(1), tooling).and_then(|args| {
@@ -101,7 +107,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, USAGE, args, headless_flags};
+    use super::{Args, LINUX_APP_ID, USAGE, args, headless_flags};
     use atrium_core::Part;
 
     fn read(given: &[&str], tooling: bool) -> Result<Args, String> {
@@ -126,6 +132,15 @@ mod tests {
     #[test]
     fn the_flag_an_appimage_adds_is_passed_over() {
         assert_eq!(read(&["--no-sandbox"], false), Ok(Args::default()));
+    }
+
+    /// A desktop finds the launcher and the icon of a running window by this name: the packager writes the same one.
+    #[test]
+    fn the_window_bears_the_name_the_linux_package_is_installed_under() {
+        let packager = include_str!("../../../electron-builder.yml");
+        for line in [format!("executableName: {LINUX_APP_ID}\n"), format!("StartupWMClass: {LINUX_APP_ID}\n")] {
+            assert!(packager.contains(&line), "electron-builder.yml lacks {line:?}");
+        }
     }
 
     #[test]

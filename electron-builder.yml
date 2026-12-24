@@ -69,6 +69,10 @@ linux:
   executableName: atrium
   icon: desktop/build/icon.png
   maintainer: Fantomiald
+  # what the running window calls itself (native/app/src/main.rs): X11 finds its launcher by it, Wayland by the file's name
+  desktop:
+    entry:
+      StartupWMClass: atrium
   target:
     - AppImage
     - deb

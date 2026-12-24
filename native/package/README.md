@@ -9,7 +9,7 @@
 | `npm run native:release` | signed and notarised: both chips on macOS, else this system |
 | `npm run native:publish` | macOS (both chips) and Windows, then uploaded to a draft of the GitHub release |
 
-After `--`: `--mac`, `--win`, `--linux`, `--x64`, `--arm64`, and for `native:app` `--headless-tools`, which keeps Rune's `--shot` and `--tree` in the program to look at the packaged app without a window.
+After `--`: `--mac`, `--win`, `--linux`, `--x64`, `--arm64` (not for `native:publish`: its update files name every chip), and for `native:app` `--headless-tools`, which keeps Rune's `--shot` and `--tree` in the program to look at the packaged app without a window.
 
 `npm ci` first, and Rust with the target built for (`rustup target add x86_64-apple-darwin`). macOS is built on macOS, Linux on Linux (with the headers of [the window](../README.md#build-and-test)). Windows is built on Windows, or elsewhere with [cargo-xwin](https://github.com/rust-cross/cargo-xwin), which downloads Microsoft's libraries under Microsoft's licence.
 
@@ -37,7 +37,7 @@ Version 2.7.1, 24 December 2026. Most of it is Node (about 115 MB unpacked).
 | Package | Size |
 | --- | --- |
 | macOS, Apple Silicon: zip, dmg | about 74 MB, 75 MB (200 MB once installed) |
-| macOS, Intel: zip, dmg | about 80 MB, 81 MB |
+| macOS, Intel: zip, dmg | about 78 MB, 78 MB |
 | Windows x64: installer | 50 MB |
 | Linux arm64: AppImage, deb | 78 MB, 61 MB (about 210 MB once installed) |
 

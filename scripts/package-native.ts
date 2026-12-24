@@ -72,6 +72,8 @@ export function options(args: string[], platform: string, arch: string): Options
   }
   // today's app:publish: macOS and Windows
   const asked: System[] = mode === 'publish' ? ['mac', 'win'] : [here];
+  // its latest*.yml would name one chip only, over the one of both: an ARM installer offered to every PC
+  if (mode === 'publish' && chosen) throw new Error(`publish uploads both chips of macOS and the x64 installer: a release of one chip is not published (--${chosen}).`);
   const builds = (system ? [system] : asked).flatMap((each) => {
     if (each !== 'win' && each !== here) throw new Error(`The ${NAMES[each]} app is built on ${NAMES[each]}.`);
     return archsOf(each, mode, chosen, arch).map((one) => ({ system: each, arch: one }));
