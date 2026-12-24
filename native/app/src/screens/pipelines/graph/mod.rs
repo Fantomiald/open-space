@@ -1,1436 +1,862 @@
-//! The pipeline graph, on Rune's node graph: the canvas of the page (`src/command/TeamFlow.tsx`), tried in Rune. What
-//! it says and where it puts it is `atrium_core::state::teams::graph`; Rune pans, zooms, moves cards, routes links and takes the
-//! keys; the cards and the handles one pulls a link from are drawn here. What Rune gave and what is missing:
-//! `docs/native/graph.md`.
+//! The pipeline editor, and the same canvas showing a run (`src/command/TeamFlow.tsx`).
+//!
+//! The editor keeps the draft of each pipeline it shows, its steps back, and saves it by itself. What is around it is its
+//! page's: the head over the canvas, the panel shown while no step is open, and the field over the canvas ([`Around`]).
+//! The page reads and changes the draft with [`draft`], [`change`], [`problem`] and [`saving`], and makes a new pipeline
+//! with the id [`NEW`], then [`create`].
+//!
+//! Where the cards go and which links there are is `atrium_core::state::teams::graph`; what Rune's node graph gives and what
+//! is missing in it: `docs/native/graph.md`.
 
-use std::borrow::Cow;
-use std::collections::HashMap;
+mod add;
+mod board;
+mod cards;
+mod draft;
+mod fields;
+mod panel;
+#[cfg(test)]
+mod tests;
 
-use atrium_core::state::teams::graph::{self, LEAD, NODE_WIDTH, START, Side, Spots, Team, Teams, Tone};
-use rune::tok::{self, type_};
-use rune::{Color, Cursor, Cx, Drag, El, LineCap, Path, Phase, Shape, Tx, canvas, col, el, row, text};
-use rune_kit::headless::node_graph::{
-    ChangePhase, EdgeStroke, GraphEdge, GraphNode, GraphNodeId, GridStyle, NodeGraph, NodeGraphChange, NodeGraphLook, NodeGraphPhase, NodeGraphState, PortEndpoint, PortSide,
-    PortSpec, PortStyle, ViewportSnapshot, eval_cubic,
-};
-use rune_kit::headless::zoom_pan::ZoomPanView;
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
-use crate::{Atrium, Place};
+use atrium_core::protocol::TeamInput;
+use atrium_core::state::teams::Change as Teams;
+use atrium_core::state::teams::graph as shapes;
+use atrium_core::state::teams::graph::{LEAD, START};
+use atrium_core::state::teams::{edit, runs};
+use atrium_core::state::{Change, Effects};
+use atrium_core::words::t;
+use rune::{Cx, DragHandler, El, Key, KeyEvent, LineCap, PointerButton, Shape, Tx, canvas, col, el, row, text};
+use rune_kit::headless::node_graph::{GridStyle, NodeGraph, NodeGraphLook, PortStyle, eval_cubic};
 
-/// The graph's key: its cards are `flow:node:<id>`.
-pub const KEY: &str = "flow";
-const PANE: &str = "graph-pane";
-/// The page's zoom limits.
+use crate::kit::autosave::Status;
+use crate::kit::{Button, icon_button, over};
+use crate::screens::menus::{Item, MenuItems, context_menu};
+use crate::screens::shared::marks::can;
+use crate::theme::{Theme, sizes};
+use crate::{Atrium, Place, icons};
+
+use board::{ADD, Aim, Board, Did, GHOST, GRID, PAUSE};
+use cards::Scene;
+pub use cards::{model_badge, wait_name};
+use draft::{AddAt, Draft, duplicated, unlink};
+pub use draft::{NEW, error_words};
+
+/// The page's zoom limits, and what a press on its buttons does.
 const ZOOM: [f32; 2] = [0.3, 1.5];
-const GRID: f32 = 20.0;
-/// How near a card's input dot a link dropped beside it still takes it.
-const REACH: f32 = 28.0;
-const HANDLE: f32 = 20.0;
-/// The room a wait takes before its card, where the links end: a step of the grid.
-const WAIT: f32 = 40.0;
+const STEP: f32 = 1.2;
+/// How often the times of a run are read again, in seconds.
+const TICK: f64 = 30.0;
+/// How wide the panel beside the canvas is.
+const PANEL: f32 = 268.0;
+/// Narrower than this, a panel lies over the canvas.
+const ROOMY: f32 = 560.0;
 
-/// A link being pulled from a handle.
-struct Pull {
-    from: String,
-    ko: bool,
-    /// the handle it left, in the graph
-    origin: [f32; 2],
-    /// where the handle and the pointer are on the pane: the graph moves under the pointer when it pans or zooms
-    grab: [f32; 2],
-    pointer: [f32; 2],
-    /// the camera the wire was last drawn with
-    drawn: [f32; 3],
+/// Told the id of a step, or of an agent.
+pub type Go = Rc<dyn Fn(&mut Atrium, &str, &mut Tx)>;
+
+/// What its page puts around the editor.
+#[derive(Default)]
+pub struct Around {
+    /// over the canvas, beside the panel
+    pub head: Option<El>,
+    /// the panel while no step is open
+    pub side: Option<El>,
+    /// the field over the foot of the canvas
+    pub prompt: Option<El>,
+    /// opens an agent of the library
+    pub agent: Option<Go>,
+}
+
+/// How a run is shown.
+#[derive(Clone)]
+pub struct Run {
+    /// always in a column, not only when it does not fit sideways
+    pub upright: bool,
+    /// opens a step: an agent's session, a script's result
+    pub open: Go,
+    /// gives the user's go to a step
+    pub go: Option<Go>,
+}
+
+/// A pane on a window.
+#[derive(Clone)]
+struct Pane {
+    /// a run's: always in a column, or not
+    run: Option<bool>,
+    rect: [f32; 4],
+    window: Option<String>,
 }
 
 #[derive(Default)]
 pub struct Graph {
-    server: Teams,
-    /// the server has said what the pipelines are
-    told: bool,
-    /// the pipelines changed here: nothing is saved yet
-    edited: HashMap<String, Team>,
-    team: Option<String>,
-    /// the run shown, instead of the pipeline being edited
-    run: Option<String>,
-    canvas: NodeGraphState,
-    size: Option<[f32; 2]>,
-    placed: bool,
-    /// what is drawn is behind: it waits for the pointer to let go
-    stale: bool,
-    pull: Option<Pull>,
-    /// why the last link pulled was not made
-    note: Option<&'static str>,
-    /// the pipelines where the server's took the place of what was changed here, with their names: said on each,
-    /// until it is left
-    lost: HashMap<String, String>,
-}
-
-fn new_canvas(edit: bool) -> NodeGraphState {
-    let mut canvas = NodeGraphState::new();
-    if edit {
-        canvas.set_snap_grid(Some(GRID));
-    }
-    // a KO sends work back: that is a loop, and `refusal` is what says which loops are not allowed
-    canvas.set_allow_cycles(true);
-    // the page's own curve, not Rune's
-    canvas.set_edge_router(|from, from_side, to, to_side, _| {
-        let (one, two) = graph::controls(from, side(from_side), to, side(to_side));
-        Some(Path::new().move_to(from).cubic_to(one, two, to))
-    });
-    canvas
-}
-
-fn side(of: PortSide) -> Side {
-    match of {
-        PortSide::Left => Side::Left,
-        PortSide::Right => Side::Right,
-        PortSide::Top => Side::Top,
-        PortSide::Bottom => Side::Bottom,
-    }
-}
-
-/// An output a link is pulled from.
-struct Out {
-    ko: bool,
-    /// how far along the card's side, under it and on its right
-    upright: f32,
-    sideways: f32,
-}
-
-/// One card, with all that is on it.
-struct Card {
-    id: String,
-    /// what a screen reader says
-    name: String,
-    title: String,
-    line: String,
-    routes: Vec<String>,
-    status: Option<(Tone, &'static str)>,
-    reason: Option<String>,
-    /// its wait, when it is not drawn on a link
-    gate: Option<String>,
-    input: bool,
-    outs: Vec<Out>,
-    height: f32,
-}
-
-impl Card {
-    /// How far before the card its node begins: the wait stands there.
-    fn lead_in(&self, sideways: bool) -> [f32; 2] {
-        match (&self.gate, sideways) {
-            (None, _) => [0.0, 0.0],
-            (Some(_), false) => [0.0, WAIT],
-            (Some(_), true) => [WAIT, 0.0],
-        }
-    }
-}
-
-fn wait_name(wait: &graph::Wait) -> String {
-    if let Some(label) = wait.label.as_deref().filter(|label| !label.is_empty()) {
-        return label.to_owned();
-    }
-    match wait.kind.as_str() {
-        "lead" => "The lead".to_owned(),
-        "delay" => format!("After {} min", wait.minutes.unwrap_or(0)),
-        "pullRequest" => format!("PR {}", wait.event.as_deref().unwrap_or("")),
-        _ => "Your go".to_owned(),
-    }
+    /// by the id of a pipeline or of a run
+    boards: BTreeMap<String, Board>,
+    /// the panes drawn before the server spoke of what they show
+    waiting: BTreeMap<String, Pane>,
+    /// where what is asked of a board that is gone goes
+    nowhere: Board,
+    ticked: f64,
+    /// the list of `model_select` that is open
+    models_open: bool,
+    /// `--part graph`: the pipeline and the run shown
+    part: (Option<String>, Option<String>),
 }
 
 impl Graph {
-    /// The pipeline on the canvas: as changed here, or as the run shown keeps it.
-    pub fn shown(&self) -> Option<Cow<'_, Team>> {
-        let id = self.team.as_deref()?;
-        let team = self.edited.get(id).or_else(|| self.server.teams.iter().find(|team| team.id == id))?;
-        let Some(crew) = self.run().and_then(|run| run.crew.as_ref()) else { return Some(Cow::Borrowed(team)) };
-        Some(Cow::Owned(Team { lead: crew.lead.clone(), members: crew.members.clone(), ..team.clone() }))
+    fn board(&mut self, id: &str) -> &mut Board {
+        if self.boards.contains_key(id) { self.boards.get_mut(id).expect("just seen") } else { &mut self.nowhere }
     }
+}
 
-    fn run(&self) -> Option<&graph::Run> {
-        let id = self.run.as_deref()?;
-        self.server.runs.iter().find(|run| run.id == id)
+fn manages(app: &Atrium) -> bool {
+    can(&app.state.store, "saveTeam", None)
+}
+
+/// Does something to a board, with the rest of the app at hand. None when it is gone.
+fn on<R>(app: &mut Atrium, id: &str, act: impl FnOnce(&mut Board, &mut Atrium) -> R) -> Option<R> {
+    let mut board = app.graph.boards.remove(id)?;
+    let answer = act(&mut board, app);
+    app.graph.boards.insert(id.to_owned(), board);
+    Some(answer)
+}
+
+fn sync(board: &mut Board, app: &Atrium) {
+    board.sync(&app.state, manages(app) && board.draft.is_some(), &app.look.theme.colors);
+}
+
+/// The draft of this pipeline as changed in the editor, none while it was never shown.
+pub fn draft<'a>(app: &'a Atrium, team: &str) -> Option<&'a TeamInput> {
+    app.graph.boards.get(team)?.draft.as_ref().map(|draft| &draft.input)
+}
+
+/// Changes the draft, in one step back. `field`: the one it was typed in, none for a click.
+pub fn change(app: &mut Atrium, team: &str, next: TeamInput, field: Option<&str>, tx: &mut Tx) {
+    on(app, team, |board, app| {
+        if board.draft.as_mut().is_some_and(|draft| draft.change(next, field, tx)) {
+            sync(board, app);
+        }
+    });
+}
+
+/// Why the last change was not taken, or why the pipeline cannot be created.
+pub fn problem<'a>(app: &'a Atrium, team: &str) -> Option<&'a str> {
+    app.graph.boards.get(team)?.draft.as_ref()?.problem.as_deref()
+}
+
+/// Where its saving stands, and whether it was saved a moment ago: what `kit::shown::save_note` takes.
+pub fn saving<'a>(app: &'a Atrium, team: &str) -> Option<(&'a Status, bool)> {
+    let draft = app.graph.boards.get(team)?.draft.as_ref().filter(|draft| draft.id.is_some())?;
+    Some((draft.save.status(), draft.save.just_saved()))
+}
+
+/// Asks the server for the new pipeline, the draft [`NEW`]. False when it cannot be made: [`problem`] says why.
+pub fn create(app: &mut Atrium, tx: &mut Tx) -> bool {
+    let mut effects = Effects::default();
+    let made = on(app, NEW, |board, app| board.draft.as_mut().is_some_and(|draft| draft.create(&mut app.state, &mut effects)));
+    app.apply(effects, tx);
+    made == Some(true)
+}
+
+/// Opens the panel of a step, of the lead (`lead`), or none.
+fn open(app: &mut Atrium, id: &str, card: Option<String>) {
+    on(app, id, |board, app| {
+        board.show(card);
+        sync(board, app);
+    });
+}
+
+fn start_adding(app: &mut Atrium, id: &str, at: Option<AddAt>, tx: &mut Tx) {
+    let adds = at.is_some();
+    on(app, id, |board, app| {
+        board.add(at);
+        sync(board, app);
+        if adds {
+            board.center_ghost(tx);
+        }
+    });
+    if adds {
+        tx.focus_when_shown(panel::field_key(id, fields::Text::Search.key()), false);
     }
+}
 
-    /// A run lies sideways when the whole of it can still be read that way.
-    fn sideways(&self, team: &Team) -> bool {
-        self.run().is_some() && self.size.is_none_or(|size| graph::fit_zoom(graph::bounds(&graph::flow_spots(team)), size) >= graph::RUN_ZOOM[0])
+/// Keeps what the hand did.
+fn did(app: &mut Atrium, id: &str, did: Did, tx: &mut Tx) {
+    match did {
+        Did::Nothing => {
+            on(app, id, |board, app| sync(board, app));
+        }
+        Did::Changed(team) => change(app, id, *team, None, tx),
+        Did::Added(team, step) => {
+            change(app, id, *team, None, tx);
+            // not when there was no room for it
+            if draft(app, id).is_some_and(|draft| draft.members.iter().any(|member| member.id == step)) {
+                open(app, id, Some(step));
+            }
+        }
+        Did::Open { id: card, ko } => {
+            on(app, id, |board, app| sync(board, app));
+            if [START, ADD, GHOST].contains(&card.as_str()) || !manages(app) {
+                return;
+            }
+            open(app, id, Some(card));
+            if ko {
+                panel::ask_ko(app, id, tx);
+            }
+        }
     }
+}
 
-    /// Where each card goes.
-    pub fn spots(&self) -> Spots {
-        let Some(team) = self.shown() else { return Spots::new() };
-        let heights: HashMap<String, f32> = self.cards(&team).into_iter().map(|card| (card.id, card.height)).collect();
-        if self.run().is_none() {
-            graph::edit_spots(&team, &heights)
-        } else if self.sideways(&team) {
-            graph::flow_spots(&team)
+fn step_back(app: &mut Atrium, id: &str, back: bool, tx: &mut Tx) {
+    on(app, id, |board, app| {
+        if board.draft.as_mut().is_some_and(|draft| draft.step(back, tx)) {
+            board.forget_gone();
+            sync(board, app);
+        }
+    });
+}
+
+/// Another step like this one, open.
+fn duplicate(app: &mut Atrium, id: &str, step: &str, tx: &mut Tx) -> bool {
+    let Some((team, copy)) = draft(app, id).and_then(|team| duplicated(team, step)) else { return false };
+    did(app, id, Did::Added(Box::new(team), copy), tx);
+    true
+}
+
+fn remove(app: &mut Atrium, id: &str, step: &str, tx: &mut Tx) {
+    let Some(team) = draft(app, id).map(|team| edit::without_member(team, step)) else { return };
+    change(app, id, team, None, tx);
+    open(app, id, None);
+}
+
+fn remove_wait(app: &mut Atrium, id: &str, step: &str, tx: &mut Tx) {
+    let Some(team) = draft(app, id).map(|team| edit::with_wait(team, step, None)) else { return };
+    change(app, id, team, None, tx);
+    open(app, id, None);
+}
+
+/// The letter pressed with Cmd or Ctrl.
+fn command(event: &KeyEvent) -> Option<char> {
+    if event.mods.alt {
+        return None;
+    }
+    match &event.key {
+        Key::Command(letter) => Some(letter.to_ascii_lowercase()),
+        Key::Text(text) if event.mods.cmd || event.mods.ctrl => text.chars().next().map(|letter| letter.to_ascii_lowercase()),
+        _ => None,
+    }
+}
+
+/// The keys of the editor, wherever the keyboard is in its window but in a text. `ahead`: before the element that has it.
+fn keys(app: &mut Atrium, id: &str, event: &KeyEvent, ahead: bool, tx: &mut Tx) -> bool {
+    if !manages(app) || app.menus.is_open() {
+        return false;
+    }
+    let Some(board) = app.graph.boards.get(id).filter(|board| board.draft.is_some()) else { return false };
+    let typing = tx.focused().is_some_and(|key| key.starts_with(&panel::field_key(id, "")));
+    let graph = board.key();
+    let own = |rest: &str| tx.focused().and_then(|key| key.strip_prefix(&format!("{graph}:{rest}:"))).map(str::to_owned);
+    let (card, link) = (own("node"), own("edge").or_else(|| own("edge-label")));
+    if let Some(letter) = command(event) {
+        if typing {
+            return false;
+        }
+        match letter {
+            'z' => step_back(app, id, !event.mods.shift, tx),
+            'y' => step_back(app, id, false, tx),
+            'd' => {
+                let Some(step) = board.ui.open.clone().filter(|open| open != LEAD && !open.starts_with(PAUSE)) else { return false };
+                return duplicate(app, id, &step, tx);
+            }
+            _ => return false,
+        }
+        return true;
+    }
+    match event.key {
+        Key::Escape if board.idle() && board.ui.select.is_none() => {
+            // the field of another part of the page keeps its own
+            if ahead && card.is_none() && link.is_none() && !typing && tx.focused().is_some_and(|key| key != graph) && !tx.focus_within(&panel::key(id)) {
+                return false;
+            }
+            escaped(app, id, typing, tx)
+        }
+        Key::Left | Key::Right | Key::Up | Key::Down if ahead && (card.is_some() || tx.focused() == Some(graph.as_str())) && !event.mods.cmd && !event.mods.ctrl && !event.mods.alt => {
+            let far = if event.mods.shift { GRID * 4.0 } else { GRID };
+            let by = match event.key {
+                Key::Left => [-far, 0.0],
+                Key::Right => [far, 0.0],
+                Key::Up => [0.0, -far],
+                _ => [0.0, far],
+            };
+            let moved = on(app, id, |board, _| board.nudged(card.as_deref(), by)).flatten();
+            if let Some(team) = moved {
+                // a card walked along the grid is one step back
+                change(app, id, team, Some("arrows"), tx);
+            }
+            true
+        }
+        // the menu of what has the keyboard: opened by the area around the canvas, which only has to know on what
+        Key::Function(10) if ahead && event.mods.shift => {
+            on(app, id, |board, _| {
+                board.ui.aimed = match (&card, &link) {
+                    (Some(card), _) if ![START, ADD, GHOST].contains(&card.as_str()) => Some(Aim::Step(card.clone())),
+                    (_, Some(link)) => board.aim_link(link),
+                    _ => tx.focused().and_then(|key| key.strip_prefix("gate:")).map(|id| Aim::Wait(id.to_owned())),
+                };
+            });
+            false
+        }
+        _ => false,
+    }
+}
+
+/// Escape closes one thing at a time, as the page: what is being added, a wait, the link picked, the panel, the cards
+/// picked.
+fn escaped(app: &mut Atrium, id: &str, typing: bool, tx: &mut Tx) -> bool {
+    if typing {
+        tx.blur();
+        return true;
+    }
+    on(app, id, |board, app| {
+        let picked = !board.canvas.selected_edges().is_empty();
+        if board.ui.adding.is_some() {
+            board.add(None);
+        } else if board.ui.open.as_ref().is_some_and(|open| open.starts_with(PAUSE)) || (board.ui.open.is_some() && !picked) {
+            board.show(None);
+        } else if picked || !board.canvas.selected_nodes().is_empty() {
+            board.canvas.clear_selection();
         } else {
-            graph::run_upright_spots(&team, &heights)
+            return false;
         }
-    }
-
-    fn cards(&self, team: &Team) -> Vec<Card> {
-        let run = self.run();
-        let edit = run.is_none();
-        let card = |id: &str, title: &str, line: &str| Card {
-            id: id.to_owned(),
-            name: title.to_owned(),
-            title: title.to_owned(),
-            line: line.to_owned(),
-            routes: Vec::new(),
-            status: None,
-            reason: None,
-            gate: None,
-            input: false,
-            outs: Vec::new(),
-            height: 60.0,
-        };
-        let mut start = card(START, "Launch", "Your request");
-        start.name = "Launch, your request".into();
-        start.outs.push(Out { ko: false, upright: 0.5, sideways: 0.5 });
-        start.height = 44.0;
-        let lead_name = if team.lead.name.is_empty() { "No name" } else { &team.lead.name };
-        let mut lead = card(LEAD, lead_name, "Coordinates the agents");
-        lead.name = format!("{lead_name}, coordinates the agents");
-        lead.height = 64.0;
-        let mut cards = vec![start, lead];
-        for member in &team.members {
-            let line = match &member.script {
-                Some(script) => script.command.lines().next().unwrap_or("").to_owned(),
-                None if !member.command.is_empty() => format!("/{}", member.command),
-                None => [member.job.as_str(), member.model.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · "),
-            };
-            let mut card = card(&member.id, &member.name, &line);
-            card.input = true;
-            let (back, forward) = graph::sends_to(&team.members, &member.id);
-            if edit && member.after_any && member.after.len() > 1 {
-                card.routes.push("Once any is done".into());
-            }
-            if edit && !back.is_empty() {
-                let names: Vec<&str> = back.iter().map(|target| target.name.as_str()).collect();
-                card.routes.push(format!("If KO, back to {}", names.join(", ")));
-            } else if edit {
-                match member.on_ko.as_deref() {
-                    Some("lead") => card.routes.push("If KO, the lead decides".into()),
-                    Some("continue") => card.routes.push("If KO, the next steps start anyway".into()),
-                    _ => {}
-                }
-            }
-            for route in &card.routes {
-                let route = format!("{}{}", route[..1].to_lowercase(), &route[1..]);
-                card.name = format!("{}, {route}", card.name);
-            }
-            if let Some(wait) = &member.wait {
-                let wait = wait_name(wait);
-                card.name = format!("{}, waits: {wait}", card.name);
-                if !graph::gate_on_link(&team.members, member) {
-                    card.gate = Some(wait);
-                }
-            }
-            if let Some(run) = run {
-                card.status = graph::state_of(team, run, &member.id);
-                card.reason = run.member(&member.id).filter(|live| live.verdict.as_deref() == Some("ko")).and_then(|live| live.reason.clone());
-                if let Some((_, said)) = card.status {
-                    card.name = format!("{}, {said}", card.name);
-                }
-                if let Some(reason) = &card.reason {
-                    card.name = format!("{}: {reason}", card.name);
-                }
-            }
-            // the KO output stands beside the OK one once a KO link leaves it, out of its way until then
-            card.outs.push(if forward { Out { ko: false, upright: 0.4, sideways: 0.34 } } else { Out { ko: false, upright: 0.5, sideways: 0.5 } });
-            if edit || forward {
-                card.outs.push(if forward { Out { ko: true, upright: 0.6, sideways: 0.7 } } else { Out { ko: true, upright: 0.82, sideways: 0.82 } });
-            }
-            card.height = 60.0 + 22.0 * card.routes.len() as f32 + if card.reason.is_some() { 36.0 } else { 0.0 };
-            cards.push(card);
-        }
-        cards
-    }
-
-    fn node(card: &Card, at: [f32; 2], sideways: bool, edit: bool) -> GraphNode {
-        let (input, output) = if sideways { (PortSide::Left, PortSide::Right) } else { (PortSide::Top, PortSide::Bottom) };
-        let [x, y] = card.lead_in(sideways);
-        let mut node = GraphNode::new(card.id.as_str(), card.name.clone(), [at[0] - x, at[1] - y]).size(NODE_WIDTH + x, card.height + y).draggable(edit);
-        if card.input {
-            node = node.port(PortSpec::input("in", "Link").side(input).offset(0.5));
-        }
-        for out in &card.outs {
-            let (id, label) = if out.ko { ("ko", "KO") } else { ("ok", "OK") };
-            let offset = if sideways { out.sideways } else { out.upright };
-            node = node.port(PortSpec::output(id, label).side(output).offset(offset));
-        }
-        node
-    }
-
-    /// Makes the canvas say what is shown, keeping its camera, its selection and the keyboard where they are. Not while
-    /// the pointer holds a card or a link: that would let go of it.
-    fn sync(&mut self) {
-        if *self.canvas.phase() != NodeGraphPhase::Idle || self.pull.is_some() {
-            self.stale = true;
-            return;
-        }
-        self.stale = false;
-        let (cards, links, team, run) = match self.shown() {
-            Some(team) => (self.cards(&team), graph::links(&team), Some(team.into_owned()), self.run().cloned()),
-            None => (Vec::new(), Vec::new(), None, None),
-        };
-        let spots = self.spots();
-        let sideways = team.as_ref().is_some_and(|team| self.sideways(team));
-
-        let gone: Vec<GraphNodeId> = self.canvas.nodes().iter().filter(|node| !cards.iter().any(|card| card.id == node.id.as_str())).map(|node| node.id.clone()).collect();
-        self.canvas.remove_nodes(&gone);
-        for card in &cards {
-            let node = Self::node(card, spots[&card.id], sideways, run.is_none());
-            match self.canvas.node_mut(&node.id) {
-                Some(old) => *old = node,
-                None => self.canvas.add_node(node),
-            }
-        }
-
-        let ids: Vec<String> = links.iter().map(graph::Link::id).collect();
-        let gone: Vec<_> = self.canvas.edges().iter().filter(|edge| !ids.iter().any(|id| id == edge.id.as_str())).map(|edge| edge.id.clone()).collect();
-        self.canvas.remove_edges(&gone);
-        let Some(team) = team else { return };
-        let name = |id: &str| if id == START { "Launch".to_owned() } else { team.member(id).map_or_else(|| id.to_owned(), |member| member.name.clone()) };
-        for link in &links {
-            let start = link.from == START;
-            let mut label = format!("{}rom {} to {}", if link.ko { "If KO, f" } else { "F" }, name(&link.from), name(&link.to));
-            let gate = team.member(&link.to).filter(|member| !link.ko && graph::gate_on_link(&team.members, member)).and_then(|member| member.wait.as_ref());
-            if let Some(wait) = gate {
-                label = format!("{label}, waits: {}", wait_name(wait));
-            }
-            let held = run.as_ref().is_some_and(|run| !link.ko && graph::held_by_ko(&team, run, &link.to).contains(&link.from));
-            let at_work = run.as_ref().and_then(|run| run.member(&link.to)).is_some_and(|live| live.step == "started");
-            let (color, dash): (Option<Color>, &[f32]) = if held {
-                (Some(tone(Tone::Ko)), &[5.0, 4.0])
-            } else if link.ko {
-                (Some(tone(Tone::Ko).alpha(0.8)), &[6.0, 4.0])
-            } else if at_work {
-                (Some(tone(Tone::Work)), &[5.0, 5.0])
-            } else if start {
-                (None, &[4.0, 4.0])
-            } else {
-                (None, &[])
-            };
-            let out = if link.ko { "ko" } else { "ok" };
-            let mut edge =
-                GraphEdge::new(link.id(), PortEndpoint::new(link.from.as_str(), out), PortEndpoint::new(link.to.as_str(), "in")).label(label).selectable(!start && run.is_none());
-            if let Some(color) = color {
-                edge = edge.color(color);
-            }
-            let id = edge.id.clone();
-            self.canvas.add_edge(edge);
-            self.canvas.set_edge_stroke(id, EdgeStroke::new().with_dash(dash.iter().copied()));
-        }
-        self.canvas.sync_live_shapes();
-    }
-
-    /// Shows the whole of it as the page first does.
-    fn frame(&mut self, tx: &mut Tx) {
-        let Some(size) = self.size else { return };
-        if self.shown().is_none() {
-            return;
-        }
-        let bounds = graph::bounds(&self.spots());
-        let view = if self.run().is_some() { graph::run_view(bounds, size) } else { graph::edit_view(bounds, size) };
-        // Rune keeps the view as how far the middle of its content is from the middle of the pane
-        let pan = [view.x - size[0] / 2.0 + view.zoom / 2.0, view.y - size[1] / 2.0 + view.zoom / 2.0];
-        self.canvas.restore_viewport(ViewportSnapshot { view: ZoomPanView::Held { scale: view.zoom, pan } }, tx);
-        self.placed = true;
-    }
-
-    /// Another pipeline, or a run of it: a new canvas.
-    fn show(&mut self, team: Option<String>, run: Option<String>, tx: &mut Tx) {
-        // the user leaving a pipeline has seen what was said on it; one the server removed is left by no choice of theirs
-        let there = |id: &str| self.server.teams.iter().any(|team| team.id == id);
-        if let Some(left) = self.team.as_deref().filter(|left| there(left) && Some(*left) != team.as_deref()) {
-            self.lost.retain(|id, _| id != left && there(id));
-        }
-        self.team = team;
-        self.run = run;
-        self.canvas = new_canvas(self.run.is_none());
-        self.placed = false;
-        self.pull = None;
-        self.note = None;
-        self.sync();
-        self.frame(tx);
-    }
-
-    fn resize(&mut self, size: [f32; 2], tx: &mut Tx) {
-        if self.size == Some(size) {
-            return;
-        }
-        self.size = Some(size);
-        // a run lies as its panel allows; the pipeline being edited stays where the user left it, about the middle
-        if self.run.is_some() {
-            self.sync();
-            self.frame(tx);
-        } else if !self.placed {
-            self.frame(tx);
-        }
-    }
-
-    fn zoom(&mut self, factor: f32, tx: &mut Tx) {
-        self.canvas.camera_mut().zoom_by(factor, tx);
-        self.canvas.sync_live_shapes();
-    }
-
-    /// The pipeline as changed here.
-    fn edit(&mut self, team: Team) {
-        self.edited.insert(team.id.clone(), team);
-        self.note = None;
-        self.sync();
-    }
-
-    fn draft(&self) -> Option<Team> {
-        self.shown().filter(|_| self.run.is_none()).map(Cow::into_owned)
-    }
-
-    fn connect(&mut self, from: &str, to: &str, ko: bool) {
-        let Some(team) = self.draft() else { return };
-        match graph::link(&team, from, to, ko) {
-            // the launch onto a step it already starts: nothing to keep
-            Ok(next) if next == team => {}
-            Ok(next) => self.edit(next),
-            Err(why) => self.note = Some(why.words()),
-        }
-    }
-
-    /// The step a link dropped here goes to: the one whose input dot is near, else the card under the pointer.
-    fn under(&self, [x, y]: [f32; 2]) -> Option<String> {
-        let near = self.canvas.nodes().iter().filter_map(|node| {
-            let [px, py] = self.canvas.port_world_position(&PortEndpoint::new(node.id.clone(), "in"))?;
-            let far = (px - x).hypot(py - y);
-            (far <= REACH).then_some((far, node))
-        });
-        let near = near.min_by(|one, other| one.0.total_cmp(&other.0)).map(|(_, node)| node);
-        let inside = || {
-            self.canvas.nodes().iter().find(|node| {
-                let [left, top] = node.position;
-                (left..left + node.size[0]).contains(&x) && (top..top + node.size[1]).contains(&y)
-            })
-        };
-        near.or_else(inside).map(|node| node.id.as_str().to_owned())
-    }
-
-    /// What moves the graph on the pane: where its origin is, and the zoom.
-    fn camera(&self) -> [f32; 3] {
-        let [x, y] = self.canvas.world_to_screen([0.0, 0.0]);
-        [x, y, self.canvas.scale()]
-    }
-
-    fn pull(&mut self, id: &str, ko: bool, drag: &Drag) {
-        match drag.phase {
-            Phase::Down => {
-                if let Some(origin) = self.canvas.port_world_position(&PortEndpoint::new(id, if ko { "ko" } else { "ok" })) {
-                    self.note = None;
-                    let grab = self.canvas.world_to_screen(origin);
-                    self.pull = Some(Pull { from: id.to_owned(), ko, origin, grab, pointer: grab, drawn: self.camera() });
-                }
-            }
-            Phase::Move => {
-                if let Some(pull) = &mut self.pull {
-                    pull.pointer = [pull.grab[0] + drag.dx, pull.grab[1] + drag.dy];
-                }
-            }
-            Phase::Up => {
-                let Some(pull) = self.pull.take() else { return };
-                // in the void, on itself, or given up with Escape: nothing
-                if !drag.cancelled()
-                    && let Some(over) = self.under(self.canvas.screen_to_world(pull.pointer)).filter(|over| *over != pull.from)
-                {
-                    self.connect(&pull.from, &over, pull.ko);
-                }
-                self.sync();
-            }
-        }
-    }
-
-    fn changed_on_canvas(&mut self, change: NodeGraphChange) {
-        match change {
-            NodeGraphChange::MoveNodes { phase: ChangePhase::Commit, moves } => {
-                let Some(mut team) = self.draft() else { return };
-                let cards = self.cards(&team);
-                for moved in moves {
-                    let [x, y] = cards.iter().find(|card| card.id == moved.id.as_str()).map_or([0.0, 0.0], |card| card.lead_in(false));
-                    graph::place(&mut team, moved.id.as_str(), [moved.to[0] + x, moved.to[1] + y]);
-                }
-                self.edit(team);
-            }
-            NodeGraphChange::RemoveEdges { ids } => {
-                let Some(team) = self.draft() else { return };
-                let next = ids.iter().filter(|id| !id.as_str().starts_with("start>")).fold(team.clone(), |team, id| graph::unlink(&team, id.as_str()));
-                if next == team { self.sync() } else { self.edit(next) }
-            }
-            NodeGraphChange::RemoveNodes { ids, .. } => {
-                let Some(team) = self.draft() else { return };
-                let next = ids.iter().filter(|id| id.as_str() != LEAD && id.as_str() != START).fold(team.clone(), |team, id| graph::without_member(&team, id.as_str()));
-                // Rune has taken them off the canvas already: the lead and the launch come back
-                if next == team { self.sync() } else { self.edit(next) }
-            }
-            // by the keys, on Rune's own ports
-            NodeGraphChange::Connect { edge } => {
-                self.connect(edge.from.node.as_str(), edge.to.node.as_str(), edge.from.port.as_str() == "ko");
-                self.sync();
-            }
-            _ => {}
-        }
-    }
+        sync(board, app);
+        true
+    })
+    .unwrap_or_default()
 }
 
 impl Place for Graph {
-    fn view(app: &Atrium, _: &mut Cx<Atrium>) -> El {
-        view(&app.graph, !app.look.theme.light)
+    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        alone(app, cx)
     }
 
-    fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
-        let Some(teams) = graph::parse(message) else { return };
-        let graph = &mut app.graph;
-        graph.edited.retain(|id, edited| {
-            let was = graph.server.teams.iter().find(|team| &team.id == id);
-            let is = teams.teams.iter().find(|team| &team.id == id);
-            let kept = was == is;
-            if !kept {
-                graph.lost.insert(id.clone(), edited.name.clone());
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        let ids: Vec<String> = app.graph.boards.keys().cloned().collect();
+        match change {
+            Change::Teams(Teams::Rewritten(team)) => {
+                let lost = on(app, team, |board, app| {
+                    let lost = board.draft.as_mut().is_some_and(|draft| draft.follow(&app.state.teams, tx));
+                    board.forget_gone();
+                    sync(board, app);
+                    lost.then(|| board.draft.as_ref().map(|draft| draft.input.name.clone()).unwrap_or_default())
+                });
+                if let Some(name) = lost.flatten() {
+                    app.warn(&format!("{name}: {}", t().session.explorer.unsaved), tx);
+                }
             }
-            kept
-        });
-        graph.server = teams;
-        graph.told = true;
-        let team = graph.team.clone().filter(|id| graph.server.teams.iter().any(|team| &team.id == id));
-        let run = graph.run.clone().filter(|id| graph.server.runs.iter().any(|run| &run.id == id && Some(&run.team_id) == team.as_ref()));
-        if team.is_none() || team != graph.team || run != graph.run {
-            let team = team.or_else(|| graph.server.teams.first().map(|team| team.id.clone()));
-            graph.show(team, run, tx);
-        } else {
-            graph.sync();
+            Change::Teams(Teams::Pipelines) => {
+                for id in ids {
+                    let state = &app.state.teams.pipelines();
+                    if id != NEW && !state.teams.iter().any(|team| team.id == id) && !state.runs.iter().any(|run| run.id == id) {
+                        // removed: what was changed here goes with it, and it is said
+                        let Some(board) = app.graph.boards.remove(&id) else { continue };
+                        if let Some(rect) = board.rect.filter(|_| board.mounted) {
+                            app.graph.waiting.insert(id, Pane { run: board.run.map(|_| board.upright), rect, window: board.window });
+                        }
+                        let lost = board.draft.filter(|draft| *draft.save.status() != Status::Saved);
+                        if let Some(draft) = lost {
+                            app.warn(&format!("{}: {}", draft.input.name, t().session.explorer.unsaved), tx);
+                        }
+                        continue;
+                    }
+                    on(app, &id, |board, app| sync(board, app));
+                }
+                for (id, pane) in std::mem::take(&mut app.graph.waiting) {
+                    mounted(app, &id, pane, tx);
+                }
+            }
+            Change::Teams(Teams::Agents) | Change::Store(_) => app.graph.boards.values_mut().filter(|board| board.mounted).for_each(|board| board.stale = true),
+            _ => {}
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
-        let graph = &mut app.graph;
-        let camera = graph.camera();
-        // a pan by the wheel moves the graph without building it again
-        if let Some(pull) = graph.pull.as_mut().filter(|pull| pull.drawn != camera) {
-            pull.drawn = camera;
-            return true;
+    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        let ids: Vec<String> = app.graph.boards.keys().cloned().collect();
+        let mut effects = Effects::default();
+        for id in ids {
+            changed |= on(app, &id, |board, app| {
+                let mut changed = board.draft.as_mut().is_some_and(|draft| draft.send(&mut app.state, false, &mut effects, tx));
+                if !board.mounted || board.window.as_deref() != tx.window_key() {
+                    return changed;
+                }
+                changed |= board.poll(now, tx);
+                if board.stale && board.idle() {
+                    sync(board, app);
+                    changed = true;
+                }
+                changed
+            })
+            .unwrap_or_default();
         }
-        if !graph.stale || graph.pull.is_some() || *graph.canvas.phase() != NodeGraphPhase::Idle {
-            return false;
+        app.apply(effects, tx);
+        // the times of a run go on
+        if now >= app.graph.ticked + TICK && app.graph.boards.values().any(|board| board.mounted && board.run.is_some()) {
+            app.graph.ticked = now;
+            tx.wake_at(now + TICK);
+            changed = true;
         }
-        graph.sync();
-        true
+        changed
+    }
+
+    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+        let window = tx.window_key().map(str::to_owned);
+        let shown = app.graph.boards.iter().find(|(_, board)| board.mounted && board.draft.is_some() && board.window == window).map(|(id, _)| id.clone());
+        shown.is_some_and(|id| keys(app, &id, event, false, tx))
     }
 }
 
-/// The editor of one pipeline, on its page.
-pub fn editor(_: &Atrium, _team: &str, _: &mut Cx<Atrium>) -> El {
-    col()
+/// The editor of one pipeline ([`NEW`]: one being made), on its page.
+pub fn editor(app: &Atrium, team: &str, cx: &mut Cx<Atrium>) -> El {
+    editor_in(app, team, Around::default(), cx)
 }
 
-/// The canvas showing a run.
-pub fn run(_: &Atrium, _run: &str, _: &mut Cx<Atrium>) -> El {
+/// The editor with what its page puts around it.
+pub fn editor_in(app: &Atrium, team: &str, around: Around, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let board = app.graph.boards.get(team).filter(|board| board.mounted);
+    let mut layer = Vec::new();
+    let foot = around.prompt.is_some();
+    let mut pane = flow(app, team, board, None, foot, cx);
+    if let Some(prompt) = around.prompt {
+        pane = pane.child(row().absolute_frac(0.0, 1.0).w_full().h(0.0).justify_center().items_end().child(col().w_full().max_w(576.0).px(24.0).pb(12.0).child(prompt)));
+    }
+    let headed = around.head.is_some();
+    let canvas = col().key("flow-canvas").grow(1.0).min_w(0.0).min_h(0.0).h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).clip_soft(0.0);
+    let canvas = canvas.children(around.head).child(pane);
+    let beside = board.and_then(|board| if manages(app) { panel::panel(app, board, around.agent, &mut layer, cx) } else { None }).or(around.side);
+    let narrow = board.and_then(Board::size).is_some_and(|[width, _]| width < ROOMY);
+    let framed = |body: El| col().key("flow-beside").h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).fill(c.work).clip_soft(0.0).child(body);
+    let mut all = row().w_full().h_full().min_h(0.0).gap(sizes::GAP).child(canvas);
+    all = match beside {
+        Some(panel) if narrow && headed => all.child(framed(panel).absolute(0.0, 0.0).w_full()),
+        Some(panel) => all.child(framed(panel).w(PANEL)),
+        None => all,
+    };
+    let (ahead, closed) = (team.to_owned(), team.to_owned());
+    let all = all
+        .key(format!("editor-{team}"))
+        .role("region")
+        .label(t().teams.flow.label)
+        .on_key_preview(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| keys(app, &ahead, event, true, tx))
+        .on_unmount(move |app: &mut Atrium, tx: &mut Tx| close(app, &closed, tx));
+    over(all, layer)
+}
+
+/// The editor is closed: what waited is saved now. What cannot be is kept, and sent once it can.
+fn close(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    app.graph.waiting.remove(id);
+    if id == NEW {
+        app.graph.boards.remove(id);
+        return;
+    }
+    let mut effects = Effects::default();
+    on(app, id, |board, app| {
+        board.mounted = false;
+        if let Some(draft) = &mut board.draft {
+            draft.send(&mut app.state, true, &mut effects, tx);
+        }
+    });
+    app.apply(effects, tx);
+}
+
+/// The pane is drawn, this large: its board is made, or taken up again.
+fn mounted(app: &mut Atrium, id: &str, pane: Pane, tx: &mut Tx) {
+    if !app.graph.boards.contains_key(id) {
+        let runs = &app.state.teams.pipelines().runs;
+        let made = match pane.run {
+            Some(upright) => runs.iter().any(|run| run.id == id).then(|| Board::of_run(id, upright)),
+            None if id == NEW => Some(Board::editor(Draft::blank(&app.state))),
+            None => Draft::of(&app.state.teams, id).map(Board::editor),
+        };
+        let Some(made) = made else {
+            app.graph.waiting.insert(id.to_owned(), pane);
+            return;
+        };
+        app.graph.boards.insert(id.to_owned(), made);
+    }
+    on(app, id, |board, app| {
+        if !board.mounted {
+            board.renew();
+            board.mounted = true;
+            board.window = pane.window;
+        }
+        board.upright = pane.run.unwrap_or_default();
+        board.laid_out(pane.rect, &app.state, manages(app) && board.draft.is_some(), &app.look.theme.colors, tx);
+    });
+}
+
+/// The canvas showing a run, in a column: a step opens its session.
+pub fn run(app: &Atrium, run: &str, cx: &mut Cx<Atrium>) -> El {
+    let (open, go) = (run.to_owned(), run.to_owned());
+    let open: Go = Rc::new(move |app: &mut Atrium, step: &str, tx: &mut Tx| {
+        let run = app.state.teams.pipelines().runs.iter().find(|run| run.id == open);
+        let lead = run.and_then(|run| run.lead_session_id.clone()).unwrap_or_default();
+        let own = if step == LEAD { Some(lead.clone()) } else { run.and_then(|run| run.members.iter().find(|member| member.member_id == step)?.session_id.clone()) };
+        if let Some(own) = own.filter(|own| app.state.sessions().iter().any(|session| session.id == *own)) {
+            let from = app.state.opened().unwrap_or(&lead).to_owned();
+            app.act(tx, |desk| desk.team_tab(&open, &from, Some(&own), &lead));
+        }
+    });
+    let go: Go = Rc::new(move |app: &mut Atrium, step: &str, tx: &mut Tx| {
+        let (_, effects) = app.state.edit(|state, effects| state.teams.approve_member(&state.store, &go, step, "", true, effects));
+        app.apply(effects, tx);
+    });
+    run_in(app, run, Run { upright: true, open, go: Some(go) }, cx)
+}
+
+/// The canvas showing a run as its room asks.
+pub fn run_in(app: &Atrium, run: &str, how: Run, cx: &mut Cx<Atrium>) -> El {
+    let board = app.graph.boards.get(run).filter(|board| board.mounted && board.upright == how.upright);
+    let closed = run.to_owned();
     col()
+        .key(format!("run-{run}"))
+        .role("region")
+        .label(t().teams.flow.label)
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .child(flow(app, run, board, Some(&how), false, cx))
+        .on_unmount(move |app: &mut Atrium, _: &mut Tx| {
+            app.graph.waiting.remove(&closed);
+            app.graph.boards.remove(&closed);
+        })
 }
 
 /// A menu of models with `picked` shown; `pick` is told the one chosen.
-pub fn model_select(_: &Atrium, _picked: &str, _pick: fn(&mut Atrium, &str, &mut Tx), _: &mut Cx<Atrium>) -> El {
-    col()
-}
-
-/// The page's state colours.
-fn tone(tone: Tone) -> Color {
-    Color::srgb(match tone {
-        Tone::Held | Tone::Ko => 0xff8f8a,
-        Tone::Ok => 0x6fdc9b,
-        Tone::Ask => 0xffb866,
-        Tone::Work => 0x8cc2ff,
-        Tone::Wait => 0xf29bd2,
-    })
-}
-
-fn soft(tone: Tone) -> Color {
-    Color::srgb(match tone {
-        Tone::Held | Tone::Ko => 0x3a1614,
-        Tone::Ok => 0x12301f,
-        Tone::Ask => 0x3a2812,
-        Tone::Work => 0x12263d,
-        Tone::Wait => 0x2c1626,
-    })
-}
-
-fn pill(words: &str, ink: Color, ground: Color) -> El {
-    el().px(8.0).py(2.0).radius(8.0).fill(ground).child(text(words.to_owned()).font(type_::LABEL).color(ink).nowrap().unselectable())
-}
-
-/// How wide the page lets a wait's name be: under the ring in a run laid sideways, beside it otherwise.
-fn wait_width(sideways: bool) -> f32 {
-    if sideways { 88.0 } else { 160.0 }
-}
-
-/// A wait's name before the step `to`, on two lines at most.
-fn wait_pill(to: &str, words: &str, sideways: bool) -> El {
-    // a column, so that the name is measured against the pill's width and wraps
-    col()
-        .key(format!("wait:{to}"))
-        .max_w(wait_width(sideways))
-        .px(8.0)
-        .py(2.0)
-        .radius(8.0)
-        .fill(soft(Tone::Ask))
-        .child(text(words.to_owned()).font(type_::LABEL).color(tone(Tone::Ask)).max_lines(2).unselectable())
-}
-
-fn button(key: String, label: &str, pressed: bool, dark: bool, on_press: impl Fn(&mut Graph, &mut Tx) + 'static) -> El {
-    let t = tok::theme(dark);
-    let line =
-        row().key(key).role("button").label(label.to_owned()).focusable(true).press_on_return().px(10.0).py(4.0).radius(6.0).border(1.0, t.separator).cursor(Cursor::Pointer);
-    let line = if pressed { line.fill(t.hover).a11y_selected(true) } else { line.fill(t.card) };
-    line.child(text(label.to_owned()).font(type_::LABEL).color(t.text).nowrap().unselectable().a11y_hidden())
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| on_press(&mut app.graph, tx))
-}
-
-/// The pipelines, and the runs of the one shown.
-fn bar(graph: &Graph, dark: bool) -> El {
-    let mut bar = row().w_full().px(8.0).py(6.0).gap(6.0);
-    for team in &graph.server.teams {
-        let id = team.id.clone();
-        bar = bar.child(button(format!("team:{id}"), &team.name, graph.team.as_ref() == Some(&team.id), dark, move |graph, tx| graph.show(Some(id.clone()), None, tx)));
+pub fn model_select(app: &Atrium, picked: &str, pick: fn(&mut Atrium, &str, &mut Tx), _: &mut Cx<Atrium>) -> El {
+    let mut layer = Vec::new();
+    let mut options: Vec<crate::kit::Opt> = atrium_core::state::list::labels::models().iter().map(|(value, label)| crate::kit::Opt::new(*value, *label)).collect();
+    if !picked.is_empty() && !atrium_core::state::list::labels::models().iter().any(|(value, _)| *value == picked) {
+        options.push(crate::kit::Opt::new(picked, picked));
     }
-    bar = bar.child(el().grow(1.0));
-    let Some(team) = graph.team.clone() else { return bar };
-    let own = team.clone();
-    bar = bar.child(button("edit".into(), "Edit", graph.run.is_none(), dark, move |graph, tx| graph.show(Some(own.clone()), None, tx)));
-    for (index, run) in graph.server.runs.iter().filter(|run| run.team_id == team && !run.ended).enumerate() {
-        let (id, team) = (run.id.clone(), team.clone());
-        bar = bar.child(button(format!("run:{id}"), &format!("Run {}", index + 1), graph.run.as_ref() == Some(&run.id), dark, move |graph, tx| {
-            graph.show(Some(team.clone()), Some(id.clone()), tx)
-        }));
-    }
-    bar
+    let select = crate::kit::select("model-select", t().teams.model, options, Some(picked), app.graph.models_open)
+        .on_open(|app: &mut Atrium, open, _| app.graph.models_open = open)
+        .on_choose(pick)
+        .build(&app.look.theme, &mut layer);
+    over(select, layer)
 }
 
-fn card_body(card: &Card, selected: bool, sideways: bool, edit: bool, t: tok::Theme) -> El {
-    let status = card.status.map(|(tone, _)| tone);
-    let border = if selected {
-        (1.5, t.indicator)
-    } else {
-        match status {
-            Some(Tone::Ko) => (1.5, tone(Tone::Ko)),
-            Some(Tone::Work) => (1.5, tone(Tone::Work)),
-            Some(Tone::Held) => (1.5, tone(Tone::Held).alpha(0.6)),
-            _ => (1.0, t.card_border),
-        }
-    };
-    let (radius, ground) = match card.id.as_str() {
-        START => (card.height / 2.0, t.card),
-        // the lead is not a step: its card is an outline
-        LEAD => (12.0, t.bg),
-        _ => (12.0, t.card),
-    };
-    let [left, top] = card.lead_in(sideways);
-    let mut head = row().w_full().gap(6.0).child(text(card.title.clone()).font(type_::TITLE).color(t.text).grow(1.0).shrink().truncate().unselectable());
-    if let Some((of, said)) = card.status {
-        head = head.child(pill(said, tone(of), soft(of)));
-    }
-    let start = card.id == START;
-    let mut face = col()
-        .absolute(left, top)
-        .size(NODE_WIDTH, card.height)
-        .radius(radius)
-        .fill(ground)
-        .border(border.0, border.1)
-        .px(if start { 20.0 } else { 12.0 })
-        .py(if start { 4.0 } else { 9.0 })
-        .gap(if start { 0.0 } else { 3.0 })
-        .child(head);
-    if !card.line.is_empty() {
-        face = face.child(text(card.line.clone()).font(type_::LABEL).color(t.text_secondary).truncate().unselectable());
-    }
-    for route in &card.routes {
-        face = face.child(el().pt(3.0).child(text(route.clone()).font(type_::LABEL).color(t.text_secondary).truncate().unselectable()));
-    }
-    if let Some(reason) = &card.reason {
-        face = face.child(el().pt(4.0).child(text(reason.clone()).font(type_::LABEL).color(tone(Tone::Ko)).truncate().unselectable()));
-    }
-    let mut body = el().size(NODE_WIDTH + left, card.height + top).paint_order(1).a11y_hidden().child(face);
-    let dot = |color: Color| el().size(9.0, 9.0).radius(4.5).fill(color).border(2.0, t.bg);
-    if let Some(wait) = &card.gate {
-        // the links end on a ring before the card, and one line goes on to it
-        let ring = el().size(16.0, 16.0).radius(8.0).fill(soft(Tone::Ask)).border(1.5, tone(Tone::Ask));
-        let line = el().fill(t.text_secondary.alpha(0.6));
-        body = if sideways {
-            let y = card.height / 2.0;
-            // under the ring, ending where the card begins
-            let name = row().absolute(WAIT - wait_width(true), y + 12.0).size(wait_width(true), 40.0).justify_center().child(wait_pill(&card.id, wait, true));
-            body.child(line.absolute(0.0, y).size(WAIT, 1.5)).child(ring.absolute(-8.0, y - 8.0)).child(name)
-        } else {
-            let x = NODE_WIDTH / 2.0;
-            // beside the ring, level with it on one line or two
-            let name = col().absolute(x + 14.0, -20.0).size(wait_width(false), 40.0).justify_center().items_start().child(wait_pill(&card.id, wait, false));
-            body.child(line.absolute(x, 0.0).size(1.5, WAIT)).child(ring.absolute(x - 8.0, -8.0)).child(name)
-        };
-    }
-    // the dots links are pulled from, and those they reach
-    if edit {
-        if card.input && card.gate.is_none() {
-            body = body.child(dot(t.text_secondary).absolute(NODE_WIDTH / 2.0 - 4.5, -4.5));
-        }
-        for out in &card.outs {
-            let (x, y) = if sideways { (NODE_WIDTH, card.height * out.sideways) } else { (NODE_WIDTH * out.upright, card.height) };
-            let (id, ko) = (card.id.clone(), out.ko);
-            let color = match (ko, out.upright > 0.7) {
-                (false, _) => t.text_secondary,
-                // out of the way until a KO link leaves it
-                (true, true) => tone(Tone::Ko).alpha(0.55),
-                (true, false) => tone(Tone::Ko),
-            };
-            body = body.child(
-                el().key(format!("pull:{}:{id}", if ko { "ko" } else { "ok" }))
-                    .absolute(left + x - HANDLE / 2.0, top + y - HANDLE / 2.0)
-                    .size(HANDLE, HANDLE)
-                    .center()
-                    .cursor(Cursor::Crosshair)
-                    .on_drag(move |app: &mut Atrium, drag: &mut Drag, _: &mut Tx| app.graph.pull(&id, ko, drag))
-                    .child(dot(color)),
-            );
-        }
-    }
-    body
-}
+/// The canvas and what floats on it. `how`: a run's.
+fn flow(app: &Atrium, id: &str, board: Option<&Board>, how: Option<&Run>, foot: bool, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let (key, run) = (id.to_owned(), how.map(|how| how.upright));
+    let pane = col().key(format!("pane-{id}")).w_full().grow(1.0).min_h(0.0).fill(c.canvas).clip_soft(0.0);
+    let pane = pane.on_layout_tx(move |app: &mut Atrium, rect, tx| {
+        let window = tx.window_key().map(str::to_owned);
+        mounted(app, &key, Pane { run, rect, window }, tx);
+    });
+    let Some(((board, size), team)) = board.and_then(|board| board.size().map(|size| (board, size))).and_then(|board| Some((board, board.0.team(&app.state)?))) else { return pane };
+    let shape: shapes::Team = edit::shape(&team);
+    let live = board.run_of(&app.state);
+    let manages = manages(app) && board.draft.is_some();
+    let sideways = board.sideways(&shape);
+    let specs = cards::specs(&app.state, &team, &shape, live, manages, board.ui.adding.as_ref());
+    let scene = Scene { app, board, team: &team, shape: &shape, run: live.zip(how), sideways, manages };
 
-/// The wire that follows the pointer while a link is pulled.
-fn wire(graph: &Graph, size: [f32; 2], color: Color) -> Option<El> {
-    let pull = graph.pull.as_ref()?;
-    let port = PortEndpoint::new(pull.from.as_str(), if pull.ko { "ko" } else { "ok" });
-    let out = graph.canvas.nodes().iter().find(|node| node.id == port.node)?.ports.iter().find(|spec| spec.id == port.port)?.side;
-    let into = if out == PortSide::Right { Side::Left } else { Side::Top };
-    let at = graph.canvas.screen_to_world(pull.pointer);
-    let (one, two) = graph::controls(pull.origin, side(out), at, into);
-    let points: Vec<[f32; 2]> = (0..=24).map(|step| graph.canvas.world_to_screen(eval_cubic(pull.origin, one, two, at, step as f32 / 24.0))).collect();
-    Some(canvas(Shape::new().stroke_with(points, false, 1.5, LineCap::Round, color)).key("wire").absolute(0.0, 0.0).size(size[0], size[1]).inert().a11y_hidden())
-}
-
-fn view(graph: &Graph, dark: bool) -> El {
-    let t = tok::theme(dark);
-    let all = col().key("graph").role("region").label("Graph").w_full().grow(1.0).min_h(0.0);
-    if graph.team.is_none() {
-        let words = if graph.told { "No pipeline yet" } else { "Waiting for the pipelines" };
-        return all.child(el().role("status").label(words).padding(16.0).child(text(words).font(type_::BODY).color(t.text_secondary).a11y_hidden()));
-    }
-    let size = graph.size.unwrap_or([1200.0, 700.0]);
-    let team = graph.shown();
-    let cards: HashMap<String, Card> = team.as_ref().map(|team| graph.cards(team).into_iter().map(|card| (card.id.clone(), card)).collect()).unwrap_or_default();
-    let sideways = team.as_ref().is_some_and(|team| graph.sideways(team));
-    let edit = graph.run.is_none();
-
-    let mut look = if dark { NodeGraphLook::dark() } else { NodeGraphLook::light() };
-    look.pane_fill = t.bg;
-    look.grid = t.separator;
-    look.edge = t.text_secondary.alpha(0.7);
-    look.edge_hover = t.text;
-    look.edge_selected = t.indicator;
-    look.focus_ring = t.indicator;
+    let mut look = if theme.light { NodeGraphLook::light() } else { NodeGraphLook::dark() };
+    look.pane_fill = c.canvas;
+    look.grid = c.tint_2;
+    look.edge = c.text_faint;
+    look.edge_hover = c.accent;
+    look.edge_selected = c.accent;
+    look.focus_ring = c.focus;
     look.port_hit_size = 14.0;
     look.edge_width = 1.5;
-
-    let flow = NodeGraph::new(|app: &mut Atrium| &mut app.graph.canvas)
-        .key(KEY)
-        .label("Pipeline flow")
+    let (lens, changes, pressed) = (id.to_owned(), id.to_owned(), id.to_owned());
+    let opens = how.map(|how| how.open.clone());
+    let graph = NodeGraph::new(move |app: &mut Atrium| &mut app.graph.board(&lens).canvas)
+        .key(board.key())
+        .label(t().teams.flow.label)
         .grid(GridStyle::Dots { spacing: GRID })
         .look(look)
         .min_scale(ZOOM[0])
         .max_scale(ZOOM[1])
         // every card is built, on screen or not: the keyboard and a screen reader reach it
         .overscan(100_000.0)
-        .focusable_edges(true)
-        .read_only(!edit)
-        .nudge_step(GRID)
+        .focusable_edges(manages)
+        .read_only(!manages)
         .port_style_for(|_, _| PortStyle::new().with_hit_size(14.0))
-        .on_change(|app: &mut Atrium, change, _| app.graph.changed_on_canvas(change))
-        .connection_validator(|app: &Atrium, request| {
-            app.graph.shown().is_some_and(|team| graph::refusal(&team, request.from.node.as_str(), request.to.node.as_str(), request.from.port.as_str() == "ko").is_none())
+        .on_change(move |app: &mut Atrium, moved, tx| {
+            if let Some(team) = on(app, &changes, |board, _| board.changed_on_canvas(moved, tx)).flatten() {
+                change(app, &changes, team, None, tx);
+            }
+        })
+        .on_node_activate(move |app: &mut Atrium, card, tx| match (card.as_str(), &opens) {
+            (START | GHOST, _) => {}
+            (ADD, _) => start_adding(app, &pressed, Some(AddAt::after(START)), tx),
+            (card, Some(opens)) => opens(app, card, tx),
+            (card, None) if self::manages(app) => open(app, &pressed, Some(card.to_owned())),
+            _ => {}
         })
         .build_with_ports(
-            &graph.canvas,
+            &board.canvas,
             size,
-            |node, ctx, _, _| cards.get(node.id.as_str()).map_or_else(el, |card| card_body(card, ctx.selected, sideways, edit, t)),
-            |edge, _| {
-                // the name of the link, as a place to stop on; drawn only when a wait is set on it
-                match edge.label.as_deref().and_then(|label| label.split_once(", waits: ")) {
-                    // Rune gives a label one line of height: the name takes the two it may need, about the same middle
-                    Some((_, wait)) => el().center().child(col().size(wait_width(sideways), 40.0).min_h(40.0).center().child(wait_pill(edge.to.node.as_str(), wait, sideways))),
-                    None => el(),
+            |node, ctx, _, _| {
+                let Some(spec) = specs.iter().find(|spec| spec.id == node.id.as_str()) else { return el() };
+                let card = scene.card(spec, ctx.selected && manages, cx);
+                match scene.insert(&spec.id) {
+                    Some(insert) => card.child(insert),
+                    None => card,
                 }
             },
             |_, _| el(),
+            |_, _| el(),
         );
-
-    let mut pane =
-        col().key(PANE).w_full().grow(1.0).min_h(0.0).clip_soft(0.0).on_layout_tx(|app: &mut Atrium, [_, _, width, height], tx| app.graph.resize([width, height], tx)).child(flow);
-    if let Some(wire) = wire(graph, size, t.text) {
+    let ground = id.to_owned();
+    let graph = graph.chain_on_drag_handler(DragHandler::new(move |app: &mut Atrium, drag: &mut rune::Drag, tx: &mut Tx| {
+        let clicked = on(app, &ground, |board, _| board.grounded(drag, tx)).unwrap_or_default();
+        if clicked && app.graph.boards.get(&ground).is_some_and(|board| board.ui.open.is_some() || board.ui.adding.is_some()) {
+            on(app, &ground, |board, app| {
+                board.show(None);
+                board.add(None);
+                sync(board, app);
+            });
+        }
+    }));
+    let mut pane = pane.child(if manages { menu(id, graph) } else { graph });
+    if let Some(wire) = wire(board, size, theme) {
         pane = pane.child(wire);
     }
-    // the links from the launch are not stops for the keys, as in the page: named here
-    let mut launch = col().key("launch").role("list").label("Links from the launch").absolute(0.0, 0.0).size(1.0, 1.0);
-    for edge in graph.canvas.edges().iter().filter(|edge| edge.from.node.as_str() == START) {
-        let name = edge.label.clone().unwrap_or_default();
-        launch = launch.child(el().role("listitem").label(name).size(1.0, 1.0));
+    pane = pane.child(tools(app, id, board, manages, foot));
+    if let Some(live) = live {
+        pane = pane.child(standing(app, live, &team));
     }
-    pane = pane.child(launch);
-    if let (Some(run), Some(team)) = (graph.run(), team.as_ref()) {
-        let (line, holding) = graph::run_line(team, run);
-        let line = match holding.as_deref().and_then(|id| team.member(id)) {
-            Some(member) => format!("{line}, KO from {}", member.name),
-            None => line.to_owned(),
-        };
-        pane = pane.child(el().key("run-line").role("status").label(line.clone()).absolute(12.0, 12.0).child(pill(&line, t.text, t.card).a11y_hidden()));
+    if manages {
+        pane = pane.child(hint(board, &team, foot, size, theme));
     }
-    let unsaved = graph.team.as_ref().is_some_and(|id| graph.edited.contains_key(id)).then_some("Changes stay in this window: nothing is saved yet.");
-    // one that is gone from the server cannot be shown to say it: it is named here
-    let removed = graph
-        .lost
-        .iter()
-        .find(|(id, _)| !graph.server.teams.iter().any(|team| team.id == **id))
-        .map(|(_, name)| format!("{name} was removed on the server: what was changed here is gone."));
-    let changed = graph.team.as_ref().is_some_and(|id| graph.lost.contains_key(id)).then_some("The pipeline changed on the server: what was changed here before is gone.");
-    if let Some(note) = graph.note.map(str::to_owned).or(removed).or_else(|| changed.or(unsaved).map(str::to_owned)) {
-        pane = pane.child(el().key("note").role("status").label(note.clone()).absolute(12.0, size[1] - 40.0).child(pill(&note, t.text_secondary, t.card).a11y_hidden()));
-    }
-    let tools = row()
-        .key("tools")
-        .absolute(size[0] - 216.0, size[1] - 44.0)
-        .gap(4.0)
-        .child(button("zoom-out".into(), "Zoom out", false, dark, |graph, tx| graph.zoom(1.0 / 1.2, tx)))
-        .child(button("zoom-in".into(), "Zoom in", false, dark, |graph, tx| graph.zoom(1.2, tx)))
-        .child(button("fit".into(), "Fit", false, dark, Graph::frame));
-    all.child(bar(graph, dark)).child(pane.child(tools))
+    pane
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Graph, KEY};
-    use crate::{Atrium, Place, app};
-    use atrium_core::Part;
-    use atrium_core::net::link::{self, Link, News};
-    use atrium_core::state::teams::graph::{LEAD, START};
-    use futures::channel::mpsc::{UnboundedSender, unbounded};
-    use rune::{Env, Key, KeyEvent, MagnifyEvent, Mods, Runtime, WheelEvent};
-    use rune_kit::headless::node_graph::PortEndpoint;
-    use rune_kit::headless::node_graph::node_el_key;
-    use serde_json::{Value, json};
-    use std::time::Duration;
-
-    const SIZE: (f32, f32) = (1200.0, 800.0);
-
-    struct Window {
-        rt: Runtime<Atrium>,
-        send: UnboundedSender<News>,
-    }
-
-    fn member(id: &str, after: &[&str]) -> Value {
-        json!({ "id": id, "name": format!("Agent {id}"), "job": "", "after": after })
-    }
-
-    fn message(members: &[Value], runs: &[Value]) -> String {
-        let team = json!({ "id": "t", "name": "Release", "lead": { "name": "Lena" }, "members": members });
-        json!({ "t": "teams", "state": { "teams": [team], "runs": runs } }).to_string()
-    }
-
-    fn three() -> Vec<Value> {
-        vec![member("a", &[]), member("b", &["a"]), member("c", &[])]
-    }
-
-    impl Window {
-        fn new(members: &[Value], runs: &[Value]) -> Self {
-            let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
-            let (send, news) = unbounded();
-            let rt = app(Atrium::new(outbox, news, None, Some(Part::Graph))).headless_runtime(SIZE, Env { system_dark: true, scale: 1.0 });
-            let mut window = Self { rt, send };
-            window.tell(message(members, runs));
-            window
+/// The canvas with the menu of what is under the pointer; on the ground, a step is added there.
+fn menu(id: &str, graph: El) -> El {
+    let (key, aimed) = (id.to_owned(), id.to_owned());
+    let area = col().w_full().h_full().child(graph).on_any_press(move |app: &mut Atrium, button, point, tx: &mut Tx| {
+        let shown = app.graph.boards.get(&aimed).is_some_and(|board| {
+            board.mounted && board.rect.is_some_and(|[x, y, width, height]| (x..x + width).contains(&point.window_x) && (y..y + height).contains(&point.window_y))
+        });
+        if button != PointerButton::Secondary || !shown || app.menus.is_open() {
+            return;
         }
-
-        fn frames(&mut self) {
-            for _ in 0..4 {
-                self.rt.frame(1.0 / 60.0);
-            }
-        }
-
-        /// The server's message about the pipelines, handed to the graph as the window hands it.
-        fn tell(&mut self, text: String) {
-            self.rt.update(|app, tx| Graph::heard(app, &text, tx));
-            self.frames();
-        }
-
-        fn graph(&self) -> &Graph {
-            &self.rt.state.graph
-        }
-
-        /// The middle of an element on the window.
-        fn middle(&self, key: &str) -> [f32; 2] {
-            let [x, y, w, h] = self.rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0;
-            [x + w / 2.0, y + h / 2.0]
-        }
-
-        fn card(&self, id: &str) -> [f32; 2] {
-            self.middle(&node_el_key(KEY, &id.into()))
-        }
-
-        fn drag(&mut self, from: [f32; 2], to: [f32; 2]) {
-            self.rt.pointer_down(from[0], from[1]);
-            self.frames();
-            self.rt.pointer_move((from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0);
-            self.frames();
-            self.rt.pointer_move(to[0], to[1]);
-            self.frames();
-            self.rt.pointer_up(to[0], to[1]);
-            self.frames();
-        }
-
-        fn click(&mut self, at: [f32; 2]) {
-            self.rt.pointer_down(at[0], at[1]);
-            self.rt.pointer_up(at[0], at[1]);
-            self.frames();
-        }
-
-        fn key(&mut self, key: Key) {
-            self.rt.key(KeyEvent { key, mods: Mods::default() });
-            self.frames();
-        }
-
-        fn zoom(&mut self, scale: f32) {
-            self.rt.update(|app, tx| {
-                app.graph.canvas.camera_mut().zoom_at(scale, [600.0, 400.0], tx);
-                app.graph.canvas.sync_live_shapes();
+        let id = aimed.clone();
+        tx.elements_at(point.window_x, point.window_y, move |app: &mut Atrium, stack, tx| {
+            let keys: Vec<String> = stack.iter().filter_map(|one| one.key().map(str::to_owned)).collect();
+            let graph = format!("flow-{id}");
+            let on_canvas = keys.contains(&graph);
+            let spot = on(app, &id, |board, _| {
+                board.aim(&keys, [point.window_x, point.window_y]);
+                let [x, y, ..] = board.rect?;
+                (on_canvas && board.ui.aimed.is_none()).then(|| board.canvas.screen_to_world([point.window_x - x, point.window_y - y]))
             });
-            self.frames();
-            assert!((self.graph().canvas.scale() - scale).abs() < 0.001, "{}", self.graph().canvas.scale());
-        }
-
-        /// Where the pipeline as it is shown has the card.
-        fn spot(&self, id: &str) -> [f32; 2] {
-            self.graph().canvas.node(&id.into()).unwrap().position
-        }
-
-        fn after(&self, id: &str) -> Vec<String> {
-            self.graph().shown().unwrap().member(id).unwrap().after.clone()
-        }
-
-        /// The name of what has the keyboard.
-        fn focused(&self) -> Option<String> {
-            fn find(node: &Value) -> Option<String> {
-                if node["states"].as_array().is_some_and(|states| states.iter().any(|state| state == "focused")) {
-                    return node["name"].as_str().map(str::to_owned);
-                }
-                match node {
-                    Value::Array(all) => all.iter().find_map(find),
-                    Value::Object(all) => all.values().find_map(find),
-                    _ => None,
-                }
+            if let Some([x, y]) = spot.flatten() {
+                start_adding(app, &id, Some(AddAt { spot: Some([x.round(), y.round()]), ..AddAt::default() }), tx);
             }
-            find(&serde_json::from_str(&self.tree()).expect("a tree"))
-        }
+        });
+    });
+    context_menu(format!("flow-menu-{id}"), area, move |app| rows(app, &key))
+}
 
-        fn tree(&self) -> String {
-            self.rt.accessibility_json().to_string()
-        }
-
-        fn handle(&self, out: &str, id: &str) -> [f32; 2] {
-            self.middle(&format!("pull:{out}:{id}"))
-        }
-    }
-
-    fn forty() -> Vec<Value> {
-        (0..40).map(|n| if n < 8 { member(&format!("m{n}"), &[]) } else { member(&format!("m{n}"), &[&format!("m{}", n - 8)]) }).collect()
-    }
-
-    #[test]
-    fn forty_cards_and_their_links_are_drawn_and_named() {
-        let window = Window::new(&forty(), &[]);
-        let graph = window.graph();
-        assert_eq!(graph.canvas.nodes().len(), 42, "the steps, the lead and the launch");
-        assert_eq!(graph.canvas.edges().len(), 40);
-        let tree = window.tree();
-        for n in 0..40 {
-            assert!(window.rt.find(&node_el_key(KEY, &format!("m{n}").into())).is_some(), "card {n}");
-            assert!(tree.contains(&format!("\"Agent m{n}\"")), "card {n} is named");
-            let link = if n < 8 { format!("From Launch to Agent m{n}") } else { format!("From Agent m{} to Agent m{n}", n - 8) };
-            assert!(tree.contains(&link), "{link}");
-        }
-        assert!(tree.contains("\"Lena, coordinates the agents\"") && tree.contains("\"Launch, your request\""));
-    }
-
-    #[test]
-    fn the_first_view_is_the_pages() {
-        let window = Window::new(&three(), &[]);
-        let graph = window.graph();
-        let [x, y, w, h] = window.rt.presented("graph-pane").unwrap().0;
-        let view = atrium_core::state::teams::graph::edit_view(atrium_core::state::teams::graph::bounds(&graph.spots()), [w, h]);
-        let at = graph.spots()["a"];
-        let expected = [x + view.x + at[0] * view.zoom, y + view.y + at[1] * view.zoom];
-        let drawn = window.rt.presented(&node_el_key(KEY, &"a".into())).unwrap().0;
-        assert!((drawn[0] - expected[0]).abs() < 1.0 && (drawn[1] - expected[1]).abs() < 1.0, "{drawn:?} {expected:?}");
-        assert!((graph.canvas.scale() - view.zoom).abs() < 0.001);
-    }
-
-    #[test]
-    fn a_drag_moves_one_card_by_the_pointers_distance_at_any_zoom() {
-        for scale in [0.5, 1.0, 1.5] {
-            let mut window = Window::new(&three(), &[]);
-            window.zoom(scale);
-            let (from, a, b) = (window.card("c"), window.spot("c"), window.spot("a"));
-            window.drag(from, [from[0] + 90.0, from[1] + 60.0]);
-            let moved = window.spot("c");
-            // the grid is 20 wide: the card lands on the point nearest to where the pointer left it
-            assert!((moved[0] - a[0] - 90.0 / scale).abs() <= 10.0 && (moved[1] - a[1] - 60.0 / scale).abs() <= 10.0, "{scale}: {a:?} {moved:?}");
-            assert_eq!((moved[0] % 20.0, moved[1] % 20.0), (0.0, 0.0));
-            assert_eq!(window.spot("a"), b, "the others stay");
-            let kept = window.graph().shown().unwrap().member("c").unwrap().upright_spot.expect("kept");
-            assert_eq!([kept.x, kept.y], moved);
-            let drawn = window.card("c");
-            assert!((drawn[0] - from[0] - 90.0).abs() <= 10.0 * scale + 1.0, "{scale}: drawn under the pointer: {from:?} {drawn:?}");
-        }
-    }
-
-    #[test]
-    fn a_link_pulled_from_a_handle_to_anywhere_on_a_card_is_kept() {
-        for dot in [false, true] {
-            let mut window = Window::new(&three(), &[]);
-            let (from, source) = (window.handle("ok", "c"), window.spot("c"));
-            let [x, y, w, h] = window.rt.presented(&node_el_key(KEY, &"b".into())).unwrap().0;
-            let to = if dot { [x + w / 2.0, y - 6.0] } else { [x + w - 12.0, y + h - 8.0] };
-            window.drag(from, to);
-            assert_eq!(window.after("b"), ["a", "c"], "dot {dot}");
-            assert!(window.graph().canvas.edges().iter().any(|edge| edge.id.as_str() == "c>b"));
-            assert!(window.tree().contains("From Agent c to Agent b"));
-            assert_eq!(window.graph().shown().unwrap().member("c").unwrap().upright_spot, None, "pulling a dot moves no card: {source:?}");
-        }
-    }
-
-    #[test]
-    fn a_link_dropped_in_the_void_or_given_up_is_not_kept() {
-        let mut window = Window::new(&three(), &[]);
-        let before = window.graph().shown().unwrap().into_owned();
-        let from = window.handle("ok", "c");
-        window.drag(from, [from[0] + 300.0, from[1] + 200.0]);
-        assert_eq!(window.graph().shown().unwrap().into_owned(), before);
-        assert_eq!(window.graph().canvas.edges().len(), 3);
-        // given up with Escape, over a card
-        let to = window.card("b");
-        window.rt.pointer_down(from[0], from[1]);
-        window.frames();
-        window.rt.pointer_move(to[0], to[1]);
-        window.frames();
-        window.key(Key::Escape);
-        window.rt.pointer_up(to[0], to[1]);
-        window.frames();
-        assert_eq!(window.graph().shown().unwrap().into_owned(), before);
-    }
-
-    #[test]
-    fn a_link_that_cannot_be_made_says_why() {
-        let mut window = Window::new(&three(), &[]);
-        let (from, to) = (window.handle("ok", "b"), window.card("a"));
-        window.drag(from, to);
-        assert!(window.after("a").is_empty());
-        assert!(window.tree().contains("They would wait for each other"), "{}", window.tree());
-        let (from, to) = (window.handle("ok", "c"), window.card(LEAD));
-        window.drag(from, to);
-        assert!(window.tree().contains("Only a step can take this link"));
-    }
-
-    #[test]
-    fn the_ko_handle_sends_work_back_or_on() {
-        let mut window = Window::new(&three(), &[]);
-        let (from, to) = (window.handle("ko", "b"), window.card("a"));
-        window.drag(from, to);
-        assert_eq!(window.graph().shown().unwrap().member("a").unwrap().after_ko, ["b"]);
-        assert!(window.tree().contains("Agent b, if KO, back to Agent a"), "said on the card, as the page: {}", window.tree());
-        let (from, to) = (window.handle("ko", "c"), window.card("b"));
-        window.drag(from, to);
-        assert!(window.graph().canvas.edges().iter().any(|edge| edge.id.as_str() == "ko:c>b"));
-        assert!(window.tree().contains("If KO, from Agent c to Agent b"));
-    }
-
-    #[test]
-    fn a_selected_link_is_removed_and_launch_keeps_its_own() {
-        let mut window = Window::new(&three(), &[]);
-        let stop = rune_kit::headless::node_graph::edge_label_el_key(KEY, &"a>b".into());
-        let at = window.middle(&stop);
-        window.click(at);
-        window.key(Key::Delete);
-        assert!(window.after("b").is_empty());
-        let mut ids: Vec<&str> = window.graph().canvas.edges().iter().map(|edge| edge.id.as_str()).collect();
-        ids.sort_unstable();
-        assert_eq!(ids, ["start>a", "start>b", "start>c"]);
-    }
-
-    #[test]
-    fn a_selected_card_is_removed_but_never_the_lead_or_the_launch() {
-        let mut window = Window::new(&three(), &[]);
-        for id in [LEAD, START] {
-            let at = window.card(id);
-            window.click(at);
-            window.key(Key::Delete);
-            assert!(window.graph().canvas.node(&id.into()).is_some(), "{id}");
-        }
-        let at = window.card("b");
-        window.click(at);
-        window.key(Key::Delete);
-        assert!(window.graph().shown().unwrap().member("b").is_none());
-        assert!(window.graph().canvas.node(&"b".into()).is_none());
-    }
-
-    #[test]
-    fn the_point_under_the_pointer_stays_still_while_zooming() {
-        let mut window = Window::new(&forty(), &[]);
-        let [x, y, ..] = window.rt.presented("graph-pane").unwrap().0;
-        let at = [x + 300.0, y + 200.0];
-        for step in 0..3 {
-            let under = window.graph().canvas.screen_to_world([300.0, 200.0]);
-            let scale = window.graph().canvas.scale();
-            match step {
-                0 => window.rt.magnify_event(MagnifyEvent::new(0.3).at(at[0], at[1])),
-                1 => window.rt.wheel_event(WheelEvent::new(0.0, -40.0).at(at[0], at[1]).mods(Mods { cmd: true, ..Mods::default() })),
-                _ => window.rt.magnify_event(MagnifyEvent::new(-0.4).at(at[0], at[1])),
-            };
-            window.frames();
-            assert_ne!(window.graph().canvas.scale(), scale, "step {step} zooms");
-            let now = window.graph().canvas.screen_to_world([300.0, 200.0]);
-            assert!((now[0] - under[0]).abs() < 0.1 && (now[1] - under[1]).abs() < 0.1, "step {step}: {under:?} {now:?}");
-        }
-        // the page's limits
-        for _ in 0..20 {
-            window.rt.magnify_event(MagnifyEvent::new(1.0).at(at[0], at[1]));
-        }
-        window.frames();
-        assert!((window.graph().canvas.scale() - 1.5).abs() < 0.001);
-    }
-
-    #[test]
-    fn the_wheel_and_a_drag_of_the_ground_pan() {
-        let mut window = Window::new(&three(), &[]);
-        let before = window.card("a");
-        window.rt.wheel_event(WheelEvent::new(0.0, 30.0).at(1000.0, 500.0));
-        window.frames();
-        assert!((window.card("a")[1] - before[1]).abs() > 20.0);
-        let before = window.card("a");
-        window.drag([1000.0, 500.0], [950.0, 470.0]);
-        let now = window.card("a");
-        assert!((now[0] - before[0] + 50.0).abs() < 1.0 && (now[1] - before[1] + 30.0).abs() < 1.0, "{before:?} {now:?}");
-    }
-
-    #[test]
-    fn keys_reach_every_card_and_move_it() {
-        let mut window = Window::new(&forty(), &[]);
-        let mut reached = std::collections::HashSet::new();
-        let cards: std::collections::HashSet<String> = window.graph().canvas.nodes().iter().map(|node| node.title.clone()).collect();
-        for _ in 0..400 {
-            // one frame is enough to move the keyboard: a debug build draws 40 cards slowly
-            window.rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
-            window.rt.frame(1.0 / 60.0);
-            if let Some(name) = window.focused().filter(|name| cards.contains(name)) {
-                reached.insert(name);
-                if reached.len() == cards.len() {
-                    break;
-                }
+fn rows(app: &Atrium, id: &str) -> MenuItems {
+    let words = &t().teams.flow;
+    let menu = MenuItems::new(words.label);
+    let Some((board, aim)) = app.graph.boards.get(id).and_then(|board| Some((board, board.ui.aimed.clone()?))) else { return menu };
+    let item = |label: &str, icon: El, act: fn(&mut Atrium, &str, &str, &mut Tx), what: &str| {
+        let (id, what) = (id.to_owned(), what.to_owned());
+        Item::new(label).icon(icon).on_select(move |app, tx| act(app, &id, &what, tx))
+    };
+    match aim {
+        Aim::Wait(step) => menu
+            .item(item(words.pause_edit, icons::pencil(), |app, id, step, _| open(app, id, Some(format!("{PAUSE}{step}"))), &step))
+            .item(item(words.wait_remove, icons::remove(), remove_wait, &step).danger(true)),
+        Aim::Link { id: link, from, to } => {
+            let mut menu = menu;
+            if !link.starts_with("ko:") && from != START {
+                let (id, at) = (id.to_owned(), AddAt::between(&from, &to));
+                menu = menu.item(Item::new(words.insert).icon(icons::plus()).on_select(move |app, tx| start_adding(app, &id, Some(at.clone()), tx)));
             }
+            menu.item(
+                item(
+                    words.remove_link,
+                    icons::remove(),
+                    |app, id, link, tx| {
+                        if let Some(team) = draft(app, id).map(|team| unlink(team, [link])) {
+                            change(app, id, team, None, tx);
+                        }
+                    },
+                    &link,
+                )
+                .danger(true),
+            )
         }
-        assert_eq!(reached.len(), 42, "{reached:?}");
-        let mut window = Window::new(&three(), &[]);
-        let at = window.card("c");
-        window.click(at);
-        let before = window.spot("c");
-        window.key(Key::Right);
-        let after = window.spot("c");
-        assert!((after[0] - before[0] - 20.0).abs() <= 10.0 && after[0] % 20.0 == 0.0, "one step of the grid: {before:?} {after:?}");
-        assert_eq!(window.graph().shown().unwrap().member("c").unwrap().upright_spot.unwrap().x, after[0]);
-    }
-
-    #[test]
-    fn brackets_go_from_card_to_card_and_several_cards_move_together() {
-        let mut window = Window::new(&three(), &[]);
-        let at = window.card(LEAD);
-        window.click(at);
-        window.key(Key::Text("]".into()));
-        assert!(window.focused().is_some_and(|name| name != "Lena, coordinates the agents"), "{:?}", window.focused());
-        // Cmd+A takes all of them, and one drag moves them together
-        let [a, b, c] = ["a", "b", "c"].map(|id| window.spot(id));
-        window.rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods { cmd: true, ..Mods::default() } });
-        window.frames();
-        let at = window.card("c");
-        window.drag(at, [at[0] + 100.0, at[1]]);
-        for (id, was) in [("a", a), ("b", b), ("c", c)] {
-            assert!(window.spot(id)[0] > was[0] + 60.0, "{id} came along: {was:?} {:?}", window.spot(id));
-        }
-    }
-
-    fn run() -> Value {
-        json!({ "id": "r1", "teamId": "t", "teamName": "Release", "members": [
-            { "memberId": "a", "step": "done", "verdict": "ko", "reason": "Two tests are red" },
-            { "memberId": "b", "step": "waiting" },
-            { "memberId": "c", "step": "started" },
-        ] })
-    }
-
-    #[test]
-    fn a_run_says_its_states_on_the_cards_lies_sideways_and_is_read_only() {
-        let mut members = three();
-        members[0]["onKo"] = json!("lead");
-        let mut window = Window::new(&members, &[run()]);
-        let at = window.middle("run:r1");
-        window.click(at);
-        let tree = window.tree();
-        for said in ["Agent a, KO: Two tests are red", "Agent b, Held by a KO", "Agent c, At work", "Under way, KO from Agent a"] {
-            assert!(tree.contains(said), "{said}: {tree}");
-        }
-        assert!(window.card("a")[0] < window.card("b")[0], "a column after the other");
-        assert!(!tree.contains("if KO"), "a run says what happened, not what would: {tree}");
-        assert!(window.rt.find("pull:ok:c").is_none(), "no handle to pull");
-        let (from, before) = (window.card("c"), window.spot("c"));
-        window.drag(from, [from[0] + 100.0, from[1] + 100.0]);
-        assert_eq!(window.spot("c"), before);
-        let at = window.middle("edit");
-        window.click(at);
-        assert!(window.rt.find("pull:ok:c").is_some());
-    }
-
-    #[test]
-    fn what_was_done_here_stays_when_the_server_speaks_of_something_else() {
-        let mut window = Window::new(&three(), &[]);
-        let from = window.card("c");
-        window.drag(from, [from[0] + 100.0, from[1]]);
-        let moved = window.spot("c");
-        assert!(window.tree().contains("Changes stay in this window"), "said, since nothing is saved yet");
-        window.tell(message(&three(), &[run()]));
-        assert_eq!(window.spot("c"), moved);
-        // the pipeline itself changed: the server's one is shown, and it is said
-        let mut changed = three();
-        changed.push(member("d", &[]));
-        window.tell(message(&changed, &[]));
-        assert!(window.graph().shown().unwrap().member("d").is_some());
-        assert!(window.tree().contains("changed on the server"), "{}", window.tree());
-    }
-
-    #[test]
-    fn news_in_the_middle_of_a_drag_does_not_cut_it() {
-        let mut window = Window::new(&three(), &[]);
-        let (from, before) = (window.card("c"), window.spot("c"));
-        window.rt.pointer_down(from[0], from[1]);
-        window.frames();
-        window.rt.pointer_move(from[0] + 40.0, from[1]);
-        window.frames();
-        window.tell(message(&three(), &[run()]));
-        window.send.unbounded_send(News::Gone).unwrap();
-        std::thread::sleep(Duration::from_millis(50));
-        window.frames();
-        window.rt.pointer_move(from[0] + 100.0, from[1]);
-        window.frames();
-        window.rt.pointer_up(from[0] + 100.0, from[1]);
-        window.frames();
-        assert!(window.spot("c")[0] > before[0] + 80.0, "{before:?} {:?}", window.spot("c"));
-    }
-
-    #[test]
-    fn a_wait_before_a_step_with_two_links_stands_above_its_card_where_the_links_end() {
-        let mut gated = member("c", &["a", "b"]);
-        gated["wait"] = json!({ "kind": "you" });
-        let mut window = Window::new(&[member("a", &[]), member("b", &[]), gated], &[]);
-        let spot = window.graph().spots()["c"];
-        let input = window.graph().canvas.port_world_position(&PortEndpoint::new("c", "in")).unwrap();
-        assert_eq!(input[1], spot[1] - 40.0, "the links end at the wait, above the card");
-        assert!(window.tree().contains("Agent c, waits: Your go"));
-        let from = window.card("c");
-        window.drag(from, [from[0], from[1] + 80.0]);
-        let kept = window.graph().shown().unwrap().member("c").unwrap().upright_spot.expect("kept");
-        assert_eq!(kept.y % 20.0, 0.0);
-        assert!((kept.y - spot[1] - 80.0 / window.graph().canvas.scale()).abs() <= 10.0, "{spot:?} {}", kept.y);
-        assert_eq!(window.graph().spots()["c"], [kept.x, kept.y], "the card is where it was put");
-    }
-
-    /// Frames drawn on the GPU, without a window: `cargo test --release -p atrium-rune --features tooling pan_over`.
-    #[cfg(all(feature = "tooling", not(debug_assertions)))]
-    #[test]
-    fn a_pan_over_forty_cards_stays_under_16_ms_a_frame() {
-        let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
-        let (_send, news) = unbounded();
-        let atrium = app(Atrium::new(outbox, news, None, Some(Part::Graph)));
-        let mut stepper = atrium.headless_stepper(rune::tooling::HeadlessStepperConfig { size: Some(SIZE), scale: 2.0, ..Default::default() }).expect("a GPU");
-        let teams = message(&forty(), &[]);
-        stepper.update(|app, tx| Graph::heard(app, &teams, tx));
-        for scale in [0.3, 1.0] {
-            stepper.update(|app, tx| {
-                app.graph.canvas.camera_mut().zoom_at(scale, [600.0, 400.0], tx);
-                app.graph.canvas.sync_live_shapes();
-            });
-            stepper.step_frames(10).expect("frames");
-            let before = stepper.state().graph.canvas.screen_to_world([0.0, 0.0]);
-            let mut frames: Vec<f64> = (0..300)
-                .map(|step| {
-                    let way = if (step / 50) % 2 == 0 { 1.0 } else { -1.0 };
-                    let started = std::time::Instant::now();
-                    stepper.runtime_mut().wheel_event(WheelEvent::new(12.0 * way, 7.0 * way).at(600.0, 400.0));
-                    stepper.step_frame().expect("a frame");
-                    started.elapsed().as_secs_f64() * 1000.0
-                })
-                .collect();
-            stepper.runtime_mut().wheel_event(WheelEvent::new(30.0, 0.0).at(600.0, 400.0));
-            stepper.step_frame().expect("a frame");
-            assert_ne!(stepper.state().graph.canvas.screen_to_world([0.0, 0.0]), before, "it pans");
-            frames.sort_by(f64::total_cmp);
-            let [middle, high, worst] = [frames[150], frames[284], frames[299]];
-            println!("pan over 40 cards at zoom {scale}: p50 {middle:.2} ms, p95 {high:.2} ms, worst {worst:.2} ms");
-            assert!(high < 16.0, "p95 {high} ms at zoom {scale}");
-        }
-    }
-
-    #[test]
-    fn that_the_server_won_stays_said_when_the_card_in_hand_is_let_go() {
-        let mut window = Window::new(&three(), &[]);
-        let from = window.card("a");
-        window.drag(from, [from[0] + 100.0, from[1]]);
-        let from = window.card("c");
-        window.rt.pointer_down(from[0], from[1]);
-        window.frames();
-        window.rt.pointer_move(from[0] + 60.0, from[1]);
-        window.frames();
-        let mut changed = three();
-        changed.push(member("d", &[]));
-        window.tell(message(&changed, &[]));
-        window.rt.pointer_up(from[0] + 60.0, from[1]);
-        window.frames();
-        assert!(window.graph().shown().unwrap().member("d").is_some());
-        assert!(window.tree().contains("changed on the server"), "{}", window.tree());
-    }
-
-    #[test]
-    fn a_link_is_made_by_the_keys_from_one_dot_to_another() {
-        let mut window = Window::new(&three(), &[]);
-        let mut card = String::new();
-        let mut started = false;
-        for _ in 0..80 {
-            window.key(Key::Tab);
-            let Some(name) = window.focused() else { continue };
-            if name.starts_with("Agent ") {
-                card = name;
-            } else if !started && card == "Agent c" && name == "OK output port" {
-                window.key(Key::Enter);
-                started = true;
-            } else if started && card == "Agent b" && name == "Link input port" {
-                window.key(Key::Enter);
-                break;
+        Aim::Step(step) => {
+            let menu = menu.item(item(words.edit_step, icons::pencil(), |app, id, step, _| open(app, id, Some(step.to_owned())), &step));
+            if !board.draft.as_ref().is_some_and(|draft| draft.input.members.iter().any(|member| member.id == step)) {
+                return menu;
             }
-        }
-        assert_eq!(window.after("b"), ["a", "c"]);
-    }
-
-    #[test]
-    fn a_pan_or_a_zoom_in_the_middle_of_a_pull_leaves_the_drop_under_the_pointer() {
-        for zoom in [false, true] {
-            let mut window = Window::new(&three(), &[]);
-            let from = window.handle("ok", "b");
-            let held = [from[0] + 20.0, from[1] + 20.0];
-            window.rt.pointer_down(from[0], from[1]);
-            window.frames();
-            window.rt.pointer_move(held[0], held[1]);
-            window.frames();
-            if zoom {
-                window.rt.magnify_event(MagnifyEvent::new(-0.3).at(200.0, 200.0));
-            } else {
-                window.rt.wheel_event(WheelEvent::new(-300.0, 0.0).at(held[0], held[1]));
-            }
-            window.frames();
-            let target = window.card("c");
-            window.rt.pointer_move(target[0], target[1]);
-            window.frames();
-            window.rt.pointer_up(target[0], target[1]);
-            window.frames();
-            assert_eq!(window.after("c"), ["b"], "zoom {zoom}, let go at {target:?}: {:?}", window.graph().note);
+            menu.item(item(words.duplicate, icons::duplicate(), |app, id, step, tx| {
+                    duplicate(app, id, step, tx);
+                }, &step))
+                .item(item(words.add_after, icons::plus(), |app, id, step, tx| start_adding(app, id, Some(AddAt::after(step)), tx), &step))
+                .item(item(words.remove, icons::remove(), remove, &step).danger(true))
         }
     }
+}
 
-    #[test]
-    fn what_the_server_took_back_is_said_on_that_pipeline_only() {
-        let two = |name: &str, more: bool| {
-            let mut members = three();
-            if more {
-                members.push(member("d", &[]));
-            }
-            let team = |id: &str, name: &str, members: &[Value]| json!({ "id": id, "name": name, "lead": { "name": "Lena" }, "members": members });
-            json!({ "t": "teams", "state": { "teams": [team("t", name, &members), team("u", "Other", &three())], "runs": [] } }).to_string()
-        };
-        let mut window = Window::new(&three(), &[]);
-        window.tell(two("Release", false));
-        let from = window.card("a");
-        window.drag(from, [from[0] + 100.0, from[1]]);
-        let other = window.middle("team:u");
-        window.click(other);
-        window.tell(two("Release", true));
-        assert!(!window.tree().contains("is gone"), "not about this one: {}", window.tree());
-        let back = window.middle("team:t");
-        window.click(back);
-        assert!(window.tree().contains("changed on the server"), "said where it happened: {}", window.tree());
-        // once seen and left, it is not said again
-        let other = window.middle("team:u");
-        window.click(other);
-        let back = window.middle("team:t");
-        window.click(back);
-        assert!(!window.tree().contains("is gone"), "{}", window.tree());
+/// The wire that follows the pointer while a link is pulled.
+fn wire(board: &Board, size: [f32; 2], theme: &Theme) -> Option<El> {
+    let pull = board.pull.as_ref()?;
+    let at = board.canvas.screen_to_world(pull.pointer);
+    let (one, two) = shapes::controls(pull.origin, shapes::Side::Bottom, at, shapes::Side::Top);
+    let points: Vec<[f32; 2]> = (0..=24).map(|step| board.canvas.world_to_screen(eval_cubic(pull.origin, one, two, at, step as f32 / 24.0))).collect();
+    Some(canvas(Shape::new().stroke_with(points, false, 1.5, LineCap::Round, theme.colors.text_faint)).key("wire").absolute(0.0, 0.0).size(size[0], size[1]).inert().a11y_hidden())
+}
+
+/// What floats on the canvas: a line of its own ground.
+fn floating(theme: &Theme) -> El {
+    let c = &theme.colors;
+    row().items_center().gap(2.0).padding(4.0).radius(sizes::RADIUS_LG).border(1.0, c.line).fill(c.field).shadow(16.0, 40.0, c.shade_3)
+}
+
+fn tools(app: &Atrium, id: &str, board: &Board, manages: bool, foot: bool) -> El {
+    let theme = &app.look.theme;
+    let words = &t().teams.flow;
+    let mac = cfg!(target_os = "macos");
+    let mut line = floating(theme).key(format!("tools-{id}"));
+    let button = |name: &str, label: &str, icon: El, act: fn(&mut Atrium, &str, &mut Tx)| {
+        let id = id.to_owned();
+        icon_button(format!("{name}-{id}"), label, icon).on_press(move |app: &mut Atrium, tx: &mut Tx| act(app, &id, tx))
+    };
+    if let Some(draft) = board.draft.as_ref().filter(|_| manages) {
+        let help = |words: &str, key: &str| format!("{words} ({})", atrium_core::help::platform::shortcut(mac, key));
+        let undo = button("undo", words.undo, icons::undo(), |app, id, tx| step_back(app, id, true, tx)).disabled(!draft.undo.can_undo()).help(help(words.undo, "Z"));
+        let redo = button("redo", words.redo, icons::redo(), |app, id, tx| step_back(app, id, false, tx)).disabled(!draft.undo.can_redo()).help(help(words.redo, "⇧Z"));
+        line = line.child(undo.build(theme)).child(redo.build(theme)).child(el().px(2.0).child(el().w(1.0).h(20.0).fill(theme.colors.tint_2)));
     }
+    line = line
+        .child(button("zoom-out", words.zoom_out, icons::minus(), |app, id, tx| {
+                on(app, id, |board, _| board.zoom(1.0 / STEP, tx));
+            }).build(theme))
+        .child(button("zoom-in", words.zoom_in, icons::plus(), |app, id, tx| {
+                on(app, id, |board, _| board.zoom(STEP, tx));
+            }).build(theme))
+        .child(
+            button("fit", words.fit, icons::fit(), |app, id, tx| {
+                on(app, id, |board, app| board.frame(&app.state, self::manages(app) && board.draft.is_some(), tx));
+            })
+            .build(theme),
+        );
+    // out of the way of the field at the foot
+    line.pin(None, foot.then_some(12.0), Some(12.0), (!foot).then_some(12.0))
+}
 
-    #[test]
-    fn a_pipeline_changed_here_and_removed_by_the_server_is_named() {
-        let mut window = Window::new(&three(), &[]);
-        let from = window.card("a");
-        window.drag(from, [from[0] + 100.0, from[1]]);
-        let other = json!({ "id": "u", "name": "Other", "lead": { "name": "Lena" }, "members": three() });
-        window.tell(json!({ "t": "teams", "state": { "teams": [other], "runs": [] } }).to_string());
-        assert!(window.tree().contains("Release was removed on the server: what was changed here is gone."), "{}", window.tree());
-    }
-
-    #[test]
-    fn launch_pulled_onto_a_step_it_already_starts_changes_nothing() {
-        let mut window = Window::new(&three(), &[]);
-        let (from, to) = (window.handle("ok", START), window.card("a"));
-        window.drag(from, to);
-        assert!(!window.tree().contains("nothing is saved"), "{}", window.tree());
-        // onto one that waits, it clears the wait
-        let (from, to) = (window.handle("ok", START), window.card("b"));
-        window.drag(from, to);
-        assert!(window.after("b").is_empty());
-        assert!(window.tree().contains("nothing is saved"));
-    }
-
-    #[test]
-    fn a_long_wait_name_is_cut_to_two_lines_as_on_the_page() {
-        let long = json!({ "kind": "you", "label": "Your review of the whole release before anything goes out to anyone" });
-        // b has one link: its wait is on it; c has two: its wait stands before its card
-        let (mut b, mut c) = (member("b", &["a"]), member("c", &["a", "x"]));
-        b["wait"] = long.clone();
-        c["wait"] = long;
-        let run = json!({ "id": "r1", "teamId": "t", "teamName": "Release", "members": [] });
-        let mut window = Window::new(&[member("a", &[]), member("x", &[]), b, c], &[run]);
-        for (sideways, wide) in [(false, 160.0), (true, 88.0)] {
-            if sideways {
-                let at = window.middle("run:r1");
-                window.click(at);
-                assert!(window.card("a")[0] < window.card("b")[0]);
-            }
-            for id in ["b", "c"] {
-                let [_, _, width, height] = window.rt.presented(&format!("wait:{id}")).expect(id).0;
-                let zoom = window.graph().canvas.scale();
-                assert!(width <= wide * zoom + 1.0, "{id}, sideways {sideways}: {width} wide");
-                assert!(height > 25.0 * zoom && height <= 40.0 * zoom, "{id}, sideways {sideways}: two lines, {height}");
-            }
+/// Why the last link was not made, else what to do first.
+fn hint(board: &Board, team: &TeamInput, foot: bool, [width, _]: [f32; 2], theme: &Theme) -> El {
+    let c = &theme.colors;
+    let words = &t().teams.flow;
+    let refused = board.ui.refused.map(|(why, _)| refusal_words(why));
+    let first = (team.members.len() > 1 && team.members.iter().all(|member| member.after.is_empty())).then_some(words.hint);
+    let line = el().key("flow-hint").role("status").live_region(rune::LiveRegion::Polite).pin(Some(12.0), None, None, Some(if foot { 80.0 } else { 12.0 }));
+    match refused.or(first) {
+        Some(said) => {
+            let ground = el().max_w((width - 24.0).min(352.0)).px(10.0).py(6.0).radius(sizes::RADIUS_MD).fill(c.nav).border(1.0, c.panel_line);
+            line.label(said).child(ground.child(text(said).font(sizes::SMALL).color(c.text_muted).wrap().a11y_hidden()))
         }
+        None => line,
     }
+}
 
-    #[test]
-    fn with_no_pipeline_it_says_so() {
-        let mut window = Window::new(&three(), &[]);
-        window.tell(json!({ "t": "teams", "state": { "teams": [], "runs": [] } }).to_string());
-        assert!(window.tree().contains("No pipeline yet"), "{}", window.tree());
+pub fn refusal_words(why: shapes::Refusal) -> &'static str {
+    let words = &t().teams.flow.link_refused;
+    match why {
+        shapes::Refusal::Own => words.self_,
+        shapes::Refusal::Place => words.place,
+        shapes::Refusal::Linked => words.linked,
+        shapes::Refusal::Next => words.next,
+        shapes::Refusal::Swap => words.swap,
+        shapes::Refusal::Loop => words.r#loop,
+        shapes::Refusal::Ko => words.ko,
     }
+}
+
+/// Where the whole run stands, over the canvas.
+fn standing(app: &Atrium, run: &atrium_core::protocol::TeamRun, team: &TeamInput) -> El {
+    use atrium_core::protocol::{MemberStep, PostKind, Verdict};
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let words = &t().teams.flow;
+    let name = |id: &str| team.members.iter().find(|member| member.id == id).map_or_else(|| id.to_owned(), |member| member.name.clone());
+    let store = &app.state.store;
+    let finished = !run.members.is_empty() && run.members.iter().all(|member| matches!(member.step, MemberStep::Done | MemberStep::Failed));
+    let failed = runs::failed_member(run).filter(|_| !finished && runs::run_state(Some(run), store.sessions(), store.seen()) == runs::RunState::Failed);
+    let states = &words.live_states;
+    let (label, icon, color) = if run.ended == Some(true) {
+        (states.ended.to_owned(), icons::check(), c.reply)
+    } else if run.halted == Some(true) {
+        (states.halted.to_owned(), icons::stop(), c.error)
+    } else if finished {
+        (states.done.to_owned(), icons::check(), c.reply)
+    } else if let Some(failed) = failed {
+        ((t().teams.run.waits_failed)(&name(&failed.member_id)), icons::failed(), c.error)
+    } else {
+        (states.live.to_owned(), icons::starting(), c.working)
+    };
+    // the last KO given, while nobody is on it
+    let last = run.feed.iter().flatten().rfind(|post| post.kind == PostKind::Ko).and_then(|post| post.from.as_deref());
+    let holding = last.filter(|from| {
+        let own = run.members.iter().find(|member| member.member_id == *from);
+        let taken = run.members.iter().any(|each| {
+            let takes = team.members.iter().any(|member| member.id == each.member_id && member.after_ko.iter().flatten().any(|id| id == from));
+            each.member_id != *from && matches!(each.step, MemberStep::Started | MemberStep::Blocked | MemberStep::Interrupted) && (each.return_to.as_deref() == Some(*from) || takes)
+        });
+        own.is_some_and(|own| own.verdict == Some(Verdict::Ko) && own.takes_back.as_ref().is_none_or(Vec::is_empty)) && !taken
+    });
+    let said = |words: String, color| text(words).font(sizes::BODY).color(color).nowrap();
+    let line = floating(theme).gap(6.0).px(12.0).py(6.0).pin(Some(12.0), Some(12.0), None, None).child(icons::sized(icon, 14.0).color(color));
+    let holding = holding.map(|from| (words.live_ko)(&name(from)));
+    let all = [Some(label.clone()), holding.clone()].into_iter().flatten().collect::<Vec<_>>().join(", ");
+    let line = line.child(said(label, if failed.is_some() { c.error } else { c.text }).a11y_hidden());
+    let line = line.children(holding.map(|holding| {
+        row().pl(6.0).gap(4.0).items_center().child(icons::sized(icons::failed(), 14.0).color(c.error)).child(said(holding, c.error)).a11y_hidden()
+    }));
+    line.key("run-line").role("status").label(all)
+}
+
+/// `--part graph`: the pipelines and their runs, one shown.
+fn alone(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let state = app.state.teams.pipelines();
+    let (team, run) = &app.graph.part;
+    let team = team.clone().filter(|id| state.teams.iter().any(|team| team.id == *id)).or_else(|| state.teams.first().map(|team| team.id.clone()));
+    let Some(team) = team else {
+        let words = t().teams.none;
+        return el().key("graph").role("status").label(words).padding(16.0).child(text(words).font(sizes::BODY).color(theme.colors.text_secondary).a11y_hidden());
+    };
+    let to = |key: String, name: &str, on: bool, team: String, run: Option<String>| {
+        Button::new(key, name).pressed(on).on_press(move |app: &mut Atrium, _: &mut Tx| app.graph.part = (Some(team.clone()), run.clone())).build(theme)
+    };
+    let mut bar = row().w_full().px(8.0).py(6.0).gap(6.0);
+    for each in &state.teams {
+        bar = bar.child(to(format!("team:{}", each.id), &each.input.name, each.id == team, each.id.clone(), None));
+    }
+    bar = bar.child(el().grow(1.0)).child(to("edit".into(), t().teams.pipes.views.flow, run.is_none(), team.clone(), None));
+    for each in state.runs.iter().filter(|run| run.team_id == team && run.ended != Some(true)) {
+        bar = bar.child(to(format!("run:{}", each.id), t().teams.pipes.views.runs, run.as_ref() == Some(&each.id), team.clone(), Some(each.id.clone())));
+    }
+    let shown = match run.as_ref().filter(|id| state.runs.iter().any(|run| run.id == **id)) {
+        Some(run) => self::run(app, run, cx),
+        None => editor(app, &team, cx),
+    };
+    col().key("graph").w_full().grow(1.0).min_h(0.0).child(bar).child(col().w_full().grow(1.0).min_h(0.0).padding(sizes::GAP).child(shown))
 }
