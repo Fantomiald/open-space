@@ -433,6 +433,8 @@ fn a_role_of_ones_own_is_removed_after_a_second_press_that_names_its_pipelines()
     bench.click("role-mission-team00000001");
     let ui = bench.rt.state.state.desk.ui();
     assert!(ui.teams_open && ui.team_id.as_deref() == Some("team00000001"), "its pipeline opens");
+    // the folders the page asks for as it opens
+    bench.said();
     bench.click("role-remove");
     assert_eq!(bench.said(), Vec::<Value>::new());
     assert!(bench.reads(&(t().teams.agents.used_in)("Release")));
