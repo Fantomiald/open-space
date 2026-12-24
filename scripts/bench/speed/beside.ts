@@ -68,6 +68,12 @@ export function table(page: Record<string, number>[], native: Record<string, num
   return ['| Figure | Page (today\'s app) | Native window | |', '|---|---|---|---|', ...rows.map((row) => row.line)].join('\n');
 }
 
+/** What --json writes. */
+export function figuresFile(base: Base, options: ReturnType<typeof parseBeside>, measured: object, sizes: object) {
+  const machine = { cpu: os.cpus()[0]?.model, cores: os.cpus().length, memoryGB: Math.round(os.totalmem() / 1_073_741_824), system: `${os.platform()} ${os.release()}` };
+  return `${JSON.stringify({ ...options, base: base.sha, machine, measured, sizes }, null, 2)}\n`;
+}
+
 const loud = (folder: string) => ({ cwd: folder, stdio: ['ignore', 'ignore', 'pipe'] }) as const;
 
 /** The release build of the native window that can be driven, under a name of its own: never one that opens a window. */
@@ -144,10 +150,9 @@ export async function beside(args: string[], project: string) {
   try {
     const { measured, sizes } = await measureBoth(here, project, base, options.rounds, options.minutes);
     const weighed = (side: keyof typeof measured) => measured[side].map((figures) => ({ ...figures, ...sizes[side] }));
-    const machine = { cpu: os.cpus()[0]?.model, cores: os.cpus().length, memoryGB: Math.round(os.totalmem() / 1_073_741_824), system: `${os.platform()} ${os.release()}` };
-    console.log(`Today's app is ${base.sha.slice(0, 8)} (${base.how}). ${options.rounds} rounds, ${options.minutes} min of writing each.\n`);
+    console.log(`Today's app is ${base.sha.slice(0, 8)} (${base.how}). Rounds: ${options.rounds}, each with ${options.minutes} min of writing each.\n`);
     console.log(table(weighed('page'), weighed('native')));
-    if (options.json) writeFileSync(options.json, `${JSON.stringify({ base: base.sha, ...options, machine, measured, sizes }, null, 2)}\n`);
+    if (options.json) writeFileSync(options.json, figuresFile(base, options, measured, sizes));
   } catch (error) {
     if (!here.interrupted()) console.error(`Could not measure: ${oneLine(error)}`);
     code = 2;

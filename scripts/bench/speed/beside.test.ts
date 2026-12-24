@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
-import { packageSizes, parseBeside, table } from './beside.ts';
+import { figuresFile, packageSizes, parseBeside, table } from './beside.ts';
 
 const scratch = mkdtempSync(path.join(os.tmpdir(), 'beside-test-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -49,4 +49,10 @@ test('the command reaches it, and refuses what it cannot take before anything is
   const run = spawnSync(process.execPath, [path.join(import.meta.dirname, 'compare.ts'), '--native', '--rounds', '0'], { encoding: 'utf8', timeout: 30_000 });
   assert.equal(run.status, 2, run.stderr);
   assert.match(run.stderr, /--rounds takes a whole number above 0\nusage: npm run speed -- --native/);
+});
+
+test('the file of figures names the commit measured against, not the words that asked for it', () => {
+  const said = JSON.parse(figuresFile({ sha: 'abc123', how: '--base main' }, { rounds: 1, minutes: 1, base: 'main', json: 'a.json' }, { page: [], native: [] }, { page: {}, native: {} })) as { base: string; rounds: number };
+  assert.equal(said.base, 'abc123');
+  assert.equal(said.rounds, 1);
 });
