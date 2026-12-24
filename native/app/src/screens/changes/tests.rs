@@ -67,6 +67,9 @@ impl Bench {
 
     fn draw(&mut self) {
         for _ in 0..4 {
+            self.rt.update(|app, tx| {
+                crate::poll(app, 1.0, tx);
+            });
             self.rt.frame(1.0 / 60.0);
             self.rt.settle_all();
         }
@@ -166,7 +169,8 @@ fn file(path: &str, status: &str, added: u64, removed: u64, patch: &str) -> Valu
 }
 
 const PATH: &str = "/w/shop/billing.ts";
-const BILLING: &str = "@@ -2,3 +2,3 @@ export function total\n   let sum = 0;\n-  sum += item.price;\n+  sum += item.price * item.quantity;\n@@ -40 +40 @@\n export const VAT = 0.2;\n";
+const BILLING: &str =
+    "@@ -2,3 +2,3 @@ export function total\n   let sum = 0;\n-  sum += item.price;\n+  sum += item.price * item.quantity;\n@@ -40 +40 @@\n export const VAT = 0.2;\n";
 
 fn billing() -> Value {
     file(PATH, "modified", 1, 1, BILLING)
@@ -625,7 +629,9 @@ fn a_short_diff_shows_forty_lines_then_the_rest() {
         rt.accessibility_json().to_string()
     };
     let tree = draw(&mut rt);
-    for words in ["Update(src/a.ts)", "Added 50 lines", "const v39 = 1;", "… +10 lines (show all)", "The rest of this diff is not kept.", "Update(b.ts)", "Added 1 line, removed 1 line"] {
+    for words in
+        ["Update(src/a.ts)", "Added 50 lines", "const v39 = 1;", "… +10 lines (show all)", "The rest of this diff is not kept.", "Update(b.ts)", "Added 1 line, removed 1 line"]
+    {
         assert!(tree.contains(words), "{words:?}: {tree}");
     }
     assert!(!tree.contains("const v40 = 1;"));
@@ -641,7 +647,9 @@ fn five_thousand_lines_open_and_scroll_without_waiting() {
     let lines: String = (0..5000).map(|i| format!("{}const value{i} = compute({i}, \"a string\") // and a comment\n", ['+', '-', ' '][i % 3])).collect();
     let patch = format!("@@ -1,3333 +1,3334 @@\n{lines}");
     let mut bench = Bench::new();
-    let said = json!({ "t": "changes", "sessionId": "a", "changes": { "files": [file("/w/big.ts", "modified", 1667, 1667, &patch)], "added": 1667, "removed": 1667, "touched": 1 } }).to_string();
+    let said =
+        json!({ "t": "changes", "sessionId": "a", "changes": { "files": [file("/w/big.ts", "modified", 1667, 1667, &patch)], "added": 1667, "removed": 1667, "touched": 1 } })
+            .to_string();
     let start = Instant::now();
     bench.rt.update(|app, tx| app.hear(News::Other(said), tx));
     bench.rt.frame(1.0 / 60.0);

@@ -375,7 +375,8 @@ fn pull_request(session: &Session, theme: &Theme) -> Option<El> {
     let facts = (!facts.is_empty()).then(|| row().w_full().gap(8.0).items_center().children(facts));
     let url = latest.url.clone();
     let card = col().key("changes-pr").w_full().padding(12.0).gap(4.0).border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2).hover_fill(c.tint_1).cursor(Cursor::Pointer);
-    let card = card.focus_ring(2.0, -2.0, c.focus).role("link").focusable(true).press_on_return().label(format!("#{} {}", latest.number, latest.title)).help(words.pull_request_open);
+    let card =
+        card.focus_ring(2.0, -2.0, c.focus).role("link").focusable(true).press_on_return().label(format!("#{} {}", latest.number, latest.title)).help(words.pull_request_open);
     Some(card.child(title).children(facts).on_press(move |_: &mut Atrium, tx: &mut Tx| drop(tx.open_url(&url))))
 }
 

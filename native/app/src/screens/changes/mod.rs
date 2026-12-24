@@ -9,7 +9,8 @@ mod short;
 mod tests;
 mod view;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use atrium_core::Part;
 use atrium_core::protocol::{ClientMessage, Event, Session};
@@ -20,7 +21,7 @@ use atrium_core::state::thread::diff::{
 };
 use atrium_core::state::{Change, desk, store};
 use atrium_core::words::t;
-use rune::{Cx, El, TextEdit, Tx};
+use rune::{Cx, El, TextEdit, Tx, col};
 use serde_json::{Map, Value, json};
 
 use crate::screens::shared::marks::can;
@@ -37,6 +38,8 @@ const KEPT: &str = "lineComments";
 pub struct Changes {
     /// by session
     views: BTreeMap<String, View>,
+    /// the sessions whose panel was drawn: what they changed is asked for
+    drawn: RefCell<BTreeSet<String>>,
     comments: Comments,
     /// what was remembered of the comments has been read
     loaded: bool,
@@ -206,17 +209,23 @@ fn refresh(app: &mut Atrium, id: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.send(&message));
 }
 
-/// Asks for the sessions in a window, as the page does: when it opens, after each turn, once their machine is back.
+/// The turn a session is at, on the connection it is reached by: none while its machine does not answer.
+fn moment(app: &Atrium, id: &str) -> Option<(u64, u64)> {
+    let session = session(app, id)?;
+    Some((reach_of(&app.state.store, session.machine.as_deref())?, session.turns))
+}
+
+/// Asks for the sessions whose panel is shown, as the page does: when it opens, after each turn, once their machine is
+/// back.
 fn ask(app: &mut Atrium) {
     if app.state.store.connection() != store::Connection::Live {
         return;
     }
-    for id in app.state.desk.held().to_vec() {
-        let Some(session) = session(app, &id) else { continue };
-        let (reach, turns) = (reach_of(&app.state.store, session.machine.as_deref()), session.turns);
-        let Some(now) = reach.map(|reach| (reach, turns)) else { continue };
+    let drawn = app.changes.drawn.borrow().iter().filter(|id| app.state.desk.held().contains(id)).cloned().collect::<Vec<_>>();
+    for id in drawn {
+        let Some(now @ (reach, turns)) = moment(app, &id) else { continue };
         let view = app.changes.views.entry(id.clone()).or_default();
-        if view.asked != Some(now) && window_asks(&id, reach, Some(turns), false).iter().all(|message| app.outbox.send(message)) {
+        if view.asked != Some(now) && window_asks(&id, Some(reach), Some(turns), false).iter().all(|message| app.outbox.send(message)) {
             view.asked = Some(now);
         }
     }
@@ -227,7 +236,10 @@ fn show(app: &mut Atrium, id: &str, answer: Answer, tx: &mut Tx) {
     let files: Vec<Lines> = answer.files.iter().map(Lines::of).collect();
     let there = |key: &str| files.iter().any(|file| file.keys.iter().flatten().any(|line| line == key));
     let gone = editing(app, id).map(LineComment::key).is_some_and(|key| !there(&key) && !left(app, id).iter().any(|comment| comment.key() == key));
+    let now = moment(app, id);
     let view = app.changes.views.entry(id.to_owned()).or_default();
+    // whoever asked, it is known for now
+    view.asked = now;
     view.files = files;
     view.answer = Some(answer);
     if gone {
@@ -281,6 +293,7 @@ fn forget(app: &mut Atrium, tx: &mut Tx) {
     let waited = |id: &str| machine_of(id).and_then(|machine| store.machine(machine)).is_some_and(|machine| machine.heard.is_none() || reach_of(store, machine_of(id)).is_none());
     let there = |id: &str| store.sessions().iter().any(|session| session.id == id) || waited(id);
     app.changes.views.retain(|id, _| there(id));
+    app.changes.drawn.borrow_mut().retain(|id| there(id));
     let ids: Vec<String> = app.changes.comments.sessions().map(str::to_owned).collect();
     let kept: Vec<&str> = ids.iter().map(String::as_str).filter(|id| there(id)).collect();
     if app.changes.editing.as_ref().is_some_and(|(id, _)| !there(id)) {
@@ -463,10 +476,26 @@ impl Place for Changes {
             show(app, &id, answer, tx);
         }
     }
+
+    fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
+        // a panel drawn for the first time
+        let new = app.changes.drawn.borrow().iter().any(|id| app.changes.views.get(id).is_none_or(|view| view.asked.is_none()));
+        if new {
+            ask(app);
+        }
+        false
+    }
 }
 
 impl Panel for Changes {
     fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
-        view::panel_of(app, id, cx)
+        if !app.changes.drawn.borrow().contains(id) {
+            app.changes.drawn.borrow_mut().insert(id.to_owned());
+            // it is asked for at the next frame
+            if let Some(waker) = &app.waker {
+                waker();
+            }
+        }
+        col().key("diff").w_full().grow(1.0).min_h(0.0).child(view::panel_of(app, id, cx))
     }
 }

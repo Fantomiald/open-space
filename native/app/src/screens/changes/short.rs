@@ -72,6 +72,8 @@ fn token(kind: Syntax, theme: &Theme) -> Option<Color> {
         Syntax::Regex | Syntax::Link => Some(c.peer),
         Syntax::Comment | Syntax::Punctuation | Syntax::Operator => Some(c.text_muted),
         Syntax::Type => Some(c.working),
+        Syntax::Number => Some(c.permission),
+        Syntax::Property => Some(c.text),
         Syntax::Heading => Some(c.accent),
         Syntax::Deleted => Some(c.error),
         _ => None,
