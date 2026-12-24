@@ -420,14 +420,8 @@ fn an_agent_is_asked_with_its_own_model_and_options() {
 fn what_is_chosen_in_the_settings_leaves_with_the_session() {
     let mut desk = Desk::new(hello(json!({})));
     desk.act(|app, _| {
-        let change = TuneChange {
-            model: Some("haiku".into()),
-            effort: Some("".into()),
-            ultracode: Some(true),
-            fast_mode: Some(true),
-            permission_mode: Some("plan".into()),
-            options: None,
-        };
+        let change =
+            TuneChange { model: Some("haiku".into()), effort: Some("".into()), ultracode: Some(true), fast_mode: Some(true), permission_mode: Some("plan".into()), options: None };
         tune(app, Tuned::Change(change));
         tune(app, Tuned::Account("work".into()));
     });

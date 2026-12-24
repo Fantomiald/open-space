@@ -59,7 +59,8 @@ pub fn launcher(app: &Atrium, replacing: Option<&str>, cx: &mut Cx<Atrium>) -> E
     page = page.child(intro(replacing, frame, theme)).child(field_box(app, &now, frame, cx));
     let note = now.note();
     if !note.is_empty() {
-        page = page.child(el().key("launcher-note").px(8.0).role("status").label(note.clone()).child(text(note).font(sizes::SMALL).color(c.text_muted).wrap().w_full().a11y_hidden()));
+        page =
+            page.child(el().key("launcher-note").px(8.0).role("status").label(note.clone()).child(text(note).font(sizes::SMALL).color(c.text_muted).wrap().w_full().a11y_hidden()));
     }
     page = page.children(under(app, &now, frame));
     if let Some(repo) = now.repo.filter(|repo| !now.resuming() && now.team.is_none() && repo.merged >= TO_TIDY) {
@@ -100,12 +101,19 @@ fn intro(replacing: Option<&str>, frame: Frame, theme: &Theme) -> El {
     let light = [(0.0, c.text.alpha(0.0)), (0.7, c.text.alpha(0.0)), (0.8, c.text.alpha(0.15)), (0.88, c.text.alpha(0.85)), (0.93, c.text.alpha(0.0)), (1.0, c.text.alpha(0.0))];
     let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
     let shade = Shadow { y: 8.0, blur: 24.0, spread: -8.0, color: c.shade_3, inset: false, ..edge };
-    let mark = el().size(side, side).center().radius(radius).fill(c.tint_1).box_shadow(shade).box_shadow(edge).child(atrium(mark).color(c.text)).child(fibre(&light, 1.0, radius, 4.0));
+    let mark =
+        el().size(side, side).center().radius(radius).fill(c.tint_1).box_shadow(shade).box_shadow(edge).child(atrium(mark).color(c.text)).child(fibre(&light, 1.0, radius, 4.0));
     let size = if frame.compact || frame.low { sizes::TEXT_XL } else { 28.0 };
     let title = text(words.title).font(TextStyle::new(size, sizes::SEMIBOLD).lh(size * 1.2).tracking(size * -0.025)).color(c.text).wrap();
     let title = el().role("heading").label(words.title).child(title.a11y_hidden());
     let mut intro = col().key("launcher-intro").w_full().items_center().gap(if frame.compact { 12.0 } else { 16.0 });
-    intro = intro.pb(if frame.low { 4.0 } else if frame.compact { 8.0 } else { 12.0 });
+    intro = intro.pb(if frame.low {
+        4.0
+    } else if frame.compact {
+        8.0
+    } else {
+        12.0
+    });
     if !frame.low {
         intro = intro.child(mark.a11y_hidden());
     }
@@ -138,7 +146,7 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
     // under the words too, a press is for the field
     let field = field.cursor(Cursor::Text).on_press(|_: &mut Atrium, tx: &mut Tx| tx.focus(FIELD, false)).focusable(false).role("presentation");
 
-    let mut options = row().key("launcher-options").w_full().items_center().gap(4.0).pt(8.0).px(10.0).pb(10.0);
+    let mut options = row().key("launcher-options").w_full().items_center().gap(4.0).pt(12.0).px(10.0).pb(10.0);
     if now.team.is_none() {
         options = options.child(add_menu(theme));
     }
@@ -294,7 +302,9 @@ fn under(app: &Atrium, now: &Choice, frame: Frame) -> Option<El> {
     }
     let mut line = row().w_full().min_h(sizes::HEIGHT).px(4.0).gap(12.0).items_center().child(place).children(section(app, theme));
     // on, it says much: a line of its own
-    let below = if now.isolated { isolate } else {
+    let below = if now.isolated {
+        isolate
+    } else {
         line = line.children(isolate);
         None
     };
@@ -302,7 +312,7 @@ fn under(app: &Atrium, now: &Choice, frame: Frame) -> Option<El> {
         let hint = row().gap(4.0).items_center().child(kbd(&quick_keys(app), false, theme)).child(text(words.start_now_short).font(sizes::SMALL).color(c.text_faint));
         line = line.child(el().grow(1.0)).child(hint);
     }
-    Some(col().key("launcher-under").w_full().gap(8.0).child(line).children(below))
+    Some(col().key("launcher-under").w_full().gap(8.0).child(line).children(below.map(|pill| el().w_full().px(4.0).child(pill))))
 }
 
 /// The section of the list it will be filed in: a press files it nowhere.
@@ -319,7 +329,12 @@ fn section(app: &Atrium, theme: &Theme) -> Option<El> {
 
 fn branch_name(name: &str, theme: &Theme) -> El {
     let c = &theme.colors;
-    el().px(4.0).radius(sizes::RADIUS_XS).fill(c.tint_1).min_w(0.0).shrink().child(text(name.to_owned()).font(MONO).color(c.text_secondary).truncate())
+    el().px(4.0)
+        .radius(sizes::RADIUS_XS)
+        .fill(c.tint_1)
+        .min_w(0.0)
+        .shrink()
+        .child(text(name.to_owned()).font(MONO).color(c.text_secondary).truncate().max_w(200.0).help(name.to_owned()))
 }
 
 fn link(key: &str, words: &str, theme: &Theme) -> El {
@@ -336,8 +351,8 @@ fn isolate(now: &Choice, repo: &FolderRepo, frame: Frame, theme: &Theme) -> El {
     let small = |words: String| text(words).font(sizes::SMALL).color(c.text_muted);
     let toggle = switch("launcher-isolate", words.title, now.isolated).on_change(|app: &mut Atrium, on, _| tune(app, crate::screens::menus::Tuned::Isolated(on))).build(theme);
     let title = text(words.title).font(sizes::LABEL).color(c.text_secondary).a11y_hidden();
-    let mut pill = col().key("launcher-isolation").role("region").label(words.title).px(8.0).py(5.0).gap(4.0).radius(sizes::RADIUS_MD).border(sizes::BORDER, c.tint_3);
-    pill = if now.isolated || frame.compact { pill.w_full() } else { pill.w_fit() };
+    let pill = col().key("launcher-isolation").role("region").label(words.title).px(8.0).py(5.0).gap(4.0).radius(sizes::RADIUS_MD).border(sizes::BORDER, c.tint_3);
+    let pill = if now.isolated || frame.compact { pill.w_full() } else { pill.w_fit() };
     let why = match now.taken.split_first() {
         Some((first, others)) => (words.busy)(&first.name, others.len() as f64, folder),
         None => words.alone.to_owned(),
@@ -350,8 +365,12 @@ fn isolate(now: &Choice, repo: &FolderRepo, frame: Frame, theme: &Theme) -> El {
     let slug = work_slug(now.text());
     let preview = if slug.is_empty() { format!("{BRANCH_PREFIX}…") } else { format!("{BRANCH_PREFIX}…-{slug}") };
     let base = now.base().to_owned();
-    let mut starts = row().w_full().gap(4.0).items_center().flex_wrap();
-    starts = starts.child(small((words.starts_on)(None))).child(branch_name(&preview, theme)).child(small(words.from.trim_start_matches([',', ' ']).to_owned())).child(branch_name(&base, theme));
+    let mut starts = row().gap(4.0).items_center();
+    starts = starts
+        .children(frame.compact.then(|| small((words.starts_on)(None))))
+        .child(branch_name(&preview, theme))
+        .child(small(words.from.trim_start_matches([',', ' ']).to_owned()))
+        .child(branch_name(&base, theme));
     if repo.branches.len() > 1 {
         let change = headless::Button::new(link("launcher-base-trigger", words.change, theme).help(words.change_title)).label(words.change).build();
         starts = starts.child(menu_under("launcher-base", change, |app| {
@@ -364,11 +383,14 @@ fn isolate(now: &Choice, repo: &FolderRepo, frame: Frame, theme: &Theme) -> El {
             })
         }));
     }
-    pill = pill.child(head).child(small(why).wrap().w_full()).child(starts);
-    if repo.dirty > 0 {
-        pill = pill.child(small((words.dirty)(repo.dirty as f64, folder)).color(c.permission).wrap().w_full());
+    let dirty = (repo.dirty > 0).then(|| (words.dirty)(repo.dirty as f64, folder));
+    if frame.compact {
+        let dirty = dirty.map(|dirty| small(dirty).color(c.permission).wrap().w_full());
+        return pill.child(head).child(small(why).wrap().w_full()).child(starts.w_full().flex_wrap()).children(dirty);
     }
-    pill
+    // one line, as on the page; what is cut is whole when pointed at, and the way to another branch is never cut
+    let cut = |words: String| small(words.clone()).truncate().shrink().min_w(0.0).help(words);
+    pill.child(head.child(cut(format!("{why} {}", (words.starts_on)(None)))).child(starts).children(dirty.map(|dirty| cut(dirty).color(c.permission))))
 }
 
 fn tidy(now: &Choice, repo: &FolderRepo, theme: &Theme) -> El {
@@ -376,7 +398,9 @@ fn tidy(now: &Choice, repo: &FolderRepo, theme: &Theme) -> El {
     let words = &t().branches.launcher;
     let (cwd, machine) = (now.cwd.clone(), now.machine.map(str::to_owned));
     let action = link("launcher-tidy", words.tidy_action, theme);
-    let action = headless::Button::new(action).label(words.tidy_action).on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_branches(Some(&cwd), machine.as_deref())));
+    let action = headless::Button::new(action)
+        .label(words.tidy_action)
+        .on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_branches(Some(&cwd), machine.as_deref())));
     let line = row().key("launcher-to-tidy").w_full().px(8.0).gap(8.0).items_center().child(icons::sized(icons::clean(), sizes::ICON_XS).color(c.text_muted));
     line.child(text((words.tidy)(repo.merged as f64, folder_name(&repo.root))).font(sizes::SMALL).color(c.text_muted).wrap().shrink()).child(action.build())
 }
@@ -387,8 +411,14 @@ fn resume(app: &Atrium, now: &Choice, frame: Frame, cx: &Cx<Atrium>) -> El {
     let c = &theme.colors;
     let words = &t().composer.launcher;
     let title = el().role("heading").label(words.resume).child(text(words.resume).font(sizes::LABEL).color(c.text_muted).a11y_hidden());
-    let head = row().w_full().min_h(sizes::HEIGHT).pl(4.0).gap(12.0).items_center().justify_between();
-    let section = col().key("launcher-resume").role("region").w_full().gap(4.0).pt(if frame.low { 8.0 } else if frame.compact { 14.0 } else { 24.0 });
+    let head = row().w_full().min_h(sizes::HEIGHT).mb(4.0).pl(4.0).gap(12.0).items_center().justify_between();
+    let section = col().key("launcher-resume").role("region").w_full().gap(4.0).pt(if frame.low {
+        20.0
+    } else if frame.compact {
+        24.0
+    } else {
+        36.0
+    });
     let said = |words: String| {
         let line = text(words.clone()).font(sizes::BODY).color(c.text_muted).wrap().w_full().a11y_hidden();
         el().key("launcher-resume-status").role("status").label(words).w_full().px(4.0).py(12.0).child(line)
@@ -413,13 +443,15 @@ fn resume(app: &Atrium, now: &Choice, frame: Frame, cx: &Cx<Atrium>) -> El {
     let whole = app.new_session.chosen.all_shown || looked;
     let shown = if whole { found.len() } else { found.len().min(RESUME_SHOWN) };
     let rows = found[..shown].iter().map(|conversation| conversation_row(app, conversation, frame));
-    let section = section.child(col().key("launcher-resume-list").role("list").w_full().gap(1.0).children(rows));
+    let section = section.child(col().key("launcher-resume-list").role("list").mx(-8.0).gap(1.0).children(rows));
     if shown == found.len() {
         return section;
     }
     let others = (words.see_others)((found.len() - shown) as f64);
-    let more = Button::new("launcher-resume-more", others).tone(Tone::Quiet).on_press(|app: &mut Atrium, _: &mut Tx| app.new_session.chosen.all_shown = true);
-    section.child(row().w_full().child(more.build(theme)))
+    let body = row().h(sizes::HEIGHT).mt(4.0).px(4.0).items_center().radius(sizes::RADIUS_MD).hover_fill(c.tint_1).cursor(Cursor::Pointer).hover_group();
+    let body = body.child(text(others.clone()).font(sizes::SMALL).color(c.text_muted).group_color(c.text).a11y_hidden());
+    let more = headless::Button::new(ring(body, theme).key("launcher-resume-more")).label(others).on_press(|app: &mut Atrium, _: &mut Tx| app.new_session.chosen.all_shown = true);
+    section.child(row().w_full().child(more.build()))
 }
 
 fn find(app: &Atrium, frame: Frame) -> El {
@@ -434,7 +466,16 @@ fn find(app: &Atrium, frame: Frame) -> El {
         .on_edit(|app: &mut Atrium| &mut app.new_session.find)
         .on_change(|app: &mut Atrium, _: &mut Tx| app.new_session.followed = false);
     let input = input.build().role("searchbox").color(c.text).no_focus_ring().spellcheck(false).grow(1.0).min_w(0.0);
-    let ground = row().key("launcher-find-box").h(sizes::HEIGHT).shrink().px(8.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).focus_within_ring(1.0, -1.0, c.tint_3).on_focus_within_change(|app: &mut Atrium, on, _: &mut Tx| app.new_session.finding = on);
+    let ground = row()
+        .key("launcher-find-box")
+        .h(sizes::HEIGHT)
+        .shrink()
+        .px(8.0)
+        .gap(6.0)
+        .items_center()
+        .radius(sizes::RADIUS_MD)
+        .focus_within_ring(1.0, -1.0, c.tint_3)
+        .on_focus_within_change(|app: &mut Atrium, on, _: &mut Tx| app.new_session.finding = on);
     let ground = if used { ground.w(288.0).fill(c.tint_1) } else { ground.w(if frame.compact { 160.0 } else { 208.0 }).hover_fill(c.tint_1) };
     ground.child(icons::sized(icons::search(), sizes::ICON_SM).color(c.text_muted)).child(input)
 }
@@ -474,11 +515,7 @@ fn conversation_row(app: &Atrium, conversation: &Conversation, frame: Frame) -> 
         said.push(found.text.clone());
         body = body.child(snippet(&format!("launcher-match-{id}"), &found.text, found.start as usize, found.length as usize, sizes::SMALL, c.text_muted, theme).a11y_hidden());
     }
-    body = if on {
-        body.fill(c.tint_2).box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_3, inset: true })
-    } else {
-        body.hover_fill(c.tint_1)
-    };
+    body = if on { body.fill(c.tint_2).box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_3, inset: true }) } else { body.hover_fill(c.tint_1) };
     let press = id.clone();
     let button = headless::Button::new(ring(body, theme).key(format!("launcher-resume-{id}"))).label(said.join(", ")).pressed(on);
     el().role("listitem").w_full().child(button.on_press(move |app: &mut Atrium, tx: &mut Tx| pick_conversation(app, &press, tx)).build())
