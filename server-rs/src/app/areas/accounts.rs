@@ -903,15 +903,27 @@ impl Accounts {
         Ok(())
     }
 
-    /// The sections of the list, without the sessions no longer open.
-    fn keep_sections(&self) {
+    /// The sections of the list, without the sessions no longer open nor the runs forgotten.
+    pub fn keep_sections(&self) {
         let Some(app) = self.hub.app() else { return };
         spawn_local(async move {
+            // before the pipelines are read, every run would look forgotten: the start cleans up once it is done
+            if !app.ready() {
+                return;
+            }
             let Some(current) = app.hub.settings.borrow().preferences.list_sections.clone() else { return };
             let open: HashSet<String> = app.sessions.manager.list().into_iter().map(|session| session.id).collect();
-            // the pipelines are not plugged in: what a run is filed under stays
-            let filed = current.placed.iter().map(|(key, _)| key.to_owned()).chain(current.pinned.iter().flatten().cloned());
-            let runs: Record<Vec<String>> = filed.filter_map(|key| key.strip_prefix("run:").map(|run| (run.to_owned(), Vec::new()))).collect();
+            let runs: Record<Vec<String>> = app
+                .automation
+                .teams()
+                .state()
+                .runs
+                .into_iter()
+                .map(|run| {
+                    let members = run.members.into_iter().filter_map(|member| member.session_id);
+                    (run.id, run.lead_session_id.into_iter().chain(members).collect())
+                })
+                .collect();
             let kept = keep_open_sessions(&current, &open, &runs);
             if kept != current
                 && let Err(error) = app.accounts.apply_preferences(PartialPreferences { list_sections: Some(kept), ..PartialPreferences::default() }).await
@@ -1208,7 +1220,10 @@ impl Area for Accounts {
                 // what the user just filed, the tag rules leave there
                 if let (Some(after), Some(app)) = (after, self.hub.app()) {
                     let moved = before.iter().chain(after.iter()).map(|(id, _)| id).filter(|id| before.get(id) != after.get(id));
-                    moved.for_each(|id| app.sessions.manager.section_by_hand(id));
+                    moved.for_each(|id| match id.strip_prefix("run:") {
+                        Some(run) => app.automation.teams().section_by_hand(run),
+                        None => app.sessions.manager.section_by_hand(id),
+                    });
                 }
             }
             M::RenameTag { from: old, to } => self.rename_tag(&old, &to).await?,

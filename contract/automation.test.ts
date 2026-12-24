@@ -353,3 +353,47 @@ test('runs and pipelines wait for a place when all are taken, the user keeps the
   await runWhere(page, runId, 'the lead to start', (run) => run.leadSessionId);
   await at(page, runId, 'ada', 'done');
 });
+
+test('a webhook may name the account of an agent by its email', LIMIT, async (t) => {
+  const { server, page } = await office(t);
+  await page.wait('accounts', { accounts: { 0: { email: 'dev@example.com' } } });
+  const team: TeamInput = { ...DEFAULT_TEAM, name: 'Build', cwd: server.work, lead: { ...DEFAULT_LEAD, name: 'Paula' }, members: [member('ada', 'Ada', [])] };
+  page.send({ t: 'saveTeam', team });
+  const saved = await told(page, 'teams', 'the pipeline', (state) => state.teams[0]);
+  const trigger = await saveTrigger(page, server, { team: saved.id, launchChoices: true });
+  const call = async (account: string) => {
+    const body = JSON.stringify({ members: [{ name: 'Ada', account }] });
+    const answer = await fetch(`http://127.0.0.1:${server.hooksPort}/hooks/${trigger.id}/${trigger.token}`, { method: 'POST', body, signal: AbortSignal.timeout(30_000) });
+    return [answer.status, await answer.text()];
+  };
+  const [refused, why] = await call('nobody@example.com');
+  assert.equal(refused, 400, String(why));
+  const [taken, said] = await call('DEV@example.com');
+  assert.equal(taken, 202, String(said));
+});
+
+test('a run is filed in the sections of the list as a whole, by hand too, until it is forgotten', LIMIT, async (t) => {
+  const { server, page } = await office(t);
+  const runId = await launch(page, server, [member('ada', 'Ada', [])]);
+  const run = await runWhere(page, runId, 'Ada to start', (each) => memberOf(each, 'ada').sessionId);
+  const ada = memberOf(run, 'ada').sessionId!;
+  const sections = [{ id: 'work', name: 'Work' }];
+  const file = async (on: Page, placed: Record<string, string>) => {
+    const from = on.send({ t: 'preferences', preferences: { listSections: { sections, placed } } });
+    await on.wait('preferences', { preferences: { listSections: { placed } } }, from);
+  };
+  await file(page, { [`run:${runId}`]: 'work' });
+  await runWhere(page, runId, 'it to be kept as filed by hand', (each) => each.manual?.section);
+
+  // one of its sessions placed on its own: the next start gives the place to the run
+  await file(page, { [ada]: 'work' });
+  await page.wait('ev', { sessionId: ada, ev: { k: 'end', ok: true } });
+  await server.restart();
+  const again = await server.connect();
+  const hello = await again.wait('hello');
+  assert.deepEqual(hello.preferences.listSections?.placed, { [`run:${runId}`]: 'work' });
+
+  again.send({ t: 'haltTeamRun', runId });
+  const from = again.send({ t: 'forgetTeamRun', runId });
+  await again.wait('preferences', { preferences: { listSections: { placed: {} } } }, from);
+});

@@ -510,6 +510,10 @@ impl Area for Automation {
             M::ForgetTeamRun { run_id } => {
                 self.forget_team_sessions(&teams.forget(&run_id)).await;
                 self.team_keys.borrow_mut().remove(&run_id);
+                // a run with no session left open leaves the sections too
+                if let Some(app) = self.hub.app() {
+                    app.accounts.keep_sections();
+                }
             }
             M::RenameTeamRun { run_id, name } => teams.rename(&run_id, &name),
             M::TagTeamRun { run_id, tags } => teams.set_tags(&run_id, &tags, true),
