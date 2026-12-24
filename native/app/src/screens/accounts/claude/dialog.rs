@@ -64,12 +64,13 @@ impl Adder {
     }
 }
 
-pub fn add(app: &mut Atrium, _: &mut Tx) {
+/// "Add an account" was pressed in the settings.
+pub fn add(app: &mut Atrium) {
     app.claude.adder = Adder { step: Some(Step::What), ..Adder::default() };
 }
 
 /// The dialog on a key account: its key is never sent back by the server, so never shown.
-pub fn edit(app: &mut Atrium, id: &str, _: &mut Tx) {
+pub fn edit(app: &mut Atrium, id: &str) {
     let Some(own) = read::find(app, id).and_then(|account| account.api.clone()) else { return };
     let models = [own.models.opus, own.models.sonnet, own.models.haiku].map(TextEdit::new);
     let budget = if own.budget > 0.0 { own.budget.to_string() } else { String::new() };

@@ -124,7 +124,7 @@ pub fn section(app: &Atrium, look: RowLook, cx: &mut Cx<Atrium>) -> Option<El> {
     rows.extend(visible(app, &order.first).then(|| line(app, &order, &order.first, true, look)));
     rows.extend(order.shown.iter().map(|relay| carried(app, &order, relay, &heights, line(app, &order, relay, true, look))));
     rows.extend(order.unused.iter().map(|relay| line(app, &order, relay, false, look)));
-    Some(panel::group("providerFallbackOrder", Some(t().common.accounts.agents.relays), rows, false, look, &app.look.theme))
+    Some(look.group("providerFallbackOrder", Some(t().common.accounts.agents.relays), rows, &app.look.theme))
 }
 
 fn key(relay: &str) -> String {

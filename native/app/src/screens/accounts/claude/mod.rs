@@ -54,7 +54,11 @@ impl Place for Claude {
     }
 
     fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
-        relay::poll(app)
+        let adds = std::mem::take(&mut app.settings.adding);
+        if adds {
+            dialog::add(app);
+        }
+        relay::poll(app) | adds
     }
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
@@ -92,12 +96,7 @@ pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     panel::panel(app, cx)
 }
 
-/// Opens the dialog that adds an account or an agent.
-pub fn add(app: &mut Atrium, tx: &mut Tx) {
-    dialog::add(app, tx);
-}
-
-/// Closes it: an agent of the catalogue was added.
+/// Closes the dialog that adds one: an agent of the catalogue was added.
 pub fn added(app: &mut Atrium) {
     dialog::close(app);
 }

@@ -444,7 +444,7 @@ fn actions(app: &Atrium, account: &AccountInfo, removing: bool) -> Sheet {
             false,
             Rc::new(move |app, tx| {
                 close(app, tx);
-                dialog::edit(app, &edited, tx);
+                dialog::edit(app, &edited);
             }),
         ));
     }

@@ -7,28 +7,35 @@ use atrium_core::rules::providers::agent_clis;
 use atrium_core::state::accounts::agents::agent_default;
 use atrium_core::state::accounts::spend::{amount_text, uncounted_text};
 use atrium_core::words::t;
-use rune::{Cx, El, Key, KeyEvent, LiveRegion, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, LiveRegion, TextStyle, Tx, col, row, text};
 
 use super::menu::{self, Kind};
 use super::{AccountField, account_field, keep, read, relay, tell};
 use crate::kit::{Button, Choice, Field, icon_button, segmented, switch};
+use crate::screens::settings::main::look;
 use crate::screens::shared::marks::account_meter;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
 const MAX_NAME: usize = 40;
 
-/// How wide the window is: under 960 points the meters go below, under 640 the lines go to the edges.
+/// How wide the window is.
 #[derive(Clone, Copy)]
 pub struct RowLook {
+    /// the meters go below
     narrow: bool,
+    /// the lines go to the edges
     phone: bool,
 }
 
 impl RowLook {
     pub fn pad(self, line: El) -> El {
         let line = line.min_h(56.0);
-        if self.phone { line.px(24.0).py(12.0) } else { line.py(14.0) }
+        if self.phone { line.px(look::PHONE_SIDE).py(12.0) } else { line.py(14.0) }
+    }
+
+    pub fn group(self, id: &str, title: Option<&str>, rows: Vec<El>, theme: &Theme) -> El {
+        look::group(id, title, look::rows(rows, theme, self.phone), title.is_none(), theme, self.phone)
     }
 }
 
@@ -40,24 +47,6 @@ pub fn row_key(id: &str) -> String {
 /// Whether new sessions start on it, and not on an agent.
 pub fn is_default(app: &Atrium, id: &str) -> bool {
     agent_default(read::preferences(app), &app.state.store.home(None).worker_status).is_none() && id == read::default_account(app)
-}
-
-/// A title, and rows with a hairline between them.
-pub fn group(id: &str, title: Option<&str>, rows: Vec<El>, first: bool, look: RowLook, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let line = |color| el().w_full().h(1.0).fill(color);
-    let title = title.map(|title| {
-        let head = text(title.to_owned()).font(TextStyle::new(sizes::TEXT_LG, sizes::SEMIBOLD).lh(24.0)).color(c.text).role("heading");
-        let head = row().key(format!("group-{id}")).w_full().child(head);
-        if look.phone { head.px(24.0).pt(24.0) } else { head.pt(if first { 32.0 } else { 40.0 }) }
-    });
-    let top = if title.is_none() && !look.phone { 12.0 } else { 0.0 };
-    let mut body = col().w_full().children((!look.phone).then(|| line(c.tint_4)));
-    for (at, one) in rows.into_iter().enumerate() {
-        body = body.children((at > 0).then(|| line(if look.phone { c.border } else { c.tint_1 }))).child(one);
-    }
-    body = body.children(look.phone.then(|| line(c.border)));
-    col().w_full().role("group").pt(top).gap(if look.phone { 4.0 } else { 12.0 }).children(title).child(body)
 }
 
 /// A few words after a name, in red for what warns.
@@ -84,17 +73,17 @@ fn said_under(title: El, hint: &str, more: Vec<El>, theme: &Theme) -> El {
 pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let width = cx.window_width();
-    let look = RowLook { narrow: width <= 960.0, phone: width <= 640.0 };
+    let size = RowLook { narrow: width <= look::NARROW, phone: width <= look::PHONE };
     let sorted = read::default_first(app);
     let (keys, plans): (Vec<&AccountInfo>, _) = sorted.into_iter().partition(|account| account.api.is_some());
-    let rows = plans.into_iter().chain(keys).map(|account| account_row(app, account, look, cx)).collect();
-    let mut all = vec![group("accounts", None, rows, true, look, theme)];
-    all.extend(at_limit(app, look, cx));
-    all.extend(relay::section(app, look, cx));
+    let rows = plans.into_iter().chain(keys).map(|account| account_row(app, account, size, cx)).collect();
+    let mut all = vec![size.group("accounts", None, rows, theme)];
+    all.extend(at_limit(app, size, cx));
+    all.extend(relay::section(app, size, cx));
     col().w_full().children(all)
 }
 
-fn account_row(app: &Atrium, account: &AccountInfo, look: RowLook, cx: &mut Cx<Atrium>) -> El {
+fn account_row(app: &Atrium, account: &AccountInfo, size: RowLook, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts;
@@ -154,17 +143,17 @@ fn account_row(app: &Atrium, account: &AccountInfo, look: RowLook, cx: &mut Cx<A
     let more = more.build(theme).expanded(open);
 
     let mut line = row().w_full().gap(16.0).items_center().child(read::account_badge(account, 36.0, theme)).child(words_of);
-    if !look.narrow {
+    if !size.narrow {
         line = line.child(col().w(304.0).children(meters.clone()));
     }
     let mut body = col().w_full().justify_center().gap(4.0).child(line.child(more));
-    if look.narrow {
+    if size.narrow {
         body = body.children(meters.map(|meters| col().w_full().pl(52.0).pr(8.0).child(meters)));
     }
     if read::moved(account) {
         body = body.child(moved(account, &key, theme));
     }
-    look.pad(body.key(key))
+    size.pad(body.key(key))
 }
 
 /// Signed in as another email: nothing runs on it until the user says that it is meant.
@@ -221,24 +210,24 @@ fn renamed(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn at_limit(app: &Atrium, look: RowLook, cx: &mut Cx<Atrium>) -> Option<El> {
+fn at_limit(app: &Atrium, size: RowLook, cx: &mut Cx<Atrium>) -> Option<El> {
     let theme = &app.look.theme;
     let words = &t().common.accounts;
     let preferences = read::preferences(app);
     let several = app.state.accounts.accounts().len() > 1;
     let ready = agent_clis(preferences.agents.as_deref().unwrap_or_default()).iter().any(|cli| read::is_ready(app, cli));
-    let setting = |id: &str, title: &str, hint: &str, control: El, beside: bool| {
-        let body = col().key(format!("setting-{id}")).w_full().justify_center().gap(4.0);
-        let said = said(title, false, vec![], hint, vec![], theme);
-        look.pad(if look.phone && !beside { body.child(said).child(control) } else { body.child(row().w_full().gap(32.0).items_center().child(said).child(control)) })
-    };
+    let setting = |id: &str, title: &str, hint: &str, control: El| look::Row::new(id, title).hint(hint, theme).control(control);
     let mut rows = vec![];
     if several {
         let on = preferences.account_fallback != Some(false);
         let change = |app: &mut Atrium, on, tx: &mut Tx| {
             keep(app, Preferences { account_fallback: Some(on), ..Preferences::default() }, tx);
         };
-        rows.push(setting("accountFallback", words.fallback, words.fallback_hint, switch("account-fallback", words.fallback, on).on_change(change).build(theme), true));
+        rows.push(
+            setting("accountFallback", words.fallback, words.fallback_hint, switch("account-fallback", words.fallback, on).on_change(change).build(theme))
+                .beside()
+                .build(theme, size.phone, false),
+        );
     }
     if ready {
         let words = &words.agents;
@@ -247,7 +236,7 @@ fn at_limit(app: &Atrium, look: RowLook, cx: &mut Cx<Atrium>) -> Option<El> {
         let choice = choice.on_choose(|app: &mut Atrium, at, tx| {
             keep(app, Preferences { provider_fallback: Some(at == 1), ..Preferences::default() }, tx);
         });
-        rows.push(setting("providerFallback", words.at_limit, words.at_limit_hint, choice.build(theme), false));
+        rows.push(setting("providerFallback", words.at_limit, words.at_limit_hint, choice.build(theme)).build(theme, size.phone, false));
     }
     if several {
         let value = preferences.automata_account.clone().unwrap_or_default();
@@ -256,8 +245,8 @@ fn at_limit(app: &Atrium, look: RowLook, cx: &mut Cx<Atrium>) -> Option<El> {
             keep(app, Preferences { automata_account: Some(id.to_owned()), ..Preferences::default() }, tx);
         };
         let field = account_field(app, field, pick, cx);
-        let field = if look.phone { col().w_full().child(field) } else { col().w(256.0).child(field) };
-        rows.push(setting("automataAccount", words.automata, words.automata_hint, field, false));
+        let field = if size.phone { col().w_full().child(field) } else { col().w(look::CONTROL).child(field) };
+        rows.push(setting("automataAccount", words.automata, words.automata_hint, field).build(theme, size.phone, false));
     }
-    (!rows.is_empty()).then(|| group("atLimit", Some(words.at_limit), rows, false, look, theme))
+    (!rows.is_empty()).then(|| size.group("atLimit", Some(words.at_limit), rows, theme))
 }

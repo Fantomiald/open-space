@@ -7,7 +7,7 @@ use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, Tx, col, row};
 use serde_json::{Value, json};
 
-use super::{AccountField, account_field, add, panel, relays, several, switcher};
+use super::{AccountField, account_field, panel, relays, several, switcher};
 use crate::theme::sizes;
 use crate::{Atrium, frame};
 
@@ -101,6 +101,11 @@ impl Bench {
     fn act(&mut self, act: impl FnOnce(&mut Atrium, &mut Tx)) {
         self.rt.update(act);
         self.draw();
+    }
+
+    /// "Add an account" is pressed in the settings.
+    fn adds(&mut self) {
+        self.act(|app, _| app.settings.adding = true);
     }
 
     fn there(&self, key: &str) -> bool {
@@ -419,7 +424,7 @@ fn another_email_waits_for_a_yes() {
 #[test]
 fn a_subscription_is_added_signed_in_and_signed_out() {
     let mut bench = Bench::new(&[main_account()], &json!({}));
-    bench.act(add);
+    bench.adds();
     assert!(bench.reads("Add an account or an agent"));
     bench.click("add-subscription");
     assert_eq!(bench.focused(), Some("account-name"));
@@ -480,7 +485,7 @@ fn the_account_of_this_computer_signs_in_and_out() {
 #[test]
 fn a_key_account_is_made_and_changed_without_its_key_shown() {
     let mut bench = Bench::new(&[main_account()], &json!({}));
-    bench.act(add);
+    bench.adds();
     bench.click("add-api");
     bench.click("add-provider-deepseek");
     assert_eq!(bench.focused(), Some("account-key"));
@@ -518,7 +523,7 @@ fn a_key_account_is_made_and_changed_without_its_key_shown() {
 #[test]
 fn what_was_typed_stays_when_it_cannot_leave() {
     let mut bench = Bench::new(&[main_account()], &json!({}));
-    bench.act(add);
+    bench.adds();
     bench.click("add-api");
     bench.click("add-provider-anthropic");
     bench.types(KEY);
@@ -530,7 +535,7 @@ fn what_was_typed_stays_when_it_cannot_leave() {
     bench.back();
     bench.click("account-submit");
     assert_eq!(bench.said()[0]["key"], KEY);
-    bench.act(add);
+    bench.adds();
     bench.click("add-api");
     bench.click("add-provider-anthropic");
     assert_eq!(bench.rt.state.claude.key_text(), "", "the next one starts empty");
@@ -539,7 +544,7 @@ fn what_was_typed_stays_when_it_cannot_leave() {
 #[test]
 fn a_model_of_this_computer_needs_a_name_and_no_key() {
     let mut bench = Bench::new(&[main_account()], &json!({}));
-    bench.act(add);
+    bench.adds();
     bench.click("add-api");
     bench.click("add-provider-ollama");
     assert!(!bench.there("account-key") && !bench.there("account-budget"));
@@ -556,7 +561,7 @@ fn a_model_of_this_computer_needs_a_name_and_no_key() {
 #[test]
 fn an_address_of_ones_own_is_checked_and_back_leads_back() {
     let mut bench = Bench::new(&[main_account()], &json!({}));
-    bench.act(add);
+    bench.adds();
     bench.click("add-api");
     bench.click("add-provider-custom");
     bench.types(KEY);
@@ -567,7 +572,7 @@ fn an_address_of_ones_own_is_checked_and_back_leads_back() {
     bench.writes("account-url", "https://llm.example.org/v1/");
     bench.click("account-submit");
     assert_eq!(bench.said()[0]["api"]["url"], "https://llm.example.org/v1");
-    bench.act(add);
+    bench.adds();
     bench.click("add-api");
     bench.click("add-provider-bedrock");
     bench.click("account-back");
