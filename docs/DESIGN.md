@@ -9,6 +9,8 @@ _L’agentique, à pleine puissance._ (EN: _Agentic coding, at full power._)
 - `design/pages/*.png`: les captures en grand.
 - `design/planche.html` et `design/pages.html`: les sources des deux planches (les rendre après un changement, voir « Vérifier »).
 
+Ces règles valent pour les deux interfaces: la page (`src/`, téléphone et navigateur) et la fenêtre native (`native/`), qui reprend ses mots, ses couleurs, ses tailles et ses gestes (voir « Les deux interfaces » dans [ARCHITECTURE.md](ARCHITECTURE.md#les-deux-interfaces)). Les noms de classes et de fichiers CSS ci-dessous sont ceux de la page.
+
 Périmètre: **toute l'interface d'Atrium**, sur ordinateur à toutes les largeurs et sur téléphone (section 6, « Téléphone et fenêtre étroite »). Atrium est un pur ADE: plus de pixel art, de salle ni de bascule Pixel / Focus. `data-mode='focus'` reste posé sur `.cp-app` et `html` pour les styles. Le nom « Open Space » ne survit que comme identifiant technique (paquet `open-space`, `~/.open-space`, serveur MCP `open-space`, API `OpenSpace.` des mods, dépôt GitHub).
 
 ---
@@ -252,7 +254,7 @@ Chaque famille a **une seule forme**, partout. Détails et sélecteurs dans `des
 
 ### Le cadre
 Rail de 56 px à gauche (deux blocs `--float-nav`: navigation en haut, outils en bas, icône de la page ouverte en surbrillance), puis la liste des sessions (`--float-nav`, 268 px par défaut, poignée de redimensionnement au milieu du gap), puis les cartes de session côte à côte. Tout est séparé de 8 px.
-- **App Mac, barre de titre intégrée (19/12)**: plus de barre système. La fenêtre principale a `titleBarStyle: 'hidden'`, boutons à `{ x: 16, y: 7 }` (`desktop/main.ts`), centrés dans une bande de 28 px du sol: `.cp-app` prend 20 px de plus en haut (`:root[data-titlebar='inset']`, posé par `main.tsx` quand le preload dit `insetTitleBar`), et `.cp-titlebar` (fixe, 28 px) sert à déplacer la fenêtre. Les fenêtres sorties gardent leur propre en-tête.
+- **App Mac, barre de titre intégrée (19/12)**: plus de barre système. La fenêtre principale garde les trois boutons à `{ x: 16, y: 7 }` (`native/app/src/desktop/window.rs`), sur le contenu, et laisse au-dessus de la page une bande de 28 px du sol qui sert à la déplacer. Les fenêtres sorties gardent leur propre en-tête.
 
 ### Lanceur étroit (moins de 34 rem, à côté d'autres sessions)
 Titre 20 px / 600, une seule ligne d'outils dans le champ: +, dossier (sans chevron), Qui en icône seule, modèle, Envoyer. Pas de ligne « dossier + raccourci ⇧N » sous le champ (sauf l'option branche quand elle existe). Reprendre: loupe seule de 28 px qui s'élargit au focus, une ligne de 40 px par conversation (titre et heure, tags cachés), l'extrait seulement pendant une recherche. Avec 4 fenêtres il est aussi court (moins de 450 px): marges 16 px, champ de 2 lignes, croix alignée sur le titre. Le lanceur est un conteneur `launchercard`: ses règles étroites passent par `@container launchercard`, celles des outils du champ par `@container launcher` (le champ).
