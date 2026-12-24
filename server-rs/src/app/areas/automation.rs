@@ -17,9 +17,9 @@ use shared::automation::teams::{LEAD, repo_matches};
 use shared::automation::triggers::MCP_SERVER_NAME;
 use shared::lists::tag_rules::home_relative_path;
 use shared::types::{
-    AccountInfo, AttentionKind, ClientMessage, Hello, LaunchChoice, ListSections, Messenger, Num, OwnMessage, PartialPreferences, PermissionMode, PullRequestLink, RunTune, Secret, SecretEntry,
-    SentFile, ServerMessage, SessionInfo, SessionOptions, SessionState, TagRules, TeamRun, ToastKind, Trigger, TriggerAuthor, TriggerRun, TriggerRunOutcome, TriggerRunSource,
-    TriggerTag, TriggersState, TeamTag, Unreachable,
+    AccountInfo, AttentionKind, ClientMessage, Hello, LaunchChoice, ListSections, Messenger, Num, OwnMessage, PartialPreferences, PermissionMode, PullRequestLink, RunTune, Secret,
+    SecretEntry, SentFile, ServerMessage, SessionInfo, SessionOptions, SessionState, TagRules, TeamRun, TeamTag, ToastKind, Trigger, TriggerAuthor, TriggerRun, TriggerRunOutcome,
+    TriggerRunSource, TriggerTag, TriggersState, Unreachable,
 };
 use tokio::task::{AbortHandle, spawn_local};
 use tokio::time::{MissedTickBehavior, interval};
@@ -36,8 +36,8 @@ use crate::automation::watch::watcher::{AutomataDeps, AutomataWatch};
 use crate::base::environment::{build_claude_environment, without_claude_only};
 use crate::files::guard::paths::resolve_allowed_directory;
 use crate::git::worktrees::project_of;
-use crate::i18n::st;
 use crate::i18n::AskLast;
+use crate::i18n::st;
 use crate::keys::key_file::KeyFile;
 use crate::keys::secrets::KeyConsent;
 use crate::keys::vault::{KeyShelf, ShelfKind, Vault, VaultShelf, migrate_shelf, prune_shelf, read_vault_owners, write_vault_owners};
@@ -346,7 +346,7 @@ fn total_memory() -> f64 {
     }
 }
 
-/// What a script of the settings' folder or of a pipeline is given of the outcome of a save.
+/// A file that could not be read or written, as what the page is told.
 fn saved<T>(done: io::Result<T>) -> Result<T, String> {
     done.map_err(|error| error.to_string())
 }
@@ -875,46 +875,51 @@ impl teams::TeamsHost for Host {
             ended.then(|| st().teams.closed_while_waiting.to_owned())
         });
         let title = format!("{} · {}", asked.team.name, asked.name);
-        self.seated(title, move |places| on_wait(places), refused, move |app| {
-            async move {
-                let chosen = match asked.account.as_deref() {
-                    None => asked.run.account.clone(),
-                    Some("main") => Some(String::new()),
-                    Some(own) => Some(own.to_owned()),
-                };
-                let permission_mode = asked.permission_mode.unwrap_or(asked.team.crew.permission_mode.clone());
-                let mut options = session_options(asked.cwd, asked.prompt, asked.name, permission_mode);
-                options.fast_mode = asked.fast_mode.then_some(true);
-                options.ultracode = asked.ultracode.then_some(true);
-                let model = Some(asked.model).filter(|model| !model.is_empty());
-                match asked.provider {
-                    Some(_) => options.provider_model = model,
-                    None => options.model = model.or_else(|| Some(app.hub.settings.borrow().preferences.model.clone()).filter(|model| !model.is_empty())),
+        self.seated(
+            title,
+            move |places| on_wait(places),
+            refused,
+            move |app| {
+                async move {
+                    let chosen = match asked.account.as_deref() {
+                        None => asked.run.account.clone(),
+                        Some("main") => Some(String::new()),
+                        Some(own) => Some(own.to_owned()),
+                    };
+                    let permission_mode = asked.permission_mode.unwrap_or(asked.team.crew.permission_mode.clone());
+                    let mut options = session_options(asked.cwd, asked.prompt, asked.name, permission_mode);
+                    options.fast_mode = asked.fast_mode.then_some(true);
+                    options.ultracode = asked.ultracode.then_some(true);
+                    let model = Some(asked.model).filter(|model| !model.is_empty());
+                    match asked.provider {
+                        Some(_) => options.provider_model = model,
+                        None => options.model = model.or_else(|| Some(app.hub.settings.borrow().preferences.model.clone()).filter(|model| !model.is_empty())),
+                    }
+                    options.effort = asked.effort;
+                    options.account = chosen.filter(|account| has_account(&app, account));
+                    let mut allowed_tools: Vec<String> = TEAM_TOOLS.iter().map(|tool| format!("mcp__{MCP_SERVER_NAME}__{tool}")).collect();
+                    allowed_tools.extend(asked.allowed_tools.unwrap_or_default());
+                    let copy = asked.copy.map(|copy| Num(copy as f64));
+                    let started = Started {
+                        team: Some(TeamTag { run_id: asked.run.id.clone(), team_id: asked.team.id, name: asked.team.name, member: asked.member, agent: asked.agent, copy }),
+                        allowed_tools,
+                        role: asked.role,
+                        restrict: asked.restrict,
+                        provider: asked.provider,
+                        ..Started::default()
+                    };
+                    let id = start_unattended(&app, options, started).await?;
+                    let keys = app.automation.team_keys.borrow().get(&asked.run.id).cloned().unwrap_or_default();
+                    if !keys.is_empty()
+                        && let Err(error) = app.sessions.manager.give_secrets(&id, None, &keys, &KeyConsent::default())
+                    {
+                        app.hub.log("teams: cannot give the keys", Some(&error));
+                    }
+                    Ok(id)
                 }
-                options.effort = asked.effort;
-                options.account = chosen.filter(|account| has_account(&app, account));
-                let mut allowed_tools: Vec<String> = TEAM_TOOLS.iter().map(|tool| format!("mcp__{MCP_SERVER_NAME}__{tool}")).collect();
-                allowed_tools.extend(asked.allowed_tools.unwrap_or_default());
-                let copy = asked.copy.map(|copy| Num(copy as f64));
-                let started = Started {
-                    team: Some(TeamTag { run_id: asked.run.id.clone(), team_id: asked.team.id, name: asked.team.name, member: asked.member, agent: asked.agent, copy }),
-                    allowed_tools,
-                    role: asked.role,
-                    restrict: asked.restrict,
-                    provider: asked.provider,
-                    ..Started::default()
-                };
-                let id = start_unattended(&app, options, started).await?;
-                let keys = app.automation.team_keys.borrow().get(&asked.run.id).cloned().unwrap_or_default();
-                if !keys.is_empty()
-                    && let Err(error) = app.sessions.manager.give_secrets(&id, None, &keys, &KeyConsent::default())
-                {
-                    app.hub.log("teams: cannot give the keys", Some(&error));
-                }
-                Ok(id)
-            }
-            .boxed_local()
-        })
+                .boxed_local()
+            },
+        )
     }
 
     fn send(&self, session_id: &str, text: &str, attached: Option<&Attached>) -> Result<(), String> {
