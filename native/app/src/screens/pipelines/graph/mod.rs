@@ -438,7 +438,7 @@ pub fn editor_in(app: &Atrium, team: &str, around: Around, cx: &mut Cx<Atrium>) 
     let mut pane = flow(app, team, board, None, foot, cx);
     if let Some(prompt) = around.prompt {
         pane = pane.child(
-            row().key("flow-prompt").absolute_frac(0.0, 1.0).w_full().h(0.0).justify_center().items_end().child(col().w_full().max_w(576.0).px(24.0).pb(12.0).child(prompt)),
+            row().key("flow-prompt").absolute_frac(0.0, 1.0).w_full().h(0.0).justify_center().items_end().child(col().w_full().max_w(624.0).px(24.0).pb(12.0).child(prompt)),
         );
     }
     let canvas = col().key("flow-canvas").grow(1.0).min_w(0.0).min_h(0.0).h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).clip_rounded(sizes::RADIUS_LG);

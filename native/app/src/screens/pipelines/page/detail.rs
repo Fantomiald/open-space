@@ -64,8 +64,9 @@ pub(super) fn draw(app: &Atrium, detail: &Detail, small: bool, cx: &mut Cx<Atriu
         };
         col().key("pipe-body").w_full().grow(1.0).min_h(0.0).px(16.0).py(24.0).scroll(ScrollSpec::default()).child(shown)
     } else {
-        let field = manages.then(|| row().pin(Some(0.0), None, Some(0.0), Some(12.0)).px(24.0).justify_center().child(row().w_full().max_w(576.0).child(describer(app, detail))));
-        el().key("pipe-canvas").w_full().grow(1.0).min_h(0.0).fill(c.canvas).child(col().w_full().h_full().child(graph::editor(app, &detail.id, cx))).children(field)
+        // the editor lays the field over its canvas: it keeps its own tools out of the way
+        let around = graph::Around { prompt: manages.then(|| describer(app, detail)), ..graph::Around::default() };
+        el().key("pipe-canvas").w_full().grow(1.0).min_h(0.0).fill(c.canvas).child(col().w_full().h_full().child(graph::editor_in(app, &detail.id, around, cx)))
     };
     let sheet = frames::card(theme)
         .grow(1.0)

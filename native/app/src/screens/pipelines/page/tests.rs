@@ -7,6 +7,7 @@ use atrium_core::protocol::{self, TeamInput};
 use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
+use rune_kit::headless::node_graph::node_el_key;
 use serde_json::{Value, json};
 
 use super::{PipelinesPage, change, draft, undo};
@@ -391,4 +392,35 @@ fn with_no_pipeline_the_page_offers_to_make_one() {
     assert!(page.tree().contains(t().teams.none_intro));
     page.click("pipe-first");
     assert!(page.there("pipe-create"));
+}
+
+/// The tools over the canvas and the field that asks for a change, both seen and both answering the hand.
+#[test]
+fn the_zoom_and_the_field_share_the_canvas_whatever_the_window() {
+    // the largest is what the page is compared at, the last the smallest the window goes to
+    for size in [(1440.0, 900.0), (900.0, 600.0), (380.0, 520.0)] {
+        let mut page = Page::new(size);
+        page.teams(&[team(ONE, "Release")], &[]);
+        page.rt.update(|app, tx| app.act(tx, |desk| desk.open_teams(true, None)));
+        page.draw();
+        if !page.there("pipe-launch-button") {
+            page.click(&format!("pipe-{ONE}"));
+        }
+        page.wait(1.0);
+        let rect = |page: &Page, key: &str| page.rt.presented(key).unwrap_or_else(|| panic!("{key} is not drawn at {size:?}")).0;
+        let ([x, y, w, h], [left, top, wide, tall]) = (rect(&page, &format!("tools-{ONE}")), rect(&page, "pipe-describe-box"));
+        assert!(x >= 0.0 && x + w <= size.0 && left >= 0.0 && left + wide <= size.0 && top + tall <= size.1, "out of the window at {size:?}");
+        assert!(x + w <= left || left + wide <= x || y + h <= top || top + tall <= y, "one over the other at {size:?}: {:?} {:?}", [x, y, w, h], [left, top, wide, tall]);
+
+        let card = node_el_key(&format!("flow-{ONE}"), &"dev".into());
+        let before = rect(&page, &card)[2];
+        page.click(&format!("zoom-out-{ONE}"));
+        page.wait(1.0);
+        assert!(rect(&page, &card)[2] < before, "the zoom does not answer at {size:?}");
+        page.click("pipe-describe");
+        page.types("Add a tester");
+        page.said();
+        page.key(Key::Enter, false);
+        assert!(page.said().iter().any(|one| one.to_string().contains("Add a tester")), "the field does not answer at {size:?}");
+    }
 }
