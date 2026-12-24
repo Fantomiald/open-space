@@ -13,6 +13,8 @@ Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyc
 
 It has the list of sessions, their conversations side by side in Markdown with selection and search (Cmd+F), a message box each and one mod with a menu above it. Every other screen has its folder, still empty. The pipeline graph is shown alone, with `--part graph`. A line at the top says when the server is not there. Tried on macOS; the mod also on Linux in a container, and built but never run on Windows ([mods](../docs/native/mods.md)).
 
+How it is packaged, signed and published: [package/README.md](package/README.md).
+
 ## Build and test
 
 A recent stable Rust (tried with 1.100). Rune is pre-release and pinned to one git revision in `app/Cargo.toml`.
