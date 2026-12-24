@@ -10,7 +10,7 @@ use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::time::LocalTime;
-use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{AppSpec, ClipboardContent, ClipboardImage, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
 use super::choice::last_there;
@@ -536,4 +536,123 @@ fn a_machine_was_last_there_at_a_time_and_a_day() {
     assert_eq!(told(0, Locale::En, TimeFormat::H24), "14:32");
     assert_eq!(told(day, Locale::Fr, TimeFormat::H12), "22/12 02:32 PM");
     assert_eq!(told(day, Locale::En, TimeFormat::H24), "12/22 14:32");
+}
+
+/// A picture of a few points, as a file of a folder of its own.
+fn shot(name: &str) -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!("atrium-launcher-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("shot.png");
+    std::fs::write(&file, ClipboardImage::from_rgba(2, 2, &[255; 16]).unwrap().png()).unwrap();
+    file
+}
+
+impl Desk {
+    /// The thumbnails waiting, once `count` of them are ready: a picture is read on a thread of its own.
+    fn pictures(&mut self, count: usize) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            self.frame();
+            let there = self.rt.elements().iter().filter(|one| !one.exiting && one.key.as_deref().is_some_and(|key| key.starts_with("file-off-"))).count();
+            if there == count {
+                return;
+            }
+            assert!(std::time::Instant::now() < end, "{there} pictures, not {count}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// The lines of the list over the field.
+    fn offered(&self) -> Vec<String> {
+        fn walk(node: &Value, lines: &mut Vec<String>) {
+            if node["role"] == "list-box-option" && node["name"].as_str().is_some_and(|name| name.starts_with(['@', '/'])) {
+                lines.push(node["name"].as_str().unwrap_or_default().to_owned());
+            }
+            node["children"].as_array().into_iter().flatten().for_each(|child| walk(child, lines));
+        }
+        let mut lines = vec![];
+        walk(&serde_json::from_str(&self.rt.accessibility_json().to_string()).expect("a tree"), &mut lines);
+        lines
+    }
+
+    fn drop_on_field(&mut self, file: &std::path::Path) {
+        let field = self.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("launcher-field")).expect("the field").path;
+        let at = self.rt.find(&field);
+        self.rt.drop_files(vec![file.to_owned()], at);
+        self.frame();
+    }
+}
+
+#[test]
+fn a_picture_alone_starts_a_session_and_stays_when_it_cannot_leave() {
+    let file = shot("alone");
+    let mut desk = Desk::new(hello(json!({})));
+    desk.drop_on_field(&file);
+    desk.pictures(1);
+    desk.up.store(false, Ordering::SeqCst);
+    desk.act(|app, tx| app.hear(News::Gone, tx));
+    desk.click("launcher-send");
+    desk.pictures(1);
+    desk.up.store(true, Ordering::SeqCst);
+    desk.hears(hello(json!({})));
+    desk.sent.try_iter().count();
+    desk.click("launcher-send");
+    let create = desk.sent.try_iter().map(|text| serde_json::from_str::<Value>(&text).unwrap()).find(|value| value["t"] == "create").expect("a session asked");
+    assert_eq!(create["options"]["images"].as_array().map(Vec::len), Some(1), "{create}");
+    desk.pictures(0);
+    // the start is refused: what left with it is there again
+    desk.hears(json!({ "t": "toast", "kind": "error", "text": "refused" }));
+    desk.pictures(1);
+    std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_picture_is_pasted_in_the_launcher_and_its_plus_attaches_files() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.click("launcher-field");
+    desk.rt.paste_content(ClipboardContent::default().with_image(ClipboardImage::from_rgba(2, 2, &[255; 16]).unwrap()));
+    desk.pictures(1);
+    desk.click("launcher-add-trigger");
+    desk.click("launcher-add-files");
+    assert!(desk.rt.file_dialog_multiple());
+}
+
+#[test]
+fn what_is_attached_for_a_machine_goes_once_its_session_shows() {
+    let file = shot("machine");
+    let mut desk = Desk::new(hello(json!({ "machines": studio("online") })));
+    desk.hears(json!({ "t": "machine", "id": M, "sessions": [], "hello": { "roots": ["/srv/app"], "claude": { "found": true }, "preferences": { "language": "en", "permissionMode": "auto" } } }));
+    desk.act(|app, tx| super::choose_machine(app, M, tx));
+    desk.drop_on_field(&file);
+    desk.pictures(1);
+    desk.sent.try_iter().count();
+    desk.click("launcher-send");
+    let create = desk.sent.try_iter().map(|text| serde_json::from_str::<Value>(&text).unwrap()).find(|value| value["t"] == "create").expect("a session asked");
+    assert_eq!((create["machine"].as_str(), create["options"]["images"].as_array().map(Vec::len)), (Some(M), Some(1)), "{create}");
+    desk.pictures(1);
+    let reference = create["options"]["ref"].clone();
+    let theirs = session(&format!("{M}_s9"), json!({ "machine": M, "ref": reference }));
+    desk.hears(json!({ "t": "session", "session": theirs }));
+    desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(None)));
+    desk.pictures(0);
+    std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn the_launchers_field_offers_sessions_commands_and_paths() {
+    let mut desk = Desk::new(hello(json!({ "sessions": [session("a", json!({ "title": "Export" }))], "commands": [{ "name": "review" }] })));
+    desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(None)));
+    desk.types("@Exp");
+    assert_eq!(desk.offered().len(), 1, "{:?}", desk.offered());
+    desk.key(Key::Enter);
+    assert_eq!(desk.rt.state.new_session.edit.text, "@Export ");
+    desk.types("/rev");
+    assert_eq!(desk.offered().len(), 1, "{:?}", desk.offered());
+    desk.key(Key::Enter);
+    assert_eq!(desk.rt.state.new_session.edit.text, "@Export /review ");
+    desk.types("@ma");
+    desk.sent.try_iter().count();
+    desk.rests();
+    let asked = desk.sent.try_iter().map(|text| serde_json::from_str::<Value>(&text).unwrap()).find(|value| value["t"] == "findPaths").expect("paths asked");
+    assert_eq!((asked["cwd"].as_str(), asked["query"].as_str()), (Some("/code/app"), Some("ma")), "{asked}");
 }

@@ -13,6 +13,7 @@ use atrium_core::words::t;
 use rune::{Cx, El, TextEdit, Tx};
 use serde_json::json;
 
+use crate::screens::composer::r#box::{self as message_box, Attached};
 use crate::screens::menus::{AUTO, TuneChange, Tuned, Who};
 use crate::{Atrium, MAIN, Place};
 
@@ -25,7 +26,7 @@ use choice::Choice;
 pub use view::launcher;
 
 /// The field, for `tx.focus`.
-const FIELD: &str = "launcher-field";
+pub const FIELD: &str = "launcher-field";
 /// The computer the last session was started on, under the page's key.
 const MACHINE: &str = "launch-machine";
 /// In seconds: a folder or words are asked about once their typing rests.
@@ -100,6 +101,7 @@ struct Sent {
     who: Who,
     /// the sessions there were
     known: HashSet<String>,
+    files: Attached,
 }
 
 #[derive(Default)]
@@ -118,8 +120,9 @@ pub struct NewSession {
     repo: Asking<(String, u64)>,
     conversations: Asking<(Looked, u64)>,
     directories: Asking<(Option<String>, u64)>,
-    /// the words sent to a machine: taken away once its session shows, if they are still these
-    asked: Option<String>,
+    /// the words sent to a machine and the numbers of the files: taken away once its session shows, the words if
+    /// they are still these
+    asked: Option<(String, Vec<u64>)>,
     sent: Option<Sent>,
 }
 
@@ -137,9 +140,30 @@ fn write(app: &mut Atrium, words: &str, tx: &mut Tx) {
     keep(app, tx);
 }
 
-fn keep(app: &mut Atrium, tx: &mut Tx) {
+/// Keeps what is typed for the next start.
+pub fn keep(app: &mut Atrium, tx: &mut Tx) {
     let effects = app.state.write_draft(LAUNCHER_DRAFT, &app.new_session.edit.text);
     app.apply(effects, tx);
+}
+
+/// The field, for the lists of the message box.
+pub fn field(app: &Atrium) -> &TextEdit {
+    &app.new_session.edit
+}
+
+pub fn field_mut(app: &mut Atrium) -> &mut TextEdit {
+    &mut app.new_session.edit
+}
+
+/// The computer picked; none: this one.
+pub fn computer(app: &Atrium) -> Option<String> {
+    Choice::of(app).machine.map(str::to_owned)
+}
+
+/// The folder, the computer and the agent a session would start on, for what the field offers.
+pub fn offering(app: &Atrium) -> (String, Option<String>, String) {
+    let now = Choice::of(app);
+    (now.cwd.to_owned(), now.machine.map(str::to_owned), now.provider)
 }
 
 fn choose_machine(app: &mut Atrium, machine: &str, tx: &mut Tx) {
@@ -260,18 +284,20 @@ fn start(app: &mut Atrium, tx: &mut Tx) {
         }
         return;
     }
-    let (options, machine) = (now.options(), now.machine.map(str::to_owned));
+    let (mut options, machine) = (now.options(), now.machine.map(str::to_owned));
     let on_machine = machine.is_some();
+    (options.extras.images, options.extras.files) = app.message_box.attached(LAUNCHER_DRAFT);
     // the words stay when they could not leave (too long, not connected)
     if !app.act(tx, |desk| desk.create(options, machine)) {
         return;
     }
     if on_machine {
-        app.new_session.asked = Some(text);
+        app.new_session.asked = Some((text, app.message_box.numbers(LAUNCHER_DRAFT)));
         return;
     }
+    let files = app.message_box.detach(LAUNCHER_DRAFT);
     let known = app.state.sessions().iter().map(|session| session.id.clone()).collect();
-    app.new_session.sent = Some(Sent { text, resume: app.new_session.chosen.resume.clone(), who: app.new_session.chosen.who.clone(), known });
+    app.new_session.sent = Some(Sent { text, resume: app.new_session.chosen.resume.clone(), who: app.new_session.chosen.who.clone(), known, files });
     done(app, tx);
 }
 
@@ -291,6 +317,7 @@ fn give_back(app: &mut Atrium, tx: &mut Tx) {
     let since = app.new_session.edit.text.trim();
     let words = if since.is_empty() || sent.text.trim().is_empty() { format!("{}{since}", sent.text) } else { format!("{}\n\n{since}", sent.text) };
     write(app, &words, tx);
+    app.message_box.reattach(LAUNCHER_DRAFT, sent.files);
     let chosen = &mut app.new_session.chosen;
     chosen.resume = chosen.resume.take().or(sent.resume);
     if chosen.who == AUTO {
@@ -341,6 +368,7 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
     {
         take_request(app, draft, tx);
     }
+    message_box::follow_computer(app, LAUNCHER_DRAFT, tx);
     // the settings come with the server's greeting, maybe after the launcher showed
     let now = Choice::of(app);
     let settings = (now.machine.map(str::to_owned), now.settings());
@@ -394,8 +422,11 @@ impl Place for NewSession {
         app.new_session.followed = false;
         if *change == Change::Desk(desk::Change::Started) {
             // what left with it, and nothing written since
-            if app.new_session.asked.take().is_some_and(|asked| asked == app.new_session.edit.text) {
-                write(app, "", tx);
+            if let Some((asked, files)) = app.new_session.asked.take() {
+                app.message_box.remove_files(LAUNCHER_DRAFT, &files);
+                if asked == app.new_session.edit.text {
+                    write(app, "", tx);
+                }
             }
             (app.new_session.chosen.resume, app.new_session.chosen.who) = (None, AUTO);
         }

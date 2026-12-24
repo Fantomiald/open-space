@@ -15,12 +15,14 @@ use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 
 use super::choice::{self, Choice};
+use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
+
 use super::{FIELD, choose_machine, choose_who, insert, keep, pick_conversation, start, tune};
 use crate::icons::fibre::fibre;
 use crate::icons::marks::atrium;
 use crate::kit::shown::{kbd, skeleton_rows};
 use crate::kit::{Button, Tone, digits, icon_button, ring, switch};
-use crate::screens::composer::r#box::drop_overlay;
+use crate::screens::composer::r#box::{self as message_box, drop_overlay};
 use crate::screens::menus::{FolderMenuProps, Item, MenuItems, PersonPickerProps, folder_menu, menu_under, tune_menu, who_picker};
 use crate::screens::shared::marks::{snippet, tag_chips};
 use crate::theme::{Theme, sizes};
@@ -76,13 +78,15 @@ pub fn launcher(app: &Atrium, replacing: Option<&str>, cx: &mut Cx<Atrium>) -> E
         let close = icon_button("launcher-close", words.close, icons::close()).on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.close_launcher()));
         card = card.child(row().key("launcher-corner").pin(None, Some(if frame.compact { 9.0 } else { 12.0 }), Some(12.0), None).child(close.build(theme)));
     }
-    card.child(drop_overlay(app, super::LAUNCHER_DRAFT, cx).key("launcher-drop"))
+    card.child(drop_overlay(app, LAUNCHER_DRAFT, cx).key("launcher-drop"))
 }
 
 /// Escape is for the window, but in the middle of a composition: a field would keep it for itself.
 fn escape(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     let composing = [&app.new_session.edit, &app.new_session.find].iter().any(|edit| edit.preedit().is_some());
-    event.key == Key::Escape && !composing && crate::key(app, event, tx)
+    // with a list open over the field, Escape closes the list
+    let listed = message_box::suggesting(app, LAUNCHER_DRAFT).is_some();
+    event.key == Key::Escape && !composing && !listed && crate::key(app, event, tx)
 }
 
 /// How much room it has.
@@ -140,8 +144,12 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
         .no_focus_ring()
         .w_full()
         .on_edit(|app: &mut Atrium| &mut app.new_session.edit)
-        .on_input_change(|app: &mut Atrium, tx: &mut Tx| keep(app, tx))
+        .on_input_change(|app: &mut Atrium, tx: &mut Tx| {
+            message_box::typed(app, LAUNCHER_DRAFT);
+            keep(app, tx);
+        })
         .on_submit(start);
+    let input = message_box::assisted(app, LAUNCHER_DRAFT, input);
     let field = col().w_full().min_h(least).pt(if frame.compact { 14.0 } else { 16.0 }).px(room).pb(4.0).child(auto_grow(input, 1, most));
     // under the words too, a press is for the field
     let field = field.cursor(Cursor::Text).on_press(|_: &mut Atrium, tx: &mut Tx| tx.focus(FIELD, false)).focusable(false).role("presentation");
@@ -175,7 +183,8 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
         .box_shadow(shade)
         .box_shadow(line(1.0, c.tint_3, true))
         .focus_within_ring(4.0, 0.0, c.tint_1)
-        .child(field)
+        .children(message_box::strip(app, LAUNCHER_DRAFT))
+        .child(message_box::assisted_box(LAUNCHER_DRAFT, field))
         .child(options)
 }
 
@@ -183,12 +192,13 @@ fn teams(app: &Atrium, now: &Choice) -> Vec<atrium_core::protocol::Team> {
     if now.machine.is_none() && crate::screens::shared::marks::can_now(&app.state.store, "launchTeam", None) { app.state.teams.pipelines().teams.clone() } else { vec![] }
 }
 
-/// "+". Files and pictures belong to the message box, as the "/" and "@" lists do.
+/// "+": files, a command, a session to name.
 fn add_menu(theme: &Theme) -> El {
     let words = &t().composer.attachments;
     menu_under("launcher-add", icon_button("launcher-add-trigger", words.add, icons::plus()).build(theme), |_| {
         let words = &t().composer.attachments;
         MenuItems::new(words.add)
+            .item(Item::new(words.attach).key("launcher-add-files").icon(icons::paperclip()).on_select(|_: &mut Atrium, tx| message_box::choose_files(LAUNCHER_DRAFT, tx)))
             .item(Item::new(words.commands).key("launcher-add-command").icon(icons::slash_command()).shortcut("/").on_select(|app: &mut Atrium, tx| insert(app, '/', tx)))
             .item(Item::new(words.mention).key("launcher-add-mention").icon(icons::at()).shortcut("@").on_select(|app: &mut Atrium, tx| insert(app, '@', tx)))
     })

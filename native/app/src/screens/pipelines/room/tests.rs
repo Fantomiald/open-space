@@ -850,3 +850,18 @@ fn a_picture_pasted_in_the_group_box_is_attached_and_its_plus_does_what_a_sessio
     desk.press(&format!("add-{RUN}-commands"));
     assert_eq!(desk.rt.state.message_box.text(RUN), "/@");
 }
+#[test]
+fn the_group_box_offers_its_agents_after_an_at_and_commands_after_a_slash() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
+    desk.hears(json!({ "t": "commands", "commands": [{ "name": "review" }] }));
+    desk.press("message");
+    desk.types("@Buil");
+    assert_eq!(desk.offered().len(), 1, "{:?}", desk.offered());
+    assert!(desk.offered()[0].starts_with("@Builder"), "{:?}", desk.offered());
+    desk.key(Key::Enter);
+    assert_eq!(desk.rt.state.message_box.text(RUN), "@Builder ");
+    desk.types("/rev");
+    assert_eq!(desk.offered().len(), 1, "{:?}", desk.offered());
+    desk.key(Key::Enter);
+    assert_eq!(desk.rt.state.message_box.text(RUN), "@Builder /review ");
+}

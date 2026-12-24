@@ -17,18 +17,21 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atrium_core::protocol::{ImageUpload, Session};
+use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::state::thread::dictation::with_dictated;
 use atrium_core::state::{Change, desk, store, teams};
-use rune::{Cx, El, TextEdit, Tx};
+use rune::{Cx, El, TextEdit, Tx, col, el};
 
 use crate::screens::composer::dictation;
+use crate::screens::new_session;
 use crate::{Atrium, Panel, Place};
 use files::Files;
 use offers::People;
 
 pub use above::add_menu;
 pub use field::field;
-pub use files::{drop_overlay, strip};
+pub use files::{choose as choose_files, drop_overlay, follow_computer, strip};
+pub use offers::{chosen as suggesting, typed};
 
 const REMOVED: &str = "That session was removed, with the text not sent.";
 /// How long a word of a command ("copied") stays in the field.
@@ -49,6 +52,10 @@ pub struct MessageBox {
     /// the time of the lines above the box, in milliseconds
     now: f64,
 }
+
+/// Files that left a box with its message.
+#[derive(Default)]
+pub struct Attached(Vec<files::File>);
 
 #[derive(Default)]
 struct Draft {
@@ -89,10 +96,31 @@ impl MessageBox {
         (Some(images).filter(|images| !images.is_empty()), Some(files).filter(|files| !files.is_empty()))
     }
 
-    /// The files of `id` left with its message.
-    pub fn detach(&mut self, id: &str) {
+    /// Whether files wait in the box of `id`, ready or not.
+    pub fn has_files(&self, id: &str) -> bool {
+        self.drafts.get(id).is_some_and(|draft| !draft.files.is_empty() || draft.files.preparing())
+    }
+
+    /// The files of `id` left with its message: they are given back to be put there again if it did not arrive.
+    pub fn detach(&mut self, id: &str) -> Attached {
+        Attached(self.drafts.get_mut(id).map(|draft| draft.files.take()).unwrap_or_default())
+    }
+
+    /// Puts back what left the box of `id`.
+    pub fn reattach(&mut self, id: &str, attached: Attached) {
+        if !attached.0.is_empty() {
+            self.draft(id).files.put_back(attached.0);
+        }
+    }
+
+    /// The numbers of the files ready in the box of `id`, to take away just those later.
+    pub fn numbers(&self, id: &str) -> Vec<u64> {
+        self.drafts.get(id).map(|draft| draft.files.numbers()).unwrap_or_default()
+    }
+
+    pub fn remove_files(&mut self, id: &str, numbers: &[u64]) {
         if let Some(draft) = self.drafts.get_mut(id) {
-            draft.files.take();
+            draft.files.remove(numbers);
         }
     }
 
@@ -117,8 +145,35 @@ impl MessageBox {
     /// The files that wait in the box of `id`, by number.
     #[cfg(test)]
     fn files(&self, id: &str) -> Vec<u64> {
-        self.drafts.get(id).map(|draft| draft.files.numbers()).unwrap_or_default()
+        self.numbers(id)
     }
+}
+
+/// The field "@" and "/" are typed in for `id`: the launcher keeps its own.
+fn edit_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a TextEdit> {
+    match id {
+        LAUNCHER_DRAFT => Some(new_session::field(app)),
+        _ => app.message_box.drafts.get(id).map(|draft| &draft.edit),
+    }
+}
+
+/// A field that is not a box's own, given the lists, the colours and the paste of one; `id` is the draft its files
+/// go in. Its own `on_input_change` calls [`typed`].
+pub fn assisted(app: &Atrium, id: &str, input: El) -> El {
+    let words = edit_of(app, id).map_or("", |edit| &edit.text);
+    let pasted = id.to_owned();
+    let input = input.spans(offers::marks(app, id, words)).on_input_paste(move |app: &mut Atrium, content, tx| files::paste(app, &pasted, content, tx));
+    match offers::chosen(app, id) {
+        Some(line) => input.expanded(true).controls(offers::list_key(id)).active_descendant(line),
+        None => input.expanded(false),
+    }
+}
+
+/// `field` with the keys of its list, and the mark the list is drawn over.
+pub fn assisted_box(id: &str, field: El) -> El {
+    let keyed = id.to_owned();
+    let top = el().key(field::top_key(id)).w_full().h(0.0);
+    col().w_full().on_key_preview(move |app: &mut Atrium, event, tx| offers::key(app, &keyed, event, tx)).child(top).child(field)
 }
 
 /// Writes what the box of `id` holds, and keeps it for the next start.
@@ -134,6 +189,9 @@ fn write(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
 
 /// Keeps what is typed for the next start.
 fn keep(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    if id == LAUNCHER_DRAFT {
+        return new_session::keep(app, tx);
+    }
     let effects = app.state.write_draft(id, app.message_box.text(id));
     app.apply(effects, tx);
 }
@@ -162,6 +220,9 @@ fn is_run(app: &Atrium, id: &str) -> bool {
 
 /// Gives the keyboard to the field of `id`, in this window.
 fn focus(app: &Atrium, id: &str, tx: &mut Tx) {
+    if id == LAUNCHER_DRAFT {
+        return tx.focus(new_session::FIELD, false);
+    }
     // a session's box and the room of a run are both keyed by their id
     if session(app, id).is_some() || is_run(app, id) {
         tx.focus_in(format!("s-{id}"), field::KEY, false);

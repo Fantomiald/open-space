@@ -196,6 +196,16 @@ fn open_person(run: &str, person: &str) -> impl Fn(&mut Atrium, &mut Tx) + Clone
     }
 }
 
+/// Whom "@" names in the box of this run's group: its agents at work, each with its job and its session.
+pub fn mentionable(app: &Atrium, run: &str) -> Vec<(String, String, String)> {
+    let people = app.room.views.get(run).map(|view| &view.people[..]).unwrap_or_default();
+    let at_work = people.iter().filter_map(|one| {
+        let session = one.session.as_ref().filter(|own| find_session(app, own).is_some())?;
+        Some((one.name.clone(), one.job.clone(), session.clone()))
+    });
+    at_work.collect()
+}
+
 /// The session in whose window a room is drawn: the one taken out, else the one of the run in the main window.
 fn seat<'a>(app: &'a Atrium, run: &'a TeamRun, window: Option<&str>) -> Option<&'a str> {
     let of_run = |id: &&str| find_session(app, id).is_some_and(|session| is_of(session, &run.id));

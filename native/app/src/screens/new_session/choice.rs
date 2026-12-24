@@ -11,6 +11,7 @@ use atrium_core::state::list::machines::{on_computer, project_folder, reach_of, 
 use atrium_core::state::list::projects::{active_project, projects_of};
 use atrium_core::state::list::queue::agent_on;
 use atrium_core::state::list::worktrees::{Isolation as Offer, isolation_offer, occupants};
+use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::state::store::machines::{Home, Machine, place_of};
 use atrium_core::words::t;
 use rune::time::LocalTime;
@@ -163,7 +164,10 @@ impl<'a> Choice<'a> {
 
     pub fn ready(&self) -> bool {
         let words = !self.own.edit.text.trim().is_empty();
-        !self.waiting() && (words || self.team.is_none() && self.resuming())
+        let boxes = &self.app.message_box;
+        // a pipeline is told its task in words; a session takes files alone too, once they are all there
+        let session = || !boxes.preparing(LAUNCHER_DRAFT) && (words || boxes.has_files(LAUNCHER_DRAFT) || self.resuming());
+        !self.waiting() && if self.team.is_some() { words } else { session() }
     }
 
     /// Why no session can start on that machine for now.

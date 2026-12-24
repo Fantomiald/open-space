@@ -6,20 +6,24 @@ use std::time::Duration;
 
 use atrium_core::help::format::folder_name;
 use atrium_core::help::platform::{modifier, option};
-use atrium_core::protocol::{Session, SlashCommand};
+use atrium_core::protocol::SlashCommand;
 use atrium_core::rules::file_mentions::{folder_of_path, path_mention, rank_paths};
 use atrium_core::rules::js;
 use atrium_core::rules::mentions::{Named, Names, mention_at, mention_names};
+use atrium_core::rules::providers::{Capability, provider_can};
 use atrium_core::rules::search::{fold, fold_query};
 use atrium_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
 use atrium_core::state::list::machines::on_computer;
+use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::state::teams::agents::agent_name;
 use atrium_core::state::thread::commands::{command_at, command_suggestions, session_commands, typed_name, with_own_commands};
 use atrium_core::state::thread::path_mentions::{PathScope, scope_key};
 use atrium_core::words::t;
 use rune::{Align, Cursor, Cx, El, ScrollSpec, Shadow, Side, Span, TextStyle, Tx, col, el, row, text};
 
-use super::{field, keep, send, session};
+use super::{edit_of, field, keep, send, session};
+use crate::screens::new_session;
+use crate::screens::pipelines::room;
 use crate::screens::shared::marks::{can, session_pin};
 use crate::theme::sizes;
 use crate::{Atrium, icons};
@@ -74,14 +78,56 @@ fn person(name: &str, title: Option<&str>, tags: &[String], detail: String, sess
     }
 }
 
-/// The pipelines at work and the sessions of the same computer, but this one.
+/// What the field of `id` is offered: the commands and files of where it writes to.
+struct Field {
+    machine: Option<String>,
+    cwd: String,
+    provider: Option<String>,
+    /// the commands of the agent a session runs on
+    theirs: Vec<SlashCommand>,
+    /// a session's box: Atrium's own commands too
+    own: bool,
+    paths: Option<PathScope>,
+}
+
+fn field_of(app: &Atrium, id: &str) -> Option<Field> {
+    if id == LAUNCHER_DRAFT {
+        let (cwd, machine, provider) = new_session::offering(app);
+        let paths = (!cwd.is_empty()).then(|| PathScope::Folder { cwd: cwd.clone(), machine: machine.clone() });
+        return Some(Field { machine, cwd, provider: Some(provider), theirs: vec![], own: false, paths });
+    }
+    if let Some(session) = session(app, id) {
+        let provider = session.provider.clone();
+        let theirs = provider.as_ref().and(session.commands.clone()).unwrap_or_default();
+        let paths = Some(PathScope::Session(session.id.clone()));
+        return Some(Field { machine: session.machine.clone(), cwd: session.cwd.clone(), provider, theirs, own: true, paths });
+    }
+    let run = app.state.teams.pipelines().runs.iter().find(|run| run.id == id)?;
+    let cwd = run.crew.as_ref().map(|crew| crew.cwd.clone()).unwrap_or_default();
+    let paths = run.lead_session_id.clone().map(PathScope::Session);
+    Some(Field { machine: None, cwd, provider: None, theirs: vec![], own: false, paths })
+}
+
+/// The pipelines at work and the sessions of the same computer, but this one; in a group's box, its agents.
 fn people(app: &Atrium, id: &str) -> Rc<People> {
-    if let Some(people) = app.message_box.people.borrow().get(id) {
+    let here = session(app, id);
+    let machine = match id {
+        LAUNCHER_DRAFT => new_session::computer(app),
+        _ => here.and_then(|session| session.machine.clone()),
+    };
+    let machine = machine.as_deref();
+    // the launcher's computer is picked there: each has its own
+    let key = format!("{id}@{}", machine.unwrap_or_default());
+    if let Some(people) = app.message_box.people.borrow().get(&key) {
         return people.clone();
     }
+    if app.state.teams.pipelines().runs.iter().any(|run| run.id == id) {
+        let members = room::mentionable(app, id).into_iter();
+        let people = Rc::new(People::new(members.map(|(name, job, session)| person(&name, Some(&name), &[], job, &session)).collect()));
+        app.message_box.people.borrow_mut().insert(key, people.clone());
+        return people;
+    }
     let words = &t().composer.composer;
-    let here = session(app, id);
-    let machine = here.and_then(|session| session.machine.as_deref());
     let own = here.and_then(|session| session.team.as_ref()).map(|team| team.run_id.as_str());
     // a machine knows none of this computer's pipelines
     let runs = app.state.teams.pipelines().runs.iter().filter(|run| machine.is_none() && run.ended != Some(true) && Some(run.id.as_str()) != own);
@@ -98,13 +144,13 @@ fn people(app: &Atrium, id: &str) -> Rc<People> {
         person(&other.name, other.title.as_deref(), other.tags.as_deref().unwrap_or_default(), detail.join(" · "), &other.id)
     }));
     let people = Rc::new(People::new(all));
-    app.message_box.people.borrow_mut().insert(id.to_owned(), people.clone());
+    app.message_box.people.borrow_mut().insert(key, people.clone());
     people
 }
 
 /// The sessions named in the text, to be coloured.
 pub(super) fn marks(app: &Atrium, id: &str, words: &str) -> Vec<Span> {
-    if !words.contains('@') || session(app, id).is_none() {
+    if !words.contains('@') || field_of(app, id).is_none() {
         return vec![];
     }
     let found = people(app, id).index.find(words);
@@ -144,14 +190,15 @@ struct Typing {
     typed: String,
 }
 
-fn typing(app: &Atrium, session: &Session) -> Option<Typing> {
-    let draft = app.message_box.drafts.get(&session.id)?;
-    let edit = &draft.edit;
-    if draft.offers.dismissed || !edit.focused || edit.is_composing() || !edit.text.contains(['/', '@']) || send::shell(app, session, &edit.text).is_some() {
+fn typing(app: &Atrium, id: &str) -> Option<Typing> {
+    let edit = edit_of(app, id)?;
+    let dismissed = app.message_box.drafts.get(id).is_some_and(|draft| draft.offers.dismissed);
+    let shell = session(app, id).is_some_and(|session| send::shell(app, session, &edit.text).is_some());
+    if dismissed || !edit.focused || edit.is_composing() || !edit.text.contains(['/', '@']) || shell {
         return None;
     }
     let caret = js::len(&edit.text[..edit.range().0]);
-    let mention = edit.text.contains('@').then(|| mention_at(&edit.text, caret, &people(app, &session.id).names)).flatten();
+    let mention = edit.text.contains('@').then(|| mention_at(&edit.text, caret, &people(app, id).names)).flatten();
     match mention {
         Some(at) => Some(Typing { start: at.start, end: at.end, typed: format!("@{}", at.typed) }),
         None => command_at(&edit.text, caret).map(|(start, typed)| Typing { start, end: start + js::len(typed), typed: typed.to_owned() }),
@@ -165,17 +212,17 @@ fn path_typed(typed: &str) -> Option<&str> {
 }
 
 fn offer(app: &Atrium, id: &str) -> Option<Offer> {
-    let session = session(app, id)?;
-    let Typing { start, end, typed } = typing(app, session)?;
+    let field = field_of(app, id)?;
+    let Typing { start, end, typed } = typing(app, id)?;
     let lines = if let Some(name) = typed.strip_prefix('@') {
         let mut lines = if name.starts_with('"') { vec![] } else { named(&people(app, id), name) };
         lines.truncate(MOST);
         if let Some(path) = path_typed(&typed) {
-            lines.extend(paths(app, session, path, MOST - lines.len()));
+            lines.extend(paths(app, &field, path, MOST - lines.len()));
         }
         lines
     } else {
-        commands(app, session, &typed)
+        commands(app, &field, &typed)
     };
     (!lines.is_empty()).then_some(Offer { start, end, typed, lines })
 }
@@ -215,13 +262,10 @@ fn named(people: &People, typed: &str) -> Vec<Line> {
     starting
 }
 
-fn scope(session: &Session) -> PathScope {
-    PathScope::Session(session.id.clone())
-}
-
-fn paths(app: &Atrium, session: &Session, typed: &str, room: usize) -> Vec<Line> {
+fn paths(app: &Atrium, field: &Field, typed: &str, room: usize) -> Vec<Line> {
+    let Some(scope) = &field.paths else { return vec![] };
     // ranked again for what is typed now, while the server is asked
-    let Some(latest) = app.state.thread.paths().latest().filter(|latest| latest.scope == scope_key(&scope(session))) else { return vec![] };
+    let Some(latest) = app.state.thread.paths().latest().filter(|latest| latest.scope == scope_key(scope)) else { return vec![] };
     let found = rank_paths(&latest.paths, typed, room).into_iter();
     found
         .map(|entry| {
@@ -232,7 +276,7 @@ fn paths(app: &Atrium, session: &Session, typed: &str, room: usize) -> Vec<Line>
                 label: if entry.folder { format!("{name}/") } else { name.to_owned() },
                 aside: None,
                 hint: None,
-                description: Some(if folder.is_empty() { folder_name(&session.cwd) } else { folder }.to_owned()),
+                description: Some(if folder.is_empty() { folder_name(&field.cwd) } else { folder }.to_owned()),
                 insert: mention.insert,
                 caret: mention.caret,
                 whole: mention.whole,
@@ -249,10 +293,17 @@ fn search_keys(app: &Atrium) -> String {
     resolve_shortcuts(&own).get("search").map(|combo| combo_keys(combo, &names).join(if mac { "" } else { "+" })).unwrap_or_default()
 }
 
-fn commands(app: &Atrium, session: &Session, typed: &str) -> Vec<Line> {
-    let (machine, provider) = (session.machine.as_deref(), session.provider.as_deref());
-    let theirs: &[SlashCommand] = provider.and(session.commands.as_deref()).unwrap_or_default();
-    let base = with_own_commands(app.state.store.commands_in(Some(&session.cwd), machine), true, &search_keys(app), provider);
+fn commands(app: &Atrium, field: &Field, typed: &str) -> Vec<Line> {
+    let (machine, provider) = (field.machine.as_deref(), field.provider.as_deref());
+    let theirs: &[SlashCommand] = &field.theirs;
+    // the launcher's are those of the computer, not of a folder
+    let folder = Some(field.cwd.as_str()).filter(|cwd| !cwd.is_empty());
+    let found = app.state.store.commands_in(folder, machine);
+    let base = match field.own {
+        true => with_own_commands(found, true, &search_keys(app), provider),
+        false if provider_can(provider, Capability::SlashCommands) => found.to_vec(),
+        false => vec![],
+    };
     let words = &t().composer.composer;
     let agent = provider.filter(|provider| *provider != "claude").map(|provider| agent_name(provider, app.state.store.home(machine).preferences.as_deref()));
     let found = command_suggestions(&session_commands(&base, theirs), typed);
@@ -277,7 +328,7 @@ fn commands(app: &Atrium, session: &Session, typed: &str) -> Vec<Line> {
 }
 
 /// Something was typed: the list is offered again, from its first line.
-pub(super) fn typed(app: &mut Atrium, id: &str) {
+pub fn typed(app: &mut Atrium, id: &str) {
     let state = &mut app.message_box.draft(id).offers;
     (state.active, state.dismissed) = (0, false);
 }
@@ -286,7 +337,10 @@ pub(super) fn typed(app: &mut Atrium, id: &str) {
 fn complete(app: &mut Atrium, id: &str, at: usize, tx: &mut Tx) {
     let Some(Offer { start, end, lines, .. }) = offer(app, id) else { return };
     let Some(line) = lines.get(at) else { return };
-    let edit = &mut app.message_box.draft(id).edit;
+    let edit = match id {
+        LAUNCHER_DRAFT => new_session::field_mut(app),
+        _ => &mut app.message_box.draft(id).edit,
+    };
     let (from, mut to) = (js::byte_at(&edit.text, start), js::byte_at(&edit.text, end));
     // the space it brings takes the place of the one already there
     if line.insert.ends_with(' ') && edit.text[to..].starts_with(' ') {
@@ -334,13 +388,11 @@ pub(super) fn key(app: &mut Atrium, id: &str, event: &rune::KeyEvent, tx: &mut T
 
 /// Asks for the paths once the user pauses.
 pub(super) fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
-    let Some(id) = app.message_box.drafts.iter().find(|(_, draft)| draft.edit.focused).map(|(id, _)| id.clone()) else { return false };
-    let query = session(app, &id)
-        .filter(|session| can(&app.state.store, "findPaths", session.machine.as_deref()))
-        .and_then(|session| typing(app, session))
-        .and_then(|typing| path_typed(&typing.typed).map(str::to_owned));
+    let Some(id) = focused(app) else { return false };
+    let scope = field_of(app, &id).filter(|field| can(&app.state.store, "findPaths", field.machine.as_deref())).and_then(|field| field.paths);
+    let query = scope.as_ref().and_then(|_| typing(app, &id)).and_then(|typing| path_typed(&typing.typed).map(str::to_owned));
     let state = &mut app.message_box.draft(&id).offers;
-    let Some(query) = query else {
+    let (Some(query), Some(scope)) = (query, scope) else {
         state.path = None;
         return false;
     };
@@ -348,7 +400,7 @@ pub(super) fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
         Some((asked, due, sent)) if *asked == query => {
             if !*sent && now >= *due {
                 *sent = true;
-                let effects = app.state.ask_paths(&PathScope::Session(id), &query);
+                let effects = app.state.ask_paths(&scope, &query);
                 app.apply(effects, tx);
             } else if !*sent {
                 tx.wake_after(Duration::from_secs_f64((*due - now).max(0.001)));
@@ -371,20 +423,28 @@ pub(super) fn list_key(id: &str) -> String {
 }
 
 /// Which line has the choice, while there is a list.
-pub(super) fn chosen(app: &Atrium, id: &str) -> Option<String> {
+pub fn chosen(app: &Atrium, id: &str) -> Option<String> {
     let offer = offer(app, id)?;
-    Some(line_key(id, app.message_box.drafts.get(id)?.offers.active.min(offer.lines.len() - 1)))
+    Some(line_key(id, app.message_box.drafts.get(id).map_or(0, |draft| draft.offers.active).min(offer.lines.len() - 1)))
+}
+
+/// Whose field has the keyboard.
+fn focused(app: &Atrium) -> Option<String> {
+    if new_session::field(app).focused {
+        return Some(LAUNCHER_DRAFT.to_owned());
+    }
+    app.message_box.drafts.iter().find(|(_, draft)| draft.edit.focused).map(|(id, _)| id.clone())
 }
 
 /// The list over the field that has the keyboard in this window, as wide as it.
 pub(super) fn list(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
-    let (id, draft) = app.message_box.drafts.iter().find(|(_, draft)| draft.edit.focused)?;
+    let id = &focused(app)?;
     let anchor = field::top_key(id);
     let [width, _] = cx.layout_size(&anchor)?;
     let offer = offer(app, id)?;
     let theme = &app.look.theme;
     let c = &theme.colors;
-    let active = draft.offers.active.min(offer.lines.len() - 1);
+    let active = app.message_box.drafts.get(id).map_or(0, |draft| draft.offers.active).min(offer.lines.len() - 1);
     let lines = offer.lines.iter().enumerate().map(|(at, line)| {
         let (chosen, chooser) = (at == active, id.clone());
         let name = TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).lh(sizes::TEXT_XS * sizes::LEADING);

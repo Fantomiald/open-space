@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use atrium_core::help::images::{MAX_IMAGES, PNG_LIMIT_BYTES, fit};
 use atrium_core::net::files::{Answer, Failure, Uploaded};
-use atrium_core::protocol::ImageUpload;
+use atrium_core::protocol::{ImageUpload, MachineState};
 use atrium_core::rules::machines::machine_of;
 use atrium_core::state::desk::ToastKind;
 use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
@@ -23,6 +23,7 @@ use rune_kit::headless;
 use serde_json::{Value, json};
 
 use crate::kit::ring;
+use crate::screens::new_session;
 use crate::screens::shared::media::{Kind, Original, Source, Viewed, open};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
@@ -49,7 +50,7 @@ pub(super) enum Over {
 }
 
 pub(super) struct File {
-    id: u64,
+    pub(super) id: u64,
     name: String,
     what: What,
 }
@@ -59,7 +60,7 @@ impl File {
     pub fn kept(&self) -> Value {
         match &self.what {
             What::Picture { upload, .. } => json!({ "name": self.name, "media": upload.media_type.as_str(), "data": upload.data }),
-            What::Sent { upload, path } => json!({ "name": self.name, "upload": upload, "path": path }),
+            What::Sent { upload, path, .. } => json!({ "name": self.name, "upload": upload, "path": path }),
         }
     }
 
@@ -69,8 +70,17 @@ impl File {
 }
 
 enum What {
-    Picture { upload: ImageUpload, bytes: Arc<[u8]>, image: Image },
-    Sent { upload: String, path: PathBuf },
+    Picture {
+        upload: ImageUpload,
+        bytes: Arc<[u8]>,
+        image: Image,
+    },
+    /// `on`: the computer that has it; none: this one
+    Sent {
+        upload: String,
+        path: PathBuf,
+        on: Option<String>,
+    },
 }
 
 /// A picture being shrunk or a file being sent: the message waits for it.
@@ -81,6 +91,8 @@ struct Coming {
     step: Step,
     /// what it is, when it is one put back from the last start
     again: Option<Value>,
+    /// the computer it is being sent to
+    on: Option<String>,
 }
 
 enum Step {
@@ -138,18 +150,17 @@ impl Files {
             let word = |key: &str| kept[key].as_str().map(str::to_owned);
             let name = word("name")?;
             if let Some(upload) = word("upload") {
-                self.items.push(File { id, name, what: What::Sent { upload, path: word("path").unwrap_or_default().into() } });
+                self.items.push(File { id, name, what: What::Sent { upload, path: word("path").unwrap_or_default().into(), on: None } });
             } else {
                 let bytes = STANDARD.decode(word("data")?).ok()?;
                 let step = Step::Picture(prepare(From::Png(bytes.into()), word("media")?, waker.clone()));
-                self.coming.push(Coming { id, name, path: None, step, again: Some(kept) });
+                self.coming.push(Coming { id, name, path: None, step, again: Some(kept), on: None });
             }
             Some(id)
         });
         restored.collect()
     }
 
-    #[cfg(test)]
     pub fn numbers(&self) -> Vec<u64> {
         self.items.iter().map(|item| item.id).collect()
     }
@@ -178,6 +189,7 @@ fn media_type(path: &Path) -> Option<&'static str> {
 fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
     let words = &t().composer.attachments;
     let mut said = vec![];
+    let on = computer(app, id);
     let waiting = &app.message_box.draft(id).files;
     let (coming_pictures, coming_files) = waiting.coming.iter().fold((0, 0), |(pictures, files), one| match one.step {
         Step::Picture(_) => (pictures + 1, files),
@@ -211,13 +223,13 @@ fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
                 continue;
             }
             file_room -= 1;
-            let Some(upload) = path.clone().and_then(|path| upload(app, id, path)) else {
+            let Some(upload) = path.clone().and_then(|path| upload(app, on.as_deref(), path)) else {
                 said.push((words.unreadable)(&name));
                 continue;
             };
             Step::Upload(upload)
         };
-        app.message_box.draft(id).files.coming.push(Coming { id: number, name, path, step, again: None });
+        app.message_box.draft(id).files.coming.push(Coming { id: number, name, path, step, again: None, on: on.clone() });
     }
     if many {
         said.push((words.too_many)(MAX_IMAGES as f64));
@@ -231,9 +243,42 @@ fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
     tx.wake_after(LOOK);
 }
 
-/// To the computer of the session.
-fn upload(app: &Atrium, id: &str, path: PathBuf) -> Option<Answer<Uploaded>> {
-    Some(app.link.as_ref()?.upload(path, machine_of(id)))
+/// The computer the message of `id` is for: that of its session, or the one picked in the launcher.
+fn computer(app: &Atrium, id: &str) -> Option<String> {
+    match id {
+        LAUNCHER_DRAFT => new_session::computer(app),
+        _ => machine_of(id).map(str::to_owned),
+    }
+}
+
+fn upload(app: &Atrium, on: Option<&str>, path: PathBuf) -> Option<Answer<Uploaded>> {
+    Some(app.link.as_ref()?.upload(path, on))
+}
+
+/// The computer picked changed: what another one has is sent to this one, and the message waits for it.
+pub fn follow_computer(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let on = computer(app, id);
+    if on.as_deref().is_some_and(|on| app.state.store.machine(on).is_none_or(|machine| machine.listed.state != MachineState::Online)) {
+        return;
+    }
+    let Some(draft) = app.message_box.drafts.get_mut(id) else { return };
+    let (moving, staying): (Vec<File>, Vec<File>) =
+        std::mem::take(&mut draft.files.items).into_iter().partition(|item| matches!(&item.what, What::Sent { on: there, .. } if *there != on));
+    draft.files.items = staying;
+    for item in moving {
+        let What::Sent { path, .. } = item.what else { continue };
+        match upload(app, on.as_deref(), path.clone()) {
+            Some(answer) => {
+                let coming = Coming { id: item.id, name: item.name, path: Some(path), step: Step::Upload(answer), again: None, on: on.clone() };
+                app.message_box.draft(id).files.coming.push(coming);
+                tx.wake_after(LOOK);
+            }
+            None => {
+                let why = not_taken(app, on.as_deref(), &item.name, None);
+                app.act(tx, |desk| desk.toast(ToastKind::Error, &why));
+            }
+        }
+    }
 }
 
 /// Reads, shrinks and encodes a picture on a thread of its own; nothing when it is no picture after all.
@@ -291,7 +336,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
                 },
                 Step::Upload(answer) => match answer.try_recv() {
                     Ok(None) => None,
-                    Ok(Some(Ok(uploaded))) => Some(Ok(What::Sent { upload: uploaded.id, path: coming.path.clone().unwrap_or_default() })),
+                    Ok(Some(Ok(uploaded))) => Some(Ok(What::Sent { upload: uploaded.id, path: coming.path.clone().unwrap_or_default(), on: coming.on.clone() })),
                     Ok(Some(Err(failure))) => Some(Err(Some(failure))),
                     Err(_) => Some(Err(Some(Failure::Unreachable))),
                 },
@@ -314,13 +359,13 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
             Ok(what) => app.message_box.draft(&id).files.put_back(vec![File { id: coming.id, name: coming.name, what }]),
             Err(failure) => {
                 // no picture this can draw: it still goes, as a file
-                let again = coming.path.clone().filter(|_| failure.is_none()).and_then(|path| upload(app, &id, path));
+                let again = coming.path.clone().filter(|_| failure.is_none()).and_then(|path| upload(app, coming.on.as_deref(), path));
                 if let Some(answer) = again {
                     app.message_box.draft(&id).files.coming.push(Coming { step: Step::Upload(answer), ..coming });
                     tx.wake_after(LOOK);
                     continue;
                 }
-                let why = not_taken(app, &id, &coming.name, failure.as_ref());
+                let why = not_taken(app, coming.on.as_deref(), &coming.name, failure.as_ref());
                 app.act(tx, |desk| desk.toast(ToastKind::Error, &why));
             }
         }
@@ -328,12 +373,12 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
     changed
 }
 
-fn not_taken(app: &Atrium, id: &str, name: &str, failure: Option<&Failure>) -> String {
+fn not_taken(app: &Atrium, on: Option<&str>, name: &str, failure: Option<&Failure>) -> String {
     let words = &t().composer.attachments;
     if failure == Some(&Failure::TooBig) {
         return (words.too_big)(name);
     }
-    match machine_of(id) {
+    match on {
         Some(machine) => (words.not_sent)(name, app.state.store.machine(machine).map_or(machine, |machine| &machine.listed.name)),
         None => (words.unreadable)(name),
     }
@@ -351,7 +396,7 @@ pub(super) fn paste(app: &mut Atrium, id: &str, content: &ClipboardContent, tx: 
 }
 
 /// Asks which files to attach.
-pub(super) fn choose(id: &str, tx: &mut Tx) {
+pub fn choose(id: &str, tx: &mut Tx) {
     let id = id.to_owned();
     tx.open_files(FileDialogOptions::default(), move |app: &mut Atrium, result, tx| match result {
         Ok(Some(paths)) => {
@@ -376,10 +421,6 @@ fn drops(el: El, id: &str, part: Over) -> El {
 
 /// Where what is dragged over a box can be dropped: over the whole of what it is laid in.
 pub fn drop_overlay(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
-    // the launcher neither shows nor sends files yet: what is dropped on it would be lost without a word
-    if id == LAUNCHER_DRAFT {
-        return el();
-    }
     taking(app, el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), id, Over::Window)
 }
 
