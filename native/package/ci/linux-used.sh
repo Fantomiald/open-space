@@ -77,6 +77,40 @@ size() {
   xdotool search --onlyvisible --class atrium getwindowgeometry --shell | grep -E "^(WIDTH|HEIGHT)="
 }
 
+# frame_button <pixels from the right edge>: a button of the frame openbox draws, clicked
+frame_button() {
+  id=$(xdotool search --onlyvisible --class atrium | head -n 1)
+  xwininfo -id "$id" >"$data/window"
+  left=$(awk '/Absolute upper-left X/ { print $NF }' "$data/window")
+  top=$(awk '/Absolute upper-left Y/ { print $NF }' "$data/window")
+  width=$(awk '/Width:/ { print $NF }' "$data/window")
+  xdotool mousemove $((left + width - $1)) $((top - 10)) click 1
+}
+
+maximized() {
+  xprop -id "$(xdotool search --onlyvisible --class atrium | head -n 1)" _NET_WM_STATE | grep -q MAXIMIZED_VERT
+}
+
+not_maximized() {
+  ! maximized
+}
+
+closed() {
+  ! xdotool search --onlyvisible --class atrium
+}
+
+# kept <true|false>: the size of the window when it is not maximized, and whether it is, saved for the next start
+kept() {
+  /opt/Atrium/resources/node -e "
+    const { width, height, maximized } = JSON.parse(require('fs').readFileSync('$XDG_CONFIG_HOME/Atrium/window.json', 'utf8'));
+    process.exit('WIDTH=' + width + ' HEIGHT=' + height + ' ' + maximized === '$(echo $first) $1' ? 0 : 1)"
+}
+
+# kept_after <what> <true|false>
+kept_after() {
+  kept "$2" || fail "after $1, not kept as $(echo $first) maximized=$2: $(cat "$XDG_CONFIG_HOME/Atrium/window.json")"
+}
+
 start linux-window
 first=$(size)
 # "What's new" opens over the sessions at the first start of a version, once
@@ -98,7 +132,31 @@ quit
 start linux-again
 again=$(size)
 [ "$again" = "$first" ] || fail "the window came back at another size:" $again "instead of" $first
+# maximized, then closed by its button: the app runs on without a window
+frame_button 32
+wait_for 10 "the window maximized" maximized
+wait_for 10 "the maximized window saved" kept true
+frame_button 10
+wait_for 10 "the window closed" closed
+sleep 2
+kept_after "closing the maximized window" true
 quit
+kept_after "quitting without a window" true
+
+start linux-maximized
+maximized || fail "the window did not come back maximized"
+quit
+kept_after "quitting with the window maximized" true
+
+start linux-unmaximized
+maximized || fail "the window did not come back maximized the second time"
+frame_button 32
+wait_for 10 "the window no longer maximized" not_maximized
+sleep 2
+again=$(size)
+[ "$again" = "$first" ] || fail "no longer maximized, the window has another size:" $again "instead of" $first
+quit
+kept_after "quitting once no longer maximized" false
 
 # the AppImage, without FUSE as a container has none
 cp /results/*.AppImage "$data/Atrium.AppImage"

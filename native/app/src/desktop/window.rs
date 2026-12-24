@@ -145,6 +145,11 @@ fn closed(_: &mut Atrium, tx: &mut Tx) {
 }
 
 fn save_current(handle: &WindowHandle) {
+    // on Linux the window is already hidden here, and the window manager no longer says it was maximized: `placed`
+    // kept its last place while it was shown
+    if cfg!(target_os = "linux") {
+        return;
+    }
     if let Some(placement) = handle.placement() {
         save(handle, placement);
     }
