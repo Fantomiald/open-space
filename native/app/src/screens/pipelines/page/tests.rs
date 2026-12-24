@@ -1,0 +1,375 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+
+use atrium_core::net::link::{News, Outbox};
+use atrium_core::protocol::{self, TeamInput};
+use atrium_core::words::{self, t};
+use futures::channel::mpsc::unbounded;
+use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
+use serde_json::{Value, json};
+
+use super::{PipelinesPage, change, draft, undo};
+use crate::{Atrium, Place};
+
+fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    crate::frame(PipelinesPage::view, app, cx)
+}
+
+struct Page {
+    rt: Runtime<Atrium>,
+    up: Arc<AtomicBool>,
+    sent: Receiver<String>,
+}
+
+fn team(id: &str, name: &str) -> Value {
+    let member = json!({ "id": "dev", "name": "Builder", "job": "Builds", "command": "", "prompt": "", "model": "", "effort": "", "after": [] });
+    json!({ "id": id, "createdAt": 1, "name": name, "note": "", "cwd": "/work", "permissionMode": "auto",
+        "lead": { "name": "Lena", "prompt": "", "model": "", "effort": "" }, "members": [member] })
+}
+
+fn run(id: &str, team: &str, at: f64, more: Value) -> Value {
+    let mut run = json!({ "id": id, "teamId": team, "teamName": "Release", "at": at, "task": format!("task {id}"), "leadSessionId": "lead",
+        "members": [{ "memberId": "dev", "name": "Builder", "step": "started" }] });
+    for (key, value) in more.as_object().expect("an object") {
+        run[key] = value.clone();
+    }
+    run
+}
+
+fn account(id: &str, name: &str, logged_in: bool) -> Value {
+    json!({ "id": id, "name": name, "loggedIn": logged_in })
+}
+
+const ONE: &str = "team00000001";
+const TWO: &str = "team00000002";
+
+impl Page {
+    fn new(size: (f32, f32)) -> Self {
+        words::follow(Some("en"));
+        let (outbox, up, sent) = Outbox::kept();
+        let (_, news) = unbounded();
+        let mut spec = AppSpec::<Atrium>::without_init("Pipelines", size, view);
+        spec.poll = Some(crate::poll);
+        spec.on_key = Some(crate::key);
+        spec.fonts = crate::theme::sizes::FONTS;
+        spec.families = crate::theme::sizes::FAMILIES;
+        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        rt.window_focus(true);
+        let mut page = Self { rt, up, sent };
+        page.hears(&json!({ "t": "hello", "sessions": [{ "id": "lead", "cwd": "/work", "state": "wait", "turns": 1, "createdAt": 0 }], "roots": ["/work"] }));
+        page
+    }
+
+    /// Two pipelines, their page open.
+    fn open() -> Self {
+        let mut page = Self::new((1200.0, 800.0));
+        page.teams(&[team(ONE, "Release"), team(TWO, "Weekly news")], &[]);
+        page.rt.update(|app, tx| app.act(tx, |desk| desk.open_teams(true, None)));
+        page.draw();
+        page.said();
+        page
+    }
+
+    fn teams(&mut self, teams: &[Value], runs: &[Value]) {
+        self.hears(&json!({ "t": "teams", "state": { "teams": teams, "runs": runs } }));
+    }
+
+    fn hears(&mut self, message: &Value) {
+        let message = protocol::parse(&message.to_string()).expect("a message");
+        self.rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
+        self.draw();
+    }
+
+    fn cut(&mut self) {
+        self.up.store(false, Ordering::SeqCst);
+        self.rt.update(|app, tx| app.hear(News::Gone, tx));
+        self.draw();
+    }
+
+    fn draw(&mut self) {
+        for _ in 0..4 {
+            self.rt.frame(1.0 / 60.0);
+            self.rt.settle_all();
+        }
+    }
+
+    fn wait(&mut self, seconds: f64) {
+        self.rt.frame(seconds);
+        self.draw();
+    }
+
+    fn there(&self, key: &str) -> bool {
+        self.rt.elements().iter().any(|one| one.key.as_deref() == Some(key) && !one.exiting)
+    }
+
+    fn click(&mut self, key: &str) {
+        let found = self.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key) && !one.exiting);
+        let [x, y, w, h] = found.unwrap_or_else(|| panic!("{key} is not drawn")).rect;
+        self.rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        self.rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        self.rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        self.draw();
+    }
+
+    fn key(&mut self, key: Key, shift: bool) {
+        self.rt.key(KeyEvent { key, mods: Mods { shift, ..Mods::default() } });
+        self.draw();
+    }
+
+    fn types(&mut self, words: &str) {
+        for letter in words.chars() {
+            self.rt.key(KeyEvent { key: Key::Text(letter.to_string()), mods: Mods::default() });
+        }
+        self.draw();
+    }
+
+    /// What was sent since the last time, but the questions the page asks by itself.
+    fn said(&self) -> Vec<Value> {
+        let said = self.sent.try_iter().map(|one| serde_json::from_str::<Value>(&one).expect("a message"));
+        said.filter(|one| !["directories", "seen"].contains(&one["t"].as_str().unwrap_or_default())).collect()
+    }
+
+    fn tree(&self) -> String {
+        self.rt.accessibility_json().to_string()
+    }
+
+    fn draft(&self, id: &str) -> TeamInput {
+        draft(&self.rt.state, id).expect("a draft").clone()
+    }
+}
+
+#[test]
+fn a_launch_takes_a_task_or_none_and_the_account_picked() {
+    let mut page = Page::open();
+    page.click("pipe-launch-button");
+    page.key(Key::Enter, false);
+    assert_eq!(page.said(), [json!({ "t": "launchTeam", "id": ONE, "task": "", "account": "" })]);
+    assert!(!page.rt.state.state.desk.ui().teams_open, "the page leaves its place to the run");
+
+    let mut page = Page::open();
+    page.hears(&json!({ "t": "accounts", "accounts": [account("", "", true), account("abcd1234", "Side", true), account("abcd5678", "Out", false)] }));
+    page.click("pipe-launch-button");
+    page.types("line");
+    page.key(Key::Enter, true);
+    page.types("two");
+    page.click("pipe-account-launch-trigger");
+    assert!(page.tree().contains(t().teams.account_default));
+    page.click("account-abcd1234");
+    assert!(page.there("pipe-task"), "picking an account does not close the launch");
+    page.click("pipe-go");
+    assert_eq!(page.said(), [json!({ "t": "launchTeam", "id": ONE, "task": "line\ntwo", "account": "abcd1234" })]);
+}
+
+#[test]
+fn a_task_the_server_would_cut_is_kept_and_said() {
+    let mut page = Page::open();
+    page.click("pipe-launch-button");
+    let long = "a".repeat(20_001);
+    page.rt.update(|app, _| app.pipelines.details.get_mut(ONE).expect("a detail").task.replace_text(&long));
+    page.click("pipe-go");
+    assert_eq!(page.said(), Vec::<Value>::new());
+    assert!(page.tree().contains(&(t().common.notices.too_long)(20_000.0)));
+    page.rt.update(|app, _| app.pipelines.details.get_mut(ONE).expect("a detail").task.replace_text(&long[1..]));
+    page.click("pipe-go");
+    assert_eq!(page.said()[0]["task"].as_str().map(str::len), Some(20_000));
+}
+
+#[test]
+fn a_task_is_not_lost_when_the_launch_fails() {
+    let mut page = Page::open();
+    page.click("pipe-launch-button");
+    page.types("ship it");
+    page.cut();
+    page.click("pipe-go");
+    assert!(page.there("pipe-task") && page.tree().contains(t().teams.no_server));
+
+    let mut page = Page::open();
+    page.click("pipe-launch-button");
+    page.types("ship it");
+    page.click("pipe-go");
+    page.hears(&json!({ "t": "teamError", "error": "folder" }));
+    assert!(page.tree().contains(t().teams.errors.folder), "the page is back and says why");
+    page.click("pipe-launch-button");
+    assert_eq!(page.rt.state.pipelines.details[ONE].task.text, "ship it");
+    page.click("pipe-go");
+    page.teams(&[team(ONE, "Release")], &[run("run000000001", ONE, 5.0, json!({}))]);
+    assert_eq!(page.rt.state.pipelines.details.get(ONE).map_or("", |detail| detail.task.text.as_str()), "", "launched: it is of no more use");
+}
+
+#[test]
+fn a_pipeline_is_deleted_after_a_question_that_names_what_goes_with_it() {
+    let mut page = Page::open();
+    page.click("pipe-more-trigger");
+    page.click("remove");
+    assert!(page.tree().contains(&(t().teams.remove_question)("Release")) && page.tree().contains(t().teams.remove_text));
+    page.click("pipe-remove-no");
+    assert!(!page.there("pipe-remove-yes"));
+    assert_eq!(page.said(), Vec::<Value>::new());
+
+    page.click("pipe-more-trigger");
+    page.click("remove");
+    page.click("pipe-remove-yes");
+    assert_eq!(page.said(), [json!({ "t": "deleteTeam", "id": ONE })]);
+    page.teams(&[team(TWO, "Weekly news")], &[]);
+    assert!(!page.there("pipe-remove-yes") && !page.there(&format!("pipe-{ONE}")));
+    assert!(draft(&page.rt.state, TWO).is_some(), "the next one is shown");
+}
+
+#[test]
+fn a_right_click_launches_duplicates_and_deletes_the_row_it_is_on() {
+    let mut page = Page::open();
+    let row = |page: &mut Page| {
+        let [x, y, ..] = page.rt.presented(&format!("pipe-{TWO}")).expect("a row").0;
+        page.rt.secondary_down(x + 8.0, y + 8.0);
+        page.rt.secondary_up(x + 8.0, y + 8.0);
+        page.draw();
+    };
+    row(&mut page);
+    page.click("duplicate");
+    let said = page.said();
+    assert_eq!((said[0]["t"].as_str(), said[0].get("id"), said[0]["team"]["name"].as_str()), (Some("saveTeam"), None, Some("Weekly news (copy)")));
+    row(&mut page);
+    page.click("remove");
+    assert!(page.tree().contains(&(t().teams.remove_question)("Weekly news")));
+    page.click("pipe-remove-no");
+    row(&mut page);
+    page.click("launch");
+    page.key(Key::Enter, false);
+    assert_eq!(page.said()[0]["id"], TWO);
+}
+
+#[test]
+fn a_new_name_is_saved_by_itself_and_an_undo_gives_the_old_one_back() {
+    let mut page = Page::open();
+    page.click("pipe-name");
+    page.types("X");
+    assert_eq!(page.said(), Vec::<Value>::new());
+    page.wait(0.6);
+    let said = page.said();
+    assert_eq!((said.len(), said[0]["id"].as_str(), said[0]["team"]["name"].as_str()), (1, Some(ONE), Some("ReleaseX")));
+    page.rt.update(|app, tx| undo(app, ONE, tx));
+    page.draw();
+    assert_eq!(page.rt.state.pipelines.details[ONE].name.text, "Release");
+    page.wait(0.6);
+    assert_eq!(page.said()[0]["team"]["name"], "Release");
+}
+
+#[test]
+fn a_draft_that_cannot_be_saved_waits_for_the_server_and_is_never_dropped() {
+    let mut page = Page::open();
+    page.click("pipe-name");
+    page.types("X");
+    page.cut();
+    page.click(&format!("pipe-{TWO}"));
+    page.click(&format!("pipe-{ONE}"));
+    assert_eq!(page.draft(ONE).name, "ReleaseX");
+    page.rt.update(|app, tx| app.act(tx, |desk| desk.open_teams(false, None)));
+    page.draw();
+    page.up.store(true, Ordering::SeqCst);
+    page.hears(&json!({ "t": "hello", "sessions": [], "roots": ["/work"] }));
+    page.wait(0.1);
+    assert_eq!(page.said()[0]["team"]["name"], "ReleaseX", "sent when the server is back, the page being closed");
+}
+
+#[test]
+fn what_another_window_saves_takes_the_place_of_the_draft() {
+    let mut page = Page::open();
+    page.teams(&[team(ONE, "Elsewhere"), team(TWO, "Weekly news")], &[]);
+    assert_eq!(page.draft(ONE).name, "Elsewhere");
+    page.wait(0.6);
+    assert_eq!(page.said(), Vec::<Value>::new());
+}
+
+#[test]
+fn a_pipeline_is_made_once_it_has_what_it_needs() {
+    let mut page = Page::open();
+    page.click("pipe-new");
+    page.click("pipe-create");
+    assert!(page.tree().contains(t().teams.errors.name));
+    page.click("pipe-name");
+    page.types("Mine");
+    let input = TeamInput { lead: protocol::TeamLead { name: "Lena".into(), ..Default::default() }, ..page.draft("") };
+    page.rt.update(|app, tx| change(app, "", input, None, tx));
+    page.draw();
+    page.click(&format!("pipe-{ONE}"));
+    page.click("pipe-new");
+    assert_eq!(page.draft("").name, "Mine", "what was begun is still there");
+    page.click("pipe-create");
+    let said = page.said();
+    assert_eq!((said[0]["t"].as_str(), said[0]["team"]["name"].as_str(), said[0]["team"]["cwd"].as_str()), (Some("saveTeam"), Some("Mine"), Some("/work")));
+    page.teams(&[team("team00000003", "Mine"), team(ONE, "Release")], &[]);
+    assert!(draft(&page.rt.state, "team00000003").is_some() && draft(&page.rt.state, "").is_none());
+}
+
+#[test]
+fn claude_is_asked_to_change_the_pipeline_shown() {
+    let mut page = Page::open();
+    page.click("pipe-describe");
+    page.types("faster");
+    page.key(Key::Enter, false);
+    let said = page.said();
+    assert_eq!((said[0]["t"].as_str(), said[0]["options"]["cwd"].as_str()), (Some("create"), Some("/work")));
+    assert!(said[0]["options"]["text"].as_str().is_some_and(|text| text.contains(ONE) && text.ends_with("faster")));
+    assert!(page.tree().contains(t().teams.describe.busy));
+}
+
+#[test]
+fn of_two_hundred_runs_the_last_five_are_shown_with_where_they_stand() {
+    let mut page = Page::open();
+    let mut runs: Vec<Value> = (0..200).map(|at| run(&format!("run{at:09}"), ONE, f64::from(at), json!({ "ended": true }))).collect();
+    runs.push(run("runlive00001", ONE, 900.0, json!({ "members": [{ "memberId": "dev", "name": "Builder", "step": "ready" }] })));
+    runs.push(run("runbroken001", ONE, 800.0, json!({ "ended": true, "error": "No folder", "task": "" })));
+    page.teams(&[team(ONE, "Release"), team(TWO, "Weekly news")], &runs);
+    page.click("pipe-side-runs");
+    let tree = page.tree();
+    let words = &t().teams.run;
+    for said in ["Task runlive00001", "No folder", words.no_task, "Task run000000199", "Task run000000197", &(words.waits_go)("Builder")] {
+        assert!(tree.contains(said), "{said}");
+    }
+    assert!(!tree.contains("Task run000000196"));
+    page.click("run-runlive00001-close");
+    page.click("run-run000000199-reopen");
+    assert_eq!(page.said(), [json!({ "t": "stopTeamRun", "runId": "runlive00001" }), json!({ "t": "reopenTeamRun", "runId": "run000000199" })]);
+    page.click("run-runlive00001-talk");
+    let desk = &page.rt.state.state.desk;
+    assert!(!desk.ui().teams_open && desk.shown().iter().any(|id| id == "lead"));
+}
+
+/// A step's script says which keys it needs: only their names are known here, and only their names can be read.
+#[test]
+fn no_key_is_ever_written_on_the_page() {
+    let mut page = Page::open();
+    let mut scripted = team(ONE, "Release");
+    scripted["members"][0]["script"] = json!({ "command": "npm test", "minutes": 10, "keys": ["API_TOKEN"], "secret": "made-up-value" });
+    page.teams(&[scripted], &[]);
+    page.click("pipe-launch-button");
+    assert!(!page.tree().contains("made-up-value"));
+    page.key(Key::Enter, false);
+    assert_eq!(page.said(), [json!({ "t": "launchTeam", "id": ONE, "task": "", "account": "" })]);
+}
+
+#[test]
+fn a_narrow_window_shows_the_list_or_the_pipeline() {
+    let mut page = Page::new((600.0, 800.0));
+    page.teams(&[team(ONE, "Release")], &[]);
+    page.rt.update(|app, tx| app.act(tx, |desk| desk.open_teams(true, None)));
+    page.draw();
+    assert!(page.there(&format!("pipe-{ONE}")) && !page.there("pipe-launch-button"));
+    page.click(&format!("pipe-{ONE}"));
+    assert!(!page.there(&format!("pipe-{ONE}")) && page.there("pipe-launch-button"));
+    page.click("pipe-view-runs");
+    assert!(page.tree().contains(t().common.empty.pipeline_runs.title));
+    page.click("pipe-back");
+    assert!(page.there(&format!("pipe-{ONE}")));
+}
+
+#[test]
+fn with_no_pipeline_the_page_offers_to_make_one() {
+    let mut page = Page::new((1200.0, 800.0));
+    page.rt.update(|app, tx| app.act(tx, |desk| desk.open_teams(true, None)));
+    page.draw();
+    assert!(page.tree().contains(t().teams.none_intro));
+    page.click("pipe-first");
+    assert!(page.there("pipe-create"));
+}
