@@ -1,30 +1,149 @@
-//! The Claude accounts and their usage.
+//! The Claude accounts and their usage (`src/command/Accounts.tsx`): the switch of the header, the accounts in the
+//! settings, the dialog that adds one, and who takes over at a limit.
 
-use rune::{Cx, El, Tx, el};
+use atrium_core::protocol::{AccountInfo, ClientMessage, Preferences, WorkerCli};
+use atrium_core::state::{Change, accounts};
+use rune::{Cx, El, TextEdit, Tx, el};
 
+use crate::kit::over::helped_beside;
 use crate::{Atrium, Place};
 
-#[derive(Default)]
-pub struct Claude;
+mod api;
+mod dialog;
+mod menu;
+mod panel;
+mod read;
+mod relay;
+#[cfg(test)]
+mod tests;
+mod usage;
 
-impl Place for Claude {}
+pub use relay::relays;
+
+#[derive(Default)]
+pub struct Claude {
+    menu: Option<menu::Open>,
+    /// the line of the header's menu whose card is shown
+    pointed: Option<String>,
+    /// the account whose name is being written
+    renaming: Option<String>,
+    rename: TextEdit,
+    /// signing out is asked
+    leaving: bool,
+    adder: dialog::Adder,
+    carried: Option<relay::Carried>,
+}
+
+#[cfg(test)]
+impl Claude {
+    fn key_text(&self) -> &str {
+        self.adder.key_text()
+    }
+    fn rename_text(&self) -> &str {
+        &self.rename.text
+    }
+}
+
+impl Place for Claude {
+    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+        let dialog = if menu::is_main(cx.window_key()) { dialog::overlay(app, cx) } else { None };
+        match (dialog, menu::overlay(app, cx)) {
+            (Some(dialog), Some(menu)) => Some(el().absolute(0.0, 0.0).w_full().h_full().child(dialog).child(menu)),
+            (dialog, menu) => dialog.or(menu),
+        }
+    }
+
+    fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
+        relay::poll(app)
+    }
+
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        if *change == Change::Accounts(accounts::Change::Accounts) {
+            menu::follow(app, tx);
+            dialog::follow(app);
+            app.claude.renaming = app.claude.renaming.take().filter(|id| read::find(app, id).is_some());
+        }
+    }
+}
+
+/// Sends it; false, said to the user, when it cannot leave.
+fn tell(app: &mut Atrium, message: &ClientMessage, tx: &mut Tx) -> bool {
+    app.act(tx, |desk| desk.send(message))
+}
+
+fn keep(app: &mut Atrium, preferences: Preferences, tx: &mut Tx) -> bool {
+    tell(app, &ClientMessage::Preferences { preferences: Box::new(preferences) }, tx)
+}
+
+/// The agent new sessions start on in place of Claude, while it can.
+fn agent_in_use(app: &Atrium) -> Option<WorkerCli> {
+    let wanted = read::preferences(app).default_provider.as_deref()?;
+    read::agents(app).into_iter().find(|cli| cli == wanted && read::is_ready(app, cli))
+}
+
+/// Whether new sessions have more than one account or agent to start on: the switch then carries the usage.
+pub fn several(app: &Atrium) -> bool {
+    let accounts = app.state.accounts.accounts().len();
+    accounts > 0 && accounts + read::agents(app).iter().filter(|cli| read::is_ready(app, cli)).count() > 1
+}
 
 /// The accounts, as a section of the settings.
-pub fn panel(_: &Atrium, _: &mut Cx<Atrium>) -> El {
-    el()
+pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    panel::panel(app, cx)
 }
 
-/// The account in use, in the header, and its menu.
-pub fn switcher(_: &Atrium, _: &mut Cx<Atrium>) -> El {
-    el()
+/// Opens the dialog that adds an account or an agent.
+pub fn add(app: &mut Atrium, tx: &mut Tx) {
+    dialog::add(app, tx);
 }
 
-/// A menu of accounts with `picked` shown; `pick` is told the one chosen.
-pub fn picker(_: &Atrium, _: &str, _: fn(&mut Atrium, &str, &mut Tx), _: &mut Cx<Atrium>) -> El {
-    el()
+/// Closes it: an agent of the catalogue was added.
+pub fn added(app: &mut Atrium) {
+    dialog::close(app);
+}
+
+/// The account in use, in the header, and its menu; nothing without a choice to make.
+pub fn switcher(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    if !several(app) { el() } else { helped_beside(menu::header_button(app, cx)) }
+}
+
+/// The choice of an account in a form or a setting.
+#[derive(Clone, Default)]
+pub struct AccountField {
+    /// its button is keyed `<key>-trigger`, a choice `<key>-item-<id>`
+    pub key: String,
+    pub value: String,
+    /// a first choice for none of them, said so: the value is then empty, and the account of this computer is "main"
+    pub inherit: Option<String>,
+    pub heading: String,
+}
+
+impl AccountField {
+    fn current<'a>(&self, app: &'a Atrium) -> Option<&'a AccountInfo> {
+        if self.inherit.is_none() {
+            return read::find(app, &self.value).or(read::default_first(app).first().copied());
+        }
+        if self.value.is_empty() {
+            return None;
+        }
+        // one that is gone shows the first, as on the page
+        let id = if self.value == "main" { "" } else { &self.value };
+        read::find(app, id).or(read::default_first(app).first().copied())
+    }
+}
+
+/// `pick` is told the one chosen. Nothing while there is a single account.
+pub fn account_field(app: &Atrium, field: AccountField, pick: impl Fn(&mut Atrium, &str, &mut Tx) + 'static, cx: &mut Cx<Atrium>) -> El {
+    menu::field_button(app, field, std::rc::Rc::new(pick), cx)
+}
+
+/// A menu of accounts with `picked` shown; `pick` is told the one chosen. For more than one on a screen, [`account_field`].
+pub fn picker(app: &Atrium, picked: &str, pick: fn(&mut Atrium, &str, &mut Tx), cx: &mut Cx<Atrium>) -> El {
+    let heading = atrium_core::words::t().common.accounts.session.to_owned();
+    account_field(app, AccountField { key: "account-picker".into(), value: picked.to_owned(), inherit: None, heading }, pick, cx)
 }
 
 /// The mark of an account.
-pub fn badge(_: &Atrium, _: &str, _: &mut Cx<Atrium>) -> El {
-    el()
+pub fn badge(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
+    read::find(app, id).map_or_else(el, |account| read::account_badge(account, 24.0, &app.look.theme))
 }
