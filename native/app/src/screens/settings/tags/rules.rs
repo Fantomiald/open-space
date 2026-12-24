@@ -4,12 +4,12 @@ use atrium_core::protocol::{RuleAction, RuleActionKind, RuleTextField, SavedTag,
 use atrium_core::rules::tag_rules::{MAX_RULES, Reach, rule_reach, status_row_of, status_rows};
 use atrium_core::rules::tags::{MAX_SAVED_TAGS, is_saved_tag};
 use atrium_core::words::t;
-use rune::{Cursor, Cx, El, LiveRegion, Span, TextStyle, Tx, col, el, rich, row, text};
+use rune::{Cursor, Cx, El, Span, TextStyle, Tx, col, el, rich, row, text};
 use rune_kit::headless;
 
 use super::editor::{self, At, Editing, blank};
 use super::sentence::{section, sentence, tag};
-use super::{Kept, Subject, Template, change, kept, leave, relative, seen, subjects, unsaved};
+use super::{Kept, Subject, Template, change, kept, leave, relative, seen, subjects};
 use crate::kit::frames::line;
 use crate::kit::{Button, Opt, Tone, digits, icon_button, over, ring, select, switch};
 use crate::theme::{Theme, sizes};
@@ -250,7 +250,8 @@ fn found<'a>(kept: &'a Kept, at: &At) -> Option<&'a TagRule> {
 /// Opens the rule in its place.
 fn edits(at: At) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
     move |app: &mut Atrium, tx: &mut Tx| {
-        let Some(rule) = kept(app).and_then(|kept| found(kept, &at)) else { return };
+        let Some(kept) = kept(app) else { return };
+        let Some(rule) = found(&kept, &at) else { return };
         let editing = Editing::new(at.clone(), rule.when.clone(), rule.actions.clone());
         editor::open(app, editing, tx);
     }
@@ -440,12 +441,12 @@ fn tip(page: &Page) -> El {
 pub fn rules(app: &Atrium, _: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let words = &t().settings.rules;
-    let none = Kept::default();
-    let kept = kept(app).unwrap_or(&none);
+    let kept = kept(app).unwrap_or_default();
+    let kept = &kept;
     let width = app.tags.width.unwrap_or(f32::INFINITY);
     let mut page = Page { app, theme, kept, subjects: subjects(app), narrow: width <= NARROW, phone: width <= PHONE, layer: vec![] };
     let mut body = col().key("rules").w_full().min_w(0.0);
-    body = body.children(unsaved(app).map(|note| note.live_region(LiveRegion::Polite).pb(8.0))).child(templates(&page));
+    body = body.child(templates(&page));
     match (&kept.rules.status, &app.tags.template) {
         (Some(group), _) => body = body.child(subhead("rules-one-of", words.one_of, theme)).child(status(&mut page, group)),
         (None, Some(open)) => body = body.child(template(&mut page, open)),

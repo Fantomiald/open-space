@@ -67,7 +67,10 @@ fn two_rules() -> Value {
 }
 
 fn settings(rules: Value, tags: Value) -> Value {
-    json!({ "language": "en", "tagRules": rules, "savedTags": tags, "listSections": { "sections": [{ "id": "s", "name": "Work" }], "placed": {} } })
+    let more = json!({ "roots": ["/Users/me/code"], "journalFolder": "/Users/me/notes", "automataFolder": "", "hooksAddress": "" });
+    let mut settings = json!({ "language": "en", "tagRules": rules, "savedTags": tags, "listSections": { "sections": [{ "id": "s", "name": "Work" }], "placed": {} } });
+    settings.as_object_mut().expect("settings").extend(more.as_object().expect("settings").clone());
+    settings
 }
 
 impl Desk {
@@ -371,16 +374,17 @@ fn what_is_changed_while_the_server_is_away_is_kept_said_and_sent_when_it_is_bac
     desk.writes("tag-name-0", "Globex");
     desk.click("tag-hint-0");
     assert!(desk.asked().is_empty());
-    assert!(desk.says(t().settings.no_server));
     desk.opens(false);
     assert_eq!(desk.toasts(), [t().settings.no_server]);
     // back, with the settings of before
     desk.up.store(true, Ordering::Relaxed);
     desk.hears(json!({ "t": "hello", "sessions": sessions(), "roots": [], "preferences": settings(two_rules(), json!([{ "name": "Acme", "hint": "" }])) }));
     let asked = desk.asked();
-    assert_eq!(asked[0], json!({ "t": "renameTag", "from": "Acme", "to": "Globex" }));
-    assert_eq!((asked.len(), ids(&asked[1]["preferences"])), (2, vec!["two", "one"]));
-    assert_eq!(asked[1]["preferences"]["savedTags"][0]["name"], json!("Globex"));
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(asked[1], json!({ "t": "renameTag", "from": "Acme", "to": "Globex" }));
+    let saved = &asked[0]["preferences"];
+    assert_eq!((ids(saved), &saved["savedTags"][0]["name"]), (vec!["two", "one"], &json!("Globex")));
+    assert_eq!(saved["tagRules"]["rules"][1]["actions"][0]["value"], json!("Globex"));
     assert!(desk.asked().is_empty(), "once");
 }
 
@@ -421,4 +425,16 @@ fn every_control_has_a_name_and_fits_whatever_the_width() {
             assert!(x >= -0.5 && x + w <= width + 0.5, "{width}: {:?} goes out, {:?}", one.key, one.rect);
         }
     }
+}
+
+#[test]
+fn a_name_still_being_typed_when_the_settings_close_is_not_lost() {
+    let mut desk = Desk::new(two_rules(), json!([{ "name": "Acme", "hint": "" }]));
+    desk.click("rule-two-up");
+    desk.writes("tag-name-0", "Globex");
+    desk.opens(false);
+    let asked = desk.asked();
+    assert!(asked.contains(&json!({ "t": "renameTag", "from": "Acme", "to": "Globex" })), "{asked:?}");
+    let sent = |key: &str| asked.iter().filter_map(|message| message["preferences"].get(key)).next_back().cloned().unwrap_or_default();
+    assert_eq!((&sent("savedTags")[0]["name"], &sent("tagRules")["rules"][1]["actions"][0]["value"]), (&json!("Globex"), &json!("Globex")));
 }
