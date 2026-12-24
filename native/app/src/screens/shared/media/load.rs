@@ -104,7 +104,7 @@ impl<T> Shelved<T> {
     }
 }
 
-pub(super) enum Fetch {
+pub(in crate::screens) enum Fetch {
     /// waits for its turn, among many
     Queued(String),
     Waiting(Answer<Vec<u8>>),

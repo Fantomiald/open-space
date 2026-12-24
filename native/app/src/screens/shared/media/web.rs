@@ -3,10 +3,10 @@
 //! On Linux the page is drawn by `atrium-webview`, as the mods' pages are.
 
 #[cfg(target_os = "linux")]
-pub(super) use crate::desktop::webview::helper::Web;
+pub(in crate::screens) use crate::desktop::webview::helper::Web;
 
 #[cfg(not(target_os = "linux"))]
-pub(super) use own::Web;
+pub(in crate::screens) use own::Web;
 
 #[cfg(not(target_os = "linux"))]
 mod own {

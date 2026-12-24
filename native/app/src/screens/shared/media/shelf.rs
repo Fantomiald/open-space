@@ -26,7 +26,7 @@ const VIDEO: &str = "<!doctype html><meta charset=\"utf-8\"><style>html,body{mar
 addEventListener('keydown',(e)=>{if(e.key==='Escape')parent.postMessage('open-space:escape','*')})</script>";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum What {
+pub(in crate::screens) enum What {
     Page,
     Pdf,
     /// its type, as a browser names it
@@ -35,13 +35,13 @@ pub(super) enum What {
 
 /// What a shelf serves.
 #[derive(Clone)]
-pub(super) enum Holds {
+pub(in crate::screens) enum Holds {
     File(What, Arc<[u8]>),
     /// a page the server gives with its files, all under this address (`/pages/<bundle>/`): each is fetched as it is asked
     Bundle(Link, String),
 }
 
-pub(super) struct Shelf {
+pub(in crate::screens) struct Shelf {
     address: SocketAddr,
     /// what its address begins with, between two "/"
     root: String,

@@ -19,6 +19,11 @@ mod shelf;
 mod viewer;
 mod web;
 
+// for Atrium's copy of a published page (`screens::pages`)
+pub(in crate::screens) use load::Fetch;
+pub(in crate::screens) use shelf::{Holds, Shelf, What};
+pub(in crate::screens) use web::Web;
+
 pub use audio::audio_player;
 pub use pictures::{gallery, picture, sent_pictures, user_pictures};
 pub use prose::{Mark, Prose, copied, texts};
@@ -76,4 +81,4 @@ fn locale() -> atrium_core::help::format::Locale {
 }
 
 #[cfg(test)]
-mod testing;
+pub(in crate::screens) mod testing;
