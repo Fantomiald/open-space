@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { newPilot, type GitFile, type GitRepo, type PrDetail } from '../../shared/git.ts';
 import type { PullRequestLink } from '../../shared/protocol.ts';
-import { batchesOf, dropWaiting, firstWords, isTicked, placesOf, repliesOf, setGitTransport, toneOf, useGit } from './git.ts';
+import { batchesOf, dropWaiting, firstWords, isTicked, placesOf, repliesOf, repoNameOf, setGitTransport, toneOf, useGit } from './git.ts';
 
 const file = (path: string, given: Partial<GitFile> = {}): GitFile => ({ path, status: 'modified', added: 1, removed: 0, patch: '', mine: true, ...given });
 const repo = (name: string, files: GitFile[] = [], given: Partial<GitRepo> = {}): GitRepo => ({ root: `/w/${name}`, name, branch: 'export', base: 'main', onBase: false, behind: 0, unpushed: 0, published: true, remote: { host: 'github.com', repo: `acme/${name}` }, files, more: 0, commits: [], ...given });
@@ -11,6 +11,12 @@ const link = (repoName: string, number: number, head: string, given: Partial<Pul
 test('each repository comes with its branch’s latest pull request, the others after', () => {
   const places = placesOf([repo('web'), repo('api')], [link('web', 1, 'old', { state: 'merged' }), link('Web', 2, 'export'), link('web', 3, 'nadia')]);
   assert.deepEqual(places.map(({ name, link: each }) => [name, each?.number]), [['web', 2], ['api', undefined], ['#3', 3]]);
+});
+
+test('a place is named after its remote, a worktree or a lone pull request included, else after its folder', () => {
+  const worktree = repo('os-lina', [], { remote: { host: 'github.com', repo: 'acme/web' } });
+  const places = placesOf([worktree, repo('notes', [], { remote: undefined })], [link('api', 4, 'nadia')]);
+  assert.deepEqual(places.map(repoNameOf), ['web', 'notes', 'api']);
 });
 
 test('the session’s files are ticked, the others’ and those in conflict are not; each repository is its own batch', () => {

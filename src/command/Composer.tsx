@@ -1,4 +1,4 @@
-import { memo, use, useEffect, useState } from 'react';
+import { memo, use, useEffect, useRef, useState } from 'react';
 import type { Provider } from '../../shared/providers.ts';
 import { MAIN_ACCOUNT, needsSignIn, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -19,6 +19,8 @@ import { CommandField, useMentionable } from './CommandField.tsx';
 import { useNamedTools } from './useNamedTools.ts';
 import { DictationNote } from './Dictation.tsx';
 import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
+import type { PlanItem } from '../../shared/protocol.ts';
+import { PlanStrip } from './PlanStrip.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
 import { useCan } from './useCan.ts';
 import { runOwnCommand } from './ownCommands.ts';
@@ -36,12 +38,14 @@ import { accountName } from './Accounts.tsx';
 
 const NO_COMMANDS: readonly SlashCommand[] = [];
 
+const NO_PLAN: readonly PlanItem[] = [];
+
 /**
  * The message field of a session. During a turn, what the user sends waits in a queue (kept by the server) shown above
  * the field: it leaves when the turn ends, or at once with "Envoyer maintenant", which interrupts the turn. Pictures
  * go with the message (`attachments`, kept by Detail so they can be dropped anywhere on the panel).
  */
-export const Composer = memo(function Composer({ session, attachments }: { session: SessionInfo; attachments: Attachments }) {
+export const Composer = memo(function Composer({ session, plan = NO_PLAN, attachments }: { session: SessionInfo; plan?: readonly PlanItem[]; attachments: Attachments }) {
   // kept per session while it is not sent (App keys the composer by session)
   const fieldId = `composer-field-${session.id}`;
   const draft = useDraft(session.id, fieldId);
@@ -128,6 +132,15 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
   );
+  const [folded, setFolded] = useState(true);
+  const pressed = useRef(false);
+  useEffect(() => {
+    const down = () => { pressed.current = true; }, up = () => { setTimeout(() => { pressed.current = false; }, 150); };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('pointerup', up, true); };
+  }, []);
+  const foldOnceReleased = (form: HTMLFormElement) => { if (pressed.current) setTimeout(() => foldOnceReleased(form), 60); else if (!form.contains(document.activeElement)) setFolded(true); };
   const dictation = useDraftDictation(draft);
   const tools = (
     <ComposerTools attachments={attachments} draft={draft} dictation={dictation} onCommands={() => openPalette(true, '/')}>
@@ -138,7 +151,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
     </ComposerTools>
   );
   return (
-    <form className="cp-composer" data-compact={stacked} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form className="cp-composer" data-compact={stacked} data-folded={(folded && !text && !attachments.items.length) || undefined} onFocus={() => setFolded(false)} onBlur={(e) => foldOnceReleased(e.currentTarget)} onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {queued.length > 0 && (
         <section className="cp-queue" aria-label={words.queueLabel}>
           <div className="cp-queue__head">
@@ -170,6 +183,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
         </section>
       )}
       <PendingStrip session={session} />
+      {(busy || !session.pending?.length) && <PlanStrip plan={plan} />}
       {paused && <PauseBanner session={session} until={session.pausedUntil!} />}
       {session.signedOut && !busy && <SignedOutBanner session={session} />}
       {session.limitOrigin && !paused && !session.pendingSwitch && <OriginBanner session={session} origin={session.limitOrigin} />}

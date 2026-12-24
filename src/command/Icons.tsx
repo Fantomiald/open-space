@@ -12,9 +12,9 @@ import {
   SlidersHorizontal, Layers, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff,
   SquareArrowOutUpRight, House, RotateCwSquare, Camera, Tablet, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX,
   Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
-  CircleCheck, CircleOff, Cloud, Cpu, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, Server, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, Triangle,
+  CircleCheck, CircleOff, Cloud, Cpu, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, Server, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, Triangle,
   Bug, Database, Package, ChartPie, Target, Table, SquareKanban, Mail, Send, Ticket, Flag, Bookmark, AlarmClock, BookOpen, Briefcase, Building2, Lightbulb, Music, Headphones, Gamepad2, CreditCard, Wallet, Receipt, ShoppingCart, Store, Gift, Flame, Leaf, PawPrint, Coffee, Utensils, BicepsFlexed, GraduationCap, Car, Plane, Map as MapShape, Compass,
-  PanelLeft, PanelLeftDashed, History, type LucideIcon,
+  PanelLeft, PanelLeftDashed, History, SquareMenu, type LucideIcon,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
@@ -44,7 +44,7 @@ export const GripIcon = icon(GripVertical);
 /** Each action of a session on its own in its thread, with its diff or what it gave back (Preferences.detailedActions). */
 export const DiffIcon = icon(FileDiff);
 export const ColumnsIcon = icon(Columns2);
-export const PanelRightIcon = icon(PanelRight);
+export const OverviewIcon = icon(SquareMenu);
 export const FailedIcon = icon(CircleX);
 export const QuestionIcon = icon(CircleHelp);
 export const ToolIcon = icon(Wrench);

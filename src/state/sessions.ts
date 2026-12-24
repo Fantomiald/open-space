@@ -119,12 +119,12 @@ export interface OwnMessage { text: string; attached: readonly AttachedFile[] }
 export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string; machine?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
-export type PanelView = 'thread' | 'changes' | 'browser' | 'simulator' | 'computer' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
+export type PanelView = 'thread' | 'changes' | 'browser' | 'simulator' | 'computer' | 'files' | 'pages' | 'flow' | InspectView;
 /** The views a window keeps when another one takes the focus; the others go back to its conversation. */
 /** The panel a floating picture comes from and goes back to. */
 const viewOfLane = (lane: number) => (lane === SIMULATOR_LANE ? 'simulator' as const : 'browser' as const);
-export type KeptView = 'files' | 'browser' | 'simulator' | 'computer' | 'pages' | 'changes' | 'agents';
-const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'simulator' || view === 'computer' || view === 'pages' || view === 'changes' || view === 'agents';
+export type KeptView = 'files' | 'browser' | 'simulator' | 'computer' | 'pages' | 'changes';
+const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'simulator' || view === 'computer' || view === 'pages' || view === 'changes';
 
 /** Whether a session's window shows its browser, focused or not. */
 export const showsBrowser = (s: { selectedId: string | null; panelView: PanelView; openIds: string[]; keptViews: Record<string, KeptView> }, sessionId: string) =>
@@ -1836,7 +1836,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   showPanel: (view) => {
     const s = get();
     set({ panelView: view });
-    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'simulator' && view !== 'computer' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
+    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'simulator' && view !== 'computer' && view !== 'files' && view !== 'pages' && view !== 'flow') s.inspect(s.selectedId, view);
   },
 
   inspect: (sessionId, view) => {

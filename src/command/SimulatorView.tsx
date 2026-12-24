@@ -15,6 +15,7 @@ import { askedQuality, usePictureQuality } from '../state/picture-quality.ts';
 import { useSessions } from '../state/sessions.ts';
 import { deviceGroups, keyInput, missingFor, type PhonePlatform, proposedDevice, screenFraction, typedChange } from '../state/simulator.ts';
 import { AndroidBackIcon, BackIcon, CaptureIcon, CheckIcon, ChevronDownIcon, CopyIcon, CursorIcon, DeskIcon, DownloadIcon, ElementsIcon, FailedIcon, GlobeIcon, HomeIcon, KeyboardIcon, OpenAppsIcon, PhoneIcon, PipIcon, PlayIcon, PopOutIcon, PowerIcon, RefreshIcon, SearchIcon, StartingIcon, TabletIcon, TuneIcon } from './Icons.tsx';
+import { PreviewBar } from './PreviewBar.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { AppBar, AppDrop, AppLogView, AppTrouble, chosenApp, focusOn, InstalledApps, Tool, useApp, useAppAct } from './SimulatorApp.tsx';
 import { ElementList, ElementMarks, elementsButton, filmButton, FilmCard, Filming, FilmPlayer, playButton, useElements } from './SimulatorEyes.tsx';
@@ -210,7 +211,7 @@ function Missing({ sessionId, missing }: { sessionId: string; missing: NonNullab
   if (missing === 'noSdk' || missing === 'noEmulator') {
     return (
       <Note>
-        <EmptyState icon={<DownloadIcon />} title={words.android[missing].title} text={words.android[missing].text}>
+        <EmptyState halo="calm" icon={<DownloadIcon />} title={words.android[missing].title} text={words.android[missing].text}>
           <div className="cp-sim__buttons">
             {missing === 'noSdk' && <a className="cp-button" data-variant="primary" href={ANDROID_STUDIO} target="_blank" rel="noreferrer">{words.android.site}</a>}
             <button type="button" className="cp-button" onClick={() => act({ kind: 'check' })}><RefreshIcon />{words.check}</button>
@@ -222,7 +223,7 @@ function Missing({ sessionId, missing }: { sessionId: string; missing: NonNullab
   if (missing === 'noXcode') {
     return (
       <Note>
-        <EmptyState icon={<DownloadIcon />} title={words.noXcodeTitle} text={words.noXcodeText}>
+        <EmptyState halo="calm" icon={<DownloadIcon />} title={words.noXcodeTitle} text={words.noXcodeText}>
           <div className="cp-sim__buttons">
             <a className="cp-button" data-variant="primary" href={XCODE} target="_blank" rel="noreferrer">{words.appStore}</a>
             <button type="button" className="cp-button" onClick={() => act({ kind: 'check' })}><RefreshIcon />{words.check}</button>
@@ -257,7 +258,7 @@ function NoSimulator({ session, app, onStart, onChoose }: { session: SessionInfo
   if (name && proposed) {
     return (
       <Note>
-        <EmptyState icon={<PhoneIcon />} title={words.app.ready(name)} text={words.app.readyText(proposed.name)}>
+        <EmptyState halo="calm" icon={<PhoneIcon />} title={words.app.ready(name)} text={words.app.readyText(proposed.name)}>
           <div className="cp-sim__buttons">
             <button type="button" className="cp-button" data-variant="primary" onClick={() => act({ kind: 'launch' })}><PlayIcon />{words.app.launch}</button>
             <button type="button" className="cp-button" onClick={onChoose}>{words.choose}</button>
@@ -268,7 +269,7 @@ function NoSimulator({ session, app, onStart, onChoose }: { session: SessionInfo
   }
   return (
     <Note>
-      <EmptyState icon={<PhoneIcon />} title={words.noneTitle} text={session.untrusted ? words.app.untrusted : words.noneText}>
+      <EmptyState halo="calm" icon={<PhoneIcon />} title={words.noneTitle} text={session.untrusted ? words.app.untrusted : words.noneText}>
         <div className="cp-sim__buttons">
           {proposed && <button type="button" className="cp-button" data-variant="primary" onClick={() => onStart(proposed)}>{words.start(proposed.name)}</button>}
           <button type="button" className="cp-button" onClick={onChoose}>{words.choose}</button>
@@ -307,7 +308,7 @@ function DevicePicker({ session, beside, onPick, onBack }: { session: SessionInf
       {!devices ? <div className="cp-sim__devices"><ListSkeleton label={words.looking} /></div>
         : !devices.length ? (
           <Note>
-            <EmptyState icon={<PhoneIcon />} title={words.noDevices} text={ios && android ? `${words.noDevicesText} ${words.noEmulatorsText}` : ios ? words.noDevicesText : words.noEmulatorsText}>
+            <EmptyState halo="calm" icon={<PhoneIcon />} title={words.noDevices} text={ios && android ? `${words.noDevicesText} ${words.noEmulatorsText}` : ios ? words.noDevicesText : words.noEmulatorsText}>
               <div className="cp-sim__buttons"><button type="button" className="cp-button" onClick={() => act({ kind: 'devices' })}><RefreshIcon />{words.check}</button></div>
             </EmptyState>
           </Note>
@@ -370,7 +371,7 @@ function SimulatorBar({ session, simulator, together, onAdd, onChoose, onCapture
   const count = useSessions((s) => simulatorsOf(Object.keys(s.simulators), sessionOfSimulator(session.id)).length);
   const off = placeOfSimulator(session.id) ? words.several.remove(simulator.name) : count > 1 ? words.several.off(count) : simulator.owned ? words.off : words.release;
   return (
-    <header className="cp-panel-view__head cp-browser__bar">
+    <PreviewBar>
       {drives && simulator.phase !== 'starting' ? <Tooltip text={words.chooseOther}><button type="button" className="cp-sim__picked" aria-label={`${simulator.name}, ${simulator.version}. ${words.chooseOther}`} onClick={onChoose}>{name}<ChevronDownIcon /></button></Tooltip> : <span className="cp-sim__picked">{name}</span>}
       <div className="cp-sim__tools">
         {drives && live && (
@@ -388,7 +389,7 @@ function SimulatorBar({ session, simulator, together, onAdd, onChoose, onCapture
         {drives && live && <MoreButtons id={filmButton(session.id)} session={session} off={off} together={together} onAdd={onAdd} onPip={float} />}
         {drives && simulator.phase === 'failed' && <Tool label={off} icon={<PowerIcon />} onClick={() => act({ kind: 'stop' })} />}
       </div>
-    </header>
+    </PreviewBar>
   );
 }
 
@@ -405,7 +406,7 @@ function Starting({ simulator, cancel, onCancel }: { simulator: SimulatorState; 
   if (simulator.step === 'erase') return <Note><EmptyState icon={<StartingIcon />} title={words.settings.erasing(simulator.name)} text={words.settings.erasingText} /></Note>;
   return (
     <Note>
-      <EmptyState icon={<PhoneIcon />} title={words.startsTitle(simulator.name)} text={android ? android.startsText : words.startsText}>
+      <EmptyState halo="calm" icon={<PhoneIcon />} title={words.startsTitle(simulator.name)} text={android ? android.startsText : words.startsText}>
         <ol className="cp-sim__steps">
           <li data-now={booting || undefined}>{booting ? <StartingIcon /> : <CheckIcon />}<span>{android ? android.boot : words.steps.boot}</span>{booting && <time>{elapsed}</time>}</li>
           <li data-now={!booting || undefined}>{booting ? <span className="cp-sim__dot" /> : <StartingIcon />}<span>{words.steps.picture}</span>{!booting && <time>{elapsed}</time>}</li>
@@ -441,7 +442,7 @@ export function SimulatorStage({ session, onChoose, covered, together, elements,
   const count = useSessions((state) => simulatorsOf(Object.keys(state.simulators), sessionOfSimulator(session.id)).length);
   const act = useAct(session.id);
   const words = t.session.simulator;
-  if (!simulator) return <Note><EmptyState icon={<PhoneIcon />} title={words.noneTitle} text={words.noneHere} /></Note>;
+  if (!simulator) return <Note><EmptyState halo="calm" icon={<PhoneIcon />} title={words.noneTitle} text={words.noneHere} /></Note>;
   if (simulator.phase === 'starting') return <Starting simulator={simulator} cancel={count > 1 && !placeOfSimulator(session.id) ? words.several.off(count) : words.cancel} onCancel={() => act({ kind: 'stop' })} />;
   if (simulator.phase === 'failed') return <Failed simulator={simulator} onRetry={() => act({ kind: 'start', udid: simulator.udid })} onChoose={onChoose} />;
   return <SimulatorScreen session={session} covered={covered} together={together} elements={elements ?? null} marked={marked ?? null} />;

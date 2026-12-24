@@ -11,7 +11,7 @@ const launched = new Map<string, string>();
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: (key: string) => launched.get(key) ?? null, setItem: (key: string, value: string) => launched.set(key, value) } });
 const { hasWindowRoom, isCalm, putAway, useSessions } = await import('./sessions.ts');
 const { NO_TABS } = await import('./tabs.ts');
-const { answersBegun, closedPanels } = await import('./left-off.ts');
+const { answersBegun, useOpenedTools } = await import('./left-off.ts');
 const { places } = await import('./thread-place.ts');
 const { countUnderWay, keepFiles } = await import('./waiting-files.ts');
 const { usePendingLater } = await import('./pending-later.ts');
@@ -555,9 +555,9 @@ describe('the sessions open as tabs', () => {
   it('what was left off in a session is kept while its tab can open again, and forgotten with the session', () => {
     for (const id of ['a', 'b']) get().openTab(id, true);
     for (const id of ['a', runDraft('run')]) places.set(id, { entry: '1', offset: 0, top: 10, stuck: false, sentSeen: null, awayFrom: 2 });
-    closedPanels.set('a', true);
+    useOpenedTools.getState().change('a', ['files']);
     answersBegun.set('a', { requestId: 'r', chosen: {}, other: {}, step: 1 });
-    const left = () => [places.has('a'), closedPanels.has('a'), answersBegun.has('a')];
+    const left = () => [places.has('a'), 'a' in useOpenedTools.getState().of, answersBegun.has('a')];
     get().closeOpen('a');
     assert.deepEqual(left(), [true, true, true]);
     get().receive({ t: 'forgotten', sessionId: 'a' });

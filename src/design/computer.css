@@ -1,6 +1,6 @@
 /* The apps of the Mac: the session's view (ComputerView: a head with Stop, the picture or the guide, what the agent asks at
    the foot) and the bar at the top of the window (ComputerBar). */
-.cp-detail[data-view='computer'] > .cp-composer { display: none; }
+
 .cp-detail > .cp-computer, .cp-work > .cp-computer { min-height: 0; display: flex; flex-direction: column; }
 
 .cp-app-icon { flex: none; display: grid; place-items: center; object-fit: contain; width: 1.25rem; height: 1.25rem; font-size: var(--text-xs); font-weight: var(--weight-semibold); }
@@ -39,7 +39,7 @@
 .cp-computer__promises .cp-icon { width: 0.875rem; height: 0.875rem; color: var(--color-text-muted); }
 
 /* from another tab: the agent waits for the user there */
-.cp-app .cp-work__tabs [role='tab'][data-asks]::after, .cp-app .cp-detail__head .cp-tabs__list > button[data-asks]::after { content: ''; flex: none; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--tone-permission); }
+.cp-app .cp-work__tabs [role='tab'][data-asks]::after { content: ''; flex: none; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--tone-permission); }
 
 /* what the agent asks, at the foot of its view or in the thread */
 .cp-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }

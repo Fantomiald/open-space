@@ -122,6 +122,8 @@ export const entryAt = (prs: Readonly<Record<string, PrEntry>>, sessionId: strin
 
 export interface GitPlace { key: string; name: string; repo?: GitRepo; link?: PullRequestLink }
 
+export const repoNameOf = ({ name, repo, link }: GitPlace) => (repo?.remote?.repo ?? link?.repo)?.split('/').at(-1) ?? name;
+
 const samePlace = (repo: GitRepo, link: PullRequestLink) => !!repo.remote && link.host === repo.remote.host && link.repo.toLowerCase() === repo.remote.repo.toLowerCase() && link.head === repo.branch;
 
 /** What the panel can show: each repository with its branch's pull request, then the pull requests whose branch is not here. */

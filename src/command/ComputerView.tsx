@@ -11,6 +11,7 @@ import { ComputerGuide } from './ComputerGuide.tsx';
 import { ComputerPhase } from './ComputerPhase.tsx';
 import { Halo } from './Halo.tsx';
 import { AlertIcon, CursorIcon, HandIcon, LockIcon, MacAppsIcon, PauseIcon, PermissionIcon, PowerIcon, PreviewIcon, SquareStopIcon } from './Icons.tsx';
+import { PreviewBar } from './PreviewBar.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 
 /**
@@ -36,7 +37,7 @@ export function ComputerView({ session }: { session: SessionInfo }) {
   return (
     <section className="cp-panel-view cp-computer" data-state={view} aria-label={words.tab}>
       {state?.on && (
-        <header className="cp-panel-view__head cp-computer__bar">
+      <PreviewBar className="cp-computer__bar">
           {guided ? <strong className="cp-computer__app">{words.guide.title}</strong> : (
             <>
               {state.app && <AppIcon sessionId={session.id} app={state.app} size="small" />}
@@ -46,7 +47,7 @@ export function ComputerView({ session }: { session: SessionInfo }) {
           )}
           {!onDevice && <button type="button" className="cp-icon-button cp-computer__off" aria-label={words.turnOff} title={words.turnOff} onClick={turn('off')}><PowerIcon /></button>}
           {!guided && <button type="button" className="cp-button cp-computer__stop" data-size="small" data-variant="danger" onClick={() => send({ t: 'computerStop', sessionId: session.id })}><SquareStopIcon />{words.stop}</button>}
-        </header>
+      </PreviewBar>
       )}
       <div className="cp-computer__body">{body}</div>
       {state?.card && <ComputerCard key={state.card.id} session={session} card={state.card} docked />}

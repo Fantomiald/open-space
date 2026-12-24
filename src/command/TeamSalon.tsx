@@ -25,9 +25,9 @@ import { useClaudePageLinks } from './useClaudePageLinks.ts';
 import { useDraft } from './useDraft.ts';
 import { useNamedTools } from './useNamedTools.ts';
 import { GitPanel } from './GitPanel.tsx';
-import { LineCounts } from './LineCounts.tsx';
 import { PagesView } from './PagesView.tsx';
-import { ChipLine, SessionTabs, useWorkViews, WorkTabs } from './SessionTabs.tsx';
+import { GitButton, ToolsButton } from './SessionHead.tsx';
+import { ChipLine, PanelTabs, useWorkViews } from './SessionTabs.tsx';
 import { isRunning, stateLabel } from '../state/labels.ts';
 import { attentionKind } from '../state/queue.ts';
 import { quotesOf, useQuotes, withQuotes } from '../state/quotes.ts';
@@ -270,8 +270,11 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
       <input id={`group-name-${run.id}`} name="value" autoFocus defaultValue={name} maxLength={60} onBlur={() => setRenaming(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setRenaming(false); } }} />
     </form>
   );
+  const canZoom = several && !phone;
+  const panelTabs = <PanelTabs sessionId={leadId} view={shownView} views={views} onBack={split ? undefined : () => showPanel('thread')} expanded={canZoom && zoomed} onExpand={canZoom ? toggleZoom : undefined} />;
   const controls = (
     <div className="cp-detail__controls">
+      <ToolsButton sessionId={leadId} view={shownView} views={views} />
       {runState(run, sessions, seen) !== 'resting' && <HaltButton run={run} iconOnly />}
       <GroupMenu
         run={run} team={team} name={name} session={session} onOff={hide} onRename={() => setRenaming(true)} searching={searching} onSearch={() => openSearch(!searching)}
@@ -306,10 +309,9 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
               {[
                 lead.worktree ? <span key="branch" className="cp-branch-pill" title={lead.worktree.branch}><BranchIcon /><span className="cp-branch-pill__name">{lead.worktree.branch}</span></span> : null,
                 ...runSessions(run, sessions).filter((each) => each.pullRequests?.length).map((each) => <PullRequestPill key={`pr:${each.id}`} session={each} />),
-                changes && changes.files.length > 0 ? <button key="changes" type="button" className="cp-changes-chip" aria-pressed={shownView === 'changes'} onClick={() => showPanel(shownView === 'changes' ? 'thread' : 'changes')}><LineCounts short added={changes.added} removed={changes.removed} /></button> : null,
               ]}
             </ChipLine>
-            {!split && <SessionTabs view={shownView} views={views} />}
+            <div className="cp-detail__status"><GitButton sessionId={leadId} open={shownView === 'changes'} onToggle={() => showPanel(shownView === 'changes' ? 'thread' : 'changes')} /></div>
           </div>
           {!inTabs && controls}
         </div>
@@ -321,14 +323,14 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
             {bottom}
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
-            <WorkTabs view={shownView} views={views} />
+            {panelTabs}
             {sideContent}
           </section>
           <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={splitter.onMove} onEnd={splitter.onEnd} onReset={splitter.onReset} />
         </div>
       ) : (
         <>
-          {shownView === 'thread' ? thread : sideContent}
+          {shownView === 'thread' ? thread : <section className="cp-work cp-detail__over" aria-label={t.focus.panelTabs}>{panelTabs}{sideContent}</section>}
           {bottom}
         </>
       )}

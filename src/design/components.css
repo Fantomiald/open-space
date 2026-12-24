@@ -424,7 +424,7 @@ button.cp-notice { font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .cp-stack__slot[data-compact='true'] .cp-composer textarea:placeholder-shown:focus { mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent calc(100% - 0.875rem)); }
 .cp-stack__slot[data-compact='true'] .cp-detail__controls { flex: none; }
 .cp-stack__slot[data-compact='true'] .cp-detail__title { min-width: 0; }
-.cp-stack[data-rows='3'] > [data-compact='true'] .cp-detail__line:not(:has(.cp-detail__edit, .cp-plan)) { display: none; }
+.cp-stack[data-rows='3'] > [data-compact='true'] .cp-detail__line:not(:has(.cp-detail__edit)) { display: none; }
 /* with that line hidden, the tag moves next to the name (two classes, to win over .cp-tag's display further down) */
 .cp-tag.cp-detail__title-tag { display: none; flex: none; max-width: 9rem; margin-inline-start: var(--space-1); }
 .cp-detail__title-tag > span { overflow: hidden; text-overflow: ellipsis; }
@@ -512,9 +512,6 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-changes-chip .cp-icon { width: 0.75rem; height: 0.75rem; }
 /* ── A session's browser: a chip in its header (lit while its agent drives), a view in place of the thread (BrowserView.tsx) ── */
 /* its agent is at work in its browser */
-.cp-tabs__list [data-live='true'] .cp-icon { color: var(--tone-work); }
-.cp-tabs__pulse { display: inline-flex; flex: none; }
-.cp-tabs__list [data-live='true'] .cp-tabs__pulse { animation: cp-pulse 1.4s ease-in-out infinite; }
 .cp-browser__bar { gap: var(--space-1); padding-inline: var(--space-2); }
 .cp-browser__nav { display: flex; flex: none; }
 .cp-browser__address { flex: 1 1 auto; min-width: 6rem; display: flex; }
@@ -591,8 +588,8 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-browser__keys { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: var(--text-lg); resize: none; pointer-events: none; }
 .cp-browser__note { grid-area: 1 / 1; display: grid; justify-items: center; gap: var(--space-3); max-width: 28rem; margin: 0; padding: var(--space-4); text-align: center; color: var(--color-text-muted); font-size: var(--text-sm); }
 .cp-browser__note p { margin: 0; }
-.cp-browser__formats { flex: none; display: flex; }
-.cp-browser__formats > [aria-pressed='true'] { color: var(--color-accent); }
+.cp-browser__format { flex: none; }
+.cp-browser__format[aria-pressed='true'] { color: var(--color-accent); }
 /* the browser out of its window, picture in picture: over the windows, under the dialogs; its page keeps its proportions */
 .cp-pip {
   position: fixed; left: 0; top: 0; z-index: 65; translate: var(--x) var(--y); width: var(--w); height: var(--h);
@@ -789,43 +786,9 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-question__other:focus-within { border-color: var(--color-focus); box-shadow: 0 0 0 1px var(--color-focus); }
 .cp-question__foot { position: sticky; bottom: calc(-1 * var(--space-4)); display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); padding: var(--space-3) var(--space-4); background: linear-gradient(var(--color-surface-raised), var(--color-surface-raised)), var(--glass-solid); border-top: var(--border-width) solid var(--color-border); border-radius: 0 0 var(--radius-md) var(--radius-md); }
 .cp-question__status { margin-right: auto; font-size: var(--text-xs); color: var(--color-text-muted); }
-.cp-plan { padding: var(--space-2) var(--space-4); font-size: var(--text-sm); border-bottom: var(--border-width) solid var(--color-border); }
-.cp-plan ul { margin: var(--space-2) 0 0; padding-left: var(--space-5); }
-.cp-plan li[data-status='completed'] { color: var(--color-text-muted); text-decoration: line-through; }
-.cp-plan li[data-status='in_progress'] { font-weight: var(--weight-semibold); }
 
 /* ── Feed ── */
 .cp-detail > .cp-thread { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-/* ── A session's views, in tabs (SessionTabs.tsx): conversation, files, browser, and its sub-agents behind one button ── */
-.cp-tabs { container-type: inline-size; display: flex; align-items: flex-end; gap: var(--space-2); padding: var(--space-1) var(--space-4) 0; border-bottom: var(--border-width) solid var(--color-border); }
-.cp-tabs__list { min-width: 0; display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; }
-.cp-tabs__list button, .cp-tabs__agents > button {
-  display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 0; border-bottom: 2px solid transparent;
-  background: none; color: var(--color-text-muted); font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap;
-}
-.cp-tabs__list button:hover, .cp-tabs__agents > button:hover, .cp-tabs__agents > button[aria-expanded='true'] { color: var(--color-text); }
-.cp-tabs__list button[aria-selected='true'], .cp-tabs__agents > button[data-current='true'] { color: var(--color-text); border-bottom-color: var(--color-accent); }
-.cp-tabs__agents { flex: none; margin-left: auto; display: flex; }
-.cp-tabs__agents > button { gap: var(--space-1); padding-inline: var(--space-2); }
-.cp-tabs__agents > button > span:not(.cp-tabs__count) { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
-.cp-tabs__agents .cp-agent-face { width: 18px; height: 18px; }
-.cp-tabs__agents .cp-agent-face img { width: 18px; height: 18px; }
-.cp-tabs__count { font-size: var(--text-2xs); font-weight: var(--weight-semibold); color: var(--tone-work); font-variant-numeric: tabular-nums; }
-/* how many pages it published or linked to: plain, nothing at work */
-.cp-tabs__count[data-quiet] { margin: 0 0 0 calc(var(--space-1) - var(--space-2)); background: var(--color-surface-sunken); color: var(--color-text-muted); box-shadow: none; animation: none; font-family: inherit; font-variant-numeric: tabular-nums; }
-.cp-tabs__menu { min-width: 17rem; max-width: min(26rem, calc(100vw - 2 * var(--space-2))); max-height: min(24rem, calc(100vh - 2 * var(--space-2))); margin: 0; list-style: none; }
-.cp-detail__menu.cp-tabs__menu button { width: 100%; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; white-space: normal; }
-.cp-detail__menu.cp-tabs__menu button[aria-current='true'] { background: var(--color-surface); }
-/* icons only, the name on the tab shown; in a narrow window the sub-agents' button keeps only its icon too */
-.cp-tabs__list button { padding-inline: var(--space-2); }
-.cp-tabs__list button:not([aria-selected='true']) > span:not(.cp-tabs__count, .cp-tabs__pulse) { display: none; }
-@container (max-width: 22rem) {
-  .cp-tabs__agents > button > span:not(.cp-tabs__count) { display: none; }
-}
-
-/* in the files or the browser, the window is theirs: no message field under them */
-.cp-detail:is([data-view='files'], [data-view='browser']) > .cp-composer { display: none; }
-
 /* ── The files of a session (FilesView.tsx): the tree beside the open file, one at a time when narrow ── */
 .cp-detail > .cp-files { flex: 1 1 0; min-height: 0; }
 .cp-files {
@@ -3486,7 +3449,6 @@ a.cp-button { text-decoration: none; }
 .cp-app[data-mode='focus'] .cp-detail__project { height: auto; padding: 0; border: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
 .cp-app[data-mode='focus'] .cp-detail__line { gap: 0.75rem; padding: 0.375rem 0.875rem; border-top: var(--border-width) solid var(--panel-line); font-size: var(--text-sm); color: var(--color-text-muted); }
 .cp-app[data-mode='focus'] .cp-detail__line > :is(.cp-changes-chip, .cp-branch-pill, .cp-tag[data-empty='true']) { height: auto; padding: 0; border: 0; background: none; font-size: var(--text-sm); color: var(--color-text-muted); }
-.cp-app[data-mode='focus'] .cp-tabs { padding: 0 0.875rem; border-bottom: var(--border-width) solid var(--panel-line); }
 .cp-app[data-mode='focus'] .cp-feed { padding: 1.125rem 1.375rem; font-size: var(--text-md); }
 .cp-app[data-mode='focus'] .cp-feed > ul { gap: 0.875rem; }
 .cp-app[data-mode='focus'] .cp-feed__item[data-kind='user'] .cp-feed__text { background: var(--panel-bubble); border: 0; border-radius: var(--radius-lg); padding: 0.75rem 1rem; color: var(--color-text); }
@@ -3515,12 +3477,6 @@ a.cp-button { text-decoration: none; }
 .cp-header__tab[aria-pressed='true'] { background: var(--panel-selected); }
 
 /* Claude's own plan (TodoWrite): a chip at the end of the session's line, its steps opening under it */
-.cp-detail__line .cp-plan { position: relative; padding: 0; border: 0; font-size: inherit; }
-.cp-detail__line .cp-plan > summary { display: inline-flex; align-items: center; gap: 0.25rem; cursor: pointer; list-style: none; color: inherit; }
-.cp-detail__line .cp-plan > summary::-webkit-details-marker { display: none; }
-.cp-detail__line .cp-plan > summary .cp-icon { width: 0.875rem; height: 0.875rem; }
-.cp-detail__line .cp-plan[open] > summary { color: var(--color-text); }
-.cp-detail__line .cp-plan > ul { position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 6; width: max-content; max-width: 22rem; margin: 0; padding: 0.625rem 0.75rem 0.625rem 1.625rem; border: var(--border-width) solid var(--glass-edge); border-radius: var(--radius-lg); background: var(--menu-solid); box-shadow: var(--glass-shadow); font-size: var(--text-sm); color: var(--color-text); }
 .cp-app .cp-detail__line { flex-wrap: wrap; overflow: visible; } .cp-app .cp-detail__line > * { flex: none; }
 .cp-app .cp-detail__head { grid-template-columns: minmax(0, 1fr); }
 
@@ -3561,7 +3517,7 @@ a.cp-button { text-decoration: none; }
 .cp-app .cp-detail__head, .cp-app .cp-stack .cp-detail[data-active='true'] > .cp-detail__head { background: var(--panel); border-bottom-color: var(--panel-line); }
 .cp-app .cp-stack .cp-detail[data-active='true'] > .cp-detail__head { background: var(--panel-active); }
 .cp-app .cp-stack:not([data-count='1']) .cp-detail[data-active='true'] { border-color: var(--panel-edge); box-shadow: 0 0 0 1px var(--panel-edge); }
-.cp-app :is(.cp-detail__line, .cp-tabs) { border-color: var(--panel-line); }
+.cp-app .cp-detail__line { border-color: var(--panel-line); }
 .cp-app .cp-feed__item[data-kind='user'] .cp-feed__text { background: var(--panel-bubble); }
 .cp-app .cp-detail .cp-composer { background: var(--panel-input); border-color: var(--panel-raised); }
 .cp-app .cp-permission__detail { background: var(--panel-sunken); border-color: var(--panel-raised); }

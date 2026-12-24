@@ -289,7 +289,7 @@ function Working({ items, speaker, sessionId }: { items: readonly FeedItem[]; sp
 
 /**
  * The thread: the conversation (the user, the session's own agent, every question and permission, one line per
- * sub-agent), or one sub-agent's, with what it said and did (picked in SessionTabs). It sticks to the bottom while the user has not
+ * sub-agent), or one sub-agent's, with what it said and did (picked in SessionHead). It sticks to the bottom while the user has not
  * scrolled up.
  */
 /**

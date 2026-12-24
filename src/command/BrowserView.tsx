@@ -11,8 +11,9 @@ import { fileUrl, homeOf } from '../state/machines.ts';
 import { formatClock } from '../lib/format.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, DeskIcon, GlobeIcon, PhoneIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
+import { MoreIcon, PhoneIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, GlobeIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
 import { AwayNote, useReach } from './MachineBadge.tsx';
+import { MenuButton, PreviewBar } from './PreviewBar.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 
 const BUTTONS = ['left', 'middle', 'right'] as const;
@@ -79,10 +80,7 @@ export function FormatSwitch({ session, lane, format }: { session: SessionInfo; 
   const words = t.session.browser;
   const pick = (next: BrowserFormat) => send({ t: 'browser', sessionId: session.id, lane, action: { kind: 'format', format: next } });
   return (
-    <div className="cp-browser__formats" role="group" aria-label={words.format}>
-      <button type="button" className="cp-icon-button" data-size="small" aria-pressed={format === 'desktop'} aria-label={words.desktop} title={words.desktopTitle} disabled={!format} onClick={() => pick('desktop')}><DeskIcon /></button>
-      <button type="button" className="cp-icon-button" data-size="small" aria-pressed={format === 'mobile'} aria-label={words.mobile} title={words.mobileTitle} disabled={!format} onClick={() => pick('mobile')}><PhoneIcon /></button>
-    </div>
+    <button type="button" className="cp-browser__format" aria-pressed={format === 'mobile'} title={format === 'mobile' ? words.mobileTitle : words.desktopTitle} disabled={!format} onClick={() => pick(format === 'mobile' ? 'desktop' : 'mobile')}>{words.mobile}</button>
   );
 }
 
@@ -93,17 +91,12 @@ export function FormatSwitch({ session, lane, format }: { session: SessionInfo; 
 export function BrowserView({ session }: { session: SessionInfo }) {
   const lanes = useLanes(session);
   const chosen = useSessions((s) => s.browserLanes[session.id] ?? 0);
-  const showLane = useSessions((s) => s.showBrowserLane);
+
   const running = lanes.filter((each) => each.running).map((each) => each.lane);
   const accounts = lanes.filter((each) => accountsBrowserOfLane(each.lane) !== null).map((each) => each.lane);
   const lane = shownLane(chosen, running, accounts);
   const picker = (
     <>
-      {lanes.length > 1 && (
-        <div className="cp-browser__lanes" role="tablist" aria-label={t.session.browser.lanes}>
-          <LanePicker lanes={lanes} shown={lane} onPick={(each) => showLane(session.id, each)} />
-        </div>
-      )}
       {accounts.includes(lane) && <AccountsSwitch session={session} lane={lane} />}
     </>
   );
@@ -140,12 +133,12 @@ function ChromePane({ session, children }: { session: SessionInfo; children: Rea
   const picture = seen?.picture;
   return (
     <section className="cp-panel-view cp-browser" aria-label={words.chrome}>
-      <header className="cp-panel-view__head cp-browser__bar">
+      <PreviewBar>
         <div className="cp-browser__address" data-readonly="true">
           <span className="cp-browser__page" title={seen?.url}>{seen ? seen.url : words.chromeIdle}</span>
         </div>
         {seen && <time className="cp-browser__seen" dateTime={new Date(seen.at).toISOString()}>{formatClock(seen.at)}</time>}
-      </header>
+      </PreviewBar>
       {children}
       <div className="cp-browser__screen">
         {picture
@@ -171,10 +164,11 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
   const act = (action: BrowserAction) => send({ t: 'browser', sessionId: session.id, lane, action });
   // a linked phone watches the page, it does not drive the browser (server/device-scope.ts)
   const drives = useCan('browser', session);
+  const pagesOpen = browser?.tabs ?? [];
 
   return (
     <section className="cp-panel-view cp-browser" aria-label={words.label}>
-      <header className="cp-panel-view__head cp-browser__bar">
+      <PreviewBar>
         {!drives ? (
           <div className="cp-browser__address" data-readonly="true">
             <span className="cp-browser__page" title={tab?.url}>{tab?.title || tab?.url || words.addressPlaceholder}</span>
@@ -193,22 +187,18 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
             onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.blur(); } }}
           />
         </form>
-        <FormatSwitch session={session} lane={lane} format={browser && shownFormat(browser)} />
         </>}
-        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pip} title={words.pip} disabled={!available} onClick={() => openPip({ sessionId: session.id, lane })}><PipIcon /></button>
-        {drives && browser && <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
-      </header>
+        {pagesOpen.length > 1 && <MenuButton label={words.tabs} icon={<span className="cp-browser__count">{pagesOpen.length}</span>} items={[
+          ...pagesOpen.map((each) => ({ label: tabTitle(each.title), icon: <GlobeIcon />, checked: each.id === browser?.active, run: () => act({ kind: 'tab', id: each.id }) })),
+          ...(tab ? [{ label: words.closeTab(tabTitle(tab.title)), icon: <CloseIcon />, apart: true, run: () => act({ kind: 'closeTab', id: tab.id }) }] : []),
+        ]} />}
+        <MenuButton label={words.more} icon={<MoreIcon />} items={[
+          ...(drives && browser ? [{ label: words.mobile, icon: <PhoneIcon />, checked: shownFormat(browser) === 'mobile', run: () => act({ kind: 'format', format: shownFormat(browser) === 'mobile' ? 'desktop' : 'mobile' }) }] : []),
+          { label: words.pip, icon: <PipIcon />, disabled: !available, run: () => openPip({ sessionId: session.id, lane }) },
+          ...(drives && browser ? [{ label: words.close, icon: <PowerIcon />, danger: true, run: () => act({ kind: 'stop' }) }] : []),
+        ]} />
+      </PreviewBar>
       {children}
-      {drives && browser && browser.tabs.length > 1 && (
-        <div className="cp-browser__tabs" role="tablist" aria-label={words.tabs}>
-          {browser.tabs.map((each) => (
-            <div key={each.id} className="cp-browser__tab" data-active={each.id === browser.active}>
-              <button type="button" role="tab" aria-selected={each.id === browser.active} title={each.url} onClick={() => act({ kind: 'tab', id: each.id })}>{tabTitle(each.title)}</button>
-              <button type="button" className="cp-browser__tab-close" aria-label={words.closeTab(tabTitle(each.title))} onClick={() => act({ kind: 'closeTab', id: each.id })}><CloseIcon /></button>
-            </div>
-          ))}
-        </div>
-      )}
       <BrowserScreen session={session} lane={lane} />
     </section>
   );

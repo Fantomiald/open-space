@@ -5,7 +5,7 @@ import { agentOn, type PullRequestLink, type SessionInfo } from '../../shared/pr
 import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
 import { agentName } from '../state/agent-name.ts';
-import { batchesOf, countsOf, isTicked, pathKey, placesOf, prKey, rangeKey, toneOf, useGit, viewOf, type FileSource, type GitPlace } from '../state/git.ts';
+import { batchesOf, countsOf, isTicked, pathKey, placesOf, prKey, rangeKey, repoNameOf, toneOf, useGit, viewOf, type FileSource, type GitPlace } from '../state/git.ts';
 import { flowOf, liveLink, type GitFlow, type GitStatus, type GitStep } from '../state/git-steps.ts';
 import { homeOf } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -71,6 +71,7 @@ export function GitPanel({ session, center = false }: { session: SessionInfo; ce
     <section className="cp-git" aria-label={words.title} onKeyDown={onKeyDown}>
       {place && (
         <header className="cp-git__bar">
+          <span className="cp-git__repo" title={repo ? homeRelative(repo.root) : link?.repo}>{repoNameOf(place)}</span>
           <BranchIcon /><b title={repo?.branch ?? link?.head}>{repo ? repo.branch ?? words.detached : link?.head}</b>
           {base && !repo?.onBase && <span className="cp-git__into">{words.into(base)}</span>}
           <span className="cp-git__end">{canAct && flow && !flow.over && !theirs && link?.state !== 'closed' && (link ? link.forge === 'github' : !!repo?.remote) && <AutopilotSwitch control={control} />}</span>

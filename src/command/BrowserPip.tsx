@@ -37,7 +37,7 @@ export function BrowserPip() {
   // leaving a session's browser view (for its conversation, another view or another session), its browser floats on
   useEffect(() => useSessions.subscribe((s, before) => {
     const left = before.panelView === 'browser' ? before.selectedId : null;
-    if (!s.preferences.autoPip || !left || showsBrowser(s, left) || s.pip?.sessionId === left) return;
+    if (!s.preferences.autoPip || !left || showsBrowser(s, left) || s.pip?.sessionId === left || s.pipDismissed.includes(left)) return;
     // a browser on a blank page has nothing to show
     const lanes = lanesOf(Object.keys(s.browsers), left).filter((lane) => showsPage(s.browsers[browserId(left, lane)]));
     if (!lanes.length) return;

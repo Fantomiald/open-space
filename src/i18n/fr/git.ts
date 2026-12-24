@@ -129,7 +129,7 @@ export const git = {
     placeholder: 'Ce que ce commit change',
     write: 'Écrire le message pour moi',
     writing: 'Écriture…',
-    writeFirst: 'Écrire le message',
+    writeFirst: 'Rédiger le commit',
     push: 'Commit et push',
     only: 'Commit seul',
     onlyText: 'Rien ne part sur GitHub',

@@ -82,7 +82,7 @@ export function FilesView({ session }: { session: SessionInfo }) {
     });
   };
   return (
-    <section ref={box} className="cp-files" aria-label={words.label} data-pane={pane} style={{ '--tree': `${width}px` } as CSSProperties}>
+    <section ref={box} className="cp-files" aria-label={words.label} data-pane={pane} data-bare={!explorer.file || undefined} style={{ '--tree': `${width}px` } as CSSProperties}>
       <FileTree session={session} rows={treeRows(explorer)} listed={'' in explorer.folders} expanded={explorer.expanded} openPath={explorer.file?.path ?? null} dirty={dirty} onOpened={() => setPane('file')} />
       <div
         className="cp-files__split" role="separator" aria-orientation="vertical" aria-label={words.resize} aria-valuenow={width} tabIndex={0} onPointerDown={drag}
