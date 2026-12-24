@@ -65,12 +65,7 @@ impl Browser {
             log: Box::new(move |what, why| log.log(what, Some(why))),
         });
         let (kept, log) = (hub.clone(), hub.clone());
-        let shared = SharedBrowser::plug(
-            &browsers,
-            folder,
-            move || kept.settings.borrow().preferences.kept_sites.clone(),
-            move |what, why| log.log(what, Some(why)),
-        );
+        let shared = SharedBrowser::plug(&browsers, folder, move || kept.settings.borrow().preferences.kept_sites.clone(), move |what, why| log.log(what, Some(why)));
         let user_servers = Box::new(user_mcp_servers(PathBuf::from(&hub.home).join(".claude.json")));
         Self { hub: hub.clone(), browsers, shared, user_servers }
     }
