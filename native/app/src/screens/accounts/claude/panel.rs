@@ -19,6 +19,10 @@ use crate::{Atrium, icons};
 
 const MAX_NAME: usize = 40;
 
+/// The least wide window with the meters beside the name. The page puts them below under 960 only: just above, beside
+/// "On this page", they leave the name no room at all.
+const METERS_BESIDE: f32 = 1160.0;
+
 /// How wide the window is.
 #[derive(Clone, Copy)]
 pub struct RowLook {
@@ -53,15 +57,22 @@ pub fn is_default(app: &Atrium, id: &str) -> bool {
 pub fn tag(words: &str, warns: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let (ink, ground) = if warns { (c.error, c.error.alpha(0.14)) } else { (c.accent, c.accent_soft) };
-    row().px(8.0).py(1.0).radius(sizes::RADIUS_SM).fill(ground).child(text(words.to_owned()).font(sizes::LABEL).color(ink))
+    row().px(8.0).py(1.0).radius(sizes::RADIUS_SM).fill(ground).child(text(words.to_owned()).font(sizes::LABEL).color(ink).truncate())
 }
 
-/// The name of a row and what is said under it.
-pub fn said(name: &str, faint: bool, tags: Vec<El>, hint: &str, more: Vec<El>, theme: &Theme) -> El {
+/// The name of a row and what is said under it, the name keyed `<key>-title`.
+pub fn said(key: &str, name: &str, faint: bool, tags: Vec<El>, hint: &str, more: Vec<El>, theme: &Theme) -> El {
     let c = &theme.colors;
     let font = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING);
-    let title = text(name.to_owned()).font(font).color(if faint { c.text_muted } else { c.text }).truncate().shrink().min_w(0.0);
-    let title = row().w_full().gap(8.0).items_center().child(title).children(tags);
+    let title = text(name.to_owned()).key(format!("{key}-title")).font(font).color(if faint { c.text_muted } else { c.text }).wrap().max_w_full();
+    // what does not fit beside the name goes under it
+    let title = row()
+        .w_full()
+        .flex_wrap()
+        .gaps(2.0, 16.0)
+        .items_center()
+        .child(title)
+        .children(tags.into_iter().enumerate().map(|(at, tag)| tag.max_w_full().key(format!("{key}-tag{at}"))));
     said_under(title, hint, more, theme)
 }
 
@@ -73,7 +84,7 @@ fn said_under(title: El, hint: &str, more: Vec<El>, theme: &Theme) -> El {
 pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let width = cx.window_width();
-    let size = RowLook { narrow: width <= look::NARROW, phone: width <= look::PHONE };
+    let size = RowLook { narrow: width < METERS_BESIDE, phone: width <= look::PHONE };
     let sorted = read::default_first(app);
     let (keys, plans): (Vec<&AccountInfo>, _) = sorted.into_iter().partition(|account| account.api.is_some());
     let rows = plans.into_iter().chain(keys).map(|account| account_row(app, account, size, cx)).collect();
@@ -117,12 +128,12 @@ fn account_row(app: &Atrium, account: &AccountInfo, size: RowLook, cx: &mut Cx<A
         let mut tags = vec![];
         tags.extend(provider.map(|provider| {
             let chip = row().px(8.0).radius(9.0).fill(c.glass_tint).border(1.0, c.border);
-            chip.child(text(provider).font(sizes::LABEL).color(c.text_muted))
+            chip.child(text(provider).font(sizes::LABEL).color(c.text_muted).truncate())
         }));
         tags.extend((is_default(app, &account.id) && known.logged_in).then(|| tag(words.is_default, false, theme)));
         let near = usage.is_some_and(|(five, longer)| five.unwrap_or(0.0).max(longer.unwrap_or(0.0)) >= 90.0);
         tags.extend(near.then(|| tag(words.near_limit, true, theme)));
-        said(name, false, tags, &hint, more, theme)
+        said(&key, name, false, tags, &hint, more, theme)
     };
 
     let meters = if let Some(api) = &account.api {

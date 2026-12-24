@@ -187,7 +187,7 @@ fn pressed(body: El, name: &str, radio: Option<bool>, disabled: bool, press: imp
 }
 
 fn line(theme: &Theme) -> El {
-    el().w_full().h(1.0).fill(theme.colors.line)
+    el().w_full().h(1.0).fill(theme.colors.border)
 }
 
 fn manage(app: &mut Atrium, section: SettingsSection, tx: &mut Tx) {
@@ -206,7 +206,7 @@ fn used(app: &Atrium) -> Sheet {
     let first = rows.iter().find(|row| row.checked).map(|row| row.key.clone());
     let head = |words: String, width: f32| row().w(width).justify_end().child(text(words).font(sizes::CAPTION).color(c.text_muted)).a11y_hidden();
     let title = text(words.heading).font(sizes::SMALL).color(c.text_muted).truncate().grow(1.0).min_w(0.0);
-    let title = row().w_full().h(34.0).pt(4.0).px(16.0).gap(8.0).items_center().child(title).child(head(words.five_hour.to_owned(), 56.0));
+    let title = row().w_full().h(34.0).pt(4.0).px(16.0).gap(8.0).items_center().child(title).child(head(words.five_hour.to_owned(), 32.0));
     let title = title.child(head(capitalized(words.week), 56.0)).child(el().w(14.0));
     // six and a half: the half says that there is more
     let list = col().w_full().px(8.0).gap(2.0).max_h(6.5 * 38.0).scroll(ScrollSpec::default()).scroll_edge_fade(24.0);
@@ -238,7 +238,7 @@ fn usage_row(used: &UsageRow, theme: &Theme) -> El {
     let check = el().size(sizes::ICON_SM, sizes::ICON_SM).children(used.checked.then(|| icons::sized(icons::check(), sizes::ICON_SM).color(c.text)));
     let badge = if used.disabled { used.badge.clone().opacity(0.45) } else { used.badge.clone() };
     let mut body = row().key(key.clone()).w_full().h(36.0).px(8.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
-    body = if used.checked { body.fill(c.tint_2) } else { body };
+    body = if used.checked { body.fill(c.panel_active) } else { body };
     body = if used.disabled { body } else { body.hover_fill(c.tint_3) };
     body = body.child(badge).child(name).child(usage::amounts(used, theme)).child(check);
     let (picked, hovered) = (used.choice.clone(), key.clone());
@@ -280,7 +280,7 @@ fn choices(app: &Atrium, field: &AccountField, pick: &Pick) -> Sheet {
         let about = (!said.is_empty()).then(|| text(said.to_owned()).font(sizes::SMALL).color(c.text_muted).wrap_anywhere().w_full());
         let label = col().grow(1.0).min_w(0.0).child(fade(text(name.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text).truncate().w_full()));
         let mut body = row().key(stop).w_full().padding(8.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
-        body = if on { body.fill(c.tint_2) } else { body };
+        body = if on { body.fill(c.panel_active) } else { body };
         body = if disabled { body } else { body.hover_fill(c.tint_3) };
         body = body.child(fade(badge)).child(label.children(about).a11y_hidden()).children(ring).children(on.then(|| icons::sized(icons::check(), sizes::ICON_MD).color(c.text)));
         let pick = pick.clone();
@@ -363,7 +363,7 @@ pub fn field_button(app: &Atrium, field: AccountField, pick: Pick, cx: &mut Cx<A
     let trigger = format!("{}-trigger", field.key);
     let open = is_open(app, &trigger, cx.window_key());
     let shown = text(name).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden();
-    let body = row().key(trigger.clone()).w_full().h(sizes::HEIGHT).pl(4.0).pr(10.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field);
+    let body = row().key(trigger.clone()).w_full().h(sizes::CONTROL).pl(4.0).pr(12.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field);
     let body = body.border(1.0, if open { c.text_muted } else { c.line }).focus_ring(2.0, 2.0, c.focus).cursor(Cursor::Pointer).help(said.clone());
     let body = body.child(badge).child(shown).child(icons::sized(icons::chevron_down(), sizes::ICON_SM).color(c.text_muted));
     let kind = Kind::Field(Rc::new((field, pick)));

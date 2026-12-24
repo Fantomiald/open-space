@@ -16,7 +16,7 @@ const KEY: &str = "sk-made-up-0123456789";
 /// The rail's button at the bottom left, and the settings beside it, as the window has them.
 fn screen(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let rail = col().w(48.0).h_full().justify_end().items_center().pb(12.0).child(switcher(app, cx));
-    let body = col().w_full().padding(24.0).child(panel(app, cx));
+    let body = col().w_full().pl(320.0).pr(if cx.window_width() > 960.0 { 272.0 } else { 24.0 }).child(panel(app, cx));
     row().w_full().h_full().child(rail).child(col().grow(1.0).min_w(0.0).h_full().scroll(ScrollSpec::default()).child(body))
 }
 
@@ -191,7 +191,7 @@ impl Bench {
         found
             .into_iter()
             .filter_map(|one| one.key)
-            .filter(|key| !["-up", "-down", "-use", "-name", "-amount"].iter().any(|end| key.ends_with(end)))
+            .filter(|key| !["-up", "-down", "-use", "-name", "-amount", "-title", "-tag0"].iter().any(|end| key.ends_with(end)))
             .map(|key| key[start.len()..].to_owned())
             .collect()
     }
@@ -345,6 +345,26 @@ fn the_accounts_are_listed_with_what_they_used() {
         "$12.50 this month of $25.00",
     ] {
         assert!(bench.reads(said), "{said}");
+    }
+}
+
+#[test]
+fn a_name_is_never_pushed_out_by_what_follows_it() {
+    let near = with(work(), &json!({ "quota": main_account()["quota"] }));
+    let local = with(paid(), &json!({ "id": "local", "name": "Local", "api": with(paid()["api"].clone(), &json!({ "provider": "ollama", "budget": 0 })) }));
+    for width in [970.0, 1160.0, 1200.0] {
+        // the room the settings leave to the section beside their menu
+        let bench = Bench::sized(&[main_account(), near.clone(), paid(), local.clone()], &json!({ "defaultAccount": "work" }), (width, 1400.0));
+        for id in ["work", "deep", "main", "local"] {
+            let [x, _, w, _] = bench.rt.presented(&format!("account-{id}-title")).expect("a name").0;
+            let [meters, _, _, _] = bench.rt.presented(&format!("account-{id}-{}", if ["deep", "local"].contains(&id) { "spent" } else { "five" })).expect("a meter").0;
+            assert!(w > 20.0, "{id} at {width}: {w}");
+            for tag in bench.rt.elements().iter().filter(|one| one.key.as_deref().is_some_and(|key| key.starts_with(&format!("account-{id}-tag")))) {
+                // below, the meters start under the name
+                let end = if width < 1160.0 { width } else { meters };
+                assert!(tag.rect[0] >= x && tag.rect[0] + tag.rect[2] <= end, "{id} at {width}: {:?} over {end}", tag.rect);
+            }
+        }
     }
 }
 

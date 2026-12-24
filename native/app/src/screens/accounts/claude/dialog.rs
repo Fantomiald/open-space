@@ -123,23 +123,28 @@ pub fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     };
     let dialog = Dialog::new("add-account", &title).on_close(|app: &mut Atrium, _| close(app));
     let dialog = match step {
-        Step::What => dialog.child(what(app, cx)),
+        Step::What => dialog.child(step_body("what", [what(app, cx)])),
         Step::Subscription => {
             let named = !js::trim(&app.claude.adder.name.text).is_empty();
             let field = labelled(words.name, name_field(app, words.name_placeholder, subscribe), theme);
             let sign_in = Button::new("account-submit", words.login).tone(Tone::Primary).disabled(!named).on_press(subscribe);
-            dialog.child(field).child(note(words.add_hint, theme)).actions([back(Step::What, theme), sign_in.build(theme)])
+            dialog.child(step_body("subscription", [field, note(words.add_hint, theme)])).actions([back(Step::What, theme), sign_in.build(theme)])
         }
-        Step::Providers => dialog.child(providers(theme)).actions([back(Step::What, theme)]),
+        Step::Providers => dialog.child(step_body("providers", [providers(theme)])).actions([back(Step::What, theme)]),
         Step::Key { provider, account } => {
             let new = account.is_none();
             let ready = app.claude.adder.ready(provider, account.as_ref());
             let save = Button::new("account-submit", if new { words.add_api } else { words.save }).tone(Tone::Primary).disabled(!ready).on_press(submit);
-            let dialog = key_form(app, provider, new).into_iter().fold(dialog, Dialog::child);
+            let dialog = dialog.child(step_body("key", key_form(app, provider, new)));
             dialog.actions(new.then(|| back(Step::Providers, theme)).into_iter().chain([save.build(theme)]))
         }
     };
     Some(dialog.build(theme, cx.window_size()))
+}
+
+/// Keyed by its step: what one of them has is not taken for what the next one has.
+fn step_body(step: &str, all: impl IntoIterator<Item = El>) -> El {
+    col().key(format!("adder-{step}")).w_full().gap(16.0).children(all)
 }
 
 fn sign_out(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
@@ -192,8 +197,9 @@ fn what(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let title = |said: &str| text(said.to_owned()).font(sizes::LABEL).color(c.text_muted).role("heading");
     let claude = tile(agent_logo("claude", sizes::ICON_LG).color(c.account_orange), theme);
     let key = tile(icons::sized(icons::key(), sizes::ICON_LG).color(c.text_secondary), theme);
+    // the marks are under the titles, the ground of a choice a little outside
     let choices = col()
-        .w_full()
+        .mx(-12.0)
         .gap(2.0)
         .child(choice("add-subscription", claude, words.kinds.subscription, words.kinds_text.subscription, Step::Subscription, theme))
         .child(choice("add-api", key, words.kinds.api, words.kinds_text.api, Step::Providers, theme));
@@ -211,7 +217,7 @@ fn providers(theme: &Theme) -> El {
         col().flex_basis(0.0).grow(1.0).min_w(0.0).child(choice(&format!("add-provider-{id}"), monogram(provider, theme), name, about, to, theme))
     };
     // two to a line, the last one alone on its own
-    col().w_full().gap(2.0).children(PROVIDERS.chunks(2).map(|two| row().w_full().gap(2.0).children(two.iter().map(one))))
+    col().mx(-8.0).gap(2.0).children(PROVIDERS.chunks(2).map(|two| row().w_full().gap(2.0).children(two.iter().map(one))))
 }
 
 fn note(words: &str, theme: &Theme) -> El {

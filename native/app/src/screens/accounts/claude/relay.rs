@@ -173,7 +173,7 @@ fn line(app: &Atrium, order: &Order, relay: &str, used: bool, look: RowLook) -> 
         }
     }
     let tags = if first { vec![panel::tag(t().common.accounts.is_default, false, theme)] } else { vec![] };
-    let said = panel::said(&name, missing, tags, hint, vec![], theme);
+    let said = panel::said(&key(relay), &name, missing, tags, hint, vec![], theme);
     look.pad(row().key(key(relay)).w_full().gap(16.0).items_center().child(badge).child(said).child(controls))
 }
 
