@@ -21,7 +21,7 @@ mod permission;
 #[cfg(test)]
 mod tests;
 
-pub use keys::{KeyRows, RunKeys, open_run_keys, secret_rows, trigger_keys};
+pub use keys::{KeyRows, secret_rows};
 pub use limit::{first_limit, hear_limits, limit_card};
 
 /// A request that just appeared answers nothing for this long: a double click must not answer what was not read.

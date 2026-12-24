@@ -4,8 +4,6 @@ use serde_json::{Value, json};
 
 /// The longest message the server takes (MAX_TEXT in shared/protocol.ts): a longer one it drops without a word.
 pub const MAX_TEXT: usize = 500_000;
-/// Said above the box when a message is over it.
-pub const TOO_LONG: &str = "This message is over 500,000 characters: it was not sent.";
 
 /// What Enter does with the text of the box.
 #[derive(Debug, PartialEq)]

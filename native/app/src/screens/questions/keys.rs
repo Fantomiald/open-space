@@ -9,7 +9,7 @@ use atrium_core::rules::js;
 use atrium_core::rules::session_names::display_name;
 use atrium_core::state::desk::SettingsSection;
 use atrium_core::words::t;
-use rune::{ClipboardContent, Cx, El, InputPasteHandler, LiveRegion, TextDecoration, TextEdit, TextStyle, Tx, col, row, text};
+use rune::{ClipboardContent, Cx, El, InputPasteHandler, TextDecoration, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::headless::text_field::TextField;
 
 use super::permission::actions;
@@ -534,45 +534,23 @@ fn hand_over(app: &mut Atrium, id: &str, request: &str, entries: Vec<SecretEntry
     give(app, id, request, tx, |desk| desk.send(&message));
 }
 
-/// The keys of every session of a pipeline's run, given and forgotten together.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RunKeys {
-    pub run: String,
-    pub name: String,
-    /// the session whose keys are listed
-    pub lead: String,
-    pub sessions: Vec<String>,
-}
-
-#[derive(Debug, PartialEq)]
-enum Whose {
-    Session(String),
-    Run(RunKeys),
-}
-
 /// What the window of keys is open on, and the window it was opened from.
 #[derive(Debug)]
 pub(super) struct Target {
-    whose: Whose,
+    session: String,
     window: Option<String>,
-}
-
-/// Opens the window of keys on a run.
-pub fn open_run_keys(app: &mut Atrium, run: RunKeys, tx: &mut Tx) {
-    app.questions.keys_of = Some(Target { whose: Whose::Run(run), window: tx.window_key().map(str::to_owned) });
-    KeyRows::set(app, WINDOW, KeyRows::default());
 }
 
 /// The window of keys follows what the desk says is open: what is typed goes when it closes.
 pub(super) fn follow_dialog(app: &mut Atrium, tx: &Tx) {
     let open = app.state.desk.ui().secrets.clone();
     match (&app.questions.keys_of, open) {
-        (Some(Target { whose: Whose::Session(shown), .. }), Some((id, _))) if *shown == id => {}
+        (Some(Target { session, .. }), Some((id, _))) if *session == id => {}
         (_, Some((id, name))) => {
-            app.questions.keys_of = Some(Target { whose: Whose::Session(id), window: tx.window_key().map(str::to_owned) });
+            app.questions.keys_of = Some(Target { session: id, window: tx.window_key().map(str::to_owned) });
             KeyRows::set(app, WINDOW, KeyRows { rows: vec![Row::new(&name)], ..KeyRows::default() });
         }
-        (Some(Target { whose: Whose::Session(_), .. }), None) => {
+        (Some(_), None) => {
             app.questions.keys_of = None;
             KeyRows::drop(app, WINDOW);
         }
@@ -581,37 +559,23 @@ pub(super) fn follow_dialog(app: &mut Atrium, tx: &Tx) {
 }
 
 fn close_dialog(app: &mut Atrium, tx: &mut Tx) {
-    if matches!(&app.questions.keys_of, Some(Target { whose: Whose::Run(_), .. })) {
-        app.questions.keys_of = None;
-        KeyRows::drop(app, WINDOW);
-    } else {
-        app.act(tx, |desk| desk.open_secrets(None, ""));
-    }
+    app.act(tx, |desk| desk.open_secrets(None, ""));
 }
 
 /// New keys, given without being asked: the rows start over once they left.
 fn add(app: &mut Atrium, tx: &mut Tx) {
     let Some(entries) = KeyRows::get(app, WINDOW).filter(|rows| rows.valid()).map(KeyRows::entries) else { return };
-    let message = match app.questions.keys_of.as_ref().map(|target| &target.whose) {
-        Some(Whose::Session(id)) => ClientMessage::Secrets { session_id: id.clone(), request_id: None, entries, stored: None, always: false },
-        Some(Whose::Run(run)) => ClientMessage::TeamSecrets { run_id: run.run.clone(), entries },
-        None => return,
-    };
+    let Some(session_id) = app.questions.keys_of.as_ref().map(|target| target.session.clone()) else { return };
+    let message = ClientMessage::Secrets { session_id, request_id: None, entries, stored: None, always: false };
     if app.act(tx, |desk| desk.send(&message)) {
         KeyRows::set(app, WINDOW, KeyRows::default());
     }
 }
 
 fn forget(app: &mut Atrium, names: Option<&str>, tx: &mut Tx) {
-    let sessions = match app.questions.keys_of.as_ref().map(|target| &target.whose) {
-        Some(Whose::Session(id)) => vec![id.clone()],
-        Some(Whose::Run(run)) => run.sessions.clone(),
-        None => return,
-    };
-    for session_id in sessions {
-        let message = ClientMessage::ForgetSecrets { session_id, names: names.map(|name| vec![name.to_owned()]) };
-        app.act(tx, |desk| desk.send(&message));
-    }
+    let Some(session_id) = app.questions.keys_of.as_ref().map(|target| target.session.clone()) else { return };
+    let message = ClientMessage::ForgetSecrets { session_id, names: names.map(|name| vec![name.to_owned()]) };
+    app.act(tx, |desk| desk.send(&message));
 }
 
 /// The names already given, each with a button that forgets it.
@@ -634,11 +598,7 @@ pub(super) fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.secrets;
-    let (id, run) = match &target.whose {
-        Whose::Session(id) => (id, None),
-        Whose::Run(run) => (&run.lead, Some(run.name.as_str())),
-    };
-    let session = session(app, id)?;
+    let session = session(app, &target.session)?;
     let inherited: Vec<&String> = session.inherited_secrets.iter().flatten().collect();
     let given: Vec<&String> = session.secrets.iter().flatten().filter(|name| !inherited.contains(name)).collect();
     let list = |base: &str, names: &[&String], label: &str| {
@@ -663,7 +623,7 @@ pub(super) fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         .then(|| Button::new("session-keys-forget-all", said.forget_all).tone(Tone::Danger).on_press(|app: &mut Atrium, tx: &mut Tx| forget(app, None, tx)).build(theme));
     let close = Button::new("session-keys-leave", said.close).on_press(close_dialog).build(theme);
     let give = Button::new("session-keys-give", said.add).tone(Tone::Primary).disabled(!rows.valid()).on_press(add).build(theme);
-    let name = run.unwrap_or(display_name(&session.name, session.title.as_deref()));
+    let name = display_name(&session.name, session.title.as_deref());
     let body = col()
         .w_full()
         .gap(sizes::SPACE_3)
@@ -679,53 +639,6 @@ pub(super) fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             .actions(everything.into_iter().chain([close, give]))
             .build(theme, cx.window_size()),
     )
-}
-
-fn trigger_place(id: &str) -> String {
-    format!("trigger-{id}-keys")
-}
-
-/// The keys an automation hands each run (names only, never shown again once saved): forgotten one by one, added or
-/// replaced by name.
-pub fn trigger_keys(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
-    let theme = &app.look.theme;
-    let c = &theme.colors;
-    let said = &t().composer.secrets;
-    let place = trigger_place(id);
-    let names: Vec<&String> = app.state.teams.automations().keys.get(id).into_iter().flatten().collect();
-    let away = app.state.accounts.keys().and_then(|keys| keys.unreachable.as_ref()?.triggers.get(id)).filter(|names| !names.is_empty()).map(|names| {
-        let warning = (t().settings.keys.trigger_unreachable)(names);
-        let line = row().w_full().gap(sizes::SPACE_2).items_start().role("status").label(warning.clone()).live_region(LiveRegion::Polite);
-        line.child(icons::sized(icons::alert(), sizes::ICON_SM).color(c.permission)).child(words(warning, sizes::SMALL, c.permission).shrink().min_w(0.0).a11y_hidden())
-    });
-    let trigger = id.to_owned();
-    let forget = move |app: &mut Atrium, name: &str, tx: &mut Tx| {
-        let message = ClientMessage::ForgetTriggerKey { id: trigger.clone(), name: name.to_owned() };
-        app.act(tx, |desk| desk.send(&message));
-    };
-    let held = (!names.is_empty()).then(|| held_names(&place, &names, said.held, forget, theme));
-    let fresh = KeyRows::default();
-    let rows = KeyRows::get(app, &place).unwrap_or(&fresh);
-    let (opened, left, saved, trigger) = (place.clone(), place.clone(), place.clone(), id.to_owned());
-    let save = move |app: &mut Atrium, tx: &mut Tx| {
-        let Some(entries) = KeyRows::get(app, &saved).filter(|rows| rows.valid()).map(KeyRows::entries) else { return };
-        let message = ClientMessage::TriggerKeys { id: trigger.clone(), entries };
-        if app.act(tx, |desk| desk.send(&message)) {
-            KeyRows::set(app, &saved, KeyRows::default());
-        }
-    };
-    let save = Button::new(format!("{place}-save"), t().automata.triggers.fields.keys_save).small().disabled(!rows.valid()).on_press(save).build(theme);
-    col()
-        .key(format!("trigger-{id}"))
-        .w_full()
-        .gap(sizes::SPACE_2)
-        .on_mount(move |app: &mut Atrium, _: &mut Tx| KeyRows::set(app, &opened, KeyRows::default()))
-        // as on the page, what is typed goes with its editor
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| KeyRows::drop(app, &left))
-        .children(away)
-        .children(held)
-        .child(drawn(app, &place, rows, None, false, cx))
-        .child(row().w_full().justify_end().child(save))
 }
 
 #[cfg(test)]

@@ -12,8 +12,6 @@ pub use super::windows::without_window as unfloat;
 const MOD_SLOT: &str = "mod:";
 /// How far from the top or the bottom of a docked window, in focus mode, a floating one is dropped to dock there.
 pub const DOCK_BAND: f64 = 56.0;
-/// How far from the grid, over the room, a docked window is let go to float.
-pub const FLOAT_AWAY: f64 = 48.0;
 
 pub fn mod_slot(id: &str) -> String {
     format!("{MOD_SLOT}{id}")

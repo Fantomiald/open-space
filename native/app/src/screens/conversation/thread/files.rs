@@ -26,12 +26,6 @@ fn extension(name: &str) -> String {
     name.rsplit_once('.').map(|(_, end)| end.to_lowercase()).unwrap_or_default()
 }
 
-/// A file one only knows the kept name of.
-pub(super) fn from_name(stored: &str) -> SentFile {
-    let kind = preview_of(stored);
-    SentFile { title: stored.to_owned(), stored: Some(stored.to_owned()), image: kind == Some(Preview::Image), video: kind == Some(Preview::Video), ..SentFile::default() }
-}
-
 fn edge(color: Color) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: true }
 }

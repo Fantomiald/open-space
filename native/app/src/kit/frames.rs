@@ -341,7 +341,6 @@ pub struct ResizeHandle {
     name: String,
     size: f32,
     bounds: RangeInclusive<f32>,
-    after: bool,
     moved: Option<Moved>,
     end: Option<TxHandler>,
     reset: Option<TxHandler>,
@@ -350,13 +349,7 @@ pub struct ResizeHandle {
 impl ResizeHandle {
     /// `size`: how wide the pane is now.
     pub fn new(key: &str, name: &str, size: f32, bounds: RangeInclusive<f32>) -> Self {
-        Self { key: key.to_owned(), name: name.to_owned(), size, bounds, after: false, moved: None, end: None, reset: None }
-    }
-
-    /// It sizes the pane after it: that one grows when it goes to the left.
-    pub fn sizes_after(mut self) -> Self {
-        self.after = true;
-        self
+        Self { key: key.to_owned(), name: name.to_owned(), size, bounds, moved: None, end: None, reset: None }
     }
 
     /// The size the pane takes, within its bounds, while it moves. A drag cut short (Escape) says the one of before.
@@ -380,7 +373,6 @@ impl ResizeHandle {
         let c = &theme.colors;
         let Self { size, bounds, .. } = self;
         let (least, most) = (*bounds.start(), *bounds.end());
-        let way = if self.after { -1.0 } else { 1.0 };
         let hair = el().w(2.0).h_full().group_fill(c.tint_4);
         let mut handle = row().key(self.key).w(9.0).h_full().justify_center().hover_group().cursor(Cursor::ResizeColumn).child(hair);
         handle = handle.role("separator").label(self.name.clone()).help(self.name).range_value(f64::from(size), f64::from(least), f64::from(most));
@@ -395,7 +387,7 @@ impl ResizeHandle {
                     return;
                 }
                 let [before, from] = drag.data_xy();
-                let to = if drag.cancelled() { before } else { (before + way * (at - from)).clamp(least, most) };
+                let to = if drag.cancelled() { before } else { (before + at - from).clamp(least, most) };
                 if at != from || drag.cancelled() {
                     tx.instant();
                     dragged(state.reborrow(), to, tx);
@@ -412,8 +404,8 @@ impl ResizeHandle {
                     return false;
                 }
                 match event.key {
-                    Key::Left => moved(state.reborrow(), (size - way * NUDGE).clamp(least, most), tx),
-                    Key::Right => moved(state.reborrow(), (size + way * NUDGE).clamp(least, most), tx),
+                    Key::Left => moved(state.reborrow(), (size - NUDGE).clamp(least, most), tx),
+                    Key::Right => moved(state.reborrow(), (size + NUDGE).clamp(least, most), tx),
                     Key::Enter => {
                         let Some(reset) = &reset else { return false };
                         reset.call(state.reborrow(), tx);

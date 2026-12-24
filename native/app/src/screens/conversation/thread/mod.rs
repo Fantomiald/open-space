@@ -434,17 +434,7 @@ impl Panel for Thread {
     }
 }
 
-/// A file a session sent, shown in its conversation and in the room of a run: `path` is the name it is kept under.
-pub fn sent_file(app: &Atrium, session: &str, path: &str, _: &mut Cx<Atrium>) -> El {
-    let known = app.state.items(session).iter().rev().find_map(|item| match &item.kind {
-        Kind::Files { files, caption, .. } => files.iter().find(|file| file.stored.as_deref() == Some(path)).map(|file| (file.clone(), caption.as_str())),
-        _ => None,
-    });
-    let (file, caption) = known.unwrap_or_else(|| (files::from_name(path), ""));
-    files::sent(app, &format!("sent-{path}"), session, &file, caption, None)
-}
-
-/// The same for a file one has whole: `key` is its own on the screen.
+/// A file a session sent, shown in its conversation and in the room of a run: `key` is its own on the screen.
 pub fn sent(app: &Atrium, key: &str, session: &str, file: &SentFile, caption: &str) -> El {
     files::sent(app, key, session, file, caption, None)
 }

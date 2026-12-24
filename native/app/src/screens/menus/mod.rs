@@ -12,7 +12,6 @@ use crate::{Atrium, Place};
 
 mod items;
 mod pickers;
-mod project;
 mod session;
 mod tune;
 pub use items::{Action, Entry, Item, MenuItems};
@@ -20,9 +19,8 @@ pub use pickers::{
     AUTO, FolderCallback, FolderEdit, FolderMenuProps, FolderPickerProps, PersonPickerProps, SessionFolderCallback, SessionWhoCallback, Who, WhoCallback, folder_menu,
     folder_picker, person_picker, who_picker,
 };
-pub use project::under as project_menu;
 pub use session::{
-    LeaveCallback, Leaving, SessionActions, SessionCallback, SessionRows, leave_now, menu_items as session_menu_items, send_leaving, session_context_menu, session_menu_under,
+    LeaveCallback, Leaving, SessionActions, SessionCallback, SessionRows, menu_items as session_menu_items, send_leaving, session_context_menu, session_menu_under,
 };
 pub use tune::{AccountChoice, ProviderChoice, TuneChange, Tuned, Tuning, session_tune_menu, tune_menu};
 

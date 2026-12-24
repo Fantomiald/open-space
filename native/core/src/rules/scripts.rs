@@ -11,8 +11,6 @@ pub const MAX_SCRIPT_COMMAND: usize = 8000;
 pub const DEFAULT_SCRIPT_MINUTES: u64 = 10;
 pub const MAX_SCRIPT_MINUTES: u64 = 1440;
 pub const MAX_SCRIPT_KEYS: usize = 20;
-/// Characters kept of what a script wrote: the end.
-pub const MAX_SCRIPT_OUTPUT: usize = 4000;
 /// The exit code of a trigger's condition that found nothing to do. Not 1, which is what a broken script returns, nor 77
 /// (a skipped test for some build tools), which curl returns on a certificate it cannot read.
 pub const NOTHING_TO_DO: u8 = 118;

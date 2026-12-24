@@ -9,8 +9,6 @@ use serde_json::Value;
 use super::js;
 use crate::protocol::Secret;
 
-/// How many machines at once.
-pub const MAX_MACHINES: usize = 1;
 
 /// 8 characters this computer draws for a machine: the prefix of every id of its sessions and terminals.
 pub fn is_machine_id(id: &str) -> bool {

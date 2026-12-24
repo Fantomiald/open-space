@@ -436,12 +436,6 @@ fn keep_star(app: &mut Atrium, prompt: &StarPrompt, tx: &mut Tx) {
     app.act(tx, |desk| desk.keep("star-prompt", value));
 }
 
-/// Marks the GitHub request as answered from Settings > About too.
-pub fn mark_starred(app: &mut Atrium, tx: &mut Tx) {
-    let prompt = ended(star_prompt(app));
-    keep_star(app, &prompt, tx);
-}
-
 fn looked(app: &Atrium) -> bool {
     let Some(id) = app.notices.armed.as_deref() else { return false };
     app.state.sessions().iter().find(|session| session.id == id).is_none_or(|session| attention_kind(session, app.state.store.seen()) != Some(AttentionKind::Finished))

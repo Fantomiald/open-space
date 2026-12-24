@@ -101,8 +101,6 @@ pub struct Graph {
     ticked: f64,
     /// the pipelines of this connection were heard: the server says it is there a moment before
     heard: bool,
-    /// the list of `model_select` that is open
-    models_open: bool,
     /// `--part graph`: the pipeline and the run shown
     part: (Option<String>, Option<String>),
 }
@@ -538,20 +536,6 @@ pub fn run_in(app: &Atrium, run: &str, how: Run, cx: &mut Cx<Atrium>) -> El {
             app.graph.boards.remove(&closed);
         },
     )
-}
-
-/// A menu of models with `picked` shown; `pick` is told the one chosen.
-pub fn model_select(app: &Atrium, picked: &str, pick: fn(&mut Atrium, &str, &mut Tx), _: &mut Cx<Atrium>) -> El {
-    let mut layer = Vec::new();
-    let mut options: Vec<crate::kit::Opt> = atrium_core::state::list::labels::models().iter().map(|(value, label)| crate::kit::Opt::new(*value, *label)).collect();
-    if !picked.is_empty() && !atrium_core::state::list::labels::models().iter().any(|(value, _)| *value == picked) {
-        options.push(crate::kit::Opt::new(picked, picked));
-    }
-    let select = crate::kit::select("model-select", t().teams.model, options, Some(picked), app.graph.models_open)
-        .on_open(|app: &mut Atrium, open, _| app.graph.models_open = open)
-        .on_choose(pick)
-        .build(&app.look.theme, &mut layer);
-    over(select, layer)
 }
 
 /// The canvas and what floats on it. `how`: a run's.

@@ -7,8 +7,6 @@ use unicode_normalization::UnicodeNormalization;
 use super::js;
 use super::tags::unaccented;
 
-/// Where Atrium and Claude Code (claude --worktree) keep worktrees, from the root of the repository.
-pub const WORKTREES_FOLDER: &str = ".claude/worktrees";
 pub const BRANCH_PREFIX: &str = "os/";
 const MAX_SLUG: usize = 24;
 const SLUG_WORDS: usize = 3;

@@ -9,8 +9,6 @@ use crate::protocol::PendingItem;
 /// How many lines a session may leave pending, and how long each may be.
 pub const MAX_PENDING: usize = 8;
 pub const MAX_PENDING_TEXT: usize = 200;
-/// How many removed lines a session remembers, so that its agent does not set them again.
-pub const MAX_DISMISSED: usize = 20;
 
 /// The lines of untrusted input (strings, or objects with a `text`): trimmed, cut to MAX_PENDING_TEXT, the empty ones
 /// left out, MAX_PENDING at most. A line already in `previous` keeps its id and its age.

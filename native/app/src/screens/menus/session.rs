@@ -8,7 +8,6 @@ use atrium_core::rules::list_sections::{Listed, add_section, is_pinned, pin_sess
 use atrium_core::rules::providers::{Capability, provider_can};
 use atrium_core::rules::session_names::display_name;
 use atrium_core::state::desk::ToastKind;
-use atrium_core::state::list::labels::background_work;
 use atrium_core::state::store::scope;
 use atrium_core::words::t;
 use rune::{El, Tx};
@@ -55,18 +54,6 @@ impl Leaving {
 pub fn send_leaving(app: &mut Atrium, tx: &mut Tx, session_id: &str, leaving: Leaving) {
     let message = leaving.message(session_id);
     app.act(tx, |desk| desk.send(&message));
-}
-
-/// Rests immediately when nothing is running in the background. False means the screen must ask first;
-/// switching off always asks in the web component.
-pub fn leave_now(app: &mut Atrium, tx: &mut Tx, session_id: &str, leaving: Leaving) -> bool {
-    let Some(session) = find_session(app, session_id) else { return false };
-    if leaving == Leaving::Rest && background_work(session).is_empty() {
-        send_leaving(app, tx, session_id, leaving);
-        true
-    } else {
-        false
-    }
 }
 
 fn find_session<'a>(app: &'a Atrium, session_id: &str) -> Option<&'a Session> {

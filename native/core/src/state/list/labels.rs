@@ -4,7 +4,7 @@
 use jiff::civil::Date;
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 
-use super::queue::{AttentionKind, display_name, is_paused, is_working};
+use super::queue::{AttentionKind, is_paused, is_working};
 use crate::help::format::{self, Locale, TimeWords};
 use crate::protocol::SessionState::{self, Closed, Done, Error, Perm, Starting, Wait, Work};
 use crate::protocol::{BackgroundKind, BackgroundTask, Compacting, ContextFill, PermissionMode, Session};
@@ -216,19 +216,5 @@ pub fn permission_title(tool: &str) -> &str {
         KEEP_SIGNED_IN_TOOL => words.keep_signed_in,
         WITH_APPROVAL_TOOL => words.with_approval,
         _ => tool,
-    }
-}
-
-/// What the user has to do for a session, as a to-do line.
-pub fn todo_label(session: &Session, kind: AttentionKind) -> String {
-    let todo = &t().session.todo;
-    let name = display_name(&session.name, session.title.as_deref());
-    let tool = session.permissions.first().map(|prompt| prompt.tool.as_str());
-    match kind {
-        AttentionKind::Permission if tool == Some(SWITCH_BROWSER_TOOL) => (todo.switch_browser)(name),
-        AttentionKind::Permission => (todo.allow)(tool.map(permission_title), name),
-        AttentionKind::Question => (todo.answer)(name),
-        AttentionKind::Finished => (todo.read)(name),
-        AttentionKind::Error => (todo.error)(name),
     }
 }

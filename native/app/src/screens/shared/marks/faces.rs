@@ -6,8 +6,8 @@ use std::rc::Rc;
 use atrium_core::protocol::{LibraryAgent, Preferences, Session, TeamMember};
 use atrium_core::rules::js;
 use atrium_core::rules::tags::room_tags;
-use atrium_core::state::list::labels::{Tone, state_label, tone_of};
-use atrium_core::state::list::queue::{AttentionKind, Seen, attention_kind, display_name};
+use atrium_core::state::list::labels::state_label;
+use atrium_core::state::list::queue::{Seen, attention_kind, display_name};
 use atrium_core::state::list::status::{Status, session_status};
 use atrium_core::state::teams::agents::{MarkKind, mark_hue, mark_kind};
 use atrium_core::words::t;
@@ -159,23 +159,6 @@ pub fn session_pin(key: &str, session: &Session, seen: &Seen, resting: bool, lab
 pub fn session_title<S>(key: &str, session: &Session, font: TextStyle, color: Color, lit: bool, cx: &Cx<S>) -> El {
     let name = display_name(&session.name, session.title.as_deref());
     scrolling_name(key, name, font, color, lit, cx).w_fit().min_w(0.0).shrink_by(100.0).role("group").label(name).help(name)
-}
-
-/// The small state badge of a pipeline salon: a 6 point dot in a 14 point box, its label hidden as on the page.
-pub fn state_badge(key: &str, session: &Session, kind: Option<AttentionKind>, theme: &Theme) -> El {
-    let said = state_label(session, kind);
-    let color = match tone_of(session, kind) {
-        Tone::Ask => theme.colors.permission,
-        Tone::Done => theme.colors.reply,
-        Tone::Work => theme.colors.working,
-        Tone::Error => theme.colors.error,
-        Tone::Idle => theme.colors.idle,
-    };
-    let mut dot = el().size(6.0, 6.0).radius(3.0).fill(color);
-    if tone_of(session, kind) == Tone::Work {
-        dot = dot.looping(LoopSpec::opacity(1.4, 0.0, 0.55, 1.0));
-    }
-    el().key(key.to_owned()).size(14.0, 14.0).center().role("img").label(said).help(said).child(dot)
 }
 
 fn provider_color(cli: &str, theme: &Theme) -> Color {

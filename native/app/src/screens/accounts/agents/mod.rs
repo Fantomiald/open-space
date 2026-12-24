@@ -25,7 +25,9 @@ mod library;
 mod tests;
 
 pub use accounts::{image_section, limit_row, rows, signed_in};
-pub use catalog::{catalog, grid, open_catalog, search, start_catalog, step};
+pub use catalog::{catalog, grid, search, start_catalog, step};
+#[cfg(test)]
+use catalog::open_catalog;
 pub use library::library;
 
 #[derive(Default)]
@@ -129,7 +131,11 @@ impl Place for Agents {
         if cx.window_key().unwrap_or(MAIN) != MAIN {
             return None;
         }
-        catalog::dialog(app, cx).or_else(|| accounts::sheet(app, cx))
+        #[cfg(test)]
+        if let Some(dialog) = catalog::dialog(app, cx) {
+            return Some(dialog);
+        }
+        accounts::sheet(app, cx)
     }
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {

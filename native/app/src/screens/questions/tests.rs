@@ -13,7 +13,7 @@ use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
 
-use super::{KeyRows, Questions, RunKeys, hear_limits, open_run_keys, secret_rows, trigger_keys};
+use super::{KeyRows, Questions, hear_limits, secret_rows};
 use crate::theme::sizes;
 use crate::{Atrium, Panel};
 
@@ -35,9 +35,7 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         .gap(8.0)
         .child(col().key("s-a").w_full().child(Questions::of(app, "a", cx)))
         .child(col().key("s-b").w_full().child(Questions::of(app, "b", cx)))
-        .child(trigger_keys(app, "t1", cx))
         .child(secret_rows(app, "mod", cx))
-        .children(super::first_limit(app).map(|id| super::limit_card(app, &id, cx)))
 }
 
 fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
@@ -184,9 +182,9 @@ impl Bench {
 
     /// What was answered since the last time.
     fn answered(&self) -> Vec<Value> {
-        const ANSWERS: [&str; 7] = ["answer", "reply", "secrets", "forgetSecrets", "limitAnswer", "triggerKeys", "forgetTriggerKey"];
+        const ANSWERS: [&str; 5] = ["answer", "reply", "secrets", "forgetSecrets", "limitAnswer"];
         let all = self.sent.try_iter().map(|text| serde_json::from_str::<Value>(&text).expect("a sent message"));
-        all.filter(|message| ANSWERS.iter().any(|kind| message["t"] == *kind) || message["t"] == "teamSecrets").collect()
+        all.filter(|message| ANSWERS.iter().any(|kind| message["t"] == *kind)).collect()
     }
 }
 
@@ -525,45 +523,6 @@ fn saved_keys_are_managed_in_the_settings() {
     bench.press("button", "Manage in Settings › Keys");
     let ui = bench.rt.state.state.desk.ui();
     assert!(ui.settings_open && ui.secrets.is_none());
-}
-
-#[test]
-fn the_keys_of_a_run_go_to_all_its_sessions() {
-    let mut bench = Bench::new(&[holding(json!({ "secrets": ["ONE", "TWO"] })), session("b", &[])]);
-    let run = RunKeys { run: "r9".into(), name: "Release".into(), lead: "a".into(), sessions: vec!["a".into(), "b".into()] };
-    bench.rt.update(|app, tx| open_run_keys(app, run, tx));
-    bench.draw();
-    assert!(bench.has("dialog", "Keys of Release"));
-    bench.press("button", "Forget TWO");
-    let forgotten = bench.answered();
-    assert_eq!(forgotten.iter().map(|message| &message["sessionId"]).collect::<Vec<_>>(), ["a", "b"]);
-    bench.click("session-keys-0-name");
-    bench.paste("TOKEN=made-up");
-    bench.press("button", "Add");
-    assert_eq!(bench.answered(), [json!({ "t": "teamSecrets", "runId": "r9", "entries": [{ "name": "TOKEN", "value": "made-up" }] })]);
-    bench.click("session-keys-leave");
-    assert!(!bench.has("dialog", "Keys of Release"));
-}
-
-#[test]
-fn an_automation_s_keys_are_saved_replaced_and_forgotten() {
-    let mut bench = Bench::new(&[]);
-    bench.says(json!({ "t": "triggers", "state": { "triggers": [], "runs": [], "keys": { "t1": ["OLD"] } } }));
-    bench.says(json!({ "t": "keys", "state": { "storage": "memory", "keys": [], "unreachable": { "triggers": { "t1": ["FAR"] }, "mods": {} } } }));
-    assert!(bench.has("list", "Keys already given") && bench.reads("In the app’s vault, out of reach here: FAR."));
-    bench.press("button", "Forget OLD");
-    assert_eq!(bench.answered(), [json!({ "t": "forgetTriggerKey", "id": "t1", "name": "OLD" })]);
-    assert!(bench.off("Save"));
-    bench.click("trigger-t1-keys-0-name");
-    bench.types("2BAD");
-    bench.click("trigger-t1-keys-0-value");
-    bench.paste(KEY);
-    assert!(bench.off("Save"), "a name an environment cannot hold");
-    bench.click("trigger-t1-keys-0-name");
-    bench.paste(&format!("GOOD={KEY}"));
-    bench.press("button", "Save");
-    assert_eq!(bench.answered(), [json!({ "t": "triggerKeys", "id": "t1", "entries": [{ "name": "GOOD", "value": KEY }] })]);
-    assert!(bench.off("Save"));
 }
 
 #[test]

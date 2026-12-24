@@ -17,7 +17,7 @@ mod tags;
 #[cfg(test)]
 mod tests;
 
-pub use mods::{mod_items, mod_menu, pin_item};
+pub use mods::{mod_items, pin_item};
 pub use pages::rail;
 pub use tags::{session_tags, tag_editor};
 

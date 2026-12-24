@@ -165,7 +165,6 @@ fn faces(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .child(status_pin("resting", None, true, None, false, theme))
         .child(session_pin("session-pin", session, &seen, false, None, true, theme))
         .child(row().key("title-row").w(220.0).child(title))
-        .child(state_badge("state", session, None, theme))
         .children(provider_chip("provider", &provider_session, Some(&preferences), theme))
         .child(tag_chips("tags", &tags, true, theme))
         .child(row().key("fit-row").w(220.0).child(fitted))
@@ -202,15 +201,6 @@ fn status_marks_say_working_waiting_and_resting() {
     bench.heard("image", t().session.states.work);
     assert_eq!(bench.element("waiting").rect[2], 36.0);
     assert_eq!(bench.element("working").rect[2], 20.0);
-}
-
-#[test]
-fn a_state_badge_is_a_fourteen_point_mark_with_its_words_in_the_tree() {
-    let desk = Desk { session: session(), ..Desk::default() };
-    let bench = Bench::of(desk, faces);
-    bench.heard("image", t().session.states.work);
-    let [_, _, width, height] = bench.element("state").rect;
-    assert_eq!((width, height), (14.0, 14.0));
 }
 
 #[test]

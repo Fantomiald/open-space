@@ -1,7 +1,7 @@
 //! The agents to add: a grid of the built-in ones and of the catalogue, one agent's page with what installs it or the
 //! button that adds it, and the form for a command of the user's own.
 //!
-//! [`open_catalog`] shows it in a dialog of its own. Another dialog draws it with [`catalog`], after
+//! A dialog draws it with [`catalog`], after
 //! [`start_catalog`]; one that puts something between the search and the grid draws [`search`], [`grid`] and
 //! [`step`] itself.
 
@@ -22,7 +22,9 @@ use super::{actions, command_error, hold, make_default, muted, preferences, set,
 use crate::desktop::files::open_link;
 use crate::icons::marks::agent_logo;
 use crate::kit::shown::{copy_button, copyable};
-use crate::kit::{Button, Dialog, Field, Tone, ring};
+#[cfg(test)]
+use crate::kit::Dialog;
+use crate::kit::{Button, Field, Tone, ring};
 use crate::screens::menus::Action;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
@@ -43,7 +45,8 @@ enum Step {
 /// What the catalogue keeps while it is shown.
 #[derive(Default)]
 pub(super) struct Offers {
-    /// in the dialog of its own
+    /// in the dialog of its own, which only the tests open: elsewhere another dialog draws the catalogue
+    #[cfg(test)]
     open: bool,
     /// what closes the dialog that shows it; none until it was shown
     done: Option<Action>,
@@ -57,11 +60,13 @@ pub(super) struct Offers {
 }
 
 /// Shows the catalogue in a dialog of its own.
-pub fn open_catalog(app: &mut Atrium, tx: &mut Tx) {
+#[cfg(test)]
+pub(super) fn open_catalog(app: &mut Atrium, tx: &mut Tx) {
     start_catalog(app, close, tx);
     app.agents.offers.open = true;
 }
 
+#[cfg(test)]
 fn close(app: &mut Atrium, _: &mut Tx) {
     app.agents.offers = Offers::default();
 }
@@ -100,6 +105,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
     over
 }
 
+#[cfg(test)]
 pub(super) fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let body = app.agents.offers.open.then(|| catalog(app, cx))?;
     Some(Dialog::new("agent-offers", t().common.accounts.agents.others).child(body).on_close(close).build(&app.look.theme, cx.window_size()))

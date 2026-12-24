@@ -5,7 +5,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use super::js;
-use crate::protocol::{SavedTag, TagFallback};
+use crate::protocol::SavedTag;
 
 /// The tags a user put or took off by hand (`Manual` of a session).
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
@@ -24,7 +24,6 @@ const ROOM_TAGS: usize = 2;
 const MAX_TAGS_BY_HAND: usize = 50;
 pub const MAX_SAVED_TAGS: usize = 30;
 pub const MAX_TAG_HINT: usize = 140;
-pub const TAG_FALLBACKS: [TagFallback; 2] = [TagFallback::Suggest, TagFallback::None];
 
 fn same_tag(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()

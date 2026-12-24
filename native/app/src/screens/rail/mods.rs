@@ -5,13 +5,12 @@ use atrium_core::rules::js;
 use atrium_core::state::layout::out::OutTarget;
 use atrium_core::state::workspace::mods::{ModOpening, is_mod_shown, mod_opening, opening_key};
 use atrium_core::words::t;
-use rune::{Cx, El, Tx};
+use rune::{El, Tx};
 
 use super::keep;
 use super::order::{List, movable};
 use super::pages::{Tab, nav};
-use crate::kit::icon_button;
-use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
+use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::shared::marks::{can, can_set};
 use crate::{Atrium, icons};
 
@@ -101,15 +100,6 @@ pub fn mod_items(app: &Atrium, id: &str) -> MenuItems {
             );
     }
     menu
-}
-
-/// The menu of a mod, under its "⋯". A screen with rows of its own to add takes [`mod_items`].
-pub fn mod_menu(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
-    let name = find(app, id).map(|shown| (t().mods.menu)(&shown.name)).unwrap_or_default();
-    let key = format!("mod-{id}-more");
-    let button = icon_button(format!("{key}-trigger"), name, icons::more()).build(&app.look.theme);
-    let id = id.to_owned();
-    menu_under(key, button, move |app| mod_items(app, &id))
 }
 
 pub(super) fn buttons(app: &Atrium) -> Option<El> {
