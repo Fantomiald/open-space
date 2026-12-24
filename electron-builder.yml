@@ -60,6 +60,9 @@ win:
     - target: nsis
       arch: [x64]
   artifactName: Atrium-Setup-${version}-${arch}.${ext}
+# the AppImage's own starter, static: the default one needs libz.so, which only a developer's system has
+toolsets:
+  appimage: 1.0.3
 # Only the native app is made for Linux (scripts/package-native.ts): electron-builder packs the folder it laid out.
 linux:
   category: Development

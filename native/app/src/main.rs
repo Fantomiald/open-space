@@ -37,6 +37,7 @@ fn args(mut given: impl Iterator<Item = String>, tooling: bool) -> Result<Args, 
                 let value = given.next().ok_or(USAGE)?;
                 args.passed.extend([arg, value]);
             }
+            "--no-sandbox" => {}
             _ => return Err(USAGE.into()),
         }
     }
@@ -119,6 +120,12 @@ mod tests {
         for flag in ["--shot", "--tree"] {
             assert_eq!(read(&[flag, "a"], false), Err(format!("{flag} needs a build with --features tooling (headless.sh makes one)")));
         }
+    }
+
+    /// The AppImage's starter, made by the packager for a Chromium app, adds it where there are no user namespaces.
+    #[test]
+    fn the_flag_an_appimage_adds_is_passed_over() {
+        assert_eq!(read(&["--no-sandbox"], false), Ok(Args::default()));
     }
 
     #[test]
