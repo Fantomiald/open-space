@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use atrium_core::help::images::{MAX_IMAGES, PNG_LIMIT_BYTES, fit};
+use atrium_core::help::images::{MAX_IMAGES, fit};
 use atrium_core::net::files::{Answer, Failure, Uploaded};
 use atrium_core::protocol::ImageUpload;
 use atrium_core::rules::machines::machine_of;
@@ -53,6 +53,12 @@ pub(super) struct File {
     id: u64,
     name: String,
     what: What,
+}
+
+impl File {
+    pub fn number(&self) -> u64 {
+        self.id
+    }
 }
 
 enum What {
@@ -101,6 +107,10 @@ impl Files {
     pub fn put_back(&mut self, files: Vec<File>) {
         self.items.extend(files);
         self.items.sort_by_key(|item| item.id);
+    }
+
+    pub fn remove(&mut self, numbers: &[u64]) {
+        self.items.retain(|item| !numbers.contains(&item.id));
     }
 
     #[cfg(test)]
@@ -212,16 +222,13 @@ fn picture(bytes: Arc<[u8]>, media: &str) -> Option<What> {
     let images = ImageCache::new(Arc::new(|| {}));
     let image = images.load(bytes.clone());
     let [width, height] = *image.wait().ok().as_ref()?;
-    let mut size = fit(width, height, media, bytes.len());
-    let Some(first) = size else {
+    let Some((mut width, mut height)) = fit(width, height, media, bytes.len()) else {
         let upload = ImageUpload { media_type: media.into(), data: STANDARD.encode(&bytes) };
         return Some(What::Picture { upload, bytes, image });
     };
     // ponytail: no JPEG encoder at hand, where the page makes one of a photo over 2.5 MB: it stays a PNG, drawn smaller
     // only when the server would refuse it. One encoder, and photos would weigh less on the wire.
-    debug_assert!(PNG_LIMIT_BYTES < MAX_PICTURE);
-    size = Some(first);
-    while let Some((width, height)) = size {
+    loop {
         let smaller = images.load_resized(bytes.clone(), [width as f32, height as f32], 1.0, SurfaceFit::Stretch);
         smaller.wait().ok()?;
         let png: Arc<[u8]> = smaller.pixels().to_png().ok()?.into();
@@ -230,9 +237,8 @@ fn picture(bytes: Arc<[u8]>, media: &str) -> Option<What> {
             return Some(What::Picture { upload, bytes: png, image: smaller });
         }
         let less = |side: u32| (side * 4 / 5).max(1);
-        size = (width.max(height) > 1).then(|| (less(width), less(height)));
+        (width, height) = (less(width), less(height));
     }
-    None
 }
 
 /// Takes what is ready; true when something is.

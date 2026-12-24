@@ -167,8 +167,8 @@ fn path_typed(typed: &str) -> Option<&str> {
 fn offer(app: &Atrium, id: &str) -> Option<Offer> {
     let session = session(app, id)?;
     let Typing { start, end, typed } = typing(app, session)?;
-    let lines = if typed.starts_with('@') {
-        let mut lines = if typed.starts_with("@\"") { vec![] } else { named(&people(app, id), &typed[1..]) };
+    let lines = if let Some(name) = typed.strip_prefix('@') {
+        let mut lines = if name.starts_with('"') { vec![] } else { named(&people(app, id), name) };
         lines.truncate(MOST);
         if let Some(path) = path_typed(&typed) {
             lines.extend(paths(app, session, path, MOST - lines.len()));
@@ -390,9 +390,11 @@ pub(super) fn list(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         let name = TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).lh(sizes::TEXT_XS * sizes::LEADING);
         let mut title = row().w_full().min_w(0.0).child(text(line.label.clone()).font(name).color(c.text).truncate().shrink().min_w(0.0));
         title = title.children(line.aside.as_ref().map(|aside| text(format!(" - {aside}")).font(sizes::SMALL).color(c.text.alpha(0.75)).truncate().shrink().min_w(0.0)));
-        let muted = |words: &str, font| text(words.to_owned()).font(font).color(c.text_muted).truncate().w_full();
+        let muted = |words: &str, font, ink| text(words.to_owned()).font(font).color(ink).truncate().w_full();
         let mut words = col().grow(1.0).min_w(0.0).child(title);
-        words = words.children(line.hint.as_deref().map(|hint| muted(hint, sizes::CAPTION))).children(line.description.as_deref().map(|words| muted(words, sizes::SMALL)));
+        words = words
+            .children(line.hint.as_deref().map(|hint| muted(hint, sizes::CAPTION, c.text_muted)))
+            .children(line.description.as_deref().map(|words| muted(words, sizes::SMALL, c.text_muted.alpha(0.75))));
         let picture = match &line.picture {
             Picture::None => None,
             Picture::Session(id) => {

@@ -32,8 +32,8 @@ pub(super) struct Sent {
     /// how many messages of the session said the same before it
     alike: usize,
     at: Instant,
-    /// it is in the box again
-    back: bool,
+    /// it is in the box again, with these files
+    back: Option<Vec<u64>>,
 }
 
 /// What the text of a box asks for.
@@ -135,7 +135,7 @@ fn send(app: &mut Atrium, session: &Session, text: &str, tx: &mut Tx) {
     }
     let files = app.message_box.draft(id).files.take();
     app.message_box.clear(id);
-    app.message_box.sent.push(Sent { session: id.clone(), text: text.to_owned(), files, alike, at: Instant::now(), back: false });
+    app.message_box.sent.push(Sent { session: id.clone(), text: text.to_owned(), files, alike, at: Instant::now(), back: None });
     keep(app, id, tx);
     tx.wake_after(LOOK);
 }
@@ -146,17 +146,31 @@ fn alike(app: &Atrium, id: &str, text: &str) -> usize {
     queued + app.state.items(id).iter().filter(|item| matches!(&item.kind, Kind::User { text: said, .. } if said == text)).count()
 }
 
+/// Puts words before those typed in a box, where the caret and a character being made stay as they are.
+pub(super) fn put_before(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
+    let edit = &mut app.message_box.draft(id).edit;
+    if js::trim(&edit.text).is_empty() && !edit.is_composing() {
+        write(app, id, words, tx);
+        return;
+    }
+    let (anchor, focus) = (edit.anchor, edit.focus);
+    edit.set_selection(0, 0);
+    edit.insert(&format!("{words}\n"));
+    let moved = words.len() + 1;
+    edit.set_selection(anchor + moved, focus + moved);
+    keep(app, id, tx);
+}
+
 /// Puts what may be lost back in its box, before what was typed since.
 pub(super) fn give_back(app: &mut Atrium, tx: &mut Tx) {
     settle(app, tx);
     let mut sent = std::mem::take(&mut app.message_box.sent);
-    for one in sent.iter_mut().rev().filter(|one| !one.back) {
-        one.back = true;
+    for one in sent.iter_mut().rev().filter(|one| one.back.is_none()) {
         one.at = Instant::now();
-        let typed = app.message_box.text(&one.session);
-        let words = if js::trim(typed).is_empty() { one.text.clone() } else { format!("{}\n{typed}", one.text) };
-        write(app, &one.session, &words, tx);
-        app.message_box.draft(&one.session).files.put_back(std::mem::take(&mut one.files));
+        put_before(app, &one.session, &one.text, tx);
+        let files = std::mem::take(&mut one.files);
+        one.back = Some(files.iter().map(File::number).collect());
+        app.message_box.draft(&one.session).files.put_back(files);
     }
     app.message_box.sent = sent;
 }
@@ -185,9 +199,11 @@ fn settle(app: &mut Atrium, tx: &mut Tx) -> bool {
     let there = !app.state.gone();
     for one in std::mem::take(&mut app.message_box.sent) {
         if alike(app, &one.session, &one.text) > one.alike {
-            if one.back && app.message_box.text(&one.session) == one.text {
+            if let Some(files) = &one.back
+                && app.message_box.text(&one.session) == one.text
+            {
                 app.message_box.clear(&one.session);
-                app.message_box.draft(&one.session).files.take();
+                app.message_box.draft(&one.session).files.remove(files);
                 keep(app, &one.session, tx);
                 changed = true;
             }

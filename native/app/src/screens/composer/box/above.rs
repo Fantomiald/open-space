@@ -18,7 +18,7 @@ use rune_kit::headless;
 
 use super::files::{self, Over};
 use super::send::{self, Ask, tell};
-use super::{field, session, wall_now, write};
+use super::{field, session, wall_now};
 use crate::icons::marks::agent_logo;
 use crate::kit::{Button, Tone, icon_button, ring};
 use crate::screens::claude_views;
@@ -43,7 +43,7 @@ pub(super) fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     let c = &app.look.theme.colors;
     let draft = app.message_box.drafts.get(id);
     let focused = draft.is_some_and(|draft| draft.edit.focused);
-    let mut inside = col().w_full().gap(4.0);
+    let mut inside = col().w_full();
     if let Some(note) = draft.and_then(|draft| draft.note) {
         let words = text(note).font(sizes::SMALL).color(c.text_secondary).wrap().a11y_hidden();
         inside = inside.child(el().w_full().px(14.0).pt(8.0).role("status").label(note).child(words));
@@ -130,9 +130,7 @@ fn queue(app: &Atrium, session: &Session) -> Option<El> {
                 return;
             }
             // back in the field, before what is being typed there
-            let typed = app.message_box.text(&session);
-            let next = if js::trim(typed).is_empty() { said.clone() } else { format!("{said}\n{typed}") };
-            write(app, &session, &next, tx);
+            send::put_before(app, &session, &said, tx);
             super::focus(app, &session, tx);
         });
         let off = icon_button(format!("queue-remove-{}", message.id), words.remove_label, icons::close()).help(words.remove).small();
@@ -346,7 +344,7 @@ fn under(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> El {
     if can(&app.state.store, "inspect", session.machine.as_deref()) && session.context.as_ref().is_some_and(|context| context.max > 0) {
         tools = tools.child(claude_views::meter(app, id, cx));
     }
-    row().w_full().items_center().gap(8.0).pt(6.0).px(8.0).pb(8.0).child(tools).child(send_button(app, session))
+    row().w_full().items_center().gap(8.0).pt(10.0).px(8.0).pb(8.0).child(tools).child(send_button(app, session))
 }
 
 /// "+": files, a command, someone.
