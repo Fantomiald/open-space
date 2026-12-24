@@ -1,20 +1,499 @@
 //! The app's windows and their look: size, place, title bar.
 
-use rune::{App, SharedWindowSpec};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
-use crate::{Atrium, Place};
+use rune::{App, ColorScheme, Display, SharedWindowSpec, Tx, WindowHandle, WindowPlacement};
+use serde_json::{Value, json};
+
+#[cfg(target_os = "macos")]
+use rune::Chrome;
+
+use crate::{Atrium, MAIN, Place};
+
+use super::old_data;
+
+const MAIN_MIN: (f32, f32) = (380.0, 520.0);
+const OUT_MIN: (f32, f32) = (280.0, 160.0);
+const FLOATING_LEVEL: isize = 3;
+const JOIN_ALL_SPACES: usize = 1 << 0;
+const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+const ON_TOP_SPACES: usize = JOIN_ALL_SPACES | FULL_SCREEN_AUXILIARY;
 
 #[derive(Default)]
 pub struct MainWindow;
 
 impl Place for MainWindow {}
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Bounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    maximized: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Restore {
+    position: Option<(f64, f64)>,
+    size: (f32, f32),
+    maximized: bool,
+    scale: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Screen {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    scale: f64,
+}
+
 /// The main window, before it runs.
 pub fn setup(app: App<Atrium>) -> App<Atrium> {
+    setup_in(app, data_folder().map(Path::to_path_buf))
+}
+
+fn setup_in(mut app: App<Atrium>, folder: Option<PathBuf>) -> App<Atrium> {
+    app.spec.size = (1440.0, 900.0);
+    app.spec.min_size = Some(MAIN_MIN);
+    app.color_scheme = ColorScheme::Dark;
+    app.handle().set_color_scheme(ColorScheme::Dark);
+    #[cfg(target_os = "macos")]
+    {
+        app.chrome = Chrome { full_size_content: true, traffic_lights: Some((16.0, 7.0)), drag_regions: false };
+    }
+    app.placement.on_placement = Some(placed);
+
+    let mut first = true;
+    let mut previous_window = app.on_window.take();
+    app.on_window = Some(Box::new(move |handle| {
+        if let Some(previous) = previous_window.as_mut() {
+            previous(handle);
+        }
+        register(handle);
+        if first {
+            first = false;
+            if let Some(saved) = folder.as_deref().and_then(|folder| main_restore(folder, &screens())) {
+                restore(handle, &saved);
+            }
+        }
+    }));
+    let mut previous_released = app.on_window_released.take();
+    app.on_window_released = Some(Box::new(move |handle| {
+        save_current(handle);
+        if let Some(previous) = previous_released.as_mut() {
+            previous(handle);
+        }
+        unregister(handle.key());
+    }));
     app
 }
 
 /// A window taken out of the main one, before it opens.
 pub fn dress(spec: SharedWindowSpec<Atrium>) -> SharedWindowSpec<Atrium> {
+    dress_in(spec, data_folder().map(Path::to_path_buf))
+}
+
+fn dress_in(mut spec: SharedWindowSpec<Atrium>, folder: Option<PathBuf>) -> SharedWindowSpec<Atrium> {
+    spec.min_size = Some(OUT_MIN);
+    spec.color_scheme = ColorScheme::Dark;
+    spec.placement.on_placement = Some(placed);
+    spec.on_close = Some(closed);
+    let key = spec.key.clone();
+    let on_top = !folder.as_deref().is_some_and(|folder| out_behind(folder, &key));
+    spec.options.always_on_top = on_top;
+    spec.macos_window.level = on_top.then_some(FLOATING_LEVEL);
+    spec.macos_window.collection_behavior = Some(if on_top { ON_TOP_SPACES } else { 0 });
+    spec.on_created = Some(Box::new(move |handle| {
+        register(&handle);
+        if let Some(saved) = folder.as_deref().and_then(|folder| out_restore(folder, &key, &screens())) {
+            restore(&handle, &saved);
+        }
+        hide_buttons(&handle);
+    }));
     spec
+}
+
+/// Keeps a taken-out window above the others and on every desktop, and remembers the choice.
+pub fn keep_on_top(key: &str, handle: &WindowHandle, on_top: bool) {
+    handle.set_always_on_top(on_top);
+    handle.set_collection_behavior(Some(if on_top { ON_TOP_SPACES } else { 0 }));
+    if let Some(folder) = data_folder() {
+        save_on_top(folder, key, on_top);
+    }
+}
+
+fn placed(_: &mut Atrium, placement: WindowPlacement, tx: &mut Tx) -> bool {
+    let key = tx.window_key().unwrap_or(MAIN);
+    if let Some(handle) = handle(key) {
+        save(&handle, placement);
+    }
+    false
+}
+
+fn closed(_: &mut Atrium, tx: &mut Tx) {
+    let key = tx.window_key().unwrap_or(MAIN).to_owned();
+    if let Some(handle) = handle(&key) {
+        save_current(&handle);
+    }
+    unregister(&key);
+}
+
+fn save_current(handle: &WindowHandle) {
+    if let Some(placement) = handle.placement() {
+        save(handle, placement);
+    }
+}
+
+fn save(handle: &WindowHandle, placement: WindowPlacement) {
+    let (Some(folder), Some(size)) = (data_folder(), handle.outer_size()) else { return };
+    if handle.key() == MAIN {
+        save_main(folder, placement, size);
+    } else {
+        save_out(folder, handle.key(), placement, size);
+    }
+}
+
+fn data_folder() -> Option<&'static Path> {
+    static FOLDER: OnceLock<Option<PathBuf>> = OnceLock::new();
+    FOLDER.get_or_init(old_data::own_folder).as_deref()
+}
+
+fn handles() -> &'static Mutex<HashMap<String, WindowHandle>> {
+    static HANDLES: OnceLock<Mutex<HashMap<String, WindowHandle>>> = OnceLock::new();
+    HANDLES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn register(handle: &WindowHandle) {
+    handles().lock().unwrap_or_else(|error| error.into_inner()).insert(handle.key().to_owned(), handle.clone());
+}
+
+fn handle(key: &str) -> Option<WindowHandle> {
+    handles().lock().unwrap_or_else(|error| error.into_inner()).get(key).cloned()
+}
+
+fn unregister(key: &str) {
+    handles().lock().unwrap_or_else(|error| error.into_inner()).remove(key);
+}
+
+fn screens() -> Vec<Screen> {
+    rune::displays().iter().map(screen).collect()
+}
+
+fn screen(display: &Display) -> Screen {
+    let ((x, y), (width, height)) = display.work_area();
+    let scale = valid_scale(display.scale);
+    Screen { x: f64::from(x) / scale, y: f64::from(y) / scale, width: f64::from(width) / scale, height: f64::from(height) / scale, scale }
+}
+
+fn valid_scale(scale: f64) -> f64 {
+    if scale > 0.0 && scale.is_finite() { scale } else { 1.0 }
+}
+
+fn read_json(path: &Path) -> Option<Value> {
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
+fn write_json(path: &Path, value: &Value) {
+    let Some(folder) = path.parent() else { return };
+    if fs::create_dir_all(folder).is_err() {
+        return;
+    }
+    if let Ok(bytes) = serde_json::to_vec(value) {
+        let _ = fs::write(path, bytes);
+    }
+}
+
+fn number(value: Option<&Value>) -> Option<f64> {
+    value?.as_f64().filter(|number| number.is_finite())
+}
+
+fn parse_bounds(value: &Value) -> Option<Bounds> {
+    Some(Bounds {
+        x: number(value.get("x"))?,
+        y: number(value.get("y"))?,
+        width: number(value.get("width"))?,
+        height: number(value.get("height"))?,
+        maximized: value.get("maximized").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+fn seen(bounds: &Bounds, screen: &Screen) -> bool {
+    bounds.x + bounds.width > screen.x + 100.0 && bounds.x < screen.x + screen.width - 100.0 && bounds.y >= screen.y - 10.0 && bounds.y < screen.y + screen.height - 40.0
+}
+
+fn restore_value(value: &Value, screens: &[Screen], drop_offscreen: bool) -> Option<Restore> {
+    let bounds = parse_bounds(value)?;
+    let seen = screens.iter().find(|screen| seen(&bounds, screen));
+    let position = (!drop_offscreen || seen.is_some()).then_some((bounds.x, bounds.y));
+    let scale = seen.or_else(|| screens.first()).map_or(1.0, |screen| valid_scale(screen.scale));
+    Some(Restore { position, size: (bounds.width as f32, bounds.height as f32), maximized: bounds.maximized, scale })
+}
+
+fn read_bounds(value: &Value, screens: &[Screen]) -> Option<Restore> {
+    restore_value(value, screens, true)
+}
+
+fn main_restore(folder: &Path, screens: &[Screen]) -> Option<Restore> {
+    read_bounds(&read_json(&folder.join("window.json"))?, screens)
+}
+
+fn out_restore(folder: &Path, key: &str, screens: &[Screen]) -> Option<Restore> {
+    let saved = read_json(&folder.join("out-windows.json"))?;
+    restore_value(saved.get("bounds")?.get(key)?, screens, false)
+}
+
+fn out_behind(folder: &Path, key: &str) -> bool {
+    read_json(&folder.join("out-windows.json"))
+        .and_then(|saved| saved.get("behind").and_then(Value::as_array).cloned())
+        .is_some_and(|behind| behind.iter().any(|each| each.as_str() == Some(key)))
+}
+
+fn restore(handle: &WindowHandle, saved: &Restore) {
+    if let Some((x, y)) = saved.position {
+        if !cfg!(target_os = "macos") {
+            handle.set_position(((x * saved.scale).round() as i32, (y * saved.scale).round() as i32));
+        }
+        handle.set_outer_frame((x, y), saved.size);
+    } else if let Some(position) = handle.placement().map(|placement| placement.logical_position()) {
+        handle.set_outer_frame(position, saved.size);
+    } else {
+        handle.resize_instant(saved.size);
+    }
+    if saved.maximized {
+        handle.zoom();
+    }
+}
+
+fn bounds_json(position: (f64, f64), size: (f32, f32), maximized: bool) -> Value {
+    json!({
+        "x": position.0.round() as i64,
+        "y": position.1.round() as i64,
+        "width": f64::from(size.0).round() as i64,
+        "height": f64::from(size.1).round() as i64,
+        "maximized": maximized,
+    })
+}
+
+fn save_main(folder: &Path, placement: WindowPlacement, size: (f32, f32)) {
+    if placement.minimized {
+        return;
+    }
+    let path = folder.join("window.json");
+    if placement.maximized || placement.full_screen {
+        let Some(mut saved) = read_json(&path) else { return };
+        if parse_bounds(&saved).is_none() {
+            return;
+        }
+        saved["maximized"] = Value::Bool(placement.maximized);
+        write_json(&path, &saved);
+        return;
+    }
+    write_json(&path, &bounds_json(placement.logical_position(), size, false));
+}
+
+fn update_out(folder: &Path, change: impl FnOnce(&mut Value)) {
+    let path = folder.join("out-windows.json");
+    let mut saved = read_json(&path).filter(Value::is_object).unwrap_or_else(|| json!({"open": [], "bounds": {}, "behind": []}));
+    change(&mut saved);
+    write_json(&path, &saved);
+}
+
+fn save_out(folder: &Path, key: &str, placement: WindowPlacement, size: (f32, f32)) {
+    if placement.minimized || placement.maximized || placement.full_screen {
+        return;
+    }
+    let bounds = bounds_json(placement.logical_position(), size, false);
+    let Value::Object(mut bounds) = bounds else { return };
+    bounds.remove("maximized");
+    update_out(folder, |saved| {
+        if !saved.get("bounds").is_some_and(Value::is_object) {
+            saved["bounds"] = json!({});
+        }
+        saved["bounds"][key] = Value::Object(bounds);
+    });
+}
+
+fn save_on_top(folder: &Path, key: &str, on_top: bool) {
+    update_out(folder, |saved| {
+        let mut behind = saved.get("behind").and_then(Value::as_array).cloned().unwrap_or_default();
+        behind.retain(|each| each.as_str() != Some(key));
+        if !on_top {
+            behind.push(Value::String(key.to_owned()));
+        }
+        saved["behind"] = Value::Array(behind);
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn hide_buttons(handle: &WindowHandle) {
+    use objc2_app_kit::{NSView, NSWindowButton};
+    use rune::raw_window_handle::RawWindowHandle;
+
+    let _ = handle.with_raw_handle(|handle| {
+        let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
+        // SAFETY: AppKit gave this live view pointer to the raw handle, borrowed only in this callback on the UI thread.
+        let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+        let Some(window) = view.window() else { return };
+        for button in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+            if let Some(button) = window.standardWindowButton(button) {
+                button.setHidden(true);
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn hide_buttons(_: &WindowHandle) {}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use rune::WindowPlacement;
+    use serde_json::{Value, json};
+
+    use super::{
+        FLOATING_LEVEL, MAIN_MIN, ON_TOP_SPACES, OUT_MIN, Restore, Screen, bounds_json, dress_in, main_restore, out_restore, read_bounds, save_main, save_on_top, save_out, screen,
+        setup_in,
+    };
+
+    fn folder() -> PathBuf {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!("atrium-window-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn screen_at(x: f64, y: f64, width: f64, height: f64, scale: f64) -> Screen {
+        Screen { x, y, width, height, scale }
+    }
+
+    fn placement(x: i32, y: i32, width: u32, height: u32) -> WindowPlacement {
+        WindowPlacement { position: (x, y), content_size: (width, height), scale: 1.0, ..WindowPlacement::default() }
+    }
+
+    #[test]
+    fn the_electron_file_is_read_case_by_case() {
+        let screens = [screen_at(0.0, 0.0, 1440.0, 900.0, 1.0)];
+        let saved = json!({"x": 120, "y": 80, "width": 1280, "height": 820, "maximized": true});
+        assert_eq!(read_bounds(&saved, &screens), Some(Restore { position: Some((120.0, 80.0)), size: (1280.0, 820.0), maximized: true, scale: 1.0 }));
+        for invalid in [
+            json!(null),
+            json!({"x": 120, "y": 80, "width": 1280}),
+            json!({"x": "120", "y": 80, "width": 1280, "height": 820}),
+            json!({"x": 120, "y": null, "width": 1280, "height": 820}),
+        ] {
+            assert_eq!(read_bounds(&invalid, &screens), None, "{invalid}");
+        }
+        assert!(!read_bounds(&json!({"x": 120, "y": 80, "width": 1280, "height": 820, "maximized": 1}), &screens).unwrap().maximized);
+    }
+
+    #[test]
+    fn a_place_no_screen_shows_is_dropped_but_the_size_and_full_size_are_kept() {
+        let screens = [screen_at(0.0, 0.0, 1440.0, 900.0, 1.0)];
+        let saved = json!({"x": 2000, "y": 80, "width": 1280, "height": 820, "maximized": true});
+        assert_eq!(read_bounds(&saved, &screens), Some(Restore { position: None, size: (1280.0, 820.0), maximized: true, scale: 1.0 }));
+        assert_eq!(read_bounds(&saved, &[]).unwrap().position, None);
+    }
+
+    #[test]
+    fn a_half_out_window_keeps_exactly_the_old_grabbable_title_bar_rules() {
+        let screens = [screen_at(0.0, 0.0, 1440.0, 900.0, 1.0)];
+        let at = |x, y| json!({"x": x, "y": y, "width": 1200, "height": 820});
+        for (x, y, seen) in [(-1000, 80, true), (-1100, 80, false), (1300, 80, true), (1340, 80, false), (120, -10, true), (120, -11, false), (120, 859, true), (120, 860, false)] {
+            assert_eq!(read_bounds(&at(x, y), &screens).unwrap().position.is_some(), seen, "x={x}, y={y}");
+        }
+    }
+
+    #[test]
+    fn a_screen_at_another_scale_gives_logical_bounds_and_its_own_scale() {
+        let display = rune::Display { id: None, name: None, position: (2560, 100), size: (2560, 1440), scale: 2.0, primary: false };
+        let screens = [screen(&display)];
+        assert_eq!(screens[0], screen_at(1280.0, 50.0, 1280.0, 720.0, 2.0));
+        let saved = json!({"x": 1300, "y": 80, "width": 1000, "height": 600});
+        assert_eq!(read_bounds(&saved, &screens), Some(Restore { position: Some((1300.0, 80.0)), size: (1000.0, 600.0), maximized: false, scale: 2.0 }));
+    }
+
+    #[test]
+    fn the_saved_main_file_is_still_read_by_the_old_app() {
+        let folder = folder();
+        let mut current = placement(240, 160, 1200, 800);
+        current.maximized = false;
+        save_main(&folder, current, (1200.0, 800.0));
+        let value: Value = serde_json::from_str(&fs::read_to_string(folder.join("window.json")).unwrap()).unwrap();
+        assert_eq!(value, json!({"x": 240, "y": 160, "width": 1200, "height": 800, "maximized": false}));
+        assert_eq!(main_restore(&folder, &[screen_at(0.0, 0.0, 1440.0, 900.0, 1.0)]).unwrap().position, Some((240.0, 160.0)));
+
+        current.maximized = true;
+        save_main(&folder, current, (1440.0, 900.0));
+        let value: Value = serde_json::from_str(&fs::read_to_string(folder.join("window.json")).unwrap()).unwrap();
+        assert_eq!(value, json!({"x": 240, "y": 160, "width": 1200, "height": 800, "maximized": true}), "maximizing keeps the normal bounds");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn taken_out_bounds_and_the_topmost_choice_keep_the_other_saved_fields() {
+        let folder = folder();
+        fs::write(folder.join("out-windows.json"), json!({"open": ["session:made-up"], "bounds": {}, "behind": [], "future": 7}).to_string()).unwrap();
+        save_out(&folder, "session:made-up", placement(40, 60, 520, 720), (520.0, 720.0));
+        save_on_top(&folder, "session:made-up", false);
+        let value: Value = serde_json::from_str(&fs::read_to_string(folder.join("out-windows.json")).unwrap()).unwrap();
+        assert_eq!(
+            value,
+            json!({"open": ["session:made-up"], "bounds": {"session:made-up": {"x": 40, "y": 60, "width": 520, "height": 720}}, "behind": ["session:made-up"], "future": 7})
+        );
+        assert_eq!(out_restore(&folder, "session:made-up", &[screen_at(0.0, 0.0, 1440.0, 900.0, 1.0)]).unwrap().position, Some((40.0, 60.0)));
+        save_on_top(&folder, "session:made-up", true);
+        let value: Value = serde_json::from_str(&fs::read_to_string(folder.join("out-windows.json")).unwrap()).unwrap();
+        assert_eq!(value["behind"], json!([]));
+        assert_eq!(value["future"], json!(7));
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn native_chrome_minimum_sizes_and_the_topmost_default_are_set() {
+        fn view(_: &crate::Atrium, _: &mut rune::Cx<crate::Atrium>) -> rune::El {
+            rune::el()
+        }
+        fn spec() -> rune::SharedWindowSpec<crate::Atrium> {
+            rune::SharedWindowSpec::new("session:made-up", "Atrium", (720.0, 800.0), view)
+        }
+
+        let (outbox, news) = crate::testing::nowhere();
+        let app = setup_in(crate::app(crate::Atrium::new(outbox, news, None, None)), None);
+        assert_eq!(app.spec.size, (1440.0, 900.0));
+        assert_eq!(app.spec.min_size, Some(MAIN_MIN));
+        assert_eq!(app.color_scheme, rune::ColorScheme::Dark);
+        assert!(app.placement.on_placement.is_some());
+        #[cfg(target_os = "macos")]
+        assert_eq!(app.chrome.traffic_lights, Some((16.0, 7.0)));
+
+        let dressed = dress_in(spec(), None);
+        assert_eq!(dressed.min_size, Some(OUT_MIN));
+        assert_eq!(dressed.color_scheme, rune::ColorScheme::Dark);
+        assert!(dressed.options.always_on_top);
+        assert_eq!(dressed.macos_window.level, Some(FLOATING_LEVEL));
+        assert_eq!(dressed.macos_window.collection_behavior, Some(ON_TOP_SPACES));
+
+        let folder = folder();
+        fs::write(folder.join("out-windows.json"), json!({"behind": ["session:made-up"]}).to_string()).unwrap();
+        let dressed = dress_in(spec(), Some(folder.clone()));
+        assert!(!dressed.options.always_on_top);
+        assert_eq!(dressed.macos_window.level, None);
+        assert_eq!(dressed.macos_window.collection_behavior, Some(0));
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn saved_numbers_are_finite_integers_the_old_app_accepts() {
+        assert_eq!(bounds_json((120.4, 80.6), (1280.4, 820.6), true), json!({"x": 120, "y": 81, "width": 1280, "height": 821, "maximized": true}));
+    }
 }
