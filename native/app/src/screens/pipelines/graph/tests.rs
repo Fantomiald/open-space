@@ -873,7 +873,7 @@ fn a_run_says_its_states_on_the_cards_as_they_come_and_is_read_only() {
     for said in ["Agent a, KO, Two tests are red", "Agent b, Waits: Agent a gave a KO", "Agent c, Running", "Under way, KO from Agent a"] {
         assert!(desk.says(said), "{said}: {}", desk.tree());
     }
-    assert!(!desk.there("pull:ok:c") || desk.board().draft.is_none(), "no handle to pull");
+    assert!(!desk.there("pull:ok:c") && !desk.there("grow:c"), "nothing to pull nor to add");
     let (from, before) = (desk.card("c"), desk.spot("c"));
     desk.drag(from, [from[0] + 100.0, from[1] + 100.0]);
     assert_eq!(desk.spot("c"), before);
@@ -931,11 +931,9 @@ fn a_long_wait_name_is_cut_to_two_lines_as_on_the_page() {
 fn only_who_may_save_can_edit() {
     let mut desk = Desk::new("", &[teams(&three(), &[])]);
     desk.hears(
-        json!({ "t": "hello", "sessions": [], "roots": ["/work"], "preferences": { "language": "en" }, "scope": { "full": false, "messages": ["teams"], "answers": true } }),
+        json!({ "t": "hello", "sessions": [], "roots": ["/work"], "preferences": { "language": "en" }, "device": { "id": "phone", "name": "Phone", "scope": { "messages": ["send"], "preferences": [], "full": false } } }),
     );
-    if manages(&desk.rt.state) {
-        return;
-    }
+    assert!(!manages(&desk.rt.state));
     desk.shows(T);
     let from = desk.card("c");
     desk.drag(from, [from[0] + 100.0, from[1]]);
