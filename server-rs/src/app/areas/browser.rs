@@ -1,45 +1,368 @@
-//! Browsers.
+//! Browsers: each session's own Chrome and the one shared by all, as server/index.ts gives them to the sessions, the
+//! pages and the server's addresses.
 
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::rc::Rc;
 
-use shared::types::AccountsBrowser;
+use futures_util::FutureExt;
+use futures_util::future::LocalBoxFuture;
+use serde_json::Value;
+use shared::accounts::browser::{browser_id, lane_of, session_of_browser};
+use shared::types::{AccountsBrowser, ClientMessage, Hello, Num, OwnMessage, Secret};
+use tokio::task::spawn_local;
 
-use super::Area;
-use crate::app::hub::Hub;
+use super::{Area, Asker};
+use crate::app::hub::{Hub, Page};
+use crate::base::json::Json;
+use crate::browser::session::{
+    Browsers, Options, accounts_browser_of, browser_mcp_config, find_chrome, open_user_chrome, run_quietly, tester_agents, tester_lane, user_mcp_servers,
+};
+use crate::browser::shared::SharedBrowser;
+use crate::i18n::st;
 use crate::sessions::manager::BrowserLaunch;
-use crate::web::http::sides::Browsers;
+use crate::web::http::sides;
+use crate::web::security::browser_key;
 
 pub struct Browser {
-    #[allow(dead_code)] // its part is not plugged in yet
     hub: Rc<Hub>,
+    browsers: Rc<Browsers>,
+    shared: Rc<SharedBrowser>,
+    /// the user's own MCP servers, their Playwright among them
+    user_servers: Box<dyn Fn() -> Json>,
+}
+
+/// The key to a session's own browser.
+fn own_key(hub: &Hub, session_id: &str) -> Secret {
+    browser_key(&hub.policy.borrow().secret, session_id)
+}
+
+/// The key to the shared browser, apart from the session's own: a restricted session never gets it.
+fn shared_key(hub: &Hub, session_id: &str) -> Secret {
+    own_key(hub, &format!("shared:{session_id}"))
+}
+
+fn known(hub: &Hub, session_id: &str) -> bool {
+    hub.app().is_some_and(|app| app.sessions.manager.list().iter().any(|session| session.id == session_id))
 }
 
 impl Browser {
     pub fn new(hub: &Rc<Hub>) -> Self {
-        Self { hub: hub.clone() }
+        Self::with_chrome(hub, find_chrome(&hub.env))
     }
 
-    /// The browser options of a session's launch: the browsers Atrium shows, for it and its testers.
-    pub fn launch(&self, _session_id: &str, _untrusted: bool, _accounts: AccountsBrowser) -> BrowserLaunch {
-        BrowserLaunch::default()
+    /// `new` with the Chrome given (None: none on this computer).
+    pub fn with_chrome(hub: &Rc<Hub>, chrome: Option<PathBuf>) -> Self {
+        let folder = hub.config().data_dir.join("browsers");
+        let (told, log) = (hub.clone(), hub.clone());
+        let browsers = Browsers::new(Options {
+            chrome,
+            folder: folder.clone(),
+            on_state: Box::new(move |id, browser| {
+                let (session_id, lane) = (session_of_browser(id).to_owned(), Num(lane_of(id).into()));
+                told.broadcast(OwnMessage::Browser { session_id, lane, browser: browser.cloned() });
+            }),
+            log: Box::new(move |what, why| log.log(what, Some(why))),
+        });
+        let (kept, log) = (hub.clone(), hub.clone());
+        let shared = SharedBrowser::plug(
+            &browsers,
+            folder,
+            move || kept.settings.borrow().preferences.kept_sites.clone(),
+            move |what, why| log.log(what, Some(why)),
+        );
+        let user_servers = Box::new(user_mcp_servers(PathBuf::from(&hub.home).join(".claude.json")));
+        Self { hub: hub.clone(), browsers, shared, user_servers }
+    }
+
+    /// Where a session's Playwright finds its browser (launched on the first call), and the browser of the user's own
+    /// accounts chosen in the settings, the shared one or their Chrome, unless the session's folder was not trusted.
+    pub fn launch(&self, session_id: &str, untrusted: bool, accounts: AccountsBrowser) -> BrowserLaunch {
+        let accounts = accounts_browser_of(accounts, untrusted);
+        let chrome = accounts == Some(AccountsBrowser::Chrome);
+        // this program, run as the filter that hides the session's keys in what Playwright answers: without it, no browser
+        let filter = std::env::current_exe().ok().filter(|_| self.browsers.available());
+        let Some(filter) = filter else { return BrowserLaunch { chrome, ..BrowserLaunch::default() } };
+        let filter = filter.to_string_lossy();
+        let base = format!("http://127.0.0.1:{}/browser/{session_id}", self.hub.config().port);
+        let endpoint = format!("{base}/cdp/{}", own_key(&self.hub, session_id).expose());
+        let shared = (accounts == Some(AccountsBrowser::Shared)).then(|| format!("{base}/shared/{}", shared_key(&self.hub, session_id).expose()));
+        let servers = (self.user_servers)();
+        BrowserLaunch {
+            mcp_config: Some(browser_mcp_config(&endpoint, &servers, shared.as_deref(), Some(&filter))),
+            agents: Some(tester_agents(&endpoint, &servers, &st().prompt.tester, shared.as_deref(), chrome, Some(&filter))),
+            chrome,
+        }
     }
 
     /// Opens the user's own Chrome.
-    pub fn open_user_chrome(&self) {}
+    pub fn open_user_chrome(&self) {
+        spawn_local(open_user_chrome(cfg!(target_os = "macos"), run_quietly));
+    }
 
     /// The session rests: its browser stops.
-    pub fn rested(&self, _session_id: &str) {}
+    pub fn rested(&self, session_id: &str) {
+        drop(self.browsers.stop_session(session_id));
+    }
 
     /// The session is gone, its tabs with it.
-    pub async fn forgotten(&self, _session_id: &str) {}
+    pub async fn forgotten(&self, session_id: &str) {
+        self.browsers.forget(session_id).await;
+    }
 
-    /// A sub-agent of the session is done: a tester's browser goes with it.
-    pub fn subagent_left(&self, _session_id: &str, _kind: &str) {}
+    /// A sub-agent of the session is done: a tester's browser goes with it, rather than staying in the views.
+    pub fn subagent_left(&self, session_id: &str, kind: &str) {
+        let lane = tester_lane(kind);
+        if lane > 0 {
+            drop(self.browsers.stop(&browser_id(session_id, lane)));
+        }
+    }
+
+    /// Where `os-secret` puts a session's key: its own browser, or the shared one only if it was given it.
+    pub fn keys_for(&self, session_id: &str, shared: bool) -> Result<Rc<SharedBrowser>, String> {
+        if !self.browsers.available() {
+            return Err(st().sessions.no_browser.to_owned());
+        }
+        if shared && !self.hub.app().is_some_and(|app| app.sessions.manager.has_shared_browser(session_id)) {
+            return Err("this session has no shared browser".to_owned());
+        }
+        Ok(self.shared.clone())
+    }
 
     /// The browsers behind the server's addresses.
-    pub fn web(&self) -> Option<Rc<dyn Browsers>> {
-        None
+    pub fn web(&self) -> Option<Rc<dyn sides::Browsers>> {
+        Some(Rc::new(Web { hub: self.hub.clone(), browsers: self.browsers.clone(), shared: self.shared.clone() }))
     }
 }
 
-impl Area for Browser {}
+impl Area for Browser {
+    async fn loaded(&self) {
+        let Some(app) = self.hub.app() else { return };
+        let known: HashSet<String> = app.sessions.manager.list().into_iter().map(|session| session.id).collect();
+        let browsers = self.browsers.clone();
+        spawn_local(async move { browsers.sweep_profiles(&known).await });
+    }
+
+    async fn handle(&self, message: ClientMessage, _from: &Asker) -> Result<Option<ClientMessage>, String> {
+        match message {
+            ClientMessage::Browser { session_id, lane, action } => {
+                if known(&self.hub, &session_id)
+                    && let Err(why) = self.browsers.act(&browser_id(&session_id, lane.0 as u32), action).await
+                {
+                    self.hub.log("browser", Some(&why));
+                }
+            }
+            // a click lost while a tab closes is not worth telling
+            ClientMessage::BrowserInput { session_id, lane, input } => {
+                let _ = self.browsers.input(&browser_id(&session_id, lane.0 as u32), input).await;
+            }
+            other => return Ok(Some(other)),
+        }
+        Ok(None)
+    }
+
+    fn hello(&self, hello: &mut Hello, _page: &Page) -> Vec<OwnMessage> {
+        hello.browsers = self.browsers.states();
+        hello.browser_available = self.browsers.available();
+        Vec::new()
+    }
+
+    async fn shutdown(&self) {
+        // waited for: a Chrome left to be killed with the server could spoil its profile (3 s at most, STOP_TIMEOUT)
+        self.browsers.shutdown().await;
+    }
+}
+
+struct Web {
+    hub: Rc<Hub>,
+    browsers: Rc<Browsers>,
+    shared: Rc<SharedBrowser>,
+}
+
+impl sides::Browsers for Web {
+    fn key(&self, session_id: &str) -> Secret {
+        own_key(&self.hub, session_id)
+    }
+
+    fn known(&self, session_id: &str) -> bool {
+        known(&self.hub, session_id)
+    }
+
+    fn watch(&self, session_id: String, lane: u32) -> LocalBoxFuture<'static, Result<sides::Pictures, String>> {
+        let browsers = self.browsers.clone();
+        async move { browsers.watch(&browser_id(&session_id, lane)).await.map(|viewer| Box::pin(viewer) as sides::Pictures) }.boxed_local()
+    }
+
+    fn version(&self, session_id: String, lane: u32) -> LocalBoxFuture<'static, Result<Value, String>> {
+        let browsers = self.browsers.clone();
+        async move { browsers.version(&session_id, lane).await }.boxed_local()
+    }
+
+    fn socket(&self, session_id: String, lane: u32) -> LocalBoxFuture<'static, Result<String, String>> {
+        let browsers = self.browsers.clone();
+        async move { browsers.socket(&session_id, lane).await }.boxed_local()
+    }
+
+    fn connect(&self, client: sides::ClientSocket, upstream_url: String, session_id: &str, lane: u32) {
+        self.browsers.connect(client, &upstream_url, &browser_id(session_id, lane));
+    }
+
+    fn shared(&self) -> Option<Rc<dyn sides::SharedBrowser>> {
+        self.browsers.available().then(|| Rc::new(SharedWeb { hub: self.hub.clone(), shared: self.shared.clone() }) as Rc<dyn sides::SharedBrowser>)
+    }
+}
+
+struct SharedWeb {
+    hub: Rc<Hub>,
+    shared: Rc<SharedBrowser>,
+}
+
+impl sides::SharedBrowser for SharedWeb {
+    fn key(&self, session_id: &str) -> Secret {
+        shared_key(&self.hub, session_id)
+    }
+
+    // one Chrome for every lane: an owner's tabs are told apart by its filter
+    fn version(&self, _session_id: String, _lane: u32) -> LocalBoxFuture<'static, Result<Value, String>> {
+        let shared = self.shared.clone();
+        async move { shared.version().await }.boxed_local()
+    }
+
+    fn socket(&self, _session_id: String, _lane: u32) -> LocalBoxFuture<'static, Result<String, String>> {
+        let shared = self.shared.clone();
+        async move { shared.socket().await }.boxed_local()
+    }
+
+    fn connect(&self, client: sides::ClientSocket, upstream_url: String, owner: &str) {
+        self.shared.connect(client, &upstream_url, owner);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::path::PathBuf;
+    use std::rc::Rc;
+
+    use serde_json::{Value, json};
+    use shared::types::AccountsBrowser;
+
+    use super::{Area, Browser};
+    use crate::app::App;
+    use crate::app::areas::terminal::tests::{on_a_session, screen};
+    use crate::i18n::st;
+    use crate::web::security::browser_key;
+
+    /// The browsers of an app whose Chrome is `program` (None: no Chrome on this computer). Never a real one.
+    fn with_chrome(app: &Rc<App>, program: Option<&str>) -> Browser {
+        Browser::with_chrome(&app.hub, program.map(PathBuf::from))
+    }
+
+    fn key(app: &App, id: &str) -> String {
+        browser_key(&app.hub.policy.borrow().secret, id).expose().to_owned()
+    }
+
+    #[tokio::test]
+    async fn a_session_is_given_the_address_of_its_browser_with_a_key_of_its_own() {
+        on_a_session(|app, _| async move {
+            let launch = with_chrome(&app, Some("/usr/bin/false")).launch("kept", true, AccountsBrowser::Shared);
+            let config = launch.mcp_config.expect("a Playwright server");
+            let address = format!("http://127.0.0.1:{}/browser/kept/cdp/{}", app.hub.config().port, key(&app, "kept"));
+            assert!(config.contains(&address), "{config}");
+            assert!(!config.contains("/shared/"), "{config}");
+            assert!(config.contains("playwright-filter"), "{config}");
+            assert!(launch.agents.expect("its testers").contains(&format!("{address}/lane/1")));
+            assert!(!launch.chrome);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_browser_of_your_accounts_is_given_to_a_trusted_folder_only() {
+        on_a_session(|app, _| async move {
+            let browser = with_chrome(&app, Some("/usr/bin/false"));
+            let shared = browser.launch("kept", false, AccountsBrowser::Shared).mcp_config.unwrap();
+            assert!(shared.contains(&format!("/browser/kept/shared/{}", key(&app, "shared:kept"))), "{shared}");
+            let untrusted = browser.launch("kept", true, AccountsBrowser::Shared).mcp_config.unwrap();
+            assert!(!untrusted.contains("/shared/"), "{untrusted}");
+            assert!(browser.launch("kept", false, AccountsBrowser::Chrome).chrome);
+            assert!(!browser.launch("kept", true, AccountsBrowser::Chrome).chrome);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn with_no_chrome_there_is_no_browser_and_claude_in_chrome_still_works() {
+        on_a_session(|app, _| async move {
+            let browser = with_chrome(&app, None);
+            let launch = browser.launch("kept", false, AccountsBrowser::Chrome);
+            assert_eq!((launch.mcp_config, launch.agents, launch.chrome), (None, None, true));
+            let (page, _screen) = screen(&app).await;
+            let mut hello = app.hello_of_the_server();
+            browser.hello(&mut hello, &page);
+            assert!(!hello.browser_available);
+            assert_eq!(browser.keys_for("kept", false).err().as_deref(), Some(st().sessions.no_browser));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_session_without_the_shared_browser_puts_no_key_in_it() {
+        on_a_session(|app, _| async move {
+            let browser = with_chrome(&app, Some("/usr/bin/false"));
+            assert!(browser.keys_for("kept", false).is_ok());
+            assert_eq!(browser.keys_for("kept", true).err().as_deref(), Some("this session has no shared browser"));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_addresses_of_the_browsers_know_the_sessions_and_give_each_its_keys() {
+        on_a_session(|app, _| async move {
+            let web = with_chrome(&app, Some("/usr/bin/false")).web().expect("addresses");
+            assert!(web.known("kept") && !web.known("nobody"));
+            assert_eq!(web.key("kept").expose(), key(&app, "kept"));
+            let shared = web.shared().expect("the shared one");
+            assert_eq!(shared.key("kept").expose(), key(&app, "shared:kept"));
+            assert!(web.version("kept".to_owned(), 0).await.is_err(), "that Chrome does not start");
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_page_acts_on_the_browser_of_a_session_only_and_a_failure_is_logged() {
+        on_a_session(|app, _| async move {
+            let browser = with_chrome(&app, Some("/usr/bin/false"));
+            let (page, _screen) = screen(&app).await;
+            let ask = async |id: &str| {
+                let message = json!({ "t": "browser", "sessionId": id, "lane": 0, "action": { "kind": "reload" } });
+                let message = crate::web::messages::parse_client_message(&message, &app.hub.home).unwrap();
+                browser.handle(message, &super::Asker { page: page.clone(), from_device: false }).await.unwrap();
+            };
+            ask("nobody").await;
+            assert_eq!(app.hub.logs().len(), 0);
+            ask("kept").await;
+            let logged: Value = serde_json::to_value(app.hub.logs()).unwrap();
+            assert!(logged[0]["text"].as_str().unwrap().starts_with("browser "), "{logged}");
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_forgotten_sessions_profile_goes_and_so_do_those_left_by_sessions_that_are_gone() {
+        on_a_session(|app, _| async move {
+            let folder = app.hub.config().data_dir.join("browsers");
+            for name in ["kept", "gone", "_shared"] {
+                std::fs::create_dir_all(folder.join(name)).unwrap();
+            }
+            let browser = with_chrome(&app, Some("/usr/bin/false"));
+            browser.loaded().await;
+            while folder.join("gone").exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            assert!(folder.join("kept").exists() && folder.join("_shared").exists());
+            browser.forgotten("kept").await;
+            assert!(!folder.join("kept").exists());
+        })
+        .await;
+    }
+}
