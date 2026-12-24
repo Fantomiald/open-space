@@ -101,8 +101,7 @@ function tryOn(name: string, platform: string): void {
 function main(named: string[]): number {
   const wanted = platforms(named);
   if (!wanted) {
-    const choices = Object.keys(PROCESSORS).map((name) => '[' + name + ']').join(' ');
-    console.error(`node scripts/server-rs-linux.ts ${choices}`);
+    console.error(`node scripts/server-rs-linux.ts [${Object.keys(PROCESSORS).join('] [')}]`);
     return 2;
   }
   try {
