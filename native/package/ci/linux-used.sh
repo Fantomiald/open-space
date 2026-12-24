@@ -6,6 +6,7 @@ fail() {
   echo "FAILED: $*"
   import -window root /results/linux-failed.png 2>/dev/null || true
   tail -n 30 "$OFFICE_DIR/server.log" 2>/dev/null || true
+  xwininfo -root -tree 2>/dev/null | grep -i atrium || echo "no window bears the app's name"
   exit 1
 }
 
@@ -32,6 +33,9 @@ gone() {
 data=$(mktemp -d)
 /opt/Atrium/resources/node --input-type=module -e "import { seed } from '/src/scripts/bench/seed.ts'; seed('$data', 130);"
 export HOME="$data/home" OFFICE_DIR="$data/office" OFFICE_ROOTS="$data/work" XDG_CONFIG_HOME="$data/home/.config"
+# as a desktop session gives it
+export XDG_RUNTIME_DIR="$data/runtime"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
 export CLAUDE_BIN=/src/scripts/bench/fake-claude.ts PATH="/opt/Atrium/resources:$PATH" DISPLAY=:99
 # a fixed place, so that the clicks below fall where they are meant: the app reads it because it is installed
 mkdir -p "$XDG_CONFIG_HOME/Atrium"
@@ -40,12 +44,19 @@ echo '{"x":0,"y":0,"width":1400,"height":860,"maximized":false}' >"$XDG_CONFIG_H
 Xvfb :99 -screen 0 1440x900x24 -nolisten tcp >/results/xvfb.log 2>&1 &
 wait_for 20 "the virtual screen" xdpyinfo
 openbox >/results/openbox.log 2>&1 &
+# a window mapped while the window manager is still starting can be left unmapped
+managed() {
+  xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"
+}
+wait_for 20 "the window manager" managed
 
 start() {
   atrium >"/results/$1.log" 2>&1 &
   app=$!
   wait_for 60 "the server of the app" listens
-  wait_for 30 "the window" xdotool search --onlyvisible --class atrium
+  from=$(date +%s)
+  wait_for 120 "the window" xdotool search --onlyvisible --class atrium
+  echo "$1: the window is there $(($(date +%s) - from)) s after its server"
   # the sessions arrive and are drawn
   sleep 5
   kill -0 "$app" || fail "the app stopped by itself: $(tail -n 5 "/results/$1.log")"
@@ -63,7 +74,10 @@ sent() {
 }
 
 start linux-window
-xdotool mousemove 700 800 click 1
+# the message box of the session shown first: at a fixed height above the foot of the window, whose size varies
+eval "$(xdotool search --onlyvisible --class atrium getwindowgeometry --shell)"
+# relative to the window: the place getwindowgeometry gives counts the frame twice under openbox
+xdotool mousemove --window "$WINDOW" 600 $((HEIGHT - 138)) click 1
 sleep 0.5
 xdotool type --delay 50 "hello from the package"
 xdotool key Return
@@ -77,14 +91,15 @@ start linux-again
 quit
 
 # the AppImage, without FUSE as a container has none
-chmod +x /results/*.AppImage 2>/dev/null || true
 cp /results/*.AppImage "$data/Atrium.AppImage"
 chmod +x "$data/Atrium.AppImage"
-"$data/Atrium.AppImage" --appimage-extract-and-run >/results/appimage.log 2>&1 &
+setsid "$data/Atrium.AppImage" --appimage-extract-and-run >/results/appimage.log 2>&1 &
 app=$!
 wait_for 90 "the server of the AppImage" listens
 sleep 5
 kill -0 "$app" || fail "the AppImage stopped by itself"
 import -window root /results/linux-appimage.png
-quit
+# the program is a child of the AppImage's own starter: all of its group is asked to end, as at the end of a session
+kill -TERM "-$app"
+wait_for 30 "the AppImage and its server gone" gone
 echo "used: window drawn, a session answered, quit, started again, AppImage started"
