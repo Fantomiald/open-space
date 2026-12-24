@@ -72,7 +72,7 @@ impl<'a> Look<'a> {
 
     pub fn card(&self, name: &str, inside: impl IntoIterator<Item = El>) -> El {
         let inside = col().w_full().pt(16.0).gap(12.0).children(inside);
-        col().w_full().min_w(0.0).role("region").label(name.to_owned()).child(line(self.theme)).child(inside)
+        col().key(format!("usage-card-{name}")).w_full().min_w(0.0).role("region").label(name.to_owned()).child(line(self.theme)).child(inside)
     }
 
     pub fn eyebrow(&self, name: &str) -> El {

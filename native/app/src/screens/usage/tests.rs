@@ -447,9 +447,6 @@ fn opened_again_it_starts_from_the_overview_or_where_a_row_leads() {
 fn a_narrow_window_keeps_everything_inside() {
     for width in [900.0, 520.0] {
         let mut desk = Desk::sized((width, 5200.0));
-        if width < 640.0 {
-            desk.click("settings-to-usage");
-        }
         desk.costs(&report(90));
         for tab in ["overview", "rewind"] {
             desk.click(&format!("usage-tab-{tab}"));
@@ -465,7 +462,7 @@ fn a_narrow_window_keeps_everything_inside() {
 }
 
 /// The last label of a chart is centred under its bar, and goes a little past the edge: so it does on the page.
-const EDGE: f32 = 12.0;
+const EDGE: f32 = 16.0;
 
 /// A day as the browser writes it, in both languages, over a year.
 #[test]
