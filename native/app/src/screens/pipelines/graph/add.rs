@@ -76,7 +76,8 @@ pub fn panel(panel: &Panel, adding: &AddAt) -> El {
         (Some(from), None) if from != START => (own.after)(&name(from)),
         _ => own.anywhere.to_owned(),
     };
-    let mark = el().size(32.0, 32.0).center().radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2).child(icons::sized(icons::crew(), 16.0).color(c.text_secondary)).a11y_hidden();
+    let mark =
+        el().size(32.0, 32.0).center().radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2).child(icons::sized(icons::crew(), 16.0).color(c.text_secondary)).a11y_hidden();
     let head = panel.head(mark, own.title, Some(&place), vec![]);
 
     let agents = panel.app.state.teams.agents();

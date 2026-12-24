@@ -29,7 +29,12 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         "" => el(),
         RUN => run(app, RUN, cx),
         "run-wide" => run_in(app, RUN, Run { upright: false, open: Rc::new(|_, _, _| {}), go: None }, cx),
-        "prompt" => editor_in(app, T, Around { prompt: Some(el().key("prompt").size(100.0, 40.0)), side: Some(el().role("status").label("What its page shows").size(10.0, 10.0)), ..Around::default() }, cx),
+        "prompt" => editor_in(
+            app,
+            T,
+            Around { prompt: Some(el().key("prompt").size(100.0, 40.0)), side: Some(el().role("status").label("What its page shows").size(10.0, 10.0)), ..Around::default() },
+            cx,
+        ),
         team => editor(app, team, cx),
     }
 }
@@ -68,14 +73,18 @@ fn three() -> Vec<Value> {
 
 impl Desk {
     fn new(shown: &str, news: &[Value]) -> Self {
+        Self::sized(shown, news, SIZE)
+    }
+
+    fn sized(shown: &str, news: &[Value], size: (f32, f32)) -> Self {
         atrium_core::words::follow(Some("en"));
         SHOWN.set(shown.to_owned());
         let (outbox, up, sent) = Outbox::kept();
         let (_, news_in) = unbounded();
-        let mut spec = rune::AppSpec::<Atrium>::without_init("Atrium", SIZE, view);
+        let mut spec = rune::AppSpec::<Atrium>::without_init("Atrium", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
-        let rt = spec.with_state(Atrium::new(outbox, news_in, None, None)).headless_runtime(SIZE, Env::new(true, 1.0));
+        let rt = spec.with_state(Atrium::new(outbox, news_in, None, None)).headless_runtime(size, Env::new(true, 1.0));
         let mut desk = Self { rt, sent, up, shown: shown.to_owned() };
         desk.rt.window_focus(true);
         desk.hears(json!({ "t": "hello", "sessions": [], "roots": ["/work"], "preferences": { "language": "en", "permissionMode": "auto" } }));
@@ -123,7 +132,13 @@ impl Desk {
     }
 
     fn board(&self) -> &Board {
-        &self.rt.state.graph.boards[if self.shown == "run-wide" { RUN } else if self.shown == "prompt" { T } else { &self.shown }]
+        &self.rt.state.graph.boards[if self.shown == "run-wide" {
+            RUN
+        } else if self.shown == "prompt" {
+            T
+        } else {
+            &self.shown
+        }]
     }
 
     fn draft(&self) -> &TeamInput {
@@ -220,7 +235,7 @@ impl Desk {
 
     fn types(&mut self, words: &str) {
         for letter in words.chars() {
-            self.mods(Key::Text(letter.to_string().into()), Mods::default());
+            self.mods(Key::Text(letter.to_string()), Mods::default());
         }
     }
 
@@ -667,7 +682,10 @@ fn a_step_is_set_in_its_panel() {
     let saved = json!(desk.own("b"));
     assert_eq!(
         saved,
-        with(member("b", &["a"]), json!({ "name": "Otto", "agent": "lib1", "finish": "verdict", "limit": { "minutes": 30, "action": "halt" }, "model": "opus", "effort": "high", "permissionMode": "plan", "fastMode": true, "role": "qa", "allowedTools": ["Edit", "Write"] }))
+        with(
+            member("b", &["a"]),
+            json!({ "name": "Otto", "agent": "lib1", "finish": "verdict", "limit": { "minutes": 30, "action": "halt" }, "model": "opus", "effort": "high", "permissionMode": "plan", "fastMode": true, "role": "qa", "allowedTools": ["Edit", "Write"] })
+        )
     );
     desk.press("tabs-step");
     let cross = "after-a";
@@ -912,7 +930,9 @@ fn a_long_wait_name_is_cut_to_two_lines_as_on_the_page() {
 #[test]
 fn only_who_may_save_can_edit() {
     let mut desk = Desk::new("", &[teams(&three(), &[])]);
-    desk.hears(json!({ "t": "hello", "sessions": [], "roots": ["/work"], "preferences": { "language": "en" }, "scope": { "full": false, "messages": ["teams"], "answers": true } }));
+    desk.hears(
+        json!({ "t": "hello", "sessions": [], "roots": ["/work"], "preferences": { "language": "en" }, "scope": { "full": false, "messages": ["teams"], "answers": true } }),
+    );
     if manages(&desk.rt.state) {
         return;
     }
@@ -933,4 +953,14 @@ fn a_new_agent_of_the_library_is_made_and_put_in_the_pipeline() {
     let made = sent.iter().find(|message| message["t"] == "saveAgent").expect("asked of the server");
     let own = desk.draft().members.last().unwrap();
     assert_eq!((own.agent.as_deref(), &own.after[..]), (made["agent"]["id"].as_str(), &["b".to_owned()][..]));
+}
+
+#[test]
+fn in_a_narrow_window_the_panel_is_a_sheet_over_the_foot_of_the_canvas() {
+    let mut desk = Desk::sized("prompt", &[teams(&three(), &[])], (900.0, 900.0));
+    assert!(!desk.says("What its page shows"));
+    let at = desk.card("a");
+    desk.tap(at);
+    let ([x, y, w, h], pane) = (desk.rect(&panel::key(T)), desk.rect(&format!("pane-{T}")));
+    assert!(x < 2.0 && w > 890.0 && (y + h - pane[1] - pane[3]).abs() < 3.0 && (h / pane[3] - 0.72).abs() < 0.02, "{x} {y} {w} {h} {pane:?}");
 }

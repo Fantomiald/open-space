@@ -22,7 +22,7 @@ use crate::icons::marks::MarkSize;
 use crate::icons::{self, fibre::fibre};
 use crate::kit::shown::scrolling_name;
 use crate::kit::{Button, Tone as Look, icon_button};
-use crate::screens::shared::marks::team_face;
+use crate::screens::shared::marks::{session_face, team_face};
 use crate::theme::{Colors, Theme, sizes};
 use crate::{Atrium, kit};
 
@@ -390,7 +390,13 @@ impl Scene<'_> {
             // out of the way until a KO link leaves it
             dot = dot.group_opacity(0.55, 1.0);
         }
-        let handle = el().key(format!("pull:{}:{id}", if ko { "ko" } else { "ok" })).absolute(left + x - HANDLE / 2.0, top + y - HANDLE / 2.0).size(HANDLE, HANDLE).center().child(dot).a11y_hidden();
+        let handle = el()
+            .key(format!("pull:{}:{id}", if ko { "ko" } else { "ok" }))
+            .absolute(left + x - HANDLE / 2.0, top + y - HANDLE / 2.0)
+            .size(HANDLE, HANDLE)
+            .center()
+            .child(dot)
+            .a11y_hidden();
         if !self.manages {
             return handle.inert();
         }
@@ -451,7 +457,13 @@ impl Scene<'_> {
         let name = if named { lead.name.as_str() } else { words.lead };
         let run = self.run.is_some();
         let body = self.line(LEAD, name, cx).child(text(if named { words.lead } else { words.unnamed }).font(LINE).color(c.text_muted).truncate());
-        let line = self.head(self.face(LEAD, &lead.name, None, if run { MarkSize::Md } else { MarkSize::Lg }), body);
+        let face = if run {
+            // in a run it is known for what it does
+            session_face("face-lead", &lead.name, &[t().teams.list.lead], MarkSize::Md, false, None, self.theme())
+        } else {
+            self.face(LEAD, &lead.name, None, MarkSize::Lg)
+        };
+        let line = self.head(face, body);
         let ground = if run || chosen {
             self.ground(chosen)
         } else {
@@ -488,7 +500,9 @@ impl Scene<'_> {
         let state = &self.app.state;
         let words = &t().teams;
         let job = shown_job(member, state.teams.agents());
-        let model = Some(member.model.as_str()).filter(|model| !model.is_empty()).or_else(|| agent_of(state.teams.agents(), member.agent.as_deref()).map(|agent| agent.agent.model.as_str()));
+        let model = Some(member.model.as_str())
+            .filter(|model| !model.is_empty())
+            .or_else(|| agent_of(state.teams.agents(), member.agent.as_deref()).map(|agent| agent.agent.model.as_str()));
         let model = model.unwrap_or_default();
         let mono = |words: &str| text(words.to_owned()).font(TINY.lh(18.0).mono()).color(c.text_muted).truncate().shrink().min_w(0.0);
         let mut role = row().w_full().min_h(18.0).gap(8.0).items_center();
@@ -621,11 +635,17 @@ impl Scene<'_> {
         let words = &t().teams.pipes;
         let id = live.member_id.clone();
         let (go, pressed) = (go.clone(), id.clone());
-        let start = Button::new(format!("go:{id}"), words.go).tone(Look::Primary).icon(icons::play()).on_press(move |app: &mut Atrium, tx: &mut Tx| go(app, &pressed, tx)).build(self.theme());
+        let start = Button::new(format!("go:{id}"), words.go)
+            .tone(Look::Primary)
+            .icon(icons::play())
+            .on_press(move |app: &mut Atrium, tx: &mut Tx| go(app, &pressed, tx))
+            .build(self.theme());
         let mut line = row().w_full().pl(12.0).pr(10.0).pb(10.0).gap(4.0).items_center().child(start.grow(1.0));
         if live.session_id.is_some() {
             let open = how.open.clone();
-            line = line.child(icon_button(format!("open:{id}"), words.open_session, icons::message()).on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, &id, tx)).build(self.theme()));
+            line = line.child(
+                icon_button(format!("open:{id}"), words.open_session, icons::message()).on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, &id, tx)).build(self.theme()),
+            );
         }
         line
     }
@@ -690,13 +710,34 @@ impl Scene<'_> {
             Some(live) if live.step == MemberStep::Ready => (false, kind == "you", false),
             Some(live) => (live.approved == Some(true) || live.step != MemberStep::Waiting, false, live.approved != Some(true) && live.step == MemberStep::Waiting),
         };
-        let tone = if passed { c.reply } else if waits { c.text_muted } else { wait_tone(kind, c) };
+        let tone = if passed {
+            c.reply
+        } else if waits {
+            c.text_muted
+        } else {
+            wait_tone(kind, c)
+        };
         let open = self.board.ui.open.as_deref().and_then(|open| open.strip_prefix(PAUSE)) == Some(member.id.as_str());
         let icon = if passed { icons::ready() } else { wait_icon(kind) };
-        let edge = if waits { c.line } else if self.run.is_some() || open { tone } else { tone.alpha(0.45) };
-        let mut ring = el().key(format!("gate:{}", member.id)).size(RING, RING).center().radius(RING / 2.0).fill(c.nav.mix(tone, if waits { 0.0 } else { 0.16 })).border(1.0, edge);
+        let edge = if waits {
+            c.line
+        } else if self.run.is_some() || open {
+            tone
+        } else {
+            tone.alpha(0.45)
+        };
+        let mut ring = el().key(format!("gate:{}", member.id)).size(RING, RING).center().radius(RING / 2.0).fill(c.nav).border(1.0, edge);
+        if !waits {
+            ring = ring.child(el().absolute(0.0, 0.0).size(RING, RING).radius(RING / 2.0).fill(tone.alpha(0.16)).inert());
+        }
         // links stop short of it
-        let halo = if open { c.accent.alpha(0.55) } else if asks { tone.alpha(0.22) } else { c.canvas };
+        let halo = if open {
+            c.accent.alpha(0.55)
+        } else if asks {
+            tone.alpha(0.22)
+        } else {
+            c.canvas
+        };
         ring = ring.box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 3.0, color: halo, inset: false }).child(icons::sized(icon, 14.0).color(tone));
         if self.manages {
             let (key, id) = (self.board.id().to_owned(), member.id.clone());
@@ -757,7 +798,13 @@ impl Scene<'_> {
     pub fn insert(&self, id: &str) -> Option<El> {
         let link = self.board.ui.hovered.as_deref()?;
         let edge = self.board.canvas.edge(&link.into()).filter(|edge| edge.to.node.as_str() == id)?;
-        let gated = self.team.members.iter().find(|member| member.id == id && !link.starts_with("ko:")).and_then(|_| self.shape.member(id)).is_some_and(|own| graph::gate_on_link(&self.shape.members, own));
+        let gated = self
+            .team
+            .members
+            .iter()
+            .find(|member| member.id == id && !link.starts_with("ko:"))
+            .and_then(|_| self.shape.member(id))
+            .is_some_and(|own| graph::gate_on_link(&self.shape.members, own));
         let [x, y] = self.point(link, if gated { 0.2 } else { 0.5 }, id)?;
         let c = &self.theme().colors;
         let words = t().teams.flow.insert;
@@ -828,7 +875,16 @@ fn pill(status: Standing, c: &Colors) -> El {
     };
     if matches!(status.tone, Tone::Ask | Tone::Ko) {
         let words = text(status.label).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(color).nowrap();
-        return row().h(18.0).px(6.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).fill(c.node.mix(color, 0.14)).help(status.title).child(icons::sized(status.icon, 12.0).color(color)).child(words);
+        return row()
+            .h(18.0)
+            .px(6.0)
+            .gap(4.0)
+            .items_center()
+            .radius(sizes::RADIUS_SM)
+            .fill(color.alpha(0.14))
+            .help(status.title)
+            .child(icons::sized(status.icon, 12.0).color(color))
+            .child(words);
     }
     icons::sized(status.icon, 16.0).color(color).help(status.title)
 }
@@ -852,7 +908,14 @@ fn badge(label: &str, color: Option<Color>, small: bool, c: &Colors) -> El {
     let (font, pad) = if small { (TINY.lh(18.0), 6.0) } else { (LINE, 8.0) };
     let plain = if small { (c.tint_2, c.text_secondary) } else { (c.canvas, c.text_muted) };
     let (ground, ink) = color.map_or(plain, |color| (color.alpha(0.16), color));
-    row().px(pad).radius(sizes::RADIUS_SM).fill(ground).shrink().min_w(0.0).child(text(label.to_owned()).key("words").font(font).color(ink).truncate()).help_when_descendant_truncated("words", label.to_owned(), None)
+    row()
+        .px(pad)
+        .radius(sizes::RADIUS_SM)
+        .fill(ground)
+        .shrink()
+        .min_w(0.0)
+        .child(text(label.to_owned()).key("words").font(font).color(ink).truncate())
+        .help_when_descendant_truncated("words", label.to_owned(), None)
 }
 
 /// A member on another agent: the agent, then its model when one is chosen.

@@ -214,4 +214,3 @@ pub fn dropped(team: &TeamInput, from: &str, ko: bool, [x, y]: [f32; 2]) -> (Tea
     let linked = if ko { edit::link_ko(&added, from, &id) } else { edit::link_after(&added, from, &id) };
     (linked.unwrap_or(added), id)
 }
-

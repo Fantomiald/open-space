@@ -469,8 +469,7 @@ impl Board {
                     let clicked = !drag.cancelled() && !carry.moved && !carry.adds;
                     return if clicked { Did::Open { id: id.to_owned(), ko: false } } else { Did::Nothing };
                 }
-                let moved: Vec<(String, [f32; 2])> =
-                    carry.from.iter().filter_map(|(id, _)| Some((id.clone(), self.canvas.node(&id.as_str().into())?.position))).collect();
+                let moved: Vec<(String, [f32; 2])> = carry.from.iter().filter_map(|(id, _)| Some((id.clone(), self.canvas.node(&id.as_str().into())?.position))).collect();
                 return self.put(&moved).map_or(Did::Nothing, |team| Did::Changed(Box::new(team)));
             }
         }
@@ -569,7 +568,9 @@ impl Board {
     pub fn changed_on_canvas(&mut self, change: NodeGraphChange, tx: &mut Tx) -> Option<TeamInput> {
         let team = self.draft.as_ref()?.input.clone();
         let next = match change {
-            NodeGraphChange::MoveNodes { phase: ChangePhase::Commit, moves } => self.put(&moves.iter().map(|moved| (moved.id.as_str().to_owned(), moved.to)).collect::<Vec<_>>())?,
+            NodeGraphChange::MoveNodes { phase: ChangePhase::Commit, moves } => {
+                self.put(&moves.iter().map(|moved| (moved.id.as_str().to_owned(), moved.to)).collect::<Vec<_>>())?
+            }
             NodeGraphChange::RemoveEdges { ids } => unlink(&team, ids.iter().map(GraphEdgeId::as_str).filter(|id| !id.starts_with("start>"))),
             NodeGraphChange::RemoveNodes { ids, .. } => {
                 let ids: Vec<&str> = ids.iter().map(GraphNodeId::as_str).filter(|id| *id != LEAD && *id != START).collect();
@@ -681,7 +682,10 @@ pub enum Did {
     /// a step made, to be opened
     Added(Box<TeamInput>, String),
     /// a card clicked, or its KO handle: the choice of what a KO does is then asked
-    Open { id: String, ko: bool },
+    Open {
+        id: String,
+        ko: bool,
+    },
 }
 
 fn node(spec: &Spec, at: [f32; 2], sideways: bool) -> GraphNode {
@@ -703,7 +707,9 @@ fn node(spec: &Spec, at: [f32; 2], sideways: bool) -> GraphNode {
 /// What a link is called: between which two, on what, and what it waits for.
 fn link_name(team: &TeamInput, from: &str, to: &str, ko: bool) -> String {
     let words = &t().teams;
-    let name = |id: &str| if id == START { words.flow.start.to_owned() } else { team.members.iter().find(|member| member.id == id).map_or_else(|| id.to_owned(), |member| member.name.clone()) };
+    let name = |id: &str| {
+        if id == START { words.flow.start.to_owned() } else { team.members.iter().find(|member| member.id == id).map_or_else(|| id.to_owned(), |member| member.name.clone()) }
+    };
     let between = (words.pipes.add.between)(&name(from), &name(to));
     let mut said = if ko { format!("{}, {between}", words.flow.if_ko) } else { between };
     if let Some(wait) = team.members.iter().find(|member| member.id == to && !ko).and_then(|member| member.wait.as_ref()) {

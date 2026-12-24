@@ -20,8 +20,7 @@ use super::draft::{unlink, with_member};
 use super::fields::Text;
 use super::{Go, add, change, draft, duplicate, on, open, refusal_words, remove, remove_wait};
 use crate::icons::marks::{MarkSize, agent_logo};
-use crate::kit::choices::Choice;
-use crate::kit::{self, Button, Field, Opt, Tone, icon_button, segmented, switch};
+use crate::kit::{self, Button, Field, Opt, Tone, icon_button, switch};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::{agent_choices, agent_models, agent_select, offers_agents, team_face};
 use crate::theme::{Theme, sizes};
@@ -141,7 +140,17 @@ impl Panel<'_> {
         self.labelled(label, self.text(step, what, label, dress))
     }
 
-    fn select(&self, name: &str, label: &str, options: Vec<Opt>, chosen: Option<&str>, off: bool, layer: &mut Vec<El>, choose: impl Fn(&mut Atrium, &str, &mut Tx) + 'static) -> El {
+    #[allow(clippy::too_many_arguments)]
+    fn select(
+        &self,
+        name: &str,
+        label: &str,
+        options: Vec<Opt>,
+        chosen: Option<&str>,
+        off: bool,
+        layer: &mut Vec<El>,
+        choose: impl Fn(&mut Atrium, &str, &mut Tx) + 'static,
+    ) -> El {
         let (id, list) = (self.id(), name.to_owned());
         kit::select(&format!("{}-{name}", key_of(self)), label, options, chosen, self.board.ui.select.as_deref() == Some(name))
             .disabled(off)
@@ -151,10 +160,20 @@ impl Panel<'_> {
     }
 
     /// Choices side by side, `across` in a row, each a button that stays on.
-    fn choices(&self, name: &str, label: &str, items: Vec<(String, String, Option<String>)>, chosen: Option<&str>, across: usize, choose: impl Fn(&mut Atrium, &str, &mut Tx) + Clone + 'static) -> El {
+    fn choices(
+        &self,
+        name: &str,
+        label: &str,
+        items: Vec<(String, String, Option<String>)>,
+        chosen: Option<&str>,
+        across: usize,
+        choose: impl Fn(&mut Atrium, &str, &mut Tx) + Clone + 'static,
+    ) -> El {
         let c = &self.theme().colors;
         let key = format!("{}-{name}", key_of(self));
-        let mut ground = col().key(key.clone()).role("group").label(label.to_owned()).w_full().padding(3.0).gap(2.0).radius(sizes::RADIUS_MD).fill(c.canvas).border(1.0, c.border);
+        let mut ground = col().key(key.clone()).role("group").label(label.to_owned()).w_full().padding(3.0).gap(2.0).radius(sizes::RADIUS_MD).fill(c.shade_2);
+        // the page writes the efforts in the font of code, so that the six fit
+        let font = if name == "effort" { TextStyle::new(10.5, sizes::REGULAR).mono() } else { sizes::LABEL };
         let mut items = items.into_iter().peekable();
         while items.peek().is_some() {
             let mut line = row().w_full().gap(2.0);
@@ -167,12 +186,13 @@ impl Panel<'_> {
                 };
                 let on = chosen == Some(id.as_str());
                 let choose = choose.clone();
-                let mut button = row().key(format!("{key}-{id}")).role("button").label(words.clone()).a11y_selected(on).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_group();
-                button = button.grow(1.0).flex_basis(0.0).min_w(0.0).h(26.0).px(4.0).items_center().justify_center().radius(5.0);
+                let mut button =
+                    row().key(format!("{key}-{id}")).role("button").label(words.clone()).a11y_selected(on).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_group();
+                button = button.grow(1.0).flex_basis(0.0).min_w(0.0).h(26.0).items_center().justify_center().radius(5.0);
                 if on {
-                    button = button.fill(c.field).border(1.0, c.line);
+                    button = button.fill(c.tint_2);
                 }
-                button = button.child(text(words.clone()).key("words").font(sizes::LABEL).color(if on { c.text } else { c.text_muted }).group_color(c.text).truncate().a11y_hidden());
+                button = button.child(text(words.clone()).key("words").font(font).color(if on { c.text } else { c.text_muted }).group_color(c.text).truncate().a11y_hidden());
                 button = match help {
                     Some(help) => button.help(help),
                     None => button.help_when_descendant_truncated("words", words, None),
@@ -211,7 +231,15 @@ impl Panel<'_> {
     fn group(&self, title: &str, body: Vec<El>) -> El {
         let c = &self.theme().colors;
         let shown = text(title.to_owned()).font(sizes::STRONG).color(c.text).a11y_hidden();
-        col().key(format!("group-{title}")).role("group").label(title.to_owned()).w_full().gap(8.0).child(el().w_full().h(1.0).fill(c.tint_2)).child(el().pt(4.0).child(shown)).children(body)
+        col()
+            .key(format!("group-{title}"))
+            .role("group")
+            .label(title.to_owned())
+            .w_full()
+            .gap(8.0)
+            .child(el().w_full().h(1.0).fill(c.tint_2))
+            .child(el().pt(4.0).child(shown))
+            .children(body)
     }
 
     /// A line of words that opens something.
@@ -233,7 +261,19 @@ impl Panel<'_> {
                 let Some(team) = draft(app, &id).map(|team| unlink(team, [link.as_str()])) else { return };
                 change(app, &id, team, None, tx);
             });
-            let line = row().role("listitem").label(shown.to_owned()).max_w_full().shrink().pl(4.0).pr(2.0).py(2.0).gap(6.0).items_center().radius(14.0).fill(c.nav).border(1.0, c.panel_line);
+            let line = row()
+                .role("listitem")
+                .label(shown.to_owned())
+                .max_w_full()
+                .shrink()
+                .pl(4.0)
+                .pr(2.0)
+                .py(2.0)
+                .gap(6.0)
+                .items_center()
+                .radius(14.0)
+                .fill(c.nav)
+                .border(1.0, c.panel_line);
             list = list.child(
                 line.child(self.face(&format!("{name}-{other}"), shown, waited.and_then(|each| each.agent.as_deref()), MarkSize::Sm))
                     .child(text(shown.to_owned()).font(sizes::SMALL).color(if ko { c.error } else { c.text }).truncate().shrink().a11y_hidden())
@@ -316,7 +356,11 @@ impl Panel<'_> {
         let words = &t().teams.flow;
         // what may be picked is read without the link this row holds
         let free = target.map_or_else(|| self.team.clone(), |target| edit::unlink_ko(self.team, &member.id, &target.id));
-        let offered = self.team.members.iter().filter(|each| each.id != member.id && (Some(each.id.as_str()) == target.map(|target| target.id.as_str()) || !taken.iter().any(|one| one.id == each.id)));
+        let offered = self
+            .team
+            .members
+            .iter()
+            .filter(|each| each.id != member.id && (Some(each.id.as_str()) == target.map(|target| target.id.as_str()) || !taken.iter().any(|one| one.id == each.id)));
         let mut options: Vec<Opt> = Vec::new();
         if target.is_none() {
             options.push(Opt::new("", words.ko_pick).disabled(true));
@@ -360,8 +404,8 @@ impl Panel<'_> {
             self.field(step, Text::Name, t().teams.agent_name, |field| field),
             self.field(step, Text::ScriptCommand, words.command, |field| field.placeholder("npm test").rows(3, 12).code()),
             self.note(words.note),
-            self.field(step, Text::ScriptMinutes, words.minutes, |field| field),
-            self.field(step, Text::ScriptKeys, words.keys, |field| field.placeholder("GITHUB_TOKEN").rows(2, 12)),
+            col().w(140.0).child(self.field(step, Text::ScriptMinutes, words.minutes, |field| field)),
+            self.field(step, Text::ScriptKeys, words.keys, |field| field.placeholder("GITHUB_TOKEN").rows(2, 12).code()),
         ];
         if let Some(bad) = script.keys.iter().find(|name| !is_key(name)) {
             body.push(error((words.bad_key)(bad)));
@@ -407,11 +451,7 @@ impl Panel<'_> {
             agent = agent.child(self.link("agent-open", (words.flow.edit_agent)(&chosen.agent.name), move |app, tx| go(app, &id, tx)));
         }
         let name = self.field(step, Text::Name, words.agent_name, |field| field);
-        let who = if chosen.is_some() {
-            name
-        } else {
-            pair(name, self.field(step, Text::Job, words.agent_job, |field| field.placeholder(words.agent_job_placeholder)))
-        };
+        let who = if chosen.is_some() { name } else { pair(name, self.field(step, Text::Job, words.agent_job, |field| field.placeholder(words.agent_job_placeholder))) };
         let hint = chosen.and_then(|chosen| Some((words.flow.command_of)(&chosen.agent.name, chosen.agent.skills.first()?)));
         let mut body = vec![
             agent,
@@ -494,7 +534,7 @@ impl Panel<'_> {
                 let name = tune.efforts.get(effort.as_str()).unwrap_or(effort.as_str());
                 (effort.as_str().to_owned(), name.split(' ').next().unwrap_or(name).to_owned(), None)
             }));
-            let across = across(items.len());
+            let across = items.len();
             let (id, step) = (self.id(), member.map(|member| member.id.clone()));
             let choice = self.choices("effort", words.effort, items, Some(effort.as_str()), across, move |app, chosen, tx| {
                 let effort = Effort::from(chosen);
@@ -513,8 +553,15 @@ impl Panel<'_> {
         let toggle = |name: &'static str, words: &str, icon: El, on: bool, set: fn(&mut TeamMember, Option<bool>)| {
             let (id, step) = (self.id(), member.id.clone());
             let c = &self.theme().colors;
-            let control = switch(format!("{}-{name}", key_of(self)), words, on).on_change(move |app: &mut Atrium, on, tx| edited(app, &id, &step, |member| set(member, on.then_some(true)), tx));
-            let line = row().w_full().gap(8.0).items_center().child(icon).child(text(words.to_owned()).font(sizes::STRONG).color(c.text).grow(1.0).a11y_hidden()).child(control.build(self.theme()));
+            let control = switch(format!("{}-{name}", key_of(self)), words, on)
+                .on_change(move |app: &mut Atrium, on, tx| edited(app, &id, &step, |member| set(member, on.then_some(true)), tx));
+            let line = row()
+                .w_full()
+                .gap(8.0)
+                .items_center()
+                .child(icon)
+                .child(text(words.to_owned()).font(sizes::STRONG).color(c.text).grow(1.0).a11y_hidden())
+                .child(control.build(self.theme()));
             col().w_full().gap(12.0).child(el().w_full().h(1.0).fill(c.tint_2)).child(line)
         };
         let c = &self.theme().colors;
@@ -604,7 +651,6 @@ impl Panel<'_> {
             .role("button")
             .label(format!("{}: {name}", words.runs_on))
             .w_full()
-            
             .h(sizes::HEIGHT)
             .pl(8.0)
             .pr(8.0)
@@ -665,7 +711,16 @@ impl Panel<'_> {
             .cursor(Cursor::Pointer)
             .hover_group()
             .child(icons::sized(if unfolded { icons::chevron_down() } else { icons::chevron_right() }, 14.0).color(c.text_secondary))
-            .child(text(words.run_settings).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(18.0)).color(c.text_secondary).group_color(c.text).wrap().grow(1.0).min_w(0.0).a11y_hidden())
+            .child(
+                text(words.run_settings)
+                    .font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(18.0))
+                    .color(c.text_secondary)
+                    .group_color(c.text)
+                    .wrap()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .a11y_hidden(),
+            )
             .on_press(move |app: &mut Atrium, _: &mut Tx| app.graph.board(&id).ui.more = Some(!unfolded));
         let mut all = col().w_full().gap(8.0).child(kit::ring(fold, self.theme()));
         if !unfolded {
@@ -677,10 +732,10 @@ impl Panel<'_> {
             all = all.child(self.note(fields.role_agent_note));
         }
         all = all.child(self.field(step, Text::Folder, words.folder, |field| field.placeholder(self.team.cwd.clone())));
-        all = all.child(self.field(step, Text::Rules, fields.rules, |field| field.placeholder(fields.rules_placeholder).rows(2, 12)));
+        all = all.child(self.field(step, Text::Rules, fields.rules, |field| field.placeholder(fields.rules_placeholder).rows(2, 12).code()));
         if provider_can(provider, Capability::Restrict) {
             for (what, label, hint) in [(Text::Plugins, fields.plugins_off, "*"), (Text::Servers, fields.servers_off, "github"), (Text::Skills, fields.skills_off, "deploy")] {
-                all = all.child(self.field(step, what, label, |field| field.placeholder(hint).rows(2, 12)));
+                all = all.child(self.field(step, what, label, |field| field.placeholder(hint).rows(2, 12).code()));
             }
         }
         all
@@ -700,12 +755,16 @@ impl Panel<'_> {
             let (own, step, gone, going) = (self.id(), id.to_owned(), self.id(), id.to_owned());
             let help = format!("{} ({})", words.flow.duplicate, shortcut(cfg!(target_os = "macos"), "D"));
             let copy = icon_button(format!("{}-duplicate", key_of(self)), words.flow.duplicate, icons::duplicate()).small().tone(Tone::Secondary).help(help);
-            actions.push(copy.on_press(move |app: &mut Atrium, tx: &mut Tx| {
-                duplicate(app, &own, &step, tx);
-            }).build(self.theme()));
-            let gone = icon_button(format!("{}-remove", key_of(self)), words.flow.remove, icons::remove()).small().tone(Tone::Danger).on_press({
-                move |app: &mut Atrium, tx: &mut Tx| remove(app, &gone, &going, tx)
-            });
+            actions.push(
+                copy.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+                    duplicate(app, &own, &step, tx);
+                })
+                .build(self.theme()),
+            );
+            let gone = icon_button(format!("{}-remove", key_of(self)), words.flow.remove, icons::remove())
+                .small()
+                .tone(Tone::Danger)
+                .on_press(move |app: &mut Atrium, tx: &mut Tx| remove(app, &gone, &going, tx));
             actions.push(gone.build(self.theme()));
         }
         let head = self.head(self.face(id, name, member.and_then(|member| member.agent.as_deref()), MarkSize::Md), name, about.as_deref(), actions);
@@ -714,10 +773,10 @@ impl Panel<'_> {
         }
         let running = self.board.ui.running;
         let own = self.id();
-        let choices = vec![Choice::new("step", words.pipes.tabs.step), Choice::new("run", words.pipes.tabs.run)];
-        let tabs = segmented(&format!("{}-tabs", key_of(self)), name, choices, Some(usize::from(running))).tabs().on_choose(move |app: &mut Atrium, at, _| {
+        let items = [("step", words.pipes.tabs.step), ("run", words.pipes.tabs.run)].map(|(id, words)| (id.to_owned(), words.to_owned(), None)).to_vec();
+        let tabs = self.choices("tabs", name, items, Some(if running { "run" } else { "step" }), 2, move |app, chosen, _| {
             let ui = &mut app.graph.board(&own).ui;
-            (ui.running, ui.select) = (at == 1, None);
+            (ui.running, ui.select) = (chosen == "run", None);
         });
         let body = if running {
             self.runs(member, layer)
@@ -729,13 +788,21 @@ impl Panel<'_> {
                 self.field(LEAD, Text::Prompt, words.lead_prompt, |field| field.placeholder(words.lead_prompt_placeholder).rows(5, 14)),
             ]
         };
-        self.scrolled(head, Some(tabs.build(self.theme())), body)
+        self.scrolled(head, Some(tabs), body)
     }
 
     /// The head, then what scrolls under it.
     pub fn scrolled(&self, head: El, tabs: Option<El>, body: Vec<El>) -> El {
         let open = self.board.ui.open.as_deref().unwrap_or("add");
-        let scrolled = col().key(format!("{}-body-{open}-{}", key_of(self), self.board.ui.running)).w_full().grow(1.0).min_h(0.0).padding(12.0).gap(12.0).scroll(ScrollSpec::default()).children(body);
+        let scrolled = col()
+            .key(format!("{}-body-{open}-{}", key_of(self), self.board.ui.running))
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .padding(12.0)
+            .gap(12.0)
+            .scroll(ScrollSpec::default())
+            .children(body);
         col().key(key_of(self)).w_full().h_full().min_h(0.0).child(head).children(tabs.map(|tabs| row().key("tabs").w_full().px(14.0).pt(10.0).child(tabs))).child(scrolled)
     }
 
@@ -772,24 +839,47 @@ impl Panel<'_> {
         if let TeamWait::PullRequest { event, from, all, .. } = wait {
             let others = self.team.members.iter().filter(|each| each.script.is_none() && is_downstream(&self.team.members, &each.id, step));
             let options = others.map(|each| Opt::new(&each.id, &each.name)).collect();
-            let whose = self.select("pr-from", words.pr_from, options, Some(from), false, layer, set(|wait, chosen| {
-                if let TeamWait::PullRequest { from, .. } = wait {
-                    chosen.clone_into(from);
-                }
-            }));
+            let whose = self.select(
+                "pr-from",
+                words.pr_from,
+                options,
+                Some(from),
+                false,
+                layer,
+                set(|wait, chosen| {
+                    if let TeamWait::PullRequest { from, .. } = wait {
+                        chosen.clone_into(from);
+                    }
+                }),
+            );
             let options = EVENTS.map(|event| Opt::new(event, words.pr_events.get(event).unwrap_or(event))).into();
-            let what = self.select("pr-event", words.pr_event, options, Some(event.as_str()), false, layer, set(|wait, chosen| {
-                if let TeamWait::PullRequest { event, .. } = wait {
-                    *event = PullRequestEvent::from(chosen);
-                }
-            }));
+            let what = self.select(
+                "pr-event",
+                words.pr_event,
+                options,
+                Some(event.as_str()),
+                false,
+                layer,
+                set(|wait, chosen| {
+                    if let TeamWait::PullRequest { event, .. } = wait {
+                        *event = PullRequestEvent::from(chosen);
+                    }
+                }),
+            );
             body.push(pair(self.labelled(words.pr_from, whose), self.labelled(words.pr_event, what)));
             let items = [("first", words.pr_first), ("all", words.pr_all)].map(|(id, words)| (id.to_owned(), words.to_owned(), None)).to_vec();
-            let which = self.choices("pr-which", words.pr_which, items, Some(if *all == Some(true) { "all" } else { "first" }), 2, set(|wait, chosen| {
-                if let TeamWait::PullRequest { all, .. } = wait {
-                    *all = (chosen == "all").then_some(true);
-                }
-            }));
+            let which = self.choices(
+                "pr-which",
+                words.pr_which,
+                items,
+                Some(if *all == Some(true) { "all" } else { "first" }),
+                2,
+                set(|wait, chosen| {
+                    if let TeamWait::PullRequest { all, .. } = wait {
+                        *all = (chosen == "all").then_some(true);
+                    }
+                }),
+            );
             body.push(self.labelled(words.pr_which, which));
             body.push(self.field(step, Text::WaitRepo, words.pr_repo, |field| field.placeholder(words.pr_repo_placeholder)));
         }
@@ -809,7 +899,7 @@ impl Panel<'_> {
             _ => notes.you,
         };
         body.push(self.note(&note(&member.name)));
-        let then = text((words.pause_then)(&member.name)).font(sizes::SMALL).color(self.theme().colors.text_secondary).wrap().shrink();
+        let then = text((words.pause_then)(&member.name)).font(sizes::SMALL).color(self.theme().colors.text_muted).wrap().shrink();
         body.push(row().w_full().gap(6.0).items_center().child(self.face("then", &member.name, member.agent.as_deref(), MarkSize::Sm)).child(then));
         self.scrolled(head, None, body)
     }
@@ -817,7 +907,7 @@ impl Panel<'_> {
     fn wait_mark(&self, kind: &str) -> El {
         let c = &self.theme().colors;
         let tone = wait_tone(kind, c);
-        el().size(28.0, 28.0).center().radius(14.0).fill(c.nav.mix(tone, 0.16)).border(1.5, tone).child(icons::sized(wait_icon(kind), 14.0).color(tone)).a11y_hidden()
+        el().size(28.0, 28.0).center().radius(14.0).fill(tone.alpha(0.16)).border(1.5, tone).child(icons::sized(wait_icon(kind), 14.0).color(tone)).a11y_hidden()
     }
 }
 
@@ -913,7 +1003,7 @@ fn counted(app: &mut Atrium, id: &str, step: &str, what: Text, event: &KeyEvent,
     let edit = edit_of(app, id, step, what);
     let from: u64 = edit.text.trim().parse().unwrap_or_default();
     let to = if event.key == Key::Up { from + 1 } else { from.saturating_sub(1).max(1) };
-    edit.replace_text(&to.to_string());
+    edit.replace_text(to.to_string());
     typed(app, id, step, what, tx);
     true
 }

@@ -50,8 +50,9 @@ const STEP: f32 = 1.2;
 const TICK: f64 = 30.0;
 /// How wide the panel beside the canvas is.
 const PANEL: f32 = 268.0;
-/// Narrower than this, a panel lies over the canvas.
-const ROOMY: f32 = 560.0;
+/// In a window no wider than this the panel is a sheet over the foot of the canvas, this much of it.
+const NARROW: f32 = 960.0;
+const SHEET: f32 = 0.72;
 
 /// Told the id of a step, or of an agent.
 pub type Go = Rc<dyn Fn(&mut Atrium, &str, &mut Tx)>;
@@ -281,7 +282,9 @@ fn keys(app: &mut Atrium, id: &str, event: &KeyEvent, ahead: bool, tx: &mut Tx) 
             }
             escaped(app, id, typing, tx)
         }
-        Key::Left | Key::Right | Key::Up | Key::Down if ahead && (card.is_some() || tx.focused() == Some(graph.as_str())) && !event.mods.cmd && !event.mods.ctrl && !event.mods.alt => {
+        Key::Left | Key::Right | Key::Up | Key::Down
+            if ahead && (card.is_some() || tx.focused() == Some(graph.as_str())) && !event.mods.cmd && !event.mods.ctrl && !event.mods.alt =>
+        {
             let far = if event.mods.shift { GRID * 4.0 } else { GRID };
             let by = match event.key {
                 Key::Left => [-far, 0.0],
@@ -430,20 +433,23 @@ pub fn editor_in(app: &Atrium, team: &str, around: Around, cx: &mut Cx<Atrium>) 
     let foot = around.prompt.is_some();
     let mut pane = flow(app, team, board, None, foot, cx);
     if let Some(prompt) = around.prompt {
-        pane = pane.child(row().absolute_frac(0.0, 1.0).w_full().h(0.0).justify_center().items_end().child(col().w_full().max_w(576.0).px(24.0).pb(12.0).child(prompt)));
+        pane = pane.child(
+            row().key("flow-prompt").absolute_frac(0.0, 1.0).w_full().h(0.0).justify_center().items_end().child(col().w_full().max_w(576.0).px(24.0).pb(12.0).child(prompt)),
+        );
     }
-    let headed = around.head.is_some();
-    let canvas = col().key("flow-canvas").grow(1.0).min_w(0.0).min_h(0.0).h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).clip_soft(0.0);
-    let canvas = canvas.children(around.head).child(pane);
-    let beside = board.and_then(|board| if manages(app) { panel::panel(app, board, around.agent, &mut layer, cx) } else { None }).or(around.side);
-    let narrow = board.and_then(Board::size).is_some_and(|[width, _]| width < ROOMY);
-    let framed = |body: El| col().key("flow-beside").h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).fill(c.work).clip_soft(0.0).child(body);
-    let mut all = row().w_full().h_full().min_h(0.0).gap(sizes::GAP).child(canvas);
-    all = match beside {
-        Some(panel) if narrow && headed => all.child(framed(panel).absolute(0.0, 0.0).w_full()),
-        Some(panel) => all.child(framed(panel).w(PANEL)),
-        None => all,
-    };
+    let canvas = col().key("flow-canvas").grow(1.0).min_w(0.0).min_h(0.0).h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).clip_rounded(sizes::RADIUS_LG);
+    let mut canvas = canvas.children(around.head).child(pane);
+    let narrow = cx.window_width() <= NARROW;
+    let opened = board.and_then(|board| if manages(app) { panel::panel(app, board, around.agent, &mut layer, cx) } else { None });
+    // what the page shows beside has its own tabs there
+    let beside = if narrow { opened } else { opened.or(around.side) };
+    let framed = |body: El| col().key("flow-beside").h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).fill(c.work).clip_rounded(sizes::RADIUS_LG).child(body);
+    let mut beside = beside.map(framed);
+    if narrow && let Some(sheet) = beside.take() {
+        let height = board.and_then(Board::size).map_or(0.0, |[_, height]| height * SHEET);
+        canvas = canvas.child(sheet.pin(Some(0.0), None, Some(0.0), Some(0.0)).h(height));
+    }
+    let all = row().w_full().h_full().min_h(0.0).gap(sizes::GAP).child(canvas).children(beside.map(|panel| panel.w(PANEL)));
     let (ahead, closed) = (team.to_owned(), team.to_owned());
     let all = all
         .key(format!("editor-{team}"))
@@ -520,18 +526,12 @@ pub fn run(app: &Atrium, run: &str, cx: &mut Cx<Atrium>) -> El {
 pub fn run_in(app: &Atrium, run: &str, how: Run, cx: &mut Cx<Atrium>) -> El {
     let board = app.graph.boards.get(run).filter(|board| board.mounted && board.upright == how.upright);
     let closed = run.to_owned();
-    col()
-        .key(format!("run-{run}"))
-        .role("region")
-        .label(t().teams.flow.label)
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .child(flow(app, run, board, Some(&how), false, cx))
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| {
+    col().key(format!("run-{run}")).role("region").label(t().teams.flow.label).w_full().h_full().min_h(0.0).child(flow(app, run, board, Some(&how), false, cx)).on_unmount(
+        move |app: &mut Atrium, _: &mut Tx| {
             app.graph.waiting.remove(&closed);
             app.graph.boards.remove(&closed);
-        })
+        },
+    )
 }
 
 /// A menu of models with `picked` shown; `pick` is told the one chosen.
@@ -558,7 +558,9 @@ fn flow(app: &Atrium, id: &str, board: Option<&Board>, how: Option<&Run>, foot: 
         let window = tx.window_key().map(str::to_owned);
         mounted(app, &key, Pane { run, rect, window }, tx);
     });
-    let Some(((board, size), team)) = board.and_then(|board| board.size().map(|size| (board, size))).and_then(|board| Some((board, board.0.team(&app.state)?))) else { return pane };
+    let Some(((board, size), team)) = board.and_then(|board| board.size().map(|size| (board, size))).and_then(|board| Some((board, board.0.team(&app.state)?))) else {
+        return pane;
+    };
     let shape: shapes::Team = edit::shape(&team);
     let live = board.run_of(&app.state);
     let manages = manages(app) && board.draft.is_some();
@@ -654,7 +656,8 @@ fn menu(id: &str, graph: El) -> El {
         tx.elements_at(point.window_x, point.window_y, move |app: &mut Atrium, stack, tx| {
             let keys: Vec<String> = stack.iter().filter_map(|one| one.key().map(str::to_owned)).collect();
             let graph = format!("flow-{id}");
-            let on_canvas = keys.contains(&graph);
+            let over = |key: &String| ["tools-", "flow-prompt", "flow-beside"].iter().any(|start| key.starts_with(start));
+            let on_canvas = keys.contains(&graph) && !keys.iter().any(over);
             let spot = on(app, &id, |board, _| {
                 board.aim(&keys, [point.window_x, point.window_y]);
                 let [x, y, ..] = board.rect?;
@@ -705,11 +708,16 @@ fn rows(app: &Atrium, id: &str) -> MenuItems {
             if !board.draft.as_ref().is_some_and(|draft| draft.input.members.iter().any(|member| member.id == step)) {
                 return menu;
             }
-            menu.item(item(words.duplicate, icons::duplicate(), |app, id, step, tx| {
+            menu.item(item(
+                words.duplicate,
+                icons::duplicate(),
+                |app, id, step, tx| {
                     duplicate(app, id, step, tx);
-                }, &step))
-                .item(item(words.add_after, icons::plus(), |app, id, step, tx| start_adding(app, id, Some(AddAt::after(step)), tx), &step))
-                .item(item(words.remove, icons::remove(), remove, &step).danger(true))
+                },
+                &step,
+            ))
+            .item(item(words.add_after, icons::plus(), |app, id, step, tx| start_adding(app, id, Some(AddAt::after(step)), tx), &step))
+            .item(item(words.remove, icons::remove(), remove, &step).danger(true))
         }
     }
 }
@@ -745,12 +753,18 @@ fn tools(app: &Atrium, id: &str, board: &Board, manages: bool, foot: bool) -> El
         line = line.child(undo.build(theme)).child(redo.build(theme)).child(el().px(2.0).child(el().w(1.0).h(20.0).fill(theme.colors.tint_2)));
     }
     line = line
-        .child(button("zoom-out", words.zoom_out, icons::minus(), |app, id, tx| {
+        .child(
+            button("zoom-out", words.zoom_out, icons::minus(), |app, id, tx| {
                 on(app, id, |board, _| board.zoom(1.0 / STEP, tx));
-            }).build(theme))
-        .child(button("zoom-in", words.zoom_in, icons::plus(), |app, id, tx| {
+            })
+            .build(theme),
+        )
+        .child(
+            button("zoom-in", words.zoom_in, icons::plus(), |app, id, tx| {
                 on(app, id, |board, _| board.zoom(STEP, tx));
-            }).build(theme))
+            })
+            .build(theme),
+        )
         .child(
             button("fit", words.fit, icons::fit(), |app, id, tx| {
                 on(app, id, |board, app| board.frame(&app.state, self::manages(app) && board.draft.is_some(), tx));
@@ -818,7 +832,9 @@ fn standing(app: &Atrium, run: &atrium_core::protocol::TeamRun, team: &TeamInput
         let own = run.members.iter().find(|member| member.member_id == *from);
         let taken = run.members.iter().any(|each| {
             let takes = team.members.iter().any(|member| member.id == each.member_id && member.after_ko.iter().flatten().any(|id| id == from));
-            each.member_id != *from && matches!(each.step, MemberStep::Started | MemberStep::Blocked | MemberStep::Interrupted) && (each.return_to.as_deref() == Some(*from) || takes)
+            each.member_id != *from
+                && matches!(each.step, MemberStep::Started | MemberStep::Blocked | MemberStep::Interrupted)
+                && (each.return_to.as_deref() == Some(*from) || takes)
         });
         own.is_some_and(|own| own.verdict == Some(Verdict::Ko) && own.takes_back.as_ref().is_none_or(Vec::is_empty)) && !taken
     });
@@ -827,9 +843,9 @@ fn standing(app: &Atrium, run: &atrium_core::protocol::TeamRun, team: &TeamInput
     let holding = holding.map(|from| (words.live_ko)(&name(from)));
     let all = [Some(label.clone()), holding.clone()].into_iter().flatten().collect::<Vec<_>>().join(", ");
     let line = line.child(said(label, if failed.is_some() { c.error } else { c.text }).a11y_hidden());
-    let line = line.children(holding.map(|holding| {
-        row().pl(6.0).gap(4.0).items_center().child(icons::sized(icons::failed(), 14.0).color(c.error)).child(said(holding, c.error)).a11y_hidden()
-    }));
+    let line = line.children(
+        holding.map(|holding| row().pl(6.0).gap(4.0).items_center().child(icons::sized(icons::failed(), 14.0).color(c.error)).child(said(holding, c.error)).a11y_hidden()),
+    );
     line.key("run-line").role("status").label(all)
 }
 
