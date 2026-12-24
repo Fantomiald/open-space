@@ -1465,7 +1465,8 @@ mod tests {
     use rune::OpenUrlError;
 
     use super::{
-        Decision, Event, Heard, Key, PATIENCE, Page, Rules, Source, chrome_agent, frame_loads, handle_event, navigation, page, page_for, popup, retry, sign_out, sign_out_where, store_id,
+        Decision, Event, Heard, Key, PATIENCE, Page, Rules, Source, chrome_agent, frame_loads, handle_event, navigation, page, page_for, popup, retry, sign_out, sign_out_where,
+        store_id,
     };
     use crate::{Atrium, Place};
 
@@ -1550,7 +1551,9 @@ mod tests {
 
     #[test]
     fn a_frame_loads_from_the_web_or_from_its_page_only() {
-        for url in ["https://www.claudeusercontent.com/one", "https://challenges.cloudflare.com/turnstile", "about:srcdoc", "about:blank", "blob:https://claude.ai/1", "data:text/html,x"] {
+        for url in
+            ["https://www.claudeusercontent.com/one", "https://challenges.cloudflare.com/turnstile", "about:srcdoc", "about:blank", "blob:https://claude.ai/1", "data:text/html,x"]
+        {
             assert!(frame_loads(url), "{url}");
         }
         for url in ["file:///etc/passwd", "mailto:one@example.com", "atrium://open", "not a URL", ""] {
