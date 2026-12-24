@@ -418,7 +418,7 @@ impl PushDeps for Deps {
     fn session(&self, id: &str) -> Option<SessionInfo> {
         let inner = self.inner();
         let app = inner.hub.app()?;
-        app.sessions.manager.list().into_iter().find(|session| session.id == id)
+        app.sessions.manager.list().into_iter().find(|session| session.id == id).or_else(|| app.machines.session(id))
     }
 
     fn detail(&self) -> PushDetail {
@@ -1374,6 +1374,21 @@ mod tests {
             assert!(std::time::Instant::now() < until, "the fake Claude asks a permission");
             tokio::task::yield_now().await;
         }
+    }
+
+    #[tokio::test]
+    async fn the_sender_reads_a_session_of_a_linked_machine() {
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let world = crate::app::areas::machines::tests::World::new().await;
+                let id = format!("{}_s1", world.linked().await);
+                world.app.machines.start().await.unwrap();
+                crate::machines::link::tests::until("known", || world.app.machines.session(&id).is_some()).await;
+                let devices = Devices::new(&world.app.hub);
+                let deps = Deps { inner: Rc::downgrade(&devices.inner) };
+                assert!(PushDeps::session(&deps, &id).is_some(), "the phones are told of it");
+            })
+            .await;
     }
 
     #[tokio::test(start_paused = true)]

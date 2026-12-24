@@ -172,7 +172,7 @@ fn host_name() -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::cell::RefCell;
     use std::future::Future;
     use std::io::{self, Write};
@@ -198,14 +198,14 @@ mod tests {
     use crate::web::security::{Principal, loopback_policy, session_cookie};
 
     /// A machine with one session, and an app that reaches it in place of TLS, not linked yet.
-    struct World {
-        app: Rc<App>,
+    pub(crate) struct World {
+        pub(crate) app: Rc<App>,
         machine: StandIn,
         _folder: tempfile::TempDir,
     }
 
     impl World {
-        async fn new() -> Self {
+        pub(crate) async fn new() -> Self {
             let folder = tempfile::tempdir().unwrap();
             let app = app(folder.path());
             Self::with(app, folder).await
@@ -219,7 +219,7 @@ mod tests {
         }
 
         /// Linked before the server starts, as a saved file has it; its id.
-        async fn linked(&self) -> String {
+        pub(crate) async fn linked(&self) -> String {
             let (offer, dial) = (self.machine.offer(), self.machine.dial());
             let on_code = |_: &str| drop(self.machine.approve(true));
             let options = PairOptions { link: &offer, name: "laptop", on_code: &on_code, dial: &dial, poll: Duration::from_millis(5) };
