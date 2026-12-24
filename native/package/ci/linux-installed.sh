@@ -3,7 +3,8 @@
 set -eu
 . /src/native/package/ci/step.sh
 deb=$(ls /results/*.deb)
-name=$(dpkg-deb -f "$deb" Package)
+# not `name`, which `step` uses
+package=$(dpkg-deb -f "$deb" Package)
 
 install() {
   apt-get update &&
@@ -15,7 +16,7 @@ libraries() {
 }
 
 remove() {
-  apt-get remove -y "$name" || return 1
+  apt-get remove -y "$package" || return 1
   for left in /opt/Atrium /usr/bin/atrium /usr/share/applications/atrium.desktop; do
     if [ -e "$left" ]; then
       echo "still there after the removal: $left"
