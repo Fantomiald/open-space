@@ -319,6 +319,7 @@ mod tests {
     }
 
     // src/state/logic.test.ts, "a file's diff"
+    /// numbers the lines kept, added and removed, hunk by hunk
     #[test]
     fn numbers_the_lines_kept_added_and_removed_hunk_by_hunk() {
         assert_eq!(
@@ -345,6 +346,7 @@ mod tests {
     }
 
     // src/state/edit-diff.test.ts
+    /// numbers each line as Claude Code does: the old number for a removed one, the new one otherwise, a gap between hunks
     #[test]
     fn numbers_each_line_as_claude_code_does_with_a_gap_between_hunks() {
         let hunks =
@@ -362,6 +364,7 @@ mod tests {
         );
     }
 
+    /// numbers a created file from its first line
     #[test]
     fn numbers_a_created_file_from_its_first_line() {
         assert_eq!(edit_rows(&[hunk(0, 1, &["+# Notes", "+"])]), [edit_row(Kind::Add, 1, "# Notes"), edit_row(Kind::Add, 2, "")]);
@@ -380,6 +383,7 @@ mod tests {
     }
 
     // src/state/line-comments.test.ts
+    /// a removed line is counted on the old side, an added or kept one on the new side, a hunk on none
     #[test]
     fn a_removed_line_is_counted_on_the_old_side_another_on_the_new_one_a_hunk_on_none() {
         let rows = rows("@@ -86,3 +86,4 @@ export\n   if (seen) return;\n-  await handlePayment(event);\n+  await db.insert(event.id);\n+  await handlePayment(event);");
@@ -389,6 +393,7 @@ mod tests {
         );
     }
 
+    /// a comment on a line replaces the one already there, in its place, and an empty one takes it away
     #[test]
     fn a_comment_on_a_line_replaces_the_one_there_in_its_place_and_an_empty_one_takes_it_away() {
         let first = put_comment(&[], comment("a.ts", 3, "one"));
@@ -399,6 +404,7 @@ mod tests {
         assert!(put_comment(&[], comment("a.ts", 3, "")).is_empty());
     }
 
+    /// the same number on the old and the new side are two lines
     #[test]
     fn the_same_number_on_the_old_and_the_new_side_are_two_lines() {
         let both = put_comment(&put_comment(&[], old("a.ts", 5, "removed")), comment("a.ts", 5, "added"));
@@ -406,12 +412,14 @@ mod tests {
         assert_eq!(texts(&drop_comment(&both, &both[0].key())), ["added"]);
     }
 
+    /// comments read by file, then line
     #[test]
     fn comments_read_by_file_then_line() {
         let sorted = sorted_comments(&[comment("b.ts", 2, "b2"), comment("a.ts", 10, "a10"), comment("a.ts", 9, "a9"), old("a.ts", 9, "a9-old")]);
         assert_eq!(texts(&sorted), ["a9-old", "a9", "a10", "b2"]);
     }
 
+    /// a path is given from the session folder when inside it
     #[test]
     fn a_path_is_given_from_the_session_folder_when_inside_it() {
         assert_eq!(session_path("/work/shop/server/billing.ts", "/work/shop"), "server/billing.ts");
@@ -431,6 +439,7 @@ mod tests {
         removed_line: "ligne retirée, numéro dans la version d’avant",
     };
 
+    /// the comments leave as one message, each under its path:line with the line quoted, a removed line said as such
     #[test]
     fn the_comments_leave_as_one_message_each_under_its_line() {
         let message = compose_review(
@@ -455,9 +464,15 @@ mod tests {
             ]
             .join("\n\n")
         );
+    }
+
+    /// one comment is introduced in the singular
+    #[test]
+    fn one_comment_is_introduced_in_the_singular() {
         assert!(compose_review(&[comment("/w/a.ts", 1, "x")], "/w", &FRENCH).starts_with("Un commentaire de relecture"));
     }
 
+    /// the comments of a session that is gone are forgotten, and so are empty lists
     #[test]
     fn the_comments_of_a_session_that_is_gone_are_forgotten_and_so_are_empty_lists() {
         let mut comments = Comments::default();
@@ -469,6 +484,7 @@ mod tests {
         assert_eq!(comments.sessions().collect::<Vec<_>>(), ["kept"]);
     }
 
+    /// what is being typed is kept when its field closes on its own, and given up when the user says so
     #[test]
     fn what_is_being_typed_is_kept_when_its_field_closes_on_its_own_and_given_up_when_the_user_says_so() {
         let mut comments = Comments::default();

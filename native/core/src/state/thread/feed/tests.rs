@@ -449,6 +449,7 @@ fn the_conversation_is_exported_as_markdown() {
     assert_eq!(conversation_markdown(feed.items(), &heading), "# Iris\n\n~/app\n\n**Toi** · 14:02\n\nsalut\n\n**Iris** · 14:02\n\npremier\n\n**Iris** · 14:02\n\nsecond\n");
 }
 
+/// are named as Claude Code names them, an MCP server’s tool included
 #[test]
 fn a_tools_name_is_written_as_claude_code_does() {
     assert_eq!(action_name("Bash"), "Bash");
@@ -466,4 +467,40 @@ fn the_events_of_the_feed_say_which_item_changed_first() {
     // the message came before them: the calls are found where they are now
     feed.push(&logged(7, done("1", false)));
     assert!(matches!(&feed.items()[2].kind, Kind::Tool(call) if call.ok == Some(false)));
+}
+
+/// The calls of `src/state/edit-diff.test.ts`: a file read, a file changed, a command run.
+fn worked() -> Feed {
+    built(&[
+        start("go"),
+        act("chef", "r1", "Read", "cart.js"),
+        act("chef", "e1", "Edit", "cart.js"),
+        json!({ "k": "diff", "who": "chef", "id": "e1", "diff": { "path": "cart.js", "created": false, "added": 1, "removed": 1, "hunks": [{ "oldStart": 2, "newStart": 2, "lines": ["-a", "+b"] }] } }),
+        done("e1", true),
+        act("chef", "b1", "Bash", "npm test"),
+        json!({ "k": "act_done", "who": "chef", "id": "b1", "ok": true, "output": { "lines": ["ok 1", "ok 2"], "total": 2 } }),
+    ])
+}
+
+/// each stand on its own when detailed, the changed file with its diff, the others with what they gave back
+#[test]
+fn detailed_actions_each_stand_on_their_own() {
+    let feed = worked();
+    assert_eq!(entries(&feed, None, true), ["user", "action", "diff", "action"]);
+    let rows = thread_of(feed.items(), None, true);
+    let call = |row: &Row| match row {
+        Row::Action(at) => match &feed.items()[*at].kind {
+            Kind::Tool(call) => call.clone(),
+            other => panic!("not a call: {other:?}"),
+        },
+        other => panic!("not an action: {other:?}"),
+    };
+    assert_eq!(call(&rows[2]).diff.expect("a diff").path, "cart.js");
+    assert_eq!(call(&rows[3]).output.expect("what it gave back").total, 2);
+}
+
+/// stay in one run when not detailed
+#[test]
+fn actions_stay_in_one_run_when_not_detailed() {
+    assert_eq!(entries(&worked(), None, false), ["user", "tools"]);
 }

@@ -169,8 +169,12 @@ fn durations_ages_and_countdowns() {
     assert_eq!(format::minutes(&Words, 3130.0), "52h10");
 }
 
+/// names the windows and says when they free up, relative to today
 #[test]
 fn a_usage_window_frees_up_today_tomorrow_a_day_or_a_date() {
+    use crate::state::accounts::windows::quota_window_name;
+    assert_eq!(quota_window_name("seven_day_extra_usage"), "seven day extra usage");
+    assert_ne!(quota_window_name("seven_day"), "seven day");
     let (zone, now) = (paris(), ms("2026-12-23T18:00"));
     let label = |at: &str| format::reset_label(&Words, Locale::En, &zone, ms(at), now);
     assert_eq!(label("2026-12-23T19:40"), "today at 19:40");
@@ -193,7 +197,12 @@ fn plurals_capitals_and_usage_levels() {
     assert_eq!(format::plural(Locale::Fr, 2, "session", "sessions"), "2 sessions");
     assert_eq!(format::capitalized("élan"), "Élan");
     assert_eq!(format::capitalized(""), "");
-    assert_eq!([0.69, 0.7, 0.9].map(format::usage_level), ["calm", "rising", "high"]);
+}
+
+/// says how worrying a usage is
+#[test]
+fn a_usage_is_calm_rising_or_high() {
+    assert_eq!([0.2, 0.69, 0.7, 0.75, 0.9, 0.95].map(format::usage_level), ["calm", "calm", "rising", "rising", "high", "high"]);
 }
 
 fn link(text: &'static str, href: &'static str) -> Link<'static> {

@@ -449,6 +449,7 @@ fn each_window_keeps_the_tab_it_was_left_on_when_that_is_worth_it() {
     assert_eq!((state.desk.ui().panel("a"), state.desk.ui().panel("b")), (PanelView::Files, PanelView::Thread));
 }
 
+/// brings a window back after a reload, once the machine says its sessions
 #[test]
 fn the_windows_of_a_machine_wait_for_it() {
     let machine = |state: &str| json!({ "t": "machines", "machines": [{ "id": "ab12cd34", "name": "Studio", "state": state }] });
@@ -803,4 +804,209 @@ fn a_rule_made_from_a_session_is_taken_once() {
     assert_eq!(draft.expect("a draft").tags, ["Acme"]);
     let (draft, _) = state.act(|desk| desk.take_rule_draft());
     assert_eq!(draft, None);
+}
+
+// src/state/machines.test.ts: what the window asked for and waits on.
+
+const M: &str = "abcd1234";
+
+fn theirs(id: &str) -> Value {
+    with(session(&format!("{M}_{id}")), "machine", json!(M))
+}
+
+fn asked_for(id: &str, reference: &str) -> Value {
+    json!({ "t": "session", "session": with(theirs(id), "ref", json!(reference)) })
+}
+
+/// This computer's hello, with what it says of the machine and the sessions it has of it.
+fn linked_hello(sessions: &[Value]) -> Value {
+    let mut greeting = hello(&[session("here")]);
+    greeting["machines"] = json!([{ "id": M, "name": "Studio", "state": "online", "sessions": sessions }]);
+    greeting
+}
+
+fn snapshot(sessions: &[Value]) -> Value {
+    json!({ "t": "machine", "id": M, "sessions": sessions, "hello": {} })
+}
+
+/// A window with the machine linked, which asked it for a session: the state and the id it gave the request.
+fn asked() -> (State, String) {
+    let mut state = State::default();
+    hear(&mut state, linked_hello(&[]));
+    hear(&mut state, snapshot(&[theirs("s1")]));
+    let (left, effects) = state.act(|desk| desk.create(options("/srv/app"), Some(M.into())));
+    assert!(left);
+    let reference = sent(&effects, "create")[0]["options"]["ref"].as_str().expect("an id").to_owned();
+    (state, reference)
+}
+
+fn waiting(state: &State) -> bool {
+    state.desk.ui().machine_start.as_ref().is_some_and(|start| start.machine == M)
+}
+
+fn trust_needed(machine: Option<&str>) -> Value {
+    let mut message = json!({ "t": "trustNeeded", "cwd": "/srv/app", "code": { "hooks": ["SessionStart"] } });
+    if let Some(machine) = machine {
+        message["machine"] = json!(machine);
+    }
+    message
+}
+
+/// names the machine, and waits until the session it asked for shows there
+#[test]
+fn a_session_of_a_machine_is_waited_for_until_that_one_shows() {
+    let (mut state, reference) = asked();
+    assert!(waiting(&state));
+    hear(&mut state, json!({ "t": "session", "session": session("mine") }));
+    hear(&mut state, json!({ "t": "session", "session": theirs("s8") }));
+    hear(&mut state, asked_for("s7", "another-page"));
+    assert!(waiting(&state), "someone else's session is not the one asked for");
+    hear(&mut state, asked_for("s9", &reference));
+    assert!(!waiting(&state));
+    assert_eq!(state.opened(), Some("abcd1234_s9"));
+}
+
+/// waits on through an error about anything else, of that machine or of this computer
+#[test]
+fn another_error_does_not_end_the_wait_for_a_machine() {
+    let (mut state, reference) = asked();
+    hear(&mut state, json!({ "t": "toast", "kind": "error", "text": "no such file", "machine": M }));
+    hear(&mut state, json!({ "t": "toast", "kind": "error", "text": "read ECONNRESET" }));
+    assert!(waiting(&state));
+    hear(&mut state, asked_for("s9", &reference));
+    assert_eq!(state.opened(), Some("abcd1234_s9"));
+}
+
+/// waits no more once its request is refused, by the machine or by this computer
+#[test]
+fn a_refused_request_ends_the_wait_for_a_machine() {
+    for machine in [Some(M), None] {
+        let (mut state, reference) = asked();
+        let mut toast = json!({ "t": "toast", "kind": "error", "text": "no such folder", "ref": reference });
+        if let Some(machine) = machine {
+            toast["machine"] = json!(machine);
+        }
+        hear(&mut state, toast);
+        assert!(!waiting(&state), "{machine:?}");
+        assert_ne!(state.opened(), Some("abcd1234_s9"));
+    }
+}
+
+/// is not taken for another the machine says once the link is back
+#[test]
+fn another_session_told_again_by_the_machine_is_not_the_one_asked_for() {
+    let (mut state, reference) = asked();
+    hear(&mut state, snapshot(&[theirs("s1"), theirs("s8")]));
+    assert!(waiting(&state));
+    hear(&mut state, snapshot(&[theirs("s1"), theirs("s8"), with(theirs("s9"), "ref", json!(reference))]));
+    assert!(!waiting(&state));
+    assert_eq!(state.opened(), Some("abcd1234_s9"));
+}
+
+/// says it may not have started when this computer’s server is found again without it
+#[test]
+fn a_server_found_again_without_the_session_says_it_may_not_have_started() {
+    let (mut state, _) = asked();
+    hear(&mut state, linked_hello(&[theirs("s8")]));
+    assert!(!waiting(&state));
+    let words = (crate::words::t().composer.launcher.may_not_have_started)("Studio");
+    assert_eq!(state.desk.ui().toasts.last().map(|toast| &toast.text), Some(&words));
+}
+
+/// opens it when this computer’s server, found again, already has it
+#[test]
+fn a_server_found_again_with_the_session_opens_it() {
+    let (mut state, reference) = asked();
+    hear(&mut state, linked_hello(&[with(theirs("s9"), "ref", json!(reference))]));
+    assert!(!waiting(&state));
+    assert_eq!(state.opened(), Some("abcd1234_s9"));
+    assert!(state.desk.ui().toasts.is_empty());
+}
+
+/// waits no more once the machine cannot be worked with
+#[test]
+fn a_machine_that_cannot_be_worked_with_ends_the_wait() {
+    let (mut state, _) = asked();
+    hear(&mut state, json!({ "t": "machines", "machines": [{ "id": M, "name": "Studio", "state": "older" }] }));
+    assert!(!waiting(&state));
+    assert_ne!(state.opened(), Some("abcd1234_s9"));
+}
+
+/// asks before trusting a folder of the machine, and sends the answer there
+#[test]
+fn a_folder_of_a_machine_is_asked_about_and_answered_there() {
+    let (mut state, _) = asked();
+    hear(&mut state, trust_needed(Some(M)));
+    assert_eq!(state.desk.ui().trust.as_ref().expect("a question").machine.as_deref(), Some(M));
+    let effects = state.answer_trust(Some(crate::protocol::Trust::Folder));
+    let create = sent(&effects, "create")[0].clone();
+    assert_eq!((create["machine"].as_str(), create["options"]["trust"].as_str()), (Some(M), Some("folder")));
+    hear(&mut state, asked_for("s9", create["options"]["ref"].as_str().expect("an id")));
+    assert_eq!(state.opened(), Some("abcd1234_s9"));
+}
+
+/// waits no more once the trust is refused
+#[test]
+fn a_refused_trust_ends_the_wait_for_a_machine() {
+    let (mut state, _) = asked();
+    hear(&mut state, trust_needed(Some(M)));
+    let effects = state.answer_trust(None);
+    assert!(effects.send.is_empty() && !waiting(&state));
+}
+
+/// keeps waiting while a session is started on this computer, whose own trust is asked here
+#[test]
+fn a_session_started_here_leaves_the_wait_for_a_machine() {
+    let (mut state, reference) = asked();
+    state.act(|desk| desk.create(options("/srv/app"), None));
+    hear(&mut state, trust_needed(None));
+    assert_eq!(state.desk.ui().trust.as_ref().expect("a question").machine, None);
+    let effects = state.answer_trust(Some(crate::protocol::Trust::Folder));
+    assert!(sent(&effects, "create")[0].get("machine").is_none(), "{:?}", effects.send);
+    hear(&mut state, asked_for("s9", &reference));
+    assert_eq!(state.opened(), Some("abcd1234_s9"));
+}
+
+/// takes no question of trust from a machine nothing was asked of
+#[test]
+fn a_machine_nothing_was_asked_of_asks_no_trust() {
+    let mut state = State::default();
+    hear(&mut state, linked_hello(&[]));
+    state.act(|desk| desk.create(options("/srv/app"), None));
+    hear(&mut state, trust_needed(Some(M)));
+    assert!(state.desk.ui().trust.is_none());
+}
+
+/// when a session just asked for is opened: one of the other computer appearing meanwhile is not it
+#[test]
+fn a_session_of_the_other_computer_is_not_the_one_just_asked_for() {
+    let mut state = State::default();
+    hear(&mut state, linked_hello(&[]));
+    hear(&mut state, snapshot(&[theirs("s1")]));
+    state.act(|desk| desk.create(options("/work/app"), None));
+    let opened = state.opened().map(str::to_owned);
+    hear(&mut state, json!({ "t": "session", "session": theirs("new") }));
+    assert_eq!(state.opened(), opened.as_deref());
+    hear(&mut state, json!({ "t": "session", "session": session("new") }));
+    assert_eq!(state.opened(), Some("new"));
+    state.act(|desk| desk.duplicate("abcd1234_s1"));
+    hear(&mut state, json!({ "t": "session", "session": session("other") }));
+    hear(&mut state, json!({ "t": "session", "session": theirs("copy") }));
+    assert_eq!(state.opened(), Some("abcd1234_copy"));
+}
+
+/// are asked of that machine, and the panel knows whose they are
+#[test]
+fn the_branches_of_a_machine_are_asked_of_it() {
+    let mut state = State::default();
+    hear(&mut state, linked_hello(&[]));
+    hear(&mut state, snapshot(&[theirs("s1")]));
+    let (_, effects) = state.act(|desk| desk.open_branches(Some("/work/app"), Some(M)));
+    assert_eq!(state.desk.ui().branches_for, Some(("/work/app".into(), Some(M.into()))));
+    assert_eq!(sent(&effects, "branches")[0]["machine"], M);
+    let (_, effects) = state.act(|desk| desk.open_branches(Some("/work/app"), None));
+    assert_eq!(state.desk.ui().branches_for, Some(("/work/app".into(), None)));
+    assert!(sent(&effects, "branches")[0].get("machine").is_none());
+    state.act(|desk| desk.open_branches(None, None));
+    assert_eq!(state.desk.ui().branches_for, None);
 }

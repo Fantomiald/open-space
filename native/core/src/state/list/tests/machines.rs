@@ -4,34 +4,6 @@
 //! Asking a machine for a session, waiting for it and answering its trust question are what the user opens and asks,
 //! kept in `state/desk/`, not in this folder:
 
-// not carried: brings a window back after a reload, once the machine says its sessions
-// because: the windows remembered between two starts are what is open, kept in state/desk/
-// not carried: when a session just asked for is opened: one of the other computer appearing meanwhile is not it
-// because: asking for a session and opening it when it appears is state/desk/
-// not carried: are asked of that machine, and the panel knows whose they are
-// because: opening the branches panel and asking for its rows is state/desk/
-// not carried: names the machine, and waits until the session it asked for shows there
-// because: the request for a session and its wait are state/desk/
-// not carried: waits on through an error about anything else, of that machine or of this computer
-// because: the request for a session and its wait are state/desk/
-// not carried: waits no more once its request is refused, by the machine or by this computer
-// because: the request for a session and its wait are state/desk/
-// not carried: is not taken for another the machine says once the link is back
-// because: the request for a session and its wait are state/desk/
-// not carried: says it may not have started when this computer’s server is found again without it
-// because: the request for a session and its wait are state/desk/
-// not carried: opens it when this computer’s server, found again, already has it
-// because: the request for a session and its wait are state/desk/
-// not carried: waits no more once the machine cannot be worked with
-// because: the request for a session and its wait are state/desk/
-// not carried: asks before trusting a folder of the machine, and sends the answer there
-// because: the trust question of a session asked for is state/desk/
-// not carried: waits no more once the trust is refused
-// because: the trust question of a session asked for is state/desk/
-// not carried: keeps waiting while a session is started on this computer, whose own trust is asked here
-// because: the trust question of a session asked for is state/desk/
-// not carried: takes no question of trust from a machine nothing was asked of
-// because: the trust question of a session asked for is state/desk/
 
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};

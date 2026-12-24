@@ -161,6 +161,7 @@ fn a_copy_that_was_refused_is_not_ticked() {
     assert!(rt.state.media.copies.is_empty());
 }
 
+/// marks the shell blocks that get a Run button, so their code makes room for it
 #[test]
 fn a_shell_block_is_pasted_and_run_only_with_shift() {
     let mut rt = shown("```console\n$ ls -l\ntotal 0\n```\n\n```rs\nfn main() {}\n```");
@@ -267,4 +268,25 @@ fn only_a_whole_color_has_a_square() {
     for code in ["abc", "#ab", "#abcde", "#ggg", "#123 ", "#éa"] {
         assert_eq!(hex_color(code), None, "{code}");
     }
+}
+
+/// gives every code block a copy button, its code escaped
+#[test]
+fn every_code_block_has_a_copy_button_and_inline_code_none() {
+    let mut rt = shown("```js\nif (a < b) run();\n```\n\nun `mot`");
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    assert!(rt.find("m-0-code-1-copy").is_none() && rt.find("m-1-code-0-copy").is_none(), "not inline code");
+    click(&mut rt, "m-0-code-0-copy");
+    assert_eq!(clipboard.text().as_deref().map(|text| &**text), Some("if (a < b) run();"));
+}
+
+/// shows the sessions named with "@" and the bare addresses as links
+#[test]
+fn a_bare_address_is_a_link_and_an_email_names_no_session() {
+    let mut rt = shown("*ok* voit https://a.example/x?y=1");
+    click_text(&mut rt, "https://a.example/x?y=1");
+    assert_eq!(rt.take_url_requests().iter().map(|url| url.as_str().to_owned()).collect::<Vec<_>>(), ["https://a.example/x?y=1"]);
+    let names = Names::new(&["Alpha".to_owned()]);
+    assert_eq!(named("@Alpha, ana@Alpha.example", &names).len(), 1);
 }
