@@ -162,9 +162,10 @@ places! {
     files: screens::files::Files,
     claude_views: screens::claude_views::ClaudeViews,
     pages: screens::pages::Pages,
-    palette: screens::palette::Palette,
     usage: screens::usage::Usage,
     board: screens::board::Board,
+    // after the dialogs it can be opened over
+    palette: screens::palette::Palette,
     onboarding: screens::onboarding::Onboarding,
     aquarium: screens::decoration::aquarium::Aquarium,
     ground: screens::decoration::ground::Ground,
