@@ -598,3 +598,87 @@ fn made_larger_the_window_carried_and_the_gutter_stay_under_the_pointer() {
     let moved = middle(rect(&rt, "gutter-column-b")).0 - x;
     assert!((moved - 40.0).abs() <= 2.0, "{moved}");
 }
+
+/// "b" left free over "a", also free: both fields, the corner of "a" and a gutter are under blank parts of "b".
+fn two_free() -> Window {
+    let mut rt = window(&["a", "b", "c", "d"]);
+    let mut place = |id: &'static str, rect| rt.update(|app, tx| app.act(tx, |desk| desk.place_window(id, rect)));
+    place("a", Rect { left: 0.1, top: 0.1, width: 0.5, height: 0.7 });
+    place("b", Rect { left: 0.2, top: 0.2, width: 0.5, height: 0.7 });
+    draw(&mut rt);
+    rt
+}
+
+#[test]
+fn nothing_goes_through_a_free_window_to_what_it_covers() {
+    let mut rt = two_free();
+    let (a, b) = (rect(&rt, "slot-a"), rect(&rt, "slot-b"));
+    let inside = |x: f32, y: f32| x > b[0] && x < b[0] + b[2] && y > b[1] && y < b[1] + b[3];
+
+    // a click over the field of the window under it, then typing
+    let field = rect(&rt, "s-a/composer/scroll/message");
+    let y = middle(field).1;
+    let xs: Vec<f32> = (4..b[2] as usize).step_by(4).map(|at| b[0] + at as f32).filter(|x| *x > field[0] && *x < field[0] + field[2]).collect();
+    for x in [xs[0], xs[xs.len() / 2], xs[xs.len() - 1]] {
+        assert!(inside(x, y));
+        press(&mut rt, (x, y));
+        key(&mut rt, Key::Text("x".into()));
+    }
+    assert_eq!((rt.state.message_box.text("a"), rt.state.state.opened()), ("", Some("b")));
+
+    // the hidden corner, and the gutter of the grid
+    let corner = (a[0] + a[2], a[1] + a[3]);
+    assert!(inside(corner.0, corner.1));
+    drag(&mut rt, corner, (corner.0 + 50.0, corner.1 + 30.0));
+    let gutter = rect(&rt, "gutter-column-d");
+    let at = (middle(gutter).0, b[1] + b[3] / 2.0);
+    assert!(inside(at.0, at.1));
+    let docked = rect(&rt, "slot-d");
+    for step in 0..12 {
+        let from = (at.0, b[1] + 20.0 + step as f32 * 50.0);
+        drag(&mut rt, from, (from.0 + 40.0, from.1));
+    }
+    assert!(near(rect(&rt, "slot-a"), a) && near(rect(&rt, "slot-b"), b) && near(rect(&rt, "slot-d"), docked));
+}
+
+#[test]
+fn the_wheel_over_a_free_window_leaves_the_one_under_it_where_it_was() {
+    let mut rt = one_free();
+    let events: Vec<Value> = (1..=40).map(|seq| json!({ "seq": seq, "ev": { "k": "say", "who": "chef", "text": format!("## Part {seq}\n\n- one\n- two") } })).collect();
+    hears(&mut rt, &json!({ "t": "log", "sessionId": "a", "events": events }));
+    draw(&mut rt);
+    rt.set_wheel_glide(false);
+    let [x, y, _, h] = rect(&rt, "slot-b");
+    // over its thread, which has nothing to scroll, and over its padding
+    for at in [(x + 100.0, y + h / 2.0), (x + 4.0, y + h - 30.0), (x + 4.0, y + h / 2.0)] {
+        rt.wheel(at.0, at.1, 900.0);
+        draw(&mut rt);
+        assert_eq!(rt.scroll_at_bottom("feed-a"), Some(true), "{at:?}");
+    }
+}
+
+#[test]
+fn what_is_dragged_back_where_it_was_taken_is_as_it_was() {
+    let there_and_back = |rt: &mut Window, (x, y): (f32, f32)| {
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(1.0 / 60.0);
+        for to in [90.0, 0.0] {
+            rt.pointer_move(x + to, y);
+            draw(rt);
+        }
+        rt.pointer_up(x, y);
+        draw(rt);
+    };
+    let mut rt = window(&["a", "b"]);
+    let before = rect(&rt, "slot-b");
+    let at = middle(rect(&rt, "gutter-column-b"));
+    there_and_back(&mut rt, at);
+    assert!(near(rect(&rt, "slot-b"), before));
+
+    let mut rt = one_free();
+    let kept = free(&rt, "b");
+    let [x, y, w, h] = rect(&rt, "slot-b");
+    there_and_back(&mut rt, (x + w, y + h / 2.0));
+    assert_eq!(free(&rt, "b"), kept);
+}

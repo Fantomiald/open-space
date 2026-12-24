@@ -127,11 +127,11 @@ fn pull(app: &mut Atrium, line: Line, drag: &mut Drag, tx: &mut Tx) {
     // the grid changed under the pointer: the gutter taken is no more
     let Some(gutter) = app.stack.gutter.clone() else { return };
     let by = if let Line::Column(_) = line { drag.dx } else { drag.dy };
-    let next = if drag.cancelled() { gutter.before.clone() } else { Some(moved(line, &gutter.columns, gutter.before.as_ref(), Some(f64::from(by)), app.stack.area())) };
-    if by != 0.0 || drag.cancelled() {
-        tx.instant();
-        app.act(tx, |desk| desk.resize_grid(next));
-    }
+    // back where it was taken, or never moved: as before
+    let next =
+        if drag.cancelled() || by == 0.0 { gutter.before.clone() } else { Some(moved(line, &gutter.columns, gutter.before.as_ref(), Some(f64::from(by)), app.stack.area())) };
+    tx.instant();
+    app.act(tx, |desk| desk.resize_grid(next));
     if drag.phase == Phase::Up {
         app.stack.gutter = None;
     }

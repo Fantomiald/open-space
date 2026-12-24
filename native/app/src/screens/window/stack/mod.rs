@@ -230,7 +230,10 @@ fn pull(app: &mut Atrium, id: &str, edge: Edge, held: &mut Drag, tx: &mut Tx) {
         return;
     }
     let Some(pull) = &mut app.stack.pull else { return };
-    if (held.dx, held.dy) != (0.0, 0.0) {
+    if (held.dx, held.dy) == (0.0, 0.0) {
+        // back where it was taken, or never moved: the magnets have no say
+        (pull.rect, pull.guides) = (pull.start, vec![]);
+    } else {
         let size = scene.size();
         let pulled = clamp_box(resize_box(pull.start, edge, f64::from(held.dx), f64::from(held.dy)), size);
         let mods = tx.mods();
@@ -381,6 +384,11 @@ impl Stack {
                 let place = el().key("place").a11y_hidden().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
                 slot = slot.child(place.radius(sizes::RADIUS_LG).border(sizes::BORDER, c.border).border_dash(3.0, 3.0).fill(c.tint_1));
             }
+        }
+        if floating {
+            // what is only painted lets the pointer through: behind what the window holds, this keeps it from the ones under
+            let back = el().key("back").a11y_hidden().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).hit().cursor(Cursor::Default);
+            slot = slot.child(back.on_press(|_: &mut Atrium, _: &mut Tx| {}).focusable(false));
         }
         slot = slot.child(window);
         if id == LAUNCHER || id.is_empty() || !movable(app) {
