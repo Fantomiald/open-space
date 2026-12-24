@@ -101,16 +101,25 @@ impl SessionManager {
         let home = self.deps.home().to_string_lossy().into_owned();
         let words = &st().prompt;
         let runs = pipelines.iter().map(|(run, lead, mention)| {
-            if lead.wake() { (words.mention_pipeline)(mention, &run.name, &lead.shown_name(), &lead.address_name()) } else { (words.mention_asleep)(mention, &lead.shown_name()) }
+            if lead.wake() {
+                (words.mention_pipeline)(mention, &run.name, &lead.shown_name(), &write_to(&lead.address_name()))
+            } else {
+                (words.mention_asleep)(mention, &lead.shown_name())
+            }
         });
         let sessions = found.iter().map(|(session, info, mention)| {
             if session.wake() {
                 let by_tag = !is_named_by(mention, Named { tags: &[], ..named(info) });
-                (words.mention)(mention, &session.shown_name(), &shortened(&info.cwd, &home), &session.address_name(), by_tag)
+                (words.mention)(mention, &session.shown_name(), &shortened(&info.cwd, &home), &write_to(&session.address_name()), &session.address_name(), by_tag)
             } else {
                 (words.mention_asleep)(mention, &session.shown_name())
             }
         });
         runs.chain(sessions).collect::<Vec<_>>().join("\n")
     }
+}
+
+/// How a session writes to another through Claude Code's own tool.
+fn write_to(address: &str) -> String {
+    format!("SendMessage, to: \"{address}\"")
 }

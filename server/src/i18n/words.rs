@@ -108,6 +108,10 @@ pub struct ServerDictionary {
     pub server: Server,
     pub console: Console,
     pub workers: Workers,
+    pub rewind: Rewind,
+    pub checkpoints: Checkpoints,
+    pub tools: Tools,
+    pub simulator: Simulator,
 }
 
 pub struct Prompt {
@@ -125,7 +129,7 @@ pub struct Prompt {
     pub identity: fn(&str, &str, &str, bool, bool, bool) -> String,
     pub idle_compact: &'static str,
     pub mention_pipeline: fn(&str, &str, &str, &str) -> String,
-    pub mention: fn(&str, &str, &str, &str, bool) -> String,
+    pub mention: fn(&str, &str, &str, &str, &str, bool) -> String,
     pub mention_asleep: fn(&str, &str) -> String,
     pub attached: fn(&[String]) -> String,
     pub rename: fn(&str) -> String,
@@ -146,6 +150,14 @@ pub struct Prompt {
     pub run_name: fn(&str) -> String,
     pub webhook_data: fn(&str) -> String,
     pub script_output: fn(&str) -> String,
+    pub show_result: &'static str,
+    pub mention_tool: fn(&str, &str, bool) -> String,
+    pub mention_github: fn(&str) -> String,
+    pub mac_apps_on: &'static str,
+    pub tool_connected: fn(&str) -> String,
+    pub tool_not_connected: fn(&str) -> String,
+    pub from_session: fn(&str, &str) -> String,
+    pub files_moved_on: &'static str,
 }
 
 pub struct PromptTester {
@@ -169,6 +181,7 @@ impl PromptTester {
 pub struct Limit {
     pub resume: fn(f64) -> String,
     pub paused: fn(&str) -> String,
+    pub signed_in: &'static str,
 }
 
 pub struct Handoff {
@@ -303,6 +316,8 @@ pub struct SessionsStopped {
     pub compacted: &'static str,
     pub moved: &'static str,
     pub for_room: &'static str,
+    pub rewound: &'static str,
+    pub signed_in: &'static str,
 }
 
 pub struct Worktree {
@@ -434,6 +449,7 @@ pub struct Mods {
     pub request: fn(&str) -> String,
     pub change: fn(&str) -> String,
     pub mcp: ModsMcp,
+    pub services: ModsServices,
 }
 
 pub struct ModsMcp {
@@ -443,6 +459,11 @@ pub struct ModsMcp {
     pub too_many_dashboards: fn(f64) -> String,
     pub no_dashboard_name: &'static str,
     pub unknown_tiles: fn(&[String], &[String]) -> String,
+    pub unreached: fn(bool) -> &'static str,
+    pub no_action: fn(&str, &[String]) -> String,
+    pub bad_name: &'static str,
+    pub bad_save: fn(f64) -> String,
+    pub to_fill: &'static str,
 }
 
 pub struct Agents {
@@ -812,6 +833,7 @@ pub struct Triggers {
     pub trust_needed: fn(&str) -> String,
     pub errors: TriggersErrors,
     pub mcp: TriggersMcp,
+    pub linked_keys: fn(&[String]) -> String,
 }
 
 pub struct TriggersHookChoices {
@@ -972,6 +994,26 @@ pub struct TriggersMcp {
     pub site_already_kept: fn(&str) -> String,
     pub too_many_sites: fn(f64) -> String,
     pub switching_browser: &'static str,
+    pub send_self: &'static str,
+    pub send_from_run: &'static str,
+    pub send_freer: fn(&str) -> String,
+    pub send_to_lead: &'static str,
+    pub only_own: &'static str,
+    pub not_from_automation: &'static str,
+    pub planning: &'static str,
+    pub no_before: &'static str,
+    pub no_catalog_mod: fn(&str, &[String]) -> String,
+    pub no_machine: fn(&str, &[String]) -> String,
+    pub no_start: &'static str,
+    pub bad_shortcuts: &'static str,
+    pub bad_rail_hidden: fn(&[String]) -> String,
+    pub mac_not_confirmed: &'static str,
+    pub mac_already_on: &'static str,
+    pub mac_turning_on: fn(&[String]) -> String,
+    pub tool_not_offered: fn(&str, &[String]) -> String,
+    pub tool_already: fn(&str) -> String,
+    pub tool_opened: fn(&str) -> String,
+    pub result: TriggersMcpResult,
 }
 
 pub struct Scripts {
@@ -1054,6 +1096,8 @@ pub struct Messengers {
     pub reset: &'static str,
     pub help: &'static str,
     pub commands: MessengersCommands,
+    pub use_mac_apps: &'static str,
+    pub connect_tool: &'static str,
 }
 
 pub struct MessengersDecided {
@@ -1219,6 +1263,8 @@ pub struct Machines {
     pub offline: fn(&str) -> String,
     pub not_there: fn(&str) -> String,
     pub gone: &'static str,
+    pub start_unknown: fn(&str) -> String,
+    pub trust_there: fn(&str) -> String,
 }
 
 pub struct TagRules {
@@ -1247,6 +1293,7 @@ pub struct Forges {
     pub summary: fn(f64, &str, &[String], &str) -> String,
     pub wake: fn(&str) -> String,
     pub told: fn(&str, &str) -> String,
+    pub shown: fn(f64, &str, &[String]) -> String,
 }
 
 pub struct ForgesNames {
@@ -1273,6 +1320,7 @@ pub struct ForgesNews {
     pub commented: &'static str,
     pub merged: &'static str,
     pub closed: &'static str,
+    pub conflicts: &'static str,
 }
 
 impl ForgesNews {
@@ -1284,6 +1332,7 @@ impl ForgesNews {
             "approved" => Some(self.approved),
             "changesRequested" => Some(self.changes_requested),
             "commented" => Some(self.commented),
+            "conflicts" => Some(self.conflicts),
             "merged" => Some(self.merged),
             "closed" => Some(self.closed),
             _ => None,
@@ -1398,6 +1447,8 @@ impl ComputerDriver {
 
 pub struct Server {
     pub stopping_retry: &'static str,
+    /// for what a page may ask and no part of the server answers yet
+    pub not_yet: &'static str,
     pub name_taken: fn(&str, &str) -> String,
 }
 
@@ -1486,4 +1537,109 @@ pub struct WorkersRefuse {
     pub no_worker: fn(&str) -> String,
     pub no_image_agent: &'static str,
     pub prompt: &'static str,
+}
+
+pub struct Rewind {
+    pub gone: &'static str,
+    pub compacted: &'static str,
+    pub not_found: &'static str,
+    pub team: &'static str,
+    pub no_files: &'static str,
+    pub files_stay: fn(&str) -> String,
+}
+
+pub struct Checkpoints {
+    pub working: fn(&str) -> String,
+    pub gone: &'static str,
+    pub elsewhere: &'static str,
+    pub interrupted: fn(&str) -> String,
+    pub undone: fn(&str) -> String,
+    pub too_big: fn(f64) -> String,
+    pub too_big_to_keep: fn(f64) -> String,
+    pub not_repo: &'static str,
+    pub failed: fn(&str) -> String,
+    pub off: &'static str,
+    pub shared: fn(&[String]) -> String,
+    pub not_kept: fn(&[String], f64) -> String,
+}
+
+pub struct Tools {
+    pub unknown: &'static str,
+    pub taken: fn(&str) -> String,
+    pub failed: &'static str,
+    pub too_many: &'static str,
+    pub signed_out: fn(&str) -> String,
+    pub unreachable: fn(&str) -> String,
+    pub back: ToolsBack,
+}
+
+pub struct ModsServices {
+    pub disconnected: &'static str,
+    pub unknown: fn(&str) -> String,
+    pub unreachable: &'static str,
+    pub said: fn(&str, &str) -> String,
+    pub sentry_reads: &'static str,
+    pub jira_reads: &'static str,
+    pub linear_reads: &'static str,
+    pub jira_no_site: &'static str,
+    pub missing: fn(&str) -> String,
+    pub no_gh: &'static str,
+    pub no_field: fn(&str, &[String]) -> String,
+    pub bad_value: fn(&str, &[String]) -> String,
+    pub no_move: fn(&str, &[String]) -> String,
+}
+
+pub struct TriggersMcpResult {
+    pub same_image: &'static str,
+    pub no_title: &'static str,
+    pub no_items: &'static str,
+    pub too_many: &'static str,
+    pub not_visual: &'static str,
+    pub no_proof: &'static str,
+    pub one_card: &'static str,
+    pub not_found: &'static str,
+}
+
+pub struct Simulator {
+    pub failed: fn(&str) -> String,
+    pub none: &'static str,
+    pub no_device: &'static str,
+    pub taken: fn(&str) -> String,
+    pub not_started: fn(&str, &str) -> String,
+    pub outside: fn(f64, f64) -> String,
+    pub no_back: &'static str,
+    pub no_fold: &'static str,
+    pub no_app: &'static str,
+    pub push_refused: &'static str,
+    pub wrong_setting: fn(&str) -> String,
+    pub launch_first: &'static str,
+    pub half_set: fn(&[String], &str, &str) -> String,
+    pub element_gone: &'static str,
+    pub element_offscreen: &'static str,
+    pub no_elements: &'static str,
+    pub same_name: &'static str,
+    pub no_place: &'static str,
+    pub not_yours: &'static str,
+    pub unknown_app_action: &'static str,
+    pub unknown_state_action: &'static str,
+    pub which_app: fn(&[String]) -> String,
+    pub log_is_data: &'static str,
+    pub screen_is_data: &'static str,
+    pub unknown_image: &'static str,
+    pub still_building: &'static str,
+    pub only_launched_here: &'static str,
+    pub no_log: &'static str,
+    pub planning: &'static str,
+    pub unknown_action: &'static str,
+}
+
+pub struct ToolsBack {
+    pub done: ToolsBackPage,
+    pub refused: ToolsBackPage,
+    pub unknown: ToolsBackPage,
+}
+
+pub struct ToolsBackPage {
+    pub title: &'static str,
+    pub text: &'static str,
 }
