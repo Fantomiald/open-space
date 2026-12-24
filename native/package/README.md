@@ -41,4 +41,4 @@ Version 2.7.1, 24 December 2026. Most of it is Node (about 115 MB unpacked).
 | Windows x64: installer | 49.5 MB |
 | Linux arm64: AppImage, deb | 77.4 MB, 59.9 MB (209 MB once installed) |
 
-The Electron app's are about 135 to 142 MB on macOS and 129 MB on Windows. Linux x64 is built by CI.
+The Electron app's are about 134 to 142 MB on macOS and 129 MB on Windows. Linux x64 is built by CI.
