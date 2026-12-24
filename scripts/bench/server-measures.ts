@@ -150,7 +150,7 @@ if (import.meta.main) {
   const { sides, rounds, steps, json } = optionsOrLeave();
   const here = throwaway();
   try {
-    const measured: Record<keyof typeof sides, Measured[]> = { base: [], branch: [] };
+    const measured: Record<keyof typeof sides, (Measured & { load: number })[]> = { base: [], branch: [] };
     for (let number = 1; number <= rounds; number++) {
       for (const side of number % 2 ? ['base', 'branch'] as const : ['branch', 'base'] as const) {
         const root = path.join(here.root, `round-${number}-${side}`);
@@ -160,7 +160,9 @@ if (import.meta.main) {
           children.push(child);
           return child;
         };
-        const figures = await measureServer({ ...here, root, run }, sides[side], { ...SETTINGS, steps });
+        // how busy the computer was: figures of a loaded one are read as such
+        const load = Math.round(os.loadavg()[0]! * 10) / 10;
+        const figures = { ...await measureServer({ ...here, root, run }, sides[side], { ...SETTINGS, steps }), load };
         for (const child of children) await here.stop(child);
         measured[side].push(figures);
         console.error(`round ${number}/${rounds}, ${side}: ${JSON.stringify(figures)}`);
