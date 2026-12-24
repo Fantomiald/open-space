@@ -3,7 +3,8 @@
 //
 //   node scripts/server-rs-linux.ts [arm64] [x64]
 //
-// What it builds is kept in the Docker volumes atrium-server-linux-*, so that the next run is short.
+// What it builds is kept in the Docker volumes atrium-server-linux-*, so that the next run is short. A processor that
+// is emulated is slow, and some tests of time and of missing programs fail there.
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -24,12 +25,14 @@ ENV PATH=/opt/node/bin:$PATH
 USER atrium
 `;
 
-// The stand-ins of the contract name node on their first line: they are given its whole path, and the server is started
+// The stand-ins of the contract are Node scripts: they are given node's whole path, and the server is started
 // through a script that takes that folder off its PATH.
 const TESTS = String.raw`set -eu
 tar -C /src --exclude=.git --exclude=node_modules --exclude=target --exclude=out --exclude=dist --exclude=release -cf - . | tar -C /work -xf -
 cd /work
 grep -rlF '#!/usr/bin/env node' contract server/fixtures | xargs sed -i 's|#!/usr/bin/env node|#!/opt/node/bin/node|g'
+# the agent added in the made up data folder is a script too
+sed -i 's|"customCommand": "node |"customCommand": "/opt/node/bin/node |' contract/office/settings.json
 cat > /work/without-node <<'EOF'
 #!/bin/sh
 PATH=$(printf %s "$PATH" | tr : '\n' | grep -vx /opt/node/bin | paste -sd:)

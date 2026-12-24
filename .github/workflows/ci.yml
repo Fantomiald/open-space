@@ -44,6 +44,11 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
       - run: npm run build
+      # contract/ on the server in Rust, after the build: a new mod starts from the kit of the page. Not on Windows yet:
+      # the stand-ins are scripts it does not run as they are, and the tests expect the paths and file modes of Unix.
+      - name: Contract on the Rust server
+        if: runner.os != 'Windows' && matrix.node == 24
+        run: cargo test --manifest-path server-rs/Cargo.toml --locked --test contract -- --ignored
       - name: Build Windows installers
         if: runner.os == 'Windows'
         run: npm run app:build && npx electron-builder --win --x64 --arm64 --publish never
