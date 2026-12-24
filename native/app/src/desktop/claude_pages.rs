@@ -85,7 +85,10 @@ pub struct ClaudePages {
 impl ClaudePages {
     fn problem_of(&self, key: &Key) -> Option<String> {
         let unfinished = self.unfinished.borrow().get(&key.account).cloned();
-        unfinished.or_else(|| self.pages.borrow().get(key).and_then(|page| page.problem.clone()))
+        let own = self.pages.borrow().get(key).and_then(|page| page.problem.clone());
+        // both: one must not hide the other
+        let said: Vec<String> = [own, unfinished].into_iter().flatten().collect();
+        (!said.is_empty()).then(|| said.join(" "))
     }
 
     fn opened(&self, key: &Key, result: Result<(), OpenUrlError>) {
@@ -1594,6 +1597,19 @@ mod tests {
         assert_eq!(rt.state.claude_pages.problem_of(&key("a")), None);
         frames(&mut rt, 2);
         assert!(!rt.state.claude_pages.pages.borrow()[&key("a")].failed, "the page is tried again");
+    }
+
+    #[test]
+    fn an_unfinished_sign_out_does_not_hide_a_browser_that_does_not_open() {
+        let mut rt = polled(framed_two_panels);
+        frames(&mut rt, 2);
+        rt.update(|app, _| {
+            sign_out_where(app, "one", false);
+            app.claude_pages.opened(&key("a"), Err(OpenUrlError::Failed("no browser".to_owned())));
+        });
+        let said = rt.state.claude_pages.problem_of(&key("a")).expect("said");
+        assert!(said.contains("no browser"), "{said}");
+        assert!(said.contains("You may still be signed in"), "{said}");
     }
 
     #[test]
