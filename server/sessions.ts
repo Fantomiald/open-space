@@ -321,7 +321,10 @@ export class SessionManager {
     this.resumeDue();
   }
 
-  /** The sessions the usage limit paused whose reset is a minute past resume; the timer is set for the next one. */
+  /**
+   * The sessions the usage limit paused whose reset is a minute past resume, and those another account can take since its
+   * own reset go on there; the timer is set for the next one.
+   */
   private resumeDue() {
     this.limitTimer = null;
     const now = this.now();
@@ -330,7 +333,7 @@ export class SessionManager {
       if (until !== undefined && until + LIMIT_RESUME_DELAY_MS <= now) {
         session.resumeAfterLimit();
         this.leaveLimitQuestion(session.snapshot().id);
-      }
+      } else if (until !== undefined && this.automaticRelays(session.snapshot()).length) this.fallBack(session.snapshot().id);
       const origin = session.snapshot().limitOrigin;
       if (origin?.backAt !== undefined && origin.backAt + LIMIT_RESUME_DELAY_MS <= now) this.originIsBack(session.snapshot().id, origin.agent);
     }
@@ -543,6 +546,7 @@ export class SessionManager {
     this.limitTimer = null;
     const pauses = [...this.sessions.values()].flatMap((session) => [session.pausedUntil ?? [], session.snapshot().limitOrigin?.backAt ?? []].flat());
     if (!pauses.length || this.stopping) return;
+    if ([...this.sessions.values()].some((session) => session.paused)) pauses.push(...this.accountResets());
     // already due: an agent to go back to that is not signed in, looked at again in a minute
     const next = Math.min(...pauses) + LIMIT_RESUME_DELAY_MS - this.now();
     this.limitTimer = setTimeout(() => this.resumeDue(), Math.min(MAX_TIMER_MS, next > 0 ? next : LIMIT_RESUME_DELAY_MS));
@@ -769,6 +773,19 @@ export class SessionManager {
   private accountOf(id: string, stored?: StoredInfo): string {
     const account = this.sessions.get(id)?.snapshot().account ?? stored?.account;
     return account && this.deps.accounts?.has(account) ? account : MAIN_ACCOUNT;
+  }
+
+  /** When each subscription at its limit takes sessions again (epoch ms): once the last of its full windows has reset. */
+  private accountResets(): number[] {
+    if (!this.deps.accountFallback?.()) return [];
+    return [MAIN_ACCOUNT, ...(this.deps.accounts?.ids() ?? [])].flatMap((account) => {
+      const quota = this.quotaOf(account);
+      if (!quota || this.deps.accounts?.onKey?.(account)) return [];
+      const full = [{ utilization: quota.fiveHour ?? 0, resetsAt: quota.resetsAt }, ...quota.windows].filter((window) => window.utilization >= FULL_ACCOUNT);
+      const last = Math.max(...full.map(({ resetsAt }) => (resetsAt === null ? Infinity : resetsAt < 1e12 ? resetsAt * 1000 : resetsAt)));
+      // one that has just reset still counts: the sessions go on a minute later
+      return Number.isFinite(last) && last + LIMIT_RESUME_DELAY_MS > this.now() ? [last] : [];
+    });
   }
 
   /** Whether an account's last usage says it is at its limit (or close): a window at `threshold` (90 %) or more that has not reset. */

@@ -3708,6 +3708,35 @@ describe('the Claude accounts', () => {
     await manager.shutdown();
   });
 
+  it('a session paused on a second account goes on on the first one as soon as that one resets, not at its own reset', async () => {
+    const dataDir = path.join(base, `data-accounts-${++counter}`);
+    mkdirSync(dataDir, { recursive: true });
+    const mainReset = RESET - 2 * 3_600_000;
+    writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify({ version: 1, sessions: [], commands: [], quota: { fiveHour: 1, resetsAt: mainReset, windows: [] } }));
+    let now = mainReset - 600_000;
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { manager, processes, find } = setup({}, dataDir, () => now, undefined, undefined, { accounts: accounts(), accountFallback: () => true });
+      await manager.init();
+      const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+      const byHand = await manager.create({ cwd: projectA(), text: 'go', account: '' });
+      manager.setAccount(byHand.id, 'taf');
+      assert.equal(find(id).account, 'taf', 'the first account is at its limit');
+      processes[0].feed('rate-limit-hit');
+      assert.equal(find(id).pausedUntil, RESET, 'both are: it waits');
+      const pass = async (ms: number) => { now += ms; mock.timers.tick(ms); for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve)); };
+      await pass(600_000);
+      assert.equal(find(id).pausedUntil, RESET, 'a minute is left after the reset');
+      await pass(60_000);
+      assert.equal(find(id).account, undefined, 'back on the first account');
+      assert.equal(find(id).pausedUntil, undefined);
+      assert.equal(configDir(processes.at(-1)!), undefined);
+      assert.match(processes.at(-1)!.sent[0] ?? '', /^La limite est repartie à zéro/);
+      assert.equal(find(byHand.id).account, 'taf', 'one chosen by hand is left alone');
+      await manager.shutdown();
+    } finally { mock.timers.reset(); }
+  });
+
   it('stays paused when no other account is signed in', async () => {
     const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(['']), accountFallback: () => true });
     await manager.init();
