@@ -50,6 +50,14 @@ ATRIUM_SERVER_CMD=/work/without-node npm run contract
 cargo build --manifest-path server-rs/Cargo.toml --release --locked
 `;
 
+/**
+ * How the container runs `script`: Docker passes Ctrl+C on to its first process alone, and a shell busy with a step
+ * would go on after it. This one only waits, so it can leave at once, and the container ends with it.
+ */
+export function interruptible(script: string): string[] {
+  return ['sh', '-c', 'trap "exit 130" INT TERM HUP; sh -c "$1" & wait $!', 'sh', script];
+}
+
 /** The newest version of glibc named in the symbols `objdump -T` lists, null when none is. */
 export function newestGlibc(symbols: string): string | null {
   const versions = [...symbols.matchAll(/GLIBC_(\d+\.\d+)/g)].map((found) => found[1]!);
@@ -89,7 +97,7 @@ function tryOn(name: string, platform: string): void {
   console.log(`\n== ${name}: clippy, tests, contract and release build`);
   docker(`${name}: the tests`, [...run, '--volume', `${ROOT}:/src:ro`, '--volume', target,
     '--volume', `atrium-server-linux-cargo-${name}:/usr/local/cargo/registry`, '--volume', `atrium-server-linux-npm-${name}:/home/atrium/.npm`,
-    '--env', 'CARGO_TARGET_DIR=/target', '--env', 'CARGO_PROFILE_DEV_DEBUG=0', image, 'sh', '-c', TESTS]);
+    '--env', 'CARGO_TARGET_DIR=/target', '--env', 'CARGO_PROFILE_DEV_DEBUG=0', image, ...interruptible(TESTS)]);
   const asked = newestGlibc(docker(`${name}: reading the program`, [...run, '--volume', `${target}:ro`, image, 'objdump', '-T', PROGRAM], KEPT));
   if (asked === null || newer(asked, OLDEST_GLIBC)) throw new Failure(`${name}: the program asks for glibc ${asked}, more than ${OLDEST_GLIBC}.`);
   for (const system of SYSTEMS) {

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { newestGlibc, newer, platforms } from './server-rs-linux.ts';
+import { interruptible, newestGlibc, newer, platforms } from './server-rs-linux.ts';
 
 const SCRIPT = fileURLToPath(new URL('server-rs-linux.ts', import.meta.url));
 
@@ -40,4 +41,19 @@ test('says in one line that Docker is missing', { skip: process.platform === 'wi
   const run = spawnSync(process.execPath, [SCRIPT, 'x64'], { encoding: 'utf8', env: { PATH: path.dirname(SCRIPT) } });
   assert.equal(run.status, 1);
   assert.equal(run.stderr, 'Docker is needed to try the server on Linux, and `docker` was not found.\n');
+});
+
+// Docker passes Ctrl+C on to the first process of the container alone: a shell that waits for a step would go on
+test('a signal ends the run at once, whatever step it is in', { skip: process.platform === 'win32', timeout: 10_000 }, async () => {
+  const [command, ...args] = interruptible('echo started; sleep 5; echo next');
+  const run = spawn(command!, args, { stdio: ['ignore', 'pipe', 'inherit'] });
+  let said = '';
+  run.stdout.on('data', (chunk) => { said += String(chunk); });
+  await once(run.stdout, 'data');
+  const asked = Date.now();
+  run.kill('SIGINT');
+  const [code] = await once(run, 'exit');
+  assert.equal(code, 130);
+  assert.ok(Date.now() - asked < 3000);
+  assert.equal(said, 'started\n');
 });
