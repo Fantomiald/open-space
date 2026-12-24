@@ -296,7 +296,7 @@ fn condition(page: &mut Page, at: usize, condition: &Condition, alone: bool) -> 
     let kinds = KINDS.map(|kind| Opt::new(kind, words.kinds.get(kind).unwrap_or_default())).into();
     let kind = page
         .select(&format!("rule-when-{at}"), words.when, kinds, Some(kind_of(&condition.is)), None, move |app, kind, _| set(app, at, |condition| *condition = blank(kind).into()));
-    let mut said = row().grow(1.0).min_w(0.0).flex_wrap().gap(8.0).items_center().child(narrow(kind, 150.0));
+    let mut said = row().grow(1.0).min_w(0.0).flex_wrap().gap(8.0).items_center().child(narrow(kind, 124.0));
     let mut under = vec![];
     let word = |word: &str| text(word.to_owned()).font(sizes::BODY).color(c.text_muted);
     match &condition.is {
@@ -328,7 +328,7 @@ fn condition(page: &mut Page, at: usize, condition: &Condition, alone: bool) -> 
                     }
                 });
             });
-            said = said.child(narrow(list, 190.0));
+            said = said.child(narrow(list, 160.0));
             if *state != RulePrState::None {
                 let targets = RULE_PR_TARGETS.map(|target| Opt::new(target.as_str(), words.pr_targets.get(target.as_str()).unwrap_or_default())).into();
                 let list = page.select(&format!("rule-target-{at}"), words.to, targets, Some(target.as_str()), None, move |app, picked, _| {
@@ -338,7 +338,7 @@ fn condition(page: &mut Page, at: usize, condition: &Condition, alone: bool) -> 
                         }
                     });
                 });
-                said = said.child(word(words.to).a11y_hidden()).child(narrow(list, 150.0));
+                said = said.child(word(words.to).a11y_hidden()).child(narrow(list, 160.0));
             }
         }
         RuleCondition::Run { state } => {
@@ -346,7 +346,7 @@ fn condition(page: &mut Page, at: usize, condition: &Condition, alone: bool) -> 
             let list = page.select(&format!("rule-run-{at}"), words.kinds.run, states, Some(state.as_str()), None, move |app, picked, _| {
                 set(app, at, |condition| condition.is = RuleCondition::Run { state: picked.into() });
             });
-            said = said.child(narrow(list, 190.0));
+            said = said.child(narrow(list, 160.0));
         }
         RuleCondition::Other => {}
     }

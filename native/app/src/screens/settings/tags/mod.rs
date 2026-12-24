@@ -11,6 +11,9 @@ mod sentence;
 #[cfg(test)]
 mod tests;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use atrium_core::protocol::{ClientMessage, CodeRepo, Preferences, RuleAction, RuleActionKind, RuleCondition, RuleTextField, SavedTag, Session, TagRules};
 use atrium_core::rules::js;
 use atrium_core::rules::tag_rules::{RuleSubject, SeenFolder, WorktreeBranch, seen_repos};
@@ -65,6 +68,8 @@ pub struct Tags {
     /// the settings are on the rules, and the rule last made from a session
     there: bool,
     came: Option<RuleDraft>,
+    /// how many sessions each rule touches, by its id: counted again once a rule or a session changed
+    hits: RefCell<HashMap<String, usize>>,
     /// of the rules, none until they are drawn
     width: Option<f32>,
     /// what a field writes in during the frame that closes it
@@ -124,6 +129,7 @@ fn change(app: &mut Atrium, tx: &mut Tx, edit: impl FnOnce(&mut Kept)) {
         app.tags.follow();
     }
     app.tags.rules.clone_from(&next.rules);
+    app.tags.hits.borrow_mut().clear();
     settings::change(app, tx, |now| {
         if rules {
             now.tag_rules = Some(next.rules);
@@ -167,6 +173,7 @@ fn told(app: &mut Atrium, tx: &mut Tx) {
         editing.follow(&rules);
     }
     app.tags.rules = rules;
+    app.tags.hits.borrow_mut().clear();
     // a name being typed must not move: read again once it is left
     if said == app.tags.read || tx.focus_within(saved::ROWS) {
         return;
@@ -253,7 +260,6 @@ struct Subject<'a> {
     rule: RuleSubject,
 }
 
-// ponytail: read again at each drawing; kept from one to the next if thousands of sessions with many rules make it slow
 fn subjects(app: &Atrium) -> Vec<Subject<'_>> {
     let all = app.state.sessions().iter().filter(|session| session.team.is_none());
     all.map(|session| Subject {
@@ -287,6 +293,7 @@ impl Place for Tags {
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         match change {
             Change::Store(store::Change::Preferences) => told(app, tx),
+            Change::Store(store::Change::Sessions | store::Change::Session(_)) => app.tags.hits.borrow_mut().clear(),
             Change::Desk(desk::Change::Dialogs) => {
                 if !app.state.desk.ui().settings_open {
                     name_left(app, tx);

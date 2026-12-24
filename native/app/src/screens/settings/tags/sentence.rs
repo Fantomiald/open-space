@@ -112,6 +112,7 @@ pub fn sentence(when: &[RuleCondition], actions: &[RuleAction], theme: &Theme) -
     for (at, piece) in pieces(when, actions).into_iter().enumerate() {
         let plain = |words: &str, ink| text(words.to_owned()).font(sizes::BODY).color(ink).wrap().shrink();
         let (drawn, words) = match piece {
+            Piece::Word(words) if words == "→" => (plain(&words, c.text_muted).px(2.0), words),
             Piece::Word(words) => (plain(&words, c.text_muted), words),
             Piece::Plain(words) => (plain(&words, c.text), words),
             Piece::Value(words) => {

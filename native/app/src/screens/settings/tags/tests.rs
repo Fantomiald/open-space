@@ -233,6 +233,8 @@ fn a_rule_is_tried_on_the_sessions_there_while_it_is_written() {
     let mut desk = Desk::new(two_rules(), json!([{ "name": "Acme", "hint": "" }]));
     let words = &t().settings.rules;
     assert!(desk.says(&(words.hits)(1.0)) && desk.says(&(words.hits)(2.0)), "each rule says how many it touches");
+    desk.hears(json!({ "t": "session", "session": session("dan", "New here", Some(WEB), json!({})) }));
+    assert!(desk.says(&(words.hits)(3.0)), "and one more once there is one more");
     desk.click("rules-template-ticket");
     desk.writes("rule-text-0", "proj");
     desk.picks("rule-value-0", "Acme");

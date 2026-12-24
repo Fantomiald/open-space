@@ -378,7 +378,8 @@ fn own(page: &mut Page) -> Vec<El> {
             continue;
         }
         let reached = |subject: &&Subject| rule_reach(&page.kept.rules, &rule.when, &rule.actions, Some(&rule.id), &subject.rule, &relative) == Reach::Yes;
-        let hits = if rule.on { page.subjects.iter().filter(reached).count() } else { 0 };
+        let count = || page.subjects.iter().filter(reached).count();
+        let hits = if rule.on { *page.app.tags.hits.borrow_mut().entry(rule.id.clone()).or_insert_with(count) } else { 0 };
         let (toggled, moved, removed) = (rule.id.clone(), rule.id.clone(), rule.id.clone());
         let toggle = move |kept: &mut Kept, on| {
             if let Some(rule) = kept.rules.rules.iter_mut().find(|rule| rule.id == toggled) {

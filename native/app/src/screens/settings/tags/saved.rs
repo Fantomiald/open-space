@@ -75,7 +75,7 @@ fn tag_row(app: &Atrium, at: usize, tag: &SavedTag) -> El {
     let words = &t().settings.prefs.rows.saved_tags;
     let count = app.state.sessions().iter().filter(|session| has_tag(session.tags.as_deref().unwrap_or_default(), &tag.name)).count();
     let count = if js::trim(&tag.name).is_empty() { String::new() } else { count.to_string() };
-    let dot = el().size(6.0, 6.0).radius(3.0).fill(theme.tag_dot(tags::hue(&tag.name)));
+    let dot = el().size(7.0, 7.0).radius(2.0).fill(theme.tag_dot(tags::hue(&tag.name)));
     let up = (at > 0).then(|| {
         icon_button(format!("tag-up-{at}"), (words.up)(&tag.name), icons::chevron_up()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
             name_left(app, tx);
