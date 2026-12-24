@@ -17,6 +17,11 @@ pub(super) const INPUT_EVERY: f64 = 30_000.0;
 /// They are away once they did nothing for this long (`AWAY_MS`, shared/absence.ts).
 pub(super) const AWAY: f64 = 15.0 * 60_000.0;
 
+/// Away for this long (`ABSENCE_MS`), they are told what happened: before anything is seen, the server has this long to say
+/// it (`RECAP_WAIT_MS`, src/App.tsx).
+const ABSENCE: f64 = 2.0 * 3_600_000.0;
+const RECAP_WAIT: f64 = 1_500.0;
+
 #[derive(Default)]
 pub(super) struct Presence {
     /// the main window has the keyboard of the system, as it was last drawn
@@ -28,6 +33,8 @@ pub(super) struct Presence {
     input_at: f64,
     /// when they last did, none before the first frame
     touched: Option<f64>,
+    /// when they came back from a long absence
+    back: Option<f64>,
     /// what the state was told: the window is on screen, the user is here
     state: Option<(bool, bool)>,
     /// added to the clock by the tests
@@ -76,6 +83,9 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) -> f64 {
     let turned = me.told != front;
     // coming back to a window is doing something
     if touched || turned && front || me.touched.is_none() {
+        if me.touched.is_some_and(|before| now - before >= ABSENCE) {
+            me.back = Some(now);
+        }
         me.touched = Some(now);
     }
     if live && (turned || touched && front && !device && now - me.input_at >= INPUT_EVERY) {
@@ -88,7 +98,11 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) -> f64 {
     }
     let me = &mut app.root.presence;
     let left = AWAY - (now - me.touched.unwrap_or(now));
-    let here = left > 0.0;
+    let waits = me.back.map(|back| RECAP_WAIT - (now - back)).filter(|waits| *waits > 0.0);
+    if let Some(waits) = waits {
+        tx.wake_after(Duration::from_secs_f64(waits / 1000.0));
+    }
+    let here = left > 0.0 && waits.is_none();
     // (a window that never had the keyboard has nobody to see leave)
     if here && live && (me.in_front || me.input_at > 0.0) {
         // nobody draws a window at rest: it is woken to see that they left, before the next news

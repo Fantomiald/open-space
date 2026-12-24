@@ -414,6 +414,21 @@ fn what_happens_while_the_user_is_away_is_not_seen_until_they_are_back() {
 }
 
 #[test]
+fn after_a_long_absence_the_server_says_how_long_before_the_open_session_is_seen() {
+    let mut bench = Bench::started(1440.0);
+    let seen = |bench: &Bench| bench.rt.state.state.store.seen().get("a").copied();
+    bench.rt.window_focus(true);
+    bench.click("conversation");
+    bench.later(3.0 * 3_600_000.0);
+    bench.hears(&json!({ "t": "session", "session": session("a", 2) }));
+    bench.click("conversation");
+    assert_eq!(seen(&bench), Some(1), "the recap would miss it");
+    assert!(bench.rt.next_wake().is_some_and(|wake| wake.as_secs_f64() <= 1.5), "a window at rest is woken for it");
+    bench.later(1_500.0);
+    assert_eq!(seen(&bench), Some(2));
+}
+
+#[test]
 fn a_link_opens_a_session_a_mod_or_a_browser() {
     let mut bench = Bench::started(1440.0);
     bench.link("#session=b");

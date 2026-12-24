@@ -74,7 +74,10 @@ impl Desk {
 impl Click<'_> {
     pub(in crate::state) fn hear(&mut self, message: &Message, before: Option<Glance>) {
         match message {
-            Message::Hello { .. } => self.hello(),
+            Message::Hello { absence, .. } => {
+                self.desk.ui.absence = absence.clone();
+                self.hello();
+            }
             Message::Machine { id, .. } => self.machine_spoke(id),
             Message::Machines { .. } => self.machines_listed(),
             Message::Session { session } => self.session_changed(&session.id, before),
