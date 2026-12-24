@@ -217,9 +217,6 @@ impl Click<'_> {
 
     pub fn open_board(&mut self, open: bool) {
         self.desk.ui.board_open = open;
-        if !open {
-            self.desk.ui.last_note = None;
-        }
         self.changed(Change::Dialogs);
     }
 

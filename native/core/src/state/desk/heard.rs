@@ -131,10 +131,6 @@ impl Click<'_> {
                 self.desk.ui.notes = Some((folder.clone(), files.clone()));
                 self.changed(Change::Answer);
             }
-            Message::Note { note, outcome } => {
-                self.desk.ui.last_note = Some((note.clone(), outcome.clone()));
-                self.changed(Change::Answer);
-            }
             Message::NoteMatches { query, matches } => {
                 self.desk.ui.note_matches = Some((query.clone(), matches.clone()));
                 self.changed(Change::Answer);

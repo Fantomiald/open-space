@@ -29,7 +29,7 @@ pub use super::teams::NoticeKind as ToastKind;
 use super::workspace::{self, Notice};
 use super::{Effects, State};
 use super::{list, teams};
-use crate::protocol::{Absence, FolderCode, InspectView, Inspection, LogLevel, Note, NoteFile, NoteMatch, NoteOutcome, SearchHit, SessionOptions, Trust};
+use crate::protocol::{Absence, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, SessionOptions, Trust};
 use crate::words::t;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -266,7 +266,6 @@ pub struct Ui {
     /// the journal folder and its notes, as last listed
     pub notes: Option<(String, Vec<NoteFile>)>,
     pub note_matches: Option<(String, Vec<NoteMatch>)>,
-    pub last_note: Option<(Note, NoteOutcome)>,
     pub automata_open: bool,
     /// opened on a new trigger's page
     pub automata_fresh: bool,
