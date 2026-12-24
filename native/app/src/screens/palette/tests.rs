@@ -8,7 +8,7 @@ use std::sync::mpsc::Receiver;
 
 use atrium_core::help::format::Locale;
 use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::protocol::TimeFormat;
+use atrium_core::protocol::{self, TimeFormat};
 use atrium_core::state::desk::{PanelView, SettingsSection};
 use atrium_core::words::{language, t};
 use futures::channel::mpsc::unbounded;
@@ -218,6 +218,39 @@ impl Bench {
     }
 }
 
+/// Escape, then Cmd+K again before the last one has gone, on something else.
+#[test]
+fn it_opens_again_while_the_last_one_still_fades() {
+    let mut bench = Bench::new();
+    for (query, frames) in [("", 1), ("login", 2), ("réglages", 3), ("/", 1), ("", 4), ("zzzz", 2), ("release the notes now", 1), ("mod", 5)] {
+        bench.rt.update(|app, tx| app.act(tx, |desk| desk.open_palette(Some(query))));
+        for _ in 0..frames {
+            bench.rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(bench.query(), query);
+        bench.rt.update(|app, tx| app.act(tx, |desk| desk.open_palette(None)));
+        bench.rt.frame(1.0 / 60.0);
+    }
+    bench.wait(1.0);
+    assert!(!bench.there(FIELD));
+}
+
+#[test]
+fn a_narrow_window_has_it_at_its_top_without_the_keys() {
+    let mut bench = Bench::new();
+    let top = |bench: &Bench| bench.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(FIELD)).expect("drawn").rect[1];
+    bench.open("");
+    let esc = |bench: &Bench| bench.names("label").iter().any(|name| name == "esc");
+    assert!(top(&bench) > 200.0 && esc(&bench));
+    bench.rt.set_viewport((900.0, 1400.0), 1.0);
+    bench.wait(1.0);
+    assert!(top(&bench) < 60.0 && !esc(&bench), "{} {}", top(&bench), esc(&bench));
+    bench.rt.set_viewport((600.0, 1400.0), 1.0);
+    bench.wait(1.0);
+    bench.click("palette-close");
+    assert!(!bench.is_open());
+}
+
 /// The page's own search over the same data, its actions read from the palette: the keys found for each query.
 const PAGE: &str = r"
 import { readFileSync } from 'node:fs';
@@ -313,6 +346,7 @@ fn typing_fast_asks_once_and_only_the_last_answer_shows() {
     bench.types("gi");
     bench.wait(0.05);
     assert_eq!(bench.said(), Vec::<Value>::new(), "not between two keys");
+    assert!(bench.rt.next_wake().is_some_and(|after| after.as_secs_f64() <= 0.14), "a window at rest wakes to ask");
     assert!(bench.names("status").contains(&t().search.searching.to_owned()));
     bench.wait(0.2);
     let first = bench.said();
@@ -600,6 +634,13 @@ fn a_moment_is_written_as_the_page_writes_it() {
     assert_eq!(said(2 * day, Locale::En, &auto), "18 Fri");
     assert_eq!(said(18 * day, Locale::Fr, &auto), "2 déc.");
     assert_eq!(said(18 * day, Locale::En, &auto), "Dec 2");
+}
+
+#[test]
+fn a_preview_is_on_one_line_with_the_words_found_still_marked() {
+    let hit = |snippet: &str, start, length| protocol::SearchHit { snippet: snippet.to_owned(), start, length, ..Default::default() };
+    assert_eq!(view::on_one_line(&hit("## Part 1\n\nI read  the é😀 files\n", 27, 5)), ("## Part 1 I read the é😀 files ".to_owned(), 25, 5));
+    assert_eq!(view::on_one_line(&hit("the first\n\n line", 4, 12)), ("the first line".to_owned(), 4, 10));
 }
 
 /// What the desk has to answer a key with 2,300 sessions, in a build like the one that ships.

@@ -473,7 +473,7 @@ fn contents(app: &Atrium, section: SettingsSection, theme: &Theme) -> Option<El>
     list = list.child(row().h(24.0).items_center().child(text(words.on_this_page).font(sizes::LABEL).color(c.text_faint)));
     for (at, id) in groups.into_iter().enumerate() {
         let on = at == app.settings.at;
-        let name = words.groups.get(id).unwrap_or_default();
+        let name = words.groups.get(id).or_else(|| palette::group_name(id)).unwrap_or_default();
         let dot = el().size(4.0, 4.0).radius(2.0).fill(if on { c.text } else { c.tint_4 });
         let said = text(name).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.35)).color(if on { c.text } else { c.text_muted }).group_color(c.text).wrap().shrink().a11y_hidden();
         let body = row().key(format!("contents-{id}")).w_full().min_h(26.0).px(8.0).py(4.0).gap(8.0).items_center().radius(sizes::RADIUS_SM);
@@ -490,8 +490,10 @@ fn contents(app: &Atrium, section: SettingsSection, theme: &Theme) -> Option<El>
 
 /// The groups of a section that have a row here.
 fn heads(app: &Atrium, section: SettingsSection) -> Vec<&'static str> {
-    if section == SettingsSection::About {
-        return vec![];
+    match section {
+        SettingsSection::About => return vec![],
+        SettingsSection::Shortcuts => return palette::GROUPS.to_vec(),
+        _ => {}
     }
     layout(section).iter().filter(|(_, ids)| ids.iter().any(|id| row_shown(app.state.store.scope(), id))).map(|(id, _)| *id).collect()
 }

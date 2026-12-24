@@ -11,7 +11,7 @@ const run = (...args: string[]) => spawnSync(process.execPath, [script, ...args]
 
 describe('the pictures of the page and of the window side by side', () => {
   it('knows a session, a page, a settings section and a dialog', () => {
-    assert.deepEqual(Object.keys(PLACES), ['conversation', 'pipelines', 'settings', 'new-session']);
+    assert.deepEqual(Object.keys(PLACES), ['conversation', 'pipelines', 'settings', 'new-session', 'palette', 'palette-search', 'shortcuts']);
   });
 
   it('lists the places for one that does not exist, and starts nothing', () => {

@@ -85,6 +85,14 @@ fn heard(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// The groups of the section, in the order shown.
+pub const GROUPS: [&str; 3] = ["shortcuts-everywhere", "shortcuts-sessions", "shortcuts-windows"];
+
+pub fn group_name(id: &str) -> Option<&'static str> {
+    let words = &t().settings.prefs.shortcuts.groups;
+    [words.everywhere, words.sessions, words.windows].into_iter().zip(GROUPS).find(|(_, group)| *group == id).map(|(name, _)| name)
+}
+
 /// A row of the list: a shortcut the user can change, or one the window keeps as it is.
 enum Row {
     Own(ShortcutAction),
@@ -121,7 +129,7 @@ fn combo_button(app: &Atrium, action: ShortcutAction, combo: &str) -> El {
     })
 }
 
-fn line(app: &Atrium, item: Row, current: &BTreeMap<String, String>) -> El {
+fn line(app: &Atrium, item: Row, current: &BTreeMap<String, String>, phone: bool) -> El {
     let (theme, words) = (&app.look.theme, &t().settings.prefs.shortcuts);
     let c = &theme.colors;
     let mut right = row().flex_wrap().items_center().justify_end().gap(4.0);
@@ -146,7 +154,7 @@ fn line(app: &Atrium, item: Row, current: &BTreeMap<String, String>) -> El {
         }
     };
     let name = text(name).font(sizes::BODY).color(c.text).wrap().grow(1.0).min_w(0.0);
-    row().w_full().min_h(44.0).py(6.0).gap(12.0).items_center().role("group").child(name).child(right)
+    row().w_full().min_h(43.0).py(6.0).px(if phone { look::PHONE_SIDE } else { 0.0 }).gap(12.0).items_center().role("group").child(name).child(right)
 }
 
 /// The keyboard shortcuts, as the window listens to them: a section of the settings.
@@ -159,26 +167,18 @@ pub fn shortcuts(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         use Row::{Kept, Own};
         use ShortcutAction::*;
         [
-            ("shortcuts-everywhere", words.groups.everywhere, vec![Own(Search), Own(Settings), Own(Usage), Own(Terminal)]),
-            (
-                "shortcuts-sessions",
-                words.groups.sessions,
-                vec![
-                    Own(NewSession),
-                    Own(QuickSession),
-                    Own(TagSession),
-                    Kept(words.project_session, vec![OPTION, "1…9"]),
-                    Kept(words.command, vec!["/"]),
-                    Own(ThreadSearch),
-                    Kept(words.interrupt, vec!["esc"]),
-                    Kept(words.open_alone, vec![SHIFT, words.click]),
-                ],
-            ),
-            (
-                "shortcuts-windows",
-                words.groups.windows,
-                vec![Own(WindowLeft), Own(WindowRight), Own(WindowZoom), Kept(words.r#move, vec![OPTION, words.drag]), Kept(words.magnets, vec![MODIFIER])],
-            ),
+            vec![Own(Search), Own(Settings), Own(Usage), Own(Terminal)],
+            vec![
+                Own(NewSession),
+                Own(QuickSession),
+                Own(TagSession),
+                Kept(words.project_session, vec![OPTION, "1…9"]),
+                Kept(words.command, vec!["/"]),
+                Own(ThreadSearch),
+                Kept(words.interrupt, vec!["esc"]),
+                Kept(words.open_alone, vec![SHIFT, words.click]),
+            ],
+            vec![Own(WindowLeft), Own(WindowRight), Own(WindowZoom), Kept(words.r#move, vec![OPTION, words.drag]), Kept(words.magnets, vec![MODIFIER])],
         ]
     };
     let said = match (app.palette.listening, &app.palette.problem) {
@@ -187,16 +187,21 @@ pub fn shortcuts(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         _ => String::new(),
     };
     let mut body = col().key("shortcuts").w_full().child(el().key("shortcuts-said").size(0.0, 0.0).role("status").label(said).live_region(LiveRegion::Polite));
-    for (at, (id, title, rows)) in groups.into_iter().enumerate() {
-        let rows = rows.into_iter().map(|item| line(app, item, &current));
-        body = body.child(look::group(id, Some(title), look::rows(rows, theme, phone), at == 0, theme, phone));
+    for (id, rows) in GROUPS.into_iter().zip(groups) {
+        let rows = rows.into_iter().map(|item| line(app, item, &current, phone));
+        body = body.child(look::group(id, group_name(id), look::rows(rows, theme, phone), false, theme, phone));
     }
     if !own.is_empty() {
         let reset = |app: &mut Atrium, tx: &mut Tx| {
             app.palette.problem = None;
             save(app, BTreeMap::new(), tx);
         };
-        body = body.child(row().pt(16.0).child(Button::new("shortcuts-reset-all", words.reset_all).icon(icons::undo()).small().on_press(reset).build(theme)));
+        body = body.child(
+            row()
+                .pt(16.0)
+                .px(if phone { look::PHONE_SIDE } else { 0.0 })
+                .child(Button::new("shortcuts-reset-all", words.reset_all).icon(icons::undo()).small().on_press(reset).build(theme)),
+        );
     }
     body
 }

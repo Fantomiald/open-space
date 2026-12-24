@@ -16,6 +16,8 @@ import { type Throwaway, throwaway } from '../../scripts/bench/throwaway.ts';
 interface Place {
   /** what is clicked in the page, in turn, once it shows the session */
   page: string[];
+  /** what is typed then, in the field that has the keyboard */
+  types?: string;
   /** there once the page has got there: nothing is pictured before */
   shows?: string;
   /** the piece of the window shown alone (--part) */
@@ -30,6 +32,12 @@ export const PLACES: Record<string, Place> = {
   pipelines: { page: ['.cp-header__tabs button:nth-of-type(2)'], shows: '.cp-teams-page' },
   settings: { page: ['.cp-header__settings', '.cp-settings__nav-group:nth-of-type(2) button'], shows: '.cp-settings__nav [aria-current]' },
   'new-session': { page: ['.cp-list__new'], shows: '.cp-launcher__page' },
+  palette: { page: ['.cp-header__search'], shows: '.cp-find', script: [{ t: 1, type: 'tap', key: 'header-search' }] },
+  'palette-search': { page: ['.cp-header__search'], types: 'part', shows: '.cp-find__detail mark', script: [{ t: 1, type: 'tap', key: 'header-search' }, { t: 1.2, type: 'type', text: 'part' }] },
+  shortcuts: {
+    page: ['.cp-header__settings', '.cp-settings__nav-group:nth-of-type(1) button:nth-of-type(3)'], shows: '.cp-keys__row',
+    script: [{ t: 1, type: 'tap', key: 'header-settings' }, { t: 1.5, type: 'tap', key: 'settings-to-shortcuts' }],
+  },
 };
 
 const WIDTHS = [1440, 900];
@@ -132,6 +140,7 @@ async function openPage(here: Throwaway, server: Server) {
         await chrome.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
         await sleep(300);
       }
+      if (place.types) await chrome.page('Input.insertText', { text: place.types });
       if (place.shows) await there(place.shows);
       // what opens with a motion is at rest
       await sleep(1000);

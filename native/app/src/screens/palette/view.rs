@@ -1,6 +1,7 @@
 //! How the palette looks.
 
 use atrium_core::help::format::{Locale, folder_name, without_marks};
+use atrium_core::help::media::is_small;
 use atrium_core::protocol::{Machine, MachineState, SearchAuthor, SearchHit, Session, TimeFormat};
 use atrium_core::rules::js;
 use atrium_core::rules::plain_formats::without_formats;
@@ -10,14 +11,14 @@ use atrium_core::state::list::worktrees::shown_folder;
 use atrium_core::state::thread::commands::typed_name;
 use atrium_core::words::t;
 use rune::time::LocalTime;
-use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
-use rune_kit::headless::text_field::TextField;
+use rune::{Cx, El, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
+use rune_kit::headless::{self, text_field::TextField};
 
 use super::find::{Findings, MOD_ACTION, searching, selected, with};
 use super::keys::cap;
 use super::{act, choose_filter, close, from_the_top, key, typed};
 use crate::kit::shown::kbd;
-use crate::kit::{Choice, Dialog, digits, segmented};
+use crate::kit::{Choice, digits, icon_button, segmented};
 use crate::screens::shared::marks::{machine_badge, session_pin, session_title, snippet, tag_chips};
 use crate::theme::sizes;
 use crate::{Atrium, icons};
@@ -25,7 +26,10 @@ use crate::{Atrium, icons};
 pub const FIELD: &str = "palette-query";
 pub const LIST: &str = "palette-list";
 
-const HEIGHT: f32 = 544.0;
+/// 34 rem inside its edge.
+const HEIGHT: f32 = 546.0;
+/// The widest a window is to have the palette at its top, without the keys at its foot.
+const NARROW: f32 = 960.0;
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING);
 
 const WEEKDAYS: [[&str; 7]; 2] = [["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]];
@@ -67,6 +71,28 @@ pub fn when(at: LocalTime, now: LocalTime, ago: f64, locale: Locale, format: &Ti
 
 fn plain(words: &str) -> String {
     without_marks(&without_formats(words))
+}
+
+/// A preview with its lines and its spaces run together, as a page shows them, and where what was found is in it.
+pub fn on_one_line(hit: &SearchHit) -> (String, usize, usize) {
+    let (start, end) = (hit.start as usize, (hit.start + hit.length) as usize);
+    let (mut line, mut from, mut to, mut at) = (String::new(), 0, 0, 0);
+    for letter in hit.snippet.chars() {
+        if at == start {
+            from = js::len(&line);
+        }
+        let space = letter.is_ascii_whitespace();
+        if !space {
+            line.push(letter);
+        } else if !line.ends_with(' ') {
+            line.push(' ');
+        }
+        at += letter.len_utf16();
+        if at <= end {
+            to = js::len(&line);
+        }
+    }
+    (line, from, to.saturating_sub(from))
 }
 
 /// What is drawn of a result, and how it is read.
@@ -140,9 +166,10 @@ impl Page<'_, '_> {
         first.extend(who.map(|who| self.small(format!("· {who}"))));
         let since = self.since(hit.at);
         first.push(self.end(&since));
-        let found = snippet(&format!("palette-snippet-{at}"), &hit.snippet, hit.start as usize, hit.length as usize, sizes::SMALL, theme.colors.text_muted, theme);
+        let (line, start, length) = on_one_line(hit);
+        let found = snippet(&format!("palette-snippet-{at}"), &line, start, length, sizes::SMALL, theme.colors.text_muted, theme);
         let title = session.title.as_deref().filter(|title| !title.is_empty()).unwrap_or(&session.name);
-        let said = [Some(title), who, Some(since.as_str()), Some(hit.snippet.as_str())].into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let said = [Some(title), who, Some(since.as_str()), Some(line.as_str())].into_iter().flatten().collect::<Vec<_>>().join(", ");
         Line { said, before, first, second: Some(found.truncate()) }
     }
 
@@ -355,7 +382,7 @@ pub fn palette(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let body = with(app, |found| {
         let page = Page { app, cx, now, format };
         let active = app.palette.active.min(found.len().saturating_sub(1));
-        let font = TextStyle::new(sizes::TEXT_LG, sizes::REGULAR);
+        let font = TextStyle::new(sizes::TEXT_LG, sizes::REGULAR).lh(sizes::TEXT_LG * sizes::LEADING);
         let mut field = TextField::input(&app.palette.query, font)
             .key(FIELD)
             .label(words.field)
@@ -374,11 +401,41 @@ pub fn palette(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         }
         let head = row().w_full().px(16.0).py(12.0).gap(12.0).items_center();
         let head = head.child(icons::sized(icons::search(), sizes::ICON_MD).color(c.text_muted)).child(row().grow(1.0).min_w(0.0).py(8.0).child(field.w_full()));
+        let cross = is_small(window.0).then(|| icon_button("palette-close", t().settings.close, icons::close()).on_press(close).build(theme));
+        let head = head.children(cross);
         let mut body = col().w_full().h_full().min_h(0.0).child(head).child(edge());
         if let Some(bar) = bar(&page, found, commands, asking) {
             body = body.child(bar).child(edge());
         }
-        body.child(list(&page, found, active, commands, asking)).child(edge()).child(foot(&page, commands))
+        let body = body.child(list(&page, found, active, commands, asking));
+        if window.0 <= NARROW { body } else { body.child(edge()).child(foot(&page, commands)) }
     });
-    Dialog::new(&format!("palette-open-{}", app.palette.times), words.title).bare(sizes::PALETTE_WIDTH, Some(HEIGHT)).child(body).on_close(close).build(theme, window)
+    dialog(app, body, window)
+}
+
+/// As the kit's bare dialog, but at the top of a narrow window, where a list as tall as this one stays in sight.
+fn dialog(app: &Atrium, body: El, (width, height): (f32, f32)) -> El {
+    let c = &app.look.theme.colors;
+    let side = if is_small(width) { sizes::GAP } else { sizes::GUTTER };
+    let panel = col()
+        .w(sizes::PALETTE_WIDTH.min(width - 2.0 * side))
+        .h(HEIGHT.min(height - 2.0 * sizes::GUTTER))
+        .radius(sizes::RADIUS_LG)
+        .fill(c.work)
+        .border(1.0, c.line)
+        .clip_rounded(sizes::RADIUS_LG)
+        .box_shadow(Shadow { x: 0.0, y: 24.0, blur: 64.0, spread: 0.0, color: c.shade_3, inset: false })
+        .child(body);
+    let place = if width <= NARROW { col().items_center().pt(sizes::GAP) } else { col().center() };
+    let mut layer = vec![];
+    // one that opens while the last one still fades is another: the same key twice breaks Rune's order of painting
+    headless::Dialog::new(format!("palette-open-{}", app.palette.times))
+        .open(true)
+        .label(t().search.title)
+        .content(panel)
+        .scrim(el().fill(c.shade_3).backdrop_blur(2.0))
+        .layer_box(place)
+        .on_close_tx(close)
+        .build(&mut layer);
+    el().absolute(0.0, 0.0).w_full().h_full().children(layer)
 }
