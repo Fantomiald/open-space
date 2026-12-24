@@ -408,7 +408,8 @@ mod tests {
         error_chime(false);
         intro(false);
         skip_intro();
-        assert!(SPEAKER.get().is_none());
+        // the speaker is one for the process, and other tests ring: this thread asked for nothing
+        assert!(ASKED.with_borrow(Vec::is_empty));
     }
 
     #[cfg(target_os = "macos")]
