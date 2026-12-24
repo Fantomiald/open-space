@@ -1,8 +1,394 @@
-//! The settings and their own search.
+//! The settings and their own search (`src/command/SettingsDialog.tsx`): what is on the side, the section shown, and
+//! what its changes become.
+//!
+//! The sections of the other screens are drawn in here by theirs: `settings::links`, `settings::tags`, `accounts`,
+//! `usage` and `palette`. A section that changes a setting reads [`draft`] and writes with [`change`]: everything is
+//! saved together, a moment after the last change. [`look`] has the rows and the groups, for them to look the same.
 
-use crate::Place;
+mod draft;
+pub mod folders;
+mod frame;
+mod logs;
+pub mod look;
+mod rows;
+mod style;
+#[cfg(test)]
+mod tests;
+
+use atrium_core::protocol::{self, ClientMessage, Message, PlaceWait, Preferences, TerminalChoice};
+use atrium_core::state::desk::{self, SettingsSection, ToastKind};
+use atrium_core::state::list::settings_index::{self, SettingsSection as Listed};
+use atrium_core::state::store::scope::is_limited;
+use atrium_core::state::{Change, store};
+use atrium_core::words::t;
+use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
+use rune_kit::headless::Hsv;
+
+use crate::kit::autosave::Saving;
+use crate::kit::{Copied, Typed};
+use crate::theme::Theme;
+use crate::{Atrium, Place};
+
+use draft::Draft;
+
+/// How long a row stays lit before it fades, in seconds.
+const LIT: f64 = 0.64;
 
 #[derive(Default)]
-pub struct Settings;
+pub struct Settings {
+    /// none until the settings were opened; kept after they close while it is not saved
+    draft: Option<Draft>,
+    pub(super) fields: Fields,
+    /// the section and the row shown, none while closed
+    shown: Option<(SettingsSection, Option<String>)>,
+    /// on a narrow window: a section, in place of the menu
+    in_section: bool,
+    /// the row a search led to, and until when it is lit
+    lit: Option<(String, f64)>,
+    /// where "On this page" is
+    at: usize,
+    /// the top of what scrolls, in the window
+    top: f32,
+    /// the logs were asked for on this connection
+    logs: bool,
+    places: Option<Places>,
+    terminals: Vec<TerminalChoice>,
+    /// how many are linked
+    devices: usize,
+    /// "Add an account" was pressed: the accounts' screen draws the dialog, and closes it here
+    pub adding: bool,
+}
 
-impl Place for Settings {}
+/// What is typed and open. Not in the draft: a field may still be drawn in the frame that closes the settings.
+#[derive(Default)]
+pub struct Fields {
+    query: TextEdit,
+    /// the menu or the colour that is open, by its key
+    open: Option<String>,
+    live: Typed,
+    agent_note: TextEdit,
+    auto_tag_rule: TextEdit,
+    kept_sites: TextEdit,
+    response_language: TextEdit,
+    hooks_address: TextEdit,
+    journal_folder: TextEdit,
+    automata_folder: TextEdit,
+    other_folder: TextEdit,
+    style_name: TextEdit,
+    more_colors: bool,
+    hsv: Hsv,
+    hex: TextEdit,
+    copied: Copied,
+    copied_ngrok: Copied,
+    copied_tunnel: Copied,
+}
+
+impl Fields {
+    /// Shows what the draft holds, but in a field that already says it.
+    fn follow(&mut self, now: &Preferences) {
+        let claude = now.claude.as_ref().and_then(|claude| claude.language.clone());
+        let own = now.custom_styles.iter().flatten().find(|style| Some(&style.id) == now.custom_style_id.as_ref()).map(|style| style.name.clone());
+        let sites = now.kept_sites.as_ref().map(|sites| sites.join("\n"));
+        for (edit, value) in [
+            (&mut self.agent_note, now.agent_note.clone()),
+            (&mut self.auto_tag_rule, now.auto_tag_rule.clone()),
+            (&mut self.kept_sites, sites),
+            (&mut self.response_language, claude),
+            (&mut self.hooks_address, now.hooks_address.clone()),
+            (&mut self.journal_folder, now.journal_folder.clone()),
+            (&mut self.automata_folder, now.automata_folder.clone()),
+            (&mut self.style_name, own),
+        ] {
+            let value = value.unwrap_or_default();
+            if edit.text != value {
+                edit.replace_text(&value);
+            }
+        }
+    }
+}
+
+/// The places of the live sessions, as the server last said.
+struct Places {
+    live: u64,
+    max: u64,
+    shared: u64,
+    locked: bool,
+    memory: u64,
+    waiting: Vec<PlaceWait>,
+}
+
+/// What a frame of the settings is drawn from.
+struct Page<'a> {
+    app: &'a Atrium,
+    theme: &'a Theme,
+    now: &'a Preferences,
+    /// the width of the window
+    width: f32,
+    /// what a wide row has, about
+    room: f32,
+    /// what is open over the page
+    layer: Vec<El>,
+}
+
+impl Page<'_> {
+    fn is_open(&self, key: &str) -> bool {
+        self.app.settings.fields.open.as_deref() == Some(key)
+    }
+}
+
+/// The settings as they are being changed, none while they are closed.
+pub fn draft(app: &Atrium) -> Option<&Preferences> {
+    app.settings.draft.as_ref().map(|draft| &draft.now)
+}
+
+/// Changes them: saved a moment later, with whatever else changed.
+pub fn change(app: &mut Atrium, tx: &mut Tx, edit: impl FnOnce(&mut Preferences)) {
+    let Some(draft) = &mut app.settings.draft else { return };
+    edit(&mut draft.now);
+    draft.save.changed(&draft.now, tx);
+}
+
+/// The same section, by the name the search gives it.
+fn listed(section: SettingsSection) -> Listed {
+    let at = SettingsSection::ALL.iter().position(|one| *one == section).unwrap_or_default();
+    Listed::ALL[at]
+}
+
+fn desked(section: Listed) -> SettingsSection {
+    let at = Listed::ALL.iter().position(|one| *one == section).unwrap_or_default();
+    SettingsSection::ALL[at]
+}
+
+/// The sections this window shows.
+fn sections(app: &Atrium) -> Vec<SettingsSection> {
+    settings_index::sections_shown(app.state.store.scope(), &Listed::ALL).into_iter().map(desked).collect()
+}
+
+/// Sends what changed. What a server that is not there cannot take stays here.
+fn save(app: &Atrium, sent: &Preferences, next: &Preferences) -> Saving {
+    if let Some(why) = draft::refusal(next) {
+        return Saving::Refused(why);
+    }
+    let changes = draft::changes(app.state.store.scope(), sent, next);
+    if changes == Preferences::default() {
+        return Saving::Sent;
+    }
+    let message = serde_json::to_value(ClientMessage::Preferences { preferences: Box::new(changes) });
+    let left = app.connected && message.is_ok_and(|message| app.outbox.send(&message));
+    if left { Saving::Sent } else { Saving::Away(t().settings.no_server.to_owned()) }
+}
+
+/// Saves what is left when the settings close. What cannot be is said, and is still there when they open again.
+fn leave(app: &mut Atrium, tx: &mut Tx) {
+    let Some(mut draft) = app.settings.draft.take() else { return };
+    let mut why = None;
+    let sent = draft.sent.clone();
+    let saved = draft.save.flush(&draft.now, tx, |next| {
+        let saving = save(app, &sent, next);
+        if let Saving::Refused(said) | Saving::Away(said) = &saving {
+            why = Some(said.clone());
+        }
+        saving
+    });
+    if saved {
+        return;
+    }
+    app.settings.draft = Some(draft);
+    if let Some(why) = why {
+        app.act(tx, |desk| desk.toast(ToastKind::Error, &why));
+    }
+}
+
+/// Asks for the logs while their section is shown, and again after a reconnection.
+fn follow_logs(app: &mut Atrium) {
+    let ui = app.state.desk.ui();
+    let wanted = ui.settings_open && ui.settings_section == SettingsSection::Logs && app.connected;
+    if wanted != app.settings.logs {
+        app.settings.logs = wanted;
+        let message = if wanted { ClientMessage::GetLogs } else { ClientMessage::StopLogs };
+        // gone: the server that comes back is asked again
+        let _ = serde_json::to_value(message).is_ok_and(|message| app.outbox.send(&message));
+    }
+}
+
+/// The settings were opened, closed, or brought to a section or a row.
+fn turned(app: &mut Atrium, tx: &mut Tx) {
+    let ui = app.state.desk.ui();
+    if !ui.settings_open {
+        if app.settings.shown.take().is_some() {
+            (app.settings.adding, app.settings.fields.open) = (false, None);
+            leave(app, tx);
+        }
+        follow_logs(app);
+        return;
+    }
+    let there = sections(app);
+    let (section, asked) = (ui.settings_section, ui.settings_row.clone());
+    if !there.contains(&section)
+        && let Some(first) = there.first().copied()
+    {
+        // it was taken from this window meanwhile
+        app.act(tx, |desk| desk.open_settings(true, Some(first), None));
+        return;
+    }
+    let now = (section, asked);
+    let opened = app.settings.shown.is_none();
+    if opened {
+        open(app, tx);
+    }
+    if app.settings.shown.as_ref() != Some(&now) {
+        let same = app.settings.shown.as_ref().is_some_and(|(before, _)| *before == section);
+        app.settings.in_section = if opened { section != SettingsSection::General || now.1.is_some() } else { true };
+        match &now.1 {
+            Some(asked) => {
+                app.settings.lit = Some((asked.clone(), tx.clock() + LIT));
+                tx.wake_at(tx.clock() + LIT);
+                tx.scroll_center_in_instant(frame::SCROLLER, format!("setting-{asked}"));
+            }
+            None if !same => tx.scroll_to_instant(frame::SCROLLER, 0.0, 0.0),
+            None => {}
+        }
+        (app.settings.at, app.settings.fields.open) = (0, None);
+        // what was asked for is shown, not what an earlier search found
+        app.settings.fields.query.clear();
+        app.settings.shown = Some(now);
+    }
+    follow_logs(app);
+}
+
+fn open(app: &mut Atrium, tx: &mut Tx) {
+    app.settings.fields = Fields::default();
+    start(app);
+    if !is_limited(app.state.store.scope()) {
+        // the folders to offer are those of the computer
+        let _ = serde_json::to_value(ClientMessage::SuggestRoots).is_ok_and(|message| app.outbox.send(&message));
+    }
+    // its keys (Escape, Cmd+F) are its own from the start
+    tx.focus_when_shown(frame::ROOT, false);
+}
+
+/// A draft from the settings, unless one waits to be saved.
+fn start(app: &mut Atrium) {
+    if app.settings.draft.as_ref().is_none_or(Draft::is_saved) {
+        app.settings.draft = Draft::new(&app.state.store);
+    }
+    if let Some(draft) = &app.settings.draft {
+        app.settings.fields.follow(&draft.now);
+    }
+}
+
+/// The server said its settings.
+fn told(app: &mut Atrium, tx: &mut Tx) {
+    if app.settings.shown.is_some() && app.settings.draft.is_none() {
+        start(app);
+        return;
+    }
+    let typing = app.settings.shown.is_some() && tx.text_focused();
+    let Some(draft) = &mut app.settings.draft else { return };
+    if draft.follow(&app.state.store, typing) {
+        app.settings.fields.follow(&draft.now);
+        draft.save.start(draft.sent.clone());
+        draft.save.changed(&draft.now, tx);
+    }
+}
+
+pub(super) fn close(app: &mut Atrium, tx: &mut Tx) {
+    app.act(tx, |desk| desk.open_settings(false, None, None));
+}
+
+/// Shows a section from its top, out of the search.
+pub(super) fn go_to(app: &mut Atrium, section: SettingsSection, tx: &mut Tx) {
+    app.settings.fields.query.clear();
+    app.act(tx, |desk| desk.open_settings(true, Some(section), None));
+    app.settings.in_section = true;
+}
+
+/// Escape and Cmd+F, wherever the keyboard is in the settings but in a field.
+fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let find = event.mods.cmd && !event.mods.shift && !event.mods.alt && matches!(event.key, Key::Command('f'));
+    if event.key == Key::Escape {
+        close(app, tx);
+        return true;
+    }
+    if find {
+        app.settings.in_section = false;
+        tx.focus_when_shown(frame::SEARCH, false);
+        tx.select_all_text(frame::SEARCH);
+    }
+    find
+}
+
+/// Whether something else is open over the settings: its keys are its own.
+fn covered(app: &Atrium) -> bool {
+    let ui = app.state.desk.ui();
+    ui.palette.is_some()
+        || ui.usage_open
+        || ui.whats_new_open
+        || ui.secrets.is_some()
+        || ui.mod_settings.is_some()
+        || ui.trust.is_some()
+        || ui.branches_for.is_some()
+        || ui.board_open
+}
+
+impl Place for Settings {
+    /// In place of the sessions, below the header.
+    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        frame::view(app, cx)
+    }
+
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        match change {
+            Change::Desk(desk::Change::Dialogs) | Change::Store(store::Change::Device) => turned(app, tx),
+            Change::Store(store::Change::Preferences) => told(app, tx),
+            Change::Store(store::Change::Server) => {
+                // each connection is asked anew
+                app.settings.logs = false;
+                follow_logs(app);
+            }
+            _ => {}
+        }
+    }
+
+    fn heard(app: &mut Atrium, text: &str, _: &mut Tx) {
+        if !["places", "terminals", "devices"].iter().any(|kind| text.contains(&format!("\"t\":\"{kind}\""))) {
+            return;
+        }
+        match protocol::parse(text) {
+            Some(Message::Places { live, max, shared, locked, memory, waiting }) => app.settings.places = Some(Places { live, max, shared, locked, memory, waiting }),
+            Some(Message::Terminals { choices }) => app.settings.terminals = choices,
+            Some(Message::Devices { state }) => app.settings.devices = state.devices.len(),
+            _ => {}
+        }
+    }
+
+    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+        let fields = &mut app.settings.fields;
+        let mut changed = fields.copied.poll(now) | fields.copied_ngrok.poll(now) | fields.copied_tunnel.poll(now);
+        if app.settings.lit.as_ref().is_some_and(|(_, until)| tx.clock() >= *until) {
+            app.settings.lit = None;
+            changed = true;
+        }
+        if let Some(mut draft) = app.settings.draft.take() {
+            let sent = draft.sent.clone();
+            let mut left = false;
+            changed |= draft.save.poll(&draft.now, tx, |next| {
+                let saving = save(app, &sent, next);
+                left = matches!(saving, Saving::Sent);
+                saving
+            });
+            if left {
+                draft.sent = draft.now.clone();
+            }
+            // closed before it could be saved, and now it is
+            if app.settings.shown.is_some() || !draft.is_saved() {
+                app.settings.draft = Some(draft);
+            }
+        }
+        changed
+    }
+
+    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+        app.settings.shown.is_some() && tx.window_key() == Some(crate::MAIN) && !covered(app) && key(app, event, tx)
+    }
+}
