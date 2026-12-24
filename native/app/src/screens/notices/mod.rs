@@ -1,29 +1,37 @@
 //! Toasts, the trust question and the other notices.
 
 use atrium_core::help::format::home_relative;
-use atrium_core::protocol::Trust;
+use atrium_core::protocol::{AppUpdate, ClientMessage, Session, SessionState, Trust};
 use atrium_core::state::accounts::agents::agent_name;
 use atrium_core::state::desk::ToastKind;
+use atrium_core::state::list::queue::display_name;
 use atrium_core::words::t;
 use rune::{Cx, El, Tx, col, el, row, text};
 use rune_kit::headless::Toast;
 
+use crate::desktop::update as updater;
+use crate::kit::shown::progress;
 use crate::kit::{Button, Dialog, Tone};
-use crate::theme::sizes;
-use crate::{Atrium, Place};
+use crate::theme::{Theme, sizes};
+use crate::{Atrium, Place, icons};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod update_tests;
 
 #[derive(Default)]
 pub struct Notices {
     /// The pointer is on the toast stack: its timers wait, as they do on the page.
     hovered: bool,
+    restart_warning: bool,
+    restarting: bool,
 }
 
 impl Place for Notices {
     fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
-        trust_dialog(app, cx).or_else(|| toasts(app, cx))
+        let layers: Vec<El> = [trust_dialog(app, cx), restart_warning(app, cx), toasts(app, cx)].into_iter().flatten().collect();
+        (!layers.is_empty()).then(|| el().absolute(0.0, 0.0).w_full().h_full().children(layers))
     }
 
     fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
@@ -156,7 +164,115 @@ pub fn card(_: &Atrium, _: El, _: &mut Cx<Atrium>) -> El {
     el()
 }
 
+fn told_update(app: &Atrium) -> Option<AppUpdate> {
+    updater::told(app).and_then(|told| serde_json::from_value(told).ok()).or_else(|| app.state.store.app_update().cloned())
+}
+
+fn send_update(app: &mut Atrium, message: ClientMessage, tx: &mut Tx) {
+    app.act(tx, |desk| desk.send(&message));
+}
+
+fn busy(session: &Session) -> bool {
+    matches!(session.state, SessionState::Starting | SessionState::Work | SessionState::Perm)
+        || !session.subagents.is_empty()
+        || session.background.as_ref().is_some_and(|tasks| !tasks.is_empty())
+        || session.scheduled.is_some_and(|at| at != 0)
+}
+
+fn busy_names(app: &Atrium) -> Vec<String> {
+    app.state.sessions().iter().filter(|session| busy(session)).map(|session| display_name(&session.name, session.title.as_deref()).to_owned()).collect()
+}
+
+fn joined(names: &[String]) -> String {
+    let Some((last, first)) = names.split_last() else { return String::new() };
+    if first.is_empty() {
+        return last.clone();
+    }
+    let conjunction = if atrium_core::words::language() == "fr" { "et" } else { "and" };
+    let before = first.join(", ");
+    if atrium_core::words::language() == "fr" || first.len() == 1 {
+        format!("{before} {conjunction} {last}")
+    } else {
+        format!("{before}, {conjunction} {last}")
+    }
+}
+
+fn restart(app: &mut Atrium, tx: &mut Tx) {
+    app.notices.restart_warning = false;
+    app.notices.restarting = true;
+    send_update(app, ClientMessage::RestartApp, tx);
+}
+
+fn ask_restart(app: &mut Atrium, tx: &mut Tx) {
+    if busy_names(app).is_empty() {
+        restart(app, tx);
+    } else {
+        app.notices.restart_warning = true;
+    }
+}
+
+fn restart_button(app: &Atrium, theme: &Theme) -> El {
+    let words = &t().settings.prefs.update;
+    let button = Button::new("update-restart", words.app_restart)
+        .tone(Tone::Primary)
+        .disabled(app.notices.restarting)
+        .busy(app.notices.restarting)
+        .on_press(|app: &mut Atrium, tx: &mut Tx| ask_restart(app, tx));
+    let button = if app.notices.restarting { button.icon(icons::starting()) } else { button };
+    button.build(theme)
+}
+
+fn restart_warning(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    if !app.notices.restart_warning {
+        return None;
+    }
+    let theme = &app.look.theme;
+    let words = &t().settings.prefs.update;
+    let names = busy_names(app);
+    let said = (words.restart_busy)(names.len() as f64, &joined(&names));
+    let cancel = Button::new("update-warning-cancel", words.cancel).on_press(|app: &mut Atrium, _: &mut Tx| app.notices.restart_warning = false).build(theme);
+    let anyway = Button::new("update-warning-anyway", words.restart_anyway)
+        .tone(Tone::Primary)
+        .on_press(|app: &mut Atrium, tx: &mut Tx| restart(app, tx))
+        .build(theme)
+        .autofocus();
+    Some(
+        Dialog::new("update-warning", words.restart_question)
+            .child(text(said).font(sizes::BODY).color(theme.colors.text_secondary).wrap())
+            .actions([cancel, anyway])
+            .on_close(|app: &mut Atrium, _: &mut Tx| app.notices.restart_warning = false)
+            .build(theme, cx.window_size()),
+    )
+}
+
 /// The new version and its button, for the settings.
-pub fn update_action(_: &Atrium, _: &mut Cx<Atrium>) -> El {
-    el()
+pub fn update_action(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let words = &t().settings.prefs.update;
+    let action = match told_update(app) {
+        Some(AppUpdate::Downloading { version, percent }) => {
+            let label = (words.app_downloading)(&version);
+            row()
+                .gap(sizes::SPACE_2)
+                .items_center()
+                .child(progress("update-progress", &label, Some((percent / 100.0) as f32), theme).w(120.0))
+                .child(text((t().common.percent)(percent)).key("update-percent").font(sizes::LABEL).color(theme.colors.text_secondary))
+        }
+        Some(AppUpdate::Ready { .. }) => restart_button(app, theme),
+        update => {
+            let (name, icon, busy, failure) = match update {
+                Some(AppUpdate::Checking) => (words.check, icons::starting(), true, None),
+                Some(AppUpdate::UpToDate) => (words.up_to_date, icons::check(), false, None),
+                Some(AppUpdate::Failed { text }) => (words.retry, icons::refresh(), false, Some(text)),
+                _ => (words.check, icons::refresh(), false, None),
+            };
+            let button = Button::new("update-check", name).icon(icon).busy(busy);
+            let button = match failure {
+                Some(reason) => button.help((words.failed)(&reason)),
+                None => button,
+            };
+            button.on_press(|app: &mut Atrium, tx: &mut Tx| send_update(app, ClientMessage::CheckApp, tx)).build(theme)
+        }
+    };
+    el().child(action).children(restart_warning(app, cx))
 }
