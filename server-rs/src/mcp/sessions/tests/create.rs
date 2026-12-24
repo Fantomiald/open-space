@@ -220,14 +220,17 @@ async fn files_and_tags_a_new_session() {
     refused(&server, &EXTERNAL, "create_session", json!({ "prompt": "Go", "cwd": "/work/app", "section": "Nulle part" })).await;
     assert!(api.started.borrow().is_empty());
     assert_eq!(refused(&server, &EXTERNAL, "create_session", json!({ "prompt": "Go", "cwd": "/work/app", "effort": "huge" })).await, said().bad_effort);
-    let args = json!({ "prompt": "Go", "cwd": "/work/app", "section": "a mep", "tags": ["qa", "pdf, x"], "effort": "high", "isolate": true, "resumeId": "abc" });
+    let args = json!({ "prompt": "Go", "cwd": "/work/app", "section": "a mep", "tags": ["qa", "pdf, x"], "effort": "high", "isolate": true, "resumeId": "11111111-2222-4333-8444-555555555555" });
     let made = answer(&server, &EXTERNAL, "create_session", args).await;
     assert_eq!((&made["tags"], &made["section"]), (&json!(["qa", "pdf x"]), &json!("À MEP")));
     let sections = api.preferences.borrow().list_sections.clone().unwrap();
     assert_eq!(sections.placed.get("s9"), Some(&sections.sections[0].id));
     assert_eq!(done(&api).iter().filter(|line| line.starts_with("tags")).collect::<Vec<_>>(), ["tags s9 qa|pdf x"]);
     let options = api.started.borrow()[0].clone();
-    assert_eq!((options.effort.map(|effort| effort.as_str().to_owned()), options.isolate, options.resume_id), (Some("high".into()), true, Some("abc".into())));
+    assert_eq!(
+        (options.effort.map(|effort| effort.as_str().to_owned()), options.isolate, options.resume_id),
+        (Some("high".into()), true, Some("11111111-2222-4333-8444-555555555555".into()))
+    );
 }
 
 /// lists them, the default one and their usage

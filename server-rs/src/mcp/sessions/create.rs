@@ -63,11 +63,6 @@ fn non_empty(words: &str) -> Option<String> {
 
 pub(super) async fn create(call: ToolCall<'_>) -> ToolResult {
     let api = call.api;
-    // a conversation's id names its files in the logs: anything else could name one outside them
-    let resume_id = non_empty(call.string("resumeId"));
-    if resume_id.as_deref().is_some_and(|id| !is_conversation_id(id)) {
-        return Ok(failure((st().computer.bad_arguments)("create_session")));
-    }
     let calling = call.calling();
     let calling = calling.as_ref();
     let wanted = call.arg("section").as_str().map(section_name).unwrap_or_default();
@@ -78,6 +73,11 @@ pub(super) async fn create(call: ToolCall<'_>) -> ToolResult {
     }
     let effort = asked_effort(&call)?;
     let agent = asked_agent(&call, calling)?;
+    // a conversation's id names its files in the logs: anything else could name one outside them
+    let resume_id = non_empty(call.string("resumeId"));
+    if resume_id.as_deref().is_some_and(|id| !is_conversation_id(id)) {
+        return Ok(failure((st().computer.bad_arguments)("create_session")));
+    }
     let accounts = api.accounts();
     let chosen = match call.args.get("account").filter(|account| agent.is_none() && account.as_str() != Some("")) {
         Some(asked) => Some(find_account(&accounts.list, Some(asked))?),
