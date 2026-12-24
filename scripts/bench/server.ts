@@ -1,5 +1,4 @@
 // The server the bench measures: the checkout's own, on free ports and on the made up data.
-import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import net from 'node:net';
@@ -80,18 +79,23 @@ export async function startServer(here: Throwaway, project: string, data: Seeded
   };
 }
 
+const LINES = new Set(['start', 'say', 'act', 'act_done', 'end']);
+
 /** A second client of the server, as another window: it asks for the writing, and times what comes back. */
 export async function connectDesk(port: number, cookie: string) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie, origin: `http://127.0.0.1:${port}` }, maxPayload: 256_000_000 });
   await once(socket, 'open');
   const seen = new Set<string>();
-  const heard = { messages: 0, writers: new Set<string>(), delays: [] as number[], lastEventAt: 0 };
+  // lines: what a conversation shows of the writing; states and partial words depend on timing, these do not
+  const heard = { messages: 0, lines: 0, writers: new Set<string>(), ended: new Set<string>(), delays: [] as number[], lastEventAt: 0 };
   socket.on('message', (data) => {
     const text = String(data);
-    const message = JSON.parse(text) as { t: string; sessionId?: string };
+    const message = JSON.parse(text) as { t: string; sessionId?: string; ev?: { k: string } };
     heard.messages++;
     if (message.t !== 'ev') return;
     heard.writers.add(message.sessionId!);
+    if (LINES.has(message.ev?.k ?? '')) heard.lines++;
+    if (message.ev?.k === 'end') heard.ended.add(message.sessionId!);
     heard.lastEventAt = Date.now();
     const at = STAMP.exec(text)?.[1];
     // the same call comes again in later messages: its first one counts
@@ -106,6 +110,8 @@ export async function connectDesk(port: number, cookie: string) {
     /** Counts again from now on. */
     reset() {
       heard.messages = 0;
+      heard.lines = 0;
+      heard.ended.clear();
       heard.writers.clear();
       heard.delays.length = 0;
     },

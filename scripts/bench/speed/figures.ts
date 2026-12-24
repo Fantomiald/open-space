@@ -10,6 +10,9 @@ export const FIGURES = [
   { name: 'server-start', label: 'server start', unit: 'ms' },
   { name: 'server-processor', label: 'server processor', unit: '%' },
   { name: 'server-memory', label: 'server memory', unit: 'MB' },
+  // from a session's tool call to a second client of the server receiving it
+  { name: 'delay-p50', label: 'delay p50', unit: 'ms' },
+  { name: 'delay-p95', label: 'delay p95', unit: 'ms' },
   { name: 'size', label: 'size of what ships', unit: 'MB' },
 ] as const;
 

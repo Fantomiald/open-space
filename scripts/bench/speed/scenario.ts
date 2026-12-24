@@ -91,6 +91,8 @@ export async function measureRound(here: Throwaway, project: string, openScreen:
       'server-start': Math.round(server.startedMs),
       'server-processor': percent('server'),
       'server-memory': megabytes(to.server),
+      'delay-p50': quantile(desk.heard.delays, 0.5),
+      'delay-p95': quantile(desk.heard.delays, 0.95),
     };
   } finally {
     await screen?.close();

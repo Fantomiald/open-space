@@ -26,6 +26,9 @@ export const LIMITS: Limits = {
   'server-processor': { atLeast: 3, share: 0.25 },
   // 239 to 354 MB, 100 MB apart
   'server-memory': { atLeast: 150, share: 0.5 },
+  // not judged: not measured on the runner that judges yet
+  'delay-p50': null,
+  'delay-p95': null,
   // the same 13 MB on every run
   size: { atLeast: 0.2, share: 0.05 },
 };
