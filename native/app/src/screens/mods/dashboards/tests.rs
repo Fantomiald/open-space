@@ -1,0 +1,676 @@
+//! The dashboards in the whole window, headless: what is done by hand and by keys, and what the server is then told.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+
+use atrium_core::Part;
+use atrium_core::net::link::{News, Outbox, news};
+use atrium_core::state::desk::{Click, View};
+use atrium_core::state::workspace::modpage::{Around, TimeZone};
+use atrium_core::state::{Change, State, store};
+use atrium_core::words;
+use futures::channel::mpsc::unbounded;
+use rune::{Env, Key, KeyEvent, Mods, Runtime, WheelEvent};
+use serde_json::{Value, json};
+
+use crate::{Atrium, Place, app};
+
+struct Bench {
+    rt: Runtime<Atrium>,
+    up: Arc<AtomicBool>,
+    sent: Receiver<String>,
+}
+
+fn a_mod(id: &str, more: Value) -> Value {
+    let name = format!("{}{}", id[..1].to_uppercase(), &id[1..]);
+    let mut one = json!({ "id": id, "name": name, "description": "Made up", "icon": "chart", "width": 320, "height": 300,
+        "folder": format!("/mods/{id}"), "url": format!("http://{id}.localhost:9/mods/k3y/{id}/"), "version": 1 });
+    for (key, value) in more.as_object().expect("an object") {
+        one[key] = value.clone();
+    }
+    one
+}
+
+fn tile(id: &str, [x, y, w, h]: [u64; 4]) -> Value {
+    json!({ "mod": id, "x": x, "y": y, "w": w, "h": h })
+}
+
+fn board(id: &str, tiles: &[Value]) -> Value {
+    json!({ "id": id, "name": id.to_uppercase(), "tiles": tiles })
+}
+
+fn hello(mods: &Value, dashboards: &Value) -> Value {
+    let session = |id: &str, name: &str, cwd: &str| json!({ "id": id, "name": name, "title": null, "state": "wait", "cwd": cwd });
+    json!({ "t": "hello", "sessions": [session("a", "Ada", "/work/app"), session("w", "Writer", "/mods/draft")], "mods": mods,
+        "preferences": { "language": "en", "dashboards": dashboards } })
+}
+
+/// "clock" then "coins" beside it, on one dashboard.
+fn pair() -> Value {
+    json!([board("one", &[tile("clock", [0, 0, 4, 6]), tile("coins", [4, 0, 4, 6])])])
+}
+
+fn mods() -> Value {
+    json!([a_mod("clock", json!({})), a_mod("coins", json!({}))])
+}
+
+impl Bench {
+    fn sized(size: (f32, f32), mods: &Value, dashboards: &Value) -> Self {
+        words::follow(Some("en"));
+        let (outbox, up, sent) = Outbox::kept();
+        let (_, none) = unbounded();
+        let rt = app(Atrium::new(outbox, none, None, None::<Part>)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut bench = Self { rt, up, sent };
+        bench.rt.window_focus(true);
+        bench.draw();
+        bench.hears(&hello(mods, dashboards));
+        bench.act(|desk| desk.set_view(View::Dashboards));
+        bench.said();
+        bench
+    }
+
+    fn new() -> Self {
+        Self::sized((1500.0, 900.0), &mods(), &pair())
+    }
+
+    fn draw(&mut self) {
+        for _ in 0..30 {
+            self.rt.frame(1.0 / 60.0);
+        }
+        self.rt.settle_all();
+        self.rt.frame(1.0 / 60.0);
+    }
+
+    fn hears(&mut self, value: &Value) {
+        let text = value.to_string();
+        self.rt.update(|app, tx| news(&text).for_each(|one| app.hear(one, tx)));
+        self.draw();
+    }
+
+    fn act(&mut self, click: impl FnOnce(&mut Click)) {
+        let mut click = Some(click);
+        self.rt.update(|app, tx| {
+            if let Some(click) = click.take() {
+                app.act(tx, click);
+            }
+        });
+        self.draw();
+    }
+
+    fn rect(&self, key: &str) -> [f32; 4] {
+        self.rt.presented(key).unwrap_or_else(|| panic!("{key} is not drawn: {}", self.rt.accessibility_json())).0
+    }
+
+    fn drawn(&self, key: &str) -> bool {
+        self.rt.presented(key).is_some()
+    }
+
+    fn says(&self, words: &str) -> bool {
+        self.rt.accessibility_json().to_string().contains(words)
+    }
+
+    fn press_at(&mut self, (x, y): (f32, f32)) {
+        self.rt.pointer_move(x, y);
+        self.rt.pointer_down(x, y);
+        self.rt.pointer_up(x, y);
+        self.draw();
+    }
+
+    fn press(&mut self, key: &str) {
+        let [x, y, w, h] = self.rect(key);
+        self.press_at((x + w / 2.0, y + h / 2.0));
+    }
+
+    /// Held from `from`, moved `by`, still held.
+    fn hold(&mut self, from: (f32, f32), by: (f32, f32)) {
+        self.rt.pointer_move(from.0, from.1);
+        self.rt.pointer_down(from.0, from.1);
+        self.rt.frame(1.0 / 60.0);
+        for part in [0.5, 1.0] {
+            self.rt.pointer_move(from.0 + by.0 * part, from.1 + by.1 * part);
+            self.rt.frame(1.0 / 60.0);
+        }
+    }
+
+    fn drag(&mut self, from: (f32, f32), by: (f32, f32)) {
+        self.hold(from, by);
+        self.rt.pointer_up(from.0 + by.0, from.1 + by.1);
+        self.draw();
+    }
+
+    fn key(&mut self, key: Key, mods: Mods) {
+        self.rt.key(KeyEvent { key, mods });
+        self.draw();
+    }
+
+    fn types(&mut self, words: &str) {
+        self.key(Key::Text(words.into()), Mods::default());
+    }
+
+    fn focus(&mut self, key: &str) {
+        self.rt.update(|_, tx| tx.focus(key.to_owned(), true));
+        self.draw();
+    }
+
+    /// What was sent to the server since last asked, but the ordinary life of the window.
+    fn said(&mut self) -> Vec<Value> {
+        let all: Vec<Value> = self.sent.try_iter().map(|one| serde_json::from_str(&one).expect("JSON")).collect();
+        all.into_iter().filter(|one| matches!(one["t"].as_str(), Some("preferences" | "createMod" | "deleteMod" | "modSeen"))).collect()
+    }
+
+    /// The dashboards last asked for, and nothing else was.
+    fn saved(&mut self) -> Value {
+        let mut said = self.said();
+        assert_eq!(said.len(), 1, "{said:?}");
+        said.remove(0)["preferences"]["dashboards"].take()
+    }
+
+    fn told(&mut self, dashboards: &Value) {
+        self.hears(&json!({ "t": "preferences", "preferences": { "language": "en", "dashboards": dashboards } }));
+    }
+
+    fn lost(&mut self) {
+        self.up.store(false, Ordering::SeqCst);
+        self.rt.update(|app, tx| app.hear(News::Gone, tx));
+        self.draw();
+    }
+
+    /// The page of the first mod opened says the height its content needs.
+    fn fits(&mut self, height: f64) {
+        self.rt.update(|app, tx| {
+            let ((), effects) = app.state.edit(|state, effects| {
+                let State { store, teams, accounts, workspace, .. } = state;
+                let around = Around { store, teams: teams.pipelines(), triggers: teams.automations(), costs: accounts.costs(), zone: &TimeZone::UTC, now: 0.0 };
+                let page = (0..9).find(|number| workspace.pages.get(*number).is_some()).and_then(|number| workspace.pages.get_mut(number)).expect("a page");
+                page.heard(&json!({ "openSpace": "size", "height": height }).to_string(), &around, effects);
+            });
+            app.apply(effects, tx);
+        });
+        self.draw();
+    }
+}
+
+/// A point of a tile's title with no button under it.
+fn title(bench: &Bench, id: &str) -> (f32, f32) {
+    let [x, y, _, h] = bench.rect(&format!("tile-{id}-head"));
+    (x + 60.0, y + h / 2.0)
+}
+
+fn corner(bench: &Bench, id: &str) -> (f32, f32) {
+    let [x, y, w, h] = bench.rect(&format!("tile-{id}"));
+    (x + w - 10.0, y + h - 10.0)
+}
+
+/// How far apart two columns are.
+fn step(bench: &Bench) -> f32 {
+    (bench.rect("dash-grid")[2] + 12.0) / 12.0
+}
+
+const ROW: f32 = 44.0;
+const SHIFT: Mods = Mods::SHIFT;
+
+// ---- a tile, by hand and by keys
+
+#[test]
+fn a_tile_carried_by_its_title_pushes_the_others_down() {
+    let mut bench = Bench::new();
+    let by = step(&bench) * 4.0;
+    bench.hold(title(&bench, "clock"), (by, 10.0));
+    assert!(bench.drawn("dash-spot"), "where it lands is shown");
+    assert!(bench.said().is_empty(), "nothing is saved while it is held");
+    let at = title(&bench, "clock");
+    bench.rt.pointer_up(at.0, at.1);
+    bench.draw();
+    assert!(!bench.drawn("dash-spot"));
+    assert_eq!(bench.saved(), json!([board("one", &[tile("clock", [4, 0, 4, 6]), tile("coins", [4, 6, 4, 6])])]));
+    let [clock, coins] = ["tile-clock", "tile-coins"].map(|key| bench.rect(key));
+    assert!(clock[0] == coins[0] && clock[1] < coins[1], "shown at once, before the server answers");
+}
+
+#[test]
+fn a_corner_pulled_resizes_the_tile() {
+    let mut bench = Bench::new();
+    let by = step(&bench) * 2.0;
+    bench.drag(corner(&bench, "clock"), (by, ROW * 2.0));
+    assert_eq!(bench.saved(), json!([board("one", &[tile("clock", [0, 0, 6, 8]), tile("coins", [4, 8, 4, 6])])]));
+}
+
+#[test]
+fn a_press_on_a_title_or_a_tile_put_back_saves_nothing() {
+    let mut bench = Bench::new();
+    let from = title(&bench, "clock");
+    bench.press_at(from);
+    bench.drag(from, (3.0, 0.0));
+    bench.drag(from, (20.0, 5.0));
+    assert!(bench.said().is_empty());
+    let before = bench.rect("tile-clock");
+    bench.hold(from, (step(&bench) * 4.0, 0.0));
+    bench.key(Key::Escape, Mods::default());
+    bench.rt.pointer_up(from.0, from.1);
+    bench.draw();
+    assert!(bench.said().is_empty(), "given up");
+    assert_eq!(bench.rect("tile-clock"), before);
+}
+
+#[test]
+fn arrows_move_a_tile_and_shift_resizes_it() {
+    let mut bench = Bench::new();
+    bench.focus("tile-clock-head");
+    bench.key(Key::Right, Mods::default());
+    assert_eq!(bench.saved(), json!([board("one", &[tile("clock", [1, 0, 4, 6]), tile("coins", [4, 6, 4, 6])])]));
+    bench.key(Key::Left, Mods::default());
+    assert_eq!(bench.saved(), json!([board("one", &[tile("clock", [0, 0, 4, 6]), tile("coins", [4, 0, 4, 6])])]), "from what was just asked");
+    bench.key(Key::Left, Mods::default());
+    assert!(bench.said().is_empty(), "at the edge already");
+    bench.key(Key::Down, SHIFT);
+    assert_eq!(bench.saved()[0]["tiles"][0], tile("clock", [0, 0, 4, 7]));
+    bench.key(Key::Right, SHIFT);
+    assert_eq!(bench.saved()[0]["tiles"][0], tile("clock", [0, 0, 5, 7]));
+}
+
+#[test]
+fn an_arrow_down_goes_under_the_next_tile_and_up_over_it() {
+    let under = json!([board("one", &[tile("clock", [0, 0, 4, 6]), tile("coins", [0, 6, 4, 4])])]);
+    let mut bench = Bench::sized((1500.0, 900.0), &mods(), &under);
+    bench.focus("tile-clock-head");
+    bench.key(Key::Down, Mods::default());
+    assert_eq!(bench.saved(), json!([board("one", &[tile("clock", [0, 4, 4, 6]), tile("coins", [0, 0, 4, 4])])]));
+    bench.key(Key::Down, Mods::default());
+    assert!(bench.said().is_empty(), "the lowest already");
+    bench.key(Key::Up, Mods::default());
+    assert_eq!(bench.saved(), under);
+}
+
+#[test]
+fn a_tile_is_taken_off_from_its_menu_by_mouse_and_by_keys() {
+    let left = json!([board("one", &[tile("coins", [4, 0, 4, 6])])]);
+    let mut bench = Bench::new();
+    bench.press("tile-clock-more-trigger");
+    bench.press("tile-off");
+    assert_eq!(bench.saved(), left);
+    assert!(!bench.drawn("tile-clock"));
+
+    let mut bench = Bench::new();
+    bench.focus("tile-clock-more-trigger");
+    bench.key(Key::Enter, Mods::default());
+    bench.types("Take");
+    bench.key(Key::Enter, Mods::default());
+    assert_eq!(bench.saved(), left);
+}
+
+#[test]
+fn arrows_pressed_faster_than_the_server_answers_all_count() {
+    let mut bench = Bench::new();
+    bench.focus("tile-clock-head");
+    bench.key(Key::Down, SHIFT);
+    let first = bench.saved();
+    bench.key(Key::Down, SHIFT);
+    bench.saved();
+    bench.told(&first);
+    bench.key(Key::Down, SHIFT);
+    assert_eq!(bench.saved()[0]["tiles"][0]["h"], 9);
+    // what the server settled on in the end is what is shown
+    bench.told(&pair());
+    bench.key(Key::Down, SHIFT);
+    assert_eq!(bench.saved()[0]["tiles"][0]["h"], 7);
+}
+
+// ---- what fails, and what goes on meanwhile
+
+#[test]
+fn a_tile_dropped_with_no_server_goes_back_with_a_word() {
+    let mut bench = Bench::new();
+    let before = bench.rect("tile-clock");
+    let by = step(&bench) * 4.0;
+    bench.hold(title(&bench, "clock"), (by, 0.0));
+    bench.lost();
+    let at = title(&bench, "clock");
+    bench.rt.pointer_up(at.0, at.1);
+    bench.draw();
+    assert_eq!(bench.rect("tile-clock"), before);
+    assert!(!bench.rt.state.state.desk.ui().toasts.is_empty(), "said");
+}
+
+#[test]
+fn what_never_reached_the_server_is_not_shown_as_saved_once_it_is_back() {
+    let mut bench = Bench::new();
+    let before = bench.rect("tile-clock");
+    bench.focus("tile-clock-head");
+    bench.key(Key::Down, SHIFT);
+    bench.saved();
+    bench.lost();
+    assert!(bench.rect("tile-clock")[3] > before[3], "kept while nobody knows");
+    bench.up.store(true, Ordering::SeqCst);
+    bench.hears(&hello(&mods(), &pair()));
+    assert_eq!(bench.rect("tile-clock"), before);
+}
+
+#[test]
+fn a_mod_deleted_while_it_is_carried_is_let_go() {
+    let mut bench = Bench::new();
+    let by = step(&bench) * 4.0;
+    bench.hold(title(&bench, "clock"), (by, 0.0));
+    bench.hears(&json!({ "t": "mods", "mods": [a_mod("coins", json!({}))] }));
+    bench.rt.pointer_up(700.0, 300.0);
+    bench.draw();
+    assert!(bench.said().is_empty() && !bench.drawn("dash-spot") && !bench.drawn("tile-clock"));
+}
+
+#[test]
+fn leaving_the_dashboards_lets_go_of_what_was_held() {
+    let mut bench = Bench::new();
+    let by = step(&bench) * 4.0;
+    bench.hold(title(&bench, "clock"), (by, 0.0));
+    bench.act(|desk| desk.set_view(View::Focus));
+    bench.rt.pointer_up(700.0, 300.0);
+    bench.act(|desk| desk.set_view(View::Dashboards));
+    assert!(bench.said().is_empty() && !bench.drawn("dash-spot"));
+}
+
+// ---- the pages of the mods
+
+fn twelve() -> (Value, Value) {
+    let ids: Vec<String> = (0..12).map(|at| format!("m{at:02}")).collect();
+    let mods: Vec<Value> = ids.iter().map(|id| a_mod(id, json!({}))).collect();
+    let tiles: Vec<Value> = ids.iter().zip(0_u64..).map(|(id, at)| tile(id, [at % 3 * 4, at / 3 * 8, 4, 8])).collect();
+    (json!(mods), json!([board("one", &tiles)]))
+}
+
+#[test]
+fn a_page_scrolled_under_the_head_is_cut_at_the_edge_of_the_grid() {
+    let (mods, dashboards) = twelve();
+    let mut bench = Bench::sized((1500.0, 900.0), &mods, &dashboards);
+    for id in 0..12 {
+        assert!(bench.says(&format!("M{id:02}, on the dashboard")));
+    }
+    let [x, top, w, _] = bench.rect("dash-scroll");
+    let head = bench.rect("dash-head");
+    assert!(head[1] + head[3] <= top);
+    bench.rt.set_wheel_glide(false);
+    bench.rt.wheel_event(WheelEvent::new(0.0, -100.0).at(x + w / 2.0, top + 200.0));
+    bench.draw();
+    let views = bench.rt.native_views();
+    let under: Vec<_> = views.iter().filter(|view| view.rect[1] < top).collect();
+    assert_eq!(under.len(), 3, "the first row is partly under the head");
+    for view in under {
+        let clip = view.clip.expect("it is cut");
+        assert!(clip[1] >= top - 0.5, "{clip:?} shows above {top}");
+    }
+}
+
+#[test]
+fn a_page_that_comes_into_sight_is_asked_for_again() {
+    let (mods, dashboards) = twelve();
+    let mut bench = Bench::sized((1500.0, 900.0), &mods, &dashboards);
+    let [x, top, w, h] = bench.rect("dash-scroll");
+    assert!(bench.rect("tile-m11")[1] > top + h, "it starts out of sight");
+    let in_sight = |bench: &Bench, id: &str| super::scene(&bench.rt.state).shows(&bench.rt.state, id);
+    assert!(!in_sight(&bench, "m11") && in_sight(&bench, "m00"));
+    bench.rt.set_wheel_glide(false);
+    bench.rt.wheel_event(WheelEvent::new(0.0, -5000.0).at(x + w / 2.0, top + 200.0));
+    bench.draw();
+    assert!(in_sight(&bench, "m11") && !in_sight(&bench, "m00"));
+}
+
+#[test]
+fn a_tile_carried_to_the_edge_scrolls_the_dashboard_and_lands_there() {
+    let (mods, dashboards) = twelve();
+    let mut bench = Bench::sized((1500.0, 900.0), &mods, &dashboards);
+    let [_, top, _, h] = bench.rect("dash-scroll");
+    let from = title(&bench, "m00");
+    bench.hold(from, (0.0, top + h - 6.0 - from.1));
+    for _ in 0..240 {
+        bench.rt.frame(1.0 / 60.0);
+    }
+    assert!(bench.rect("dash-grid")[1] < top, "scrolled");
+    let held = title(&bench, "m00");
+    assert!((held.1 - (top + h - 6.0)).abs() < 30.0, "it stays under the pointer: {held:?}");
+    bench.rt.pointer_up(from.0, top + h - 6.0);
+    bench.draw();
+    let saved = bench.saved();
+    let lowest = saved[0]["tiles"].as_array().expect("tiles").iter().filter(|tile| tile["x"] == 0).max_by_key(|tile| tile["y"].as_u64()).expect("one")["mod"].clone();
+    assert_eq!(lowest, "m00", "{saved}");
+}
+
+#[test]
+fn a_carried_tile_is_over_the_page_of_another() {
+    let mut bench = Bench::new();
+    let by = step(&bench) * 3.0;
+    bench.hold(title(&bench, "clock"), (by, 60.0));
+    let [x, y, ..] = bench.rect("tile-clock");
+    let coins = bench.rect("mod-page-coins");
+    let views = bench.rt.native_views();
+    let view = views.iter().find(|view| (view.rect[0] - coins[0]).abs() < 1.0 && (view.rect[1] - coins[1]).abs() < 1.0).expect("its page");
+    assert!(view.occluders.iter().any(|hole| hole.rect[0] <= x.max(coins[0]) + 1.0 && hole.rect[1] <= y.max(coins[1]) + 1.0), "{:?}", view.occluders);
+}
+
+#[test]
+fn the_corner_is_cut_out_of_the_page_once_the_tile_is_pointed_at() {
+    let mut bench = Bench::new();
+    let at = corner(&bench, "clock");
+    bench.rt.pointer_move(at.0, at.1);
+    bench.draw();
+    let page = bench.rect("mod-page-clock");
+    let views = bench.rt.native_views();
+    let view = views.iter().find(|view| (view.rect[0] - page[0]).abs() < 1.0).expect("its page");
+    let holds = |hole: [f32; 4]| hole[0] <= at.0 && at.0 <= hole[0] + hole[2] && hole[1] <= at.1 && at.1 <= hole[1] + hole[3];
+    assert!(view.occluders.iter().any(|hole| holds(hole.rect)), "the page would take the press: {:?}", view.occluders);
+}
+
+// ---- narrow, empty, being built
+
+#[test]
+fn a_narrow_window_has_one_column_as_tall_as_its_pages_that_nothing_moves() {
+    let two = json!([board("one", &[tile("clock", [6, 0, 6, 6]), tile("coins", [0, 0, 6, 8])])]);
+    let mut bench = Bench::sized((640.0, 900.0), &mods(), &two);
+    let [clock, coins] = ["tile-clock", "tile-coins"].map(|key| bench.rect(key));
+    let grid = bench.rect("dash-grid");
+    assert_eq!((clock[2], coins[2]), (grid[2], grid[2]));
+    assert_eq!(clock[1], coins[1] + coins[3] + 12.0, "in reading order");
+    assert!(!bench.drawn("tile-clock-corner"));
+    bench.drag(title(&bench, "clock"), (0.0, -300.0));
+    bench.focus("tile-clock-head");
+    bench.key(Key::Up, Mods::default());
+    assert!(bench.said().is_empty());
+    bench.fits(120.0);
+    let tall: Vec<f32> = ["tile-clock", "tile-coins"].iter().map(|key| bench.rect(key)[3]).collect();
+    assert!(tall.contains(&(120.0 + 46.0)), "one is as tall as its page, under its title: {tall:?}");
+}
+
+#[test]
+fn an_empty_dashboard_says_so_and_takes_a_first_mod() {
+    let mut bench = Bench::sized((1500.0, 900.0), &mods(), &json!([]));
+    assert!(bench.says("This dashboard is empty.") && bench.says("Add your mods, then lay them out"));
+    bench.press("dash-add-empty-trigger");
+    bench.press("dash-add-coins");
+    let saved = bench.saved();
+    assert_eq!((saved[0]["name"].as_str(), saved[0]["tiles"][0]["mod"].as_str()), (Some("My dashboard"), Some("coins")));
+    assert!(bench.drawn("tile-coins"));
+    // another one, where there is room
+    bench.told(&saved);
+    bench.press("dash-add-trigger");
+    bench.press("dash-add-clock");
+    let saved = bench.saved();
+    assert_eq!((saved[0]["tiles"][1]["x"].as_u64(), saved[0]["tiles"][1]["y"].as_u64()), (saved[0]["tiles"][0]["w"].as_u64(), Some(0)));
+}
+
+#[test]
+fn with_no_mod_at_all_it_says_how_to_make_one() {
+    let mut bench = Bench::sized((1500.0, 900.0), &json!([]), &json!([]));
+    assert!(bench.says("No mods yet. Describe one"));
+    bench.press("dash-add-empty-trigger");
+    bench.press("dash-add-new");
+    assert!(bench.drawn("dash-describe"), "the field that asks for one");
+}
+
+#[test]
+fn a_mod_asked_for_here_is_added_here_once_it_is_made() {
+    let mut bench = Bench::new();
+    bench.press("dash-new");
+    bench.types("A calendar");
+    bench.lost();
+    bench.key(Key::Enter, Mods::default());
+    assert!(bench.says("A calendar"), "the words stay when they cannot leave");
+    bench.up.store(true, Ordering::SeqCst);
+    bench.hears(&hello(&mods(), &pair()));
+    bench.said();
+    bench.focus("dash-describe");
+    bench.key(Key::Enter, Mods::default());
+    assert_eq!(bench.said(), [json!({ "t": "createMod", "text": "A calendar", "background": true })]);
+    assert!(!bench.drawn("dash-describe"));
+    bench.hears(&json!({ "t": "modCreated", "id": "draft", "sessionId": "w" }));
+    bench.hears(&json!({ "t": "mods", "mods": [a_mod("clock", json!({})), a_mod("coins", json!({})), a_mod("draft", json!({ "draft": true }))] }));
+    let saved = bench.saved();
+    assert_eq!(saved[0]["tiles"][2]["mod"], "draft");
+    assert!(bench.says("Writer is coding it") && !bench.drawn("tile-draft-reload"));
+    bench.told(&saved);
+    assert!(bench.said().is_empty(), "once");
+    bench.press("tile-draft-session");
+    assert_eq!(bench.rt.state.state.opened(), Some("w"));
+}
+
+// ---- several dashboards
+
+fn two() -> Value {
+    json!([board("one", &[tile("clock", [0, 0, 4, 6])]), board("two", &[tile("coins", [0, 0, 4, 6])])])
+}
+
+#[test]
+fn a_tab_shows_its_dashboard_which_is_there_at_the_next_start() {
+    let mut bench = Bench::sized((1500.0, 900.0), &mods(), &two());
+    assert!(bench.drawn("tile-clock") && !bench.drawn("tile-coins"));
+    bench.press("dash-tab-two");
+    assert!(!bench.drawn("tile-clock") && bench.drawn("tile-coins"));
+    assert_eq!(bench.rt.state.state.desk.kept("dashboard"), Some(&json!("two")), "under the page's key");
+    assert!(bench.said().is_empty());
+}
+
+#[test]
+fn a_dashboard_is_made_named_and_deleted() {
+    let mut bench = Bench::new();
+    bench.press("dash-create");
+    let made = bench.saved();
+    assert_eq!((made[1]["name"].as_str(), made[1]["tiles"].as_array().map(Vec::len)), (Some("Dashboard 2"), Some(0)));
+    bench.told(&made);
+    // its name is selected: what is typed takes its place
+    bench.types("Money");
+    bench.key(Key::Enter, Mods::default());
+    let named = bench.saved();
+    assert_eq!(named[1]["name"], "Money");
+    bench.told(&named);
+    bench.press("dash-more-trigger");
+    bench.press("dash-remove");
+    assert!(bench.says("Delete “Money”?") && bench.said().is_empty(), "asked first");
+    bench.press("dash-remove-yes");
+    assert_eq!(bench.saved(), pair());
+    assert!(bench.drawn("tile-clock"), "the first one is shown");
+}
+
+#[test]
+fn a_name_given_up_or_left_empty_stays_and_one_left_for_elsewhere_is_kept() {
+    let mut bench = Bench::sized((1500.0, 900.0), &mods(), &two());
+    let double = |bench: &mut Bench, key: &str| {
+        let [x, y, w, h] = bench.rect(key);
+        for _ in 0..2 {
+            bench.rt.pointer_down(x + w / 2.0, y + h / 2.0);
+            bench.rt.pointer_up(x + w / 2.0, y + h / 2.0);
+            bench.rt.frame(1.0 / 60.0);
+        }
+        bench.draw();
+    };
+    double(&mut bench, "dash-tab-two");
+    bench.types("Other");
+    bench.key(Key::Escape, Mods::default());
+    assert!(bench.said().is_empty() && bench.drawn("dash-tab-two"));
+    double(&mut bench, "dash-tab-two");
+    bench.types("  ");
+    bench.key(Key::Enter, Mods::default());
+    assert!(bench.said().is_empty());
+    double(&mut bench, "dash-tab-two");
+    bench.types("Other");
+    let at = title(&bench, "coins");
+    bench.press_at(at);
+    assert_eq!(bench.saved()[1]["name"], "Other");
+}
+
+#[test]
+fn the_menu_of_a_tab_is_for_that_dashboard() {
+    let mut bench = Bench::sized((1500.0, 900.0), &mods(), &two());
+    let [x, y, w, h] = bench.rect("dash-tab-two");
+    bench.rt.secondary_down(x + w / 2.0, y + h / 2.0);
+    bench.rt.secondary_up(x + w / 2.0, y + h / 2.0);
+    bench.draw();
+    bench.press("dash-remove");
+    assert!(bench.says("Delete “TWO”?"));
+    bench.press("dash-remove-no");
+    assert!(!bench.says("Delete “TWO”?") && bench.said().is_empty());
+}
+
+// ---- a mod of a tile
+
+#[test]
+fn its_settings_open_in_a_drawer_and_its_tile_is_lit() {
+    let mut bench = Bench::new();
+    bench.press("tile-clock-more-trigger");
+    bench.press("mod-settings");
+    let drawer = bench.rect("dash-drawer");
+    let [x, _, w, _] = bench.rect("dash-scroll");
+    assert_eq!((drawer[2], drawer[0] + drawer[2]), (496.0, x + w));
+    bench.press("mod-set-close");
+    assert!(!bench.drawn("dash-drawer"));
+}
+
+#[test]
+fn a_mod_goes_to_the_trash_after_a_yes() {
+    let mut bench = Bench::new();
+    bench.press("tile-clock-more-trigger");
+    bench.press("tile-trash");
+    assert!(bench.says("Move “Clock” to the Trash?") && bench.said().is_empty());
+    bench.press("tile-trash-yes");
+    assert_eq!(bench.said(), [json!({ "t": "deleteMod", "id": "clock" })]);
+}
+
+#[test]
+fn what_is_new_keeps_its_dot_until_the_pointer_comes() {
+    let fresh = json!([a_mod("clock", json!({ "unread": true })), a_mod("coins", json!({}))]);
+    let mut bench = Bench::sized((1500.0, 900.0), &fresh, &pair());
+    assert!(bench.drawn("tile-clock-news") && !bench.drawn("tile-coins-news"));
+    bench.hears(&json!({ "t": "mods", "mods": mods() }));
+    assert!(bench.drawn("tile-clock-news"), "seen by the server as soon as it is shown, not yet by the user");
+    let at = title(&bench, "clock");
+    bench.rt.pointer_move(at.0, at.1);
+    bench.draw();
+    assert!(!bench.drawn("tile-clock-news"));
+}
+
+#[test]
+fn a_linked_device_shows_the_dashboards_as_they_are() {
+    let mut bench = Bench::new();
+    bench.hears(&json!({ "t": "deviceScope", "scope": { "messages": [], "preferences": [], "full": false } }));
+    assert!(bench.drawn("tile-clock"));
+    for key in ["dash-new", "dash-create", "dash-add-trigger", "dash-more-trigger", "tile-clock-corner"] {
+        assert!(!bench.drawn(key), "{key}");
+    }
+    let by = step(&bench) * 4.0;
+    bench.drag(title(&bench, "clock"), (by, 0.0));
+    assert!(bench.said().is_empty());
+}
+
+#[test]
+fn the_time_of_its_data_is_told_and_goes_on() {
+    let now = super::clock();
+    let dated = json!([a_mod("clock", json!({ "dataAt": now - 200_000.0 })), a_mod("coins", json!({}))]);
+    let bench = Bench::sized((1500.0, 900.0), &dated, &pair());
+    assert!(bench.says("3m ago"), "{}", bench.rt.accessibility_json());
+    assert!(bench.rt.next_wake().is_some_and(|wake| wake.as_secs() <= 60), "it is written again as time goes");
+}
+
+/// The hooks are called in every window: one that is not the main one leaves the dashboards alone.
+#[test]
+fn news_of_the_settings_is_not_an_answer_while_nothing_was_asked() {
+    let mut bench = Bench::new();
+    bench.rt.update(|app, tx| <super::Dashboards as Place>::changed(app, &Change::Store(store::Change::Preferences), tx));
+    bench.draw();
+    assert!(bench.drawn("tile-clock") && bench.said().is_empty());
+}
