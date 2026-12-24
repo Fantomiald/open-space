@@ -1,0 +1,502 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+
+use atrium_core::net::link::{News, Outbox};
+use atrium_core::protocol;
+use atrium_core::words::{self, t};
+use futures::channel::mpsc::unbounded;
+use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
+use serde_json::{Value, json};
+
+use super::{Editor, Section, TRY, script_result};
+use crate::screens::automations::board::{self, Editing};
+use crate::{Atrium, Place};
+
+fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    crate::frame(Editor::view, app, cx)
+}
+
+struct Page {
+    rt: Runtime<Atrium>,
+    up: Arc<AtomicBool>,
+    sent: Receiver<String>,
+}
+
+const NIGHTLY: &str = "trigger00001";
+const HOOK: &str = "trigger00002";
+const CHECKS: &str = "trigger00003";
+/// Tall enough for the whole form.
+const TALL: (f32, f32) = (1440.0, 5000.0);
+
+fn with(mut value: Value, more: Value) -> Value {
+    for (key, each) in more.as_object().expect("an object") {
+        value[key] = each.clone();
+    }
+    value
+}
+
+/// What the page saves of an automation, made by its own functions (`parseTriggerInput` of `shared/triggers.ts`).
+fn input(name: &str, more: Value) -> Value {
+    let off = json!({ "plugins": [], "mcpServers": [], "claudeMd": [], "skills": [], "autoMemoryOff": false });
+    with(
+        json!({ "name": name, "cwd": "/work", "prompt": "", "kind": "cron", "cron": "0 8 * * 1-5", "enabled": true, "role": "", "model": "sonnet", "effort": "",
+            "permissionMode": "acceptEdits", "remote": true, "browser": "", "account": "", "allowedTools": [], "mayStart": [], "launchChoices": false, "team": "",
+            "messengers": [], "notifyDone": true, "maxCost": 0.0, "maxMinutes": 0, "catchUp": false, "once": false, "spawned": "close", "restrict": off }),
+        more,
+    )
+}
+
+fn trigger(id: &str, name: &str, more: Value) -> Value {
+    with(with(input(name, json!({ "prompt": "Look at the logs" })), json!({ "id": id, "token": "made-up", "createdAt": 1 })), more)
+}
+
+fn three() -> Vec<Value> {
+    let script = json!({ "command": "npm test", "minutes": 10, "keys": [], "cwd": "", "only": true });
+    vec![
+        trigger(NIGHTLY, "Nightly", json!({})),
+        trigger(HOOK, "Incoming", json!({ "kind": "webhook", "cron": "" })),
+        trigger(CHECKS, "Checks", json!({ "prompt": "", "script": script })),
+    ]
+}
+
+impl Page {
+    /// Three automations, their page open and no editor.
+    fn new(size: (f32, f32)) -> Self {
+        words::follow(Some("en"));
+        let (outbox, up, sent) = Outbox::kept();
+        let (_, news) = unbounded();
+        let mut spec = AppSpec::<Atrium>::without_init("Automation", size, view);
+        spec.poll = Some(crate::poll);
+        spec.on_key = Some(crate::key);
+        spec.fonts = crate::theme::sizes::FONTS;
+        spec.families = crate::theme::sizes::FAMILIES;
+        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        rt.window_focus(true);
+        let mut page = Self { rt, up, sent };
+        page.hello();
+        let team = json!({ "id": "team00000001", "createdAt": 1, "name": "Release", "cwd": "/work", "permissionMode": "auto", "lead": { "name": "Lena" }, "members": [] });
+        page.hears(&json!({ "t": "teams", "state": { "teams": [team], "runs": [] } }));
+        page.triggers(&three(), json!({}));
+        page.rt.update(|app, tx| app.act(tx, |desk| desk.open_automata(true, None, None, false)));
+        page.draw();
+        page
+    }
+
+    fn editing(id: Option<&str>) -> Self {
+        let mut page = Self::new(TALL);
+        page.edit(id);
+        page.said();
+        page
+    }
+
+    fn edit(&mut self, id: Option<&str>) {
+        self.rt.update(|app, _| board::edit(app, Some(Editing { id: id.map(str::to_owned), test: false })));
+        self.draw();
+    }
+
+    fn close(&mut self) {
+        self.rt.update(|app, _| board::edit(app, None));
+        self.draw();
+    }
+
+    fn hello(&mut self) {
+        let preferences = json!({ "defaultFolder": "/work", "model": "sonnet", "permissionMode": "acceptEdits", "timeFormat": "24h" });
+        self.hears(&json!({ "t": "hello", "sessions": [], "roots": ["/work"], "preferences": preferences }));
+    }
+
+    fn triggers(&mut self, triggers: &[Value], more: Value) {
+        self.hears(&json!({ "t": "triggers", "state": with(json!({ "triggers": triggers, "runs": [], "hookBase": "http://127.0.0.1:1/hooks" }), more) }));
+    }
+
+    fn hears(&mut self, message: &Value) {
+        let message = protocol::parse(&message.to_string()).expect("a message");
+        self.rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
+        self.draw();
+    }
+
+    fn cut(&mut self) {
+        self.up.store(false, Ordering::SeqCst);
+        self.rt.update(|app, tx| app.hear(News::Gone, tx));
+        self.draw();
+    }
+
+    /// The server is there again, with these automations.
+    fn back(&mut self, triggers: &[Value]) {
+        self.up.store(true, Ordering::SeqCst);
+        self.hello();
+        self.triggers(triggers, json!({}));
+    }
+
+    fn draw(&mut self) {
+        for _ in 0..4 {
+            self.rt.frame(1.0 / 60.0);
+            self.rt.settle_all();
+        }
+    }
+
+    /// The time an editor waits before it saves.
+    fn wait(&mut self) {
+        self.rt.frame(0.6);
+        self.draw();
+    }
+
+    fn there(&self, key: &str) -> bool {
+        self.rt.elements().iter().any(|one| one.key.as_deref() == Some(key) && !one.exiting)
+    }
+
+    fn click(&mut self, key: &str) {
+        let found = self.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key) && !one.exiting);
+        let [x, y, w, h] = found.unwrap_or_else(|| panic!("{key} is not drawn")).rect;
+        self.rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        self.rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        self.rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        self.draw();
+    }
+
+    fn key(&mut self, key: Key) {
+        self.rt.key(KeyEvent { key, mods: Mods::default() });
+        self.draw();
+    }
+
+    /// Types in a field, at the end of what it has.
+    fn types(&mut self, key: &str, words: &str) {
+        self.click(key);
+        self.rt.key(KeyEvent { key: Key::Down, mods: Mods { cmd: true, ..Mods::default() } });
+        for letter in words.chars() {
+            let key = if letter == '\n' { Key::Enter } else { Key::Text(letter.to_string()) };
+            self.rt.key(KeyEvent { key, mods: Mods::default() });
+        }
+        self.draw();
+    }
+
+    /// Picks one of a list.
+    fn picks(&mut self, list: &str, option: &str) {
+        self.click(&format!("{list}-trigger"));
+        self.click(&format!("{list}-option-{option}"));
+    }
+
+    /// What was sent since the last time, but the questions asked by itself.
+    fn said(&self) -> Vec<Value> {
+        let said = self.sent.try_iter().map(|one| serde_json::from_str::<Value>(&one).expect("a message"));
+        said.filter(|one| !["directories", "agentRoles", "seen", "preferences"].contains(&one["t"].as_str().unwrap_or_default())).collect()
+    }
+
+    fn tree(&self) -> String {
+        self.rt.accessibility_json().to_string()
+    }
+
+    fn toasts(&self) -> String {
+        self.rt.state.state.desk.ui().toasts.iter().map(|toast| toast.text.clone()).collect::<Vec<_>>().join("\n")
+    }
+
+    fn at(&self) -> Section {
+        self.rt.state.editor.ui.at
+    }
+}
+
+#[test]
+fn one_of_each_kind_is_saved_as_the_page_saves_it() {
+    let mut page = Page::editing(None);
+    page.types("auto-name", "Nightly");
+    page.types("auto-prompt", "Read the logs");
+    page.picks("auto-frequency", "days");
+    for day in [2, 4, 5] {
+        page.click(&format!("auto-day-{day}"));
+    }
+    page.picks("auto-hour", "9");
+    page.picks("auto-minute", "30");
+    page.click("auto-create");
+    let nightly = input("Nightly", json!({ "prompt": "Read the logs", "cron": "30 9 * * 1,3" }));
+    assert_eq!(page.said(), [json!({ "t": "saveTrigger", "trigger": nightly })]);
+
+    let mut page = Page::editing(None);
+    page.types("auto-name", "Incoming");
+    page.types("auto-prompt", "Read it");
+    page.click("auto-kind-webhook");
+    assert!(page.tree().contains(t().automata.triggers.hook_after_create));
+    page.click("auto-create");
+    let hook = input("Incoming", json!({ "prompt": "Read it", "kind": "webhook", "cron": "" }));
+    assert_eq!(page.said(), [json!({ "t": "saveTrigger", "trigger": hook })]);
+
+    let mut page = Page::editing(None);
+    page.types("auto-name", "Checks");
+    page.picks("auto-launches", ":script");
+    assert!(!page.there("auto-prompt") && !page.there("auto-part-how"), "a script alone has no session to set up");
+    page.types("auto-script-command", "npm test");
+    page.types("auto-script-keys", "GITHUB_TOKEN\n");
+    page.click("auto-create");
+    let checks = input("Checks", json!({ "script": { "command": "npm test", "minutes": 10, "keys": ["GITHUB_TOKEN"], "cwd": "", "only": true } }));
+    assert_eq!(page.said(), [json!({ "t": "saveTrigger", "trigger": checks })]);
+
+    let mut page = Page::editing(None);
+    page.types("auto-name", "Release");
+    page.picks("auto-launches", "team00000001");
+    page.types("auto-prompt", "Ship it");
+    page.click("auto-condition");
+    page.types("auto-script-command", "git diff --quiet");
+    page.click("auto-give");
+    page.click("auto-create");
+    let script = json!({ "command": "git diff --quiet", "minutes": 10, "keys": [], "cwd": "/work", "give": true });
+    let release = input("Release", json!({ "prompt": "Ship it", "team": "team00000001", "script": script }));
+    assert_eq!(page.said(), [json!({ "t": "saveTrigger", "trigger": release })]);
+}
+
+#[test]
+fn what_is_wrong_is_said_in_place_and_what_was_typed_stays() {
+    let errors = &t().automata.triggers.errors;
+    let mut page = Page::editing(None);
+    let errors = if words::language() == "en" { &t().automata.triggers.errors } else { errors };
+    page.types("auto-prompt", "Read the logs");
+    page.click("auto-create");
+    assert!(page.said().is_empty() && page.tree().contains(errors.name));
+    page.types("auto-name", "Nightly");
+    assert!(!page.tree().contains(errors.name), "said until it changes");
+
+    page.picks("auto-frequency", "custom");
+    page.types("auto-cron", " x");
+    assert!(page.tree().contains(t().automata.triggers.fields.schedule_hint));
+    page.click("auto-create");
+    assert!(page.said().is_empty() && page.tree().contains(errors.cron));
+    page.picks("auto-frequency", "daily");
+
+    // the server alone knows that the folder is gone
+    page.click("auto-create");
+    assert_eq!(page.said().len(), 1);
+    page.click("auto-create");
+    assert!(page.said().is_empty(), "asked once");
+    page.hears(&json!({ "t": "triggerError", "error": "folder" }));
+    assert!(page.tree().contains(errors.folder));
+    let draft = &page.rt.state.editor.draft().expect("the draft").input;
+    assert_eq!((draft.name.as_str(), draft.prompt.as_str()), ("Nightly", "Read the logs"));
+    page.click("auto-create");
+    assert_eq!(page.said().len(), 1, "it can be asked again");
+}
+
+#[test]
+fn a_change_is_saved_by_itself_and_one_refused_is_not_said_saved() {
+    let mut page = Page::editing(Some(NIGHTLY));
+    page.types("auto-name", " run");
+    assert!(page.said().is_empty(), "not while it is typed");
+    page.wait();
+    let saved = page.said();
+    assert_eq!((saved.len(), &saved[0]["id"], &saved[0]["trigger"]["name"]), (1, &json!(NIGHTLY), &json!("Nightly run")));
+
+    page.hears(&json!({ "t": "triggerError", "error": "folder" }));
+    assert!(page.tree().contains(t().automata.triggers.errors.folder) && !page.tree().contains(t().common.save.saved));
+    page.close();
+    assert!(page.toasts().contains(t().session.explorer.unsaved));
+    page.edit(Some(NIGHTLY));
+    assert_eq!(page.rt.state.editor.draft().expect("kept").input.name, "Nightly run");
+}
+
+#[test]
+fn a_change_that_cannot_be_saved_yet_is_kept() {
+    let mut page = Page::editing(Some(NIGHTLY));
+    page.cut();
+    page.types("auto-name", "!");
+    page.wait();
+    assert!(page.said().is_empty() && page.tree().contains(t().settings.no_server));
+    page.close();
+    assert!(page.toasts().contains(t().session.explorer.unsaved));
+
+    // it is sent once the server said what it has, and not before
+    page.up.store(true, Ordering::SeqCst);
+    page.hello();
+    page.wait();
+    assert_eq!(page.said(), [] as [Value; 0]);
+    page.triggers(&three(), json!({}));
+    page.wait();
+    let saved = page.said();
+    assert_eq!((saved.len(), &saved[0]["trigger"]["name"]), (1, &json!("Nightly!")));
+    let mut now = three();
+    now[0]["name"] = json!("Nightly!");
+    page.triggers(&now, json!({}));
+    assert!(page.rt.state.editor.drafts.is_empty(), "saved: nothing is left of it");
+}
+
+#[test]
+fn a_change_left_half_way_is_sent_as_the_editor_closes() {
+    let mut page = Page::editing(Some(NIGHTLY));
+    page.types("auto-name", "!");
+    page.close();
+    assert_eq!(page.said()[0]["trigger"]["name"], "Nightly!");
+    page.hears(&json!({ "t": "triggerError", "error": "folder" }));
+    assert!(page.toasts().contains(t().session.explorer.unsaved), "refused once closed: it is said");
+    page.edit(Some(NIGHTLY));
+    assert_eq!(page.rt.state.editor.draft().expect("kept").input.name, "Nightly!");
+}
+
+#[test]
+fn a_version_saved_elsewhere_takes_the_place_of_the_draft_but_a_pause_does_not() {
+    let mut page = Page::editing(Some(NIGHTLY));
+    page.types("auto-name", "!");
+    let mut now = three();
+    now[0]["enabled"] = json!(false);
+    page.triggers(&now, json!({}));
+    page.wait();
+    let saved = page.said();
+    assert_eq!((&saved[0]["trigger"]["name"], &saved[0]["trigger"]["enabled"]), (&json!("Nightly!"), &json!(false)));
+    now[0]["name"] = json!("Nightly!");
+    page.triggers(&now, json!({}));
+
+    page.types("auto-name", "?");
+    now[0]["prompt"] = json!("Written by a session");
+    page.triggers(&now, json!({}));
+    let draft = &page.rt.state.editor.draft().expect("the draft").input;
+    assert_eq!((draft.name.as_str(), draft.prompt.as_str()), ("Nightly!", "Written by a session"));
+    assert!(page.toasts().contains(t().session.explorer.unsaved));
+    page.wait();
+    assert!(page.said().is_empty(), "nothing is written over it");
+}
+
+#[test]
+fn a_new_one_is_kept_until_it_is_created_or_given_up() {
+    let mut page = Page::editing(None);
+    page.types("auto-name", "Mine");
+    page.close();
+    page.edit(None);
+    assert_eq!(page.rt.state.editor.draft().expect("kept").input.name, "Mine");
+    page.click("auto-cancel");
+    page.edit(None);
+    assert_eq!(page.rt.state.editor.draft().expect("a new one").input.name, "");
+
+    // cut after it was asked: the server made it, or not
+    page.types("auto-name", "Mine");
+    page.types("auto-prompt", "Go");
+    page.click("auto-create");
+    page.cut();
+    page.back(&three());
+    assert_eq!(page.rt.state.editor.draft().expect("not made").input.name, "Mine");
+    page.said();
+    page.click("auto-create");
+    assert_eq!(page.said().len(), 1);
+    let mut four = three();
+    four.push(trigger("trigger00004", "Mine", json!({})));
+    page.triggers(&four, json!({}));
+    assert!(page.rt.state.editor.drafts.is_empty());
+}
+
+#[test]
+fn the_value_of_a_key_is_gone_once_saved() {
+    let mut page = Page::editing(Some(NIGHTLY));
+    page.types("auto-key-name-0", "GITHUB_TOKEN");
+    page.types("auto-key-value-0", "made-up-value");
+    assert!(!page.tree().contains("made-up-value"), "never read out");
+    page.click("auto-keys-save");
+    assert_eq!(page.said(), [json!({ "t": "triggerKeys", "id": NIGHTLY, "entries": [{ "name": "GITHUB_TOKEN", "value": "made-up-value" }] })]);
+    page.triggers(&three(), json!({ "keys": { NIGHTLY: ["GITHUB_TOKEN"] } }));
+    assert!(page.there("auto-key-held-GITHUB_TOKEN"));
+    assert!(page.rt.state.editor.ui.keys.len() == 1 && !page.there("auto-key-remove-0"), "one empty row is left");
+    page.click("auto-key-forget-GITHUB_TOKEN");
+    assert_eq!(page.said(), [json!({ "t": "forgetTriggerKey", "id": NIGHTLY, "name": "GITHUB_TOKEN" })]);
+
+    page.cut();
+    page.types("auto-key-name-0", "OTHER");
+    page.types("auto-key-value-0", "x");
+    page.click("auto-keys-save");
+    assert!(page.said().is_empty() && !page.toasts().is_empty());
+    assert!(page.there("auto-key-value-0") && page.tree().contains("OTHER"), "not sent: the row stays");
+}
+
+#[test]
+fn a_webhook_shows_its_address_and_is_tried() {
+    let mut page = Page::editing(Some(HOOK));
+    assert!(page.tree().contains("http://127.0.0.1:1/hooks/trigger00002/made-up"));
+    page.click("auto-test");
+    assert_eq!(page.said(), [json!({ "t": "runTrigger", "id": HOOK, "test": true, "body": "{ \"test\": true }" })]);
+    page.click("auto-hook-public");
+    assert!(page.rt.state.state.desk.ui().settings_open && !page.rt.state.state.desk.ui().automata_open);
+
+    let mut page = Page::new((1440.0, 700.0));
+    page.rt.update(|app, _| board::edit(app, Some(Editing { id: Some(HOOK.to_owned()), test: true })));
+    page.wait();
+    let [_, y, ..] = page.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(TRY)).expect("the body").rect;
+    assert!((0.0..700.0).contains(&y), "brought into view, at {y}");
+}
+
+#[test]
+fn rules_and_what_it_may_start_are_picked_or_typed() {
+    let mut page = Page::editing(Some(NIGHTLY));
+    page.click("auto-preset-push");
+    page.types("auto-rules", "\nEdit");
+    page.click(&format!("auto-may-start-{HOOK}"));
+    page.wait();
+    let saved = page.said().pop().expect("a save");
+    assert_eq!((&saved["trigger"]["allowedTools"], &saved["trigger"]["mayStart"]), (&json!(["Bash(git push *)", "Edit"]), &json!([HOOK])));
+    page.click("auto-preset-push");
+    page.types("auto-rules", "\nRead");
+    page.wait();
+    assert_eq!(page.said().pop().expect("a save")["trigger"]["allowedTools"], json!(["Edit", "Read"]), "the field says what the shortcut took");
+
+    // an arrow in a number
+    page.click("auto-max-minutes");
+    page.key(Key::Up);
+    page.key(Key::Up);
+    page.wait();
+    assert_eq!(page.said().pop().expect("a save")["trigger"]["maxMinutes"], 10);
+}
+
+#[test]
+fn a_version_is_put_back_and_a_deletion_asked_twice() {
+    let mut page = Page::editing(Some(NIGHTLY));
+    let old = input("Nightly", json!({ "prompt": "The first words" }));
+    page.triggers(&three(), json!({ "history": { NIGHTLY: [{ "at": 5, "by": { "kind": "session", "name": "Ada" }, "input": old }] } }));
+    assert!(page.tree().contains("Ada") && !page.tree().contains("The first words"));
+    page.click("auto-previous-5");
+    assert!(page.tree().contains("The first words"));
+    page.click("auto-restore-5");
+    assert_eq!(page.said(), [json!({ "t": "restoreTrigger", "id": NIGHTLY, "at": 5 })]);
+
+    page.click("auto-remove");
+    assert!(page.said().is_empty());
+    page.click("auto-remove");
+    assert_eq!(page.said(), [json!({ "t": "deleteTrigger", "id": NIGHTLY })]);
+    page.triggers(&three()[1..], json!({}));
+    assert!(page.toasts().is_empty() && !page.there("auto-form"));
+}
+
+#[test]
+fn the_parts_follow_what_is_read() {
+    let mut page = Page::new((1440.0, 700.0));
+    page.edit(Some(NIGHTLY));
+    assert_eq!(page.at(), Section::What);
+    page.click("auto-step-rules");
+    page.wait();
+    assert_eq!(page.at(), Section::Rules);
+    page.rt.update(|_, tx| tx.scroll_to_instant(super::view::BODY, 0.0, 100_000.0));
+    page.wait();
+    assert_eq!(page.at(), Section::Options, "the last one at the end");
+    page.rt.update(|_, tx| tx.scroll_to_instant(super::view::BODY, 0.0, 0.0));
+    page.wait();
+    assert_eq!(page.at(), Section::What);
+}
+
+#[test]
+fn a_narrow_window_has_the_parts_over_the_form_and_no_preview() {
+    for (width, preview) in [(1440.0, true), (1100.0, false), (900.0, false)] {
+        let mut page = Page::new((width, 800.0));
+        page.edit(Some(NIGHTLY));
+        assert_eq!(page.there("auto-preview"), preview, "{width}");
+        let of = |key: &str| page.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key)).expect("drawn").rect;
+        let ([_, steps, ..], [x, form, w, _]) = (of("auto-steps"), of("auto-form"));
+        assert!(x + w <= width, "{width}");
+        assert_eq!(steps < form - 60.0, width < 960.0, "{width}: {steps} and {form}");
+    }
+}
+
+#[test]
+fn the_result_of_a_script_says_how_it_ended() {
+    fn result(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        script_result(app, "run", "dev", cx)
+    }
+    let mut page = Page::new(TALL);
+    let script = json!({ "code": 2, "ms": 61000, "output": "**not** Markdown" });
+    let run = json!({ "id": "run", "teamId": "team00000001", "teamName": "Release", "at": 1, "members": [{ "memberId": "dev", "step": "failed", "script": script }] });
+    page.hears(&json!({ "t": "teams", "state": { "teams": [], "runs": [run] } }));
+    let state = page.rt.state;
+    let mut rt = AppSpec::<Atrium>::without_init("Script", (600.0, 400.0), result).with_state(state).headless_runtime((600.0, 400.0), Env { system_dark: true, scale: 1.0 });
+    rt.frame(1.0 / 60.0);
+    let tree = rt.accessibility_json().to_string();
+    assert!(tree.contains(&(t().common.script.exit_code)(2.0)) && tree.contains("**not** Markdown"));
+}
