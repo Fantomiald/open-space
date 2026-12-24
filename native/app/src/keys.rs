@@ -1,8 +1,637 @@
 //! The keys of the whole window. Its `Place` hooks come before every screen's.
 
-use crate::Place;
+use atrium_core::protocol::{ClientMessage, SessionExtras, SessionOptions, SessionState};
+use atrium_core::rules::folders::default_folder;
+use atrium_core::rules::shortcuts::{KeyPress, ShortcutAction, action_of, combo_of, resolve_shortcuts};
+use atrium_core::state::desk::{NewSessionDraft, PanelView, TeamView, View};
+use atrium_core::state::layout::docking::shift_slot;
+use atrium_core::state::layout::stack::Beside;
+use atrium_core::state::list::projects::{Project, active_project, projects_of};
+use atrium_core::state::store::scope;
+use atrium_core::state::thread::feed::{running_drawings, running_shells};
+use rune::{Cx, El, Key, KeyEvent, Mods, Tx, el};
+
+use crate::screens::conversation::thread::Thread;
+use crate::screens::window::out;
+use crate::{Atrium, Place};
 
 #[derive(Default)]
-pub struct Shortcuts;
+pub struct Shortcuts {
+    /// The session whose tag editor is open, drawn by the rail.
+    pub tag: Option<String>,
+}
 
-impl Place for Shortcuts {}
+/// The usual physical code of a character, for a headless key that has no physical one.
+fn usual_code(key: &str) -> String {
+    let mut letters = key.chars();
+    match (letters.next(), letters.next()) {
+        (Some(' '), None) => "Space".to_owned(),
+        (Some(letter), None) if letter.is_ascii_alphabetic() => format!("Key{}", letter.to_ascii_uppercase()),
+        (Some(digit), None) if digit.is_ascii_digit() => format!("Digit{digit}"),
+        _ => String::new(),
+    }
+}
+
+fn physical_code(event: &KeyEvent, tx: &Tx) -> String {
+    let Some(key) = rune::dom_key(&event.key) else { return String::new() };
+    let fallback = usual_code(&key);
+    tx.physical_key().and_then(rune::dom_code).unwrap_or(&fallback).to_owned()
+}
+
+fn combo(event: &KeyEvent, tx: &Tx) -> Option<String> {
+    let key = rune::dom_key(&event.key)?;
+    let fallback = usual_code(&key);
+    let code = tx.physical_key().and_then(rune::dom_code).unwrap_or(&fallback);
+    let mods = event.mods;
+    let mac = cfg!(target_os = "macos");
+    if (mac && mods.ctrl && !mods.cmd) || (!mac && mods.logo) {
+        return None;
+    }
+    combo_of(&KeyPress { key: key.as_ref(), code, meta: mac && (mods.cmd || mods.logo), ctrl: !mac && (mods.ctrl || mods.cmd), alt: mods.alt, shift: mods.shift })
+}
+
+/// A real dialog, not the launcher or a page that replaces the sessions.
+fn dialog(app: &Atrium) -> bool {
+    let ui = app.state.desk.ui();
+    ui.palette.is_some()
+        || ui.usage_open
+        || ui.whats_new_open
+        || ui.settings_open
+        || ui.secrets.is_some()
+        || ui.board_open
+        || ui.mods_open
+        || ui.mod_settings.is_some()
+        || ui.team_ask.is_some()
+        || ui.naming_section.is_some()
+        || ui.trust.is_some()
+        || ui.branches_for.is_some()
+}
+
+fn selected(app: &Atrium, tx: &Tx) -> Option<String> {
+    out::session_of(tx.window_key()).map(str::to_owned).or_else(|| app.state.opened().map(str::to_owned))
+}
+
+fn projects(app: &Atrium) -> Vec<Project> {
+    let store = &app.state.store;
+    projects_of(store.sessions(), store.seen(), &app.state.teams.pipelines().runs, |id| store.machine(id).map(|machine| machine.listed.name.as_str()))
+}
+
+fn resolved(app: &Atrium, event: &KeyEvent, tx: &Tx) -> Option<(ShortcutAction, bool)> {
+    let combo = combo(event, tx)?;
+    let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
+    let action = action_of(&combo, &resolve_shortcuts(&own))?;
+    Some((action, !combo.starts_with("Mod+")))
+}
+
+fn quick_options(app: &Atrium) -> (SessionOptions, Option<String>) {
+    let preferences = app.state.store.preferences();
+    let roots = preferences.and_then(|preferences| preferences.roots.clone()).unwrap_or_default();
+    let chosen = preferences.and_then(|preferences| preferences.default_folder.clone()).unwrap_or_default();
+    let extras = SessionExtras {
+        model: preferences.and_then(|preferences| preferences.model.clone()),
+        effort: preferences.and_then(|preferences| preferences.effort.clone()),
+        permission_mode: preferences.and_then(|preferences| preferences.permission_mode.clone()),
+        ..SessionExtras::default()
+    };
+    let projects = projects(app);
+    let picked = active_project(&projects, &app.state.desk.ui().project);
+    let project = projects.iter().find(|project| project.folder == picked);
+    let (cwd, machine) = match project {
+        Some(project) => match &project.machine {
+            Some(machine) => (project.path.clone(), Some(machine.clone())),
+            None => (default_folder(&roots, &project.path).to_owned(), None),
+        },
+        None => (default_folder(&roots, &chosen).to_owned(), None),
+    };
+    (SessionOptions { cwd, extras }, machine)
+}
+
+#[allow(clippy::too_many_lines)]
+fn run(app: &mut Atrium, action: ShortcutAction, tx: &mut Tx) -> bool {
+    match action {
+        ShortcutAction::Search => {
+            let open = app.state.desk.ui().palette.is_none();
+            app.act(tx, |desk| desk.open_palette(open.then_some("")));
+        }
+        ShortcutAction::Settings => {
+            let open = !app.state.desk.ui().settings_open;
+            app.act(tx, |desk| desk.open_settings(open, None, None));
+        }
+        ShortcutAction::Usage => {
+            let open = !app.state.desk.ui().usage_open;
+            app.act(tx, |desk| desk.open_usage(open));
+        }
+        ShortcutAction::Terminal => {
+            let id = selected(app, tx);
+            let (_, effects) = app.state.edit(|state, effects| state.workspace.tabs.open_terminal(id.as_deref(), id.as_deref(), &state.store, effects));
+            app.apply(effects, tx);
+        }
+        ShortcutAction::ThreadSearch => {
+            if selected(app, tx).is_none() {
+                return false;
+            }
+            if dialog(app) {
+                return true;
+            }
+            return <Thread as Place>::key(app, &KeyEvent { key: Key::Command('f'), mods: Mods::CMD }, tx);
+        }
+        ShortcutAction::NewSession | ShortcutAction::QuickSession => {
+            let dashboards = app.state.desk.ui().view == View::Dashboards;
+            if action == ShortcutAction::QuickSession {
+                let (options, machine) = quick_options(app);
+                app.act(tx, |desk| {
+                    if dashboards {
+                        desk.set_view(View::Focus);
+                    }
+                    desk.create(options, machine);
+                });
+            } else {
+                app.act(tx, |desk| {
+                    if dashboards {
+                        desk.set_view(View::Focus);
+                    }
+                    desk.open_new_session(Some(NewSessionDraft::default()));
+                });
+            }
+        }
+        ShortcutAction::TagSession => {
+            let Some(id) = selected(app, tx) else { return false };
+            app.shortcuts.tag = Some(id);
+        }
+        ShortcutAction::WindowLeft | ShortcutAction::WindowRight => {
+            let Some(id) = selected(app, tx) else { return false };
+            let ui = app.state.desk.ui();
+            if ui.zoomed.is_some() || ui.sessions_covered() || dialog(app) {
+                return false;
+            }
+            let toward = if action == ShortcutAction::WindowLeft { Beside::Before } else { Beside::After };
+            let to = shift_slot(&ui.columns, &id, toward);
+            app.act(tx, |desk| {
+                desk.dock_window(&id, to);
+            });
+        }
+        ShortcutAction::WindowZoom => {
+            let Some(id) = selected(app, tx) else { return false };
+            let ui = app.state.desk.ui();
+            if ui.sessions_covered() || dialog(app) {
+                return false;
+            }
+            let zoom = ui.zoomed.is_none().then_some(id);
+            app.act(tx, |desk| desk.zoom(zoom.as_deref()));
+        }
+    }
+    true
+}
+
+#[allow(clippy::too_many_lines)]
+fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
+    if app.shortcuts.tag.take().is_some() {
+        return true;
+    }
+    if dialog(app) {
+        return false;
+    }
+    let ui = app.state.desk.ui();
+    if !ui.escape_reaches_sessions() {
+        if ui.mod_page.is_some() && !ui.settings_open && !tx.text_focused() {
+            app.act(tx, |desk| desk.open_mod_page(None));
+            return true;
+        }
+        return false;
+    }
+    if ui.launcher_open {
+        app.act(tx, |desk| desk.close_launcher());
+        return true;
+    }
+    let Some(id) = selected(app, tx) else { return false };
+    if app.state.store.aside(&id).is_some() {
+        app.act(tx, |desk| {
+            desk.send(&ClientMessage::AsideClose { session_id: id.clone() });
+        });
+        return true;
+    }
+    let in_files = tx.focused_path().is_some_and(|path| path.contains("files"));
+    if app.state.desk.ui().panel(&id) != PanelView::Thread && !in_files {
+        app.act(tx, |desk| desk.show_panel(PanelView::Thread));
+        return true;
+    }
+    let Some(session) = app.state.store.sessions().iter().find(|session| session.id == id).cloned() else { return false };
+    let drawings = running_drawings(&session);
+    if !drawings.is_empty() {
+        app.act(tx, |desk| {
+            for worker in &drawings {
+                desk.send(&ClientMessage::StopWorker { session_id: id.clone(), worker_id: worker.clone() });
+            }
+        });
+        return true;
+    }
+    let halt = session.team.as_ref().and_then(|team| {
+        if app.state.desk.ui().team_view(&team.run_id) != TeamView::Salon {
+            return None;
+        }
+        let run = app.state.teams.pipelines().runs.iter().find(|run| run.id == team.run_id)?;
+        if run.ended == Some(true) || run.halted == Some(true) {
+            return None;
+        }
+        let working = run
+            .members
+            .iter()
+            .filter_map(|member| member.session_id.as_deref())
+            .filter_map(|id| app.state.store.sessions().iter().find(|session| session.id == id))
+            .any(|session| matches!(session.state, SessionState::Work | SessionState::Perm));
+        working.then(|| run.id.clone())
+    });
+    if let Some(run) = halt {
+        app.act(tx, |desk| {
+            desk.send(&ClientMessage::HaltTeamRun { run_id: run });
+        });
+        return true;
+    }
+    let shells = app.state.store.log(&id).map_or_else(Vec::new, |log| running_shells(log.events()));
+    let working = matches!(session.state, SessionState::Work | SessionState::Perm);
+    if working || !shells.is_empty() {
+        let may_stop = scope::can(app.state.store.scope(), "stopShell", None);
+        app.act(tx, |desk| {
+            if may_stop {
+                for shell in &shells {
+                    desk.send(&ClientMessage::StopShell { session_id: id.clone(), shell_id: shell.clone() });
+                }
+            }
+            if working {
+                desk.send(&ClientMessage::Interrupt { session_id: id.clone() });
+            }
+        });
+        return true;
+    }
+    if app.state.desk.ui().zoomed.is_some() {
+        app.act(tx, |desk| desk.zoom(None));
+        return true;
+    }
+    if !tx.text_focused() {
+        app.close(&id, tx);
+        return true;
+    }
+    false
+}
+
+fn project_digit(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let mods = event.mods;
+    if !mods.alt || mods.cmd || mods.ctrl || mods.shift || tx.text_focused() || dialog(app) {
+        return false;
+    }
+    let code = physical_code(event, tx);
+    let Some(digit) = code.strip_prefix("Digit").and_then(|digit| digit.parse::<usize>().ok()).filter(|digit| (1..=9).contains(digit)) else { return false };
+    let projects = projects(app);
+    let Some(project) = projects.get(digit - 1) else { return true };
+    let draft = if project.machine.is_some() { NewSessionDraft::default() } else { NewSessionDraft { folder: Some(project.folder.clone()), ..NewSessionDraft::default() } };
+    app.act(tx, |desk| desk.open_new_session(Some(draft)));
+    true
+}
+
+impl Place for Shortcuts {
+    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+        let id = app.shortcuts.tag.as_deref()?;
+        Some(el().key("tag-editor").child(crate::screens::rail::tag_editor(app, id, cx)))
+    }
+
+    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if cfg!(target_os = "macos") && event.mods.cmd && matches!(event.key, Key::Command('q' | 'w' | 'h' | 'm')) {
+            return false;
+        }
+        if event.key == Key::Escape {
+            return escape(app, tx);
+        }
+        if let Some((action, plain)) = resolved(app, event, tx) {
+            if (plain || matches!(action, ShortcutAction::NewSession | ShortcutAction::QuickSession)) && (tx.text_focused() || dialog(app)) {
+                return false;
+            }
+            if run(app, action, tx) {
+                return true;
+            }
+        }
+        let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
+        let thread_changed = resolve_shortcuts(&own).get("threadSearch").is_some_and(|combo| combo != "Mod+f");
+        if thread_changed && event.mods.cmd && matches!(event.key, Key::Command('f')) {
+            return true;
+        }
+        project_digit(app, event, tx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::Receiver;
+
+    use crate::testing::{Window, nowhere};
+    use crate::{Atrium, app};
+    use atrium_core::Part;
+    use atrium_core::net::link::{News, Outbox};
+    use atrium_core::protocol;
+    use atrium_core::state::desk::PanelView;
+    use futures::channel::mpsc::unbounded;
+    use rune::{Env, Key, KeyEvent, Mods, PhysicalKeyCode};
+    use serde_json::{Value, json};
+
+    fn hears(window: &mut Window, value: Value) {
+        let message = protocol::parse(&value.to_string()).expect("a message");
+        window.rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
+        window.frame();
+    }
+
+    fn make_window(outbox: Outbox, sessions: Vec<Value>, preferences: Value) -> Window {
+        let mut window = Window::new(outbox);
+        hears(&mut window, json!({ "t": "hello", "sessions": sessions, "preferences": preferences }));
+        window
+    }
+
+    fn window_with(sessions: Vec<Value>, preferences: Value) -> Window {
+        let (outbox, _) = nowhere();
+        make_window(outbox, sessions, preferences)
+    }
+
+    fn sent_window(sessions: Vec<Value>, preferences: Value) -> (Window, Receiver<String>) {
+        let (outbox, _, sent) = Outbox::kept();
+        (make_window(outbox, sessions, preferences), sent)
+    }
+
+    fn window() -> Window {
+        window_with(vec![], json!({}))
+    }
+
+    fn raw_hears(window: &mut Window, value: Value) {
+        let text = value.to_string();
+        window.rt.update(|app, tx| atrium_core::net::link::news(&text).for_each(|one| app.hear(one, tx)));
+        window.frame();
+    }
+
+    fn terminal_window() -> (Window, Receiver<String>) {
+        let (outbox, _, sent) = Outbox::kept();
+        let (_, news) = unbounded();
+        let mut rt = app(Atrium::new(outbox, news, None, Some(Part::Terminal))).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        let mut window = Window { rt };
+        raw_hears(&mut window, json!({ "t": "hello", "sessions": [session("a", "wait")] }));
+        raw_hears(&mut window, json!({ "t": "terminalTabs", "available": true, "tabs": [{ "id": "t1", "sessionId": "a", "title": "zsh" }] }));
+        raw_hears(&mut window, json!({ "t": "terminalOutput", "terminalId": "t1", "data": "$ ", "replay": true }));
+        while sent.try_recv().is_ok() {}
+        (window, sent)
+    }
+
+    fn session(id: &str, state: &str) -> Value {
+        json!({ "id": id, "name": id, "title": null, "state": state, "cwd": format!("/work/{id}") })
+    }
+
+    fn show_all(window: &mut Window, ids: &[&str]) {
+        for id in ids.iter().skip(1) {
+            let id = (*id).to_owned();
+            window.rt.update(|app, tx| app.show_beside(&id, tx));
+        }
+        window.frame();
+    }
+
+    fn press(window: &mut Window, key: Key, mods: Mods) {
+        window.rt.key(KeyEvent { key, mods });
+        window.frame();
+    }
+
+    fn focus_message(window: &mut Window, id: &str) {
+        window.rt.update(|_, tx| tx.focus_in(format!("s-{id}"), "message", true));
+        window.frame();
+    }
+
+    fn messages(sent: &Receiver<String>) -> Vec<Value> {
+        sent.try_iter().map(|message| serde_json::from_str(&message).expect("a sent message")).collect()
+    }
+
+    #[test]
+    fn search_toggles_the_palette() {
+        let mut window = window();
+        press(&mut window, Key::Command('k'), Mods::CMD);
+        assert!(window.rt.state.state.desk.ui().palette.is_some());
+        press(&mut window, Key::Command('k'), Mods::CMD);
+        assert!(window.rt.state.state.desk.ui().palette.is_none());
+    }
+
+    #[test]
+    fn settings_toggles_its_page() {
+        let mut window = window();
+        press(&mut window, Key::Command(','), Mods::CMD);
+        assert!(window.rt.state.state.desk.ui().settings_open);
+        press(&mut window, Key::Command(','), Mods::CMD);
+        assert!(!window.rt.state.state.desk.ui().settings_open);
+    }
+
+    #[test]
+    fn usage_toggles_its_panel() {
+        let mut window = window();
+        press(&mut window, Key::Command('u'), Mods::CMD | Mods::SHIFT);
+        assert!(window.rt.state.state.desk.ui().usage_open);
+        press(&mut window, Key::Command('u'), Mods::CMD | Mods::SHIFT);
+        assert!(!window.rt.state.state.desk.ui().usage_open);
+    }
+
+    #[test]
+    fn new_session_opens_the_launcher_outside_a_field() {
+        let mut window = window_with(vec![session("a", "wait")], json!({}));
+        press(&mut window, Key::Text("n".into()), Mods::NONE);
+        assert!(window.rt.state.state.desk.ui().new_session.is_some());
+    }
+
+    #[test]
+    fn quick_session_creates_in_the_default_folder() {
+        let preferences = json!({ "roots": ["/work"], "defaultFolder": "/work/app", "model": "made-up-model", "effort": "high", "permissionMode": "auto" });
+        let (mut window, sent) = sent_window(vec![], preferences);
+        while sent.try_recv().is_ok() {}
+        press(&mut window, Key::Text("N".into()), Mods::SHIFT);
+        let messages = messages(&sent);
+        let create = messages.iter().find(|message| message["t"] == "create").expect("a create");
+        assert_eq!(create["options"]["cwd"], "/work/app");
+        assert_eq!(create["options"]["model"], "made-up-model");
+        assert_eq!(create["options"]["effort"], "high");
+        assert_eq!(create["options"]["permissionMode"], "auto");
+    }
+
+    #[test]
+    fn terminal_shortcut_opens_the_sessions_terminal() {
+        let (mut window, sent) = sent_window(vec![session("a", "wait")], json!({ "terminalMode": "external" }));
+        while sent.try_recv().is_ok() {}
+        press(&mut window, Key::Command('t'), Mods::CMD | Mods::ALT);
+        let messages = messages(&sent);
+        let open = messages.iter().find(|message| message["t"] == "openTerminal").expect("an open terminal");
+        assert_eq!(open["sessionId"], "a");
+    }
+
+    #[test]
+    fn tag_shortcut_opens_the_editor_and_escape_closes_it_first() {
+        let mut window = window_with(vec![session("a", "wait")], json!({}));
+        press(&mut window, Key::Text("t".into()), Mods::NONE);
+        assert!(window.rt.find("tag-editor").is_some());
+        press(&mut window, Key::Escape, Mods::NONE);
+        assert!(window.rt.find("tag-editor").is_none());
+        assert_eq!(window.rt.state.state.opened(), Some("a"));
+    }
+
+    #[test]
+    fn a_changed_shortcut_replaces_the_default() {
+        let mut window = window_with(vec![], json!({ "shortcuts": { "search": "Mod+p" } }));
+        press(&mut window, Key::Command('p'), Mods::CMD);
+        assert!(window.rt.state.state.desk.ui().palette.is_some());
+        press(&mut window, Key::Command('p'), Mods::CMD);
+        assert!(window.rt.state.state.desk.ui().palette.is_none());
+        press(&mut window, Key::Command('k'), Mods::CMD);
+        assert!(window.rt.state.state.desk.ui().palette.is_none(), "the old default no longer fires");
+    }
+
+    #[test]
+    fn a_changed_thread_search_uses_the_existing_search_bar() {
+        let mut window = window_with(vec![session("a", "wait")], json!({ "shortcuts": { "threadSearch": "Mod+g" } }));
+        press(&mut window, Key::Command('g'), Mods::CMD);
+        assert!(window.rt.find("s-a/feed/find/query").is_some());
+        press(&mut window, Key::Escape, Mods::NONE);
+        assert!(window.rt.find("s-a/feed/find/query").is_none());
+        press(&mut window, Key::Command('f'), Mods::CMD);
+        assert!(window.rt.find("s-a/feed/find/query").is_none(), "the old default no longer fires");
+    }
+
+    #[test]
+    fn window_shortcuts_move_and_zoom_the_focused_session() {
+        let mut window = window_with(vec![session("a", "wait"), session("b", "wait"), session("c", "wait")], json!({}));
+        show_all(&mut window, &["a", "b", "c"]);
+        let id = window.rt.state.state.opened().expect("a focused session").to_owned();
+        let before = window.rt.state.state.desk.ui().columns.clone();
+        press(&mut window, Key::Right, Mods::CMD | Mods::ALT);
+        assert_ne!(window.rt.state.state.desk.ui().columns, before);
+        press(&mut window, Key::Left, Mods::CMD | Mods::ALT);
+        assert_eq!(window.rt.state.state.desk.ui().columns, before);
+        press(&mut window, Key::Up, Mods::CMD | Mods::ALT);
+        assert_eq!(window.rt.state.state.desk.ui().zoomed.as_deref(), Some(id.as_str()));
+        press(&mut window, Key::Up, Mods::CMD | Mods::ALT);
+        assert_eq!(window.rt.state.state.desk.ui().zoomed, None);
+    }
+
+    #[test]
+    fn escape_closes_one_layer_at_a_time() {
+        let mut window = window_with(vec![session("a", "wait"), session("b", "wait")], json!({}));
+        show_all(&mut window, &["a", "b"]);
+        window.rt.update(|app, tx| {
+            app.act(tx, |desk| {
+                desk.open_new_session(Some(Default::default()));
+                desk.show_panel(PanelView::Changes);
+                desk.zoom(Some("b"));
+            });
+        });
+        window.frame();
+        assert!(window.rt.state.state.desk.ui().launcher_open);
+
+        press(&mut window, Key::Escape, Mods::NONE);
+        assert!(!window.rt.state.state.desk.ui().launcher_open);
+        assert_eq!(window.rt.state.state.desk.ui().panel("b"), PanelView::Changes);
+        assert_eq!(window.rt.state.state.desk.ui().zoomed.as_deref(), Some("b"));
+
+        press(&mut window, Key::Escape, Mods::NONE);
+        assert_eq!(window.rt.state.state.desk.ui().panel("b"), PanelView::Thread);
+        assert_eq!(window.rt.state.state.desk.ui().zoomed.as_deref(), Some("b"));
+
+        press(&mut window, Key::Escape, Mods::NONE);
+        assert_eq!(window.rt.state.state.desk.ui().zoomed, None);
+        assert_eq!(window.rt.state.state.opened(), Some("b"));
+
+        press(&mut window, Key::Escape, Mods::NONE);
+        assert_eq!(window.rt.state.state.opened(), Some("a"));
+    }
+
+    #[test]
+    fn escape_interrupts_a_working_session_before_closing_it() {
+        let (mut window, sent) = sent_window(vec![session("a", "work")], json!({}));
+        while sent.try_recv().is_ok() {}
+        press(&mut window, Key::Escape, Mods::NONE);
+        assert!(messages(&sent).iter().any(|message| message["t"] == "interrupt" && message["sessionId"] == "a"));
+        assert_eq!(window.rt.state.state.opened(), Some("a"));
+    }
+
+    #[test]
+    fn plain_keys_type_in_a_field_while_modified_shortcuts_still_work() {
+        let mut window = window_with(vec![session("a", "wait")], json!({ "shortcuts": { "newSession": "Mod+n" } }));
+        focus_message(&mut window, "a");
+        press(&mut window, Key::Text("n".into()), Mods::NONE);
+        assert_eq!(window.rt.state.message_box.text("a"), "n");
+        assert!(window.rt.state.state.desk.ui().new_session.is_none());
+        press(&mut window, Key::Command('n'), Mods::CMD);
+        assert!(window.rt.state.state.desk.ui().new_session.is_none(), "new session stays out of a field even with Mod");
+        press(&mut window, Key::Command('k'), Mods::CMD);
+        assert!(window.rt.state.state.desk.ui().palette.is_some());
+    }
+
+    #[test]
+    fn plain_and_new_session_keys_stay_out_of_a_dialog() {
+        let mut window = window_with(vec![session("a", "wait")], json!({ "shortcuts": { "newSession": "Mod+n" } }));
+        window.rt.update(|app, tx| app.act(tx, |desk| desk.open_settings(true, None, None)));
+        window.frame();
+        press(&mut window, Key::Text("n".into()), Mods::NONE);
+        assert!(window.rt.state.state.desk.ui().new_session.is_none());
+        press(&mut window, Key::Command('n'), Mods::CMD);
+        assert!(window.rt.state.state.desk.ui().new_session.is_none());
+        press(&mut window, Key::Command('k'), Mods::CMD);
+        assert!(window.rt.state.state.desk.ui().palette.is_some(), "other Mod shortcuts still work");
+    }
+
+    #[test]
+    fn alt_digit_uses_the_physical_key_and_opens_that_project() {
+        let mut window = window_with(vec![session("a", "wait"), session("b", "wait")], json!({ "roots": ["/work"] }));
+        window.rt.key_with(KeyEvent { key: Key::Text("¡".into()), mods: Mods::ALT }, PhysicalKeyCode::Digit2, Some('¡'));
+        window.frame();
+        let draft = window.rt.state.state.desk.ui().new_session.as_ref().expect("the project launcher");
+        assert_eq!(draft.folder.as_deref(), Some("/work/b"));
+    }
+
+    #[test]
+    fn a_focused_terminal_keeps_ordinary_keys_and_escape() {
+        let (mut window, sent) = terminal_window();
+        press(&mut window, Key::Text("n".into()), Mods::NONE);
+        press(&mut window, Key::Escape, Mods::NONE);
+        let typed: String = messages(&sent).iter().filter(|message| message["t"] == "terminalInput").map(|message| message["data"].as_str().unwrap_or_default()).collect();
+        assert_eq!(typed, "n\x1b");
+        assert!(window.rt.state.state.desk.ui().new_session.is_none());
+        assert_eq!(window.rt.state.state.opened(), Some("a"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_terminal_shortcut_leaves_the_shell() {
+        let (mut window, sent) = terminal_window();
+        press(&mut window, Key::Command('t'), Mods::CMD | Mods::ALT);
+        let messages = messages(&sent);
+        assert!(messages.iter().any(|message| message["t"] == "openTerminal"));
+        assert!(!messages.iter().any(|message| message["t"] == "terminalInput"), "the shortcut is not typed into the shell");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn control_is_not_the_primary_modifier_on_a_mac() {
+        let mut window = window_with(vec![session("a", "wait")], json!({}));
+        press(&mut window, Key::Text("k".into()), Mods::CTRL);
+        assert!(window.rt.state.state.desk.ui().palette.is_none());
+        press(&mut window, Key::Text("n".into()), Mods::CTRL);
+        assert!(window.rt.state.state.desk.ui().new_session.is_none(), "Control+N is not bare N");
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn control_is_the_primary_modifier_elsewhere() {
+        let mut window = window_with(vec![session("a", "wait")], json!({}));
+        press(&mut window, Key::Command('k'), Mods { cmd: true, ctrl: true, ..Mods::NONE });
+        assert!(window.rt.state.state.desk.ui().palette.is_some());
+        press(&mut window, Key::Text("n".into()), Mods::LOGO);
+        assert!(window.rt.state.state.desk.ui().new_session.is_none(), "Super+N is not bare N");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn system_menu_keys_stay_with_the_system() {
+        let mut window = window_with(vec![], json!({ "shortcuts": { "search": "Mod+q" } }));
+        for key in ['q', 'w', 'h', 'm'] {
+            press(&mut window, Key::Command(key), Mods::CMD);
+            assert!(window.rt.state.state.desk.ui().palette.is_none(), "Cmd+{key}");
+        }
+    }
+}
