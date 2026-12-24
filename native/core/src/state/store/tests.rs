@@ -715,5 +715,3 @@ fn a_burst_of_distinct_sessions_costs_no_more_together_than_one_by_one() {
 // because: hearing a message cannot fail; one that does not parse never reaches the state
 
 // The cases of sessions.test.ts about windows, pages and clicks are carried by state/desk; this one is the list's:
-// not carried: leaves out a closed pipeline run and an agent's finished turn, as the list does
-// because: the count of who waits, of the part of the list (state/list)

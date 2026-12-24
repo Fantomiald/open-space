@@ -11,7 +11,7 @@ Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyc
 | `tools/tests-carried.ts` | the titles of the page's tests that no Rust test bears |
 | `tools/convert-words.ts` | writes `core/src/words` from `src/i18n`, the only source of the words: run it after a change there, the tests fail until then |
 
-It has the list of sessions, their conversations side by side in Markdown with selection and search (Cmd+F), a message box each, and the mods in their windows. Every other screen has its folder, still empty. The pipeline graph is shown alone, with `--part graph`. A line at the top says when the server is not there. Tried on macOS; the mod also on Linux in a container, and built but never run on Windows ([mods](../docs/native/mods.md)).
+It has every screen of the page: [parity.md](../docs/native/parity.md) lists them one by one, with what differs and why. A line at the top says when the server is not there. Tried on macOS; the mod also on Linux in a container, and built but never run on Windows ([mods](../docs/native/mods.md)).
 
 How it is packaged, signed and published: [package/README.md](package/README.md).
 

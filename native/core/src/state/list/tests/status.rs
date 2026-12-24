@@ -48,3 +48,16 @@ fn a_live_run_is_one_line_of_your_turn_and_its_agents_are_not_listed_apart() {
         assert_eq!(queue(reason), [alone.clone(), ("lead".to_owned(), kind)]);
     }
 }
+
+/// leaves out a closed pipeline run and an agent's finished turn, as the list does
+#[test]
+fn the_count_of_who_waits_leaves_out_a_closed_run_and_a_finished_agent() {
+    let member = |id: &str, run: &str, member: &str| session(id, "wait", json!({ "team": { "runId": run, "teamId": "t", "name": "Flow", "member": member } }));
+    let all: [Session; 3] = [session("mine", "wait", json!({})), member("old", "old", "lead"), member("agent", "live", "m1")];
+    let runs: Vec<TeamRun> = read(json!([
+        { "id": "old", "ended": true, "members": [] },
+        { "id": "live", "members": [{ "memberId": "m1", "step": "done", "sessionId": "agent" }, { "memberId": "m2", "step": "waiting" }] }
+    ]));
+    let waiting = user_queue(&all, &runs, &Seen::new(), |_| RunReason::Working);
+    assert_eq!(waiting.iter().map(|item| item.session.id.as_str()).collect::<Vec<_>>(), ["mine"]);
+}
