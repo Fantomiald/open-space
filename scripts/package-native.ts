@@ -62,16 +62,13 @@ export function options(args: string[], platform: string, arch: string): Options
   if (mode !== 'dev' && mode !== 'app' && mode !== 'release' && mode !== 'publish') throw new Error(USAGE);
   const here = SYSTEMS[platform];
   if (!here) throw new Error(`No package is made on ${platform}.`);
-  let system: System | undefined;
-  let chosen: Arch | undefined;
-  let headlessTools = false;
-  for (const flag of flags) {
-    // what is run from the sources is run here: no system nor chip to choose
-    if (mode !== 'dev' && (flag === '--mac' || flag === '--win' || flag === '--linux')) system = flag.slice(2) as System;
-    else if (mode !== 'dev' && (flag === '--x64' || flag === '--arm64')) chosen = flag.slice(2) as Arch;
-    else if (flag === '--headless-tools' && (mode === 'dev' || mode === 'app')) headlessTools = true;
-    else throw new Error(`${flag} is not known here: ${USAGE}`);
-  }
+  // what is run from the sources is run here: no system nor chip to choose
+  const known = new Set([...(mode === 'dev' ? [] : ['--mac', '--win', '--linux', '--x64', '--arm64']), ...(mode === 'dev' || mode === 'app' ? ['--headless-tools'] : [])]);
+  const unknown = flags.find((flag) => !known.has(flag));
+  if (unknown) throw new Error(`${unknown} is not known here: ${USAGE}`);
+  const system = flags.findLast((flag) => ['--mac', '--win', '--linux'].includes(flag))?.slice(2) as System | undefined;
+  const chosen = flags.findLast((flag) => flag === '--x64' || flag === '--arm64')?.slice(2) as Arch | undefined;
+  const headlessTools = flags.includes('--headless-tools');
   // today's app:publish: macOS and Windows
   const asked: System[] = mode === 'publish' ? ['mac', 'win'] : [here];
   // its latest*.yml would name one chip only, over the one of both: an ARM installer offered to every PC
