@@ -16,7 +16,7 @@ use atrium_core::state::list::status::not_hidden;
 use atrium_core::state::store::{self, scope};
 use atrium_core::state::thread::cache::{CacheAlert, CacheAlertKind, CachePrefs, due_cache_alerts};
 use atrium_core::words::t;
-use rune::{Cx, El, LiveRegion, Tx, TxHandler, col, el, row, text};
+use rune::{Cx, El, LiveRegion, Shadow, Transition, Tx, TxHandler, col, el, row, text};
 use rune_kit::headless::{self, Toast};
 
 use crate::desktop::update as updater;
@@ -71,6 +71,9 @@ impl Place for Notices {
     }
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        if app.notices.switch_off.is_some() && switch_off_session(app).is_none() {
+            app.notices.switch_off = None;
+        }
         let sessions = matches!(change, Change::Store(store::Change::Sessions | store::Change::Session(_)));
         if sessions {
             let mut working = std::mem::take(&mut app.notices.working);
@@ -315,20 +318,22 @@ fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         let id = toast.id;
         let key = format!("toast-{id}");
         let said = toast.text.clone();
-        let (ink, soft) = match toast.kind {
-            ToastKind::Error => (colors.error, colors.error_soft),
-            ToastKind::Success => (colors.reply, colors.reply_soft),
-            ToastKind::Info => (colors.text, colors.field),
+        let dot = match toast.kind {
+            ToastKind::Error => colors.error,
+            ToastKind::Success => colors.reply,
+            ToastKind::Info => colors.text_muted,
         };
         let content = row()
             .w(width)
-            .px(sizes::SPACE_4)
-            .py(sizes::SPACE_2)
+            .min_h(40.0)
+            .px(14.0)
+            .gap(sizes::SPACE_2)
+            .items_center()
             .radius(sizes::RADIUS_LG)
-            .fill(soft)
+            .fill(colors.field)
             .border(sizes::BORDER, colors.line)
-            .justify_center()
-            .child(text(said.clone()).font(sizes::BODY).color(ink).wrap())
+            .child(el().key(format!("{key}-dot")).w(6.0).h(6.0).radius(3.0).fill(dot).shrink_by(0.0).a11y_hidden())
+            .child(text(said.clone()).font(sizes::SMALL).color(colors.text).wrap())
             .on_press(move |app: &mut Atrium, tx: &mut Tx| {
                 app.act(tx, |desk| desk.dismiss_toast(id));
                 if app.notices.held.as_ref().is_some_and(|held| held.id == id) {
@@ -338,7 +343,7 @@ fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
                     app.notices.hovered = None;
                 }
             });
-        let content = theme.glass.iter().fold(content, |content, shadow| content.box_shadow(*shadow));
+        let content = content.box_shadow(Shadow { x: 0.0, y: 16.0, blur: 40.0, spread: 0.0, color: colors.shade_3, inset: false });
         let builder = if toast.kind == ToastKind::Error { Toast::alert(key) } else { Toast::new(key) };
         builder.label(said).content(content).on_hover_change(move |app: &mut Atrium, over: bool, _: &mut Tx| hover(app, id, over)).build()
     });
@@ -373,9 +378,14 @@ fn notice_cards(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     cards_with_ready(app, ready, cx)
 }
 
+fn switch_off_session(app: &Atrium) -> Option<&Session> {
+    let id = app.notices.switch_off.as_deref()?;
+    app.state.sessions().iter().find(|session| session.id == id && session.worktree.is_some())
+}
+
 fn cards_with_ready(app: &Atrium, ready: Option<String>, cx: &mut Cx<Atrium>) -> Option<El> {
     let ui = app.state.desk.ui();
-    if ui.settings_open || ui.whats_new_open || ui.trust.is_some() || app.notices.switch_off.is_some() {
+    if ui.settings_open || ui.whats_new_open || ui.trust.is_some() || switch_off_session(app).is_some() {
         return None;
     }
     let blocked = app.state.sessions().iter().any(|session| matches!(attention_kind(session, app.state.store.seen()), Some(AttentionKind::Permission | AttentionKind::Question)));
@@ -469,17 +479,22 @@ fn star_card(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 fn notice_card(app: &Atrium, key: &str, icon: El, title: &str, said: String, close: Option<(&str, TxHandler)>, actions: Vec<El>, note: Option<El>, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let title_key = format!("{key}-title");
-    let mut head =
-        row().w_full().gap(sizes::SPACE_2).items_center().child(icon).child(text(title).key(title_key.clone()).font(sizes::STRONG).color(theme.colors.text).wrap().grow(1.0));
+    let mut head = row()
+        .w_full()
+        .min_h(24.0)
+        .gap(sizes::SPACE_2)
+        .items_center()
+        .child(icon)
+        .child(text(title).key(title_key.clone()).font(sizes::STRONG).color(theme.colors.text).wrap().grow(1.0));
     if let Some((name, handler)) = close {
         head = head.child(icon_button(format!("{key}-close"), name, icons::close()).small().on_press(handler).build(theme));
     }
     let body = col()
         .w_full()
-        .gap(sizes::SPACE_3)
+        .gap(6.0)
         .child(head)
-        .child(text(said).font(sizes::SMALL).color(theme.colors.text_secondary).wrap())
-        .child(row().gap(sizes::SPACE_2).children(actions))
+        .child(text(said).font(sizes::SMALL).color(theme.colors.text_secondary).wrap().pr(8.0))
+        .child(row().key(format!("{key}-actions")).gap(sizes::SPACE_2).pt(6.0).flex_wrap().children(actions))
         .children(note);
     card(app, body, cx).key(key).role("complementary").label(title).labelled_by(title_key)
 }
@@ -489,9 +504,16 @@ pub fn card(app: &Atrium, content: El, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let width = cx.window_size().0;
     let narrow = width < 40.0 * 16.0;
-    let ground = col().px(14.0).py(12.0).gap(sizes::SPACE_3).radius(sizes::RADIUS_LG).fill(theme.colors.field).border(sizes::BORDER, theme.colors.line);
+    let ground = col().pt(12.0).pr(12.0).pb(14.0).pl(14.0).gap(6.0).radius(sizes::RADIUS_LG).fill(theme.colors.field).border(sizes::BORDER, theme.colors.line);
     let ground = if narrow { ground.pin(Some(8.0), None, Some(8.0), Some(8.0)) } else { ground.w(320.0).pin(None, None, Some(16.0), Some(16.0)) };
     let ground = theme.menu.iter().fold(ground, |ground, shadow| ground.box_shadow(*shadow));
+    let ground = if cx.is_reduced_motion() {
+        ground.transition(Transition::identity())
+    } else {
+        ground
+            .transition(Transition::asymmetric(Transition::offset(0.0, 8.0).combined(Transition::opacity()), Transition::identity()))
+            .transition_motion(sizes::ease(0.22), sizes::ease(0.22))
+    };
     ground.child(content)
 }
 
@@ -536,8 +558,8 @@ fn switch_choice(key: &str, icon: El, title: &str, detail: String, tone: Tone, s
 }
 
 fn switch_off_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
-    let id = app.notices.switch_off.as_ref()?.clone();
-    let session = app.state.sessions().iter().find(|session| session.id == id)?.clone();
+    let session = switch_off_session(app)?.clone();
+    let id = session.id.clone();
     let worktree = session.worktree.clone()?;
     let theme = &app.look.theme;
     let words = &t().branches.switch_off;
@@ -581,10 +603,6 @@ fn told_update(app: &Atrium) -> Option<AppUpdate> {
     updater::told(app).and_then(|told| serde_json::from_value(told).ok()).or_else(|| app.state.store.app_update().cloned())
 }
 
-fn send_update(app: &mut Atrium, message: ClientMessage, tx: &mut Tx) {
-    app.act(tx, |desk| desk.send(&message));
-}
-
 fn busy(session: &Session) -> bool {
     matches!(session.state, SessionState::Starting | SessionState::Work | SessionState::Perm)
         || !session.subagents.is_empty()
@@ -608,8 +626,8 @@ fn joined(names: &[String]) -> String {
 
 fn restart(app: &mut Atrium, tx: &mut Tx) {
     app.notices.restart_warning = false;
-    app.notices.restarting = true;
-    send_update(app, ClientMessage::RestartApp, tx);
+    updater::install(app, tx);
+    app.notices.restarting = matches!(updater::status(app), Some(updater::Status::Ready(_)));
 }
 
 fn ask_restart(app: &mut Atrium, tx: &mut Tx) {
@@ -651,10 +669,10 @@ fn restart_warning(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
 }
 
 /// The new version and its button, for the settings.
-pub fn update_action(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn update_action(app: &Atrium, _: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let words = &t().settings.prefs.update;
-    let action = match told_update(app) {
+    match told_update(app) {
         Some(AppUpdate::Downloading { version, percent }) => {
             let label = (words.app_downloading)(&version);
             row()
@@ -676,8 +694,7 @@ pub fn update_action(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
                 Some(reason) => button.help((words.failed)(&reason)),
                 None => button,
             };
-            button.on_press(|app: &mut Atrium, tx: &mut Tx| send_update(app, ClientMessage::CheckApp, tx)).build(theme)
+            button.on_press(|app: &mut Atrium, _: &mut Tx| updater::check(app)).build(theme)
         }
-    };
-    el().child(action).children(restart_warning(app, cx))
+    }
 }

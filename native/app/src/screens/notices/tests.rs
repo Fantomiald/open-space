@@ -130,6 +130,24 @@ fn an_error_is_an_alert_with_words_not_only_a_colour() {
 }
 
 #[test]
+fn toasts_use_the_neutral_focus_shape_and_state_dot() {
+    for kind in [ToastKind::Info, ToastKind::Error, ToastKind::Success] {
+        let window = toast_window(kind, "notice");
+        let toast = element(&window, "toast-1");
+        assert!(toast.rect[3] >= 40.0, "toast height is {}", toast.rect[3]);
+        assert_eq!(toast.fill, window.rt.state.look.theme.colors.field, "the ground stays neutral");
+        let dot = element(&window, "toast-1-dot");
+        assert_eq!([dot.rect[2], dot.rect[3]], [6.0, 6.0]);
+        let expected = match kind {
+            ToastKind::Info => window.rt.state.look.theme.colors.text_muted,
+            ToastKind::Error => window.rt.state.look.theme.colors.error,
+            ToastKind::Success => window.rt.state.look.theme.colors.reply,
+        };
+        assert_eq!(dot.fill, expected);
+    }
+}
+
+#[test]
 fn a_toast_stays_while_the_pointer_is_on_it() {
     let mut window = toast_window(ToastKind::Info, "copied");
     let [x, y, width, height] = element(&window, "toast-1").rect;
@@ -291,6 +309,14 @@ fn a_send_failure_keeps_the_question_and_the_session() {
     click(&mut window, "switch-off-keep");
     assert_eq!(window.opened(), Some("a"));
     assert!(window.rt.elements().iter().any(|one| one.key.as_deref() == Some("switch-off-dialog")));
+}
+
+#[test]
+fn a_stale_switch_off_request_does_not_hide_cards() {
+    let mut window = switch_off_window(None);
+    show_star(&mut window, "a");
+    assert!(window.rt.elements().iter().any(|one| one.key.as_deref() == Some("star-card")), "no dialog remains to cancel");
+    assert!(window.rt.state.notices.switch_off.is_none(), "the stale request is cleared");
 }
 
 fn show_star(window: &mut Window, id: &str) {

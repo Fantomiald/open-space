@@ -1,5 +1,5 @@
 use atrium_core::protocol::Session;
-use rune::{Cx, El, Runtime};
+use rune::{Cx, El, Runtime, el};
 use serde_json::{Value, json};
 
 use super::test_help::{a11y, click, live, runtime};
@@ -7,7 +7,7 @@ use super::update_action;
 use crate::Atrium;
 
 fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    update_action(app, cx)
+    el().absolute(0.0, 0.0).w_full().h_full().child(update_action(app, cx)).child(<super::Notices as crate::Place>::overlay(app, cx).unwrap_or_else(el))
 }
 
 fn shown(update: Value) -> Runtime<Atrium> {
@@ -51,10 +51,28 @@ fn restart_warns_before_cutting_short_a_busy_session() {
     click(&mut rt, "update-restart");
     let words = &atrium_core::words::t().settings.prefs.update;
     let dialog = a11y(&rt, "update-warning-dialog");
+    assert_eq!(rt.elements().iter().filter(|one| one.key.as_deref() == Some("update-warning-dialog")).count(), 1, "the warning has one render owner");
     assert_eq!(dialog["name"], words.restart_question);
     assert!(rt.accessibility_json().to_string().contains(&(words.restart_busy)(1.0, "Ada")));
     click(&mut rt, "update-warning-cancel");
     assert!(rt.elements().iter().all(|one| one.key.as_deref() != Some("update-warning-dialog")));
+}
+
+#[test]
+fn checking_uses_the_native_updater() {
+    let mut rt = shown(json!({ "state": "upToDate" }));
+    click(&mut rt, "update-check");
+    let words = &atrium_core::words::t().settings.prefs.update;
+    let button = a11y(&rt, "update-check");
+    assert_eq!(button["name"], words.retry);
+    assert_eq!(button["description"], (words.failed)("dev build"));
+}
+
+#[test]
+fn a_failed_native_restart_does_not_stay_busy() {
+    let mut rt = shown(json!({ "state": "ready", "version": "1.2.3" }));
+    rt.update(super::restart);
+    assert!(!rt.state.notices.restarting, "a no-op install must not leave the button disabled");
 }
 
 fn busy_session(extra: Value) -> Session {
