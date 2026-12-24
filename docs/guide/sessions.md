@@ -82,11 +82,11 @@ Open the session's **Mac apps** tab and click **Turn on for this session**. The 
 
 The first time, the tab shows what is missing:
 
-1. **The driver.** Click **Install** to download [Peekaboo](https://github.com/openclaw/Peekaboo) (MIT licence, 36 MB) with npm, into `~/.open-space/computer`. Atrium checks the program before it starts it.
+1. **The driver.** Click **Install** to download [Peekaboo](https://github.com/openclaw/Peekaboo) (MIT licence, 36 MB) from the npm registry, into `~/.open-space/computer`. Atrium checks the program before it starts it.
 2. **Screen Recording**, so that the agent can see the windows.
 3. **Accessibility**, so that it can click and type. macOS 27 calls it Device Control and Data Access.
 
-macOS gives these two permissions to the program that runs Atrium: the app, or the terminal you ran `npm start` in. **A permission given to a terminal counts for every program started there.** If a step stays open after you ticked it, restart Atrium (and quit the terminal first, if it runs from one).
+macOS gives these two permissions to the program that runs Atrium: the app, or the terminal you started the server from. **A permission given to a terminal counts for every program started there.** If a step stays open after you ticked it, restart Atrium (and quit the terminal first, if it runs from one).
 
 ### What it asks
 

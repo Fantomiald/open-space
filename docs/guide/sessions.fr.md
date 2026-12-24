@@ -82,11 +82,11 @@ Ouvre l'onglet **Apps du Mac** de la session et clique sur **Activer pour cette 
 
 La première fois, l'onglet montre ce qui manque :
 
-1. **Le pilote.** Clique sur **Installer** pour télécharger [Peekaboo](https://github.com/openclaw/Peekaboo) (licence MIT, 36 Mo) avec npm, dans `~/.open-space/computer`. Atrium vérifie le programme avant de le lancer.
+1. **Le pilote.** Clique sur **Installer** pour télécharger [Peekaboo](https://github.com/openclaw/Peekaboo) (licence MIT, 36 Mo) depuis le registre npm, dans `~/.open-space/computer`. Atrium vérifie le programme avant de le lancer.
 2. **Enregistrement de l'écran**, pour que l'agent voie les fenêtres.
 3. **Accessibilité**, pour qu'il y clique et y tape. macOS 27 l'appelle « Device Control and Data Access ».
 
-macOS donne ces deux autorisations au programme qui fait tourner Atrium : l'app, ou le terminal où tu as lancé `npm start`. **Une autorisation donnée à un terminal vaut pour tous les programmes qui y sont lancés.** Si une étape reste ouverte après avoir coché, redémarre Atrium (en quittant d'abord le terminal, s'il tourne depuis un terminal).
+macOS donne ces deux autorisations au programme qui fait tourner Atrium : l'app, ou le terminal d'où tu as lancé le serveur. **Une autorisation donnée à un terminal vaut pour tous les programmes qui y sont lancés.** Si une étape reste ouverte après avoir coché, redémarre Atrium (en quittant d'abord le terminal, s'il tourne depuis un terminal).
 
 ### Ce qu'il demande
 

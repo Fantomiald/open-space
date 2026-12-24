@@ -127,13 +127,13 @@ Prérequis: **au moins un agent de code installé et connecté**: [Claude Code](
 
 **Windows**: l'installeur `Setup-<version>-x64.exe` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest). Il n'est pas encore signé: si SmartScreen affiche un avertissement, **Informations complémentaires** puis **Exécuter quand même**.
 
-**Le serveur seul** (Linux, ou un Mac sans l'app; pas de Node à installer): l'archive `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest). Décompresse-la, lance `./atrium-server` et ouvre le lien qu'il affiche. Codex et le navigateur d'une session tournent sur ton Node. L'archive Mac n'est pas signée: autorise-la une fois dans Réglages Système > Confidentialité et sécurité.
+**Le serveur seul** (Linux, ou un Mac sans l'app; pas de Node à installer): l'archive `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest). Décompresse-la, lance `./atrium-server` et ouvre le lien qu'il affiche. [Le serveur seul](docs/guide/server.fr.md) détaille le service, les mises à jour, le retour en arrière et le passage d'une installation avec npm. Codex, le navigateur d'une session et tes propres scripts qui appellent `node` [tournent sur ton Node](docs/guide/server.fr.md#ce-qui-demande-encore-nodejs). L'archive Mac n'est pas signée: téléchargée avec un navigateur, autorise-la une fois dans Réglages Système > Confidentialité et sécurité.
 
 Fermer la fenêtre laisse tourner les sessions. Quitter l'app les arrête, et elles reprennent au lancement suivant.
 
 ### Lancer depuis le code
 
-Prérequis: Node.js 22.18 ou plus récent, Git, et Rust 1.91 ou plus récent ([rustup](https://rustup.rs)) pour construire le serveur.
+Prérequis: Node.js 22.18 ou plus récent, Git, et Rust 1.91 ou plus récent ([rustup](https://rustup.rs)) pour construire le serveur. Node ne sert qu'à construire la page et à lancer ces commandes: le serveur ne l'utilise pas.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git
@@ -152,7 +152,7 @@ Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigate
 
 ## Bon à savoir
 
-- Le [guide](docs/guide/README.fr.md) détaille les sessions, un autre ordinateur, les automates, Telegram, les clés, le serveur MCP et les mods.
+- Le [guide](docs/guide/README.fr.md) détaille les sessions, le serveur seul, un autre ordinateur, les automates, Telegram, les clés, le serveur MCP et les mods.
 - Quelques aides demandent Claude Code: les tags et titres automatiques, et l'agent derrière un bot Telegram. Sans lui elles restent éteintes, et le reste marche.
 - Atrium pilote Claude Code par `claude -p` en stream-json, en partie non documenté, et les autres par ACP. Une version plus récente d'un agent peut casser une fonction: les [issues](https://github.com/Fantomiald/open-space/issues) sont là pour le signaler.
 

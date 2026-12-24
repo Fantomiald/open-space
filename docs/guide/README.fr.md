@@ -7,6 +7,7 @@ Comment marche Atrium une fois installé. Chaque page a sa version anglaise.
 | Page | Ce qu'elle couvre |
 |---|---|
 | [Les sessions et leur cycle de vie](sessions.fr.md) | Les états, la limite de processus en vie, Interrompre, Repos, Éteindre et Reprendre, Apps du Mac. |
+| [Le serveur seul](server.fr.md) | Atrium sans l'app, sous Linux ou sur un Mac : l'installer, le service, mettre à jour, revenir en arrière, passer de npm à l'archive, compiler, et ce qui demande encore Node.js. |
 | [Des sessions sur un autre ordinateur](machines.fr.md) | Installer un deuxième ordinateur (Linux ou Mac), le lier, le mettre à jour, le délier, et ce qui n'y marche pas encore. |
 | [Les automates et les déclencheurs](automations.fr.md) | Les sessions lancées à heure fixe (cron) ou par un webhook, leur file, leurs clés et leurs plafonds. |
 | [Les bots Telegram](telegram.fr.md) | Les notifications, les boutons pour répondre, les commandes, et l'agent du bot. |
