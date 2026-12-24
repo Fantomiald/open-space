@@ -434,7 +434,7 @@ mod tests {
     fn new_session_opens_the_launcher_outside_a_field() {
         let mut window = window_with(vec![session("a", "wait")], json!({}));
         press(&mut window, Key::Text("n".into()), Mods::NONE);
-        assert!(window.rt.state.state.desk.ui().new_session.is_some());
+        assert!(window.rt.state.state.desk.ui().launcher_open);
     }
 
     #[test]
@@ -555,9 +555,9 @@ mod tests {
         focus_message(&mut window, "a");
         press(&mut window, Key::Text("n".into()), Mods::NONE);
         assert_eq!(window.rt.state.message_box.text("a"), "n");
-        assert!(window.rt.state.state.desk.ui().new_session.is_none());
+        assert!(!window.rt.state.state.desk.ui().launcher_open);
         press(&mut window, Key::Command('n'), Mods::CMD);
-        assert!(window.rt.state.state.desk.ui().new_session.is_none(), "new session stays out of a field even with Mod");
+        assert!(!window.rt.state.state.desk.ui().launcher_open, "new session stays out of a field even with Mod");
         press(&mut window, Key::Command('k'), Mods::CMD);
         assert!(window.rt.state.state.desk.ui().palette.is_some());
     }
@@ -568,20 +568,24 @@ mod tests {
         window.rt.update(|app, tx| app.act(tx, |desk| desk.open_settings(true, None, None)));
         window.frame();
         press(&mut window, Key::Text("n".into()), Mods::NONE);
-        assert!(window.rt.state.state.desk.ui().new_session.is_none());
+        assert!(!window.rt.state.state.desk.ui().launcher_open);
         press(&mut window, Key::Command('n'), Mods::CMD);
-        assert!(window.rt.state.state.desk.ui().new_session.is_none());
+        assert!(!window.rt.state.state.desk.ui().launcher_open);
         press(&mut window, Key::Command('k'), Mods::CMD);
         assert!(window.rt.state.state.desk.ui().palette.is_some(), "other Mod shortcuts still work");
     }
 
     #[test]
     fn alt_digit_uses_the_physical_key_and_opens_that_project() {
-        let mut window = window_with(vec![session("a", "wait"), session("b", "wait")], json!({ "roots": ["/work"] }));
+        let (mut window, sent) = sent_window(vec![session("a", "wait"), session("b", "wait")], json!({ "roots": ["/work"] }));
         window.rt.key_with(KeyEvent { key: Key::Text("¡".into()), mods: Mods::ALT }, PhysicalKeyCode::Digit2, Some('¡'));
         window.frame();
-        let draft = window.rt.state.state.desk.ui().new_session.as_ref().expect("the project launcher");
-        assert_eq!(draft.folder.as_deref(), Some("/work/b"));
+        assert!(window.rt.state.state.desk.ui().launcher_open);
+        // the launcher asks about its folder once the choice rests
+        window.rt.frame(0.3);
+        window.frame();
+        let asked = messages(&sent).into_iter().rfind(|message| message["t"] == "folderInfo").expect("the launcher's folder");
+        assert_eq!(asked["cwd"], "/work/b");
     }
 
     #[test]
@@ -591,7 +595,7 @@ mod tests {
         press(&mut window, Key::Escape, Mods::NONE);
         let typed: String = messages(&sent).iter().filter(|message| message["t"] == "terminalInput").map(|message| message["data"].as_str().unwrap_or_default()).collect();
         assert_eq!(typed, "n\x1b");
-        assert!(window.rt.state.state.desk.ui().new_session.is_none());
+        assert!(!window.rt.state.state.desk.ui().launcher_open);
         assert_eq!(window.rt.state.state.opened(), Some("a"));
     }
 
@@ -612,7 +616,7 @@ mod tests {
         press(&mut window, Key::Text("k".into()), Mods::CTRL);
         assert!(window.rt.state.state.desk.ui().palette.is_none());
         press(&mut window, Key::Text("n".into()), Mods::CTRL);
-        assert!(window.rt.state.state.desk.ui().new_session.is_none(), "Control+N is not bare N");
+        assert!(!window.rt.state.state.desk.ui().launcher_open, "Control+N is not bare N");
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -622,7 +626,7 @@ mod tests {
         press(&mut window, Key::Command('k'), Mods { cmd: true, ctrl: true, ..Mods::NONE });
         assert!(window.rt.state.state.desk.ui().palette.is_some());
         press(&mut window, Key::Text("n".into()), Mods::LOGO);
-        assert!(window.rt.state.state.desk.ui().new_session.is_none(), "Super+N is not bare N");
+        assert!(!window.rt.state.state.desk.ui().launcher_open, "Super+N is not bare N");
     }
 
     #[cfg(target_os = "macos")]
