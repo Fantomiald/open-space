@@ -61,6 +61,10 @@ struct View {
     lines: Vec<tree::Line>,
     /// the path of the line the keyboard is on
     cursor: Option<String>,
+    /// the tree has the keyboard
+    focused: bool,
+    /// the path of the line the pointer is on
+    pointed: Option<String>,
     naming: Option<tree::Naming>,
     editor: Option<editor::Editor>,
     preview: Option<preview::Preview>,

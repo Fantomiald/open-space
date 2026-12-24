@@ -307,7 +307,7 @@ pub(super) fn pane(app: &Atrium, session: &Session, view: &View, alone: bool) ->
         act(app, tx, |files, store, effects| files.refresh(&of, store, effects));
     }));
     let name = text(root.to_owned()).font(TextStyle { weight: sizes::SEMIBOLD, ..sizes::SMALL }).color(c.text).truncate();
-    let head = row().w_full().h(40.0).pl(sizes::SPACE_3).pr(sizes::SPACE_2).gap(sizes::SPACE_2).items_center();
+    let head = row().w_full().h(39.0).pl(sizes::SPACE_3).pr(sizes::SPACE_2).gap(sizes::SPACE_2).items_center();
     let head = head.child(name.grow(1.0).min_w(0.0).help(session.cwd.clone())).child(tools);
 
     let store = &app.state.store;
@@ -332,6 +332,8 @@ pub(super) fn pane(app: &Atrium, session: &Session, view: &View, alone: bool) ->
         move |app: &Atrium, at| line(app, &drawn, at),
     );
     let mut rows = col().key(tree_key(id)).role("tree").label(words.tree).busy(!listed).w_full().focusable(true).no_focus_ring();
+    let of = id.to_owned();
+    rows = rows.on_focus_change(move |app: &mut Atrium, on, _| self::view(app, &of).focused = on);
     rows = rows.on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| key(app, &pressed, event, tx));
     if let Some(cursor) = view.cursor.as_ref().filter(|cursor| view.row(cursor).is_some()) {
         rows = rows.active_descendant(key_of(id, cursor));
@@ -402,7 +404,8 @@ fn line(app: &Atrium, id: &str, at: usize) -> El {
     if dirty {
         body = body.child(self::row().key("dot").grow(1.0).justify_end().pr(3.0).child(dirty_dot(theme)));
     }
-    if may(app, id, "fileAction") {
+    // over the end of the line, when it is pointed at or has the keyboard: made for that line alone
+    if (view.pointed.as_deref() == Some(&row.path) || chosen && view.focused) && may(app, id, "fileAction") {
         let mut tools = self::row().key("tools").pin(None, Some(1.0), Some(2.0), None).gap(1.0).padding(1.0).radius(sizes::RADIUS_SM).fill(c.field).a11y_hidden();
         tools = tools.box_shadow(Shadow { x: 0.0, y: 2.0, blur: 8.0, spread: 0.0, color: c.shade_2, inset: false });
         if row.folder {
@@ -416,9 +419,17 @@ fn line(app: &Atrium, id: &str, at: usize) -> El {
         tools = tools.child(rename.on_press(move |app: &mut Atrium, tx: &mut Tx| start(app, &of, renamed.clone(), tx)).build(theme).focusable(false));
         let (of, gone) = (id.to_owned(), row.clone());
         tools = tools.child(tool(format!("{key}-remove"), (words.remove)(&row.name), icons::remove(), theme, move |app, tx| remove(app, &of, gone.clone(), tx)).focusable(false));
-        // over the end of the line, when it is pointed at or has the keyboard
-        body = body.child(if chosen { tools.group_opacity(0.0, 1.0).group_focus_within(tree_key(id)) } else { tools.group_opacity(0.0, 1.0) });
+        body = body.child(tools);
     }
+    let (of, pointed) = (id.to_owned(), row.path.clone());
+    let body = body.on_hover_change(move |app: &mut Atrium, on, _| {
+        let at = &mut self::view(app, &of).pointed;
+        if on {
+            *at = Some(pointed.clone());
+        } else if at.as_ref() == Some(&pointed) {
+            *at = None;
+        }
+    });
     let (of, picked) = (id.to_owned(), row.clone());
     let body = body.on_press(move |app: &mut Atrium, tx: &mut Tx| {
         pick(app, &of, &picked, tx);

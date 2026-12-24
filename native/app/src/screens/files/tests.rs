@@ -192,6 +192,19 @@ fn the_tree_unfolds_and_is_walked_with_the_arrows() {
 }
 
 #[test]
+fn a_line_has_its_buttons_when_it_is_pointed_at() {
+    let mut bench = Bench::new();
+    let there = |bench: &Bench, path: &str| bench.rt.find(&format!("{}-remove", row(path))).is_some();
+    assert!(!there(&bench, "main.rs"));
+    let (x, y) = bench.rt.find(&row("main.rs")).unwrap();
+    bench.rt.pointer_move(x, y);
+    bench.draw();
+    assert!(there(&bench, "main.rs") && !there(&bench, "other.rs"));
+    bench.click(&format!("{}-rename", row("main.rs")));
+    assert_eq!(bench.names("text-input"), ["Name"]);
+}
+
+#[test]
 fn a_file_is_made_renamed_and_thrown_away_from_its_line() {
     let mut bench = Bench::new();
     bench.sent();
@@ -369,6 +382,18 @@ fn it_is_searched_and_replaced() {
     assert_eq!(bench.text(), "cow dog cat\nCat", "all at once");
     bench.key(Key::Escape, NONE);
     assert!(!bench.names("text-input").iter().any(|name| name == "Find"));
+}
+
+#[test]
+fn what_is_typed_before_the_search_has_the_keyboard_is_for_it() {
+    let mut bench = Bench::editing("a cat");
+    // no frame between them
+    bench.rt.key(KeyEvent { key: Key::Command('f'), mods: CMD });
+    bench.rt.key(KeyEvent { key: Key::Text("c".into()), mods: NONE });
+    bench.draw();
+    bench.types("at");
+    assert_eq!((bench.text(), bench.draft()), ("a cat", None));
+    assert_eq!(bench.rt.state.files.views["a"].editor.as_ref().unwrap().found, [2..5]);
 }
 
 #[test]

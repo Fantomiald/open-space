@@ -3,9 +3,10 @@
 //! English in every language.
 
 use std::ops::Range;
+use std::time::Duration;
 
-use rune::{Cursor, Cx, El, Key, KeyEvent, LiveRegion, Shadow, TextEdit, TextHighlight, TextStyle, Tx, col, el, row, text};
-use rune_kit::code_editor::{CodeEditor, CodeLayoutHandle, FoldRange, IndentStyle, match_bracket};
+use rune::{Color, Cursor, Cx, El, Key, KeyEvent, LineFill, LiveRegion, Shadow, TextEdit, TextHighlight, TextStyle, Tx, col, el, row, text};
+use rune_kit::code_editor::{CodeEditor, CodeLayoutHandle, FoldRange, GutterLineFill, IndentStyle, match_bracket};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 use rune_kit::syntax::{Syntax, SyntaxTheme};
@@ -134,7 +135,7 @@ impl Editor {
         self.edit.set_selection(from, to);
         self.unfold();
         self.reveal = Some((from, 2));
-        tx.wake_after(std::time::Duration::ZERO);
+        tx.wake_after(Duration::ZERO);
     }
 
     fn unfold(&mut self) {
@@ -149,7 +150,7 @@ impl Editor {
         let Some((byte, left)) = self.reveal else { return };
         self.reveal = (left > 1).then_some((byte, left - 1));
         if self.reveal.is_some() {
-            tx.wake_after(std::time::Duration::ZERO);
+            tx.wake_after(Duration::ZERO);
         }
         let Some([_, y]) = self.layout.position_for_byte(byte) else { return };
         let [_, top] = self.layout.scroll_offset();
@@ -313,6 +314,7 @@ fn close_bar(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
 
 fn open_bar(app: &mut Atrium, id: &str, bar: Bar, tx: &mut Tx) -> bool {
     let Some(editor) = editor(app, id) else { return false };
+    editor.typed = None;
     match bar {
         Bar::Find => editor.open_search(),
         Bar::Line => {
@@ -489,6 +491,9 @@ fn kit(theme: &Theme) -> Kit {
     kit.c.hover = c.tint_1;
     kit.c.icon_weaker = c.text_muted;
     kit.c.border_focus = c.accent;
+    // the numbers are on the ground of the text, with no edge
+    kit.c.layer_01 = Color::TRANSPARENT;
+    kit.c.border_muted = Color::TRANSPARENT;
     kit
 }
 
@@ -567,8 +572,10 @@ pub(super) fn pane(app: &Atrium, id: &str, editor: &Editor, _: &mut Cx<Atrium>) 
     let gutter = (20.0 + digits * sizes::TEXT_SM * 0.6).max(44.0) + FOLDS;
     let mut kit = kit(theme);
     if !editor.pointed {
-        kit.c.icon_weaker = rune::Color::TRANSPARENT;
+        kit.c.icon_weaker = Color::TRANSPARENT;
     }
+    let line = editor.edit.line_of_byte(editor.edit.focus);
+    let here = editor.edit.line_range(line);
     let (edited, pressed, wrote, moved, folded) = (id.to_owned(), id.to_owned(), id.to_owned(), id.to_owned(), id.to_owned());
     let code = CodeEditor::new(&editor.edit)
         .key(editor.key.clone())
@@ -586,6 +593,10 @@ pub(super) fn pane(app: &Atrium, id: &str, editor: &Editor, _: &mut Cx<Atrium>) 
         .indent(IndentStyle::Spaces(2))
         .auto_close_pairs(true)
         .highlight_matching_brackets(false)
+        // the line of the caret is lit, not its number's place
+        .highlight_active_line(false)
+        .line_fill(LineFill::new(here.start, here.end).bg(theme.colors.tint_1).outset(PAD, 0.0))
+        .gutter_line_fill(GutterLineFill::line(line).number_color(theme.colors.text))
         .read_only(editor.read_only)
         .caret_color(theme.colors.accent)
         .selection_color(theme.colors.tint_4)

@@ -19,7 +19,7 @@ fn shortcut(letter: &str) -> String {
 }
 
 pub(super) fn weigh(bytes: u64) -> String {
-    size(if atrium_core::words::locale() == "fr" { Locale::Fr } else { Locale::En }, bytes)
+    size(if atrium_core::words::language() == "fr" { Locale::Fr } else { Locale::En }, bytes)
 }
 
 /// The tile above a line of words, in an empty place.
@@ -34,7 +34,7 @@ pub(super) fn middle() -> El {
 }
 
 pub(super) fn said(words: &str, theme: &Theme) -> El {
-    text(words.to_owned()).font(sizes::BODY).color(theme.colors.text_muted).wrap().max_w(190.0).align(rune::Align::Center)
+    text(words.to_owned()).font(sizes::BODY).color(theme.colors.text_muted).wrap().max_w(216.0).align(rune::Align::Center)
 }
 
 /// No file open yet: what to do, and the keys worth knowing.
@@ -106,7 +106,7 @@ fn head(app: &Atrium, id: &str, file: &OpenFile, svg: bool, as_code: bool, narro
     let name = row().items_center().gap(6.0).min_w(0.0).child(kind_icon(name, sizes::ICON_SM, theme)).child(text(name.to_owned()).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text).truncate());
     crumbs = crumbs.child(name).children(dirty.then(|| row().pl(sizes::SPACE_2).pr(3.0).child(dirty_dot(theme))));
 
-    let mut line = row().w_full().h(40.0).pr(sizes::SPACE_2).pl(if narrow { sizes::SPACE_1 } else { sizes::SPACE_3 }).gap(sizes::SPACE_1).items_center();
+    let mut line = row().w_full().h(39.0).pr(sizes::SPACE_2).pl(if narrow { sizes::SPACE_1 } else { sizes::SPACE_3 }).gap(sizes::SPACE_1).items_center();
     if narrow {
         let of = id.to_owned();
         let back = icon_button(format!("files-{id}-back"), words.back_to_tree, icons::back()).small();
