@@ -134,6 +134,12 @@ impl Automation {
         self.trigger_keys.borrow().clone()
     }
 
+    /// Whether a trigger's runs are given keys, those of a vault out of reach included.
+    pub fn trigger_has_keys(&self, id: &str) -> bool {
+        let held = self.trigger_keys().is_some_and(|keys| !keys.names(id).is_empty());
+        held || self.elsewhere.borrow().as_ref().and_then(|owners| owners.triggers.get(id)).is_some_and(|names| !names.is_empty())
+    }
+
     /// The vault was opened: the triggers' keys move there, and the scripts may have the saved ones.
     pub async fn use_vault(&self, vault: Rc<Vault>) {
         let file = self.hub.config().data_dir.join("trigger-keys.json");

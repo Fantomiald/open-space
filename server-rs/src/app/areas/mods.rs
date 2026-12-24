@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use shared::types::{ClientMessage, Hello, ModInfo, OwnMessage, Secret, SessionOptions, SpawnedPolicy, VaultScope};
+use shared::types::{ClientMessage, Hello, ModInfo, OwnMessage, Record, Secret, SessionOptions, SpawnedPolicy, VaultScope};
 
 use super::{Area, Asker};
 use crate::app::hub::{Hub, Page};
@@ -91,7 +91,7 @@ impl Mods {
         Self { hub: hub.clone(), mods: RefCell::default(), kit }
     }
 
-    fn mods(&self) -> Result<Rc<crate::mods::Mods>, String> {
+    pub fn mods(&self) -> Result<Rc<crate::mods::Mods>, String> {
         self.mods.borrow().clone().ok_or_else(|| "the mods are not ready".to_owned())
     }
 
@@ -100,6 +100,11 @@ impl Mods {
         let mods = self.mods.borrow().clone()?;
         let config = self.hub.config();
         Some(Rc::new(WebMods { mods, kit: self.kit.clone(), port: u16::try_from(config.mods_port).unwrap_or(0), secret: self.hub.policy.borrow().secret.clone() }))
+    }
+
+    /// The mods deleted lately, by id: their keys wait with them.
+    pub fn in_trash(&self) -> Record<String> {
+        self.mods.borrow().as_ref().map(|mods| mods.in_trash()).unwrap_or_default()
     }
 
     /// A key of the vault changed: the pages show which keys each mod has.

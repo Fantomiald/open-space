@@ -762,7 +762,7 @@ impl Accounts {
         Self { hub: hub.clone(), center, forges, updating: Cell::new(false), checks }
     }
 
-    fn agents_changed(&self) {
+    pub fn agents_changed(&self) {
         let agents = self.hub.agents.borrow().list();
         self.hub.broadcast(OwnMessage::Agents { agents });
     }
@@ -818,6 +818,28 @@ impl Accounts {
         set_server_language(&language);
         self.hub.broadcast(self.preferences_message());
         self.agents_changed();
+        if let Some(app) = self.hub.app() {
+            app.automation.settings_changed();
+            app.devices.preferences_changed();
+        }
+    }
+
+    /// Renames a tag everywhere: the sessions, the pipeline runs, Your tags and the sections filed by tag.
+    pub async fn rename_tag(&self, old: &str, to: &str) -> Result<(), String> {
+        if let Some(app) = self.hub.app() {
+            app.sessions.manager.rename_tag(old, to)?;
+            app.automation.teams().rename_tag(old, to);
+        }
+        let changes = {
+            let settings = self.hub.settings.borrow();
+            let preferences = &settings.preferences;
+            PartialPreferences {
+                saved_tags: Some(renamed_saved_tags(&preferences.saved_tags, old, to)),
+                list_sections: preferences.list_sections.as_ref().filter(|_| preferences.sections_by_tag).map(|sections| rename_tag_sections(sections, old, to)),
+                ..PartialPreferences::default()
+            }
+        };
+        self.apply_preferences(changes).await
     }
 
     fn preferences_message(&self) -> OwnMessage {
@@ -1041,9 +1063,7 @@ impl Accounts {
         vault.watch(Box::new(move || {
             write();
             let Some(app) = hub.upgrade().and_then(|hub| hub.app()) else { return };
-            if let Some(secrets) = app.mcp.secret_store() {
-                secrets.vault_changed();
-            }
+            app.mcp.vault_changed();
             app.mods.keys_changed();
         }));
     }
@@ -1051,6 +1071,21 @@ impl Accounts {
     /// The shared vault, once the accounts area has started.
     pub fn vault(&self) -> Option<Rc<Vault>> {
         self.center.vault.borrow().clone()
+    }
+
+    /// The accounts as Settings > Accounts lists them, the main one first.
+    pub fn list(&self) -> Vec<AccountInfo> {
+        self.center.list()
+    }
+
+    /// What each other agent last said of its models and options.
+    pub fn worker_details(&self) -> Record<WorkerDetails> {
+        self.center.worker.borrow().details.clone()
+    }
+
+    /// The forges' CLIs, as they were last read.
+    pub fn forges(&self) -> Rc<Forges> {
+        self.forges.clone()
     }
 
     /// The keys of one kind of owner, in the vault or their file.
@@ -1176,21 +1211,7 @@ impl Area for Accounts {
                     moved.for_each(|id| app.sessions.manager.section_by_hand(id));
                 }
             }
-            M::RenameTag { from: old, to } => {
-                if let Some(app) = self.hub.app() {
-                    app.sessions.manager.rename_tag(&old, &to)?;
-                }
-                let changes = {
-                    let settings = self.hub.settings.borrow();
-                    let preferences = &settings.preferences;
-                    PartialPreferences {
-                        saved_tags: Some(renamed_saved_tags(&preferences.saved_tags, &old, &to)),
-                        list_sections: preferences.list_sections.as_ref().filter(|_| preferences.sections_by_tag).map(|sections| rename_tag_sections(sections, &old, &to)),
-                        ..PartialPreferences::default()
-                    }
-                };
-                self.apply_preferences(changes).await?;
-            }
+            M::RenameTag { from: old, to } => self.rename_tag(&old, &to).await?,
             M::Onboard { preferences } => {
                 let mut changes: PartialPreferences =
                     serde_json::to_value(*preferences).ok().and_then(|raw| serde_json::from_value(raw).ok()).ok_or_else(|| "invalid onboarding settings".to_owned())?;
