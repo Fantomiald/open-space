@@ -93,12 +93,14 @@ mod tests {
     #[test]
     fn the_big_areas_take_focus_in_reading_order() {
         let mut window = window();
-        let mut order = vec![region(&window)];
-        for _ in 0..4 {
+        let mut order = vec![region(&window).expect("an area")];
+        // an area may have controls before the next one: its head, its tabs
+        for _ in 0..40 {
             window.key(Key::Tab, false);
-            order.push(region(&window));
+            order.extend(region(&window));
         }
-        assert_eq!(order, [Some("list"), Some("conversation"), Some("composer"), Some("mod"), Some("list")]);
+        order.dedup();
+        assert_eq!(order[..5], ["list", "conversation", "composer", "mod", "list"]);
     }
 
     #[test]
