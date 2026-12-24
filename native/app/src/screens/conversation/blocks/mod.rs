@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use atrium_core::protocol::Session;
-use atrium_core::state::thread::Row;
 use atrium_core::state::{Change, desk, store};
 use rune::{Cx, El, TextEdit, Tx, el};
 
@@ -60,18 +59,9 @@ fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
-/// A tool call shown on its own (the "detailed actions" of the settings), with what it gave back: the row `index` of the
-/// conversation of this session. Nothing for a row of another kind; a call that changed a file is shown by its diff.
-pub fn action(app: &Atrium, id: &str, index: usize, _: &mut Cx<Atrium>) -> El {
-    match app.state.rows(id).get(index) {
-        Some(Row::Action(at)) => action_of(app, id, *at),
-        _ => el(),
-    }
-}
-
-/// The same from the place of the call among the items of the session: for the thread of one of its agents, and for a
-/// list that makes its rows as they come into view (`virtual_rows` gives no `Cx`).
-pub fn action_of(app: &Atrium, id: &str, at: usize) -> El {
+/// A tool call shown on its own (the "detailed actions" of the settings), with what it gave back, or its short diff when
+/// it changed a file: the item `at` of this session, its own or of one of its agents.
+pub fn action(app: &Atrium, id: &str, at: usize) -> El {
     action::view(app, id, at).unwrap_or_else(el)
 }
 

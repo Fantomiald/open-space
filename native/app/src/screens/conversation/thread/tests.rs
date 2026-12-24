@@ -1403,3 +1403,17 @@ fn no_frame_is_long_while_eight_sessions_write() {
     let longest = &frames[frames.len().saturating_sub(8)..];
     assert!(at(1000) < Duration::from_millis(50), "{longest:#?}");
 }
+
+#[test]
+fn an_agents_own_thread_shows_the_short_diff_of_its_edits_too() {
+    let mut rt = window(vec![
+        json!({ "k": "hire", "id": "s1", "type": "x", "name": "Mila", "task": "Fixes the total", "prompt": "Fix it" }),
+        json!({ "k": "act", "who": "s1", "id": "k1", "tool": "Edit", "detail": "bill.rs" }),
+        json!({ "k": "diff", "who": "s1", "id": "k1", "diff": { "path": "bill.rs", "created": false, "added": 1, "removed": 0, "hunks": [{ "oldStart": 1, "newStart": 1, "lines": ["+let total = 3;"] }] } }),
+        json!({ "k": "act_done", "who": "s1", "id": "k1", "ok": true }),
+    ]);
+    server(&mut rt, json!({ "t": "preferences", "preferences": { "language": "en", "detailedActions": true } }));
+    rt.update(|app, _| super::show_agent(app, "a", Some("s1")));
+    draw(&mut rt);
+    assert!(tree(&mut rt).contains("let total = 3;"), "{}", tree(&mut rt));
+}

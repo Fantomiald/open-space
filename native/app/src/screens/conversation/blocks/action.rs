@@ -9,6 +9,7 @@ use rune::{Color, Cursor, El, LoopSpec, Shadow, Span, SurfaceFit, TextStyle, Tx,
 use rune_kit::headless;
 
 use crate::Atrium;
+use crate::screens::changes::edit;
 use crate::screens::shared::media::{Kind as Shape, Original, Source, Viewed, open, picture};
 use crate::theme::{Colors, sizes};
 
@@ -148,6 +149,9 @@ fn outcome(app: &Atrium, key: &str, id: &str, call: &Call, lines: &[String], loo
 pub(super) fn view(app: &Atrium, id: &str, at: usize) -> Option<El> {
     let item = app.state.items(id).get(at)?;
     let Kind::Tool(call) = &item.kind else { return None };
+    if let Some(diff) = &call.diff {
+        return Some(edit(app, &format!("diff-{id}-{}", item.id), diff));
+    }
     let c = &app.look.theme.colors;
     let look = Look { c, terminal: app.look.choice().terminal_thread, ink: ink(call.ok, c) };
     let key = format!("action-{id}-{}", item.id);

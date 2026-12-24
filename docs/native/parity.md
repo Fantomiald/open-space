@@ -29,7 +29,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Pipeline bar of an agent's session | src/command/TeamBar.tsx | screens/pipelines/room | same |
 | Conversation | src/command/Feed.tsx | screens/conversation/thread/ | same |
 | Search in a conversation | src/command/FeedSearch.tsx | screens/conversation/thread/find.rs | same |
-| Tool actions, diffs | src/command/ActionBlock.tsx, DiffBlock.tsx | screens/conversation/blocks/action.rs, thread/ | same, except that an edit shows only its added and removed line counts: the page also draws its short diff |
+| Tool actions, diffs | src/command/ActionBlock.tsx, DiffBlock.tsx | screens/conversation/blocks/action.rs, thread/ | same |
 | Background tasks | src/command/BackgroundTasks.tsx | screens/conversation/blocks/tasks.rs | same |
 | Aside (/btw) | src/command/AsidePanel.tsx | screens/conversation/blocks/aside.rs | same |
 | Pending strip | src/command/PendingStrip.tsx | screens/conversation/blocks/pending.rs | same |

@@ -50,7 +50,7 @@ fn none() -> Piece {
 enum What<'a> {
     Brief(&'a Subagent),
     Tools(u64, Vec<&'a Call>),
-    /// a call with its output, by its entry in the conversation
+    /// a call with its output, by its place among the items of the session
     Action(usize, &'a Call),
     Pictures(Vec<(u64, &'a Subagent)>),
     Item(&'a Item),
@@ -80,7 +80,7 @@ fn what<'a>(app: &'a Atrium, spot: &Spot, plan: &Plan, index: usize) -> Option<W
     let items = app.state.items(&spot.session);
     Some(match entries(app, spot).get(line.entry)? {
         Row::Item(at) => What::Item(items.get(*at)?),
-        Row::Action(at) => What::Action(line.entry, call_of(items.get(*at)?)?),
+        Row::Action(at) => What::Action(*at, call_of(items.get(*at)?)?),
         Row::Tools(all) => What::Tools(line.item, all.iter().filter_map(|&at| call_of(items.get(at)?)).collect()),
         Row::Pictures(all) => What::Pictures(
             all.iter()
@@ -616,9 +616,7 @@ pub(super) fn draw(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, cx: &mu
         }
         What::Tools(_, calls) if calls.len() == 1 => article(call_name(&pen, 0)).child(call_line(&pen, 0, calls[0])),
         What::Tools(item, calls) => article(pen.said(0).to_owned()).child(run(&pen, &key, *item, calls)),
-        // ponytail: `blocks::action` takes an entry of the conversation, which an agent's thread is not made of
-        What::Action(_, call) if spot.agent.is_some() => article(call_name(&pen, 0)).child(call_line(&pen, 0, call)),
-        What::Action(entry, _) => article(call_name(&pen, 0)).child(blocks::action(app, &spot.session, *entry, cx)),
+        What::Action(at, _) => article(call_name(&pen, 0)).child(blocks::action(app, &spot.session, *at)),
         What::Pictures(runs) => {
             let of = spot.session.clone();
             article(writer(app, spot))

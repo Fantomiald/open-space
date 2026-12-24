@@ -21,7 +21,7 @@ thread_local! {
 
 /// The session "a" as its window shows it, without what the other parts draw.
 fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    let rows = (0..app.state.rows("a").len()).map(|index| action(app, "a", index, cx)).collect::<Vec<_>>();
+    let rows = (0..app.state.items("a").len()).map(|at| action(app, "a", at)).collect::<Vec<_>>();
     let above = col().w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec::default()).child(col().w_full().gap(12.0).children(rows));
     col().w_full().h_full().child(tasks(app, "a", cx)).child(above).child(aside(app, "a", cx)).child(pending(app, "a", cx))
 }
@@ -427,4 +427,59 @@ fn beside_other_sessions_the_leftovers_start_folded() {
     assert!(desk.there("pending-a-title") && !desk.says("Do one"), "opened beside another");
     desk.click("pending-a-title");
     assert!(desk.says("Do one"), "and opens on a click");
+}
+
+fn edited(id: &str, path: &str, created: bool, lines: &[String]) -> Value {
+    let count = |sign: char| lines.iter().filter(|line| line.starts_with(sign)).count();
+    let from = u8::from(!created);
+    json!({ "k": "diff", "who": "chef", "id": id, "diff": { "path": path, "created": created, "added": count('+'), "removed": count('-'), "hunks": [{ "oldStart": from, "newStart": 1, "lines": lines }] } })
+}
+
+fn numbered(lines: usize) -> Vec<String> {
+    (0..lines).map(|n| format!("+const v{n} = {n};")).collect()
+}
+
+#[test]
+fn an_edit_shows_its_short_diff_in_place_of_what_it_gave_back() {
+    let lines = [" fn total() {", "-    old();", "+    new();", " }"].map(str::to_owned);
+    let desk = Desk::log(&[act("one", "Edit", "src/bill.rs"), edited("one", "src/bill.rs", false, &lines), done("one", true, output(2, 2))]);
+    let said = &t().session.feed.diff;
+    for words in [format!("{}(src/bill.rs)", said.update), (said.changed)(1.0, 1.0), "    old();".into(), "    new();".into(), "fn total() {".into()] {
+        assert!(desk.says(&words), "{words}: {}", desk.tree());
+    }
+    assert!(!desk.says("line 1"), "its output says it again");
+}
+
+#[test]
+fn a_new_file_is_written_and_a_long_one_opens_on_the_rest() {
+    let mut desk = Desk::log(&[act("one", "Write", "src/v.ts"), edited("one", "src/v.ts", true, &numbered(50)), done("one", true, json!({}))]);
+    let said = &t().session.feed.diff;
+    assert!(desk.says(&format!("{}(src/v.ts)", said.write)) && desk.says(&(said.wrote)(50.0)), "{}", desk.tree());
+    assert!(desk.says("const v39 = 39;") && !desk.says("const v40 = 40;") && desk.says(&(said.more)(10.0)));
+    desk.click("diff-a-1-more");
+    assert!(desk.says("const v49 = 49;") && desk.says(said.less));
+    // another event does not fold it
+    desk.hears(json!({ "t": "ev", "sessionId": "a", "seq": 4, "ev": act("two", "Bash", "pwd") }));
+    assert!(desk.says("const v49 = 49;"));
+    // by the keyboard: the button is now far below
+    desk.key(Key::Enter);
+    assert!(!desk.says("const v40 = 40;"));
+}
+
+#[test]
+fn two_edits_of_one_file_open_each_on_their_own() {
+    let events = ["one", "two"].map(|id| [act(id, "Write", "src/v.ts"), edited(id, "src/v.ts", true, &numbered(50)), done(id, true, json!({}))]).concat();
+    let mut desk = Desk::log(&events);
+    desk.click("diff-a-1-more");
+    let said = &t().session.feed.diff;
+    assert!(desk.says(said.less) && desk.says(&(said.more)(10.0)), "the other is still folded");
+}
+
+#[test]
+fn in_a_terminal_conversation_an_edit_has_its_dot_too() {
+    let events = [act("one", "Edit", "a.rs"), edited("one", "a.rs", false, &["+x".to_owned()])];
+    assert!(!Desk::log(&events).there("diff-a-1-dot"));
+    let mut desk = Desk::told(&[session(json!({}))], json!({ "terminalThread": true }));
+    desk.logged(&events);
+    assert!(desk.there("diff-a-1-dot"));
 }

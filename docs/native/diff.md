@@ -23,7 +23,6 @@ It is made with Rune. The panel draws the files the server sends as its own virt
 - No arrow, `j`/`k` or `]`/`[` keys to move from line, part or file.
 - A file's diff past 80 KB is cut by the server, and the panel says so.
 - A renamed file is a removed one and a new one, as on the page: the server asks git not to pair them.
-- The conversation shows only how many lines an edit added and removed, not its short diff.
 - Not tried: a screen reader, a real window, a trackpad, a composition in the comment field, Linux, Windows.
 
 ## Times (tried, release build, headless)
