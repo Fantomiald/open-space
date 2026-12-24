@@ -151,7 +151,9 @@ fn save_current(handle: &WindowHandle) {
 }
 
 fn save(handle: &WindowHandle, placement: WindowPlacement) {
-    let (Some(folder), Some(size)) = (data_folder(), handle.outer_size()) else { return };
+    // on Linux the frame is the window manager's: the size kept is the one inside it, as `restore` gives it back
+    let size = if cfg!(target_os = "linux") { Some(placement.logical_content_size()) } else { handle.outer_size() };
+    let (Some(folder), Some(size)) = (data_folder(), size) else { return };
     if handle.key() == MAIN {
         save_main(folder, placement, size);
     } else {
@@ -255,15 +257,13 @@ fn out_behind(folder: &Path, key: &str) -> bool {
 }
 
 fn restore(handle: &WindowHandle, saved: &Restore) {
-    if let Some((x, y)) = saved.position {
-        if !cfg!(target_os = "macos") {
-            handle.set_position(((x * saved.scale).round() as i32, (y * saved.scale).round() as i32));
-        }
-        handle.set_outer_frame((x, y), saved.size);
-    } else if let Some(position) = handle.placement().map(|placement| placement.logical_position()) {
-        handle.set_outer_frame(position, saved.size);
-    } else {
-        handle.resize_instant(saved.size);
+    if let Some((x, y)) = saved.position.filter(|_| !cfg!(target_os = "macos")) {
+        handle.set_position(((x * saved.scale).round() as i32, (y * saved.scale).round() as i32));
+    }
+    let position = saved.position.or_else(|| handle.placement().map(|placement| placement.logical_position()));
+    match position.filter(|_| !cfg!(target_os = "linux")) {
+        Some(position) => handle.set_outer_frame(position, saved.size),
+        None => handle.resize_instant(saved.size),
     }
     if saved.maximized {
         handle.zoom();

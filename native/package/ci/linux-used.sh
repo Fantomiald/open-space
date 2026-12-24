@@ -73,7 +73,12 @@ sent() {
   grep -q "### Step" "$log"
 }
 
+size() {
+  xdotool search --onlyvisible --class atrium getwindowgeometry --shell | grep -E "^(WIDTH|HEIGHT)="
+}
+
 start linux-window
+first=$(size)
 # "What's new" opens over the sessions at the first start of a version, once
 xdotool key Escape
 sleep 1
@@ -91,6 +96,8 @@ quit
 
 [ -f "$XDG_CONFIG_HOME/Atrium/preferences.json" ] || fail "nothing was remembered in $XDG_CONFIG_HOME/Atrium"
 start linux-again
+again=$(size)
+[ "$again" = "$first" ] || fail "the window came back at another size:" $again "instead of" $first
 quit
 
 # the AppImage, without FUSE as a container has none
