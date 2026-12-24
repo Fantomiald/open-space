@@ -74,7 +74,8 @@ impl Link {
         })
     }
 
-    fn url(&self, path: &str) -> String {
+    /// Where the server answers, for a call this file does not make.
+    pub fn url(&self, path: &str) -> String {
         format!("http://127.0.0.1:{}{path}", self.port)
     }
 
