@@ -67,6 +67,10 @@ impl Desk {
         if let Some(folder) = folder {
             atrium.remember(folder);
         }
+        // the opening rings, and a test of the sounds wants none ever asked for
+        if !atrium.state.desk.ui().muted {
+            let _ = atrium.state.act(|desk| desk.toggle_sound());
+        }
         let mut rt = app(atrium).headless_runtime((1200., 900.), Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
