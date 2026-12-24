@@ -209,6 +209,26 @@ Electron: `<webview>`, `session.fromPartition`, `clearStorageData`, `setUserAgen
 
 wry has the handlers for [navigation](https://docs.rs/crate/wry/0.57.4/source/src/lib.rs#1309) and new windows. Whether Google sign-in accepts a system web view that says it is Chrome is **not tried**: it is the largest doubt in this table.
 
+#### Trying the claude.ai page web view
+
+On macOS 14 or later, from the repository root, this runs the real web view against made-up loopback pages in windows that are never shown:
+
+```sh
+cargo run --manifest-path native/Cargo.toml -p atrium-rune --example claude_pages -- --self-test
+```
+
+It checks kept and isolated cookies, sign-out with the panel closed, links and redirects that leave for the browser, the Chrome user agent, and that no local file, IPC bridge or Atrium script is reachable. External popups are denied. An approved sign-in popup is left to the visible check below, since WebKit can show that window.
+
+This command opens a visible window for a person to try a real sign-in:
+
+```sh
+ATRIUM_CLAUDE_ACCOUNT='a-label' ATRIUM_CLAUDE_URL='https://claude.ai/' cargo run --manifest-path native/Cargo.toml -p atrium-rune --example claude_pages
+```
+
+Try Google and Apple sign-in, then close and reopen the command to check that the sign-in was kept. The account label keeps different sign-ins apart; it does not need to be an email address. `ATRIUM_CLAUDE_URL` can name a published page instead. External links open in the browser, and closing the window quits the proof. If Google or Apple refuses the web view, open the same address in the browser. The loopback test cannot answer that platform question.
+
+macOS keeps one persistent website data store per account, verifies it before loading a page, and clears only that store on sign-out. Sign-in popups use the opener's configuration and store, with their own navigation guards. A page that does not finish loading within 15 seconds falls back to the browser. Windows keeps one WebView2 data directory per account and sends sign-in popups to the browser so that they keep their guards. Other systems open Claude pages in the browser. The Windows path still needs a build and sign-in check on Windows.
+
 ### 18. One instance; a second launch shows the window
 
 Electron: `app.requestSingleInstanceLock`, `second-instance`. Atrium: [main.ts:537](../../desktop/main.ts#L537).
