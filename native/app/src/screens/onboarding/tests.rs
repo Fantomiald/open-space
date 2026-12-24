@@ -1,0 +1,455 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+
+use atrium_core::net::link::{News, Outbox};
+use atrium_core::protocol;
+use atrium_core::words;
+use futures::channel::mpsc::unbounded;
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use serde_json::{Value, json};
+
+use super::{replay, version};
+use crate::{Atrium, app};
+
+/// The whole window, as the program starts it, on news the test gives.
+struct Desk {
+    rt: Runtime<Atrium>,
+    sent: Receiver<String>,
+    up: Arc<AtomicBool>,
+}
+
+fn with(mut value: Value, more: Value) -> Value {
+    for (key, one) in more.as_object().expect("fields") {
+        value[key] = one.clone();
+    }
+    value
+}
+
+/// A server on an empty folder, for a user who reduces motion: the opening is left out.
+fn hello(more: Value) -> Value {
+    let preferences = json!({ "language": "en", "roots": [], "reduceMotion": true, "providerFallbackOrder": ["claude"] });
+    with(json!({ "t": "hello", "sessions": [], "roots": [], "claude": { "found": true }, "preferences": preferences, "onboarded": false }), more)
+}
+
+fn signed(logged_in: bool) -> Value {
+    json!({ "t": "claudeAccount", "account": { "loggedIn": logged_in, "plan": "max" } })
+}
+
+const FOUND: &str = r#"{ "t": "rootSuggestions", "suggestions": [{ "path": "/Users/me/code", "projects": 3 }, { "path": "/Users/me/docs", "projects": 0 }] }"#;
+
+/// A folder of the test's own, taken away with it.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("atrium-first-start-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a folder");
+        Self(folder)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Desk {
+    fn new(folder: Option<&Path>) -> Self {
+        words::follow(Some("en"));
+        let (outbox, up, sent) = Outbox::kept();
+        let (_, news) = unbounded();
+        let mut atrium = Atrium::new(outbox, news, None, None);
+        atrium.onboarding.quiet = false;
+        if let Some(folder) = folder {
+            atrium.remember(folder);
+        }
+        let mut rt = app(atrium).headless_runtime((1200., 900.), Env { system_dark: true, scale: 1.0 });
+        rt.window_focus(true);
+        rt.frame(0.0);
+        Self { rt, sent, up }
+    }
+
+    /// On an empty folder, everything found and Claude signed in.
+    fn ready(folder: Option<&Path>) -> Self {
+        let mut desk = Self::new(folder);
+        desk.hears(&hello(json!({})));
+        desk.hears(&signed(true));
+        desk.hears(&serde_json::from_str(FOUND).expect("folders"));
+        desk.checked();
+        desk
+    }
+
+    /// The server has looked at this computer, and each agent has been shown.
+    fn checked(&mut self) {
+        self.hears(&json!({ "t": "setup", "git": "2.54.0" }));
+        self.wait(6.0);
+    }
+
+    fn hears(&mut self, value: &Value) {
+        let news: Vec<News> = atrium_core::net::link::news(&value.to_string()).collect();
+        assert!(protocol::parse(&value.to_string()).is_some());
+        self.rt.update(|app, tx| news.into_iter().for_each(|one| app.hear(one, tx)));
+        self.frame();
+    }
+
+    fn lost(&mut self) {
+        self.up.store(false, Ordering::SeqCst);
+        self.rt.update(|app, tx| app.hear(News::Gone, tx));
+        self.frame();
+    }
+
+    fn frame(&mut self) {
+        for _ in 0..3 {
+            self.rt.frame(1.0 / 60.0);
+            self.rt.settle_all();
+        }
+    }
+
+    fn wait(&mut self, seconds: f64) {
+        for _ in 0..(seconds * 20.0) as usize {
+            self.rt.frame(0.05);
+        }
+        self.frame();
+    }
+
+    fn key(&mut self, key: Key) {
+        self.rt.key(KeyEvent { key, mods: Mods::default() });
+        self.frame();
+    }
+
+    /// Tab, until what has the keyboard is `key`.
+    fn tab_to(&mut self, key: &str) {
+        for _ in 0..40 {
+            if self.rt.elements().iter().any(|one| one.focused && one.key.as_deref() == Some(key)) {
+                return;
+            }
+            self.key(Key::Tab);
+        }
+        panic!("Tab never comes to {key}");
+    }
+
+    fn click(&mut self, key: &str) {
+        let [x, y, w, h] = self.rt.presented(key).unwrap_or_else(|| panic!("no {key} in {}", self.rt.accessibility_json())).0;
+        self.rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        self.rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        self.rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        self.frame();
+    }
+
+    fn shows(&self, key: &str) -> bool {
+        self.rt.elements().iter().any(|one| one.key.as_deref() == Some(key) && !one.exiting)
+    }
+
+    fn says(&self, words: &str) -> bool {
+        self.rt.accessibility_json().to_string().contains(serde_json::to_string(words).expect("words").trim_matches('"'))
+    }
+
+    fn sent(&self, kind: &str) -> Vec<Value> {
+        self.sent.try_iter().map(|one| serde_json::from_str::<Value>(&one).expect("json")).filter(|one| one["t"] == kind).collect()
+    }
+
+    fn types(&mut self, words: &str) {
+        for letter in words.chars() {
+            self.key(Key::Text(letter.to_string()));
+        }
+    }
+}
+
+const TITLES: [&str; 5] = ["This computer is ready", "Where your agents can work", "How your agents work", "Get notified when a session needs you", "All set"];
+
+#[test]
+fn an_existing_folder_never_shows_it() {
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({ "onboarded": true })));
+    assert!(!desk.shows("setup"));
+    assert!(desk.sent("checkSetup").is_empty());
+}
+
+#[test]
+fn the_whole_first_start_goes_by_keys_alone_back_and_forth() {
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({})));
+    let asked: Vec<Value> = desk.sent.try_iter().map(|one| serde_json::from_str(&one).expect("json")).collect();
+    for kind in ["suggestRoots", "checkSetup"] {
+        assert_eq!(asked.iter().filter(|one| one["t"] == kind).count(), 1, "{kind}");
+    }
+    assert!(desk.says("Checking this computer"));
+    desk.key(Key::Enter);
+    assert!(desk.says("Checking this computer"), "nothing is known yet");
+    desk.hears(&signed(true));
+    desk.hears(&serde_json::from_str(FOUND).expect("folders"));
+    desk.checked();
+    for title in &TITLES[..4] {
+        assert!(desk.says(title), "{title}");
+        desk.key(Key::Enter);
+    }
+    assert!(desk.says(TITLES[4]));
+    for title in TITLES[..4].iter().rev() {
+        desk.key(Key::Left);
+        assert!(desk.says(title), "{title}");
+    }
+    for _ in 0..5 {
+        desk.key(Key::Enter);
+    }
+    desk.wait(1.0);
+    let done = desk.sent("onboard");
+    assert_eq!(done.len(), 1);
+    let chosen = &done[0]["preferences"];
+    for (key, value) in [
+        ("roots", json!(["/Users/me/code"])),
+        ("defaultFolder", json!("/Users/me/code")),
+        ("model", json!("opus")),
+        ("permissionMode", json!("auto")),
+        ("isolate", json!("busy")),
+        ("defaultProvider", json!("claude")),
+        ("language", json!("en")),
+        ("notifications", json!(true)),
+        ("journalFolder", json!("")),
+        ("aquarium", json!(true)),
+    ] {
+        assert_eq!(chosen[key], value, "{key}");
+    }
+    desk.hears(&json!({ "t": "preferences", "preferences": { "language": "en" }, "roots": ["/Users/me/code"], "onboarded": true }));
+    assert!(!desk.shows("setup"));
+}
+
+#[test]
+fn a_control_reached_with_tab_answers_to_enter() {
+    let mut desk = Desk::ready(None);
+    desk.key(Key::Enter);
+    desk.tab_to("setup-back");
+    desk.key(Key::Enter);
+    assert!(desk.says(TITLES[0]));
+}
+
+#[test]
+fn with_nothing_installed_it_says_how_and_looks_again() {
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({ "claude": { "found": false } })));
+    desk.checked();
+    assert!(desk.says("Install your first agent"));
+    desk.sent("checkSetup");
+    desk.key(Key::Enter);
+    assert_eq!(desk.sent("checkSetup").len(), 1, "Enter looks again");
+    assert!(desk.says("Checking this computer"));
+    desk.checked();
+    // how to install one is under its tile, to be copied
+    desk.click("setup-agent-codex");
+    assert!(desk.says("npm install -g @openai/codex"));
+    let clipboard = rune::clipboard::memory();
+    desk.rt.use_clipboard(&clipboard);
+    desk.click("setup-copy");
+    assert_eq!(clipboard.text(), Some("npm install -g @openai/codex".to_owned().into()));
+    desk.tab_to("setup-without");
+    desk.key(Key::Enter);
+    assert!(desk.says(TITLES[1]));
+}
+
+#[test]
+fn with_claude_signed_out_it_signs_in() {
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({})));
+    desk.hears(&signed(false));
+    desk.checked();
+    assert!(desk.says("Sign in to Claude Code"));
+    desk.click("setup-sign-in");
+    assert_eq!(desk.sent("claudeLogin").len(), 1);
+    desk.hears(&signed(true));
+    assert!(desk.says(TITLES[0]));
+}
+
+#[test]
+fn the_arrows_go_from_one_ready_agent_to_the_other() {
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({ "workerStatus": { "codex": "ready" } })));
+    desk.hears(&signed(true));
+    desk.checked();
+    assert!(desk.says("Which agent do you use by default?"));
+    desk.key(Key::Right);
+    assert!(desk.says("With Codex, Atrium hides what only Claude Code has"));
+    desk.key(Key::Left);
+    assert!(!desk.says("With Codex, Atrium hides what only Claude Code has"));
+}
+
+#[test]
+fn closed_in_the_middle_it_comes_back_at_the_same_step_with_what_was_chosen() {
+    let folder = Folder::new("middle");
+    let mut desk = Desk::ready(Some(&folder.0));
+    desk.key(Key::Enter);
+    desk.click("setup-folder-1");
+    desk.click("setup-home-1");
+    desk.key(Key::Enter);
+    desk.click("setup-mode-manual");
+    assert!(desk.says(TITLES[2]));
+    desk.rt.state.flush();
+    drop(desk);
+
+    let mut desk = Desk::ready(Some(&folder.0));
+    assert!(desk.says(TITLES[2]), "the step it was closed on");
+    for _ in 0..3 {
+        desk.key(Key::Enter);
+    }
+    desk.wait(1.0);
+    let done = &desk.sent("onboard")[0]["preferences"];
+    assert_eq!((&done["permissionMode"], &done["defaultFolder"], &done["roots"]), (&json!("manual"), &json!("/Users/me/docs"), &json!(["/Users/me/code", "/Users/me/docs"])));
+    desk.hears(&json!({ "t": "preferences", "preferences": { "language": "en" }, "roots": [], "onboarded": true }));
+    assert!(!desk.shows("setup") && !desk.shows("news-dialog"), "neither the news of a version just installed");
+    desk.rt.state.flush();
+    drop(desk);
+
+    let mut desk = Desk::new(Some(&folder.0));
+    desk.hears(&hello(json!({ "onboarded": true })));
+    assert!(!desk.shows("setup") && !desk.shows("news-dialog"));
+}
+
+#[test]
+fn a_server_that_goes_as_it_ends_brings_the_last_step_back() {
+    let mut desk = Desk::ready(None);
+    for _ in 0..4 {
+        desk.key(Key::Enter);
+    }
+    desk.lost();
+    desk.key(Key::Enter);
+    desk.wait(1.0);
+    assert!(desk.shows("setup-next") && desk.says(TITLES[4]), "nothing left: it is still to be sent");
+    assert!(desk.shows("setup-toast"), "and it is said why");
+
+    // sent, and lost before the server answered
+    desk.up.store(true, Ordering::SeqCst);
+    desk.hears(&hello(json!({})));
+    desk.key(Key::Enter);
+    desk.wait(1.0);
+    assert_eq!(desk.sent("onboard").len(), 1);
+    desk.lost();
+    desk.wait(0.5);
+    assert!(desk.shows("setup-next") && desk.says(TITLES[4]));
+}
+
+#[test]
+fn a_server_lost_while_it_looks_is_asked_again_and_one_that_never_answers_is_not_waited_for() {
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({})));
+    desk.sent("checkSetup");
+    desk.lost();
+    desk.up.store(true, Ordering::SeqCst);
+    desk.hears(&hello(json!({})));
+    assert_eq!(desk.sent("checkSetup").len(), 1);
+    desk.hears(&signed(true));
+    desk.wait(30.0);
+    assert!(desk.says(TITLES[0]));
+}
+
+#[test]
+fn at_least_one_folder_is_chosen() {
+    let mut desk = Desk::ready(None);
+    desk.key(Key::Enter);
+    desk.click("setup-folder-0");
+    assert!(desk.says("Pick at least one folder to continue."));
+    desk.key(Key::Enter);
+    assert!(desk.says(TITLES[1]));
+}
+
+#[test]
+fn a_folder_is_picked_or_typed_when_the_picker_does_not_open() {
+    let mut desk = Desk::ready(None);
+    desk.key(Key::Enter);
+    let folder = Folder::new("picked");
+    desk.click("setup-add");
+    desk.rt.resolve_file_dialog(Some(folder.0.clone())).expect("the picker");
+    desk.frame();
+    assert!(desk.says(&folder.0.display().to_string()));
+
+    desk.rt.update(|app, tx| super::setup::unpicked(app, tx));
+    desk.frame();
+    assert!(desk.says("The folder picker would not open. Type the full path."));
+    desk.click("setup-path");
+    desk.types("code");
+    desk.key(Key::Enter);
+    assert!(desk.shows("setup-path"), "not a full path");
+    for _ in 0..4 {
+        desk.key(Key::Backspace);
+    }
+    desk.types("/srv/work/");
+    desk.key(Key::Enter);
+    assert!(!desk.shows("setup-path") && desk.says("/srv/work") && desk.says(TITLES[1]));
+}
+
+#[test]
+fn folders_set_by_the_server_are_only_shown() {
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({ "rootsLocked": true, "roots": ["/srv/work"] })));
+    desk.hears(&signed(true));
+    desk.checked();
+    desk.key(Key::Enter);
+    assert!(desk.says("The folders are set by OFFICE_ROOTS.") && !desk.shows("setup-add"));
+    desk.key(Key::Enter);
+    assert!(desk.says(TITLES[2]));
+}
+
+#[test]
+fn the_opening_plays_first_and_a_key_skips_it() {
+    let still = json!({ "language": "en", "roots": [] });
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({ "preferences": still })));
+    assert!(desk.shows("opening") && !desk.shows("setup-next"));
+    desk.wait(5.0);
+    assert!(desk.shows("opening"));
+    desk.wait(2.0);
+    assert!(!desk.shows("opening") && desk.shows("setup-next"));
+
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({ "preferences": still })));
+    desk.key(Key::Escape);
+    desk.wait(0.4);
+    assert!(desk.shows("opening"), "it leaves");
+    desk.wait(0.5);
+    assert!(!desk.shows("opening") && desk.shows("setup-next"));
+}
+
+#[test]
+fn with_reduced_motion_the_opening_is_left_out_and_short_when_asked_for() {
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({})));
+    assert!(!desk.shows("opening") && desk.shows("setup-next"));
+
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({ "onboarded": true })));
+    desk.rt.update(replay);
+    desk.frame();
+    assert!(desk.shows("opening"));
+    desk.wait(2.5);
+    assert!(!desk.shows("opening"));
+}
+
+#[test]
+fn the_news_show_once() {
+    let folder = Folder::new("news");
+    let started = |folder: &Path| {
+        let mut desk = Desk::new(Some(folder));
+        desk.hears(&hello(json!({ "onboarded": true })));
+        desk
+    };
+    let mut desk = started(&folder.0);
+    assert!(desk.shows("news-dialog") && desk.says("More sessions at once") && desk.says("New"));
+    desk.key(Key::Escape);
+    assert!(!desk.shows("news-dialog"));
+    assert_eq!(desk.rt.state.state.desk.kept("whats-new"), Some(&json!(version())));
+    desk.rt.state.flush();
+    drop(desk);
+    let mut desk = started(&folder.0);
+    assert!(!desk.shows("news-dialog"));
+
+    // asked for from the settings, they come back
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.open_whats_new(true)));
+    desk.frame();
+    assert!(desk.shows("news-dialog"));
+    desk.click("news-history");
+    assert!(desk.says("Previous versions") && desk.shows("news-version-2.7") && desk.shows("news-version-2.6"));
+    desk.click("news-back");
+    desk.click("news-action-live");
+    assert!(!desk.shows("news-dialog") && desk.rt.state.state.desk.ui().settings_open);
+}
