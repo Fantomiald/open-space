@@ -13,10 +13,11 @@ use atrium_core::rules::session_names::display_name;
 use atrium_core::state::Change;
 use atrium_core::state::workspace::computer::{PhaseWord, phase_word};
 use atrium_core::words::t;
-use rune::{Cx, El, PressActivation, Tx, el};
+use rune::{Cursor, Cx, El, PressActivation, TextStyle, Tx, el, row, text};
+use rune_kit::headless;
 
-use crate::kit::{Button, Tone};
-use crate::theme::Theme;
+use crate::kit::{Button, ring};
+use crate::theme::{Theme, sizes};
 use crate::{Atrium, Panel, Place, icons};
 
 mod bar;
@@ -115,10 +116,14 @@ fn stop(session: &str) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
     }
 }
 
-/// Stop, as large as said: the shared buttons have no such size.
+/// Stop, this tall and as wide as its place allows: the shared buttons have no such size.
 fn large_stop(key: &str, session: &str, height: f32, theme: &Theme) -> El {
-    let button = Button::new(key, t().computer.stop).tone(Tone::Danger).icon(icons::square_stop()).on_press(stop(session)).build(theme);
-    button.h(height)
+    let c = &theme.colors;
+    let words = text(t().computer.stop).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.error).a11y_hidden();
+    let body = row().h(height).px(sizes::SPACE_3).gap(6.0).items_center().justify_center().radius(sizes::RADIUS_MD);
+    let body = body.fill(c.error.alpha(0.12)).hover_fill(c.error.alpha(0.18)).press_offset(0.0, 1.0).cursor(Cursor::Pointer);
+    let body = body.child(icons::sized(icons::square_stop(), sizes::ICON_MD).color(c.error)).child(words);
+    headless::Button::new(ring(body, theme).key(key.to_owned())).label(t().computer.stop).on_press(stop(session)).build()
 }
 
 /// The word of its state.

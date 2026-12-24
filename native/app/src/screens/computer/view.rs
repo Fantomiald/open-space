@@ -100,7 +100,8 @@ fn picture(app: &Atrium, session: &Session, state: Option<&ComputerState>, cx: &
         let acting = state.is_some_and(|state| state.phase == ComputerPhase::Acting);
         let page = el().key("computer-picture").w_full().h_full().role("image").label((t().computer.picture)(used));
         let page = live.map_or_else(el, |live| page.pixels_fit(&live.pixels, SurfaceFit::Fit));
-        let frame = col().w_full().h_full().padding(2.0).radius(sizes::RADIUS_MD).clip_rounded(sizes::RADIUS_MD).child(page);
+        // filled: the light round it would show through
+        let frame = col().w_full().h_full().padding(2.0).fill(c.canvas).radius(sizes::RADIUS_MD).clip_rounded(sizes::RADIUS_MD).child(page);
         let frame = if acting { frame.border(2.0, ink).box_shadow(Shadow { x: 0.0, y: 0.0, blur: 12.0, spread: 0.0, color: ink, inset: false }) } else { frame };
         col().w_full().h_full().padding(sizes::SPACE_2).child(frame)
     };

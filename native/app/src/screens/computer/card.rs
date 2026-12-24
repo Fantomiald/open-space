@@ -76,7 +76,7 @@ pub(super) fn card(app: &Atrium, session: &Session, joined: bool) -> Option<El> 
             Button::new(key, name).disabled(shut).on_press(move |app: &mut Atrium, tx: &mut Tx| answer(app, &session, &card, given.clone(), tx))
         };
         let allow = button("computer-allow", if card.once { words.allow_once } else { words.allow }, ComputerAnswer::Allow).tone(Tone::Primary);
-        row().w_full().flex_wrap().pt(2.0).gap(sizes::SPACE_2).child(allow.build(theme)).child(button("computer-refuse", words.refuse, ComputerAnswer::Refuse).build(theme))
+        row().w_full().flex_wrap().pt(10.0).gap(sizes::SPACE_2).child(allow.build(theme)).child(button("computer-refuse", words.refuse, ComputerAnswer::Refuse).build(theme))
     };
     let body = col()
         // another card is another element: its buttons wait again
@@ -85,7 +85,7 @@ pub(super) fn card(app: &Atrium, session: &Session, joined: bool) -> Option<El> 
         .label(title)
         .w_full()
         .padding(sizes::SPACE_3)
-        .gap(sizes::SPACE_2)
+        .gap(if joined { sizes::SPACE_2 } else { sizes::SPACE_4 })
         .on_mount({
             let id = card.id.clone();
             move |app: &mut Atrium, tx: &mut Tx| shut(app, &id, UNREAD, tx)
@@ -96,8 +96,9 @@ pub(super) fn card(app: &Atrium, session: &Session, joined: bool) -> Option<El> 
         .child(act);
     Some(if joined {
         let top = [sizes::RADIUS_LG, sizes::RADIUS_LG, 0.0, 0.0];
-        let body = body.corners(top).fill(c.field.mix(c.permission, 0.03)).border_sides([sizes::BORDER, sizes::BORDER, 0.0, sizes::BORDER], c.line);
-        col().w_full().px(sizes::SPACE_4).child(body)
+        let tint = [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))];
+        let body = body.corners(top).linear_gradient(std::f32::consts::PI, tint).border_sides([sizes::BORDER, sizes::BORDER, 0.0, sizes::BORDER], c.line);
+        col().w_full().px(sizes::SPACE_4).child(col().w_full().corners(top).fill(c.field).child(body))
     } else {
         let body = body.radius(sizes::RADIUS_LG).fill(c.permission.alpha(0.05)).border(sizes::BORDER, c.permission.alpha(0.4));
         col().w_full().px(14.0).pb(sizes::SPACE_2).child(body)
