@@ -177,7 +177,7 @@ fn names_go_on(names: &[String], typed: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::time::Duration;
 
     use serde_json::json;
 
@@ -304,17 +304,35 @@ mod tests {
         assert_eq!(list, words(&["Ana", "Ana Lou", "Élodie", "2nd"]));
     }
 
+    /// The processor time this thread took: other programs at work on the computer do not count.
+    #[cfg(target_os = "macos")]
+    fn thread_time() -> Duration {
+        unsafe extern "C" {
+            fn clock_gettime_nsec_np(clock: u32) -> u64;
+        }
+        const THREAD_CPUTIME: u32 = 16;
+        // SAFETY: a function of the system's C library that takes a number and gives one
+        Duration::from_nanos(unsafe { clock_gettime_nsec_np(THREAD_CPUTIME) })
+    }
+
+    /// The time that went by, where the system's own count is not asked.
+    #[cfg(not(target_os = "macos"))]
+    fn thread_time() -> Duration {
+        static FROM: LazyLock<std::time::Instant> = LazyLock::new(std::time::Instant::now);
+        FROM.elapsed()
+    }
+
     /// stays quick with thousands of names, called for every piece of every message
     #[test]
     fn stays_quick_with_thousands_of_names() {
         let many: Vec<String> = (0..5000u32).map(|i| format!("{} session {i}{}", char::from(97 + (i % 26) as u8), " b".repeat((i * 7 % 13) as usize))).collect();
-        let from = Instant::now();
+        let from = thread_time();
         let listed = Names::new(&many);
         for _ in 0..1000 {
             assert_eq!(listed.find("a piece of a message with no name in it").len(), 0);
             assert_eq!(listed.find(&format!("ask @{} about it", many[25])).len(), 1);
         }
-        let spent = from.elapsed().as_millis();
+        let spent = (thread_time() - from).as_millis();
         // far over what it takes (a busy machine runs it several times slower), far under rebuilding the list each call
         assert!(spent < 2000, "{spent} ms");
     }
