@@ -207,3 +207,11 @@ fn the_original_of_a_text_is_kept_where_the_user_says() {
     assert!(rt.take_path_requests().is_empty());
     assert_eq!(rt.file_dialog().and_then(|(_, options)| options.file_name.clone()).as_deref(), Some("a.txt"));
 }
+
+#[test]
+fn a_file_with_nothing_to_open_offers_nothing_and_a_page_has_a_name() {
+    let here = |bytes: &[u8], kind| Viewed { source: Source::Here(bytes.into()), ..viewed("a", kind) };
+    assert!(show(None, here(b"words", Kind::Text)).find("viewer-original").is_none());
+    assert!(show(None, here(PNG, Kind::Picture)).find("viewer-original").is_some());
+    assert_eq!(super::saved_name(&viewed("My page", Kind::Page), "/pages/abc/"), "page.html");
+}

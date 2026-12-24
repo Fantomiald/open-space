@@ -92,6 +92,16 @@ fn a_picture_shows_once_it_is_decoded_with_nothing_else_going_on() {
     super::super::testing::seen(&mut rt, "\"name\":\"large one\",\"role\":\"image\"");
 }
 
+/// More at once than are kept: each is asked for once, and all of them come.
+#[test]
+fn a_view_of_more_pictures_than_are_kept_asks_for_each_once() {
+    const MANY: usize = 150;
+    let names: Vec<String> = (0..MANY).map(|n| format!("/attachments/{n}.png")).collect();
+    let server = Server::start(&names.iter().map(|name| (name.as_str(), PNG)).collect::<Vec<_>>());
+    let mut rt = window(Some(server.link()), |app, _| user_pictures(app, "u", "s", &(0..MANY).map(|n| format!("{n}.png")).collect::<Vec<_>>()));
+    super::super::testing::all_come(&mut rt, &server, MANY, |app| app.media.pictures.borrow().here());
+}
+
 #[test]
 fn a_picture_that_fails_says_so_and_is_asked_again_once_the_server_is_back() {
     let server = Server::start(&[("/attachments/p.png", PNG), ("/attachments/bad.png", b"no picture")]);

@@ -55,6 +55,19 @@ pub fn until(rt: &mut Runtime<Atrium>, what: &str, done: impl Fn(&Atrium) -> boo
     draw(rt);
 }
 
+/// Lets the window go on until `many` files are `here`, then a little more: the server was asked for each once.
+pub fn all_come(rt: &mut Runtime<Atrium>, server: &Server, many: usize, here: fn(&Atrium) -> usize) {
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut calm = 0;
+    while calm < 20 {
+        assert!(Instant::now() < end, "{} of {many} came, the server heard {} requests", here(&rt.state), server.files_asked());
+        std::thread::sleep(Duration::from_millis(5));
+        draw(rt);
+        calm = if here(&rt.state) == many { calm + 1 } else { 0 };
+    }
+    assert_eq!(server.files_asked(), many);
+}
+
 /// Lets the window go on by itself, frame after frame, until `words` are in its tree.
 pub fn seen(rt: &mut Runtime<Atrium>, words: &str) {
     let end = Instant::now() + Duration::from_secs(10);
@@ -105,6 +118,11 @@ impl Server {
             }
         });
         Self { port, heard }
+    }
+
+    /// How many requests came, less those that only pair.
+    pub fn files_asked(&self) -> usize {
+        self.heard.lock().unwrap().iter().filter(|path| !path.starts_with("/pair")).count()
     }
 
     pub fn address(&self) -> String {

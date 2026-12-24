@@ -364,14 +364,22 @@ fn bar(app: &Atrium, viewed: &Viewed, width: f32) -> El {
             })
         }
     };
-    line.children((!viewed.caption.is_empty()).then(|| caption.shrink().min_w(0.0))).children(kept).child(original.build(theme))
+    // a file not sent yet has no address: only a picture can be handed over
+    let nowhere = viewed.original == Original::Itself && matches!(&viewed.source, Source::Here(bytes) if picture_end(bytes).is_none());
+    line.children((!viewed.caption.is_empty()).then(|| caption.shrink().min_w(0.0))).children(kept).children((!nowhere).then(|| original.build(theme)))
 }
 
 /// The name of a file when it has an extension ("cover.png"), else the one it is stored under (a pasted picture is just
 /// called "Image").
 fn saved_name(viewed: &Viewed, path: &str) -> String {
     let extension = viewed.name.rsplit_once('.').is_some_and(|(_, end)| !end.is_empty() && end.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'));
-    if extension { viewed.name.clone() } else { path.split('?').next().and_then(|path| path.rsplit('/').next()).unwrap_or_default().to_owned() }
+    let stored = path.split('?').next().and_then(|path| path.rsplit('/').next()).unwrap_or_default();
+    match (extension, stored) {
+        (true, _) => viewed.name.clone(),
+        // the page of a bundle, which has no name of its own
+        (false, "") => "page.html".to_owned(),
+        _ => stored.to_owned(),
+    }
 }
 
 /// How a picture's file ends, by what it holds: its name comes from outside, and the system would run some.

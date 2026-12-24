@@ -64,8 +64,8 @@ impl Place for Media {
             app.media.sounds.get_mut().forget_failures();
             changed = true;
         }
-        changed |= app.media.pictures.get_mut().poll(tx);
-        changed |= app.media.sounds.get_mut().poll(tx);
+        changed |= app.media.pictures.get_mut().poll(app.link.as_ref(), tx);
+        changed |= app.media.sounds.get_mut().poll(app.link.as_ref(), tx);
         changed | viewer::poll(app, tx)
     }
 }

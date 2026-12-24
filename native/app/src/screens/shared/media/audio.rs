@@ -1,14 +1,14 @@
 //! A sound in a conversation, played where it is, one at a time (`src/command/AudioPlayer.tsx`).
 
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use atrium_core::help::format;
+use atrium_core::net::link::Link;
 use atrium_core::words::t;
 use rune::{Cursor, El, MediaStream, Player, PlayerState, TextStyle, Tx, col, row, text};
 
-use super::load::Fetch;
+use super::load::{Fetch, Shelved};
 use super::locale;
 use crate::Atrium;
 use crate::desktop::files::save_as;
@@ -16,7 +16,7 @@ use crate::icons;
 use crate::kit::{Slider, Tone, digits, icon_button};
 use crate::theme::sizes;
 
-/// The sounds kept: more than a conversation shows at once. The one that plays is never dropped.
+/// The sounds kept once they are out of sight. The one that plays is never dropped.
 const KEPT: usize = 16;
 
 struct Sound {
@@ -24,14 +24,12 @@ struct Sound {
     player: Option<Player>,
     /// asked to play before it came
     wanted: bool,
-    used: u64,
     drawn: Option<(PlayerState, u64)>,
 }
 
 #[derive(Default)]
 pub(super) struct Sounds {
-    kept: HashMap<String, Sound>,
-    used: u64,
+    kept: Shelved<Sound>,
 }
 
 fn type_of(path: &str) -> (&'static str, String) {
@@ -61,23 +59,12 @@ impl Sounds {
     // ponytail: the whole file is fetched when its player is first drawn, to say how long it lasts; ask for its head
     // only if long recordings become common
     fn get(&mut self, app: &Atrium, path: &str) -> &Sound {
-        self.used += 1;
-        if !self.kept.contains_key(path) {
-            self.kept.insert(path.to_owned(), Sound { fetch: Fetch::start(app, path), player: None, wanted: false, used: self.used, drawn: None });
-            if self.kept.len() > KEPT
-                && let Some(oldest) = self.kept.iter().filter(|(_, sound)| !sound.playing()).min_by_key(|(_, sound)| sound.used).map(|(path, _)| path.clone())
-            {
-                self.kept.remove(&oldest);
-            }
-        }
-        let sound = self.kept.get_mut(path).expect("just put there");
-        sound.used = self.used;
-        sound
+        self.kept.draw(path, || Sound { fetch: Fetch::queue(app, path), player: None, wanted: false, drawn: None })
     }
 
     fn toggle(&mut self, path: &str) {
         let playing = self.kept.get(path).is_some_and(Sound::playing);
-        for sound in self.kept.values_mut() {
+        for (_, sound) in self.kept.iter_mut() {
             sound.wanted = false;
             if let Some(player) = &sound.player {
                 player.pause();
@@ -96,9 +83,11 @@ impl Sounds {
         }
     }
 
-    pub fn poll(&mut self, tx: &mut Tx) -> bool {
+    pub fn poll(&mut self, link: Option<&Link>, tx: &mut Tx) -> bool {
         let mut changed = false;
-        for (path, sound) in &mut self.kept {
+        self.kept.make_room(KEPT, Instant::now(), Sound::playing);
+        self.kept.fetch(link, tx, |sound| &mut sound.fetch);
+        for (path, sound) in self.kept.iter_mut() {
             changed |= sound.fetch.poll(tx);
             if let (Fetch::Here(bytes), None) = (&sound.fetch, &sound.player) {
                 let (mime, extension) = type_of(path);
@@ -126,7 +115,7 @@ impl Sounds {
     }
 
     pub fn forget_failures(&mut self) {
-        self.kept.retain(|_, sound| !sound.fetch.failed());
+        self.kept.retain(|sound| !sound.fetch.failed());
     }
 }
 
@@ -200,7 +189,7 @@ mod tests {
     use atrium_core::words::t;
 
     use super::{audio_player, clock};
-    use crate::screens::shared::media::testing::{Server, click, draw, until, window};
+    use crate::screens::shared::media::testing::{Server, all_come, click, draw, until, window};
 
     /// One second of silence, as a wav.
     fn silence() -> Vec<u8> {
@@ -226,7 +215,7 @@ mod tests {
             window(Some(server.link()), |app, _| rune::col().children(["a", "b"].map(|name| audio_player(app, name, &format!("/attachments/{name}.wav"), "/x", name, 16_044))));
         let ready = |app: &crate::Atrium| app.media.sounds.borrow().kept.values().filter(|sound| sound.player.is_some()).count() == 2;
         until(&mut rt, "both sounds", ready);
-        let playing = |rt: &rune::Runtime<crate::Atrium>, path: &str| rt.state.media.sounds.borrow().kept[path].playing();
+        let playing = |rt: &rune::Runtime<crate::Atrium>, path: &str| rt.state.media.sounds.borrow().kept.get(path).unwrap().playing();
         click(&mut rt, "a-play");
         assert!(playing(&rt, "/attachments/a.wav"));
         click(&mut rt, "b-play");
@@ -236,11 +225,21 @@ mod tests {
     }
 
     #[test]
+    fn a_view_of_more_sounds_than_are_kept_asks_for_each_once() {
+        const MANY: usize = 40;
+        let (wav, names) = (silence(), (0..MANY).map(|n| format!("/attachments/{n}.wav")).collect::<Vec<_>>());
+        let server = Server::start(&names.iter().map(|name| (name.as_str(), &wav[..])).collect::<Vec<_>>());
+        let mut rt =
+            window(Some(server.link()), |app, _| rune::col().children((0..MANY).map(|n| audio_player(app, &format!("s{n}"), &format!("/attachments/{n}.wav"), "/x", "a", 16_044))));
+        all_come(&mut rt, &server, MANY, |app| app.media.sounds.borrow().kept.values().filter(|sound| sound.player.is_some()).count());
+    }
+
+    #[test]
     fn a_sound_that_cannot_be_had_says_so() {
         let mut rt = window(None, |app, _| audio_player(app, "a", "/attachments/a.wav", "/x", "a", 3));
         draw(&mut rt);
         assert!(rt.accessibility_json().to_string().contains(t().session.feed.files.unplayable));
         click(&mut rt, "a-play");
-        assert!(!rt.state.media.sounds.borrow().kept["/attachments/a.wav"].playing());
+        assert!(!rt.state.media.sounds.borrow().kept.get("/attachments/a.wav").unwrap().playing());
     }
 }
