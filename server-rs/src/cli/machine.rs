@@ -221,7 +221,7 @@ async fn off(desk: &mut Desk, terminal: &impl Terminal) -> Result<u8, String> {
 }
 
 /// Opens an offer for another computer, prints its address and waits for the one that uses it; None when none does.
-async fn request(desk: &mut Desk, before: &DevicesState, terminal: &impl Terminal) -> Result<(String, Option<PairingRequest>), String> {
+async fn request(desk: &mut Desk, before: &DevicesState, terminal: &impl Terminal) -> Result<Option<PairingRequest>, String> {
     desk.send(ClientMessage::DeviceOffer { via: DeviceVia::Tailscale, kind: DeviceKind::Computer }).await;
     // another offer may be shown already (Settings open on this computer): ours is the new one
     let old = before.pairing.as_ref().map(|pairing| pairing.url.expose());
@@ -232,16 +232,14 @@ async fn request(desk: &mut Desk, before: &DevicesState, terminal: &impl Termina
         })
         .await?;
     terminal.say(&format!("{}\n\n  {url}\n\n{}", desk.words.paste, desk.words.asking));
-    let asking = desk
-        .until(OFFER + ANSWER, |state| {
-            let ours = state.pairing.as_ref().filter(|pairing| pairing.url.expose() == url);
-            match ours {
-                Some(ours) if ours.request.is_none() => None,
-                _ => Some(ours.and_then(|ours| ours.request.clone())),
-            }
-        })
-        .await?;
-    Ok((url, asking))
+    desk.until(OFFER + ANSWER, |state| {
+        let ours = state.pairing.as_ref().filter(|pairing| pairing.url.expose() == url);
+        match ours {
+            Some(ours) if ours.request.is_none() => None,
+            _ => Some(ours.and_then(|ours| ours.request.clone())),
+        }
+    })
+    .await
 }
 
 /// Shows who asks, takes the answer, and says what became of it as the server tells it: Settings on this computer can
@@ -289,8 +287,7 @@ async fn link(desk: &mut Desk, terminal: &impl Terminal) -> Result<u8, String> {
     let interrupted = terminal.interrupt();
     let keys = terminal.keyboard();
     let linking = async {
-        let (_, asking) = request(desk, &before, terminal).await?;
-        let Some(asking) = asking else {
+        let Some(asking) = request(desk, &before, terminal).await? else {
             terminal.say(words.cancelled);
             return Ok(1);
         };
