@@ -54,8 +54,6 @@ const PLACES_EVERY: Duration = Duration::from_secs(2);
 /// The pipeline tools a pipeline's agent uses without asking.
 const TEAM_TOOLS: [&str; 7] = ["pipeline_status", "pipeline_say", "pipeline_verdict", "start_pipeline_agent", "pipeline_send_back", "pipeline_tag", "pipeline_rename"];
 
-/// The phones' notification of a pipeline: title, text, session, kind, and what a phone's app may show instead.
-pub type PushNotice = Rc<dyn Fn(&str, &str, &str, AttentionKind, Option<&str>)>;
 /// A pipeline's go asked on the chat bots: run, member, and the question.
 pub type AskGo = Rc<dyn Fn(&str, &str, &str)>;
 
@@ -77,7 +75,6 @@ pub struct Automation {
     team_keys: RefCell<HashMap<String, Vec<SecretEntry>>>,
     bots: RefCell<Vec<Messenger>>,
     external_mcp: RefCell<Option<Secret>>,
-    push: RefCell<Option<PushNotice>>,
     ask_go: RefCell<Option<AskGo>>,
     /// the tag rules as they were last looked at
     rules_seen: RefCell<Option<TagRules>>,
@@ -111,7 +108,6 @@ impl Automation {
             team_keys: RefCell::default(),
             bots: RefCell::default(),
             external_mcp: RefCell::default(),
-            push: RefCell::default(),
             ask_go: RefCell::default(),
             rules_seen: RefCell::default(),
             places_sent: RefCell::default(),
@@ -195,10 +191,6 @@ impl Automation {
     pub fn external_mcp(&self, address: Option<Secret>) {
         *self.external_mcp.borrow_mut() = address;
         self.triggers_changed();
-    }
-
-    pub fn push_by(&self, push: PushNotice) {
-        *self.push.borrow_mut() = Some(push);
     }
 
     pub fn ask_go_by(&self, ask: AskGo) {
@@ -375,10 +367,15 @@ fn saved<T>(done: io::Result<T>) -> Result<T, String> {
 impl Area for Automation {
     async fn start(&self) -> io::Result<()> {
         let data = self.hub.config().data_dir.clone();
-        // a vault opened already holds them
+        // a vault opened already holds them: the accounts area, which starts first, moved them there
         if self.vault.borrow().is_none() {
-            *self.trigger_keys.borrow_mut() = Some(Rc::new(self.key_file()));
-            *self.elsewhere.borrow_mut() = read_vault_owners(&data.join("vault-keys.json"));
+            match self.hub.app().and_then(|app| app.accounts.vault()) {
+                Some(vault) => self.use_vault(vault).await,
+                None => {
+                    *self.trigger_keys.borrow_mut() = Some(Rc::new(self.key_file()));
+                    *self.elsewhere.borrow_mut() = read_vault_owners(&data.join("vault-keys.json"));
+                }
+            }
         }
 
         self.teams.load();
@@ -657,9 +654,8 @@ impl Host {
     }
 
     fn push(&self, title: &str, text: &str, session_id: &str, kind: AttentionKind, instead: Option<&str>) {
-        let push = self.app().and_then(|app| app.automation.push.borrow().clone());
-        if let Some(push) = push {
-            push(title, text, session_id, kind, instead);
+        if let Some(app) = self.app() {
+            app.devices.push_notice(title, text, session_id, &kind, instead);
         }
     }
 
@@ -1299,6 +1295,8 @@ mod tests {
     use crate::app::areas::{Area, Asker};
     use crate::app::hub::Page;
     use crate::app::tests::app as test_app;
+    use crate::base::environment::Environment;
+    use crate::keys::app_port::AppPort;
     use crate::keys::vault::{Cipher, Vault};
     use crate::web::http::sides::HookOutcome;
     use crate::web::http::socket;
@@ -1535,6 +1533,25 @@ mod tests {
             again.automation.start().await.unwrap();
             assert_eq!(again.automation.trigger_keys().unwrap().names(&id), ["API_TOKEN"]);
             assert!(!folder.join("trigger-keys.json").exists(), "the file went into the vault");
+        })
+        .await;
+    }
+
+    /// the accounts area starts first: it opens the vault and moves the triggers' keys into it
+    #[tokio::test]
+    async fn the_triggers_keys_are_read_from_the_vault_the_accounts_opened() {
+        on_a_folder(|folder| async move {
+            let env = Environment::from([
+                ("OFFICE_DIR".to_owned(), folder.to_string_lossy().into_owned()),
+                ("OPEN_SPACE_VAULT".to_owned(), folder.join("outside/vault.json").to_string_lossy().into_owned()),
+                ("OPEN_SPACE_VAULT_STORAGE".to_owned(), "keychain".to_owned()),
+            ]);
+            let app = crate::app::tests::app_from(&folder, env, Some(AppPort::new(std::io::empty(), std::io::sink()).0), Vec::new());
+            app.accounts.start().await.unwrap();
+            app.automation.start().await.unwrap();
+            let kept = shared::types::VaultScope::Trigger { id: "nightly".to_owned() };
+            app.accounts.vault().expect("the app's vault").set("API_TOKEN", kept, &Secret::from("made-up-4242".to_owned()));
+            assert_eq!(app.automation.trigger_keys().unwrap().names("nightly"), ["API_TOKEN"]);
         })
         .await;
     }
