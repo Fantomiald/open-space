@@ -293,8 +293,9 @@ fn says_the_machine_command_is_not_there_yet_and_starts_no_server() {
 /// The contract tests that need a part of the server not plugged in yet: the start of their title, and the part. A part
 /// takes its lines out.
 const NOT_PLUGGED_IN: &[(&str, &str)] = &[
+    // contract/automation.test.ts
+    ("a pipeline: a script and an agent send work back", "mcp"),
     // contract/http.test.ts
-    ("a webhook starts its trigger's run", "automation"),
     ("a session asks for its keys at the address it was given", "mcp"),
     ("a recording sent where its tools are missing", "messengers"),
     // contract/files.test.ts
@@ -303,11 +304,11 @@ const NOT_PLUGGED_IN: &[(&str, &str)] = &[
     ("a branch thrown away", "branches"),
     ("a session switched off", "branches"),
     // contract/refusals.test.ts
-    ("an address a key opens is not open to a page", "mcp, automation"),
+    ("an address a key opens is not open to a page", "mcp"),
     ("without the cookie, or with another, nothing kept is given", "browser, computer"),
-    ("a wrong secret or key opens nothing", "mcp, automation"),
-    ("a body too large is refused and nothing is made of it", "mcp, automation"),
-    ("a method an address does not take is refused", "mcp, automation"),
+    ("a wrong secret or key opens nothing", "mcp"),
+    ("a body too large is refused and nothing is made of it", "mcp"),
+    ("a method an address does not take is refused", "mcp"),
 ];
 
 /// `cargo test --test contract -- --ignored`, once `npm ci` and `npm run build` are done: kept out of `npm test`, which
@@ -330,6 +331,7 @@ fn passes_the_contract_tests_of_the_plugged_in_areas() {
             "contract/agents.test.ts",
             "contract/http.test.ts",
             "contract/refusals.test.ts",
+            "contract/automation.test.ts",
         ])
         .status()
         .unwrap();
