@@ -4,6 +4,7 @@
 //! place plugs in. How a screen and a piece of state are written is in native/README.md.
 
 pub mod access;
+pub mod bench;
 pub mod desktop;
 pub mod icons;
 pub mod keys;

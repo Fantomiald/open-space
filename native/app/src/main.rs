@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use atrium_core::Part;
 use atrium_rune::desktop::{background, old_data, server, update, webview, window};
-use atrium_rune::{Atrium, app};
+use atrium_rune::{Atrium, app, bench};
 use rune::Tx;
 
 const USAGE: &str = "usage: ATRIUM_PAIR=<pair link> atrium-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>] [--size <W>x<H>] [--theme dark|light] [--script <file.json>]";
@@ -77,6 +77,10 @@ fn main() -> ExitCode {
     }
 
     let tooling = cfg!(any(debug_assertions, feature = "tooling"));
+    // before all the rest, which reads and starts what is this computer's own
+    if tooling && std::env::args().nth(1).as_deref() == Some("--bench") {
+        return bench::run();
+    }
     let started = args(std::env::args().skip(1), tooling).and_then(|args| {
         // before anything is read or started: a second Atrium leaves it all to the first one
         if background::already_running() {
