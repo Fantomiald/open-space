@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use atrium_core::help::links::is_safe_url;
 use atrium_core::protocol::AccountInfo;
 use atrium_core::state::thread::feed::{PublishedPage, claude_page_links, published_pages};
 use atrium_core::words::t;
@@ -175,6 +176,20 @@ fn first_account(app: &Atrium, id: &str, url: &str, all: &[Who]) -> String {
 
 fn panel_of(id: &str) -> String {
     format!("pages-{id}")
+}
+
+/// A link of the conversation of a session, as `Detail.tsx` takes it: a page it published, of which Atrium kept a copy,
+/// opens beside the conversation; any other, and any with the shortcut key held, opens in the browser.
+pub fn open_link(app: &mut Atrium, id: &str, url: &str, tx: &mut Tx) {
+    if !is_safe_url(url) {
+        return;
+    }
+    let page = claude_page_links(url).first().copied().filter(|_| !tx.mods().cmd && !tx.mods().ctrl);
+    match page.filter(|page| published_pages(app.state.items(id), id).iter().any(|known| known.url == *page && known.copy.is_some())) {
+        Some(page) => app.act(tx, |desk| desk.show_page(id, page)),
+        // refused by the system: the link stays where it is
+        None => drop(tx.open_url(url)),
+    }
 }
 
 impl Place for Pages {

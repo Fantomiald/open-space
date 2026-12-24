@@ -12,6 +12,7 @@ use rune::{Color, Cursor, El, Shadow, SurfaceFit, TextStyle, Tx, col, el, row, t
 
 use crate::desktop::files::save_as;
 use crate::kit::{digits, icon_button, ring};
+use crate::screens::pages;
 use crate::screens::shared::media::{self, Kind, Original, Source, Viewed};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
@@ -304,10 +305,10 @@ fn go(url: &str, tx: &mut Tx) {
 }
 
 /// A page a session published on claude.ai: Atrium's copy of it to open in large, and its address there.
-pub(super) fn published(app: &Atrium, key: &str, copy: Option<String>, url: &str, title: &str, name: El) -> El {
+pub(super) fn published(app: &Atrium, key: &str, session: &str, copy: Option<String>, url: &str, title: &str, name: El) -> El {
     let theme = &app.look.theme;
     let words = &t().session.feed;
-    let (link, there) = (url.to_owned(), url.to_owned());
+    let (session, link, there) = (session.to_owned(), url.to_owned(), url.to_owned());
     let large = copy.map(|path| Viewed {
         source: Source::Server(path),
         name: title.to_owned(),
@@ -325,7 +326,7 @@ pub(super) fn published(app: &Atrium, key: &str, copy: Option<String>, url: &str
         .cursor(Cursor::Pointer)
         .grow(1.0)
         .min_w(0.0)
-        .on_press(move |_: &mut Atrium, tx: &mut Tx| go(&link, tx))
+        .on_press(move |app: &mut Atrium, tx: &mut Tx| pages::open_link(app, &session, &link, tx))
         .child(title_of(name, theme));
     let open = icon_button(format!("{key}-there"), words.artifact.on_claude, icons::external_link()).on_press(move |_: &mut Atrium, tx: &mut Tx| go(&there, tx)).build(theme);
     framed(app, key, page_mark(app), words.artifact.enlarge, ring(title, theme), vec![open], large)

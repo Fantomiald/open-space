@@ -762,6 +762,39 @@ fn only_web_links_open() {
 }
 
 #[test]
+fn a_page_with_a_copy_opens_beside_the_conversation_and_in_the_browser_with_the_modifier() {
+    let url = "https://claude.ai/artifact/abc";
+    let other = "https://claude.ai/artifact/def";
+    let mut rt = window(vec![
+        json!({ "k": "artifact", "who": "chef", "title": "The plan", "url": url, "stored": format!("{}.html", "a".repeat(64)) }),
+        say(&format!("[read it]({url})")),
+        say(&format!("[no copy]({other})")),
+    ]);
+    let press = |rt: &mut Window, row: &str, cmd: bool| {
+        let [left, top, ..] = bounds(rt, row);
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods { cmd, ..Mods::default() }));
+        rt.pointer_down(left + 5.0, top + 10.0);
+        rt.pointer_up(left + 5.0, top + 10.0);
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods::default()));
+        draw(rt);
+        rt.take_url_requests().iter().map(|url| url.as_str().to_owned()).collect::<Vec<_>>()
+    };
+    let beside = |rt: &Window| rt.state.state.desk.ui().pages.get("a").cloned();
+    let title = rt.elements().into_iter().find_map(|element| element.key.filter(|key| key.ends_with("-page-link"))).expect("the title");
+    for place in [title.rsplit('/').next().unwrap(), "row-1"] {
+        assert_eq!(press(&mut rt, place, true), [url], "{place}");
+        assert_eq!(beside(&rt), None, "{place}");
+    }
+    assert_eq!(press(&mut rt, "row-2", false), [other], "no copy of that one");
+    assert!(press(&mut rt, "row-1", false).is_empty());
+    assert_eq!(beside(&rt).as_deref(), Some(url));
+    rt.update(|app, tx| app.act(tx, |desk| desk.show_page("a", other)));
+    draw(&mut rt);
+    assert!(press(&mut rt, title.rsplit('/').next().unwrap(), false).is_empty(), "the title");
+    assert_eq!(beside(&rt).as_deref(), Some(url));
+}
+
+#[test]
 fn copy_works_after_the_focus_was_elsewhere_and_on_an_error() {
     let mut rt = window(vec![start("my own words"), say("the answer"), json!({ "k": "error", "message": "cut" })]);
     assert_eq!(copy(&mut rt, "said-0", "said-0"), "my own words");

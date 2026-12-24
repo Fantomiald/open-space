@@ -16,6 +16,7 @@ use rune_kit::{InlineBoxItem, InlineDecorations, Kit, Markdown, MarkdownStyle};
 use super::Paste;
 use crate::Atrium;
 use crate::icons;
+use crate::screens::pages;
 use crate::theme::{Colors, sizes};
 
 /// Quotes and lists nested deeper than this are shown as written: each level takes room from the next, and a few dozen
@@ -586,6 +587,7 @@ impl Draw<'_> {
         });
         let (diagram, diff) = (corner.clone(), corner.clone());
         let names = Names::new(&self.names);
+        let session = self.prose.run_in.map(str::to_owned);
         let view = Markdown::new(source)
             .key(key.to_owned())
             .dialect(dialect())
@@ -599,8 +601,10 @@ impl Draw<'_> {
             // its menu would open an address this filter refuses
             .link_menu(false)
             .link_targets(is_safe_url)
-            .on_link_tx(|_: &mut Atrium, url, tx| {
-                if is_safe_url(url) {
+            .on_link_tx(move |app: &mut Atrium, url, tx| {
+                if let Some(session) = &session {
+                    pages::open_link(app, session, url, tx);
+                } else if is_safe_url(url) {
                     // refused by the system: nothing to add, the link stays where it is
                     let _ = tx.open_url(url);
                 }

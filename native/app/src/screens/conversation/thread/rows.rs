@@ -717,7 +717,7 @@ fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Atrium>) -> El {
         Kind::Artifact { url, stored, bundle, .. } => {
             let copy = page_copy(bundle.as_deref(), stored.as_deref(), &spot.session);
             let title = pen.said(1).to_owned();
-            let card = files::published(app, &format!("{key}-page"), copy, url, &title, pen.words(1).unwrap_or_else(el));
+            let card = files::published(app, &format!("{key}-page"), &spot.session, copy, url, &title, pen.words(1).unwrap_or_else(el));
             article(title).child(attached(pen, col().w_full().min_w(0.0).gap(sizes::SPACE_1).children(pen.who_alone()).child(card)))
         }
         Kind::Shell(shell) => shell_block(pen, key, shell),
