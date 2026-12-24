@@ -291,29 +291,35 @@ const DAMAGED = [
   'trigger-keys.json', 'triggers.json', 'trusted-folders.json', 'usage-cache.json', 'worker-models.json', 'worker-options.json',
 ];
 
-test('a file the server cannot read is moved aside whole and told, never replaced', { timeout: 90_000, skip: BOTH.skip }, async (t) => {
-  const data = await folder(t, 0, Object.fromEntries(DAMAGED.map((name) => [name, CUT])), OTHER);
-  const page = await data.server.connect();
-  await page.wait('hello');
-  // what would write over them
-  page.send({ t: 'presence', active: true, input: true });
-  await ask(page, { t: 'modStoreGet', id: 'notes', name: 'list' }, 'modStore');
-  await ask(page, { t: 'modStoreSet', id: 'notes', name: 'list', value: ['new'] }, 'modStore');
-  page.send({ t: 'configureMod', id: 'notes', settings: { name: 'Lists', description: '', icon: 'puzzle', refresh: 0, refreshTrigger: null, env: [] } });
-  await page.wait('mods', { mods: { 0: { name: 'Lists' } } });
-  page.send({ t: 'renameAccount', id: '', name: 'Home' });
-  await page.wait('accounts', { accounts: { 0: { name: 'Home' } } });
-  await ask(page, { t: 'costs', fresh: true }, 'costs', { report: { scanning: false } });
-  await data.stop();
+/** cut short, or valid JSON that is not what the file holds */
+for (const bad of [CUT, '[1]', 'null']) {
+  test(`a file the server cannot read (${bad}) is moved aside whole and told, never replaced`, { timeout: 90_000, skip: BOTH.skip }, async (t) => {
+    // the bots are a list, and what a mod's page saved may be anything
+    const damaged = DAMAGED.filter((name) => bad !== '[1]' || (name !== 'messengers.json' && name !== 'mods/notes/.store/list.json'))
+      .filter((name) => bad !== 'null' || name !== 'mods/notes/.store/list.json');
+    const data = await folder(t, 0, Object.fromEntries(damaged.map((name) => [name, bad])), OTHER);
+    const page = await data.server.connect();
+    await page.wait('hello');
+    // what would write over them
+    page.send({ t: 'presence', active: true, input: true });
+    await ask(page, { t: 'modStoreGet', id: 'notes', name: 'list' }, 'modStore');
+    await ask(page, { t: 'modStoreSet', id: 'notes', name: 'list', value: ['new'] }, 'modStore');
+    page.send({ t: 'configureMod', id: 'notes', settings: { name: 'Lists', description: '', icon: 'puzzle', refresh: 0, refreshTrigger: null, env: [] } });
+    await page.wait('mods', { mods: { 0: { name: 'Lists' } } });
+    page.send({ t: 'renameAccount', id: '', name: 'Home' });
+    await page.wait('accounts', { accounts: { 0: { name: 'Home' } } });
+    await ask(page, { t: 'costs', fresh: true }, 'costs', { report: { scanning: false } });
+    await data.stop();
 
-  const files = filesUnder(data.server.office);
-  const said = readFileSync(path.join(data.server.root, 'said'), 'utf8');
-  const lost = DAMAGED.filter((name) => {
-    const aside = files.filter((file) => file.startsWith(`${name}.corrupt-`));
-    return aside.length !== 1 || readFileSync(data.at(aside[0]), 'utf8') !== CUT || !said.includes(path.basename(aside[0]));
+    const files = filesUnder(data.server.office);
+    const said = readFileSync(path.join(data.server.root, 'said'), 'utf8');
+    const lost = damaged.filter((name) => {
+      const aside = files.filter((file) => file.startsWith(`${name}.corrupt-`));
+      return aside.length !== 1 || readFileSync(data.at(aside[0]), 'utf8') !== bad || !said.includes(path.basename(aside[0]));
+    });
+    assert.deepEqual(lost, []);
   });
-  assert.deepEqual(lost, []);
-});
+}
 
 test('a list set aside as damaged does not cost what it named its browser profile or its variables', { timeout: 90_000, skip: BOTH.skip }, async (t) => {
   const damaged = ['accounts/side/.claude.json', 'mods-trashed.json', 'sessions.json'];

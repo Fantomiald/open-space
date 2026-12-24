@@ -224,7 +224,7 @@ pub(crate) fn run_key(run_id: &str, member_id: &str) -> String {
 impl Teams {
     pub fn load(&self) {
         // one that cannot be read is moved aside, so that the next save does not write over it
-        let Some(raw) = read_stored_json(&self.file, |_| true, |message| self.host.log(message, None)) else { return };
+        let Some(raw) = read_stored_json(&self.file, Value::is_object, |message| self.host.log(message, None)) else { return };
         let (teams, runs) = parse_stored(&raw);
         *self.teams.borrow_mut() = teams;
         *self.runs.borrow_mut() = runs.into_iter().map(|run| Rc::new(RefCell::new(run))).collect();
