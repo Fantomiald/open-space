@@ -1,11 +1,14 @@
 # The server in Rust
 
 The server of `server/`, being rewritten so that an install carries no Node. It is not wired to anything yet: `npm start`
-and the app still run `server/`. What it says to its clients does not change (the messages of `shared/`, the HTTP
+and the app still run `server/`. The program serves the built page with its sessions; the other areas of `src/app/areas/`
+are not plugged in, and what a page asks of them goes unanswered. What it says to its clients does not change (the messages of `shared/`, the HTTP
 addresses, the MCP tools, the command line, the port, the data folder, the signs of a paired device).
 
 ```bash
 cargo run --manifest-path server-rs/Cargo.toml -- --version
+npm run build && cargo run --manifest-path server-rs/Cargo.toml   # prints its link; --open, --dev as server/index.ts
+cargo test --manifest-path server-rs/Cargo.toml --test contract -- --ignored   # the contract tests on it, after a build
 npm run check   # also cargo clippy, warnings refused
 npm run lint    # also cargo fmt --check
 npm test        # also cargo test
@@ -21,6 +24,10 @@ line and check the rest; under CI they fail.
 `atrium-server`, library and program) holds one folder for each part of the server, each saying in its first line what
 goes there. The folders and the libraries are all declared already: a new module adds its files inside its own folder,
 and changes neither `Cargo.toml`, `lib.rs` nor a `mod.rs` above it.
+
+`src/app/` puts the server together: `hub.rs` holds what every area shares and who is told what, and each file of
+`areas/` is one part of the app. To plug one in, fill its file: the methods of the `Area` trait it needs, and the hooks
+declared there, which the rest already calls. Then take its lines out of `NOT_PLUGGED_IN` in `tests/contract.rs`.
 
 ## Rules
 
