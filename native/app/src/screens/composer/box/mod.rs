@@ -41,6 +41,8 @@ pub struct MessageBox {
     shown: Vec<String>,
     /// what was sent and is not known to have arrived
     sent: Vec<send::Sent>,
+    /// what was held when the window last quit, whose session is not there yet; none until it was read
+    waiting: Option<Vec<serde_json::Value>>,
     /// whom "@" can name from each box, until the sessions change
     people: RefCell<HashMap<String, Rc<People>>>,
     /// the time of the lines above the box, in milliseconds
@@ -117,6 +119,14 @@ fn keep(app: &mut Atrium, id: &str, tx: &mut Tx) {
     app.apply(effects, tx);
 }
 
+/// Reads the draft of `id` the first time it is needed.
+fn open(app: &mut Atrium, id: &str) {
+    if !app.message_box.drafts.contains_key(id) {
+        let words = app.state.store.drafts().read(id).to_owned();
+        app.message_box.draft(id).edit.replace_text(words);
+    }
+}
+
 fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
@@ -148,6 +158,9 @@ impl Place for MessageBox {
         match change {
             Change::Store(store::Change::Sessions | store::Change::Session(_) | store::Change::Machines) | Change::Teams(teams::Change::Pipelines) => {
                 app.message_box.people.get_mut().clear();
+                if *change == Change::Store(store::Change::Sessions) {
+                    send::restore(app, tx);
+                }
             }
             Change::Store(store::Change::Server) if app.state.gone() => send::give_back(app, None, tx),
             Change::Store(store::Change::Server) => send::again(app),
@@ -181,17 +194,26 @@ impl Place for MessageBox {
 /// The sessions shown changed: each has its draft, and what is lost with a session is said.
 fn follow(app: &mut Atrium, tx: &mut Tx) {
     let shown = app.state.desk.held().to_vec();
-    let boxes = &mut app.message_box;
-    let early = match app.state.opened() {
-        // what was typed while there was no session is for the first one
-        Some(first) if boxes.text(first).is_empty() => boxes.drafts.remove("").map(|early| (first.to_owned(), early)),
-        _ => None,
-    };
     for id in &shown {
-        if !boxes.drafts.contains_key(id) {
-            boxes.draft(id).edit.replace_text(app.state.store.drafts().read(id));
-        }
+        open(app, id);
     }
+    // what was typed while there was no session is for the first one, after what its box already held
+    if let Some(first) = app.state.opened().map(str::to_owned)
+        && let Some(early) = app.message_box.drafts.remove("")
+    {
+        open(app, &first);
+        let kept = app.message_box.draft(&first);
+        if kept.edit.text.is_empty() {
+            let files = kept.files.take();
+            *kept = early;
+            kept.files.put_back(files);
+        } else if !early.edit.text.trim().is_empty() {
+            let words = format!("{}\n{}", kept.edit.text, early.edit.text);
+            write(app, &first, &words, tx);
+        }
+        keep(app, &first, tx);
+    }
+    let boxes = &mut app.message_box;
     let mut lost = false;
     for left in std::mem::replace(&mut boxes.shown, shown.clone()) {
         if shown.contains(&left) {
@@ -208,14 +230,10 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
         }
     }
     if lost {
-        boxes.draft(app.state.opened().unwrap_or_default()).note = Some(REMOVED);
-    }
-    if let Some((first, mut early)) = early {
-        let kept = app.message_box.draft(&first);
-        if kept.edit.text.is_empty() {
-            early.note = early.note.or(kept.note);
-            *kept = early;
-            keep(app, &first, tx);
+        match app.state.opened() {
+            Some(open) => boxes.draft(open).note = Some(REMOVED),
+            // no box shows to say it above
+            None => app.act(tx, |desk| desk.toast(desk::ToastKind::Error, REMOVED)),
         }
     }
 }

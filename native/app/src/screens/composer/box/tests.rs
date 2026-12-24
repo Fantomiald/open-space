@@ -287,8 +287,33 @@ mod drafts {
         assert_eq!(desk.text("a"), "half a message");
         desk.key(Key::Enter);
         assert_eq!(desk.sent(), message("a", "half a message"));
+        desk.hears(&said_by_the_user("a", 1, "half a message"));
         drop(desk);
         assert_eq!(start().text("a"), "", "sent: it is no draft any more");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn what_was_typed_before_the_first_session_is_added_to_its_draft() {
+        let folder = std::env::temp_dir().join(format!("atrium-early-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let start = || {
+            let (outbox, up, sent) = Outbox::kept();
+            let mut desk = Desk { window: Window::new(outbox), up, sent };
+            desk.window.rt.update(|app, _| app.remember(&folder));
+            desk
+        };
+        let hello = json!({ "t": "hello", "sessions": [session("a", &json!({}))] });
+        let mut desk = start();
+        desk.hears(&hello);
+        desk.at("a");
+        desk.types("saved");
+        drop(desk);
+        let mut desk = start();
+        desk.window.rt.state.message_box.replace("", "early");
+        desk.hears(&hello);
+        assert_eq!(desk.text("a"), "saved\nearly");
+        drop(desk);
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -308,9 +333,15 @@ mod drafts {
     #[test]
     fn a_session_removed_while_its_box_has_text_is_said() {
         let mut desk = Desk::two();
+        desk.at("b");
+        desk.at("a");
         desk.types("half a message");
         desk.hears(&json!({ "t": "forgotten", "sessionId": "a" }));
-        assert!(desk.window.names("status").iter().any(|said| said == "That session was removed, with the text not sent."));
+        assert!(desk.window.names("status").iter().any(|said| said == super::super::REMOVED), "above the box of the other session");
+        desk.at("b");
+        desk.types("the other half");
+        desk.hears(&json!({ "t": "forgotten", "sessionId": "b" }));
+        assert!(desk.said().contains(super::super::REMOVED), "no box is left to say it");
     }
 }
 
@@ -387,6 +418,17 @@ mod sending {
     }
 
     #[test]
+    fn a_message_that_never_shows_comes_back_by_itself() {
+        let mut desk = Desk::two();
+        desk.hears(&json!({ "t": "log", "sessionId": "a", "events": [] }));
+        desk.types("precious");
+        desk.key(Key::Enter);
+        desk.window.rt.state.message_box.age(Duration::from_secs(61));
+        desk.window.frame();
+        assert_eq!(desk.text("a"), "precious");
+    }
+
+    #[test]
     fn one_given_back_that_had_arrived_leaves_the_box_again() {
         let mut desk = Desk::two();
         desk.types("precious");
@@ -404,6 +446,43 @@ mod sending {
         desk.up.store(true, Ordering::SeqCst);
         desk.hears(&json!({ "t": "hello", "sessions": [session("a", &json!({ "queued": [{ "id": "q", "text": "precious" }] }))] }));
         assert_eq!(desk.text("a"), "");
+    }
+
+    #[test]
+    fn the_same_words_sent_twice_are_counted_twice() {
+        let mut desk = Desk::two();
+        desk.hears(&json!({ "t": "log", "sessionId": "a", "events": [] }));
+        for _ in 0..2 {
+            desk.types("again");
+            desk.key(Key::Enter);
+        }
+        desk.hears(&said_by_the_user("a", 1, "again"));
+        desk.gone();
+        assert_eq!(desk.text("a"), "again", "the second never showed");
+    }
+
+    #[test]
+    fn a_command_of_the_shell_and_a_question_aside_come_back_too() {
+        for (typed, shows) in [
+            ("!ls -la", json!({ "t": "ev", "sessionId": "a", "seq": 1, "at": 1.0, "ev": { "k": "shell", "id": "1", "command": "ls -la" } })),
+            ("/btw what is it", json!({ "t": "aside", "sessionId": "a", "aside": { "question": "what is it", "answer": "", "state": "asking" } })),
+        ] {
+            let sends = || {
+                let mut desk = Desk::two();
+                desk.hears(&json!({ "t": "log", "sessionId": "a", "events": [] }));
+                desk.types(typed);
+                desk.key(Key::Enter);
+                assert_eq!(desk.text("a"), "");
+                desk
+            };
+            let mut desk = sends();
+            desk.gone();
+            assert_eq!(desk.text("a"), typed);
+            let mut desk = sends();
+            desk.hears(&shows);
+            desk.gone();
+            assert_eq!(desk.text("a"), "", "{typed} arrived");
+        }
     }
 
     #[test]
@@ -630,7 +709,7 @@ mod files {
                 }
                 let length = head.lines().find_map(|line| line.to_lowercase().strip_prefix("content-length: ").map(|length| length.parse::<u64>().unwrap())).unwrap();
                 let size = std::io::copy(&mut (&mut stream).take(length), &mut std::io::sink()).unwrap();
-                heard.send((head.lines().next().unwrap().to_owned(), size as usize)).unwrap();
+                let _ = heard.send((head.lines().next().unwrap().to_owned(), size as usize));
                 while !told.load(Ordering::SeqCst) {
                     std::thread::sleep(Duration::from_millis(2));
                 }
@@ -751,6 +830,94 @@ mod files {
         desk.types("x");
         desk.key(Key::Enter);
         assert_eq!(desk.sent()[0]["images"].as_array().unwrap().len(), 7);
+    }
+
+    #[test]
+    fn more_files_than_a_message_takes_are_said_and_stay() {
+        let mut desk = Desk::two();
+        let fill = |desk: &mut Desk, most: usize| {
+            while desk.window.rt.state.message_box.files("a").len() < most {
+                let before = desk.window.rt.state.message_box.files("a").len();
+                desk.window.rt.paste_content(ClipboardContent::default().with_image(ClipboardImage::from_png(png(4, 4)).unwrap()));
+                desk.window.frame();
+                desk.until("a picture", |desk| desk.window.rt.state.message_box.files("a").len() > before);
+            }
+        };
+        fill(&mut desk, 8);
+        desk.types("first");
+        desk.key(Key::Enter);
+        desk.sent();
+        fill(&mut desk, 1);
+        desk.gone();
+        assert_eq!(waiting(&desk), 9);
+        desk.up.store(true, Ordering::SeqCst);
+        desk.hears(&json!({ "t": "hello", "sessions": [session("a", &json!({}))] }));
+        desk.at("a");
+        desk.key(Key::Enter);
+        assert_eq!((desk.sent(), waiting(&desk), desk.text("a")), (vec![], 9, "first"), "the server would drop it without a word");
+        assert!(desk.said().contains(&(t().composer.attachments.too_many)(8.0)));
+    }
+
+    /// The server closes the line on a message over 32 MB (maxPayload, server/http.ts).
+    #[test]
+    fn eight_heavy_pictures_fit_in_one_message() {
+        let folder = folder("eight");
+        let mut desk = Desk::two();
+        let heavy = png(1200, 1200);
+        assert!(heavy.len() > 4_000_000);
+        let files: Vec<PathBuf> = (0..8).map(|n| folder.join(format!("{n}.png"))).collect();
+        files.iter().for_each(|file| std::fs::write(file, &heavy).unwrap());
+        let at = desk.window.rt.find("s-a/composer/scroll/message");
+        desk.window.rt.drop_files(files, at);
+        desk.window.frame();
+        desk.until("the pictures", |desk| waiting(desk) == 8);
+        desk.types("look");
+        desk.key(Key::Enter);
+        let sent = desk.sent();
+        assert_eq!(sent[0]["images"].as_array().unwrap().len(), 8);
+        // the longest text beside them, in the heaviest characters
+        assert!(sent[0].to_string().len() + MAX_TEXT * 6 < 32_000_000, "{}", sent[0].to_string().len());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn what_is_held_as_the_window_quits_is_in_the_box_at_the_next_start() {
+        let folder = folder("quit");
+        let file = folder.join("notes.txt");
+        std::fs::write(&file, "made up").unwrap();
+        let start = |log: &[Value]| {
+            let (link, _uploads, answers) = takes_uploads("200 OK");
+            answers.store(true, Ordering::SeqCst);
+            let (outbox, up, sent) = Outbox::kept();
+            let mut desk = Desk { window: Window::new(outbox), up, sent };
+            desk.window.rt.state.link = Some(link);
+            desk.window.rt.update(|app, _| app.remember(&folder));
+            desk.hears(&json!({ "t": "hello", "sessions": [session("a", &json!({}))] }));
+            desk.at("a");
+            desk.hears(&json!({ "t": "log", "sessionId": "a", "events": log }));
+            desk
+        };
+        let mut desk = start(&[]);
+        desk.window.rt.paste_content(ClipboardContent::default().with_files([file]));
+        desk.window.rt.paste_content(ClipboardContent::default().with_image(ClipboardImage::from_png(png(4, 4)).unwrap()));
+        desk.window.frame();
+        desk.until("the files", |desk| waiting(desk) == 2);
+        desk.types("precious");
+        desk.key(Key::Enter);
+        desk.types("next");
+        assert_eq!((desk.sent().len(), desk.text("a")), (1, "next"));
+        drop(desk);
+
+        let mut desk = start(&[]);
+        assert_eq!(desk.text("a"), "precious\nnext");
+        desk.until("the files", |desk| waiting(desk) == 2);
+        drop(desk);
+
+        let desk = start(&[json!({ "seq": 1, "at": 1.0, "ev": { "k": "start", "text": "precious" } })]);
+        assert_eq!((desk.text("a"), waiting(&desk)), ("next", 0), "it had arrived");
+        drop(desk);
+        assert_eq!(start(&[]).text("a"), "next", "told once");
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use atrium_core::help::images::{MAX_IMAGES, fit};
+use atrium_core::help::images::{MAX_IMAGES, PNG_LIMIT_BYTES, fit};
 use atrium_core::net::files::{Answer, Failure, Uploaded};
 use atrium_core::protocol::ImageUpload;
 use atrium_core::rules::machines::machine_of;
@@ -20,6 +20,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use rune::{ClipboardContent, Cursor, Cx, El, FileDialogOptions, Image, ImageCache, LoopSpec, SurfaceFit, Tx, Waker, el, row, text};
 use rune_kit::headless;
+use serde_json::{Value, json};
 
 use crate::kit::ring;
 use crate::screens::shared::media::{Kind, Original, Source, Viewed, open};
@@ -27,9 +28,7 @@ use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
 /// Files a message takes besides its pictures, as on the server (server/uploads.ts).
-const MAX_FILES: usize = 10;
-/// The largest picture the server takes (MAX_IMAGE_BASE64, server/messages.ts).
-const MAX_PICTURE: usize = 5 << 20;
+pub(super) const MAX_FILES: usize = 10;
 /// How often an answer is looked for.
 const LOOK: Duration = Duration::from_millis(30);
 
@@ -56,6 +55,14 @@ pub(super) struct File {
 }
 
 impl File {
+    /// The file as it is remembered while its message is held.
+    pub fn kept(&self) -> Value {
+        match &self.what {
+            What::Picture { upload, .. } => json!({ "name": self.name, "media": upload.media_type.as_str(), "data": upload.data }),
+            What::Sent { upload, path } => json!({ "name": self.name, "upload": upload, "path": path }),
+        }
+    }
+
     pub fn number(&self) -> u64 {
         self.id
     }
@@ -72,6 +79,8 @@ struct Coming {
     name: String,
     path: Option<PathBuf>,
     step: Step,
+    /// what it is, when it is one put back from the last start
+    again: Option<Value>,
 }
 
 enum Step {
@@ -111,6 +120,33 @@ impl Files {
 
     pub fn remove(&mut self, numbers: &[u64]) {
         self.items.retain(|item| !numbers.contains(&item.id));
+        self.coming.retain(|item| !numbers.contains(&item.id));
+    }
+
+    /// Those of these numbers, as they are remembered.
+    pub fn kept(&self, numbers: &[u64]) -> Vec<Value> {
+        let mut kept: Vec<(u64, Value)> = self.items.iter().map(|item| (item.id, item.kept())).collect();
+        kept.extend(self.coming.iter().filter_map(|coming| Some((coming.id, coming.again.clone()?))));
+        kept.retain(|(number, _)| numbers.contains(number));
+        kept.into_iter().map(|(_, kept)| kept).collect()
+    }
+
+    /// Files remembered from the last start, with the numbers they have now.
+    pub fn restore(&mut self, kept: Vec<Value>, waker: Option<Waker>) -> Vec<u64> {
+        let restored = kept.into_iter().filter_map(|kept| {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let word = |key: &str| kept[key].as_str().map(str::to_owned);
+            let name = word("name")?;
+            if let Some(upload) = word("upload") {
+                self.items.push(File { id, name, what: What::Sent { upload, path: word("path").unwrap_or_default().into() } });
+            } else {
+                let bytes = STANDARD.decode(word("data")?).ok()?;
+                let step = Step::Picture(prepare(From::Png(bytes.into()), word("media")?, waker.clone()));
+                self.coming.push(Coming { id, name, path: None, step, again: Some(kept) });
+            }
+            Some(id)
+        });
+        restored.collect()
     }
 
     #[cfg(test)]
@@ -168,7 +204,7 @@ fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
                 continue;
             }
             picture_room -= 1;
-            Step::Picture(prepare(from, media, app.waker.clone()))
+            Step::Picture(prepare(from, media.to_owned(), app.waker.clone()))
         } else {
             if file_room == 0 {
                 many_files = true;
@@ -181,7 +217,7 @@ fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
             };
             Step::Upload(upload)
         };
-        app.message_box.draft(id).files.coming.push(Coming { id: number, name, path, step });
+        app.message_box.draft(id).files.coming.push(Coming { id: number, name, path, step, again: None });
     }
     if many {
         said.push((words.too_many)(MAX_IMAGES as f64));
@@ -201,7 +237,7 @@ fn upload(app: &Atrium, id: &str, path: PathBuf) -> Option<Answer<Uploaded>> {
 }
 
 /// Reads, shrinks and encodes a picture on a thread of its own; nothing when it is no picture after all.
-fn prepare(from: From, media: &'static str, waker: Option<Waker>) -> Receiver<Option<What>> {
+fn prepare(from: From, media: String, waker: Option<Waker>) -> Receiver<Option<What>> {
     let (done, waiting) = channel();
     std::thread::spawn(move || {
         let bytes = match from {
@@ -209,7 +245,7 @@ fn prepare(from: From, media: &'static str, waker: Option<Waker>) -> Receiver<Op
             From::Png(bytes) => Some(bytes),
         };
         // the window may be closed since: nobody waits any more
-        let _ = done.send(bytes.and_then(|bytes| picture(bytes, media)));
+        let _ = done.send(bytes.and_then(|bytes| picture(bytes, &media)));
         if let Some(wake) = waker {
             wake();
         }
@@ -226,13 +262,14 @@ fn picture(bytes: Arc<[u8]>, media: &str) -> Option<What> {
         let upload = ImageUpload { media_type: media.into(), data: STANDARD.encode(&bytes) };
         return Some(What::Picture { upload, bytes, image });
     };
-    // ponytail: no JPEG encoder at hand, where the page makes one of a photo over 2.5 MB: it stays a PNG, drawn smaller
-    // only when the server would refuse it. One encoder, and photos would weigh less on the wire.
+    // Eight of them, with the longest text, stay under the 32 MB the server takes in one message (server/http.ts).
+    // ponytail: no JPEG encoder at hand, where the page makes one of what is heavier: it is drawn smaller, still a PNG.
+    // With one, a photo would keep its 1568 points.
     loop {
         let smaller = images.load_resized(bytes.clone(), [width as f32, height as f32], 1.0, SurfaceFit::Stretch);
         smaller.wait().ok()?;
         let png: Arc<[u8]> = smaller.pixels().to_png().ok()?.into();
-        if png.len() <= MAX_PICTURE {
+        if png.len() <= PNG_LIMIT_BYTES {
             let upload = ImageUpload { media_type: "image/png".into(), data: STANDARD.encode(&png) };
             return Some(What::Picture { upload, bytes: png, image: smaller });
         }

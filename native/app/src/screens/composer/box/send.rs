@@ -2,21 +2,25 @@
 //!
 //! The link takes a message and may lose it: the connection drops before it leaves, or the server refuses it. What was
 //! sent is held until its session shows it, and comes back to the box when it will not. One that comes back and had
-//! arrived after all leaves the box again, unless the user changed it since.
+//! arrived after all leaves the box again, unless the user changed it since. What is held is also remembered: a window
+//! that quits in between puts it back at the next start.
 
 use std::time::{Duration, Instant};
 
+use atrium_core::help::images::MAX_IMAGES;
 use atrium_core::protocol::{ClientMessage, Secret, Session, SessionState};
 use atrium_core::rules::js;
+use atrium_core::rules::machines::machine_of;
 use atrium_core::rules::providers::{Capability, provider_can};
 use atrium_core::state::Kind;
-use atrium_core::state::desk::PanelView;
+use atrium_core::state::desk::{PanelView, ToastKind};
 use atrium_core::state::thread::commands::{OwnCommand, Tuning, aside_question, native_view, own_command, tuning};
 use atrium_core::words::t;
 use rune::Tx;
+use serde_json::{Value, json};
 
-use super::files::File;
-use super::{commands, keep, say, session, write};
+use super::files::{File, MAX_FILES};
+use super::{commands, keep, open, say, session, write};
 use crate::Atrium;
 use crate::screens::shared::marks::can;
 
@@ -24,6 +28,8 @@ use crate::screens::shared::marks::can;
 const HELD: Duration = Duration::from_secs(60);
 /// An error said this long after a message may be about it.
 const REFUSED: Duration = Duration::from_secs(10);
+/// The key what is held is remembered under.
+const KEY: &str = "box-sent";
 /// How often what is held is looked at.
 const LOOK: Duration = Duration::from_millis(250);
 
@@ -31,7 +37,7 @@ pub(super) struct Sent {
     pub session: String,
     text: String,
     files: Vec<File>,
-    /// how many messages of the session said the same before it
+    /// how many of the same the session shows before it: those already there, and those still on their way
     alike: usize,
     at: Instant,
     /// it is in the box again, with these files
@@ -95,7 +101,12 @@ pub(super) fn submit(app: &mut Atrium, id: &str, tx: &mut Tx) {
     let provider = session.provider.as_deref();
     let bare = app.message_box.drafts.get(id).is_some_and(|draft| draft.files.is_empty());
     let session_id = id.to_owned();
-    let done = match ask(app, &session, &text) {
+    let words = js::trim(&text).to_owned();
+    let before = alike(app, id, &words);
+    let asked = ask(app, &session, &text);
+    // these show in the session as a message does: they are held the same way
+    let held = asked != Ask::Message;
+    let done = match asked {
         Ask::Shell(command) => tell(app, &ClientMessage::Shell { session_id, command: Secret(command) }, tx),
         Ask::Aside(question) => !question.is_empty() && tell(app, &ClientMessage::Aside { session_id, question, follow: None }, tx),
         Ask::Message => {
@@ -117,6 +128,9 @@ pub(super) fn submit(app: &mut Atrium, id: &str, tx: &mut Tx) {
         }
     };
     if done {
+        if held {
+            hold(app, id, words, vec![], before, tx);
+        }
         app.message_box.clear(id);
         keep(app, id, tx);
     }
@@ -135,6 +149,15 @@ fn tune(session_id: String, tuned: Tuning) -> ClientMessage {
 fn send(app: &mut Atrium, session: &Session, text: &str, tx: &mut Tx) {
     let id = &session.id;
     let (images, files) = app.message_box.draft(id).files.sent();
+    // files that came back may be more than a message takes: the server would drop it without a word
+    let too_many = &t().composer.attachments;
+    let too_many = [(images.len() > MAX_IMAGES).then(|| (too_many.too_many)(MAX_IMAGES as f64)), (files.len() > MAX_FILES).then(|| (too_many.too_many_files)(MAX_FILES as f64))];
+    if too_many.iter().any(Option::is_some) {
+        for words in too_many.iter().flatten() {
+            app.act(tx, |desk| desk.toast(ToastKind::Error, words));
+        }
+        return;
+    }
     let some = |empty: bool| (!empty).then_some(());
     let message =
         ClientMessage::Send { session_id: id.clone(), text: text.to_owned(), images: some(images.is_empty()).map(|()| images), files: some(files.is_empty()).map(|()| files) };
@@ -143,16 +166,92 @@ fn send(app: &mut Atrium, session: &Session, text: &str, tx: &mut Tx) {
         return;
     }
     let files = app.message_box.draft(id).files.take();
+    // remembered as sent before it is no draft any more
+    hold(app, id, text.to_owned(), files, alike, tx);
     app.message_box.clear(id);
-    app.message_box.sent.push(Sent { session: id.clone(), text: text.to_owned(), files, alike, at: Instant::now(), back: None });
     keep(app, id, tx);
+}
+
+fn hold(app: &mut Atrium, id: &str, text: String, files: Vec<File>, alike: usize, tx: &mut Tx) {
+    app.message_box.sent.push(Sent { session: id.to_owned(), text, files, alike, at: Instant::now(), back: None });
+    remember(app, tx);
     tx.wake_after(LOOK);
 }
 
-/// The messages of the user this session shows with these words, in its queue or its conversation.
+/// The same words of the user that this session shows, or is still to show.
 fn alike(app: &Atrium, id: &str, text: &str) -> usize {
+    shown(app, id, text) + app.message_box.sent.iter().filter(|one| one.session == id && one.text == text).count()
+}
+
+/// How often the user's words show in this session: in its queue, its conversation, or aside.
+fn shown(app: &Atrium, id: &str, text: &str) -> usize {
+    let command = text.strip_prefix('!').map(js::trim);
     let queued = session(app, id).and_then(|session| session.queued.as_ref()).into_iter().flatten().filter(|message| message.text == text).count();
-    queued + app.state.items(id).iter().filter(|item| matches!(&item.kind, Kind::User { text: said, .. } if said == text)).count()
+    let said = app.state.items(id).iter().filter(|item| match &item.kind {
+        Kind::User { text: said, .. } => said == text,
+        Kind::Shell(shell) => Some(shell.command.as_str()) == command,
+        _ => false,
+    });
+    let asides = aside_question(text).zip(app.state.store.aside(id)).map_or(0, |(question, aside)| {
+        let earlier = aside.earlier.iter().flatten().filter(|one| one.question == question).count();
+        earlier + usize::from(aside.question == question)
+    });
+    queued + said.count() + asides
+}
+
+/// Writes what is held, for a window that quits before it is known to have arrived.
+fn remember(app: &mut Atrium, tx: &mut Tx) {
+    let held = app.message_box.sent.iter().map(|one| {
+        let files: Vec<Value> = match &one.back {
+            None => one.files.iter().map(File::kept).collect(),
+            Some(numbers) => app.message_box.drafts.get(&one.session).map(|draft| draft.files.kept(numbers)).unwrap_or_default(),
+        };
+        // "back": its words are in the draft again
+        json!({ "session": one.session, "text": one.text, "files": files, "alike": one.alike, "back": one.back.is_some() })
+    });
+    let value = held.chain(app.message_box.waiting.iter().flatten().cloned()).collect();
+    app.act(tx, |desk| desk.keep(KEY, value));
+}
+
+/// Puts back what was held when the window quit, once its sessions are there.
+pub(super) fn restore(app: &mut Atrium, tx: &mut Tx) {
+    let kept = |app: &Atrium| app.state.desk.kept(KEY).and_then(Value::as_array).cloned().unwrap_or_default();
+    let waiting = app.message_box.waiting.take().unwrap_or_else(|| kept(app));
+    app.message_box.waiting = Some(vec![]);
+    if waiting.is_empty() {
+        return;
+    }
+    let mut later = vec![];
+    // the last one first: each goes before the others
+    for one in waiting.into_iter().rev() {
+        let (Some(id), Some(text)) = (one["session"].as_str(), one["text"].as_str()) else { continue };
+        if session(app, id).is_none() {
+            // that of a machine not heard from yet is waited for
+            if machine_of(id).is_some() {
+                later.insert(0, one);
+            }
+            continue;
+        }
+        open(app, id);
+        if one["back"] != true {
+            put_before(app, id, text, tx);
+        } else if after(app.message_box.text(id), text).is_none() {
+            continue;
+        }
+        let waker = app.waker.clone();
+        let back = app.message_box.draft(id).files.restore(one["files"].as_array().cloned().unwrap_or_default(), waker);
+        let alike = one["alike"].as_u64().unwrap_or_default() as usize;
+        app.message_box.sent.insert(0, Sent { session: id.to_owned(), text: text.to_owned(), files: vec![], alike, at: Instant::now(), back: Some(back) });
+    }
+    app.message_box.waiting = Some(later);
+    remember(app, tx);
+    tx.wake_after(LOOK);
+}
+
+/// What follows `words` in a box they were put back in; none when the user changed them.
+fn after<'a>(typed: &'a str, words: &str) -> Option<&'a str> {
+    let rest = typed.strip_prefix(words)?;
+    if rest.is_empty() { Some(rest) } else { rest.strip_prefix('\n') }
 }
 
 /// Puts words before those typed in a box, where the caret and a character being made stay as they are.
@@ -173,6 +272,10 @@ pub(super) fn put_before(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
 /// Puts what may be lost back in its box, before what was typed since: all that is held when the server is gone.
 pub(super) fn give_back(app: &mut Atrium, since: Option<Duration>, tx: &mut Tx) {
     settle(app, tx);
+    back(app, since, tx);
+}
+
+fn back(app: &mut Atrium, since: Option<Duration>, tx: &mut Tx) {
     let mut sent = std::mem::take(&mut app.message_box.sent);
     for one in sent.iter_mut().rev().filter(|one| one.back.is_none() && since.is_none_or(|since| one.at.elapsed() < since)) {
         one.at = Instant::now();
@@ -182,6 +285,7 @@ pub(super) fn give_back(app: &mut Atrium, since: Option<Duration>, tx: &mut Tx) 
         app.message_box.draft(&one.session).files.put_back(files);
     }
     app.message_box.sent = sent;
+    remember(app, tx);
 }
 
 /// The server is back, and is about to tell what it has: what was sent is held anew.
@@ -196,7 +300,7 @@ pub(super) fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
     if app.message_box.sent.is_empty() || !message.starts_with(r#"{""#) || !message.contains(r#""toast""#) {
         return;
     }
-    let refused = serde_json::from_str::<serde_json::Value>(message).is_ok_and(|said| said["t"] == "toast" && said["kind"] == "error");
+    let refused = serde_json::from_str::<Value>(message).is_ok_and(|said| said["t"] == "toast" && said["kind"] == "error");
     if refused {
         give_back(app, Some(REFUSED), tx);
     }
@@ -204,23 +308,42 @@ pub(super) fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
 
 /// Lets go of what arrived; true when a box changed.
 fn settle(app: &mut Atrium, tx: &mut Tx) -> bool {
-    let mut changed = false;
-    let there = !app.state.gone();
+    let (mut changed, mut lost) = (false, false);
+    let before = app.message_box.sent.len();
     for one in std::mem::take(&mut app.message_box.sent) {
-        if alike(app, &one.session, &one.text) > one.alike {
-            if let Some(files) = &one.back
-                && app.message_box.text(&one.session) == one.text
-            {
-                app.message_box.clear(&one.session);
-                app.message_box.draft(&one.session).files.remove(files);
-                keep(app, &one.session, tx);
-                changed = true;
-            }
-        } else if !there || one.at.elapsed() < HELD {
+        // the conversation is read again after a start, or when its session is opened again
+        let read = !app.state.gone() && app.state.store.log(&one.session).is_some();
+        if shown(app, &one.session, &one.text) > one.alike {
+            changed |= one.back.is_some_and(|files| take_out(app, &one.session, &one.text, &files, tx));
+        } else if !read || one.at.elapsed() < HELD {
+            app.message_box.sent.push(one);
+        } else if one.back.is_none() && !one.text.starts_with('/') {
+            // every message shows in its session, but a command may clear it
+            lost = true;
             app.message_box.sent.push(one);
         }
     }
-    changed
+    if app.message_box.sent.len() != before {
+        remember(app, tx);
+    }
+    if lost {
+        back(app, None, tx);
+    }
+    changed | lost
+}
+
+/// Takes out of a box what was put back in it and had arrived, unless the user changed it.
+fn take_out(app: &mut Atrium, id: &str, words: &str, files: &[u64], tx: &mut Tx) -> bool {
+    let draft = app.message_box.draft(id);
+    let Some(rest) = after(&draft.edit.text, words) else { return false };
+    let cut = draft.edit.text.len() - rest.len();
+    let (anchor, focus) = (draft.edit.anchor.saturating_sub(cut), draft.edit.focus.saturating_sub(cut));
+    draft.edit.set_selection(0, cut);
+    draft.edit.insert("");
+    draft.edit.set_selection(anchor, focus);
+    draft.files.remove(files);
+    keep(app, id, tx);
+    true
 }
 
 pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
@@ -228,7 +351,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
         return false;
     }
     let changed = settle(app, tx);
-    if !app.message_box.sent.is_empty() {
+    if app.message_box.sent.iter().any(|one| one.at.elapsed() < HELD) {
         tx.wake_after(LOOK);
     }
     changed
