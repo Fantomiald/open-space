@@ -282,12 +282,17 @@ fn runs_the_playwright_filter_beside_the_server() {
 }
 
 #[test]
-fn says_the_machine_command_is_not_there_yet_and_starts_no_server() {
+fn the_machine_command_starts_no_server_and_talks_to_the_one_running() {
     let home = Home::new();
     let said = home.command(&["machine", "status"]).output().unwrap();
-    assert!(!said.status.success());
-    assert!(String::from_utf8_lossy(&said.stderr).contains("machine"));
+    assert_eq!(said.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&said.stderr).starts_with("Atrium is not running on port "));
     assert!(!home.path("office/secret").exists(), "no server was started");
+
+    let _server = Server::start(&home, &[]);
+    let said = home.command(&["machine", "status"]).output().unwrap();
+    assert!(said.status.success(), "{}", String::from_utf8_lossy(&said.stderr));
+    assert!(String::from_utf8_lossy(&said.stdout).starts_with("Remote access is off."));
 }
 
 /// The contract tests that need a part of the server not plugged in yet: the start of their title, and the part. A part
