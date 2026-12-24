@@ -1,5 +1,5 @@
 -- Opens Open Space in Arc's front window, in the tab it already has when there is one (Arc sleeps tabs, so a tab
--- may be open but not connected). Called by server/src/app/mod.rs and by the macOS app (scripts/macos-app.py).
+-- may be open but not connected). Called by server/src/app/boot/open.rs and by the macOS app (scripts/macos-app.py).
 --   osascript scripts/open-in-arc.applescript <address> <origin>
 on run argv
   set address to item 1 of argv
