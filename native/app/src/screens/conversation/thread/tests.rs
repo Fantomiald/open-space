@@ -1204,8 +1204,20 @@ fn scrolling_fast_to_the_end_and_back_does_not_end_the_program() {
     assert!(at_end(&rt) && !drawn(&rt, "latest"));
 }
 
+/// The processor time this thread took: other programs at work on the computer do not count.
+#[cfg(target_os = "macos")]
+fn thread_time() -> std::time::Duration {
+    unsafe extern "C" {
+        fn clock_gettime_nsec_np(clock: u32) -> u64;
+    }
+    const THREAD_CPUTIME: u32 = 16;
+    // SAFETY: a function of the system's C library that takes a number and gives one
+    std::time::Duration::from_nanos(unsafe { clock_gettime_nsec_np(THREAD_CPUTIME) })
+}
+
 /// A minute of eight conversations of 10,000 rows in all being written, the first one scrolled up and down. Measures a
-/// release build: `cargo test --release -p atrium-rune --lib -- --ignored no_frame_is_long`.
+/// release build: `cargo test --release -p atrium-rune --lib -- --ignored no_frame_is_long --nocapture`.
+#[cfg(target_os = "macos")]
 #[test]
 #[ignore = "measures a release build for a minute"]
 fn no_frame_is_long_while_eight_sessions_write() {
@@ -1217,28 +1229,23 @@ fn no_frame_is_long_while_eight_sessions_write() {
     let kinds = every_kind();
     for (n, id) in ids.iter().enumerate() {
         rt.update(|app, tx| app.show_beside(id, tx));
-        let rows = if n == 0 { 6000 } else { 580 };
-        server(
-            &mut rt,
-            log(
-                id,
-                (0..rows)
-                    .map(|i| if i % 50 < 2 { kinds[i % kinds.len()].clone() } else { say(&format!("## Part {i}\n\n- **one** and `two`\n- [three](https://example.com/{i})")) })
-                    .collect(),
-            ),
-        );
+        let rows = if n == 0 { 3000 } else { 1000 };
+        let events =
+            (0..rows).map(|i| if i % 50 < 2 { kinds[i % kinds.len()].clone() } else { say(&format!("## Part {i}\n\n- **one** and `two`\n- [three](https://example.com/{i})")) });
+        server(&mut rt, log(id, events.collect()));
     }
     let (from, mut last) = (Instant::now(), 0);
-    let mut frames: Vec<Duration> = vec![];
+    // what each took: the whole, then hearing, scrolling and drawing
+    let mut frames: Vec<(Duration, [Duration; 3], usize)> = vec![];
     let mut texts = vec![String::new(); ids.len()];
-    let mut seqs: Vec<usize> = ids.iter().map(|id| rt.state.state.store.log(id).map_or(0, |log| log.last_seq() as usize)).collect();
+    let mut seqs: Vec<u64> = ids.iter().map(|id| rt.state.state.store.log(id).map_or(0, atrium_core::state::store::Log::last_seq)).collect();
     while from.elapsed() < Duration::from_mins(1) {
         last += 1;
-        let started = Instant::now();
+        let (began, started) = (Instant::now(), thread_time());
         // each writes some twenty times a second, and says its message whole every ten seconds
-        for (n, id) in ids.iter().enumerate().filter(|(n, _)| (last + n) % 3 == 0) {
+        for (n, id) in ids.iter().enumerate().filter(|(n, _)| (last + n).is_multiple_of(3)) {
             texts[n].push_str(if last % 40 == 0 { "word\n\n" } else { "word " });
-            let message = if (last + n) % 600 == 0 {
+            let message = if (last + n).is_multiple_of(600) {
                 seqs[n] += 1;
                 json!({ "t": "ev", "sessionId": id, "seq": seqs[n], "ev": say(&std::mem::take(&mut texts[n])) })
             } else {
@@ -1246,15 +1253,19 @@ fn no_frame_is_long_while_eight_sessions_write() {
             };
             rt.update(|app, tx| app.hear(News::Message(Box::new(protocol::parse(&message.to_string()).expect("a message"))), tx));
         }
+        let heard = thread_time();
         if let Some(([x, y, w, h], _)) = rt.presented("s-w0") {
             rt.wheel(x + w / 2.0, y + h / 2.0, if last / 300 % 2 == 0 { 40.0 } else { -40.0 });
         }
+        let scrolled = thread_time();
         rt.frame(1.0 / 60.0);
-        frames.push(started.elapsed());
-        std::thread::sleep(Duration::from_millis(16).saturating_sub(started.elapsed()));
+        let drawn = thread_time();
+        frames.push((drawn - started, [heard - started, scrolled - heard, drawn - scrolled], last));
+        std::thread::sleep(Duration::from_millis(16).saturating_sub(began.elapsed()));
     }
     frames.sort();
-    let at = |part: usize| frames[(frames.len() - 1) * part / 1000];
+    let at = |part: usize| frames[(frames.len() - 1) * part / 1000].0;
     println!("{} frames: half under {:?}, 99 in 100 under {:?}, the longest {:?}", frames.len(), at(500), at(990), at(1000));
-    assert!(at(1000) < Duration::from_millis(50), "{:?}", &frames[frames.len().saturating_sub(10)..]);
+    let longest = &frames[frames.len().saturating_sub(8)..];
+    assert!(at(1000) < Duration::from_millis(50), "{longest:#?}");
 }
