@@ -58,9 +58,12 @@ pub(super) fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     }
     let ground = el().w_full().radius(sizes::RADIUS_LG).fill(c.field).border(sizes::BORDER, if focused { c.tint_4 } else { c.tint_3 });
     let ground = ground.child(inside.radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0));
+    with_escape(id, col().key("composer").w_full().px(MARGIN).pb(MARGIN).child(files::taking(app, ground, id, Over::Box)))
+}
+
+fn with_escape(id: &str, composer: El) -> El {
     let of = id.to_owned();
-    let keys = move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| escape(app, &of, event, tx);
-    col().key("composer").w_full().px(MARGIN).pb(MARGIN).on_key_preview(keys).child(files::taking(app, ground, id, Over::Box))
+    composer.on_key_preview(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| escape(app, &of, event, tx))
 }
 
 /// Escape is for the window, and the field keeps the keyboard: Rune would take it for itself, and leave the field. Not in
@@ -96,9 +99,13 @@ fn above(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> Vec<El> {
         lines.extend(band);
     }
     lines.push(col().key("box-dictation").w_full().child(dictation::note(app, id, cx)));
-    lines.extend(message::quotes(app, id, cx));
-    lines.extend(files::strip(app, id));
+    lines.extend(goes_with(app, id, cx));
     lines
+}
+
+/// What leaves with the message: what it quotes, then its files.
+fn goes_with(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> Vec<El> {
+    message::quotes(app, id, cx).into_iter().chain(files::strip(app, id)).collect()
 }
 
 /// What was sent during a turn and waits for its end.

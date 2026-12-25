@@ -31,13 +31,13 @@ pub(super) struct Rewinding {
 }
 
 pub(super) fn open(app: &mut Atrium, session: &str, before: u64, message: Option<OwnMessage>, tx: &mut Tx) {
-    app.messages.rewinding = Some(Rewinding { window: tx.window_key().map(str::to_owned), session: session.to_owned(), before, message });
+    app.messages.rewinding = Some(Box::new(Rewinding { window: tx.window_key().map(str::to_owned), session: session.to_owned(), before, message }));
     ask(app, tx);
 }
 
 /// Asks what would change: when the dialog opens, and again when the server is back with it still open.
 pub(super) fn ask(app: &mut Atrium, tx: &mut Tx) {
-    if let Some(Rewinding { session, before, .. }) = &app.messages.rewinding {
+    if let Some(Rewinding { session, before, .. }) = app.messages.rewinding.as_deref() {
         let message = ClientMessage::PreviewRewind { session_id: session.clone(), before: *before };
         app.act(tx, |desk| desk.send(&message));
     }
@@ -46,7 +46,7 @@ pub(super) fn ask(app: &mut Atrium, tx: &mut Tx) {
 /// The dialog goes with its session.
 pub(super) fn forget(app: &mut Atrium) {
     let sessions = app.state.sessions();
-    let gone = |asked: &mut Rewinding| !sessions.iter().any(|session| session.id == asked.session);
+    let gone = |asked: &mut Box<Rewinding>| !sessions.iter().any(|session| session.id == asked.session);
     app.messages.rewinding.take_if(gone);
 }
 
@@ -92,7 +92,7 @@ fn files_line(files: &[String]) -> String {
 }
 
 /// One of the two ways to go back: what it does, and under it what becomes of the files.
-fn choice(app: &Atrium, key: &str, icon: El, name: &str, about: &str, whole: Option<String>, files: bool, disabled: bool) -> El {
+fn choice(app: &Atrium, icon: El, name: &str, about: &str, whole: Option<String>, files: bool, disabled: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let mark = el().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2);
@@ -103,7 +103,7 @@ fn choice(app: &Atrium, key: &str, icon: El, name: &str, about: &str, whole: Opt
         .gap(2.0)
         .child(text(name.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::SEMIBOLD)).color(c.text).wrap())
         .child(text(about.to_owned()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).wrap());
-    let body = row().key(key.to_owned()).w_full().padding(12.0).gap(14.0).items_center().radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
+    let body = row().key(if files { "rewind-both" } else { "rewind-talk" }).w_full().padding(12.0).gap(14.0).items_center().radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
     let body = if disabled { body.opacity(0.5) } else { body.hover_fill(c.tint_2).cursor(Cursor::Pointer) };
     let body = body.child(mark).child(words.a11y_hidden()).child(icons::sized(icons::chevron_right(), sizes::ICON_SM).color(c.text_muted));
     let body = match whole {
@@ -129,9 +129,9 @@ pub(super) fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     };
     let files = preview.and_then(|preview| preview.files.as_ref());
     let whole = files.filter(|files| !files.is_empty()).map(|files| files.join("\n"));
-    let both = choice(app, "rewind-both", icons::undo(), words.both, &about, whole, true, !may || files.is_none());
+    let both = choice(app, icons::undo(), words.both, &about, whole, true, !may || files.is_none());
     let both = if files.is_some() { both.autofocus() } else { both };
-    let talk = choice(app, "rewind-talk", icons::message(), words.talk_only, words.files_stay, None, false, !may || preview.is_none());
+    let talk = choice(app, icons::message(), words.talk_only, words.files_stay, None, false, !may || preview.is_none());
     let what = text(what).font(TextStyle::new(sizes::TEXT_SM, sizes::REGULAR).lh(sizes::TEXT_SM * 1.5)).color(theme.colors.text_secondary).wrap().w_full();
     let dialog = Dialog::new("rewind", if own { words.title_own } else { words.title }).child(what).child(col().mx(-8.0).gap(2.0).child(both).child(talk));
     Some(dialog.on_close(|app: &mut Atrium, _: &mut Tx| app.messages.rewinding = None).build(theme, cx.window_size()))

@@ -71,14 +71,14 @@ pub(super) fn versions(app: &Atrium, spot: &Spot, turn: u64) -> Option<El> {
     };
     Some(
         row()
-        .key("versions")
-        .role("group")
-        .label(words.versions)
-        .items_center()
-        .children(model.map(|model| text(model_name(model).to_owned()).font(sizes::SMALL).color(c.text_muted).pr(6.0)))
-        .child(arrow("version-previous", words.previous, icons::chevron_left(), shown.checked_sub(1)))
-        .child(digits(text((words.version)((shown + 1) as f64, count as f64)).font(sizes::SMALL).color(c.text)))
-        .child(arrow("version-next", words.next, icons::chevron_right(), Some(shown + 1).filter(|next| *next < count))),
+            .key("versions")
+            .role("group")
+            .label(words.versions)
+            .items_center()
+            .children(model.map(|model| text(model_name(model).to_owned()).font(sizes::SMALL).color(c.text_muted).pr(6.0)))
+            .child(arrow("version-previous", words.previous, icons::chevron_left(), shown.checked_sub(1)))
+            .child(digits(text((words.version)((shown + 1) as f64, count as f64)).font(sizes::SMALL).color(c.text)))
+            .child(arrow("version-next", words.next, icons::chevron_right(), Some(shown + 1).filter(|next| *next < count))),
     )
 }
 

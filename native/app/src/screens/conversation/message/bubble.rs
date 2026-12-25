@@ -54,16 +54,18 @@ const BETWEEN: f64 = 0.3;
 /// A passage of `list` was selected; nothing is offered for one that is empty.
 pub fn pick(app: &mut Atrium, source: Source, list: &str, selection: &TextSelection, text: &str, author: &str, tx: &Tx) {
     let text = text.trim();
-    app.messages.picked = (!text.is_empty()).then(|| Picked {
-        window: tx.window_key().map(str::to_owned),
-        origin: source.into(),
-        list: list.to_owned(),
-        text: text.to_owned(),
-        author: author.to_owned(),
-        size: None,
-        held: Held::No,
-        marks: selection.texts().iter().filter(|text| text.is_selected()).map(SelectedText::mark).collect(),
-        lines: RefCell::default(),
+    app.messages.picked = (!text.is_empty()).then(|| {
+        Box::new(Picked {
+            window: tx.window_key().map(str::to_owned),
+            origin: source.into(),
+            list: list.to_owned(),
+            text: text.to_owned(),
+            author: author.to_owned(),
+            size: None,
+            held: Held::No,
+            marks: selection.texts().iter().filter(|text| text.is_selected()).map(SelectedText::mark).collect(),
+            lines: RefCell::default(),
+        })
     });
 }
 
@@ -75,7 +77,7 @@ pub fn unpick(app: &mut Atrium) -> bool {
 /// The bubble goes once the keyboard left it, and its menu.
 pub(super) fn left(app: &mut Atrium, tx: &mut Tx) -> bool {
     let (inside, now) = (app.menus.is_open() || tx.focus_within(KEY), tx.clock());
-    let gone = |picked: &mut Picked| {
+    let gone = |picked: &mut Box<Picked>| {
         let held = picked.held;
         if held == Held::No || picked.window.as_deref() != tx.window_key() {
             return false;
@@ -104,7 +106,7 @@ pub fn into(app: &mut Atrium, list: &str, tx: &mut Tx) -> bool {
 
 pub(super) fn done(app: &mut Atrium, tx: &mut Tx) -> Option<Picked> {
     tx.clear_text_selection();
-    app.messages.picked.take()
+    app.messages.picked.take().map(|picked| *picked)
 }
 
 fn quote(app: &mut Atrium, tx: &mut Tx) {
@@ -175,7 +177,10 @@ pub(super) fn bubble(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let ground = row().key(KEY).role("toolbar").label(words.selection).absolute(x.round(), y.round()).padding(4.0).gap(2.0).items_center();
     let ground = ground.radius(sizes::RADIUS_LG).fill(c.field).border(sizes::BORDER, c.line).keeps_text_selection().on_key(keys);
     let ground = theme.menu.iter().fold(ground, |ground, shadow| ground.box_shadow(*shadow));
-    let ground = ground.child(button(QUOTE, words.quote, icons::quote(), TxHandler::new(quote))).child(button("selection-copy", words.copy, icons::copy(), TxHandler::new(copy))).child(send);
+    let ground = ground
+        .child(button(QUOTE, words.quote, icons::quote(), TxHandler::new(quote)))
+        .child(button("selection-copy", words.copy, icons::copy(), TxHandler::new(copy)))
+        .child(send);
     let ground = ground.on_layout_tx(|app: &mut Atrium, [_, _, w, h], tx| match &mut app.messages.picked {
         Some(picked) if picked.size != Some((w, h)) => picked.size = Some((w, h)),
         _ => tx.live_only(),

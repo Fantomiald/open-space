@@ -33,8 +33,12 @@ pub(super) fn destinations(app: &Atrium, text: &str, origin: &Origin) -> Vec<Ite
         let (target, text, from) = (target.map(str::to_owned), text.to_owned(), origin.name.clone());
         move |app: &mut Atrium, tx: &mut Tx| send_to(app, target.as_deref(), &text, &from, tx)
     };
-    let mut others: Vec<_> =
-        app.state.sessions().iter().filter(|session| session.id != origin.field && session.team.is_none() && session.trigger.is_none() && session.state != SessionState::Closed).collect();
+    let mut others: Vec<_> = app
+        .state
+        .sessions()
+        .iter()
+        .filter(|session| session.id != origin.field && session.team.is_none() && session.trigger.is_none() && session.state != SessionState::Closed)
+        .collect();
     others.sort_by(|a, b| b.state_since.total_cmp(&a.state_since));
     others.truncate(DESTINATIONS);
     let mut items: Vec<Item> = others

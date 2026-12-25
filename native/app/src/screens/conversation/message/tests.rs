@@ -58,7 +58,10 @@ fn window_of(events: Vec<Value>) -> (Window, Receiver<String>) {
     rt.window_focus(true);
     server(&mut rt, json!({ "t": "hello", "sessions": [session("a", "Billing", json!({ "stateSince": 1 })), session("b", "Search", json!({ "stateSince": 2 }))] }));
     server(&mut rt, json!({ "t": "preferences", "preferences": { "language": "en" } }));
-    server(&mut rt, json!({ "t": "models", "models": [{ "value": "default", "label": "Default" }, { "value": "opus", "label": "Opus 5.6 (best)" }, { "value": "haiku", "label": "Haiku 5.5" }] }));
+    server(
+        &mut rt,
+        json!({ "t": "models", "models": [{ "value": "default", "label": "Default" }, { "value": "opus", "label": "Opus 5.6 (best)" }, { "value": "haiku", "label": "Haiku 5.5" }] }),
+    );
     let events: Vec<Value> = events.into_iter().enumerate().map(|(i, ev)| json!({ "seq": i + 1, "ev": ev })).collect();
     server(&mut rt, json!({ "t": "log", "sessionId": "a", "events": events }));
     rt.update(|app, tx| app.show("a", tx));
@@ -211,7 +214,11 @@ fn going_back_asks_first_and_brings_the_message_back() {
     assert_eq!(sent(&messages, "rewind"), [] as [Value; 0], "nothing leaves before what it does is known");
     preview(&mut rt, json!({ "files": ["/w/src/a.rs", "/w/b.rs", "/w/c.rs", "/w/d.rs"] }));
     let said = tree(&mut rt);
-    for words in ["Go back before this message", "The last exchange is taken out. Your message comes back in the field, ready to edit.", "a.rs, b.rs, c.rs and 1 other go back to how they were"] {
+    for words in [
+        "Go back before this message",
+        "The last exchange is taken out. Your message comes back in the field, ready to edit.",
+        "a.rs, b.rs, c.rs and 1 other go back to how they were",
+    ] {
         assert!(said.contains(words), "{words} in {said}");
     }
     tap(&mut rt, "rewind-both");

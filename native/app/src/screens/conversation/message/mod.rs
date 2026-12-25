@@ -25,12 +25,13 @@ pub use quotes::quotes;
 /// The menu, the bubble or the dialog that is open.
 #[derive(Default)]
 pub struct Messages {
-    picked: Option<bubble::Picked>,
-    rewinding: Option<rewind::Rewinding>,
+    // boxed: the whole of `Atrium` is moved on the stack when a window starts
+    picked: Option<Box<bubble::Picked>>,
+    rewinding: Option<Box<rewind::Rewinding>>,
     /// the message whose "go back" has the choice in its menu, by the conversation and its id: what leaves with it fades
     lit: Option<String>,
     /// the button that says it copied
-    copied: (String, Copied),
+    copied: Box<(String, Copied)>,
     /// when Escape was last pressed in a field, on the window's clock
     escaped: Option<f64>,
 }

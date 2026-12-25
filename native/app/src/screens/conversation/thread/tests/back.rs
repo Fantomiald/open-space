@@ -160,8 +160,11 @@ fn the_versions_of_the_last_answer_are_gone_through_with_their_arrows() {
         assert!(said.contains(words), "{words} in {said}");
     }
     assert!(!said.contains("(best)"));
-    let (line, arrows) = (bounds(&rt, "row-5"), bounds(&rt, "versions"));
-    assert!((line[2] - arrows[2]).abs() < 1.0 && arrows[0] > f32::midpoint(line[0], line[2]), "{arrows:?} at the end of {line:?}, clear of its words");
+    let (line, arrows, buttons) = (bounds(&rt, "row-5"), bounds(&rt, "versions"), bounds(&rt, "turn-buttons"));
+    assert!(
+        (line[2] - buttons[2]).abs() < 1.0 && arrows[2] < bounds(&rt, "message-a-6-copy")[0] && arrows[0] > f32::midpoint(line[0], line[2]),
+        "{arrows:?} at the end of {line:?}, clear of its words"
+    );
     tap(&mut rt, "version-next");
     assert_eq!(sent(&messages, "showVersion"), [] as [Value; 0], "it is the last one");
     tap(&mut rt, "version-previous");
