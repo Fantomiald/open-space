@@ -276,6 +276,17 @@ fn escape_twice_offers_to_go_back_only_in_an_empty_field_at_rest() {
 }
 
 #[test]
+fn escape_in_the_field_stops_a_turn_and_the_keyboard_stays_there() {
+    let (mut rt, messages) = window();
+    server(&mut rt, json!({ "t": "session", "session": session("a", "Billing", json!({ "state": "work" })) }));
+    field(&mut rt);
+    press(&mut rt, Key::Escape);
+    assert_eq!(sent(&messages, "interrupt"), [json!({ "t": "interrupt", "sessionId": "a" })]);
+    press(&mut rt, Key::Text("next".into()));
+    assert_eq!(rt.state.message_box.text("a"), "next");
+}
+
+#[test]
 fn a_dialog_left_open_asks_again_when_the_server_is_back_and_goes_with_its_session() {
     let (mut rt, messages) = window();
     field(&mut rt);

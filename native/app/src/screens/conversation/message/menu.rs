@@ -11,6 +11,7 @@ use atrium_core::state::thread::points::{answer_of, model_name, point_of, retry_
 use atrium_core::state::thread::quotes::{Quote, with_quotes};
 use atrium_core::words::t;
 use rune::{Cx, El, LiveRegion, Tx, col, row};
+use rune_kit::Placement;
 
 use super::{Message, Origin, Source, rewind, that_goes_back, to_field};
 use crate::kit::icon_button;
@@ -146,9 +147,14 @@ fn copy_button(app: &Atrium, key: String, text: Option<String>) -> El {
     button.on_press(copy).build(&app.look.theme)
 }
 
+/// A menu from the left edge of its button, as wide as one at the pointer.
+pub(super) fn hung(menu: MenuItems) -> MenuItems {
+    menu.placement(Placement::BottomStart).min_width(212.0)
+}
+
 fn more_button(app: &Atrium, key: String, origin: Origin, message: Option<Message>) -> El {
     let button = icon_button(format!("{key}-trigger"), t().session.message.more, icons::more()).small().disabled(message.is_none());
-    menu_under(key, button.build(&app.look.theme), move |app: &Atrium| message.as_ref().map_or_else(|| MenuItems::new(""), |message| items(app, &origin, message)))
+    menu_under(key, button.build(&app.look.theme), move |app: &Atrium| hung(message.as_ref().map_or_else(|| MenuItems::new(""), |message| items(app, &origin, message))))
 }
 
 /// The buttons of a message, seen while it is pointed at. `copies`: with the one that copies it, which a message of a
@@ -200,6 +206,6 @@ fn retry_button(app: &Atrium, key: String, id: String) -> El {
                 None => item,
             }
         });
-        others.fold(MenuItems::new(words.more).item(same), MenuItems::item)
+        hung(others.fold(MenuItems::new(words.more).item(same), MenuItems::item))
     })
 }

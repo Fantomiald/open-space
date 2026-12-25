@@ -7,7 +7,7 @@ use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Key, KeyEvent, SelectedText, TextMark, TextSelection, Tx, TxHandler, row, text};
 use rune_kit::headless;
 
-use super::menu::destinations;
+use super::menu::{destinations, hung};
 use super::{Origin, Source, to_field};
 use crate::kit::ring;
 use crate::screens::menus::{MenuItems, menu_under};
@@ -145,7 +145,7 @@ pub(super) fn bubble(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let x = (line[0] + line[2] / 2.0 - w / 2.0).min(left + width - GAP - w).max(left + GAP);
 
     let button = |key: &str, name: &'static str, icon: El, press: TxHandler| {
-        let body = row().key(key.to_owned()).h(sizes::HEIGHT_SMALL).px(10.0).gap(6.0).items_center();
+        let body = row().key(key.to_owned()).h(28.0).px(10.0).gap(6.0).items_center();
         let body = body.radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer);
         let words = text(name).font(sizes::SMALL).color(c.text).a11y_hidden();
         let body = ring(body.child(icons::sized(icon, sizes::ICON_SM).color(c.text_muted)).child(words), theme);
@@ -163,7 +163,7 @@ pub(super) fn bubble(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         }
     };
     let send = menu_under("selection-send", button("selection-send-trigger", words.send_to_short, icons::forward(), TxHandler::new(hold)), move |app: &Atrium| {
-        destinations(app, &text, &origin).into_iter().fold(MenuItems::new(t().session.message.more), MenuItems::item)
+        hung(destinations(app, &text, &origin).into_iter().fold(MenuItems::new(t().session.message.more), MenuItems::item))
     });
     // Escape leaves the passage, and the keyboard where it was
     let keys = move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
