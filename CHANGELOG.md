@@ -1,5 +1,9 @@
 # Versions
 
+## 2.14.3
+
+- Correction: le compteur de sessions du rail compte un pipeline pour 1, comme la liste, et plus chacun de ses agents.
+
 ## 2.14.2
 
 - En-tête d'une session plus simple: ce que la session a changé, ses agents, et une liste Outils pour tout le reste (fichiers, navigateur, simulateur, pages). Un outil s'ouvre à côté de la conversation.
