@@ -16,8 +16,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{ImageUpload, Session};
-use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
+use atrium_core::protocol::{ImageUpload, Session, TeamRun};
+use atrium_core::state::store::drafts::{LAUNCHER_DRAFT, run_draft};
 use atrium_core::state::thread::dictation::with_dictated;
 use atrium_core::state::{Change, desk, rewind, store, teams};
 use rune::{Cx, El, TextEdit, Tx, col};
@@ -227,7 +227,7 @@ fn keep(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Reads the draft of `id` the first time it is needed.
-fn open(app: &mut Atrium, id: &str) {
+pub fn open(app: &mut Atrium, id: &str) {
     if !app.message_box.drafts.contains_key(id) {
         let words = app.state.store.drafts().read(id).to_owned();
         app.message_box.draft(id).edit.replace_text(words);
@@ -267,8 +267,13 @@ fn say(app: &mut Atrium, id: &str, word: &'static str, tx: &mut Tx) {
     tx.wake_after(Duration::from_secs_f64(SAID));
 }
 
+/// The run whose room the box `id` is in: it has the key of the run's draft.
+pub fn run_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a TeamRun> {
+    app.state.teams.pipelines().runs.iter().find(|run| run_draft(&run.id) == id)
+}
+
 fn is_run(app: &Atrium, id: &str) -> bool {
-    app.state.teams.pipelines().runs.iter().any(|run| run.id == id)
+    run_of(app, id).is_some()
 }
 
 /// Gives the keyboard to the field of `id`, in this window.
@@ -276,7 +281,7 @@ fn focus(app: &Atrium, id: &str, tx: &mut Tx) {
     if id == LAUNCHER_DRAFT {
         return tx.focus(new_session::FIELD, false);
     }
-    // a session's box and the room of a run are both keyed by their id
+    // a session's box is keyed by its id, the room of a run by its draft
     if session(app, id).is_some() || is_run(app, id) {
         tx.focus_in(format!("s-{id}"), field::KEY, false);
     }

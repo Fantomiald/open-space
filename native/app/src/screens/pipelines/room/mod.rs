@@ -9,30 +9,32 @@ use std::rc::Rc;
 use atrium_core::protocol::{ClientMessage, Session, TeamRun, TimeFormat};
 use atrium_core::rules::js;
 use atrium_core::state::desk::PanelView;
-use atrium_core::state::list::labels::{is_running, locale};
+use atrium_core::state::list::labels::locale;
 use atrium_core::state::list::machines::{reach_of, window_asks};
 use atrium_core::state::teams::Change as Teams;
-use atrium_core::state::thread::diff::changes_message;
-use atrium_core::state::thread::feed::published_pages;
-use atrium_core::state::workspace::lanes::drives_browser;
+use atrium_core::state::store::drafts::run_draft;
+use atrium_core::state::teams::runs::room_pages;
+use atrium_core::state::thread::feed::{PublishedPage, published_pages};
+use atrium_core::state::thread::quotes::with_quotes;
+use atrium_core::state::thread::results::{ResultVersion, result_versions};
 use atrium_core::state::{Change, desk, store, thread as threads};
 use atrium_core::words::t;
 use rune::time::LocalTime;
-use rune::{Cursor, Cx, El, Key, KeyEvent, LoopSpec, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::headless;
 use serde_json::{Value, json};
 
 use crate::kit::frames::ResizeHandle;
-use crate::kit::{Button, Tone, digits};
-use crate::screens::composer::r#box as message_box;
+use crate::kit::{Button, Tone};
+use crate::screens::composer::{dictation, r#box as message_box};
 use crate::screens::pipelines::graph;
 use crate::screens::shared::marks::can;
-use crate::screens::window::out;
-use crate::screens::{browser, changes, pages};
-use crate::theme::{Theme, sizes};
+use crate::screens::simulator::view as simulator;
+use crate::screens::window::{out, session as session_window};
+use crate::screens::{browser, files as folder, git, pages as claude_pages};
+use crate::theme::sizes;
 use crate::{Atrium, Panel, Place, icons};
 
-mod files;
 mod head;
 mod keys;
 mod people;
@@ -46,8 +48,6 @@ mod thread;
 const ROOMY: f32 = 840.0;
 /// The least a conversation and what is beside it are given.
 const LEAST: (f32, f32) = (380.0, 360.0);
-/// Over the panel beside, narrower than this only the tab shown has its name.
-const NAMED: f32 = 480.0;
 /// How much of the room what waits for the user may take.
 const REQUESTS: f32 = 0.58;
 /// `MAX_TEAM_TASK`, shared/teams.ts: longer, the server cuts it.
@@ -80,11 +80,15 @@ struct View {
     words: BTreeMap<String, TextEdit>,
     /// the request looked at, among several
     chosen: Option<String>,
-    /// the posts shown whole
-    unfolded: HashSet<u64>,
+    /// the parts of posts shown whole, by the id of the post and their place in it
+    unfolded: HashSet<(u64, usize)>,
+    /// the request told again that was opened
+    again: Option<String>,
     find: Option<thread::Find>,
-    /// how many files were changed, and the lines added and removed
-    changes: (usize, u64, u64),
+    /// which card of its title each result is, by the id of its post
+    cards: HashMap<u64, ResultVersion>,
+    /// how its conversation is read, while the room is what shows of its run
+    read: Option<thread::Reading>,
     /// the pages published
     pages: usize,
     /// what its changes were last asked for: the computer reached, and how many turns there were
@@ -124,12 +128,8 @@ struct Shown<'a> {
     /// the session whose window this is
     from: &'a str,
     lead: &'a Session,
-    /// what is shown beside
+    /// the tool looked at, or the conversation
     side: PanelView,
-    /// the panel asked for
-    asked: PanelView,
-    /// the run takes the place of the conversation
-    flow: bool,
     split: bool,
     width: f32,
     detached: bool,
@@ -196,6 +196,22 @@ fn open_person(run: &str, person: &str) -> impl Fn(&mut Atrium, &mut Tx) + Clone
     }
 }
 
+/// Whether the room is what shows of this run.
+fn together(app: &Atrium, run: &str) -> bool {
+    app.state.desk.ui().team_view(run) == desk::TeamView::Salon
+}
+
+/// The pages published in the room that this session leads, while that is what shows of it.
+pub fn pages(app: &Atrium, session: &str) -> Vec<PublishedPage> {
+    let run = app.state.teams.pipelines().runs.iter().find(|run| run.lead_session_id.as_deref() == Some(session) && together(app, &run.id));
+    run.and_then(|run| run.feed.as_deref()).map(room_pages).unwrap_or_default()
+}
+
+/// How many pages the room of this run and the session that leads it published.
+pub fn page_count(app: &Atrium, run: &str) -> usize {
+    app.room.views.get(run).map_or(0, |view| view.pages)
+}
+
 /// Whom "@" names in the box of this run's group: its agents at work, each with its job and its session.
 pub fn mentionable(app: &Atrium, run: &str) -> Vec<(String, String, String)> {
     let people = app.room.views.get(run).map(|view| &view.people[..]).unwrap_or_default();
@@ -223,16 +239,12 @@ fn shown<'a>(app: &'a Atrium, id: &str, window: Option<&str>) -> Option<Shown<'a
     let from = seat(app, run, window)?;
     let lead = run.lead_session_id.as_deref().and_then(|lead| find_session(app, lead)).or_else(|| find_session(app, from))?;
     let detached = out::shown_in(app, window) == Some(from);
-    let asked = app.state.desk.ui().panel(from);
-    let beside = matches!(asked, PanelView::Changes | PanelView::Browser | PanelView::Pages);
     Some(Shown {
         run,
         view,
         from,
         lead,
-        side: if beside { asked.clone() } else { PanelView::Flow },
-        flow: asked == PanelView::Flow,
-        asked,
+        side: session_window::room_view(app, lead),
         split: app.room.width(id) >= ROOMY,
         width: app.room.width(id),
         detached,
@@ -253,7 +265,13 @@ fn ask(app: &mut Atrium, run: &str, what: Asked, tx: &Tx) {
 }
 
 /// Reads again the runs that have a window, and lets the others go.
-fn hold(app: &mut Atrium) {
+fn hold(app: &mut Atrium, tx: &mut Tx) {
+    let drawn: HashSet<String> = app.state.desk.held().iter().filter_map(|id| find_session(app, id)?.team.as_ref()).map(|team| team.run_id.clone()).collect();
+    let drawn = |app: &Atrium, id: &str| drawn.contains(id) && together(app, id);
+    let left: Vec<String> = app.room.views.iter().filter(|(id, view)| view.read.is_some() && !drawn(app, id)).map(|(id, _)| id.clone()).collect();
+    for id in left {
+        thread::leave(app, &id, tx);
+    }
     let teams = app.state.teams.pipelines();
     let sessions: Vec<&Session> = app.state.desk.held().iter().filter_map(|id| find_session(app, id)).collect();
     let held = teams.runs.iter().filter(|run| sessions.iter().any(|session| is_of(session, &run.id)));
@@ -261,7 +279,10 @@ fn hold(app: &mut Atrium) {
         .map(|run| {
             let people = people::people_of(run, teams.teams.iter().find(|team| team.id == run.team_id), app.state.teams.agents());
             let lines = people::lines(run.feed.as_deref().unwrap_or_default(), &people);
-            (run.id.clone(), people, lines)
+            let cards: Vec<(u64, String)> =
+                run.feed.iter().flatten().filter_map(|post| Some((post.id, format!("{}:{}", post.from.as_deref().unwrap_or_default(), post.result.as_ref()?.title)))).collect();
+            let versions = result_versions(cards.iter().map(|(_, subject)| subject.as_str()));
+            (run.id.clone(), people, lines, cards.into_iter().map(|(id, _)| id).zip(versions).collect())
         })
         .collect();
     let there: HashSet<String> = teams.runs.iter().map(|run| run.id.clone()).collect();
@@ -274,11 +295,18 @@ fn hold(app: &mut Atrium) {
     let stays = |run: &str, window: Option<&str>| there.contains(run) && (out::session_of(window).is_none() || windows.iter().any(|out| Some(out.as_str()) == window));
     room.asked = room.asked.take().filter(|asked| stays(&asked.run, asked.window.as_deref()));
     room.open = room.open.take().filter(|open| stays(&open.run, open.window.as_deref()));
-    for (id, people, lines) in read {
+    let held: Vec<String> = read.iter().map(|(id, ..)| id.clone()).collect();
+    for (id, people, lines, cards) in read {
         let view = room.views.entry(id).or_insert_with(|| View { share, ..View::default() });
         // a step that no longer waits took its word with it
         view.words.retain(|step, _| people.iter().any(|person| person.id == *step && person.asks_go));
-        (view.people, view.lines) = (people, lines);
+        (view.people, view.lines, view.cards) = (people, lines, cards);
+    }
+    for id in held {
+        message_box::open(app, &run_draft(&id));
+        if drawn(app, &id) {
+            thread::follow(app, &id, tx);
+        }
     }
     let searched: Vec<String> = app.room.views.iter().filter(|(_, view)| view.find.is_some()).map(|(id, _)| id.clone()).collect();
     for id in searched {
@@ -318,7 +346,9 @@ fn count_pages(app: &mut Atrium, session: Option<&str>) {
     let ids: Vec<String> = app.room.views.keys().cloned().collect();
     for id in ids {
         let Some(lead) = lead_of(app, &id).filter(|lead| session.is_none_or(|session| session == lead)) else { continue };
-        let pages = published_pages(app.state.items(&lead), &lead).len();
+        let mut pages: HashSet<String> = published_pages(app.state.items(&lead), &lead).into_iter().map(|page| page.url).collect();
+        pages.extend(find_run(app, &id).and_then(|run| run.feed.as_deref()).map(room_pages).unwrap_or_default().into_iter().map(|page| page.url));
+        let pages = pages.len();
         if let Some(view) = app.room.views.get_mut(&id) {
             view.pages = pages;
         }
@@ -329,14 +359,14 @@ fn count_pages(app: &mut Atrium, session: Option<&str>) {
 fn with_keyboard(app: &Atrium, window: Option<&str>) -> Option<(String, String)> {
     let session = find_session(app, out::shown_in(app, window).or(app.state.opened())?)?;
     let run = &session.team.as_ref()?.run_id;
-    let in_group = app.state.desk.ui().team_view(run) == desk::TeamView::Salon;
-    (in_group && app.room.views.contains_key(run)).then(|| (run.clone(), session.id.clone()))
+    (together(app, run) && app.room.views.contains_key(run)).then(|| (run.clone(), session.id.clone()))
 }
 
 /// Opens the search of a room, in the place of its run if that is what is shown.
 fn find(app: &mut Atrium, run: &str, from: &str, tx: &mut Tx) {
     if app.room.width(run) < ROOMY {
-        app.act(tx, |desk| desk.set_panel(from, PanelView::Thread));
+        let lead = lead_of(app, run).unwrap_or_else(|| from.to_owned());
+        app.act(tx, |desk| desk.set_panel(&lead, PanelView::Thread));
     }
     thread::open_find(app, run, "", tx);
 }
@@ -350,21 +380,30 @@ fn close_find(app: &mut Atrium, run: &str, tx: &mut Tx) {
     }
 }
 
-/// Sends what is written to the group.
-fn say(app: &mut Atrium, run: &str, tx: &mut Tx) {
-    let words = js::trim(app.message_box.text(run)).to_owned();
-    if words.is_empty() || app.message_box.preparing(run) {
-        return;
-    }
+/// Whether there is something to send to the group, all of it there.
+fn ready(app: &Atrium, draft: &str) -> bool {
+    let boxes = &app.message_box;
+    (!js::trim(boxes.text(draft)).is_empty() || !app.state.thread.quotes.of(draft).is_empty() || boxes.has_files(draft)) && !boxes.preparing(draft)
+}
+
+/// Sends what is written to the group, with what it quotes and its files.
+fn say(app: &mut Atrium, draft: &str, tx: &mut Tx) {
+    let Some(run) = message_box::run_of(app, draft).filter(|_| ready(app, draft)).map(|run| run.id.clone()) else { return };
+    let words = with_quotes(js::trim(app.message_box.text(draft)), app.state.thread.quotes.of(draft), false);
     if js::len(&words) > MAX_WORDS {
-        app.warn(&(t().common.notices.too_long)(MAX_WORDS as f64), tx);
+        let most = if locale() == atrium_core::help::format::Locale::En { "20,000" } else { "20\u{202f}000" };
+        app.act(tx, |desk| desk.toast(desk::ToastKind::Error, &(t().teams.salon.too_long)(most)));
         return;
     }
     // not sent, and said: what was typed stays, with its files
-    let (images, files) = app.message_box.attached(run);
-    if app.act(tx, |desk| desk.send(&ClientMessage::TeamSay { run_id: run.to_owned(), text: words, images, files })) {
-        app.message_box.clear(run);
-        app.message_box.detach(run);
+    let (images, files) = app.message_box.attached(draft);
+    if app.act(tx, |desk| desk.send(&ClientMessage::TeamSay { run_id: run, text: words, images, files })) {
+        app.message_box.clear(draft);
+        app.message_box.detach(draft);
+        let effects = app.state.write_draft(draft, "");
+        app.apply(effects, tx);
+        let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.clear(draft, effects));
+        app.apply(effects, tx);
     }
 }
 
@@ -389,17 +428,18 @@ impl Place for Room {
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Shown | desk::Change::Out) => {
-                hold(app);
+                hold(app, tx);
                 count_pages(app, None);
                 count_changes(app, tx);
             }
             Change::Teams(Teams::Pipelines | Teams::Agents) | Change::Store(store::Change::Preferences) => {
-                hold(app);
+                hold(app, tx);
+                count_pages(app, None);
                 count_changes(app, tx);
             }
             Change::Store(store::Change::Server | store::Change::Sessions | store::Change::Session(_) | store::Change::Machines) => {
                 if matches!(change, Change::Store(store::Change::Sessions)) {
-                    hold(app);
+                    hold(app, tx);
                 }
                 count_changes(app, tx);
             }
@@ -411,19 +451,6 @@ impl Place for Room {
                 }
             }
             _ => {}
-        }
-    }
-
-    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
-        if app.room.views.is_empty() {
-            return;
-        }
-        let Some((session, changes)) = changes_message(message) else { return };
-        let ids: Vec<String> = app.room.views.keys().filter(|id| lead_of(app, id).as_ref() == Some(&session)).cloned().collect();
-        for id in ids {
-            if let Some(view) = app.room.views.get_mut(&id) {
-                view.changes = (changes.files.len(), changes.added, changes.removed);
-            }
         }
     }
 
@@ -448,7 +475,8 @@ impl Panel for Room {
     fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
         let window = cx.window_key().map(str::to_owned);
         let sized = id.to_owned();
-        let whole = col().key(format!("s-{id}")).w_full().h_full().min_h(0.0).fill(app.look.theme.colors.work).on_layout_tx(
+        // as the window of a session, by the key of its field: what is quoted there is given the keyboard
+        let whole = col().key(format!("s-{}", run_draft(id))).w_full().h_full().min_h(0.0).fill(app.look.theme.colors.work).on_layout_tx(
             move |app: &mut Atrium, [_, _, width, _]: [f32; 4], _: &mut Tx| {
                 // a width of 0 is a window out of sight, not a narrow one: its panel stays beside
                 if width > 0.0 {
@@ -458,12 +486,24 @@ impl Panel for Room {
         );
         let Some(shown) = shown(app, id, window.as_deref()) else { return whole };
         let whole = whole.role("region").label((t().teams.salon.label)(&name_of(shown.run))).child(head::head(app, &shown, cx));
-        if shown.split {
-            return whole.child(split(app, &shown, cx));
-        }
-        let content = if shown.flow { flow(app, &shown, false, cx) } else { thread::thread(app, shown.run, shown.view, cx) };
-        whole.child(col().key(format!("content-{id}")).w_full().grow(1.0).min_h(0.0).child(content)).child(foot(app, &shown, cx))
+        let whole = body(app, &shown, whole, cx).children(session_window::terminal_of(app, shown.lead, cx));
+        // files are dropped anywhere in it
+        if writes(app, shown.run) { whole.child(message_box::drop_overlay(app, &run_draft(id), cx)) } else { whole }
     }
+}
+
+/// Whether the group can be written to.
+fn writes(app: &Atrium, run: &TeamRun) -> bool {
+    run.ended != Some(true) && allowed(app, "teamSay")
+}
+
+fn body(app: &Atrium, shown: &Shown, whole: El, cx: &mut Cx<Atrium>) -> El {
+    let id = &shown.run.id;
+        if shown.split {
+            return whole.child(split(app, shown, cx));
+        }
+        let content = if shown.side == PanelView::Thread { thread::thread(app, shown, cx) } else { work(app, shown, shown.width, cx).w_full() };
+        whole.child(col().key(format!("content-{id}")).w_full().grow(1.0).min_h(0.0).child(content)).child(foot(app, shown, cx))
 }
 
 /// What waits for the user, then the message box, in one card; or that the group has ended.
@@ -487,15 +527,15 @@ fn foot(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         }
         return col().key("foot").w_full().child(el().w_full().h(1.0).fill(c.panel_divider)).child(line);
     }
-    let asked = requests::draw(app, shown.run, shown.view, cx);
+    let asked = requests::draw(app, shown, cx);
     let waits = asked.is_some();
-    let most = cx.layout_size(&format!("s-{id}")).map_or(f32::INFINITY, |[_, height]| height * REQUESTS);
+    let most = cx.layout_size(&format!("s-{}", run_draft(id))).map_or(f32::INFINITY, |[_, height]| height * REQUESTS);
     let lit = [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))];
     let asked = asked.map(|asked| {
         let light = el().absolute(0.0, 0.0).w_full().h(64.0).linear_gradient(std::f32::consts::PI, lit).inert().a11y_hidden();
         col().key("asked").w_full().min_h(0.0).max_h(most).child(light).child(asked)
     });
-    let writes = allowed(app, "teamSay");
+    let writes = writes(app, shown.run);
     let mut card =
         col().w_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.field).border(1.0, if waits { c.line } else { c.tint_3 }).children(asked);
     if writes {
@@ -513,15 +553,19 @@ fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.composer;
-    let empty = app.message_box.text(id).trim().is_empty() || app.message_box.preparing(id);
-    let sent = id.to_owned();
+    let draft = run_draft(id);
+    let empty = !ready(app, &draft);
+    let sent = draft.clone();
     let (fill, ink) = if empty { (c.text.alpha(0.08), c.text_faint) } else { (c.accent, c.accent_text) };
-    let send = row().key(format!("send-{id}")).size(sizes::HEIGHT, sizes::HEIGHT).center().radius(sizes::RADIUS_MD).fill(fill).focus_ring(2.0, 2.0, c.focus).help(words.send);
+    let send = row().key(format!("send-{draft}")).size(sizes::HEIGHT, sizes::HEIGHT).center().radius(sizes::RADIUS_MD).fill(fill).focus_ring(2.0, 2.0, c.focus).help(words.send);
     let send = if empty { send } else { send.cursor(Cursor::Pointer) }.child(icons::sized(icons::send_up(), sizes::ICON_MD).color(ink));
     let send = headless::Button::new(send).label(words.send).disabled(empty).on_press(move |app: &mut Atrium, tx: &mut Tx| say(app, &sent, tx)).build();
-    let line = row().w_full().px(8.0).pt(6.0).pb(8.0).items_center().child(message_box::add_menu(app, id)).child(el().grow(1.0)).child(send);
-    let write = col().key(format!("write-{id}")).w_full().children(message_box::strip(app, id)).child(message_box::field(app, id, say, cx)).child(line);
-    write.child(message_box::drop_overlay(app, id, cx))
+    let line = row().w_full().px(8.0).pt(6.0).pb(8.0).items_center().child(message_box::tools(app, &draft, vec![], cx));
+    // the wave takes the room of the others
+    let line = if dictation::busy(app, &draft) { line } else { line.child(send) };
+    // what comes and goes over the field does not move it
+    let over = col().key("box-top").w_full().children(message_box::over(app, &draft, cx));
+    col().key(format!("write-{id}")).w_full().child(over).child(message_box::field(app, &draft, say, cx)).child(line)
 }
 
 /// The run as its canvas shows it, and the way to change the pipeline.
@@ -553,6 +597,26 @@ fn flow(app: &Atrium, shown: &Shown, upright: bool, cx: &mut Cx<Atrium>) -> El {
     whole.child(canvas).child(el().w_full().h(1.0).fill(c.tint_2)).child(foot)
 }
 
+/// The tool looked at, under the tabs of those open, `width` wide: the run, or what the session that leads it has.
+fn work(app: &Atrium, shown: &Shown, width: f32, cx: &mut Cx<Atrium>) -> El {
+    let lead = &shown.lead.id;
+    let panel = match shown.side {
+        PanelView::Changes => git::panel::GitPanel::of(app, lead, cx),
+        PanelView::Files => folder::Files::of(app, lead, cx),
+        PanelView::Browser => browser::Browser::of(app, lead, cx),
+        PanelView::Pages => claude_pages::Pages::of(app, lead, cx),
+        PanelView::Simulator => {
+            // the pictures taken go to the message of the group
+            let draft = writes(app, shown.run).then(|| run_draft(&shown.run.id));
+            simulator::panel(app, lead, draft.as_deref(), cx)
+        }
+        _ => flow(app, shown, shown.split, cx),
+    };
+    let whole = col().key(format!("work-{lead}")).role("region").label(t().focus.panel_tabs).h_full().fill(app.look.theme.colors.canvas);
+    let tabs = session_window::room_tabs(app, shown.lead, shown.split, shown.several, width);
+    whole.child(tabs).child(col().w_full().grow(1.0).min_h(0.0).child(panel))
+}
+
 /// The conversation, and beside it the run, or what its lead changed, browses or published.
 fn split(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
@@ -561,38 +625,10 @@ fn split(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let width = shown.width;
     let most = width - LEAST.1;
     let taken = (width * shown.view.share.unwrap_or(0.5)).clamp(LEAST.0, most);
-    let content = thread::thread(app, shown.run, shown.view, cx);
+    let content = thread::thread(app, shown, cx);
     let talk = col().w(taken).h_full().child(col().key(format!("content-{id}")).w_full().grow(1.0).min_h(0.0).child(content)).child(foot(app, shown, cx));
 
-    let lead = &shown.lead.id;
-    let short = &t().focus.tabs;
-    let tab = |name, label: &str, icon, count, live| Tab { name, label: label.to_owned(), icon, count, live };
-    let mut views = vec![
-        (PanelView::Flow, tab("flow", t().session.feed.flow_tab, icons::pipeline(), 0, false)),
-        (PanelView::Changes, tab("changes", short.changes, icons::diff(), shown.view.changes.0, false)),
-    ];
-    if app.state.store.home(None).browser_available {
-        let driving = is_running(shown.lead) && app.state.store.log(lead).is_some_and(|log| drives_browser(log.events()));
-        views.push((PanelView::Browser, tab("browser", short.browser, icons::globe(), 0, driving)));
-    }
-    // the app shows a page of claude.ai itself, so there is always something to do there
-    views.push((PanelView::Pages, tab("pages", short.pages, icons::pages(), shown.view.pages, false)));
-    let chosen = views.iter().position(|(view, _)| *view == shown.side).unwrap_or(0);
-    let (views, faces): (Vec<PanelView>, Vec<Tab>) = views.into_iter().unzip();
-    let session = shown.from.to_owned();
-    let named = width - taken - 17.0 > NAMED;
-    let list =
-        tabs(&format!("room-work-{id}"), t().focus.panel_tabs, faces, chosen, named, theme, move |app, at, tx| app.act(tx, |desk| desk.set_panel(&session, views[at].clone())));
-    let panel = match shown.side {
-        PanelView::Changes => changes::Changes::of(app, lead, cx),
-        PanelView::Browser => browser::Browser::of(app, lead, cx),
-        PanelView::Pages => pages::Pages::of(app, lead, cx),
-        _ => flow(app, shown, true, cx),
-    };
-    let line = || el().w_full().h(1.0).fill(c.tint_2);
-    let beside = col().role("region").label(t().focus.panel_tabs).grow(1.0).min_w(0.0).h_full().fill(c.canvas);
-    let beside = beside.child(row().w_full().h(43.0).px(8.0).items_center().child(list)).child(line()).child(col().w_full().grow(1.0).min_h(0.0).child(panel));
-
+    let beside = work(app, shown, width - taken - 1.0, cx).grow(1.0).min_w(0.0);
     let (moved, ended, reset) = (id.clone(), id.clone(), id.clone());
     let share = |app: &mut Atrium, run: &str, share: Option<f32>| {
         if let Some(view) = app.room.views.get_mut(run) {
@@ -614,46 +650,6 @@ fn split(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         });
     let whole = row().key(format!("split-of-{id}")).w_full().grow(1.0).min_h(0.0).child(talk).child(el().w(1.0).h_full().fill(c.tint_2)).child(beside);
     whole.child(handle.build(theme).absolute(taken - 4.5, 0.0))
-}
-
-/// A tab of a room.
-struct Tab {
-    name: &'static str,
-    label: String,
-    icon: El,
-    count: usize,
-    /// the agent is at work there
-    live: bool,
-}
-
-/// Tabs of one family: `named`, each with its name; else the one shown over a panel, and none in the head.
-fn tabs(key: &str, label: &str, tabs: Vec<Tab>, chosen: usize, named: bool, theme: &Theme, choose: impl Fn(&mut Atrium, usize, &mut Tx) + 'static) -> El {
-    let c = &theme.colors;
-    let in_head = key.starts_with("room-tabs");
-    let mut control = headless::Segmented::new(key).label(label.to_owned()).selected_opt(Some(chosen)).wrap(true).as_tabs();
-    for (at, tab) in tabs.into_iter().enumerate() {
-        let on = at == chosen;
-        let ink = if on { c.text } else { c.text_muted };
-        let icon = icons::sized(tab.icon, sizes::ICON_SM);
-        let icon = if tab.live { row().looping(LoopSpec::opacity(1.4, 0.0, 0.4, 1.0)).child(icon.color(c.working)) } else { icon.color(ink).group_color(c.text) };
-        let mut body = row().h(sizes::HEIGHT_SMALL).px(8.0).gap(6.0).items_center().justify_center().radius(sizes::RADIUS_SM).hover_group().cursor(Cursor::Pointer);
-        body = body.focus_ring(2.0, -2.0, c.focus).child(icon);
-        if named || (on && !in_head) {
-            body = body.child(text(tab.label.clone()).font(sizes::LABEL).color(ink).group_color(c.text));
-        }
-        if tab.count > 0 {
-            body = body.child(digits(text(tab.count.to_string()).font(TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD))).color(c.text_muted));
-        }
-        if on {
-            body = body.fill(c.tint_2);
-        }
-        control = control.item(headless::SegmentedItem::new(tab.name, tab.label.clone()).visual(body.key(format!("{key}-{}", tab.name)).help(tab.label)));
-    }
-    let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_1, inset: true };
-    let ground = row().padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2).w_fit();
-    let ground = if in_head { ground.box_shadow(edge) } else { ground };
-    let list = control.on_select_tx(move |app: &mut Atrium, at, _: &str, tx| choose(app, at, tx)).container(ground).build();
-    row().key(key.to_owned()).child(list)
 }
 
 /// Who does what in the run a session belongs to, above its conversation: the way back to its group.

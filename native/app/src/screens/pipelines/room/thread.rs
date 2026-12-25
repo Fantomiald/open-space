@@ -1,19 +1,32 @@
 //! The conversation of a run: what everyone said, what happened between, and who is at work now; with its search.
 
+use std::cell::RefCell;
+
 use atrium_core::protocol::{PostKind, TeamPost, TeamRun};
-use atrium_core::state::teams::runs::post_outcome;
+use atrium_core::rules::mentions::Names;
+use atrium_core::state::store::drafts::run_draft;
+use atrium_core::state::teams::runs::{addressed_parts, post_outcome};
+use atrium_core::state::thread::feed::page_copy;
+use atrium_core::state::teams::graph::LEAD;
+use atrium_core::state::thread::results::ResultVersion;
 use atrium_core::state::thread::search::{Found, Search};
 use atrium_core::words::t;
-use rune::{Align, Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, LiveRegion, LoopSpec, ScrollSpec, Span, TextEdit, TextHighlight, TextStyle, Tx, col, el, rich, row, text};
+use atrium_core::state::workspace::left_off::Place;
+use rune::{
+    Align, Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, LiveRegion, LoopSpec, ScrollAnchor, ScrollSpec, Span, TextEdit, TextHighlight, TextSelection, TextStyle, Tx, col, el,
+    rich, row, text,
+};
 use rune_kit::headless::{self, TextField};
 use rune_kit::{Kit, MarkdownStyle, scroll_bar};
 
-use super::people::{Line, Person, event_text, is_mine, names, types};
-use super::{View, clock, files, find_run, open_person, script};
+use super::people::{Line, Person, event_text, is_mine, names, speaks, types};
+use super::{Shown, View, clock, find_run, lead_of, open_person, script};
 use crate::icons::marks::{MarkSize, agent_mark};
 use crate::kit::{digits, frames, icon_button};
+use crate::screens::conversation::message::{self, Message, Source};
+use crate::screens::conversation::{result, thread as conversation};
 use crate::screens::shared::marks::session_face;
-use crate::screens::shared::media::{Mark, Prose, texts};
+use crate::screens::shared::media::{self, Mark, Prose, texts};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
@@ -26,6 +39,8 @@ const FOLDED: f32 = 152.0;
 const LONG_EVENT: usize = 120;
 /// Between two lines.
 const GAP: f32 = 10.0;
+/// This much of the conversation hidden below, and the button to go down shows.
+const BELOW: f32 = 120.0;
 
 /// The search over a conversation.
 pub(super) struct Find {
@@ -33,6 +48,23 @@ pub(super) struct Find {
     pub search: Search,
     /// the texts each line shows
     shown: Vec<Vec<String>>,
+}
+
+/// How the conversation of a room is read, for as long as it shows.
+#[derive(Default)]
+pub(super) struct Reading {
+    /// scrolled away from the end
+    away: bool,
+    /// there is more than a glimpse hidden under what is shown
+    below: bool,
+    /// what was said since, by the ids of the posts
+    unread: Vec<u64>,
+    /// the last post there was
+    last: u64,
+    /// where it was left, until its rows are there to go back to
+    returning: Option<Place>,
+    /// how tall it is on the screen
+    height: f32,
 }
 
 pub(super) fn list(run: &str) -> String {
@@ -44,22 +76,23 @@ fn my_name(app: &Atrium) -> String {
     app.state.store.crew().iter().find(|one| one.own).map(|one| one.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| t().session.feed.you.to_owned())
 }
 
-/// The words of a message: a work sent back starts with whom it is for.
-fn words_of(post: &TeamPost, people: &[Person]) -> String {
-    let text = post.text.clone().unwrap_or_default();
-    if post.kind != PostKind::SentBack {
-        return text;
-    }
-    let to = post.members.as_ref().and_then(|members| people.iter().find(|person| Some(&person.id) == members.first()));
-    format!("@{} {text}", to.map_or("", |person| &person.name))
+/// The names an "@" can call in a room: those who read it, and the user.
+fn called(app: &Atrium, people: &[Person]) -> Vec<String> {
+    people.iter().filter(|person| person.script.is_none()).map(|person| person.name.clone()).chain([my_name(app)]).collect()
 }
 
-fn author(app: &Atrium, post: &TeamPost, people: &[Person]) -> String {
-    if is_mine(post) {
-        return my_name(app);
+/// A post as it is copied, quoted and drawn: none for what only happened.
+fn message_of(app: &Atrium, post: &TeamPost, people: &[Person]) -> Option<Message> {
+    Message::of_post(post, |id| people.iter().find(|person| person.id == id).map_or_else(|| id.to_owned(), |person| person.name.clone()), &my_name(app))
+}
+
+/// What a message says to each, each part with the key of its element: nothing where a card says it.
+fn parts(app: &Atrium, run: &str, post: &TeamPost, message: &Message, people: &[Person]) -> Vec<(String, String)> {
+    if post.result.is_some() || post.generated.is_some() || post.text.as_ref().is_none_or(String::is_empty) {
+        return vec![];
     }
-    let id = post.from.clone().unwrap_or_default();
-    people.iter().find(|person| person.id == id).map_or(id, |person| person.name.clone())
+    let parts = addressed_parts(&message.text, &Names::new(&called(app, people)));
+    parts.into_iter().enumerate().map(|(at, part)| (format!("{}-{at}", prose_key(run, post)), part)).collect()
 }
 
 fn is_script(post: &TeamPost, people: &[Person]) -> bool {
@@ -88,8 +121,13 @@ fn shown(app: &Atrium, run: &TeamRun, people: &[Person], line: &Line) -> Vec<Str
             std::iter::once(first).chain(named(takers)).chain([(words.pipes.takes_over)(takers.len() as f64)]).collect()
         }
         Line::Message { follows, .. } => {
-            let name = if *follows { String::new() } else { author(app, post, people) };
-            let said = if is_script(post, people) { vec![script_words(run, post)] } else { texts(app, &prose_key(&run.id, post), &words_of(post, people)) };
+            let Some(message) = message_of(app, post, people) else { return vec![] };
+            let said = if is_script(post, people) {
+                vec![script_words(run, post)]
+            } else {
+                parts(app, &run.id, post, &message, people).iter().flat_map(|(key, part)| texts(app, key, part)).collect()
+            };
+            let name = if *follows { String::new() } else { message.author };
             std::iter::once(name).chain(said).collect()
         }
     }
@@ -139,14 +177,11 @@ fn find_of<'a>(app: &'a mut Atrium, id: &str) -> Option<&'a mut Find> {
     app.room.views.get_mut(id)?.find.as_mut()
 }
 
-/// Brings the match in view to the middle, unfolding its message.
+/// Brings the match in view to the middle. Nothing is folded while the search is open.
 fn reveal(app: &mut Atrium, id: &str, tx: &mut Tx) {
     let Some(at) = app.room.views.get(id).and_then(|view| view.find.as_ref()?.search.current()).map(|found| found.row) else { return };
     let post = app.room.views.get(id).and_then(|view| view.lines.get(at)).map(Line::post);
     let Some(post) = post.and_then(|post| find_run(app, id)?.feed.as_ref()?.get(post)).map(|post| post.id) else { return };
-    if let Some(view) = app.room.views.get_mut(id) {
-        view.unfolded.insert(post);
-    }
     // a list at its end would follow it again
     tx.release_stick_bottom(list(id));
     tx.scroll_center_highlight_in(list(id), format!("post-{post}"), "found");
@@ -230,8 +265,118 @@ fn at_work<'a>(app: &Atrium, view: &'a View) -> Vec<&'a Person> {
     view.people.iter().filter(|person| person.own(app.state.sessions()).is_some_and(types)).collect()
 }
 
-pub(super) fn thread(app: &Atrium, run: &TeamRun, view: &View, _: &mut Cx<Atrium>) -> El {
-    let id = &run.id;
+/// The user's last message, when nothing came after it.
+fn sent_last(posts: &[TeamPost]) -> Option<u64> {
+    posts.last().filter(|post| is_mine(post)).map(|post| post.id)
+}
+
+fn posts<'a>(app: &'a Atrium, id: &str) -> &'a [TeamPost] {
+    find_run(app, id).and_then(|run| run.feed.as_deref()).unwrap_or_default()
+}
+
+fn reading<'a>(app: &'a mut Atrium, id: &str) -> Option<&'a mut Reading> {
+    app.room.views.get_mut(id)?.read.as_mut()
+}
+
+/// The conversation of a room that shows is up to date: what was said since the user went away is counted, and a message
+/// of their own brings it back down, unless a match is being looked at.
+pub(super) fn follow(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let last = posts(app, id).last().map_or(0, |post| post.id);
+    if reading(app, id).is_none() {
+        // in tabs, a conversation shown again goes back where it was left
+        let returning = app.state.workspace.left_off.place(&run_draft(id)).filter(|place| !place.stuck && app.state.desk.tabbed()).cloned();
+        if let Some(view) = app.room.views.get_mut(id) {
+            view.read = Some(Reading { last, returning, ..Reading::default() });
+        }
+        return;
+    }
+    let all = posts(app, id);
+    let before = app.room.views.get(id).and_then(|view| view.read.as_ref()).map_or(0, |read| read.last);
+    let said: Vec<u64> = all.iter().filter(|post| post.id > before && speaks(post)).map(|post| post.id).collect();
+    let mine = sent_last(all).is_some_and(|mine| mine > before);
+    let first = all.first().map_or(0, |post| post.id);
+    let looking = app.room.views.get(id).and_then(|view| view.find.as_ref()?.search.current()).is_some();
+    let Some(read) = reading(app, id) else { return };
+    read.last = last;
+    if read.away {
+        read.unread.extend(said);
+        // what the server forgot is no longer to be read
+        read.unread.retain(|post| *post >= first);
+    }
+    if mine && !looking {
+        read.returning = None;
+        tx.scroll_to_bottom(list(id));
+    }
+}
+
+/// The conversation leaves the screen: in tabs, it is remembered at its top message.
+pub(super) fn leave(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let sent_seen = sent_last(posts(app, id));
+    let Some(read) = app.room.views.get_mut(id).and_then(|view| view.read.take()) else { return };
+    // not found again yet: the place it was going back to
+    if !app.state.desk.tabbed() || read.returning.is_some() {
+        return;
+    }
+    // what is not read yet still is not
+    let away_from = Some(read.unread.first().map_or(read.last, |first| first - 1));
+    let place = Place { stuck: !read.away, sent_seen, away_from, ..Place::default() };
+    let run = id.to_owned();
+    tx.read_anchors(format!("{}/rows", list(id)), 1, move |app: &mut Atrium, anchors, tx| {
+        let top = anchors.first().and_then(|anchor| Some((anchor.key.strip_prefix("post-")?.to_owned(), anchor.local_offset)));
+        if find_run(app, &run).is_some() {
+            let (entry, offset) = top.unzip();
+            // without a message at its top, nothing to go back to but its end
+            let place = Place { stuck: place.stuck || entry.is_none(), entry, offset: offset.unwrap_or_default(), ..place };
+            app.state.workspace.left_off.leave_place(&run_draft(&run), place);
+        }
+        tx.live_only();
+    });
+}
+
+/// Goes to the place looked for, once the list is laid out.
+fn find_place(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let Some(place) = reading(app, id).and_then(|read| read.returning.take()) else { return };
+    let all = posts(app, id);
+    let mine = sent_last(all);
+    // a message of the user's own since then brings it to its end
+    if mine.is_some() && mine != place.sent_seen {
+        return;
+    }
+    let away_from = place.away_from.unwrap_or(u64::MAX);
+    let unread = all.iter().filter(|post| post.id > away_from && speaks(post)).map(|post| post.id).collect();
+    let entry = place.entry.filter(|entry| all.iter().any(|post| post.id.to_string() == *entry));
+    let Some(read) = reading(app, id) else { return };
+    (read.away, read.unread) = (true, unread);
+    match entry {
+        Some(entry) => tx.scroll_to_anchor(ScrollAnchor::new(format!("{}/rows/post-{entry}", list(id)), place.offset)),
+        // what was at the top is gone
+        None => tx.scroll_to_instant(list(id), 0.0, 0.0),
+    }
+}
+
+fn to_bottom(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    if let Some(read) = reading(app, id) {
+        read.unread.clear();
+    }
+    if app.look.choice().reduce_motion { tx.scroll_to_bottom_instant(list(id)) } else { tx.scroll_to_bottom(list(id)) }
+}
+
+/// Who said the passage selected, as in the conversation of a session.
+fn said_by(app: &Atrium, id: &str, selection: &TextSelection) -> Option<String> {
+    let people = &app.room.views.get(id)?.people;
+    conversation::one_author(selection, |text| {
+        let post = text.path().split('/').find_map(|part| part.strip_prefix("post-")?.parse::<u64>().ok())?;
+        message_of(app, posts(app, id).iter().find(|each| each.id == post)?, people).map(|message| (message.id, message.author))
+    })
+}
+
+/// Where the messages of a run are of: what is quoted of them goes to its field.
+fn source<'a>(draft: &'a str, name: &'a str) -> Source<'a> {
+    Source { field: draft, name, session: None, named: true }
+}
+
+pub(super) fn thread(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+    let (id, view) = (&shown.run.id, shown.view);
     let theme = &app.look.theme;
     let count = view.lines.len() + usize::from(!at_work(app, view).is_empty());
     let whole = col().key(format!("thread-{id}")).w_full().grow(1.0).min_h(0.0);
@@ -242,21 +387,89 @@ pub(super) fn thread(app: &Atrium, run: &TeamRun, view: &View, _: &mut Cx<Atrium
         let words = &t().common.empty.group_feed;
         return whole.child(region(col().key(list(id))).justify_center().child(frames::empty(icons::message(), words.title, Some(words.text), theme)));
     }
-    let (keyed, drawn) = (id.clone(), id.clone());
-    let rows = col().key(format!("rows-{id}")).w_full().px(16.0).pt(14.0 - GAP).pb(14.0).selection_group(true).growth(GrowthSpec::default()).virtual_rows(
-        count,
-        GUESS,
-        move |app: &Atrium, at| {
-            let post = app.room.views.get(&keyed).and_then(|view| view.lines.get(at)).map(Line::post);
-            match post.and_then(|post| find_run(app, &keyed)?.feed.as_ref()?.get(post)) {
-                Some(post) => format!("post-{}", post.id).into(),
-                None => "typing".into(),
+    let owned = || id.clone();
+    let (keyed, drawn, selecting) = (owned(), owned(), owned());
+    let sources = conversation::Sources::default();
+    let (across, heard, kept) = (sources.clone(), sources.clone(), sources);
+    // what a row draws is told of the window by its own copy
+    let (_, _) = (cx.window_focused(), cx.is_reduced_motion());
+    let window = RefCell::new(cx.retype::<Atrium>());
+    let rows = col()
+        .key("rows")
+        .w_full()
+        .px(16.0)
+        .pt(14.0 - GAP)
+        .pb(14.0)
+        .selection_group(true)
+        .selection_copy(move |selection| conversation::copied_across(selection, &across))
+        .on_selection_change(move |app: &mut Atrium, change, tx| {
+            let (draft, name) = (run_draft(&selecting), find_run(app, &selecting).map(|run| run.team_name.clone()).unwrap_or_default());
+            conversation::heard(app, source(&draft, &name), &list(&selecting), |app, selection| said_by(app, &selecting, selection), change, &heard, tx);
+        })
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            count,
+            GUESS,
+            move |app: &Atrium, at| {
+                let post = app.room.views.get(&keyed).and_then(|view| view.lines.get(at)).map(Line::post);
+                match post.and_then(|post| find_run(app, &keyed)?.feed.as_ref()?.get(post)) {
+                    Some(post) => format!("post-{}", post.id).into(),
+                    None => "typing".into(),
+                }
+            },
+            move |app: &Atrium, at| {
+                // the links copied from a message are read in what was written
+                if let Some(post) = app.room.views.get(&drawn).and_then(|view| posts(app, &drawn).get(view.lines.get(at)?.post()))
+                    && let Some(text) = post.text.as_ref().filter(|text| text.contains("](") || text.contains("://"))
+                {
+                    kept.borrow_mut().insert(format!("post-{}", post.id), (at, text.clone()));
+                }
+                line(app, &drawn, at, &mut window.borrow_mut())
+            },
+        );
+    let (keys, bottom, below, sized) = (list(id), owned(), owned(), owned());
+    let here = cx.window_key().map(str::to_owned);
+    let there = here.clone();
+    let viewport = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::stick_bottom())
+        .focusable(true)
+        .focus_ring(2.0, -2.0, theme.colors.focus)
+        .on_key(move |app: &mut Atrium, event, tx| conversation::scroll_key(app, &keys, event, tx))
+        .on_at_bottom_if(move |app: &mut Atrium, at| {
+            // on its way back where it was left
+            let Some(read) = reading(app, &bottom).filter(|read| read.returning.is_none()) else { return false };
+            let changed = read.away == at;
+            read.away = !at;
+            if at {
+                read.unread.clear();
             }
-        },
-        move |app: &Atrium, at| line(app, &drawn, at),
-    );
-    let viewport = col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::stick_bottom()).child(rows);
-    whole.child(region(scroll_bar(&Kit::neutral(!theme.light), "room", &list(id), viewport)))
+            conversation::noted(app, &here, changed)
+        })
+        .on_scroll_tail_gap_if(BELOW, move |app: &mut Atrium, far| {
+            let changed = reading(app, &below).is_some_and(|read| std::mem::replace(&mut read.below, far) != far);
+            conversation::noted(app, &there, changed)
+        })
+        .on_layout_tx(move |app: &mut Atrium, rect, tx| {
+            if let Some(read) = reading(app, &sized) {
+                read.height = rect[3];
+                if read.height > 0.0 && read.returning.is_some() {
+                    return find_place(app, &sized, tx);
+                }
+            }
+            tx.live_only();
+        })
+        .child(rows);
+    let area = region(scroll_bar(&Kit::neutral(!theme.light), "room", &list(id), viewport));
+    // pinned after the list: it comes and goes and the list stays where it is
+    let latest = view.read.as_ref().filter(|read| read.below).map(|read| {
+        let id = owned();
+        let button = conversation::to_end(app, read.unread.len(), move |app, tx| to_bottom(app, &id, tx));
+        row().pin(Some(0.0), None, Some(0.0), Some(sizes::SPACE_3)).justify_center().child(button)
+    });
+    whole.child(area).children(latest)
 }
 
 /// What the search marks in one line.
@@ -285,7 +498,7 @@ impl Marks<'_> {
     }
 }
 
-fn line(app: &Atrium, id: &str, at: usize) -> El {
+fn line(app: &Atrium, id: &str, at: usize, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let (Some(run), Some(view)) = (find_run(app, id), app.room.views.get(id)) else { return el() };
     let Some(line) = view.lines.get(at) else { return typing(app, id, view, theme) };
@@ -297,7 +510,7 @@ fn line(app: &Atrium, id: &str, at: usize) -> El {
         Line::Unlock(_) => unlock(app, id, view, post, &marks),
         Line::Relay(_, takers) => relay(app, id, view, post, takers, true, &marks),
         Line::KoTaken(_, takers) => relay(app, id, view, post, takers, false, &marks),
-        Line::Message { follows, .. } => return message(app, run, view, post, *follows, &marks).pt(if *follows { 0.0 } else { GAP }),
+        Line::Message { follows, .. } => return message(app, run, view, post, *follows, &marks, cx).pt(if *follows { 0.0 } else { GAP }),
     };
     col().w_full().pt(GAP).child(drawn)
 }
@@ -330,7 +543,7 @@ fn event(app: &Atrium, id: &str, view: &View, post: &TeamPost, marks: &Marks) ->
         let words = digits(rich(whole, vec![faded])).font(sizes::SMALL).color(ink).wrap().align(Align::Center);
         return between(marks.on(0, words, theme), theme);
     }
-    let open = view.unfolded.contains(&post.id);
+    let open = view.unfolded.contains(&(post.id, 0)) || view.find.is_some();
     let words = text(said.clone()).font(sizes::SMALL).color(ink).wrap().align(Align::Center).shrink().min_w(0.0);
     let words = if open { words } else { words.max_lines(2) };
     let time = digits(text(time).font(sizes::SMALL)).color(ink.alpha(0.8));
@@ -346,17 +559,17 @@ fn event(app: &Atrium, id: &str, view: &View, post: &TeamPost, marks: &Marks) ->
         .hover_fill(c.tint_1)
         .focus_ring(2.0, 0.0, c.focus);
     let body = body.child(marks.on(0, words, theme)).child(time).help(if open { t().teams.salon.show_less } else { t().teams.salon.show_more });
-    between(headless::Button::new(body).label(said).on_press(fold(id, post.id)).build().expanded(open), theme)
+    between(headless::Button::new(body).label(said).on_press(fold(id, post.id, 0)).build().expanded(open), theme)
 }
 
-/// Folds or unfolds what a post says.
-fn fold(run: &str, post: u64) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+/// Folds or unfolds a part of what a post says.
+fn fold(run: &str, post: u64, part: usize) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
     let run = run.to_owned();
     move |app: &mut Atrium, _: &mut Tx| {
         if let Some(view) = app.room.views.get_mut(&run)
-            && !view.unfolded.remove(&post)
+            && !view.unfolded.remove(&(post, part))
         {
-            view.unfolded.insert(post);
+            view.unfolded.insert((post, part));
         }
     }
 }
@@ -420,7 +633,8 @@ fn relay(app: &Atrium, id: &str, view: &View, post: &TeamPost, takers: &[String]
     between(line.child(digits(text(format!("· {}", clock(app, post.at))).font(sizes::SMALL)).color(ink.alpha(0.8))), theme)
 }
 
-fn message(app: &Atrium, run: &TeamRun, view: &View, post: &TeamPost, follows: bool, marks: &Marks) -> El {
+fn message(app: &Atrium, run: &TeamRun, view: &View, post: &TeamPost, follows: bool, marks: &Marks, cx: &mut Cx<Atrium>) -> El {
+    let Some(said) = message_of(app, post, &view.people) else { return el() };
     let theme = &app.look.theme;
     let c = &theme.colors;
     let id = &run.id;
@@ -428,7 +642,7 @@ fn message(app: &Atrium, run: &TeamRun, view: &View, post: &TeamPost, follows: b
     let person = view.people.iter().find(|person| !mine && Some(&person.id) == post.from.as_ref());
     let opens = person.filter(|person| person.session.is_some() || person.script.is_some());
     let time = |size: f32| digits(text(clock(app, post.at)).font(TextStyle::new(size, sizes::REGULAR).lh(size * sizes::LEADING)).color(c.text_faint));
-    let name = author(app, post, &view.people);
+    let name = said.author.clone();
 
     let side = if follows {
         // the time comes with the pointer
@@ -451,48 +665,126 @@ fn message(app: &Atrium, run: &TeamRun, view: &View, post: &TeamPost, follows: b
 
     let mut body = col().grow(1.0).min_w(0.0).gap(2.0);
     if !follows {
-        let mut said = marks.on(0, text(name).font(sizes::STRONG).color(c.text), theme);
+        let mut name = marks.on(0, text(name).font(sizes::STRONG).color(c.text), theme);
         if let Some(person) = opens {
-            said = said.key(format!("name-{}", post.id)).cursor(Cursor::Pointer).on_press(open_person(id, &person.id));
+            name = name.key(format!("name-{}", post.id)).cursor(Cursor::Pointer).on_press(open_person(id, &person.id));
         }
-        body = body.child(row().w_full().gap(8.0).items_baseline().child(said).child(time(sizes::TEXT_XS)));
+        body = body.child(row().w_full().gap(8.0).items_baseline().child(name).child(time(sizes::TEXT_XS)));
     }
-    let words = words_of(post, &view.people);
+    let draft = run_draft(id);
+    let of = source(&draft, &run.team_name);
     if is_script(post, &view.people) {
         let key = prose_key(id, post);
-        // unfolded by the search, so that what it found is in sight
-        let whole = view.unfolded.contains(&post.id);
+        // whole while the search is open, so that what it found is in sight
+        let whole = view.find.is_some();
         body = body.child(col().w_full().pt(4.0).child(match post_outcome(run, post) {
             Some(outcome) => script::result(&key, outcome, marks.of(1, theme), whole, theme),
-            None => script::written(&key, &words, marks.of(1, theme), whole, theme),
+            None => script::written(&key, &said.text, marks.of(1, theme), whole, theme),
         }));
-    } else if post.text.as_ref().is_some_and(|text| !text.is_empty()) {
-        body = body.children(prose(app, id, view, post, &words, marks));
+    } else {
+        let parts = parts(app, id, post, &said, &view.people);
+        if !parts.is_empty() {
+            let called = called(app, &view.people);
+            let lead = lead_of(app, id);
+            let mut first = 1;
+            let words = parts.iter().enumerate().map(|(at, (key, part))| {
+                let start = first;
+                if !marks.found.is_empty() {
+                    first += texts(app, key, part).len();
+                }
+                let found = marks.found.iter().filter(|found| (start..first).contains(&found.block));
+                let found = found.map(|found| Mark { block: found.block - start, range: found.range.clone(), current: Some(found) == marks.current });
+                let prose = Prose::new(key, part).mentions(&called).paths(mine).marks(found);
+                let prose = if let Some(lead) = &lead { prose.run_in(lead) } else { prose };
+                long(app, id, view, (post.id, at), part, prose.build(app)).pt(if at > 0 { 14.0 } else { 0.0 })
+            });
+            let words = col().w_full().min_w(0.0).children(words.collect::<Vec<_>>());
+            body = body.child(message::layer(app, of, Some(&said), words, cx));
+        }
     }
-    if let Some(sent) = post.files.as_ref().filter(|files| !files.is_empty()) {
-        body = body.child(files::cards(app, &format!("file-{id}-{}", post.id), sent, post.text.as_deref().unwrap_or_default()));
+    body = body.children(sent(app, run, view, post, person, cx));
+    // the server keeps so much of a report: the rest is where it was written
+    let rest = post.cut.then(|| view.people.iter().find(|person| person.id == post.from.as_deref().unwrap_or(LEAD))).flatten();
+    if let Some(from) = rest {
+        let words = (t().teams.salon.continues)(&from.name);
+        let reaches = from.session.is_some() || from.script.is_some();
+        let line = row().key(format!("rest-{}", post.id)).w_fit().mt(4.0).gap(4.0).items_center().radius(sizes::RADIUS_XS).hover_group().focus_ring(2.0, 2.0, c.focus);
+        let line = line.child(more(&words, theme)).child(icons::sized(icons::chevron_right(), sizes::ICON_XS).color(c.text_muted).group_color(c.text));
+        let line = if reaches { line.cursor(Cursor::Pointer) } else { line };
+        body = body.child(headless::Button::new(line).label(words).disabled(!reaches).on_press(open_person(id, &from.id)).build());
     }
-    row().w_full().gap(12.0).items_start().hover_group().child(side).child(body)
+    let buttons = row().pin(None, Some(0.0), Some(0.0), None).radius(sizes::RADIUS_MD).fill(c.field).group_opacity(0.0, 1.0);
+    let buttons = buttons.child(message::buttons(app, of, &said, true, cx));
+    row().w_full().gap(12.0).items_start().hover_group().hover_group_focus().child(side).child(body).child(buttons)
 }
 
-/// Words in Markdown, folded when they are long.
-fn prose(app: &Atrium, id: &str, view: &View, post: &TeamPost, words: &str, marks: &Marks) -> Vec<El> {
-    let c = &app.look.theme.colors;
-    let people: Vec<String> = view.people.iter().filter(|person| person.script.is_none()).map(|person| person.name.clone()).chain([my_name(app)]).collect();
-    let key = prose_key(id, post);
-    let found = marks.found.iter().filter(|found| found.block > 0);
-    let found = found.map(|found| Mark { block: found.block - 1, range: found.range.clone(), current: Some(found) == marks.current });
-    let body = Prose::new(&key, words).mentions(&people).marks(found).build(app);
-    if words.encode_utf16().count() <= LONG {
-        return vec![body];
+/// What goes with a message: what the user gave, a page, a card of what was done, pictures made, files.
+fn sent(app: &Atrium, run: &TeamRun, view: &View, post: &TeamPost, person: Option<&Person>, cx: &mut Cx<Atrium>) -> Vec<El> {
+    // what is posted in a room is kept on this computer, whoever sent it
+    let here = "";
+    let key = format!("file-{}-{}", run.id, post.id);
+    let mut all = vec![];
+    let apart = |body: El| col().w_full().min_w(0.0).py(sizes::SPACE_2).child(body);
+    if let Some(images) = post.images.as_ref().filter(|images| !images.is_empty()) {
+        all.push(apart(media::user_pictures(app, &format!("pictures-{}-{}", run.id, post.id), here, images).justify_start()));
     }
-    let open = view.unfolded.contains(&post.id);
+    if let Some(given) = post.uploads.as_ref().filter(|given| !given.is_empty()) {
+        let cards = given.iter().enumerate().map(|(at, file)| conversation::given(app, &format!("{key}-given-{at}"), here, file, text(file.name.clone())));
+        all.push(apart(row().w_full().flex_wrap().items_start().gap(sizes::SPACE_2).children(cards.collect::<Vec<_>>())));
+    }
+    if let Some(page) = &post.page {
+        let copy = page_copy(page.bundle.as_deref(), page.stored.as_deref(), here);
+        let title = conversation::page_title(&page.title, &page.url);
+        // its link opens beside the room, in the panel of the session that leads
+        let lead = lead_of(app, &run.id).unwrap_or_default();
+        all.push(apart(conversation::published(app, &key, &lead, copy, &page.url, &title, text(title.clone()))));
+    }
+    let files = post.files.as_deref().unwrap_or_default();
+    if let Some(card) = &post.result {
+        let version = view.cards.get(&post.id).copied().unwrap_or(ResultVersion { version: 1, replaced: false });
+        all.push(apart(result::card(app, here, &key, files, card, version)));
+    } else if let Some(generated) = post.generated.as_ref().filter(|_| !files.is_empty()) {
+        let session = person.and_then(|person| person.session.as_deref()).unwrap_or(here);
+        all.push(apart(media::sent_pictures(app, cx, &key, session, files, generated)));
+    } else if files.len() > 1 && files.iter().all(result::is_visual) {
+        all.push(apart(result::strip(app, here, &key, files, &[])));
+    } else if !files.is_empty() {
+        let caption = post.text.as_deref().unwrap_or_default();
+        let cards = files.iter().enumerate().map(|(at, file)| conversation::sent(app, &format!("{key}-{at}"), here, file, caption));
+        all.push(apart(row().w_full().flex_wrap().items_start().gap(sizes::SPACE_2).children(cards.collect::<Vec<_>>())));
+    }
+    all
+}
+
+/// The words of a small button under a message.
+fn more(words: &str, theme: &Theme) -> El {
+    let c = &theme.colors;
+    text(words.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).lh(18.0)).color(c.text_muted).group_color(c.text)
+}
+
+/// A part of a message, folded when it is long: not while a search looks in it, nor once the keyboard is in it.
+fn long(app: &Atrium, id: &str, view: &View, (post, at): (u64, usize), words: &str, body: El) -> El {
+    let theme = &app.look.theme;
+    let whole = col().key(format!("part-{post}-{at}")).w_full().min_w(0.0);
+    let searching = view.find.is_some();
+    if words.encode_utf16().count() <= LONG || searching {
+        return whole.child(body);
+    }
+    let open = view.unfolded.contains(&(post, at));
     let said = if open { t().teams.salon.show_less } else { t().teams.salon.show_more };
-    let words = text(said).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).lh(18.0)).color(c.text_muted).group_color(c.text);
-    let more = row().key(format!("fold-{}", post.id)).w_fit().radius(sizes::RADIUS_XS).hover_group().cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).child(words);
-    let more = headless::Button::new(more).label(said).on_press(fold(id, post.id)).build().expanded(open);
-    let body = if open { col().w_full().child(body) } else { col().w_full().max_h(FOLDED).clip_soft(0.0).mask_fade_y(0.0, FOLDED * 0.3).child(body) };
-    vec![body, more]
+    let button = row().key(format!("fold-{post}-{at}")).w_fit().radius(sizes::RADIUS_XS).hover_group().cursor(Cursor::Pointer).focus_ring(2.0, 2.0, theme.colors.focus);
+    let button = headless::Button::new(button.child(more(said, theme))).label(said).on_press(fold(id, post, at)).build().expanded(open);
+    let run = id.to_owned();
+    let body = col().w_full().child(body).on_focus_within_change(move |app: &mut Atrium, within, tx: &mut Tx| {
+        if within
+            && tx.focus_visible()
+            && let Some(view) = app.room.views.get_mut(&run)
+        {
+            view.unfolded.insert((post, at));
+        }
+    });
+    let body = if open { body } else { body.max_h(FOLDED).clip_soft(0.0).mask_fade_y(0.0, FOLDED * 0.3) };
+    whole.gap(2.0).child(body).child(button)
 }
 
 /// Who is at work, and three dots that beat.

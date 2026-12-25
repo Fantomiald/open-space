@@ -3,14 +3,11 @@
 
 use std::rc::Rc;
 
-use atrium_core::help::format::short_count;
 use atrium_core::help::platform;
 use atrium_core::protocol::{ClientMessage, MemberStep, PullRequestLink, Session, SessionState, TeamRun};
 use atrium_core::rules::js;
 use atrium_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
-use atrium_core::state::desk::PanelView;
 use atrium_core::state::layout::out::OutTarget;
-use atrium_core::state::list::labels::locale;
 use atrium_core::state::teams::runs::{RunReason, RunState, failed_member, run_progress, run_sessions, run_state, script_runs};
 use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, HasPopup, Key, KeyEvent, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
@@ -26,7 +23,7 @@ use crate::kit::{Dialog, Field, Tone, digits, icon_button};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::rail;
 use crate::screens::shared::marks::pull_request_pill;
-use crate::screens::window::{out, tabs};
+use crate::screens::window::{out, session as session_window, tabs};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
@@ -59,15 +56,15 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let mut rows = col().w_full().px(14.0).gap(3.0);
     if in_tabs {
         let named = shown.view.rename.as_ref().map(|edit| row().grow(1.0).child(row().w(320.0).max_w_full().child(name_field(&shown.run.id, edit).build(theme))));
-        let bar = row().w_full().h(tabs::HEIGHT).gap(8.0).items_center().child(named.unwrap_or_else(|| tabs::bar(app, shown.from, false, cx))).child(controls(app, shown));
+        let bar = row().w_full().h(tabs::HEIGHT).gap(8.0).items_center().child(named.unwrap_or_else(|| tabs::bar(app, shown.from, false, cx))).child(controls(app, shown, cx));
         let said = if two { col().gap(3.0).child(first).child(crew.w_full().justify_between()) } else { col().child(first.child(crew)) };
         let said = said.w_full().pl(4.0).pr(6.0);
         let heading = el().absolute(0.0, 0.0).size(1.0, 1.0).role("heading").label(name_of(shown.run));
         rows = col().w_full().pl(8.0).pr(4.0).gap(4.0).child(heading).child(bar).child(if behind { said.opacity(BEHIND) } else { said });
     } else if two {
-        rows = rows.child(first.child(controls(app, shown))).child(crew.w_full().justify_between());
+        rows = rows.child(first.child(controls(app, shown, cx))).child(crew.w_full().justify_between());
     } else {
-        rows = rows.child(first.child(crew).child(controls(app, shown)));
+        rows = rows.child(first.child(crew).child(controls(app, shown, cx)));
     }
     // the tabs are as clear in every window
     if behind && !in_tabs {
@@ -221,7 +218,7 @@ fn zoom(app: &mut Atrium, session: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.zoom((!zoomed).then_some(session)));
 }
 
-/// Those that need the user, failed or are at work, how many are done, what is quick to know, and the tabs of a narrow room.
+/// Those that need the user, failed or are at work, how many are done, what is quick to know, and Git.
 fn crew_row(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>, layer: &mut Vec<El>) -> El {
     let id = &shown.run.id;
     let width = shown.width;
@@ -238,18 +235,7 @@ fn crew_row(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>, layer: &mut Vec<El
     }
     line = line.child(count(app, shown, &crew, cx, layer));
     let quick = quick(app, shown, width <= TIGHT || (width <= CROWDED && groups > 1), cx, layer);
-    let mut all = row().key("crew").gap(8.0).items_center().child(line).children(quick);
-    if !shown.split {
-        let on = shown.side == PanelView::Flow && shown.flow;
-        let words = &t().session.feed;
-        let session = shown.from.to_owned();
-        let tabs = [("thread", words.conversation, icons::message()), ("flow", words.flow_tab, icons::pipeline())];
-        let faces = tabs.into_iter().map(|(name, label, icon)| super::Tab { name, label: label.to_owned(), icon, count: 0, live: false }).collect();
-        all = all.child(super::tabs(&format!("room-tabs-{id}"), words.tabs, faces, usize::from(on), false, &app.look.theme, move |app, at, tx| {
-            app.act(tx, |desk| desk.set_panel(&session, if at == 0 { PanelView::Thread } else { PanelView::Flow }));
-        }));
-    }
-    all
+    row().key("crew").gap(8.0).items_center().child(line).children(quick).child(session_window::git_button(app, &shown.lead.id, cx))
 }
 
 /// Some of the crew that stand alike: their marks, and the name of one alone or how many they are.
@@ -377,18 +363,16 @@ fn member(app: &Atrium, id: &str, person: &Person, own: Option<&Session>, state:
     headless::Button::new(body).label(label).disabled(!reaches).on_press(press).build().role("menuitem")
 }
 
-/// The branch of the run, the pull requests of its sessions and the lines changed. With other windows beside, all but the
+/// The branch of the run and the pull requests of its sessions. With other windows beside, all but the
 /// first are behind how many they are. `few`: there is room for the pull requests alone.
 fn quick(app: &Atrium, shown: &Shown, few: bool, cx: &mut Cx<Atrium>, layer: &mut Vec<El>) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let id = &shown.run.id;
-    let (files, added, removed) = shown.view.changes;
     let branch = shown.lead.worktree.as_ref().filter(|_| !few);
-    let changed = files > 0 && !few;
     let pulls: Vec<_> =
         run_sessions(shown.run, app.state.sessions()).into_iter().filter_map(|own| Some((own.id.as_str(), own.pull_requests.as_deref().filter(|all| !all.is_empty())?))).collect();
-    let folds = shown.several && usize::from(branch.is_some()) + pulls.len() + usize::from(changed) > 2;
+    let folds = shown.several && usize::from(branch.is_some()) + pulls.len() > 2;
     let mut chips: Vec<El> = vec![];
     // the cards of the pull requests, over the list they may be opened from
     let mut cards = vec![];
@@ -400,24 +384,6 @@ fn quick(app: &Atrium, shown: &Shown, few: bool, cx: &mut Cx<Atrium>, layer: &mu
     for (session, all) in pulls {
         let folded = folds && !chips.is_empty();
         chips.extend(pill(app, id, session, folded, all, cx, &mut cards));
-    }
-    if changed {
-        let count = |sign: &str, count: u64, ink: Color| text(format!("{sign}{}", short_count(locale(), count))).font(CODE).color(ink);
-        let label = (t().session.changes.line_counts)(added as f64, removed as f64);
-        let session = shown.from.to_owned();
-        let on = shown.asked == PanelView::Changes;
-        let mut chip = row().key(format!("room-changes-{id}")).h(20.0).px(6.0).gap(7.0).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).hover_fill(c.tint_2);
-        if on {
-            chip = chip.fill(c.tint_2);
-        }
-        let chip = chip.focus_ring(2.0, 2.0, c.focus).help(label.clone()).child(count("+", added, c.reply)).child(count("−", removed, c.error));
-        chips.push(
-            headless::Button::new(chip)
-                .label(label)
-                .pressed(on)
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.set_panel(&session, PanelView::Changes)))
-                .build(),
-        );
     }
     if folds {
         let rest = chips.split_off(1);
@@ -475,13 +441,13 @@ fn large(icon: El, ink: Color, over: Color) -> El {
     row().center().child(icons::sized(icon, sizes::ICON_MD).color(ink).group_color(over))
 }
 
-fn controls(app: &Atrium, shown: &Shown) -> El {
+fn controls(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
     let id = &shown.run.id;
     let resting = run_state(Some(shown.run), app.state.sessions(), app.state.store.seen()) == RunState::Resting;
-    let mut controls = row().key("controls").pl(4.0).gap(4.0);
+    let mut controls = row().key("controls").pl(4.0).gap(4.0).child(session_window::tools_button(app, &shown.lead.id, cx));
     if !resting && allowed(app, "haltTeamRun") {
         let halted = shown.run.halted == Some(true);
         let run = &t().teams.run;

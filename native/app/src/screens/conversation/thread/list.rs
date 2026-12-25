@@ -124,10 +124,10 @@ pub(super) fn plan(app: &Atrium, spot: &Spot) -> Plan {
 }
 
 /// The places of the messages as they are written, by the key of their row: what the links copied from them are read in.
-type Sources = Rc<RefCell<BTreeMap<String, (usize, String)>>>;
+pub type Sources = Rc<RefCell<BTreeMap<String, (usize, String)>>>;
 
 /// A selection over several messages, its links with their addresses.
-fn copied_across(selection: &TextSelection, sources: &Sources) -> Option<String> {
+pub fn copied_across(selection: &TextSelection, sources: &Sources) -> Option<String> {
     let sources = sources.borrow();
     let mut read: Vec<&(usize, String)> = vec![];
     for text in selection.texts() {
@@ -157,23 +157,40 @@ pub fn copy_selected(app: &mut Atrium, words: &str, tx: &mut Tx) {
     });
 }
 
-/// Who said the passage selected, empty when several did; none when it starts or ends outside of a message.
-fn said_by(app: &Atrium, spot: &Spot, selection: &TextSelection) -> Option<String> {
+/// Who said the passage selected, empty when several did; none when it starts or ends outside of a message. `author`: the
+/// message a text is of, and who said it.
+pub fn one_author(selection: &TextSelection, author: impl Fn(&SelectedText) -> Option<(u64, String)>) -> Option<String> {
     let mut touched = selection.texts().iter().filter(|text| text.is_selected());
-    let name = speaker(app, &spot.session);
-    let author = |text: &SelectedText| {
-        let row = text.path().split('/').find_map(|part| part.strip_prefix("row-")?.parse::<u32>().ok())?;
-        let line = app.thread.view(spot)?.lines.iter().find(|line| line.name == row)?;
-        let Row::Item(at) = entries(app, spot).get(line.entry)? else { return None };
-        Message::of_item(app.state.items(&spot.session).get(*at)?, &name).map(|message| (message.id, message.author))
-    };
     let first = author(touched.next()?)?;
     let last = touched.next_back().map_or_else(|| Some(first.clone()), author)?;
     Some(if first.0 == last.0 { first.1 } else { String::new() })
 }
 
-/// Hears the selection: once the pointer is let go, what can be done with it shows over it.
+fn said_by(app: &Atrium, spot: &Spot, selection: &TextSelection) -> Option<String> {
+    let name = speaker(app, &spot.session);
+    one_author(selection, |text| {
+        let row = text.path().split('/').find_map(|part| part.strip_prefix("row-")?.parse::<u32>().ok())?;
+        let line = app.thread.view(spot)?.lines.iter().find(|line| line.name == row)?;
+        let Row::Item(at) = entries(app, spot).get(line.entry)? else { return None };
+        Message::of_item(app.state.items(&spot.session).get(*at)?, &name).map(|message| (message.id, message.author))
+    })
+}
+
 fn selected(app: &mut Atrium, spot: &Spot, change: &SelectionChange, sources: &Sources, tx: &mut Tx) {
+    let name = speaker(app, &spot.session);
+    heard(app, rows::spoken(spot, &name), &spot.list(), |app, selection| said_by(app, spot, selection), change, sources, tx);
+}
+
+/// Hears the selection made in `list`: once the pointer is let go, what can be done with it shows over it.
+pub fn heard(
+    app: &mut Atrium,
+    of: message::Source,
+    list: &str,
+    said_by: impl Fn(&Atrium, &TextSelection) -> Option<String>,
+    change: &SelectionChange,
+    sources: &Sources,
+    tx: &mut Tx,
+) {
     let let_go = !change.dragging() && std::mem::take(&mut app.thread.dragging);
     app.thread.dragging |= change.dragging();
     let Some(selection) = change.selection().filter(|_| !change.dragging()) else {
@@ -184,11 +201,8 @@ fn selected(app: &mut Atrium, spot: &Spot, change: &SelectionChange, sources: &S
         return;
     };
     let words = copied_across(selection, sources).unwrap_or_else(|| selection.text().to_owned());
-    match said_by(app, spot, selection) {
-        Some(author) => {
-            let name = speaker(app, &spot.session);
-            message::pick(app, rows::spoken(spot, &name), &spot.list(), selection, &words, &author, tx);
-        }
+    match said_by(app, selection) {
+        Some(author) => message::pick(app, of, list, selection, &words, &author, tx),
         None => {
             message::unpick(app);
         }
@@ -226,7 +240,7 @@ pub(super) fn back(app: &Atrium, session: &str) -> El {
 }
 
 /// The keys that scroll the conversation when it has the keyboard, as a page does.
-fn scroll_key(app: &mut Atrium, list: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub fn scroll_key(app: &mut Atrium, list: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
         // to what is offered for the passage selected
         Key::Tab => return !event.mods.shift && tx.focused() == Some(list) && message::into_bubble(app, list, tx),
@@ -255,10 +269,15 @@ fn to_bottom(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
 /// The button to go down: what came since, or a round one when there is only more below.
 fn latest(app: &Atrium, spot: &Spot) -> Option<El> {
     let view = app.thread.view(spot).filter(|view| view.below)?;
+    let spot = spot.clone();
+    Some(to_end(app, view.unread.len(), move |app, tx| to_bottom(app, &spot, tx)))
+}
+
+/// The same, which does `press`: `unread` messages came since.
+pub fn to_end(app: &Atrium, unread: usize, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.feed;
-    let spot = spot.clone();
     let button = row()
         .key("latest")
         .role("button")
@@ -266,10 +285,10 @@ fn latest(app: &Atrium, spot: &Spot) -> Option<El> {
         .cursor(rune::Cursor::Pointer)
         .items_center()
         .fill(c.field)
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| to_bottom(app, &spot, tx));
+        .on_press(press);
     let button = theme.overlay.iter().fold(button, |button, &shadow| button.box_shadow(shadow));
-    let button = if !view.unread.is_empty() {
-        let said = (words.unread)(view.unread.len() as f64);
+    let button = if unread > 0 {
+        let said = (words.unread)(unread as f64);
         button
             .label(said.clone())
             .px(sizes::SPACE_3)
@@ -290,7 +309,7 @@ fn latest(app: &Atrium, spot: &Spot) -> Option<El> {
             .hover_fill(c.node)
             .child(icons::sized(icons::chevron_down(), sizes::ICON_MD).color(c.text))
     };
-    Some(ring(button, theme))
+    ring(button, theme)
 }
 
 /// Turns to come: the user's bubble, then lines of an answer.
@@ -306,7 +325,7 @@ fn loading(app: &Atrium) -> El {
 
 /// What the list says of itself comes while it is drawn. The view changes at the next frame (`Thread::poll`), never in
 /// that one: Rune fails when the button to go down leaves as the list changes the rows it has built.
-fn noted(app: &mut Atrium, window: &Option<String>, changed: bool) -> bool {
+pub fn noted(app: &mut Atrium, window: &Option<String>, changed: bool) -> bool {
     if changed {
         app.thread.moved.insert(window.clone());
         if let Some(waker) = &app.waker {

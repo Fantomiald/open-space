@@ -1,7 +1,9 @@
 //! Who takes part in a run and what its conversation tells, before any drawing (`peopleOf`, `eventText` and what
 //! `Thread` leaves out in `src/command/TeamSalon.tsx`).
 
+use atrium_core::help::format::without_marks;
 use atrium_core::protocol::{KoPolicy, LibraryAgent, MemberStep, PostKind, Session, Team, TeamMember, TeamPost, TeamRun, TeamRunMember, TeamWait, Verdict};
+use atrium_core::rules::plain_formats::without_formats;
 use atrium_core::state::list::labels::{is_running, state_label};
 use atrium_core::state::list::queue::{AttentionKind, Seen, attention_kind};
 use atrium_core::state::teams::agents::agent_of;
@@ -34,6 +36,8 @@ pub struct Person {
     /// its agent of the library
     pub agent: Option<String>,
     pub blocked: Vec<String>,
+    /// what blocks it was told before
+    pub blocked_again: bool,
     /// why it gave a KO
     pub ko: Option<String>,
     /// an agent is on its KO
@@ -101,6 +105,7 @@ pub fn people_of(run: &TeamRun, team: Option<&Team>, agents: &[LibraryAgent]) ->
             pause: known_as.and_then(|own| own.wait.as_ref()).map(wait_name),
             agent,
             blocked: member.blocked.clone().unwrap_or_default(),
+            blocked_again: member.blocked_again == Some(true),
             ko,
             taken,
             holds,
@@ -229,7 +234,7 @@ impl Line {
     }
 }
 
-fn speaks(post: &TeamPost) -> bool {
+pub fn speaks(post: &TeamPost) -> bool {
     match post.kind {
         PostKind::Say | PostKind::Message | PostKind::User => true,
         PostKind::SentBack => post.text.as_ref().is_some_and(|text| !text.is_empty()),
@@ -332,6 +337,6 @@ pub fn event_text(post: &TeamPost, people: &[Person]) -> String {
         PostKind::Continued => words.continued.to_owned(),
         PostKind::Ko => (words.ko)(who, text),
         PostKind::Seat => (words.seat)(who, text),
-        _ => (words.failed)(who, text),
+        _ => (words.failed)(who, &without_marks(&without_formats(text))),
     }
 }

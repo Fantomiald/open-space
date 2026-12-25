@@ -18,6 +18,7 @@ use crate::kit::{Button, icon_button};
 use crate::screens::accounts::claude;
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, menu_under};
+use crate::screens::pipelines::room;
 use crate::theme::sizes;
 use crate::{Atrium, MAIN, Panel, Place, icons};
 
@@ -107,9 +108,12 @@ fn links(app: &Atrium, id: &str) -> Vec<String> {
     urls.filter(|url| claude_page_links(url).first() == Some(url)).map(str::to_owned).collect()
 }
 
-/// The pages the session published, then the links kept from when they were pasted here.
+/// The pages of the room of its run, when that is what shows of the session, those it published, then the links kept from
+/// when they were pasted here.
 fn listed(app: &Atrium, id: &str) -> Vec<PublishedPage> {
-    let mut pages = published_pages(app.state.items(id), id);
+    let mut pages = room::pages(app, id);
+    let own = published_pages(app.state.items(id), id);
+    pages.extend(own.into_iter().filter(|page| !pages.iter().any(|known| known.url == page.url)).collect::<Vec<_>>());
     for url in links(app, id) {
         if !pages.iter().any(|page| page.url == url) {
             pages.push(PublishedPage { url, title: String::new(), copy: None });

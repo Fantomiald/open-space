@@ -146,6 +146,8 @@ struct Shown<'a> {
     detached: bool,
     /// it is one of several
     several: bool,
+    /// drawn in the room of its run, which has a conversation and a cross of its own
+    room: bool,
     active: bool,
     run: Option<&'a TeamRun>,
     /// those at work first, then the others, the last one first
@@ -155,12 +157,12 @@ struct Shown<'a> {
 impl Shown<'_> {
     /// The panel is beside the conversation.
     fn split(&self) -> bool {
-        self.roomy && self.side && !self.window.full
+        self.roomy && self.side && (self.room || !self.window.full)
     }
 
     /// The panel takes the place of the conversation, though there is room for both.
     fn expanded(&self) -> bool {
-        self.roomy && self.side && self.window.full
+        self.roomy && self.side && !self.room && self.window.full
     }
 
     fn working_agents(&self) -> usize {
@@ -233,6 +235,7 @@ fn shown<'a>(app: &'a Atrium, id: &'a str, window_key: Option<&str>) -> Option<S
         roomy,
         detached,
         several: !detached && app.state.desk.shown().len() > 1,
+        room: false,
         active: detached || app.state.desk.focused() == Some(id),
         run,
         agents,
@@ -469,10 +472,7 @@ impl Panel for SessionWindow {
         }
         let team = shown.session.team.as_ref().map(|_| room::bar(app, id, cx));
         window = window.child(head::head(app, &shown, cx)).child(col().w_full().children(team)).child(body(app, &shown, cx));
-        if let Some(height) = terminal_height(app, &shown, cx) {
-            window = window.child(col().key(format!("terminal-{id}")).w_full().h(height).child(terminal::Terminal::of(app, id, cx)));
-        }
-        takes_tabs(app, &shown, window.child(message_box::drop_overlay(app, id, cx)))
+        takes_tabs(app, &shown, window.children(terminal_of(app, shown.session, cx)).child(message_box::drop_overlay(app, id, cx)))
     }
 }
 
@@ -481,11 +481,27 @@ fn takes_tabs(app: &Atrium, shown: &Shown, window: El) -> El {
     if shown.detached { window } else { window.children(tabs_open::landing(app, shown.id)) }
 }
 
-/// How high the terminal of this session is, while its panel is open and its computer has one.
-fn terminal_height(app: &Atrium, shown: &Shown, cx: &Cx<Atrium>) -> Option<f32> {
-    let tabs = &app.state.workspace.tabs;
-    let there = tabs.shown(shown.id) && (tabs.available() || shown.session.machine.is_some());
-    there.then(|| (tabs.height() as f32).min(cx.window_size().1 * TERMINAL))
+/// The terminal of this session, while its panel is open and its computer has one.
+pub fn terminal_of(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> Option<El> {
+    let (tabs, id) = (&app.state.workspace.tabs, &session.id);
+    let there = tabs.shown(id) && (tabs.available() || session.machine.is_some());
+    let height = (tabs.height() as f32).min(cx.window_size().1 * TERMINAL);
+    there.then(|| col().key(format!("terminal-{id}")).w_full().h(height).child(terminal::Terminal::of(app, id, cx)))
+}
+
+/// The tool looked at in the room of a run, `lead` being the session that leads it; the conversation when it has no such
+/// tool.
+pub fn room_view(app: &Atrium, lead: &Session) -> PanelView {
+    let view = asked_view(app, lead);
+    if tabs::all(app, lead).iter().any(|tool| tool.view == view) { view } else { PanelView::Thread }
+}
+
+/// The tabs over the panel of a room, `width` wide, beside its conversation (`split`) or in its place.
+pub fn room_tabs(app: &Atrium, lead: &Session, split: bool, several: bool, width: f32) -> El {
+    let Some(window) = app.session_window.windows.get(&lead.id) else { return el() };
+    let view = PanelView::Flow;
+    let shown = Shown { id: &lead.id, session: lead, window, view, side: true, roomy: split, detached: false, several, room: true, active: true, run: None, agents: vec![] };
+    tabs::bar(app, &shown, width)
 }
 
 /// The conversation, or the panel in its place, and the panel beside it. The elements around the conversation are the

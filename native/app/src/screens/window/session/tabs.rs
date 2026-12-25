@@ -1,7 +1,7 @@
 //! The tools of a session (what it changed, its files, its browsers, a simulator, the Mac's apps, its pages, its run)
 //! and the tabs of those open, over the panel (`src/command/useToolTabs.tsx`, `SessionTabs.tsx`).
 
-use atrium_core::protocol::{ComputerPhase, Session};
+use atrium_core::protocol::{ComputerPhase, Session, TeamRun};
 use atrium_core::rules::providers::{Capability, provider_can};
 use atrium_core::state::desk::{PanelView, TeamView};
 use atrium_core::state::list::labels::is_running;
@@ -18,6 +18,7 @@ use crate::kit::buttons::icon_button;
 use crate::kit::digits;
 use crate::screens::git;
 use crate::screens::menus::{Item, MenuItems, menu_under};
+use crate::screens::pipelines::room;
 use crate::screens::shared::marks::can;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
@@ -122,8 +123,10 @@ pub(super) fn key_of(app: &Atrium, id: &str, view: &PanelView) -> Option<String>
 
 impl Tools {
     pub fn of(app: &Atrium, session: &Session) -> Self {
-        let id = &session.id;
-        Self { all: all(app, session), view: super::asked_view(app, session), lane: chosen_lane(app, id), opened: app.state.workspace.left_off.tools(id).to_vec() }
+        let (id, all, view) = (&session.id, all(app, session), super::asked_view(app, session));
+        // in the room of its run, that is what is beside the conversation when nothing else is
+        let view = if room_of(app, session).is_some() && !all.iter().any(|tool| tool.view == view) { PanelView::Flow } else { view };
+        Self { all, view, lane: chosen_lane(app, id), opened: app.state.workspace.left_off.tools(id).to_vec() }
     }
 
     fn is_current(&self, tool: &Tool) -> bool {
@@ -154,8 +157,13 @@ impl Tools {
     }
 }
 
+/// The run whose room is what shows of this session.
+fn room_of<'a>(app: &'a Atrium, session: &Session) -> Option<&'a TeamRun> {
+    run_of(app, session).filter(|run| app.state.desk.ui().team_view(&run.id) == TeamView::Salon)
+}
+
 /// The tools of a session, in their order. Its run comes first in the conversation of its group, last in its own.
-fn all(app: &Atrium, session: &Session) -> Vec<Tool> {
+pub(super) fn all(app: &Atrium, session: &Session) -> Vec<Tool> {
     let (store, id) = (&app.state.store, &session.id);
     let (short, words) = (&t().focus.tabs, &t().session.browser);
     let machine = session.machine.as_deref();
@@ -192,19 +200,21 @@ fn all(app: &Atrium, session: &Session) -> Vec<Tool> {
         tools.push(Tool { live: touched, ..Tool::new(PanelView::Simulator, short.simulator, icons::phone()) });
     }
     let computers = &app.state.workspace.computers;
-    if has_computer_tab(computers.support(), session) {
+    let together = room_of(app, session);
+    // the room leaves the apps of the Mac to the session itself
+    if together.is_none() && has_computer_tab(computers.support(), session) {
         let state = computers.all().get(id).filter(|computer| computer.on);
         let asks = state.is_some_and(|computer| computer.card.is_some());
         let live = !asks && state.is_some_and(|computer| computer.phase == ComputerPhase::Acting);
         tools.push(Tool { live, asks, ..Tool::new(PanelView::Computer, t().computer.tab, icons::mac_apps()) });
     }
-    let pages = app.session_window.windows.get(id).map_or_else(|| published_pages(app.state.items(id), id).len(), |window| window.pages);
+    let own = || app.session_window.windows.get(id).map_or_else(|| published_pages(app.state.items(id), id).len(), |window| window.pages);
+    let pages = together.map_or_else(own, |run| room::page_count(app, &run.id));
     if pages > 0 {
         tools.push(Tool { count: pages, ..Tool::new(PanelView::Pages, short.pages, icons::pages()) });
     }
-    if let Some(run) = run_of(app, session) {
-        let together = app.state.desk.ui().team_view(&run.id) == TeamView::Salon;
-        tools.insert(if together { 0 } else { tools.len() }, Tool::new(PanelView::Flow, short.flow, icons::pipeline()));
+    if run_of(app, session).is_some() {
+        tools.insert(if together.is_some() { 0 } else { tools.len() }, Tool::new(PanelView::Flow, short.flow, icons::pipeline()));
     }
     tools
 }
@@ -242,9 +252,9 @@ pub(super) fn bar(app: &Atrium, shown: &Shown, width: f32) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
     let (c, words) = (&theme.colors, &t().focus);
     let split = shown.split();
-    let expands = shown.several || shown.roomy;
+    let expands = shown.several || shown.roomy && !shown.room;
     let back = (!split).then(|| words.panel_chat.encode_utf16().count() as f32 * LETTER + 30.0);
-    let beside: f32 = back.into_iter().chain([expands, split].into_iter().filter(|there| *there).map(|_| sizes::HEIGHT)).map(|width| width + GAP).sum();
+    let beside: f32 = back.into_iter().chain([expands, split && !shown.room].into_iter().filter(|there| *there).map(|_| sizes::HEIGHT)).map(|width| width + GAP).sum();
     let room = width - BAR - ADD - beside;
     let tools = Tools::of(app, shown.session);
     let (kept, hidden, rest) = tools.fitting(room);
@@ -281,7 +291,7 @@ pub(super) fn bar(app: &Atrium, shown: &Shown, width: f32) -> El {
         });
         bar = bar.child(button.build(theme));
     }
-    if split {
+    if split && !shown.room {
         let owned = id.to_owned();
         let cross = icon_button(format!("panel-close-{id}"), words.panel_close, large(icons::close(), theme));
         bar = bar.child(cross.on_press(move |app: &mut Atrium, tx: &mut Tx| close_panel(app, &owned, tx)).build(theme));

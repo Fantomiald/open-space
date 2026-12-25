@@ -28,7 +28,8 @@ use crate::screens::window::out;
 use crate::{Atrium, Panel, Place};
 use find::Find;
 
-pub use list::copy_selected;
+pub use files::{given, page_title, published};
+pub use list::{Sources, copied_across, copy_selected, heard, noted, one_author, scroll_key, to_end};
 pub use rows::{agent_face, agent_title};
 
 /// Who the session's own agent is, as the server names those who write.

@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
+use atrium_core::state::store::drafts::run_draft;
 use atrium_core::state::thread::dictation::{HOLD_MS, MAX_DICTATION_MS, WAVE_STEP_MS, push_sample, wave_height, with_dictated};
 use atrium_core::state::{Change, desk};
 use rune::{Cx, El, LiveRev, Tx};
@@ -288,7 +289,7 @@ impl Place for Dictation {
         if *change == Change::Desk(desk::Change::Shown) {
             let (held, runs) = (app.state.desk.held(), &app.state.teams.pipelines().runs);
             // the room of a pipeline has a box too: drawn no more, it gives its own up
-            let there = |id: &String| held.contains(id) || runs.iter().any(|run| run.id == *id);
+            let there = |id: &String| held.contains(id) || runs.iter().any(|run| run_draft(&run.id) == *id);
             app.dictation.boxes.retain(|id, _| there(id));
             app.dictation.heard.retain(|id, _| there(id));
         }

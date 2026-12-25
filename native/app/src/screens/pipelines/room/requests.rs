@@ -3,14 +3,14 @@
 
 use atrium_core::protocol::{ClientMessage, MemberStep, Session, TeamRun};
 use atrium_core::rules::js;
-use atrium_core::state::teams::runs::script_end;
+use atrium_core::state::teams::runs::{handed_in, script_end};
 use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, LiveRegion, ScrollSpec, Shadow, TextEdit, Tx, col, el, row, text};
 use rune_kit::headless::{self, TextField};
 
 use super::people::{Person, can_send_back};
 use super::thread::face;
-use super::{View, allowed, open_person, script};
+use super::{Shown, View, allowed, open_person, script};
 use crate::icons::marks::MarkSize;
 use crate::kit::{Button, Tone, digits, icon_button};
 use crate::screens::questions::Questions;
@@ -66,7 +66,8 @@ fn requests<'a>(app: &'a Atrium, run: &TeamRun, view: &'a View) -> Vec<Request<'
     all
 }
 
-pub(super) fn draw(app: &Atrium, run: &TeamRun, view: &View, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn draw(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> Option<El> {
+    let (run, view) = (shown.run, shown.view);
     let all = requests(app, run, view);
     let at = all.iter().position(|one| Some(&one.id) == view.chosen.as_ref()).unwrap_or(0);
     let one = all.get(at)?;
@@ -113,8 +114,9 @@ pub(super) fn draw(app: &Atrium, run: &TeamRun, view: &View, cx: &mut Cx<Atrium>
         whole = whole.child(head);
     }
     let body = match one.what {
-        What::Go => go_card(app, run, view, one.person),
+        What::Go => go_card(app, shown, one.person),
         What::Ask => one.own.map(|own| Questions::of(app, &own.id, cx)).unwrap_or_else(el),
+        What::Blocked if one.person.blocked_again && !one.person.blocked.is_empty() => again(app, id, one, view.again.as_ref() == Some(&one.id)),
         _ => stuck_card(app, id, one),
     };
     Some(whole.child(col().key(format!("request-{id}-{}", one.id)).w_full().min_h(0.0).shrink().scroll(ScrollSpec::default()).child(body)))
@@ -143,6 +145,23 @@ fn pager(app: &Atrium, id: &str, all: &[Request], at: usize) -> El {
         .child(to("ask-next", words.next_request, icons::chevron_right(), 1).build(theme))
 }
 
+/// A block the user was told before: one line, and its card once pressed.
+fn again(app: &Atrium, id: &str, one: &Request, open: bool) -> El {
+    let c = &app.look.theme.colors;
+    let said = one.person.blocked.join(" · ");
+    let chevron = icons::sized(if open { icons::chevron_down() } else { icons::chevron_right() }, sizes::ICON_XS).color(c.text_muted);
+    let line = row().key(format!("ask-again-{id}")).w_full().min_h(20.0).gap(4.0).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).focus_ring(2.0, 0.0, c.focus);
+    // open, the card says it
+    let line = line.child(chevron).children((!open).then(|| text(said.clone()).font(sizes::SMALL).color(c.text_muted).truncate().shrink().min_w(0.0)));
+    let (run, request) = (id.to_owned(), one.id.clone());
+    let line = headless::Button::new(line).label(said).on_press(move |app: &mut Atrium, _: &mut Tx| {
+        if let Some(view) = app.room.views.get_mut(&run) {
+            view.again = (!open).then(|| request.clone());
+        }
+    });
+    col().w_full().gap(sizes::SPACE_2).child(line.build().expanded(open)).children(open.then(|| stuck_card(app, id, one)))
+}
+
 /// Blocked, a KO or interrupted: why, and the one thing to do about it.
 fn stuck_card(app: &Atrium, id: &str, one: &Request) -> El {
     let theme = &app.look.theme;
@@ -169,7 +188,8 @@ fn stuck_card(app: &Atrium, id: &str, one: &Request) -> El {
 }
 
 /// The user's go: what was handed in or what is to be done, a word to add, and the answer.
-fn go_card(app: &Atrium, run: &TeamRun, view: &View, person: &Person) -> El {
+fn go_card(app: &Atrium, shown: &Shown, person: &Person) -> El {
+    let (run, view) = (shown.run, shown.view);
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams.salon;
@@ -184,13 +204,13 @@ fn go_card(app: &Atrium, run: &TeamRun, view: &View, person: &Person) -> El {
         col().w_full().gap(4.0).child(label).child(body)
     };
     let scrolled =
-        |key: &str, words: &str| col().key(key.to_owned()).w_full().max_h(HANDED).scroll(ScrollSpec::default()).child(Prose::new(&format!("{key}-{id}"), words).build(app));
+        |key: &str, words: &str| col().key(key.to_owned()).w_full().max_h(HANDED).scroll(ScrollSpec::default()).child(Prose::new(&format!("{key}-{id}"), words).run_in(&shown.lead.id).build(app));
     let handed = previous.and_then(|previous| {
-        if let Some(session) = previous.own(app.state.sessions()) {
-            let said = session.last_words.as_ref().unwrap_or(&session.last_message);
-            return (!said.is_empty()).then(|| scrolled("handed", said));
+        if previous.script.is_none() {
+            let told = || previous.own(app.state.sessions()).map(|session| session.last_words.as_ref().unwrap_or(&session.last_message).as_str());
+            let said = handed_in(run, &previous.id).or_else(told).filter(|said| !said.is_empty())?;
+            return Some(scrolled("handed", said));
         }
-        previous.script.as_ref()?;
         Some(script::result(&format!("handed-{id}"), script_end(back)?, vec![], false, theme))
     });
 

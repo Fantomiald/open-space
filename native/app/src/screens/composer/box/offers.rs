@@ -26,7 +26,7 @@ use atrium_core::state::tools::in_language;
 use atrium_core::words::t;
 use rune::{Align, Cursor, Cx, El, ScrollSpec, Shadow, Side, TextStyle, Tx, col, el, row, text};
 
-use super::{edit_of, field, keep, send, session};
+use super::{edit_of, field, keep, run_of, send, session};
 use crate::icons::tools;
 use crate::screens::new_session;
 use crate::screens::pipelines::room;
@@ -100,7 +100,7 @@ fn runner(app: &Atrium, id: &str) -> Runner {
         let (_, _, provider) = new_session::offering(app);
         return Runner { account: new_session::account(app), agent: Some(provider).filter(|provider| provider != "claude") };
     }
-    let run = app.state.teams.pipelines().runs.iter().find(|run| run.id == id);
+    let run = run_of(app, id);
     let speaks = run.map_or(Some(id), |run| run.lead_session_id.as_deref()).and_then(|id| session(app, id));
     speaks.map(|session| Runner { account: session.account.clone().unwrap_or_default(), agent: session.provider.clone() }).unwrap_or_default()
 }
@@ -186,7 +186,7 @@ fn field_of(app: &Atrium, id: &str) -> Option<Field> {
         let paths = Some(PathScope::Session(session.id.clone()));
         return Some(Field { machine: session.machine.clone(), cwd: session.cwd.clone(), provider, theirs, own: true, paths });
     }
-    let run = app.state.teams.pipelines().runs.iter().find(|run| run.id == id)?;
+    let run = run_of(app, id)?;
     let cwd = run.crew.as_ref().map(|crew| crew.cwd.clone()).unwrap_or_default();
     let lead = run.lead_session_id.as_deref().and_then(|lead| session(app, lead));
     let provider = lead.and_then(|lead| lead.provider.clone());
@@ -211,8 +211,8 @@ fn people(app: &Atrium, id: &str) -> Rc<People> {
         return people.clone();
     }
     let tools = |people: &[Person]| if machine.is_none() { tools_of(app, &runner, people) } else { vec![] };
-    if app.state.teams.pipelines().runs.iter().any(|run| run.id == id) {
-        let members = room::mentionable(app, id).into_iter();
+    if let Some(run) = run_of(app, id) {
+        let members = room::mentionable(app, &run.id).into_iter();
         let people = Rc::new(People::new(members.map(|(name, job, session)| person(&name, Some(&name), &[], job, &session)).collect(), tools));
         app.message_box.people.borrow_mut().insert(key, people.clone());
         return people;

@@ -17,6 +17,8 @@ use super::{Room, bar};
 use crate::{Atrium, Panel};
 
 const RUN: &str = "run000000001";
+/// The key of what is typed to the run, which its message box has.
+const BOX: &str = "run:run000000001";
 const TEAM: &str = "team00000001";
 /// Wide enough for the run beside its conversation, or not.
 const WIDE: f32 = 1200.0;
@@ -439,15 +441,15 @@ fn the_group_is_written_to_and_a_message_that_cannot_leave_stays() {
     let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
     desk.press("message");
     desk.types("@Builder hurry");
-    desk.press(&own("send"));
+    desk.press(&format!("send-{BOX}"));
     assert_eq!(desk.said(), [json!({ "t": "teamSay", "runId": RUN, "text": "@Builder hurry" })]);
-    assert_eq!(desk.rt.state.message_box.text(RUN), "");
+    assert_eq!(desk.rt.state.message_box.text(BOX), "");
     desk.press("message");
     desk.types("again");
     desk.cut();
     desk.key(Key::Enter);
     assert!(desk.said().is_empty());
-    assert_eq!(desk.rt.state.message_box.text(RUN), "again");
+    assert_eq!(desk.rt.state.message_box.text(BOX), "again");
 }
 
 #[test]
@@ -459,7 +461,7 @@ fn a_message_longer_than_the_server_keeps_is_not_cut_without_a_word() {
     desk.draw();
     desk.key(Key::Enter);
     assert!(desk.said().is_empty());
-    assert_eq!(desk.rt.state.message_box.text(RUN), long);
+    assert_eq!(desk.rt.state.message_box.text(BOX), long);
     assert!(!desk.rt.state.state.desk.ui().toasts.is_empty(), "it is said");
 }
 
@@ -509,7 +511,7 @@ fn a_long_message_is_folded_until_asked() {
     let mut desk = Desk::new(WIDE, run(&at_work(), &[post(1, "say", json!({ "from": "scout", "text": long }))], json!({})));
     let folded = desk.rect("post-1")[3];
     assert!(folded < 260.0, "{folded}");
-    desk.press("fold-1");
+    desk.press("fold-1-0");
     assert!(desk.rect("post-1")[3] > 600.0);
 }
 
@@ -591,13 +593,14 @@ fn keys_are_given_to_the_whole_group_and_forgotten() {
 fn with_room_the_run_is_beside_and_a_tab_shows_something_else() {
     let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
     assert!(desk.there(&format!("run-{RUN}")) && desk.there(&own("feed")));
-    desk.press(&format!("{}-changes", own("room-work")));
+    desk.press("add-tab-lead-trigger");
+    desk.press("changes");
     assert_eq!(desk.rt.state.state.desk.ui().panel("lead"), PanelView::Changes);
     assert!(!desk.there(&format!("run-{RUN}")) && desk.there(&own("feed")));
-    let before = desk.rect(&own("room-work"))[0];
+    let before = desk.rect("work-lead-changes")[0];
     desk.press(&own("split"));
     desk.key(Key::Left);
-    assert!(desk.rect(&own("room-work"))[0] < before);
+    assert!(desk.rect("work-lead-changes")[0] < before);
     assert!(desk.rt.state.state.desk.kept("splitShare").is_some());
 }
 
@@ -605,9 +608,12 @@ fn with_room_the_run_is_beside_and_a_tab_shows_something_else() {
 fn without_room_the_run_takes_the_place_of_the_conversation() {
     let mut desk = Desk::new(NARROW, run(&at_work(), &[], json!({})));
     assert!(desk.there(&own("feed")) && !desk.there(&format!("run-{RUN}")));
-    desk.press(&format!("{}-flow", own("room-tabs")));
+    desk.press("tools-lead");
+    desk.press("tools-lead-row-flow");
     assert!(!desk.there(&own("feed")) && desk.there(&format!("run-{RUN}")));
     assert!(desk.there("message"), "it is still written to");
+    desk.press("panel-back-lead");
+    assert!(desk.there(&own("feed")) && !desk.there(&format!("run-{RUN}")));
 }
 
 #[test]
@@ -695,11 +701,13 @@ fn what_is_quick_to_know_is_said_beside_the_crew() {
     let link = json!({ "url": "https://github.com/made/up/pull/12", "number": 12, "repo": "made/up", "title": "The total", "state": "open", "watched": true });
     let lead = session("lead", "lead", json!({ "worktree": { "branch": "feat/total", "base": "main", "path": "/work", "home": "/work" } }));
     let mut desk = Desk::of(WIDE, run(&at_work(), &[], json!({})), &[lead, session("dev", "dev", json!({ "pullRequests": [link] }))]);
-    assert!(desk.there(&own("room-branch")) && desk.there("room-pr-dev-trigger") && !desk.there(&own("room-changes")));
+    assert!(desk.there(&own("room-branch")) && desk.there("room-pr-dev-trigger") && !desk.there("head-git-lead"));
     let file = json!({ "path": "a.ts", "status": "modified", "added": 3, "removed": 1, "binary": false, "patch": "" });
     desk.hears(json!({ "t": "changes", "sessionId": "lead", "changes": { "ok": true, "files": [file], "added": 3, "removed": 1, "touched": 1 } }));
-    desk.press(&own("room-changes"));
+    desk.press("head-git-lead");
     assert_eq!(desk.rt.state.state.desk.ui().panel("lead"), PanelView::Changes);
+    desk.press("head-git-lead");
+    assert_eq!(desk.rt.state.state.desk.ui().panel("lead"), PanelView::Thread, "it closes what it opened");
     desk.press("room-pr-dev-trigger");
     desk.shows("The total");
 }
@@ -817,7 +825,7 @@ fn what_is_dropped_on_the_group_box_is_shown_and_goes_with_the_message() {
     desk.pictures(1);
     desk.press("message");
     desk.types("look");
-    desk.press(&own("send"));
+    desk.press(&format!("send-{BOX}"));
     let sent = desk.said();
     assert_eq!((sent[0]["text"].as_str(), sent[0]["images"].as_array().map(Vec::len)), (Some("look"), Some(1)), "{sent:?}");
     desk.pictures(0);
@@ -830,7 +838,7 @@ fn what_is_dropped_on_the_group_box_is_shown_and_goes_with_the_message() {
     desk.key(Key::Enter);
     assert!(desk.said().is_empty());
     desk.pictures(1);
-    assert_eq!(desk.rt.state.message_box.text(RUN), "again");
+    assert_eq!(desk.rt.state.message_box.text(BOX), "again");
     std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
 
@@ -840,16 +848,17 @@ fn a_picture_pasted_in_the_group_box_is_attached_and_its_plus_does_what_a_sessio
     desk.press("message");
     desk.rt.paste_content(ClipboardContent::default().with_image(ClipboardImage::from_rgba(2, 2, &[255; 16]).unwrap()));
     desk.pictures(1);
-    let plus = format!("add-{RUN}-trigger");
+    let plus = format!("add-{BOX}-trigger");
     desk.press(&plus);
-    assert!(desk.there(&format!("add-{RUN}-files")));
-    desk.press(&format!("add-{RUN}-mention"));
-    assert_eq!(desk.rt.state.message_box.text(RUN), "@");
+    assert!(desk.there(&format!("add-{BOX}-files")));
+    desk.press(&format!("add-{BOX}-mention"));
+    assert_eq!(desk.rt.state.message_box.text(BOX), "@");
     desk.key(Key::Escape);
     desk.press(&plus);
-    desk.press(&format!("add-{RUN}-commands"));
-    assert_eq!(desk.rt.state.message_box.text(RUN), "/@");
+    desk.press(&format!("add-{BOX}-commands"));
+    assert_eq!(desk.rt.state.message_box.text(BOX), "/@");
 }
+
 #[test]
 fn the_group_box_offers_its_agents_after_an_at_and_commands_after_a_slash() {
     let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
@@ -859,9 +868,312 @@ fn the_group_box_offers_its_agents_after_an_at_and_commands_after_a_slash() {
     assert_eq!(desk.offered().len(), 1, "{:?}", desk.offered());
     assert!(desk.offered()[0].starts_with("@Builder"), "{:?}", desk.offered());
     desk.key(Key::Enter);
-    assert_eq!(desk.rt.state.message_box.text(RUN), "@Builder ");
+    assert_eq!(desk.rt.state.message_box.text(BOX), "@Builder ");
     desk.types("/rev");
     assert_eq!(desk.offered().len(), 1, "{:?}", desk.offered());
     desk.key(Key::Enter);
-    assert_eq!(desk.rt.state.message_box.text(RUN), "@Builder /review ");
+    assert_eq!(desk.rt.state.message_box.text(BOX), "@Builder /review ");
+}
+
+fn say(id: u64, from: &str, text: &str) -> Value {
+    post(id, "say", json!({ "from": from, "text": text }))
+}
+
+#[test]
+fn a_report_of_20000_characters_is_whole() {
+    let report = format!("{}the very end", "a line of the report\n\n".repeat(930));
+    assert!(report.len() > 20_000);
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[say(1, "scout", &report)], json!({})));
+    desk.press("fold-1-0");
+    desk.shows("the very end");
+    assert!(!desk.there("rest-1"), "nothing of it is elsewhere");
+}
+
+#[test]
+fn a_report_the_server_cut_says_where_the_rest_is_and_goes_there() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[post(1, "say", json!({ "from": "scout", "text": "The start", "cut": true }))], json!({})));
+    desk.shows("The rest is in Scout’s session");
+    desk.press("rest-1");
+    assert_eq!(desk.shown(), Some("scout"));
+}
+
+#[test]
+fn what_an_agent_says_to_each_is_a_part_of_its_own() {
+    let desk = Desk::new(WIDE, run(&at_work(), &[say(1, "scout", "All done.\n\n@Builder take the total.\n\n@Reviewer look at the tests.")], json!({})));
+    assert!(desk.there("part-1-0") && desk.there("part-1-1") && desk.there("part-1-2") && !desk.there("part-1-3"));
+}
+
+#[test]
+fn a_long_part_is_folded_apart_from_the_others() {
+    let long = "a line that goes on\n\n".repeat(60);
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[say(1, "scout", &format!("{long}\n\n@Builder {long}"))], json!({})));
+    let folded = desk.rect("part-1-1")[3];
+    desk.press("fold-1-0");
+    assert!(desk.rect("part-1-0")[3] > 600.0);
+    assert!((desk.rect("part-1-1")[3] - folded).abs() < 1.0, "the other stays folded");
+}
+
+#[test]
+fn a_block_already_seen_is_folded_until_opened() {
+    let mut members = at_work();
+    members[1] = member("dev", "blocked", json!({ "blocked": ["A key for staging", "Which region"], "blockedAgain": true }));
+    let mut desk = Desk::new(WIDE, run(&members, &[], json!({})));
+    desk.shows("A key for staging · Which region");
+    assert!(!desk.there(&own("ask-act")), "folded");
+    desk.press(&own("ask-again"));
+    assert!(desk.there(&own("ask-act")));
+    desk.press(&own("ask-again"));
+    assert!(!desk.there(&own("ask-act")));
+    // one told for the first time is open
+    members[1] = member("dev", "blocked", json!({ "blocked": ["Which region"] }));
+    desk.runs(run(&members, &[], json!({})));
+    assert!(desk.there(&own("ask-act")) && !desk.there(&own("ask-again")));
+}
+
+#[test]
+fn a_step_that_failed_says_why_without_its_marks() {
+    let desk = Desk::new(WIDE, run(&at_work(), &[post(1, "failed", json!({ "members": ["dev"], "text": "**The build** broke in `total.ts`" }))], json!({})));
+    desk.shows("The build broke in total.ts");
+}
+
+#[test]
+fn what_is_typed_in_a_run_is_there_after_another_was_shown() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
+    let solo = json!({ "id": "solo", "name": "solo", "cwd": "/work", "state": "wait", "createdAt": 1, "turns": 1 });
+    desk.hears(json!({ "t": "session", "session": solo }));
+    desk.press("message");
+    desk.types("half a tho");
+    assert_eq!(desk.rt.state.state.store.drafts().read(BOX), "half a tho", "kept for the next start");
+    desk.rt.update(|app, tx| app.show("solo", tx));
+    desk.rt.update(|app, tx| app.show("lead", tx));
+    desk.draw();
+    assert_eq!(desk.rt.state.message_box.text(BOX), "half a tho");
+    desk.press(&format!("send-{BOX}"));
+    assert_eq!(desk.said(), [json!({ "t": "teamSay", "runId": RUN, "text": "half a tho" })]);
+    assert_eq!(desk.rt.state.state.store.drafts().read(BOX), "", "sent, it is no draft");
+}
+
+fn picture(name: &str) -> Value {
+    json!({ "title": name, "stored": name, "image": true, "size": 9 })
+}
+
+#[test]
+fn a_result_card_in_the_room_opens_its_pictures() {
+    let result = json!({ "title": "The total", "labels": ["Before", "After"], "checks": [{ "command": "npm test", "status": "passed", "fixed": false }] });
+    let card = |id: u64| post(id, "message", json!({ "from": "dev", "text": "caption", "files": [picture("1.png"), picture("2.png")], "result": result }));
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[card(1), card(2)], json!({})));
+    for words in ["The total", "npm test", "v2"] {
+        desk.shows(words);
+    }
+    // made again: the first one is folded
+    assert!(desk.there(&format!("file-{RUN}-1-old")) && !desk.there(&format!("file-{RUN}-2-old")));
+    desk.hides("caption");
+    desk.press(&format!("file-{RUN}-2-item-1"));
+    desk.shows("2 / 2");
+}
+
+#[test]
+fn a_page_a_picture_and_a_file_show_as_in_a_session() {
+    let page = json!({ "title": "The plan", "url": "https://claude.ai/artifact/made-up", "stored": "plan.html", "bundle": null });
+    let feed = [
+        post(1, "message", json!({ "from": "scout", "page": page })),
+        post(2, "user", json!({ "text": "as here", "images": ["shot.png"], "uploads": [{ "id": "u/1", "name": "notes.md", "size": 12 }] })),
+        post(3, "message", json!({ "from": "dev", "files": [picture("a.png"), picture("b.png")] })),
+    ];
+    let mut desk = Desk::new(WIDE, run(&at_work(), &feed, json!({})));
+    for words in ["The plan", "notes.md", "a.png", "b.png"] {
+        desk.shows(words);
+    }
+    assert!(desk.there(&format!("pictures-{RUN}-2")), "the user's own picture");
+    // the pages of the room are in its panel
+    desk.press("tools-lead");
+    desk.press("tools-lead-row-pages");
+    assert_eq!(desk.rt.state.state.desk.ui().panel("lead"), PanelView::Pages);
+    assert!(desk.there("pages-lead"));
+    desk.press(&format!("file-{RUN}-1-open"));
+    assert!(desk.there("viewer-close"));
+}
+
+#[test]
+fn a_message_is_quoted_in_the_box_of_the_group_and_its_menu_copies_it() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[say(1, "scout", "The plan is ready")], json!({})));
+    let clipboard = rune::clipboard::memory();
+    desk.rt.use_clipboard(&clipboard);
+    desk.press(&format!("message-{BOX}-1-copy"));
+    assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("The plan is ready"));
+    desk.press(&format!("message-{BOX}-1-trigger"));
+    assert!(desk.there("message-copy") && !desk.there("message-fork"));
+    desk.key(Key::Escape);
+    let [x, y, w, h] = desk.rect("part-1-0");
+    desk.rt.pointer_down(x + 1.0, y + 4.0);
+    desk.rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    desk.rt.pointer_move(x + w - 1.0, y + h - 2.0);
+    desk.rt.pointer_up(x + w - 1.0, y + h - 2.0);
+    desk.draw();
+    desk.press("selection-quote");
+    desk.shows("Message from “Scout”");
+    // a quote alone can leave
+    desk.press(&format!("send-{BOX}"));
+    let said = desk.said();
+    let text = said[0]["text"].as_str().unwrap();
+    assert!(text.contains("Scout") && text.ends_with("> The plan is ready"), "{text}");
+    assert!(desk.rt.state.state.thread.quotes.of(BOX).is_empty());
+}
+
+#[test]
+fn a_picture_alone_can_leave() {
+    let file = shot("alone");
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
+    // anywhere in the room
+    let at = desk.rt.find(&own("feed"));
+    desk.rt.drop_files(vec![file.clone()], at);
+    desk.pictures(1);
+    desk.press(&format!("send-{BOX}"));
+    assert_eq!(desk.said()[0]["images"].as_array().map(Vec::len), Some(1));
+    std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+fn many(count: u64) -> Vec<Value> {
+    (1..=count).map(|id| say(id, if id % 2 == 0 { "dev" } else { "scout" }, &format!("message {id}"))).collect()
+}
+
+impl Desk {
+    fn scroll_up(&mut self, by: f32) {
+        let [x, y, w, h] = self.rect(&own("feed"));
+        self.rt.set_wheel_glide(false);
+        self.wait();
+        self.rt.wheel(x + w / 2.0, y + h / 2.0, by);
+        self.wait();
+    }
+
+    fn at_end(&self, last: u64) -> bool {
+        let [_, y, _, h] = self.rect(&own("feed"));
+        let key = format!("post-{last}");
+        self.there(&key) && self.rect(&key)[1] < y + h
+    }
+
+    /// The first message in sight, and where it is.
+    fn top(&self) -> (String, f32) {
+        let y = self.rect(&own("feed"))[1];
+        (1..=200).map(|id| format!("post-{id}")).find(|key| self.there(key) && self.rect(key)[1] >= y).map(|key| (key.clone(), self.rect(&key)[1])).expect("a post")
+    }
+}
+
+#[test]
+fn a_button_goes_back_to_the_bottom_and_counts_what_was_said_since() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &many(80), json!({})));
+    assert!(!desk.there("latest"));
+    desk.scroll_up(1200.0);
+    desk.shows("Go down to the end of the conversation");
+    let mut more = many(82);
+    // what happened is no message
+    more.push(post(83, "halted", json!({})));
+    desk.up_to(&run(&at_work(), &more, json!({})));
+    desk.shows("2 new messages");
+    desk.press("latest");
+    desk.wait();
+    assert!(desk.at_end(83) && !desk.there("latest"));
+    desk.rt.update(|_, tx| tx.focus(own("feed"), true));
+    desk.draw();
+    // settled at once, a list that glides stays where it is
+    desk.rt.key(KeyEvent { key: Key::Home, mods: Mods::default() });
+    desk.wait();
+    assert!(desk.there("post-1"), "the keyboard scrolls it too");
+}
+
+#[test]
+fn a_message_of_the_users_own_brings_the_room_back_down() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &many(80), json!({})));
+    desk.scroll_up(1200.0);
+    let mut more = many(80);
+    more.push(post(81, "user", json!({ "text": "go on" })));
+    desk.up_to(&run(&at_work(), &more, json!({})));
+    assert!(desk.at_end(81));
+}
+
+#[test]
+fn a_room_shown_again_in_the_tabs_is_where_it_was_left() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &many(80), json!({})));
+    let solo = json!({ "id": "solo", "name": "solo", "cwd": "/work", "state": "wait", "createdAt": 1, "turns": 1 });
+    desk.hears(json!({ "t": "session", "session": solo }));
+    desk.hears(json!({ "t": "preferences", "preferences": { "language": "en", "sessionLayout": "tabs" } }));
+    assert!(desk.rt.state.state.desk.tabbed());
+    desk.scroll_up(1200.0);
+    let before = desk.top();
+    let go = |desk: &mut Desk, id: &'static str| {
+        desk.rt.update(move |app, tx| app.show(id, tx));
+        desk.wait();
+    };
+    go(&mut desk, "solo");
+    desk.up_to(&run(&at_work(), &many(82), json!({})));
+    go(&mut desk, "lead");
+    let after = desk.top();
+    assert!(after.0 == before.0 && (after.1 - before.1).abs() < 2.0, "{after:?} for {before:?}");
+    desk.shows("2 new messages");
+    // left at its end, it is found at its end
+    desk.press("latest");
+    desk.wait();
+    go(&mut desk, "solo");
+    go(&mut desk, "lead");
+    assert!(desk.at_end(82));
+}
+
+#[test]
+fn what_was_handed_in_is_read_whole_before_a_go() {
+    let mut members = waiting_for_a_go();
+    members.remove(3);
+    let feed = [say(1, "qa", "The whole report of the reviewer"), post(2, "message", json!({ "from": "qa", "text": "the shot", "files": [picture("a.png")] }))];
+    // alone: the run beside tells the last words of the session
+    let desk = Desk::of(NARROW, run(&members, &feed, json!({})), &[session("qa", "qa", json!({ "lastMessage": "The whole rep…" }))]);
+    desk.shows("What Reviewer handed in");
+    let card = desk.rt.elements().iter().filter(|one| one.key.as_deref() == Some("handed")).count();
+    assert_eq!(card, 1);
+    desk.hides("The whole rep…");
+}
+
+impl Desk {
+    /// What the server says of the simulator of the lead.
+    fn simulates(&mut self) {
+        let device = json!({
+            "udid": "D1", "name": "iPhone 18", "version": "iOS 27.3", "family": "iphone", "phase": "live", "step": "picture", "since": 1000, "owned": true,
+            "orientation": "portrait", "size": { "width": 1000, "height": 2000 }, "pointer": null, "act": null, "film": null, "video": null
+        });
+        self.hears(json!({ "t": "simulator", "sessionId": "lead", "simulator": device }));
+    }
+
+    fn opens_the_simulator(&mut self) {
+        self.simulates();
+        self.press("tools-lead");
+        self.press("tools-lead-row-simulator");
+        self.said();
+    }
+}
+
+#[test]
+fn the_simulator_of_the_lead_is_a_tab_of_the_room_while_there_is_one() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
+    desk.press("tools-lead");
+    assert!(desk.there("tools-lead-row-files") && !desk.there("tools-lead-row-simulator"));
+    desk.key(Key::Escape);
+    desk.opens_the_simulator();
+    assert!(desk.there("work-lead-simulator") && desk.there("simulator-lead"));
+    assert!(desk.there(&own("feed")), "beside the conversation");
+    // the arrows go from a tab to the next, Enter shows it
+    desk.rt.update(|_, tx| tx.focus("work-lead-simulator", true));
+    desk.draw();
+    desk.key(Key::Left);
+    desk.key(Key::Enter);
+    assert!(!desk.there("simulator-lead") && desk.there(&format!("run-{RUN}")));
+    desk.press("work-lead-simulator");
+    desk.hears(json!({ "t": "simulator", "sessionId": "lead", "simulator": null }));
+    assert!(!desk.there("simulator-lead") && desk.there(&format!("run-{RUN}")), "gone with its device");
+}
+
+#[test]
+fn a_picture_of_the_device_is_only_taken_where_one_may_write() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
+    desk.opens_the_simulator();
+    assert!(desk.there("simulator-capture"));
+    desk.runs(run(&at_work(), &[], json!({ "ended": true })));
+    assert!(desk.there("simulator-lead") && !desk.there("simulator-capture"));
 }

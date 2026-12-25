@@ -257,7 +257,7 @@ pub(super) fn sent_among(app: &Atrium, key: &str, session: &str, file: &SentFile
 }
 
 /// A file the user sent with a message.
-pub(super) fn given(app: &Atrium, key: &str, session: &str, file: &UploadedFile, name: El) -> El {
+pub fn given(app: &Atrium, key: &str, session: &str, file: &UploadedFile, name: El) -> El {
     let path = uploaded(session, &file.id);
     let address = format!("{path}?download");
     let title = file.name.as_str();
@@ -281,7 +281,7 @@ pub(super) fn given(app: &Atrium, key: &str, session: &str, file: &UploadedFile,
 }
 
 /// A page's title: its own, else the end of its address.
-pub(super) fn page_title(title: &str, url: &str) -> String {
+pub fn page_title(title: &str, url: &str) -> String {
     if title.is_empty() { format!("claude.ai/…/{}", url.rsplit('/').next().unwrap_or_default().chars().take(8).collect::<String>()) } else { title.to_owned() }
 }
 
@@ -293,7 +293,7 @@ fn go(url: &str, tx: &mut Tx) {
 }
 
 /// A page a session published on claude.ai: Atrium's copy of it to open in large, and its address there.
-pub(super) fn published(app: &Atrium, key: &str, session: &str, copy: Option<String>, url: &str, title: &str, name: El) -> El {
+pub fn published(app: &Atrium, key: &str, session: &str, copy: Option<String>, url: &str, title: &str, name: El) -> El {
     let theme = &app.look.theme;
     let words = &t().session.feed;
     let (session, link, there) = (session.to_owned(), url.to_owned(), url.to_owned());
