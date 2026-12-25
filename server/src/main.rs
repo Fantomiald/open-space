@@ -5,7 +5,22 @@ use std::process::ExitCode;
 use atrium_server::{app, browser, cli};
 use tokio::task::LocalSet;
 
+/// Windows gives a main thread 1 MB, too little for the server: it runs on a thread with what macOS and Linux give.
+const STACK: usize = 8 * 1024 * 1024;
+
 fn main() -> ExitCode {
+    let server = match std::thread::Builder::new().name("main".to_owned()).stack_size(STACK).spawn(run) {
+        Ok(server) => server,
+        Err(error) => {
+            eprintln!("atrium-server cannot start: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // a panic was told as it happened, and ends the program as it does on a main thread
+    server.join().unwrap_or_else(|_| ExitCode::from(101))
+}
+
+fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--version"] {
         println!("{}", atrium_server::version());
