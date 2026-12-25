@@ -124,6 +124,8 @@ macro_rules! places {
 
 places! {
     look: theme::Look,
+    // before the shortcuts: Escape closes the file open, not its session
+    git_code: screens::git::code::GitCode,
     shortcuts: keys::Shortcuts,
     access: access::Access,
     // first of those drawn over the window: a menu, a dialog, the floating browser go over the mods
@@ -144,7 +146,6 @@ places! {
     changes: screens::changes::Changes,
     branches: screens::branches::Branches,
     git_panel: screens::git::panel::GitPanel,
-    git_code: screens::git::code::GitCode,
     pull_request: screens::git::pull_request::PullRequest,
     graph: screens::pipelines::graph::Graph,
     room: screens::pipelines::room::Room,

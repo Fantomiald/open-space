@@ -12,16 +12,49 @@ use rune_kit::diff::{FileDiff as Compared, LineKind};
 use rune_kit::headless;
 use rune_kit::syntax::{Highlight, Highlighter, Paint, Syntax, lang_for_path};
 
-use super::view::{CELL, CODE, LINE, SIGN, edge, ink, number_width, sign};
 use crate::Atrium;
 use crate::kit::digits;
 use crate::theme::{Theme, sizes};
+
+/// The font of the lines, and the width of one of its characters.
+pub const CODE: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::REGULAR).lh(18.0).mono();
+pub const CELL: f32 = sizes::TEXT_XS * 0.6;
+/// The sign before a line.
+pub const SIGN: f32 = CELL * 1.2;
+const LINE: f32 = 18.0;
 
 /// The rows shown before "… +N lines" opens the rest.
 const SHOWN: usize = 40;
 /// Where the words start in a conversation read as a terminal, after the dot, and the room of the corner before a summary.
 const COLUMN: f32 = 28.0;
 const CORNER: f32 = 24.0;
+
+/// The colour of a line added or removed.
+pub fn ink(kind: Kind, theme: &Theme) -> Option<Color> {
+    match kind {
+        Kind::Add => Some(theme.colors.reply),
+        Kind::Remove => Some(theme.colors.error),
+        Kind::Context | Kind::Hunk => None,
+    }
+}
+
+pub fn sign(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Add => "+",
+        Kind::Remove => "−",
+        Kind::Context | Kind::Hunk => " ",
+    }
+}
+
+/// How wide a column of numbers is.
+fn number_width(digits: usize) -> f32 {
+    2.0 * sizes::SPACE_2 + digits as f32 * CELL
+}
+
+/// The bar at the left of a line that says something of it.
+pub fn edge(ink: Color) -> El {
+    el().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(2.0).fill(ink)
+}
 
 /// "+12 −3", in two colours; `cut` for a chip: "+11k −2k".
 pub fn counts(added: u64, removed: u64, cut: bool, theme: &Theme) -> El {
@@ -84,7 +117,7 @@ fn token(kind: Syntax, theme: &Theme) -> Option<Color> {
 }
 
 /// The colours of one line, `line` being where it is in the code read whole.
-fn coloured(found: &[Highlight], line: &Range<usize>, theme: &Theme) -> Vec<ColorSpan> {
+pub fn coloured(found: &[Highlight], line: &Range<usize>, theme: &Theme) -> Vec<ColorSpan> {
     let first = found.partition_point(|(range, _)| range.end <= line.start);
     let inside = found[first..].iter().take_while(|(range, _)| range.start < line.end);
     inside
