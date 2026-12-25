@@ -204,11 +204,15 @@ pub fn relays_at_limit(relays: &Relays) -> Vec<Provider> {
     let agents = preferences.agents.as_deref().unwrap_or_default();
     let order = providers::provider_order(agents, preferences.provider_fallback_order.as_deref().unwrap_or_default());
     let mut order = providers::relay_order(&order, preferences.default_provider.as_deref().unwrap_or("claude"));
-    order.retain(|each| {
-        each != relays.from
-            && if each == "claude" { relays.claude } else { relays.status.get(each) == Some(&WorkerSignIn::Ready) && agent_on(each, preferences) && !relays.limited.contains(each) }
-    });
+    let free =
+        |each: &Provider| relays.status.get(each) == Some(&WorkerSignIn::Ready) && agent_on(each, preferences) && !relays.limited.contains(each) && !relay_off(each, preferences);
+    order.retain(|each| each != relays.from && if each == "claude" { relays.claude } else { free(each) });
     order
+}
+
+/// Whether the user switched it off: it never takes over, and is not offered at a limit.
+pub fn relay_off(relay: &str, preferences: &Preferences) -> bool {
+    preferences.relays_off.as_ref().is_some_and(|off| off.iter().any(|each| each == relay))
 }
 
 /// Whether Claude could take a session back now: installed, past the reset the session left it for, and its account not

@@ -267,6 +267,7 @@ fn the_default_agent_takes_over_first_then_the_settings_order() {
 fn never_offers_an_agent_at_its_limit_too_nor_one_switched_off() {
     assert_eq!(relays(settings(), &["codex"], true, "claude"), ["gemini"]);
     assert_eq!(relays(json!({ "providerFallbackOrder": ["claude", "codex", "gemini"], "geminiWorker": false }), &[], true, "claude"), ["codex"]);
+    assert_eq!(relays(json!({ "providerFallbackOrder": ["claude", "codex", "gemini"], "relaysOff": ["codex"] }), &[], true, "claude"), ["gemini"]);
     let origin = |agent: &str, back_at: u64| read::<crate::protocol::LimitOrigin>(json!({ "agent": agent, "backAt": back_at }));
     let (gemini, kimi) = (origin("gemini", 20), origin("kimi", 5));
     let held = |provider, paused_until, limit_origin| crate::rules::providers::LimitedSession { provider, paused_until, limit_origin, ..Default::default() };

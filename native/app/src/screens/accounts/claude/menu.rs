@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use atrium_core::help::format::capitalized;
 use atrium_core::protocol::{AccountColor, AccountInfo, ClientMessage, LoginStep, Preferences};
+use atrium_core::rules::providers::account_relay;
 use atrium_core::state::accounts::agents::agent_name;
 use atrium_core::state::accounts::spend::spent_text;
 use atrium_core::state::accounts::windows::{live_limits, shortest_limit};
@@ -14,8 +15,9 @@ use rune::{Align, Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Side, TextSt
 use rune_kit::headless;
 
 use super::usage::{self, UsageRow};
-use super::{AccountField, dialog, keep, panel, read, tell};
+use super::{AccountField, dialog, keep, panel, read, relay, tell};
 use crate::kit::over::over;
+use crate::screens::accounts::roster;
 use crate::screens::menus::Action;
 use crate::screens::shared::marks::{live_quota, quota_ring};
 use crate::theme::{Theme, sizes};
@@ -438,6 +440,22 @@ fn actions(app: &Atrium, account: &AccountInfo, removing: bool) -> Sheet {
             panel::rename(app, &renamed, tx);
         }),
     ));
+    // the colours of an account go after its places
+    let mut at = rows.len();
+    let relay = account_relay(&id);
+    if let Some(standing) = roster::standing(app, &relay).filter(|standing| standing.up || standing.down) {
+        for (key, icon, said, can, by) in
+            [("up", icons::chevron_up(), words.agents.move_up, standing.up, -1), ("down", icons::chevron_down(), words.agents.move_down, standing.down, 1)]
+        {
+            let moved = relay.clone();
+            let press: Action = Rc::new(move |app, tx| {
+                leave(app, true, tx);
+                relay::step(app, &moved, by, tx);
+            });
+            rows.push(item(key, icon, said, false, !can, press));
+        }
+        at = rows.len();
+    }
     if account.api.is_some() {
         let edited = id.clone();
         rows.push(item(
@@ -452,7 +470,6 @@ fn actions(app: &Atrium, account: &AccountInfo, removing: bool) -> Sheet {
             }),
         ));
     }
-    let at = rows.len();
     if main && let Some(claude) = app.state.accounts.claude() {
         let said = match (&claude.busy, claude.logged_in) {
             (Some(LoginStep::Login), _) => own.waiting,
@@ -500,7 +517,7 @@ fn actions(app: &Atrium, account: &AccountInfo, removing: bool) -> Sheet {
     }
     if account.api.is_none() {
         let own = account.color.as_ref().unwrap_or(&AccountColor::Orange);
-        let after = stops.iter().position(|stop| stop.ends_with("-rename")).map_or(stops.len(), |at| at + 1);
+        let after = stops.iter().rposition(|stop| ["-rename", "-up", "-down"].iter().any(|end| stop.ends_with(end))).map_or(stops.len(), |at| at + 1);
         stops.splice(after..after, COLORS.iter().map(|color| format!("{key}-color-{}", color.as_str())));
         let dots = COLORS.iter().map(|color| color_dot(&key, &id, color, color == own, theme));
         let line = row().w_full().h(sizes::HEIGHT).px(8.0).gap(4.0).items_center().role("group").label(words.color);

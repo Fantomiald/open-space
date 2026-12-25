@@ -123,7 +123,7 @@ fn joined(parts: impl IntoIterator<Item = String>) -> String {
     parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
-fn account_row(account: &AccountInfo, checked: bool, now: f64, theme: &Theme) -> UsageRow {
+pub fn account_row(account: &AccountInfo, checked: bool, now: f64, theme: &Theme) -> UsageRow {
     let words = &t().common.accounts;
     let name = read::name(account).to_owned();
     let mut row = UsageRow {
@@ -182,7 +182,7 @@ fn account_row(account: &AccountInfo, checked: bool, now: f64, theme: &Theme) ->
     row
 }
 
-fn agent_row(app: &Atrium, cli: &str, checked: bool, now: f64) -> UsageRow {
+pub fn agent_row(app: &Atrium, cli: &str, checked: bool, now: f64) -> UsageRow {
     let words = &t().common.accounts;
     let ready = read::is_ready(app, cli);
     let details = app.state.store.home(None).worker_details.get(cli);
@@ -281,6 +281,36 @@ pub fn amounts(used: &UsageRow, theme: &Theme) -> El {
         row().gap(8.0).child(window(used.five)).child(window(used.longer))
     };
     body.key(format!("{}-amount", used.key)).a11y_hidden()
+}
+
+/// What an account or an agent used, in the list of the settings: a window under each column of `column` points, or both
+/// under its name with what each is. None when nothing is known.
+pub fn windows(used: &UsageRow, column: Option<f32>, theme: &Theme) -> Option<El> {
+    let c = &theme.colors;
+    let gauge = |value: f64, words: String, beside: Option<String>| {
+        let part = el().h_full().w_frac(value as f32 / 100.0).radius(3.0).fill(level(value, theme).unwrap_or(c.text_secondary));
+        let words = digits(text(words).font(sizes::LABEL)).color(c.text).shrink_by(0.0);
+        let beside = beside.map(|beside| digits(text(beside).font(sizes::CAPTION)).color(c.text_faint).truncate().shrink().min_w(0.0));
+        let line = row().w_full().gap(8.0).items_baseline().justify_between().child(words).children(beside);
+        col().gap(6.0).min_w(0.0).child(line).child(el().w_full().h(3.0).radius(3.0).clip_rounded(3.0).fill(c.tint_3).child(part))
+    };
+    if let Some(spent) = &used.spent {
+        return Some(gauge(spent.value, spent.amount.clone(), Some((t().common.accounts.of_budget)(&spent.budget))).w_full());
+    }
+    if used.five.is_none() && used.longer.is_none() {
+        return None;
+    }
+    let sized = |one: El| match column {
+        Some(width) => one.w(width).shrink_by(0.0),
+        None => one.grow(1.0).flex_basis(0.0),
+    };
+    let window = |at: Option<usize>| {
+        let Some(window) = at.map(|at| &used.windows[at]) else { return sized(el()) };
+        let beside = window.tag.clone().or_else(|| column.is_none().then(|| window.label.clone()));
+        let about = format!("{} · {}", window.label, window.reset);
+        sized(gauge(window.value, (t().common.percent)(window.value), beside)).label(about.clone()).help(about)
+    };
+    Some(row().w_full().gap(if column.is_some() { 16.0 } else { 12.0 }).child(window(used.five)).child(window(used.longer)))
 }
 
 /// All of it, beside the menu, at the line it is about.

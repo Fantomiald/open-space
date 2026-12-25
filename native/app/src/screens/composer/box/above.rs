@@ -3,12 +3,11 @@
 use std::time::Duration;
 
 use atrium_core::help::format::TimeWords;
-use atrium_core::protocol::{ClientMessage, PlanStatus, Preferences, Quota, Session, SessionState, TimeFormat};
+use atrium_core::protocol::{ClientMessage, PlanStatus, Preferences, Session, SessionState, TimeFormat};
 use atrium_core::rules::js;
-use atrium_core::rules::providers::{Capability, LimitedSession, agents_at_limit, provider_can};
+use atrium_core::rules::providers::{Capability, provider_can};
 use atrium_core::state::list::labels::{ContextLevel, Words, context_level, is_running};
-use atrium_core::state::list::machines::on_computer;
-use atrium_core::state::list::queue::{Relays, claude_can_resume, is_paused, relays_at_limit};
+use atrium_core::state::list::queue::is_paused;
 use atrium_core::state::teams::agents::agent_name;
 use atrium_core::state::thread::hints;
 use atrium_core::words::{locale, t};
@@ -21,7 +20,7 @@ use super::send::{self, Ask, tell};
 use super::{field, offers, session, wall_now};
 use crate::icons::marks::agent_logo;
 use crate::kit::{Button, Tone, digits, icon_button, ring};
-use crate::screens::accounts::claude::sign_in;
+use crate::screens::accounts::claude::{relays, sign_in};
 use crate::screens::claude_views;
 use crate::screens::composer::dictation::{self, Dictation};
 use crate::screens::conversation::{blocks, message};
@@ -333,40 +332,13 @@ fn pause(app: &Atrium, session: &Session, until: f64) -> El {
     let preferences = home_preferences(app, session);
     let said = (words.at_limit)(&agent_name(here(session), preferences), &pause_time(until, app.message_box.now));
     let banner = Banner { key: "box-pause", icon: icons::pause().color(c.permission), words: said, tone: Some(c.permission), long: true, role: "status" };
-    let relay = relay(app, session).map(|relay| {
+    let relay = relays(app, &[session]).into_iter().next().map(|relay| {
         let name = agent_name(&relay, preferences);
         action(app, format!("limit-relay-{}", session.id), None, &(words.go_on_with)(&name), Some(&(words.go_on_with_title)(&name)), c.permission, switch(session, &relay))
     });
     let again = ClientMessage::ResumeNow { session_id: session.id.clone() };
     let again = action(app, format!("limit-again-{}", session.id), None, words.try_again, Some(words.try_again_title), c.permission, again);
     banner.build(app, relay.into_iter().chain([again]))
-}
-
-/// The first agent that can take the session over (`src/command/useRelays.ts`).
-fn relay(app: &Atrium, session: &Session) -> Option<String> {
-    let machine = session.machine.as_deref();
-    let home = app.state.store.home(machine);
-    let now = app.message_box.now;
-    let account = session.account.as_deref().unwrap_or_default();
-    let own = app.state.accounts.accounts().iter().find(|one| machine.is_none() && one.id == account);
-    let quota: Option<&Quota> = own.and_then(|account| account.quota.as_ref()).or(home.quota.as_ref());
-    let back_at = session.limit_origin.as_ref().filter(|origin| origin.agent == "claude").and_then(|origin| origin.back_at);
-    let claude = claude_can_resume(home.claude.as_ref().is_none_or(|claude| claude.found), quota, back_at, now as i64);
-    let near = on_computer(app.state.sessions(), machine);
-    let held: Vec<LimitedSession> = near
-        .iter()
-        .map(|one| LimitedSession {
-            provider: one.provider.as_deref(),
-            paused_until: one.paused_until,
-            limit_origin: one.limit_origin.as_ref(),
-            agent_limits: one.agent_limits.as_ref(),
-        })
-        .collect();
-    let limited = agents_at_limit(&held, now);
-    let preferences = home_preferences(app, session)?;
-    let relays = relays_at_limit(&Relays { preferences, status: &home.worker_status, limited: &limited, claude, from: here(session) });
-    // another agent does not run in a folder that is not trusted
-    relays.into_iter().find(|relay| !session.untrusted || relay == "claude")
 }
 
 fn logo(app: &Atrium, provider: &str) -> El {

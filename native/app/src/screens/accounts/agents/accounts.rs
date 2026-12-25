@@ -1,11 +1,10 @@
-//! The agents found or added, as accounts of the settings: their rows, their sheet, and who draws the images.
+//! The agents found or added, as accounts of the settings: their rows in the list, their sheet, and who draws the images.
 
 use atrium_core::help::format::{TimeWords, capitalized};
-use atrium_core::help::media;
 use atrium_core::protocol::{Preferences, WorkerDetails, WorkerLimit, WorkerSignIn};
 use atrium_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
 use atrium_core::rules::js;
-use atrium_core::rules::providers::{IMAGE_AGENTS, added_agent, agent_clis, image_order, is_built_in, is_worker_cli, provider_order};
+use atrium_core::rules::providers::{IMAGE_AGENTS, added_agent, agent_clis, image_order, is_built_in};
 use atrium_core::state::accounts::agents::{agent_default, agent_name, worker_limit};
 use atrium_core::state::accounts::catalog::without_agent;
 use atrium_core::state::accounts::windows::live_limits;
@@ -16,10 +15,15 @@ use rune::time::LocalTime;
 use rune::{Cursor, Cx, El, Key, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 
-use super::{actions, badge, command_error, hold, make_default, muted, now, preferences, set, stack, status, tag};
+use super::{actions, badge, command_error, hold, make_default, muted, now, preferences, set, stack, status};
 use crate::kit::frames::line;
 use crate::kit::{Button, Dialog, Field, Opt, Popover, Tone, icon_button, over, select, switch};
+use crate::screens::accounts::claude::panel::{automations, tag};
+use crate::screens::accounts::claude::relay;
+use crate::screens::accounts::claude::usage::agent_row as usage_row;
+use crate::screens::accounts::roster::{self, Entry};
 use crate::screens::menus::{Item, MenuItems, menu_under};
+use crate::screens::settings::main::look;
 use crate::screens::shared::marks::account_meter;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
@@ -287,56 +291,32 @@ fn usage(key: &str, limit: &WorkerLimit, theme: &Theme) -> El {
     account_meter(key, &label, Some(js::round(limit.percent)), None, false, theme)
 }
 
-/// The agents found or added, those ready to work first; one not installed is only in the catalogue.
-fn shown(app: &Atrium) -> Vec<String> {
+/// An agent found or added, as a row of the list; none for one not installed, which is only in the catalogue.
+pub fn entry(app: &Atrium, cli: &str) -> Option<Entry> {
     let known = preferences(app);
-    let status = status(app);
-    let added = known.agents.as_deref().unwrap_or_default();
-    let chosen = agent_default(known, status);
-    let mut shown = provider_order(added, known.provider_fallback_order.as_deref().unwrap_or_default());
-    shown.retain(|cli| is_worker_cli(cli) && (status.contains_key(cli) || added_agent(added, cli).is_some()));
-    shown.sort_by_key(|cli| match status.get(cli) {
-        _ if chosen.as_ref() == Some(cli) => 0,
-        Some(WorkerSignIn::Ready) => 1,
-        Some(_) => 2,
-        None => 3,
-    });
-    shown
-}
-
-/// One row for each agent, to be put under those of the Claude accounts.
-pub fn rows(app: &Atrium, cx: &Cx<Atrium>) -> Vec<El> {
-    let small = !media::is_wide(cx.window_width());
-    let chosen = agent_default(preferences(app), status(app));
-    shown(app).iter().map(|cli| agent_row(app, cli, chosen.as_ref() == Some(cli), small)).collect()
-}
-
-fn agent_row(app: &Atrium, cli: &str, is_default: bool, small: bool) -> El {
-    let theme = &app.look.theme;
-    let c = &theme.colors;
-    let words = &t().common.accounts;
-    let name = agent_name(cli, preferences(app));
     let missing = !status(app).contains_key(cli);
-    let limit = if ready(app, cli) { worker_limit(details(app, cli), now()) } else { None };
-    let title = text(name.clone()).font(TITLE).color(if missing { c.text_muted } else { c.text }).truncate().shrink();
-    let title = row().w_full().gap(16.0).items_center().child(title);
-    let title = title.children(is_default.then(|| tag(words.is_default, c.accent, c.accent_soft)));
-    let title = title.children(limit.as_ref().filter(|limit| limit.percent >= 90.0).map(|_| tag(words.near_limit, c.error, c.error_soft)));
-    let said = col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).child(muted(&hint(app, cli), sizes::SMALL, theme));
-    let meter = match &limit {
-        Some(limit) => Some(usage(&format!("agent-{cli}-usage"), limit, theme)),
-        None if cli == "codex" && ready(app, cli) => Some(text(words.no_usage).font(sizes::SMALL).color(c.text_faint).wrap()),
-        None => None,
-    };
-    let more = icon_button("more", (words.more)(&name), icons::more()).build(theme);
-    let id = cli.to_owned();
-    let more = menu_under(format!("agent-{cli}"), more, move |app| row_menu(app, &id));
-    let row = row().key(format!("setting-agent-{cli}")).w_full().min_h(56.0).py(14.0).gap(16.0).items_center().role("group").label(name).child(badge(cli, missing, 36.0, c));
-    if small {
-        // under what is said of it, as there is no room beside
-        return row.child(said.children(meter.map(|meter| col().w_full().pt(4.0).child(meter)))).child(more);
+    if missing && added_agent(known.agents.as_deref().unwrap_or_default(), cli).is_none() {
+        return None;
     }
-    row.child(said).child(col().w(304.0).shrink().min_w(0.0).children(meter)).child(more)
+    let theme = &app.look.theme;
+    let words = &t().common.accounts;
+    let name = agent_name(cli, known);
+    let limit = if ready(app, cli) { worker_limit(details(app, cli), now()) } else { None };
+    let default = agent_default(known, status(app)).as_deref() == Some(cli);
+    let tags = [default.then(|| tag(words.is_default, false, theme)), limit.filter(|limit| limit.percent >= 90.0).map(|_| tag(words.near_limit, true, theme))];
+    let id = cli.to_owned();
+    let more = icon_button("more", (words.more)(&name), icons::more()).build(theme);
+    Some(Entry {
+        key: format!("setting-agent-{cli}"),
+        badge: badge(cli, missing, 36.0, &theme.colors),
+        title: roster::title(&name, tags.into_iter().flatten().collect(), theme),
+        meta: vec![roster::meta(&hint(app, cli), theme)],
+        used: usage_row(app, cli, false, now()),
+        note: None,
+        menu: menu_under(format!("agent-{cli}"), more, move |app| row_menu(app, &id)),
+        under: None,
+        name,
+    })
 }
 
 fn row_menu(app: &Atrium, cli: &str) -> MenuItems {
@@ -349,6 +329,14 @@ fn row_menu(app: &Atrium, cli: &str) -> MenuItems {
     }
     let id = cli.to_owned();
     menu = menu.item(Item::new(words.agents.settings).key("settings").icon(icons::settings()).on_select(move |app, _| open(app, &id)));
+    if let Some(standing) = roster::standing(app, cli).filter(|standing| standing.up || standing.down) {
+        let step = |by: isize| {
+            let id = cli.to_owned();
+            move |app: &mut Atrium, tx: &mut Tx| relay::step(app, &id, by, tx)
+        };
+        menu = menu.item(Item::new(words.agents.move_up).key("up").icon(icons::chevron_up()).disabled(!standing.up).on_select(step(-1)));
+        menu = menu.item(Item::new(words.agents.move_down).key("down").icon(icons::chevron_down()).disabled(!standing.down).on_select(step(1)));
+    }
     if is_built_in(cli) {
         return menu;
     }
@@ -462,37 +450,6 @@ fn sheet_row(icon: El, title: &str, hint: &str, control: El, wide: bool, theme: 
     line.items_center().child(col().grow(1.0).flex_basis(0.0).min_w(0.0).child(words)).child(control)
 }
 
-/// What the sessions a usage limit stops do: ask, or go on with the first agent ready. None with no agent signed in.
-pub fn limit_row(app: &Atrium) -> Option<El> {
-    let theme = &app.look.theme;
-    let words = &t().common.accounts.agents;
-    let known = preferences(app);
-    if !agent_clis(known.agents.as_deref().unwrap_or_default()).iter().any(|cli| ready(app, cli)) {
-        return None;
-    }
-    let go = known.provider_fallback == Some(true);
-    let choice = switch("agent-limit", words.at_limit, go).on_change(|app: &mut Atrium, on, tx| {
-        set(app, Preferences { provider_fallback: Some(on), ..Preferences::default() }, tx);
-    });
-    Some(setting("setting-providerFallback", words.at_limit, words.at_limit_hint, choice.build(theme), theme))
-}
-
-/// A setting on the ground of its section: `kit::frames::Setting` is for one in a card.
-fn setting(key: &str, title: &str, hint: &str, control: El, theme: &Theme) -> El {
-    let title = text(title.to_owned()).key(format!("{key}-title")).font(TITLE).color(theme.colors.text).wrap();
-    let said = col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).child(muted(hint, sizes::SMALL, theme).max_w(640.0));
-    row().key(key.to_owned()).w_full().min_h(56.0).py(14.0).gap(32.0).items_center().child(said).child(control)
-}
-
-/// A group of settings: its title, a line, then its rows with a lighter one between them.
-fn group(key: &str, title: &str, rows: Vec<El>, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let title = text(title.to_owned()).font(TextStyle::new(sizes::TEXT_LG, sizes::SEMIBOLD).lh(24.0)).color(c.text).role("heading");
-    let line = |ink| el().w_full().h(1.0).fill(ink);
-    let rows = rows.into_iter().enumerate().flat_map(|(at, one)| [line(if at == 0 { c.tint_4 } else { c.tint_1 }), one]);
-    col().key(key.to_owned()).w_full().role("group").pt(40.0).gap(12.0).child(title).child(col().w_full().children(rows))
-}
-
 /// Why an agent that draws cannot be picked for the images.
 fn blocked(app: &Atrium, cli: &str) -> Option<&'static str> {
     let words = &t().common.accounts.agents.images;
@@ -502,8 +459,8 @@ fn blocked(app: &Atrium, cli: &str) -> Option<&'static str> {
     (!agent_on(cli, preferences(app))).then_some(words.off)
 }
 
-/// Which agent draws the pictures Claude is asked for, and whether another takes over.
-pub fn image_section(app: &Atrium) -> El {
+/// Which agent draws the pictures Claude is asked for, and whether another takes over: its rows, and its menu in `layer`.
+fn image_rows(app: &Atrium, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts.agents.images;
@@ -528,7 +485,6 @@ pub fn image_section(app: &Atrium) -> El {
             cli => badge(cli, !status(app).contains_key(cli), 24.0, c),
         }
     };
-    let mut layer = vec![];
     let open = app.agents.images;
     let said = format!("{}: {name}", words.who);
     let body = row().key("agent-images").w(CONTROL).h(sizes::CONTROL).pl(4.0).pr(8.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
@@ -579,16 +535,17 @@ pub fn image_section(app: &Atrium) -> El {
             .collect();
         if others.is_empty() { menu } else { menu.child(line()).child(heading(&(words.others)(&others))) }
     };
-    let who = Popover::new("agent-images-menu", words.who, button, open).on_close(|app: &mut Atrium, _| app.agents.images = false).content(menu).build(theme, &mut layer);
+    let who = Popover::new("agent-images-menu", words.who, button, open).on_close(|app: &mut Atrium, _| app.agents.images = false).content(menu).build(theme, layer);
 
     let fixed = chosen == "auto" || chosen == "off";
     let relay = switch("agent-images-relay", words.relay, known.image_relay != Some(false)).on_change(|app: &mut Atrium, on, tx| {
         set(app, Preferences { image_relay: Some(on), ..Preferences::default() }, tx);
     });
-    let mut rows = vec![setting("setting-imageAgent", words.who, words.who_hint, who, theme)];
+    let setting = |id: &str, title: &str, hint: &str, control: El| look::Row::new(id, title).hint(hint, theme).control(control);
+    let mut rows = vec![setting("imageAgent", words.who, words.who_hint, who).build(theme, phone, false)];
     // automatic always hands over, and with none there is nothing to
-    rows.extend((!fixed).then(|| setting("setting-imageRelay", words.relay, words.relay_hint, relay.build(theme), theme)));
-    over(group("agents-images", words.title, rows, theme), layer)
+    rows.extend((!fixed).then(|| setting("imageRelay", words.relay, words.relay_hint, relay.build(theme)).beside().build(theme, phone, false)));
+    rows
 }
 
 /// The arrows go from one choice of an open menu to the next, as Tab does.
@@ -601,14 +558,14 @@ fn arrows(_: &mut Atrium, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// The agents found and their accounts, as a section of the settings.
+/// What accounts and agents are for besides sessions, under the list of the settings: automations and images.
 pub fn signed_in(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
-    let words = &t().common.accounts;
-    let rows = rows(app, cx);
-    let agents = (!rows.is_empty()).then(|| group("agents-found", words.agents.others, rows, theme));
-    let limit = limit_row(app).map(|limit| group("agents-limit", words.at_limit, vec![limit], theme));
-    col().key("agents").w_full().children(agents).children(limit).child(image_section(app))
+    let phone = cx.window_width() <= look::PHONE;
+    let mut layer = vec![];
+    let mut rows: Vec<El> = automations(app, cx).into_iter().collect();
+    rows.extend(image_rows(app, phone, &mut layer));
+    over(look::group("uses", Some(t().common.accounts.uses), look::rows(rows, theme, phone), false, theme, phone), layer)
 }
 
 #[cfg(test)]

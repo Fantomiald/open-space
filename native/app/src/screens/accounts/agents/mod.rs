@@ -24,7 +24,7 @@ mod library;
 #[cfg(test)]
 mod tests;
 
-pub use accounts::{image_section, limit_row, rows, signed_in};
+pub use accounts::{entry, signed_in};
 #[cfg(test)]
 use catalog::open_catalog;
 pub use catalog::{catalog, grid, search, start_catalog, step};

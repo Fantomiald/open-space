@@ -8,6 +8,7 @@ use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, Tx, c
 use serde_json::{Value, json};
 
 use super::{AccountField, account_field, panel, relays, several, switcher};
+use crate::screens::accounts::agents::signed_in;
 use crate::theme::sizes;
 use crate::{Atrium, frame};
 
@@ -16,7 +17,12 @@ const KEY: &str = "sk-made-up-0123456789";
 /// The rail's button at the bottom left, and the settings beside it, as the window has them.
 fn screen(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let rail = col().w(48.0).h_full().justify_end().items_center().pb(12.0).child(switcher(app, cx));
-    let body = col().w_full().pl(320.0).pr(if cx.window_width() > 960.0 { 272.0 } else { 24.0 }).child(panel(app, cx));
+    let body = col()
+        .w_full()
+        .pl(if cx.window_width() > 640.0 { 320.0 } else { 0.0 })
+        .pr(if cx.window_width() > 960.0 { 272.0 } else { 0.0 })
+        .child(panel(app, cx))
+        .child(signed_in(app, cx));
     row().w_full().h_full().child(rail).child(col().grow(1.0).min_w(0.0).h_full().scroll(ScrollSpec::default()).child(body))
 }
 
@@ -126,10 +132,17 @@ impl Bench {
     }
 
     fn drag(&mut self, key: &str, onto: &str) {
-        let ((x, y), (_, to)) = (self.at(key), self.at(onto));
+        self.drag_to(key, onto, 0.5);
+    }
+
+    /// Lets it go at `part` of the height of the other.
+    fn drag_to(&mut self, key: &str, onto: &str, part: f32) {
+        let (x, y) = self.at(key);
+        let [_, top, _, height] = self.rt.presented(onto).expect("a target").0;
+        let to = top + height * part;
         self.rt.pointer_move(x, y);
         self.rt.pointer_down(x, y);
-        for part in [0.5, 1.0] {
+        for part in [0.3, 0.6, 1.0] {
             self.rt.pointer_move(x, y + (to - y) * part);
             self.rt.frame(1.0 / 60.0);
         }
@@ -188,22 +201,13 @@ impl Bench {
     fn order(&self, start: &str) -> Vec<String> {
         let mut found: Vec<_> = self.rt.elements().into_iter().filter(|one| !one.exiting && one.key.as_deref().is_some_and(|key| key.starts_with(start))).collect();
         found.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
-        found
-            .into_iter()
-            .filter_map(|one| one.key)
-            .filter(|key| !["-up", "-down", "-use", "-name", "-amount", "-title", "-tag0"].iter().any(|end| key.ends_with(end)))
-            .map(|key| key[start.len()..].to_owned())
-            .collect()
+        found.into_iter().filter_map(|one| one.key).filter(|key| !["-name", "-amount"].iter().any(|end| key.ends_with(end))).map(|key| key[start.len()..].to_owned()).collect()
     }
 }
 
 /// Signed in as far as Claude Code knows, but Claude refuses it.
 fn refused(account: Value) -> Value {
     with(account, &json!({ "expired": true }))
-}
-
-fn alt() -> Mods {
-    Mods { alt: true, ..Mods::default() }
 }
 
 fn preferences(said: &[Value]) -> Vec<&Value> {
@@ -301,7 +305,7 @@ fn an_amount_fits(language: &str) {
             let ([x, _, w, _], [ox, _, ow, _]) = (bench.rt.presented(inner).expect(inner).0, bench.rt.presented(outer).expect(outer).0);
             assert!(w > 0.0 && x >= ox - 0.5 && x + w <= ox + ow + 0.5, "{inner} in {outer}, {language} {width}");
         };
-        inside(&bench, "account-deep-spent", "account-deep");
+        inside(&bench, "account-deep-usage", "account-deep");
         bench.click("account-switcher");
         for part in ["name", "amount"] {
             inside(&bench, &format!("usage-row-deep-{part}"), "usage-row-deep");
@@ -339,37 +343,18 @@ fn the_accounts_are_listed_with_what_they_used() {
     let mut bench = Bench::new(&[paid(), main_account(), out, work()], &json!({ "defaultAccount": "work" }));
     bench.hears(&json!({ "t": "session", "session": { "id": "a", "name": "a", "account": "work", "state": "wait", "cwd": "/code/app", "createdAt": 1 } }));
     let rows: Vec<String> = bench.order("account-").into_iter().filter(|key| ["main", "work", "deep", "out"].contains(&key.as_str())).collect();
-    assert_eq!(rows, ["work", "main", "out", "deep"], "the default one first, the keys last");
+    assert_eq!(rows, ["work", "main", "out", "deep"], "the default one first, the others in the order they take over, a key last");
     for said in [
         "Pro plan · work@example.com · 1 session",
         "Max plan · me@example.com",
         "Not signed in",
         "API key · pay as you go",
         "Almost at the limit",
-        "No usage received yet",
-        "$12.50 this month of $25.00",
+        "No usage yet",
+        "$12.50",
+        "of $25.00",
     ] {
         assert!(bench.reads(said), "{said}");
-    }
-}
-
-#[test]
-fn a_name_is_never_pushed_out_by_what_follows_it() {
-    let near = with(work(), &json!({ "quota": main_account()["quota"] }));
-    let local = with(paid(), &json!({ "id": "local", "name": "Local", "api": with(paid()["api"].clone(), &json!({ "provider": "ollama", "budget": 0 })) }));
-    for width in [970.0, 1160.0, 1200.0] {
-        // the room the settings leave to the section beside their menu
-        let bench = Bench::sized(&[main_account(), near.clone(), paid(), local.clone()], &json!({ "defaultAccount": "work" }), (width, 1400.0));
-        for id in ["work", "deep", "main", "local"] {
-            let [x, _, w, _] = bench.rt.presented(&format!("account-{id}-title")).expect("a name").0;
-            let [meters, _, _, _] = bench.rt.presented(&format!("account-{id}-{}", if ["deep", "local"].contains(&id) { "spent" } else { "five" })).expect("a meter").0;
-            assert!(w > 20.0, "{id} at {width}: {w}");
-            for tag in bench.rt.elements().iter().filter(|one| one.key.as_deref().is_some_and(|key| key.starts_with(&format!("account-{id}-tag")))) {
-                // below, the meters start under the name
-                let end = if width < 1160.0 { width } else { meters };
-                assert!(tag.rect[0] >= x && tag.rect[0] + tag.rect[2] <= end, "{id} at {width}: {:?} over {end}", tag.rect);
-            }
-        }
     }
 }
 
@@ -511,10 +496,10 @@ fn an_account_claude_refuses_says_it_in_the_settings_with_its_button() {
     for width in [970.0, 1200.0] {
         let mut bench = Bench::sized(&[refused(main_account()), refused(work())], &json!({}), (width, 1400.0));
         bench.hears(&json!({ "t": "claudeAccount", "account": { "loggedIn": true, "email": "me@example.com" } }));
-        assert!(bench.reads("work@example.com · Claude refuses its sign-in: sign in again") && bench.reads("Signed out"), "{}", bench.tree());
-        assert!(!bench.reads("Pro plan") && !bench.reads("Almost at the limit") && !bench.there("account-main-five"), "nothing of what it used");
+        assert!(bench.reads("work@example.com · Claude refuses its sign-in: sign in again"), "{}", bench.tree());
+        assert!(!bench.reads("Pro plan") && !bench.reads("Almost at the limit") && !bench.reads("No usage yet"), "the button is there instead");
         let ([x, _, w, _], [more, ..]) = (bench.rt.presented("account-work-sign-in").expect("its button").0, bench.rt.presented("account-work-more").expect("its menu").0);
-        assert!(w < 200.0 && (width < 1160.0 || x + w <= more), "the button is as wide as its words: {x} {w} {more}");
+        assert!(w < 200.0 && (x + w <= more), "the button is as wide as its words: {x} {w} {more}");
         bench.focus("account-work-sign-in");
         bench.key(Key::Enter);
         assert_eq!(bench.said(), [json!({ "t": "accountLogin", "id": "work" })]);
@@ -526,8 +511,8 @@ fn an_account_claude_refuses_says_it_in_the_settings_with_its_button() {
         bench.click("account-work-sign-in");
         assert_eq!(bench.said(), [json!({ "t": "accountLogin", "id": "work" })]);
         bench.accounts(&[main_account(), work()]);
-        assert!(!bench.there("account-work-sign-in") && !bench.there("account-main-sign-in") && !bench.reads("Signed out"));
-        assert!(bench.reads("Pro plan · work@example.com") && bench.there("account-main-five"));
+        assert!(!bench.there("account-work-sign-in") && !bench.there("account-main-sign-in"));
+        assert!(bench.reads("Pro plan · work@example.com") && bench.reads("42 %"));
     }
 }
 
@@ -688,7 +673,11 @@ fn an_address_of_ones_own_is_checked_and_back_leads_back() {
 // who takes over
 
 fn relaying() -> Bench {
-    let mut bench = Bench::new(&[main_account(), work(), paid()], &json!({ "providerFallbackOrder": ["claude", "account:work", "codex"] }));
+    relaying_with(&json!({}))
+}
+
+fn relaying_with(more: &Value) -> Bench {
+    let mut bench = Bench::new(&[main_account(), work(), paid()], &with(json!({ "providerFallbackOrder": ["claude", "account:work", "codex"] }), more));
     bench.hears(&json!({ "t": "workerStatus", "workers": { "codex": "ready", "gemini": "signedOut" } }));
     bench
 }
@@ -698,59 +687,207 @@ fn order_of(said: &[Value]) -> Vec<String> {
     order.iter().filter_map(Value::as_str).filter(|one| ["account:work", "codex", "gemini", "account:deep"].contains(one)).map(str::to_owned).collect()
 }
 
+/// The rows from top to bottom, accounts and agents.
+fn listed(bench: &Bench) -> Vec<String> {
+    let mut rows: Vec<_> = bench.rt.elements().into_iter().filter(|one| !one.exiting && one.role == "listitem").collect();
+    rows.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
+    rows.into_iter().filter_map(|one| one.key).collect()
+}
+
+fn rank(bench: &Bench, row: &str) -> Option<String> {
+    let key = format!("{row}-rank");
+    bench.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(&key)).and_then(|one| one.text).filter(|text| !text.is_empty())
+}
+
+const ROWS: [&str; 5] = ["account-main", "account-work", "setting-agent-codex", "setting-agent-gemini", "account-deep"];
+
 #[test]
-fn the_order_changes_with_the_buttons_the_keys_and_the_pointer() {
-    let mut bench = relaying();
-    assert_eq!(bench.order("relay-"), ["claude", "account:work", "codex", "gemini", "account:deep"]);
-    bench.click("relay-codex-up");
-    assert_eq!(order_of(&bench.said()), ["codex", "account:work", "gemini"]);
-    bench.focus("relay-account:work-down");
-    bench.key(Key::Enter);
-    assert_eq!(order_of(&bench.said()), ["codex", "account:work", "gemini"]);
-    bench.focus("relay-codex-up");
-    bench.press(Key::Down, alt());
-    assert_eq!(order_of(&bench.said()), ["account:work", "gemini", "codex"]);
-    bench.drag("relay-gemini", "relay-account:work");
-    assert_eq!(order_of(&bench.said()), ["gemini", "account:work", "codex"]);
-    bench.click("relay-account:work-up");
-    assert!(bench.said().is_empty(), "already the first");
+fn accounts_and_agents_are_one_list_in_the_order_they_take_over() {
+    let bench = relaying();
+    assert_eq!(listed(&bench), ROWS);
+    let ranks: Vec<_> = ROWS.iter().map(|row| rank(&bench, row)).collect();
+    assert_eq!(ranks, [Some("1"), Some("2"), Some("3"), Some("4"), None].map(|rank| rank.map(str::to_owned)), "a key takes over once turned on");
+    assert!(bench.reads("At the limit, the next one with Relay on takes over. Drag a row to change the order."));
+    for name in ["Main account", "Work", "Codex", "Gemini", "Cheap"] {
+        assert_eq!(bench.rt.find_all_by_role("switch", &format!("{name} takes over")).len(), 1, "{name}");
+    }
 }
 
 #[test]
-fn an_account_claude_refuses_is_passed_over_until_it_signs_in_again() {
-    let mut bench = relaying();
+fn one_account_alone_has_no_rank_nor_switch() {
+    let mut bench = Bench::new(&[main_account()], &json!({}));
+    assert_eq!(listed(&bench), ["account-main"]);
+    assert!(rank(&bench, "account-main").is_none() && !bench.there("relay-claude-use") && !bench.reads("takes over"), "{}", bench.tree());
+    bench.click("account-main-more");
+    assert!(!bench.there("account-main-up") && !bench.there("account-main-down"));
+    bench.key(Key::Escape);
     bench.hears(&json!({ "t": "workerStatus", "workers": { "codex": "ready" } }));
+    assert_eq!(rank(&bench, "account-main").as_deref(), Some("1"), "an agent can take over too");
+}
+
+#[test]
+fn the_default_one_stays_first_wherever_it_is_in_the_order() {
+    let mut bench = relaying_with(&json!({ "defaultProvider": "codex" }));
+    assert_eq!(listed(&bench)[0], "setting-agent-codex");
+    assert_eq!(rank(&bench, "setting-agent-codex").as_deref(), Some("1"));
+    bench.click("agent-codex-trigger");
+    assert!(!bench.there("up") && !bench.there("down"), "it does not move");
+    bench.key(Key::Escape);
+    bench.drag("setting-agent-codex", "account-work");
+    assert!(bench.said().is_empty());
+}
+
+#[test]
+fn the_order_is_the_same_dragged_or_from_the_menu() {
+    let mut bench = relaying();
+    bench.click("agent-codex-trigger");
+    bench.click("up");
+    let by_menu = bench.said();
+    assert_eq!(order_of(&by_menu), ["codex", "account:work", "gemini"]);
+    // onto the top half of the one above
+    bench.drag_to("setting-agent-codex", "account-work", 0.25);
+    assert_eq!(bench.said(), by_menu);
+    // onto the bottom half of the first: just after it, nothing goes above
+    bench.drag_to("setting-agent-codex", "account-main", 0.1);
+    assert_eq!(bench.said(), by_menu);
+    bench.click("account-work-more");
+    assert!(bench.rt.find_all_by_role("menuitem", "Move up").len() == 1, "{}", bench.tree());
+    bench.click("account-work-up");
+    assert!(bench.said().is_empty(), "already the first after the default one");
+    bench.click("account-work-down");
+    assert_eq!(order_of(&bench.said()), ["codex", "account:work", "gemini"]);
+    bench.drag_to("account-work", "setting-agent-gemini", 0.75);
+    assert_eq!(order_of(&bench.said()), ["codex", "gemini", "account:work"]);
+    bench.drag_to("account-work", "setting-agent-codex", 0.25);
+    assert!(bench.said().is_empty(), "where it was");
+}
+
+#[test]
+fn the_order_changes_from_the_keyboard_alone() {
+    let mut bench = relaying();
+    bench.focus("account-work-more");
+    bench.key(Key::Enter);
+    for _ in 0..12 {
+        if bench.focused() == Some("account-work-down") {
+            break;
+        }
+        bench.key(Key::Down);
+    }
+    assert_eq!(bench.focused(), Some("account-work-down"));
+    bench.key(Key::Enter);
+    assert_eq!(order_of(&bench.said()), ["codex", "account:work", "gemini"]);
+    assert_eq!(bench.focused(), Some("account-work-more"));
+    bench.focus("relay-codex-use");
+    bench.key(Key::Text(" ".into()));
+    assert_eq!(preferences(&bench.said()), [&json!({ "relaysOff": ["codex"] })]);
+}
+
+#[test]
+fn an_order_that_cannot_leave_changes_nothing_and_says_it() {
+    let mut bench = relaying();
+    bench.act(|app, tx| app.hear(News::Gone, tx));
+    bench.drag_to("setting-agent-codex", "account-work", 0.25);
+    bench.click("relay-codex-use");
+    assert!(!bench.rt.state.state.desk.ui().toasts.is_empty());
+    assert_eq!(listed(&bench), ROWS);
+    bench.back();
+    assert!(bench.said().is_empty(), "nothing goes by itself");
+}
+
+#[test]
+fn an_account_claude_refuses_keeps_its_place_and_says_it() {
+    let mut bench = relaying();
     bench.accounts(&[main_account(), refused(work()), paid()]);
-    assert!(bench.reads(t().common.accounts.agents.signed_out), "{}", bench.tree());
-    bench.accounts(&[main_account(), work(), paid()]);
-    assert!(!bench.reads(t().common.accounts.agents.signed_out));
+    assert!(bench.there("account-work-sign-in") && bench.there("relay-account:work-use"), "{}", bench.tree());
+    assert_eq!(listed(&bench), ROWS);
 }
 
 #[test]
 fn a_drag_given_up_changes_nothing() {
     let mut bench = relaying();
-    let (x, y) = bench.at("relay-gemini");
-    bench.rt.pointer_move(x, y);
-    bench.rt.pointer_down(x, y);
-    bench.rt.pointer_move(x, y - 120.0);
-    bench.rt.frame(1.0 / 60.0);
+    let ((x, y), (_, to)) = (bench.at("setting-agent-gemini"), bench.at("account-work"));
+    let start = |bench: &mut Bench| {
+        bench.rt.pointer_move(x, y);
+        bench.rt.pointer_down(x, y);
+        for part in [0.3, 0.6, 1.0] {
+            bench.rt.pointer_move(x, y + (to - y) * part);
+            bench.rt.frame(1.0 / 60.0);
+        }
+        assert!(bench.rt.state.claude.carries());
+    };
+    start(&mut bench);
+    bench.key(Key::Escape);
+    bench.rt.pointer_up(x, to);
+    bench.draw();
+    assert!(!bench.rt.state.claude.carries());
+    start(&mut bench);
     bench.rt.window_focus(false);
     bench.draw();
+    bench.rt.pointer_up(x, to);
+    bench.rt.window_focus(true);
+    bench.draw();
+    assert!(!bench.rt.state.claude.carries());
+    // gone while it is carried
+    start(&mut bench);
+    bench.hears(&json!({ "t": "workerStatus", "workers": { "codex": "ready" } }));
+    assert!(!bench.rt.state.claude.carries());
+    bench.rt.pointer_up(x, to);
+    bench.draw();
     assert!(bench.said().is_empty());
-    assert_eq!(bench.order("relay-"), ["claude", "account:work", "codex", "gemini", "account:deep"]);
 }
 
 #[test]
 fn a_paid_account_takes_over_only_once_turned_on() {
     let mut bench = relaying();
-    assert!(!bench.there("relay-account:deep-up"));
+    assert!(!bench.there("account-deep-up"));
     bench.click("relay-account:deep-use");
     let said = bench.said();
     assert_eq!(order_of(&said), ["account:work", "codex", "gemini", "account:deep"]);
-    bench.hears(&json!({ "t": "preferences", "preferences": with(json!({ "language": "en", "accountFallback": true }), preferences(&said)[0]) }));
-    assert!(bench.there("relay-account:deep-up"));
+    assert_eq!(preferences(&said)[0]["relaysOff"], json!([]));
+    let kept = with(json!({ "language": "en", "accountFallback": true }), preferences(&said)[0]);
+    bench.hears(&json!({ "t": "preferences", "preferences": kept }));
+    assert_eq!(rank(&bench, "account-deep").as_deref(), Some("5"));
     bench.click("relay-account:deep-use");
-    assert_eq!(order_of(&bench.said()), ["account:work", "codex", "gemini"]);
+    assert_eq!(preferences(&bench.said()), [&json!({ "relaysOff": ["account:deep"] })]);
+}
+
+#[test]
+fn one_switched_off_has_no_rank_and_keeps_its_place() {
+    let mut bench = relaying();
+    bench.click("relay-account:work-use");
+    assert_eq!(preferences(&bench.said()), [&json!({ "relaysOff": ["account:work"] })]);
+    let mut bench = relaying_with(&json!({ "relaysOff": ["account:work", "gemini"] }));
+    assert_eq!(listed(&bench), ROWS);
+    assert!(rank(&bench, "account-work").is_none());
+    assert_eq!(rank(&bench, "setting-agent-codex").as_deref(), Some("2"), "the next one takes its rank");
+    bench.click("relay-account:work-use");
+    assert_eq!(preferences(&bench.said()), [&json!({ "relaysOff": ["gemini"] })]);
+}
+
+#[test]
+fn an_agent_turned_off_everywhere_has_neither_rank_nor_switch() {
+    let bench = relaying_with(&json!({ "codexWorker": false }));
+    assert!(bench.there("setting-agent-codex") && !bench.there("relay-codex-use"));
+    assert!(rank(&bench, "setting-agent-codex").is_none());
+}
+
+#[test]
+fn the_list_fits_every_width_the_settings_have() {
+    let long = with(work(), &json!({ "name": "An account with quite a long name of its own", "quota": main_account()["quota"] }));
+    for width in [600.0, 760.0, 970.0, 1440.0] {
+        let mut bench = Bench::sized(&[main_account(), long.clone(), paid()], &json!({}), (width, 1400.0));
+        bench.hears(&json!({ "t": "workerStatus", "workers": { "codex": "ready" } }));
+        for id in ["main", "work", "deep"] {
+            let [x, y, w, h] = bench.rt.presented(&format!("account-{id}")).expect("a row").0;
+            for part in ["title", "more", "usage"] {
+                let [px, py, pw, ph] = bench.rt.presented(&format!("account-{id}-{part}")).unwrap_or_else(|| panic!("{part}")).0;
+                assert!(pw > 20.0 && px >= x - 0.5 && px + pw <= x + w + 0.5 && py >= y - 0.5 && py + ph <= y + h + 0.5, "{part} of {id} at {width}");
+            }
+            let end = |part: &str| bench.rt.presented(&format!("account-{id}-{part}")).map(|(rect, ..)| rect).expect("a part");
+            let ([tx, ty, tw, _], [ux, uy, ..]) = (end("title"), end("usage"));
+            assert!(tx + tw <= ux || uy > ty + 20.0, "the name of {id} over what it used at {width}");
+        }
+    }
 }
 
 #[test]
@@ -785,6 +922,18 @@ fn who_can_take_a_stopped_session_is_the_first_that_is_free() {
     assert_eq!(of(&bench), ["claude"]);
     bench.accounts(&[with(main_account(), &json!({ "quota": { "fiveHour": 1.0, "resetsAt": null, "windows": [] } })), work()]);
     assert!(of(&bench).is_empty(), "claude is at its limit too");
+}
+
+#[test]
+fn one_switched_off_does_not_take_a_stopped_session_back() {
+    let mut bench = relaying_with(&json!({ "relaysOff": ["claude"] }));
+    let mut of = |account: &str| {
+        bench
+            .hears(&json!({ "t": "session", "session": { "id": "a", "name": "a", "state": "wait", "cwd": "/code/app", "createdAt": 1, "provider": "codex", "account": account } }));
+        relays(&bench.rt.state, &bench.rt.state.state.sessions().iter().collect::<Vec<_>>())
+    };
+    assert!(of("").is_empty(), "the main account is off");
+    assert_eq!(of("work"), ["claude"], "the one it ran on is not");
 }
 
 #[test]

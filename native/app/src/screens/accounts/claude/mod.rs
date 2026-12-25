@@ -8,17 +8,18 @@ use rune::{Cx, El, TextEdit, Tx, el};
 
 use crate::kit::over::helped_beside;
 use crate::kit::{Button, Tone};
+use crate::screens::accounts::roster;
 use crate::{Atrium, Place, icons};
 
 mod api;
 mod dialog;
 mod menu;
-mod panel;
-mod read;
-mod relay;
+pub(super) mod panel;
+pub(super) mod read;
+pub(super) mod relay;
 #[cfg(test)]
 mod tests;
-mod usage;
+pub(super) mod usage;
 
 pub use relay::relays;
 pub use usage::reset_label;
@@ -34,13 +35,16 @@ pub struct Claude {
     /// signing out is asked
     leaving: bool,
     adder: dialog::Adder,
-    carried: Option<relay::Carried>,
+    pub(super) carry: roster::Carry,
 }
 
 #[cfg(test)]
 impl Claude {
     fn key_text(&self) -> &str {
         self.adder.key_text()
+    }
+    fn carries(&self) -> bool {
+        self.carry.carries()
     }
     fn rename_text(&self) -> &str {
         &self.rename.text
@@ -61,7 +65,7 @@ impl Place for Claude {
         if adds {
             dialog::add(app);
         }
-        relay::poll(app) | adds
+        roster::poll(app) | adds
     }
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {

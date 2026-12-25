@@ -6,11 +6,10 @@ use std::time::Duration;
 
 use atrium_core::help::format::{Locale, TimeWords};
 use atrium_core::protocol::{AccountInfo, ClientMessage, LimitDirection, LimitQuestion, Message, Preferences, Session};
-use atrium_core::rules::providers::{LimitedSession, Provider, agents_at_limit};
+use atrium_core::rules::providers::account_relay;
 use atrium_core::rules::session_names::display_name;
 use atrium_core::state::list::labels::{Words, locale};
-use atrium_core::state::list::machines::on_computer;
-use atrium_core::state::list::queue::{LimitQuestionLine, Relays, claude_can_resume, limit_question_lines, relays_at_limit};
+use atrium_core::state::list::queue::{LimitQuestionLine, claude_can_resume, limit_question_lines, relay_off};
 use atrium_core::state::teams::agents::agent_name;
 use atrium_core::words::t;
 use rune::time::LocalTime;
@@ -18,6 +17,7 @@ use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
 
 use super::now;
 use crate::kit::{Button, Tone, ring};
+use crate::screens::accounts::claude::relays;
 use crate::screens::notices::card;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
@@ -64,47 +64,14 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
     std::mem::replace(&mut app.questions.limits.minute, minute) != minute
 }
 
-/// Who can take over sessions a usage limit stopped on the same agent, first one first.
-fn relays(app: &Atrium, stopped: &[&Session], now: f64) -> Vec<Provider> {
-    // the agents, the limits and Claude Code of the computer the sessions are on
-    let machine = stopped.first().and_then(|session| session.machine.as_deref());
-    let home = app.state.store.home(machine);
-    let nothing = Preferences::default();
-    let preferences = home.preferences.as_deref().or(app.state.store.preferences()).unwrap_or(&nothing);
-    let quota_of = |session: &Session| {
-        let account = session.account.as_deref().unwrap_or_default();
-        let own = app.state.accounts.accounts().iter().find(|each| machine.is_none() && each.id == account);
-        own.and_then(|account| account.quota.as_ref()).or(home.quota.as_ref())
-    };
-    let found = home.claude.as_ref().is_none_or(|claude| claude.found);
-    let claude = stopped.iter().any(|session| {
-        let back_at = session.limit_origin.as_ref().filter(|origin| origin.agent == "claude").and_then(|origin| origin.back_at);
-        claude_can_resume(found, quota_of(session), back_at, now as i64)
-    });
-    let held: Vec<LimitedSession> = on_computer(app.state.sessions(), machine)
-        .into_iter()
-        .map(|session| LimitedSession {
-            provider: session.provider.as_deref(),
-            paused_until: session.paused_until,
-            limit_origin: session.limit_origin.as_ref(),
-            agent_limits: session.agent_limits.as_ref(),
-        })
-        .collect();
-    let from = stopped.first().and_then(|session| session.provider.as_deref()).unwrap_or("claude");
-    let mut relays = relays_at_limit(&Relays { preferences, status: &home.worker_status, limited: &agents_at_limit(&held, now), claude, from });
-    if stopped.iter().all(|session| session.untrusted) {
-        relays.retain(|each| each == "claude");
-    }
-    relays
-}
-
-/// The Claude accounts that could go on: signed in, and paid by key or with room left.
-fn accounts<'a>(app: &'a Atrium, question: &LimitQuestion, now: f64) -> Vec<&'a AccountInfo> {
+/// The Claude accounts that could go on: signed in, not switched off, and paid by key or with room left.
+fn accounts<'a>(app: &'a Atrium, question: &LimitQuestion, preferences: Option<&Preferences>, now: f64) -> Vec<&'a AccountInfo> {
     if question.agent.is_some() {
         return vec![];
     }
+    let off = |account: &AccountInfo| preferences.is_some_and(|preferences| relay_off(&account_relay(&account.id), preferences));
     let free = |account: &&AccountInfo| {
-        !account.needs_sign_in() && (account.api.is_some() || account.id != question.account && claude_can_resume(true, account.quota.as_ref(), None, now as i64))
+        !account.needs_sign_in() && !off(account) && (account.api.is_some() || account.id != question.account && claude_can_resume(true, account.quota.as_ref(), None, now as i64))
     };
     app.state.accounts.accounts().iter().filter(free).collect()
 }
@@ -192,7 +159,7 @@ fn away(app: &Atrium, line: &LimitQuestionLine, preferences: Option<&Preferences
     let LimitQuestionLine { question, sessions } = line;
     let id = question.id.as_str();
     let now = now();
-    let (relays, accounts) = (relays(app, sessions, now), accounts(app, question, now));
+    let (relays, accounts) = (relays(app, sessions), accounts(app, question, preferences, now));
     if relays.is_empty() && accounts.is_empty() {
         return el();
     }

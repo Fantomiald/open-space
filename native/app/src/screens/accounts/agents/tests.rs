@@ -11,11 +11,12 @@ use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, col};
 use serde_json::{Value, json};
 
 use super::{catalog, library, open_catalog, signed_in};
+use crate::screens::accounts::claude::panel;
 use crate::screens::pipelines::page::PipelinesPage;
 use crate::{Atrium, Place};
 
 fn settings(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    crate::frame(|app, cx| col().w_full().h_full().px(40.0).scroll(ScrollSpec::default()).child(signed_in(app, cx)), app, cx)
+    crate::frame(|app, cx| col().w_full().h_full().px(40.0).scroll(ScrollSpec::default()).child(panel(app, cx)).child(signed_in(app, cx)), app, cx)
 }
 
 fn role(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
@@ -160,7 +161,7 @@ fn an_agent_signed_out_says_what_to_run_and_one_ready_shows_its_usage() {
     let rows = &t().settings.prefs.rows;
     assert!(bench.reads(rows.gemini_worker.signed_out), "signed out: the command to run");
     assert!(bench.reads(&(t().common.accounts.agents.ready)(Some("Plus"))));
-    assert!(bench.reads("93 %"), "the fullest window");
+    assert!(bench.reads("40%") && bench.reads("93%"), "its five hours and its fullest longer window");
     assert!(bench.reads(t().common.accounts.near_limit) && bench.reads(t().common.accounts.is_default));
     assert!(bench.rect("setting-agent-codex")[1] < bench.rect("setting-agent-gemini")[1], "the default one first");
     assert!(!bench.there("setting-agent-kimi"), "one not installed is only in the catalogue");
@@ -247,7 +248,7 @@ fn a_name_changed_elsewhere_is_not_written_back() {
 fn who_draws_the_images_and_who_goes_on_at_a_limit() {
     let mut bench = Bench::accounts(&json!({ "imageAgent": "auto", "imageRelay": true }));
     let words = &t().common.accounts.agents;
-    bench.click("agent-limit");
+    bench.click("provider-fallback");
     assert_eq!(bench.asked(), [json!({ "providerFallback": true })]);
     bench.click("agent-images");
     assert!(bench.reads(words.images.not_found), "OpenCode is not there");

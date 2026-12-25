@@ -606,6 +606,14 @@ fn at_a_limit_the_sessions_ticked_go_on_with_who_is_chosen() {
 }
 
 #[test]
+fn one_switched_off_is_not_offered_at_a_limit() {
+    let mut bench = limited("away", json!({}));
+    bench.says(json!({ "t": "preferences", "preferences": { "language": "en", "codexWorker": true, "geminiWorker": true, "relaysOff": ["codex", "account:two"] } }));
+    assert!(!bench.has("button", "Codex") && !bench.has("button", "Second"));
+    assert!(bench.has("button", "Go on with Gemini") && bench.has("button", "By key"), "{}", bench.rt.accessibility_json());
+}
+
+#[test]
 fn an_account_claude_refuses_takes_over_no_session_at_a_limit() {
     let mut bench = limited("away", json!({}));
     let account = |id: &str, name: &str, expired: bool| json!({ "id": id, "name": name, "loggedIn": true, "expired": expired });
