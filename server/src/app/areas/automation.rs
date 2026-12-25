@@ -20,7 +20,7 @@ use shared::automation::teams::{LEAD, repo_matches};
 use shared::automation::triggers::MCP_SERVER_NAME;
 use shared::lists::tag_rules::home_relative_path;
 use shared::types::{
-    AccountInfo, AttentionKind, ClientMessage, Hello, LaunchChoice, ListSections, Messenger, Num, OwnMessage, PartialPreferences, PermissionMode, PullRequestLink, RunTune, Secret,
+    AttentionKind, ClientMessage, Hello, LaunchChoice, ListSections, Messenger, Num, OwnMessage, PartialPreferences, PermissionMode, PullRequestLink, RunTune, Secret,
     SecretEntry, SentFile, ServerMessage, SessionInfo, SessionOptions, SessionState, TagRules, TeamRun, TeamTag, ToastKind, Trigger, TriggerAuthor, TriggerRun, TriggerRunOutcome,
     TriggerRunSource, TriggerTag, TriggersState, Unreachable,
 };
@@ -647,17 +647,6 @@ fn run_account(app: &App, own: &str) -> Option<String> {
     let chosen = if own.is_empty() { app.hub.settings.borrow().preferences.automata_account.clone() } else { own.to_owned() };
     let id = if chosen == "main" { String::new() } else { chosen.clone() };
     (!chosen.is_empty() && has_account(app, &id)).then_some(id)
-}
-
-/// The accounts as a webhook call may name them.
-fn accounts_list(app: &App) -> Vec<AccountInfo> {
-    let account = |id: String, name: String, logged_in: bool| {
-        serde_json::from_value(serde_json::json!({ "id": id, "name": name, "loggedIn": logged_in, "quota": null })).expect("an account")
-    };
-    match app.accounts.claude_accounts() {
-        Some(accounts) => std::iter::once(String::new()).chain(accounts.ids()).map(|id| account(id.clone(), accounts.name_of(&id), accounts.signed_in(&id))).collect(),
-        None => vec![account(String::new(), "main".to_owned(), app.hub.claude().is_some())],
-    }
 }
 
 /// What the triggers, the pipelines, the places and the rules are given.
@@ -1319,7 +1308,7 @@ impl Hooks for Host {
         // the call's own model, effort and account for some agents, read only when the trigger allows it, and checked
         // before anything starts
         let input = &trigger.input;
-        let picked = hook_choices(&input.team, input.launch_choices, &body, &accounts_list(&app), |team, choices| app.automation.teams.check_choices(team, choices));
+        let picked = hook_choices(&input.team, input.launch_choices, &body, &app.accounts.list(), |team, choices| app.automation.teams.check_choices(team, choices));
         let choices = match picked {
             Ok(choices) => choices,
             Err(why) => return ready(HookOutcome::Refused(why)).boxed_local(),
@@ -1482,6 +1471,38 @@ mod tests {
             assert!(matches!(call("nobody", trigger.token.expose()).await, HookOutcome::Unknown));
             assert!(matches!(call(&trigger.id, "wrong").await, HookOutcome::Unknown));
             assert!(app.automation.triggers().recent_runs().is_empty());
+        })
+        .await;
+    }
+
+    /// A saved API account has its key and no sign-in: a call that names it is taken, as the pages show it.
+    #[tokio::test]
+    async fn a_webhook_call_may_name_a_saved_api_account() {
+        on_a_folder(|folder| async move {
+            let app = started(&folder).await;
+            app.accounts.start().await.unwrap();
+            let (from, _screen) = page(&app).await;
+            let add = json!({ "t": "addApiAccount", "name": "API", "key": "made-up", "api": { "provider": "custom", "url": "https://llm.invalid", "region": "", "models": { "opus": "big", "sonnet": "medium", "haiku": "small" }, "budget": 20 } });
+            app.hear(&from.page, add.to_string());
+            for _ in 0..50 {
+                tokio::task::yield_now().await;
+            }
+            let mut team: TeamInput = TeamInput { name: "Build".to_owned(), cwd: folder.to_string_lossy().into_owned(), ..default_team() };
+            team.lead.name = "Paula".to_owned();
+            team.members = vec![serde_json::from_value(json!({ "id": "ada", "name": "Ada", "job": "", "command": "", "prompt": "", "model": "", "effort": "", "after": [] })).unwrap()];
+            says(&app, &from, ClientMessage::SaveTeam { id: None, team: Box::new(team) }).await;
+            let mut trigger = input(&folder, "Chore");
+            trigger.team = app.automation.teams().state().teams[0].id.clone();
+            trigger.launch_choices = true;
+            says(&app, &from, ClientMessage::SaveTrigger { id: None, trigger: Box::new(trigger) }).await;
+            let trigger = app.automation.triggers().list().pop().unwrap();
+            let body = json!({ "members": [{ "name": "Ada", "account": "API" }] }).to_string();
+            let answer = app.automation.web().unwrap().run(trigger.id.clone(), Secret::from(trigger.token.expose().to_owned()), body).await;
+            let refused = match answer {
+                HookOutcome::Refused(why) => why,
+                _ => String::new(),
+            };
+            assert_eq!(refused, "");
         })
         .await;
     }
