@@ -3,28 +3,40 @@
 use std::cell::Cell;
 
 use atrium_core::protocol::{ClientMessage, Preferences};
+use atrium_core::state::{Change, store};
 use rune::{Cx, El, Tx, el};
 
 use crate::kit::over::over;
+use crate::theme::sizes;
 use crate::{Atrium, Place};
 
 mod mods;
 mod order;
 mod pages;
 mod pick;
+mod rules;
 mod shortcuts;
 mod tags;
 #[cfg(test)]
 mod tests;
 
-pub use mods::{mod_items, pin_item};
-pub use pages::rail;
+pub use mods::{mark as mod_mark, mod_items, pin_item};
+pub use pages::{Page, rail, rail_pages, toggle_rail_page};
+pub use rules::{dashboards_closed, dashboards_shown};
 pub use tags::{session_tags, tag_editor};
+
+/// How wide the rail is, and the cards at its right.
+const WIDTH: f32 = 56.0;
+const CARD: f32 = WIDTH - sizes::GAP;
 
 #[derive(Default)]
 pub struct Rail {
     /// the mod or the shortcut being carried to another place
     carried: Option<order::Carried>,
+    /// the order the server was asked for
+    asked: Option<order::Asked>,
+    /// where the last mod moved by the keyboard or its menu is now, read out
+    placed: String,
     /// the choice of a shortcut to add
     pick: Option<pick::Pick>,
     tags: tags::Editing,
@@ -38,6 +50,13 @@ impl Place for Rail {
             app.rail.width.set(f64::from(cx.window_width()));
         }
         pick::overlay(app, cx).or_else(|| tags::pile_overlay(app, cx))
+    }
+
+    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+        // what was asked before the connection went may be lost: the server's own order shows
+        if matches!(change, Change::Store(store::Change::Server)) {
+            app.rail.asked = None;
+        }
     }
 
     fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {

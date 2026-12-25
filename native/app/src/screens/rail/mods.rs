@@ -1,17 +1,19 @@
 //! The mods pinned in the rail, and the menu of a mod.
 
-use atrium_core::protocol::{Mod, Preferences};
+use atrium_core::protocol::{ClientMessage, Mod, Preferences};
 use atrium_core::rules::js;
 use atrium_core::state::layout::out::OutTarget;
 use atrium_core::state::workspace::mods::{ModOpening, is_mod_shown, mod_opening, opening_key};
 use atrium_core::words::t;
-use rune::{El, Tx};
+use rune::{Color, El, LiveRegion, Tx, el};
 
 use super::keep;
-use super::order::{List, movable};
+use super::order::{List, movable, put, tell};
 use super::pages::{Tab, nav};
+use crate::icons::tools::mod_mark;
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::shared::marks::{can, can_set};
+use crate::theme::sizes;
 use crate::{Atrium, icons};
 
 /// `MAX_RAIL_MODS` of shared/mods.ts.
@@ -27,13 +29,23 @@ pub(super) fn shown(app: &Atrium) -> Vec<&Mod> {
     pins.iter().filter_map(|id| find(app, id)).collect()
 }
 
+/// As they are in the rail now, a new order still being asked included.
+fn in_order(app: &Atrium) -> Vec<&Mod> {
+    List::Mods.shown(app).iter().filter_map(|id| find(app, id)).collect()
+}
+
+/// A mod's logo, else its picture, in the place of an icon.
+pub fn mark(each: &Mod, size: f32, ink: Color) -> El {
+    mod_mark(each.catalog.as_ref().map(|origin| origin.id.as_str()), each.icon.as_str(), each.logo.as_deref(), size, ink)
+}
+
 /// Asks for these mods in the rail, in this order.
 pub(super) fn pin(app: &mut Atrium, mods: Vec<String>, tx: &mut Tx) {
     keep(app, Preferences { rail_mods: Some(mods), ..Preferences::default() }, tx);
 }
 
-fn known(app: &Atrium) -> Vec<String> {
-    shown(app).iter().map(|each| each.id.clone()).collect()
+pub(super) fn known(app: &Atrium) -> Vec<String> {
+    List::Mods.shown(app)
 }
 
 /// Pins a mod in the rail or takes it off: for every menu a mod has. None where the rail may not be changed.
@@ -99,26 +111,57 @@ pub fn mod_items(app: &Atrium, id: &str) -> MenuItems {
                     .on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.edit_mod(&edit))),
             );
     }
+    if let (true, Some(origin), Some(service)) = (can(&app.state.store, "installMod", None), &shown.catalog, &shown.connection) {
+        let entry = origin.id.clone();
+        let service = words.connect.services.get(service.as_str()).unwrap_or(service.as_str());
+        menu = menu.item(Item::new(words.catalog.another).key("mod-another").icon(icons::plus()).apart(true).help((words.catalog.another_title)(service)).on_select(
+            move |app: &mut Atrium, tx| {
+                app.act(tx, |desk| desk.send(&ClientMessage::InstallMod { entry: entry.clone(), another: true }));
+            },
+        ));
+    }
+    menu
+}
+
+/// The menu of a mod in the rail: its place there too, for the keyboard and what cannot drag.
+fn pinned_items(app: &Atrium, id: &str) -> MenuItems {
+    let mut menu = mod_items(app, id);
+    let shown = List::Mods.shown(app);
+    let Some(at) = shown.iter().position(|each| each == id).filter(|_| shown.len() > 1 && List::Mods.may_change(app)) else { return menu };
+    let words = &t().mods;
+    let ways = [(words.rail_up, "mod-up", icons::chevron_up(), at.checked_sub(1)), (words.rail_down, "mod-down", icons::chevron_down(), Some(at + 1))];
+    for (name, key, icon, to) in ways {
+        let onto = to.and_then(|to| shown.get(to)).cloned();
+        let id = id.to_owned();
+        menu = menu.item(Item::new(name).key(key).icon(icon).apart(key == "mod-up").disabled(onto.is_none()).on_select(move |app: &mut Atrium, tx| {
+            if onto.as_ref().is_some_and(|onto| put(app, List::Mods, &id, onto, tx)) {
+                tell(app, List::Mods, &id);
+            }
+        }));
+    }
     menu
 }
 
 pub(super) fn buttons(app: &Atrium) -> Option<El> {
-    let shown = shown(app);
+    let shown = in_order(app);
     if shown.is_empty() {
         return None;
     }
     let ui = app.state.desk.ui();
+    let theme = &app.look.theme;
     let buttons = shown.into_iter().map(|each| {
         let open = is_mod_shown(&ui.open_mods, ui.mod_page.as_deref(), &each.id);
         let key = format!("rail-mod-{}-tab", each.id);
-        let mut tab = Tab::new(key.clone(), js::trim(&each.name), icons::mod_icon(each.icon.as_str()), open);
+        let ink = if open { theme.colors.text } else { theme.colors.text_muted };
+        let mut tab = Tab::new(key.clone(), js::trim(&each.name), mark(each, sizes::ICON_MD, ink), open);
         tab.news = each.unread && !open;
         let (id, of) = (each.id.clone(), each.id.clone());
-        let button = tab.build(&app.look.theme, move |app, tx| {
+        let button = tab.build(theme, move |app, tx| {
             let width = app.rail.width.get();
             app.act(tx, |desk| desk.toggle_mod(&id, width));
         });
-        context_menu(key, movable(app, List::Mods, &each.id, button), move |app| mod_items(app, &of))
+        context_menu(key, movable(app, List::Mods, &each.id, button), move |app| pinned_items(app, &of))
     });
-    Some(nav(t().mods.rail, buttons, &app.look.theme))
+    let placed = el().key("rail-placed").size(0.0, 0.0).role("status").label(app.rail.placed.clone()).live_region(LiveRegion::Polite);
+    Some(nav(t().mods.rail, buttons, theme).child(placed.absolute(0.0, 0.0)))
 }

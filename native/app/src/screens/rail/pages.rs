@@ -1,22 +1,29 @@
 //! The rail itself: the pages, then the mods, then the shortcuts, and its menu.
 
+use atrium_core::help::media::is_small;
+use atrium_core::protocol::{Preferences, RailPage};
 use atrium_core::rules::dashboards::{has_news, unread_mods};
-use atrium_core::state::desk::View;
+use atrium_core::state::desk::{AddonsPage, ToastKind, View};
 use atrium_core::state::list::queue::{AttentionItem, SessionsSignal, is_paused, is_working, sessions_signal};
 use atrium_core::state::list::status::{RunReason, SessionPlace, not_hidden, state_groups, user_queue};
 use atrium_core::state::store::Connection;
 use atrium_core::state::teams::agents::seated_runs;
 use atrium_core::state::teams::runs::{RunReason as Reason, run_progress};
+use atrium_core::state::workspace::mods::mods_news;
 use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 
-use super::{mods, shortcuts};
+use super::rules::{dashboards_shown, is_page_shown, toggle_page};
+use super::{WIDTH, keep, mods, shortcuts};
 use crate::icons::{self, fibre::fibre};
 use crate::kit::{digits, over::helped_beside, ring};
-use crate::screens::shared::marks::is_limited;
+use crate::screens::shared::marks::{can, can_set, is_limited};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, screens::menus::context_menu};
+use crate::{
+    Atrium,
+    screens::menus::{Item, MenuItems, context_menu},
+};
 
 /// A button of the rail: an icon, its name read out and shown beside it.
 pub(super) struct Tab {
@@ -139,6 +146,104 @@ fn badge(count: usize, hot: bool, signal: Option<SessionsSignal>, pressed: bool,
     Some(badge.a11y_hidden().inert())
 }
 
+/// A page of the rail and its name.
+pub struct Page {
+    pub page: RailPage,
+    pub label: &'static str,
+}
+
+/// The pages this rail can show here, hidden or not: a linked device or an Atrium without a mod lacks some.
+pub fn rail_pages(app: &Atrium) -> Vec<Page> {
+    let (store, words) = (&app.state.store, &t().common.header);
+    let all = [
+        (RailPage::Pipelines, words.teams_tab, true),
+        (RailPage::Automata, words.automata_tab, true),
+        (RailPage::Tools, words.tools, can(store, "addTool", None)),
+        (RailPage::Mods, words.mods, !is_limited(store) || !store.mods().is_empty()),
+        (RailPage::Dashboards, words.dashboards, dashboards_shown(store)),
+    ];
+    all.into_iter().filter(|(.., here)| *here).map(|(page, label, _)| Page { page, label }).collect()
+}
+
+fn hidden(app: &Atrium) -> &[RailPage] {
+    app.state.store.preferences().and_then(|preferences| preferences.rail_hidden.as_deref()).unwrap_or_default()
+}
+
+/// Hides a page of the rail or shows it again; false, said to the user, when the server is not there.
+pub fn toggle_rail_page(app: &mut Atrium, page: &RailPage, tx: &mut Tx) -> bool {
+    let next = toggle_page(page, hidden(app));
+    keep(app, Preferences { rail_hidden: Some(next), ..Preferences::default() }, tx)
+}
+
+/// Whether a page may be hidden here. Not in a small window, which shows them all.
+pub(super) fn may_hide(app: &Atrium) -> bool {
+    can_set(&app.state.store, "railHidden") && !is_small(app.rail.width.get() as f32)
+}
+
+/// One line per page in the menu of the rail, ticked when it shows.
+pub(super) fn page_items(app: &Atrium) -> Vec<Item> {
+    let line = |Page { page, label }: Page| {
+        let item = Item::new(label).key(format!("rail-page-{}", page.as_str())).icon(page_icon(&page)).checked(!hidden(app).contains(&page));
+        item.close_on_select(false).on_select(move |app: &mut Atrium, tx| {
+            toggle_rail_page(app, &page, tx);
+        })
+    };
+    rail_pages(app).into_iter().map(line).collect()
+}
+
+pub(super) fn page_icon(page: &RailPage) -> El {
+    match page {
+        RailPage::Pipelines => icons::pipeline(),
+        RailPage::Automata => icons::automaton(),
+        RailPage::Tools => icons::mcp(),
+        RailPage::Mods => icons::mods(),
+        _ => icons::dashboard(),
+    }
+}
+
+fn key_of(page: &RailPage) -> String {
+    // the name its button always had
+    format!("rail-{}", if *page == RailPage::Automata { "automations" } else { page.as_str() })
+}
+
+fn open(app: &mut Atrium, page: &RailPage, tx: &mut Tx) {
+    app.act(tx, |desk| match page {
+        RailPage::Pipelines => desk.open_teams(true, None),
+        RailPage::Automata => desk.open_automata(true, None, None, false),
+        RailPage::Tools => desk.open_addons(Some(AddonsPage::Tools)),
+        RailPage::Mods => desk.open_addons(Some(AddonsPage::Mods)),
+        _ => desk.set_view(View::Dashboards),
+    });
+}
+
+/// Whether a page is the one open, under the settings or not.
+fn is_open(app: &Atrium, page: &RailPage) -> bool {
+    let ui = app.state.desk.ui();
+    match page {
+        RailPage::Pipelines => ui.teams_open,
+        RailPage::Automata => ui.automata_open,
+        RailPage::Tools => ui.addons == Some(AddonsPage::Tools),
+        RailPage::Mods => ui.addons == Some(AddonsPage::Mods),
+        _ => ui.view == View::Dashboards,
+    }
+}
+
+/// The menu of a page's button. `beside`: the button that takes the keyboard when this one goes.
+fn hiding(page: RailPage, label: &'static str, beside: String) -> MenuItems {
+    MenuItems::new(label).item(Item::new(t().mods.rail_hide).key("rail-hide").icon(icons::rail_hide()).on_select(move |app: &mut Atrium, tx| {
+        if !toggle_rail_page(app, &page, tx) {
+            return;
+        }
+        let open = is_open(app, &page);
+        let words = &t().mods;
+        let said = if open { (words.rail_hidden_later)(label) } else { (words.rail_hidden)(label) };
+        app.act(tx, |desk| desk.toast(ToastKind::Info, &said));
+        if !open {
+            tx.focus(beside.clone(), true);
+        }
+    }))
+}
+
 fn pages(app: &Atrium) -> El {
     let theme = &app.look.theme;
     let words = &t().common.header;
@@ -146,28 +251,40 @@ fn pages(app: &Atrium) -> El {
     let Counts { waiting, active, signal, automata } = counts(app);
     // the settings cover the page there was
     let lit = |shown: bool| shown && !ui.settings_open;
-    let sessions = ui.mod_page.is_none() && ui.view == View::Focus && !ui.automata_open && !ui.teams_open && !ui.recap_open;
+    let sessions = ui.view == View::Focus && !ui.sessions_covered();
     let mut first = Tab::new("rail-sessions", words.sessions_tab, icons::sessions(), lit(sessions));
     let count = if waiting > 0 { waiting } else { active };
     first.count = badge(count, sessions && waiting > 0, signal.filter(|_| !sessions), first.pressed, theme);
-    let mut automations = Tab::new("rail-automations", words.automata_tab, icons::automaton(), lit(ui.automata_open));
-    let working = (!ui.automata_open && automata > 0).then_some(SessionsSignal::Working);
-    automations.count = badge(automata, false, working, automations.pressed, theme);
-    let mut buttons = vec![
-        first.build(theme, |app, tx| app.act(tx, |desk| desk.set_view(View::Focus))),
-        Tab::new("rail-pipelines", words.teams_tab, icons::pipeline(), lit(ui.teams_open)).build(theme, |app, tx| app.act(tx, |desk| desk.open_teams(true, None))),
-        automations.build(theme, |app, tx| app.act(tx, |desk| desk.open_automata(true, None, None, false))),
-    ];
-    // a linked phone opens the mods the computer made: without any, no dashboards
-    let mods = app.state.mods();
-    if !is_limited(&app.state.store) || !mods.is_empty() {
-        let shown = ui.view == View::Dashboards;
-        let unread = unread_mods(mods.iter().map(|each| (each.id.as_str(), each.unread)));
-        let dashboards = app.state.store.preferences().and_then(|preferences| preferences.dashboards.as_deref()).unwrap_or_default();
-        let mut tab = Tab::new("rail-dashboards", words.dashboards, icons::dashboard(), lit(shown));
-        tab.news = !shown && dashboards.iter().any(|dashboard| has_news(dashboard, &unread));
-        tab.help = tab.news.then_some(words.dashboards_news);
-        buttons.push(tab.build(theme, |app, tx| app.act(tx, |desk| desk.set_view(View::Dashboards))));
+    let mut buttons = vec![first.build(theme, |app, tx| app.act(tx, |desk| desk.set_view(View::Focus)))];
+
+    let small = is_small(app.rail.width.get() as f32);
+    let (hidden, may) = (hidden(app), can_set(&app.state.store, "railHidden"));
+    let mut shown = rail_pages(app);
+    shown.retain(|Page { page, .. }| is_page_shown(page, hidden, is_open(app, page), small, may));
+    let keys: Vec<String> = shown.iter().map(|each| key_of(&each.page)).collect();
+    for (at, Page { page, label }) in shown.into_iter().enumerate() {
+        let open_now = is_open(app, &page);
+        let mut tab = Tab::new(keys[at].clone(), label, page_icon(&page), lit(open_now));
+        match page {
+            RailPage::Automata => tab.count = badge(automata, false, (!open_now && automata > 0).then_some(SessionsSignal::Working), tab.pressed, theme),
+            RailPage::Mods => {
+                tab.news = mods_news(app.state.mods(), &ui.open_mods);
+                tab.help = tab.news.then_some(t().mods.news);
+            }
+            RailPage::Dashboards => {
+                let unread = unread_mods(app.state.mods().iter().map(|each| (each.id.as_str(), each.unread)));
+                let dashboards = app.state.store.preferences().and_then(|preferences| preferences.dashboards.as_deref()).unwrap_or_default();
+                tab.news = !open_now && dashboards.iter().any(|dashboard| has_news(dashboard, &unread));
+                tab.help = tab.news.then_some(words.dashboards_news);
+            }
+            _ => {}
+        }
+        let hides = may_hide(app) && !hidden.contains(&page);
+        let opens = page.clone();
+        let button = tab.build(theme, move |app, tx| open(app, &opens, tx));
+        let beside = keys.get(at + 1).cloned().unwrap_or_else(|| at.checked_sub(1).map_or_else(|| "rail-sessions".to_owned(), |before| keys[before].clone()));
+        let key = keys[at].clone();
+        buttons.push(if hides { context_menu(key, button, move |_| hiding(page.clone(), label, beside.clone())) } else { button });
     }
     nav(words.rooms, buttons, theme)
 }
@@ -207,7 +324,8 @@ fn card(key: &str, theme: &Theme) -> El {
 
 /// The rail, 56 points wide and as tall as the window. `tools` (the search, the usage, the settings) are at its foot,
 /// always in sight: what is above scrolls when the window is too low.
-pub fn rail(app: &Atrium, tools: Option<El>, _: &mut Cx<Atrium>) -> El {
+pub fn rail(app: &Atrium, tools: Option<El>, cx: &mut Cx<Atrium>) -> El {
+    app.rail.width.set(f64::from(cx.window_width()));
     let theme = &app.look.theme;
     let top = card("rail-top", theme)
         .min_h(0.0)
@@ -218,7 +336,7 @@ pub fn rail(app: &Atrium, tools: Option<El>, _: &mut Cx<Atrium>) -> El {
         .child(pages(app))
         .children(mods::buttons(app))
         .children(shortcuts::buttons(app));
-    let mut rail = col().w(56.0).h_full().pl(sizes::GAP).py(sizes::GAP).gap(sizes::GAP).child(top).child(el().grow(1.0));
-    rail = rail.children(tools.map(|tools| card("rail-tools", theme).child(tools)));
+    let mut rail = col().w(WIDTH).h_full().pl(sizes::GAP).py(sizes::GAP).gap(sizes::GAP).child(top).child(el().grow(1.0));
+    rail = rail.children(tools.map(|tools| card("rail-foot", theme).child(tools)));
     if shortcuts::menu(app).entries.is_empty() { rail.key("rail-void") } else { context_menu("rail-void", rail, shortcuts::menu) }
 }

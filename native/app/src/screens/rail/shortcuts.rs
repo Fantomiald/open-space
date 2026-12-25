@@ -6,16 +6,17 @@ use atrium_core::protocol::{ClientMessage, Preferences, RailShortcut, SessionExt
 use atrium_core::rules::folders::default_folder;
 use atrium_core::rules::rail::{MAX_RAIL_SHORTCUTS, RAIL_SHORTCUT_KINDS};
 use atrium_core::rules::session_names::display_name;
-use atrium_core::state::desk::ToastKind;
+use atrium_core::state::desk::{AddonsPage, ToastKind};
 use atrium_core::state::teams::agents::{MarkKind, mark_kind};
 use atrium_core::words::t;
 use rune::{El, Key, KeyEvent, Mods, Tx};
 
 use super::order::{List, movable};
-use super::pages::{Tab, leave_settings, nav};
+use super::pages::{Tab, leave_settings, may_hide, nav, page_items};
 use super::{keep, mods, pick};
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::shared::marks::can;
+use crate::theme::sizes;
 use crate::{Atrium, icons};
 
 /// The mods the menu of the rail offers: the others are in their own window.
@@ -128,7 +129,10 @@ pub(super) fn buttons(app: &Atrium) -> Option<El> {
     }
     let words = &t().mods.shortcuts;
     let ui = app.state.desk.ui();
-    let buttons = shown(app).into_iter().map(|(shortcut, name)| {
+    let order = List::Shortcuts.shown(app);
+    let mut all = shown(app);
+    all.sort_by_key(|(shortcut, _)| order.iter().position(|key| *key == key_of(shortcut)));
+    let buttons = all.into_iter().map(|(shortcut, name)| {
         let label = match shortcut.kind {
             ShortcutKind::Pipeline => words.labels.pipeline,
             ShortcutKind::Trigger => words.labels.trigger,
@@ -164,11 +168,15 @@ pub(super) fn menu(app: &Atrium) -> MenuItems {
     let words = &t().mods.shortcuts;
     let mut menu = MenuItems::new(words.menu);
     let (pins, adds) = (List::Mods.may_change(app), List::Shortcuts.may_change(app));
-    if !pins && !adds {
+    let hides = may_hide(app);
+    if !pins && !adds && !hides {
         return menu;
     }
+    if hides {
+        menu = menu.item(Item::new(t().mods.rail_pages).key("rail-pages").icon(icons::rail()).submenu(page_items(app)));
+    }
     if pins {
-        let known: Vec<String> = mods::shown(app).iter().map(|each| each.id.clone()).collect();
+        let known = mods::known(app);
         let pinned = app.state.store.preferences().and_then(|preferences| preferences.rail_mods.as_deref()).unwrap_or_default();
         let free = app.state.mods().iter().filter(|each| !each.draft && !pinned.contains(&each.id)).take(if known.len() < mods::MOST { SHOWN_MODS } else { 0 });
         let mut rows: Vec<Item> = free
@@ -176,7 +184,7 @@ pub(super) fn menu(app: &Atrium) -> MenuItems {
                 let next: Vec<String> = known.iter().chain([&each.id]).cloned().collect();
                 Item::new(each.name.clone())
                     .key(format!("rail-add-mod-{}", each.id))
-                    .icon(icons::mod_icon(each.icon.as_str()))
+                    .icon(mods::mark(each, sizes::ICON_SM, app.look.theme.colors.text_muted))
                     .on_select(move |app: &mut Atrium, tx| mods::pin(app, next.clone(), tx))
             })
             .collect();
@@ -185,7 +193,7 @@ pub(super) fn menu(app: &Atrium) -> MenuItems {
                 .key("rail-all-mods")
                 .icon(icons::mods())
                 .apart(true)
-                .on_select(|app: &mut Atrium, tx| app.act(tx, |desk| desk.open_mods_panel(true))),
+                .on_select(|app: &mut Atrium, tx| app.act(tx, |desk| desk.open_addons(Some(AddonsPage::Mods)))),
         );
         menu = menu.item(Item::new(words.add_mod).key("rail-add-mod").icon(icons::mods()).submenu(rows));
     }
@@ -208,8 +216,12 @@ pub(super) fn menu(app: &Atrium) -> MenuItems {
         });
     }
     if can(&app.state.store, "createMod", None) {
-        menu = menu
-            .item(Item::new(t().mods.dashboards.new_mod).key("rail-new-mod").icon(icons::plus()).on_select(|app: &mut Atrium, tx| app.act(tx, |desk| desk.open_mods_panel(true))));
+        menu = menu.item(
+            Item::new(t().mods.dashboards.new_mod)
+                .key("rail-new-mod")
+                .icon(icons::plus())
+                .on_select(|app: &mut Atrium, tx| app.act(tx, |desk| desk.open_addons(Some(AddonsPage::Mods)))),
+        );
     }
     menu
 }

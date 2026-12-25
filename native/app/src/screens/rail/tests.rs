@@ -6,7 +6,8 @@ use std::sync::mpsc::Receiver;
 
 use atrium_core::net::link::{News, Outbox};
 use atrium_core::protocol;
-use atrium_core::state::desk::View;
+use atrium_core::state::desk::{AddonsPage, View};
+use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row};
 use serde_json::{Value, json};
@@ -204,6 +205,19 @@ impl Bench {
         names
     }
 
+    /// The names of the buttons that are pressed.
+    fn lit(&self) -> Vec<String> {
+        fn walk(node: &Value, lit: &mut Vec<String>) {
+            if node["states"].as_array().is_some_and(|states| states.contains(&json!("checked"))) {
+                lit.push(node["name"].as_str().unwrap_or_default().to_owned());
+            }
+            node["children"].as_array().into_iter().flatten().for_each(|child| walk(child, lit));
+        }
+        let mut lit = vec![];
+        walk(&self.tree(), &mut lit);
+        lit
+    }
+
     /// The buttons of the rail, from top to bottom, by their keys.
     fn order(&self, list: &str) -> Vec<String> {
         let mut found: Vec<_> =
@@ -368,8 +382,9 @@ fn shortcuts_are_ordered_apart_from_the_mods() {
     bench.drag("rail-shortcut-session:b-tab", "rail-shortcut-pipeline:team-tab");
     assert_eq!(bench.said()[0]["preferences"], json!({ "railShortcuts": [{ "kind": "session", "id": "b" }, { "kind": "pipeline", "id": "team" }] }));
     bench.focus("rail-shortcut-pipeline:team-tab");
-    bench.press(Key::Down, alt());
-    assert_eq!(bench.said()[0]["preferences"]["railShortcuts"][1]["id"], "team");
+    // from where the drop left it, the server not having answered yet
+    bench.press(Key::Up, alt());
+    assert_eq!(bench.said()[0]["preferences"]["railShortcuts"][0]["id"], "team");
 }
 
 #[test]
@@ -444,7 +459,11 @@ fn the_menu_of_a_mod_opens_it_and_takes_it_off_the_rail() {
     let mut bench = Bench::new(pinned());
     bench.menu("rail-mod-coins-tab");
     let rows = bench.names("menu-item");
-    assert_eq!(rows, ["Open as a page", "Open beside the sessions", "Open floating", "Pop out", "Remove from the rail", "Settings", "Edit with an agent"], "{rows:?}");
+    assert_eq!(
+        rows,
+        ["Open as a page", "Open beside the sessions", "Open floating", "Pop out", "Remove from the rail", "Settings", "Edit with an agent", "Move up", "Move down"],
+        "{rows:?}"
+    );
     bench.click("mod-unpin");
     assert_eq!(bench.said()[0]["preferences"]["railMods"], json!(["clock", "notes"]));
     bench.menu("rail-mod-coins-tab");
@@ -483,6 +502,220 @@ fn a_shortcut_that_cannot_be_kept_leaves_the_choice_open() {
     assert!(bench.there("rail-pick-search") && bench.names("list-box-option") == ["Hook, Webhook"], "what was typed stays");
     bench.key(Key::Escape);
     assert!(!bench.there("rail-pick-search"));
+}
+
+// its pages
+
+const PAGES: [&str; 6] = ["rail-sessions", "rail-pipelines", "rail-automations", "rail-tools", "rail-mods", "rail-dashboards"];
+
+/// The buttons of the pages, from top to bottom.
+fn pages(bench: &Bench) -> Vec<&'static str> {
+    let mut found: Vec<_> = PAGES.into_iter().filter(|key| bench.there(key)).collect();
+    found.sort_by(|a, b| bench.at(a).1.total_cmp(&bench.at(b).1));
+    found
+}
+
+fn hidden(pages: &[&str]) -> Value {
+    json!([{ "t": "preferences", "preferences": { "railHidden": pages } }])
+}
+
+#[test]
+fn the_pages_are_in_the_order_of_main_and_the_dashboards_need_a_mod_or_a_dashboard() {
+    let mut bench = Bench::new(pinned());
+    assert_eq!(pages(&bench), PAGES);
+    bench.click("rail-tools");
+    assert_eq!(bench.rt.state.state.desk.ui().addons, Some(AddonsPage::Tools));
+    bench.click("rail-mods");
+    assert_eq!(bench.rt.state.state.desk.ui().addons, Some(AddonsPage::Mods));
+    assert_eq!(bench.lit(), [t().common.header.mods]);
+    bench.hears(&json!({ "t": "mods", "mods": [] }));
+    assert_eq!(pages(&bench), PAGES[..5]);
+    told(&mut bench, &json!({ "dashboards": [{ "id": "d", "name": "D", "tiles": [] }] }));
+    assert_eq!(pages(&bench), PAGES);
+}
+
+#[test]
+fn a_mod_with_news_puts_a_dot_on_the_page_of_the_mods() {
+    let mut bench = Bench::new(pinned());
+    assert!(bench.there("rail-mods-news"));
+    bench.hears(&json!({ "t": "mods", "mods": [{ "id": "clock", "name": "CLOCK", "unread": false }] }));
+    assert!(!bench.there("rail-mods-news"));
+}
+
+#[test]
+fn a_page_is_hidden_by_its_menu_and_shown_again_by_the_one_of_the_rail() {
+    let mut bench = Bench::new(pinned());
+    bench.menu("rail-tools");
+    bench.click("rail-hide");
+    let said = bench.said();
+    assert_eq!(json!(said), hidden(&["tools"]));
+    assert_eq!(bench.rt.state.state.desk.ui().toasts[0].text, (t().mods.rail_hidden)(t().common.header.tools));
+    assert_eq!(bench.rt.presented_focus_key(), Some("rail-mods"), "the keyboard is on the button beside");
+    told(&mut bench, &said[0]["preferences"]);
+    assert!(!bench.there("rail-tools"));
+
+    bench.menu_at(28.0, 850.0);
+    bench.click("rail-pages");
+    assert_eq!(bench.names("menu-item-check-box").len(), 5, "{:?}", bench.tree());
+    bench.click("rail-page-tools");
+    assert_eq!(json!(bench.said()), hidden(&[]));
+    assert!(bench.there("rail-page-mods"), "several may be ticked");
+    told(&mut bench, &json!({ "railHidden": [] }));
+    assert_eq!(pages(&bench), PAGES);
+}
+
+#[test]
+fn a_page_hidden_while_it_is_open_stays_until_it_is_left() {
+    let mut bench = Bench::new(pinned());
+    bench.click("rail-dashboards");
+    bench.menu("rail-dashboards");
+    bench.click("rail-hide");
+    let said = bench.said();
+    assert_eq!(json!(said), hidden(&["dashboards"]));
+    assert_eq!(bench.rt.state.state.desk.ui().toasts[0].text, (t().mods.rail_hidden_later)(t().common.header.dashboards));
+    told(&mut bench, &said[0]["preferences"]);
+    assert!(bench.there("rail-dashboards"), "the rail says where one is");
+    // its own menu has nothing more to say: the one of the rail opens
+    bench.menu("rail-dashboards");
+    assert!(!bench.there("rail-hide") && bench.there("rail-pages"));
+    bench.key(Key::Escape);
+    bench.click("rail-sessions");
+    assert!(!bench.there("rail-dashboards"));
+}
+
+#[test]
+fn a_page_whose_hiding_the_server_does_not_get_stays_and_only_that_is_said() {
+    let mut bench = Bench::new(pinned());
+    bench.menu("rail-tools");
+    bench.lost();
+    bench.click("rail-hide");
+    assert_eq!(bench.rt.state.state.desk.ui().toasts.len(), 1);
+    assert_ne!(bench.rt.state.state.desk.ui().toasts[0].text, (t().mods.rail_hidden)(t().common.header.tools));
+    assert!(bench.there("rail-tools"));
+}
+
+#[test]
+fn a_small_window_and_a_device_that_may_not_change_it_show_every_page() {
+    let mut all = pinned();
+    all["railHidden"] = json!(["tools"]);
+    let mut bench = Bench::new(all.clone());
+    assert!(!bench.there("rail-tools"));
+    bench.rt.set_viewport((600.0, 900.0), 1.0);
+    bench.draw();
+    assert!(bench.there("rail-tools"));
+    bench.menu("rail-tools");
+    assert!(!bench.there("rail-hide") && !bench.there("rail-pages"), "a tick there would show nothing");
+    bench.key(Key::Escape);
+    bench.rt.set_viewport((1200.0, 900.0), 1.0);
+    bench.draw();
+    let scope = json!({ "messages": ["addTool"], "preferences": [] });
+    bench.hears(
+        &json!({ "t": "hello", "sessions": [], "preferences": all, "mods": [{ "id": "clock", "name": "Clock" }], "device": { "id": "d", "name": "Phone", "scope": scope } }),
+    );
+    assert!(bench.there("rail-tools"));
+    bench.menu("rail-tools");
+    assert!(!bench.there("rail-hide"));
+}
+
+// its mods, carried
+
+/// The pointer takes `key` and goes to `x`, `y`, without letting go.
+fn carry(bench: &mut Bench, key: &str, x: f32, y: f32) {
+    let (from_x, from_y) = bench.at(key);
+    bench.rt.pointer_move(from_x, from_y);
+    bench.rt.pointer_down(from_x, from_y);
+    bench.rt.pointer_move(from_x, from_y + 6.0);
+    bench.rt.frame(1.0 / 60.0);
+    bench.rt.pointer_move(x, y);
+    bench.draw();
+}
+
+/// The mods from top to bottom as they are drawn, the one carried among them.
+fn drawn(bench: &Bench) -> Vec<String> {
+    let mut found: Vec<_> = ["clock", "coins", "notes"].map(|id| (bench.rt.presented(&format!("rail-mod-{id}-tab")).expect("a mod").0[1], id.to_owned())).into();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|(_, id)| id).collect()
+}
+
+#[test]
+fn a_mod_is_dropped_where_the_preview_shows_it() {
+    let mut bench = Bench::new(pinned());
+    let (_, y) = bench.at("rail-mod-notes-tab");
+    // over the edge of the rail, and a little under the last one
+    carry(&mut bench, "rail-mod-clock-tab", 52.0, y + 30.0);
+    assert_eq!(drawn(&bench), ["coins", "notes", "clock"]);
+    bench.rt.pointer_up(52.0, y + 30.0);
+    // it stays there while the server answers
+    bench.draw();
+    assert_eq!(drawn(&bench), ["coins", "notes", "clock"]);
+    let said = bench.said();
+    assert_eq!(said, [json!({ "t": "preferences", "preferences": { "railMods": ["coins", "notes", "clock"] } })]);
+    told(&mut bench, &said[0]["preferences"]);
+    assert_eq!(drawn(&bench), ["coins", "notes", "clock"]);
+}
+
+#[test]
+fn a_mod_that_leaves_the_rail_or_is_given_up_with_escape_puts_the_order_back() {
+    let mut bench = Bench::new(pinned());
+    let (x, y) = bench.at("rail-mod-notes-tab");
+    carry(&mut bench, "rail-mod-clock-tab", x, y);
+    assert_eq!(drawn(&bench), ["coins", "notes", "clock"]);
+    bench.rt.pointer_move(300.0, y);
+    bench.draw();
+    assert_eq!(drawn(&bench), ["clock", "coins", "notes"], "out of the rail");
+    bench.rt.pointer_up(300.0, y);
+    bench.draw();
+    assert!(bench.said().is_empty(), "dropped outside");
+    carry(&mut bench, "rail-mod-clock-tab", x, y);
+    bench.key(Key::Escape);
+    assert_eq!(drawn(&bench), ["clock", "coins", "notes"], "Escape");
+    bench.rt.pointer_up(x, y);
+    bench.draw();
+    assert!(bench.said().is_empty());
+    assert_eq!(bench.rt.state.state.desk.ui().mod_page, None, "neither is a click");
+}
+
+#[test]
+fn an_order_no_answer_came_for_is_put_back_when_the_server_is() {
+    let mut bench = Bench::new(pinned());
+    bench.drag("rail-mod-clock-tab", "rail-mod-notes-tab");
+    assert_eq!(drawn(&bench), ["coins", "notes", "clock"]);
+    bench.lost();
+    bench.back(&pinned());
+    let mods = ["clock", "coins", "notes"].map(|id| json!({ "id": id, "name": id }));
+    bench.hears(&json!({ "t": "mods", "mods": mods }));
+    assert_eq!(drawn(&bench), ["clock", "coins", "notes"]);
+}
+
+#[test]
+fn a_mod_is_moved_from_its_menu_and_its_place_is_said() {
+    let mut bench = Bench::new(pinned());
+    bench.menu("rail-mod-clock-tab");
+    bench.click("mod-up");
+    assert!(bench.said().is_empty(), "already first");
+    bench.key(Key::Escape);
+    bench.menu("rail-mod-clock-tab");
+    bench.click("mod-down");
+    assert_eq!(bench.said(), [json!({ "t": "preferences", "preferences": { "railMods": ["coins", "clock", "notes"] } })]);
+    assert!(bench.tree().to_string().contains(&(t().mods.rail_place)("CLOCK", 2.0, 3.0)));
+    assert_eq!(bench.rt.presented_focus_key(), Some("rail-mod-clock-tab"));
+}
+
+#[test]
+fn a_mod_of_the_catalogue_offers_another_account() {
+    let mut bench = Bench::new(pinned());
+    let made = |id: &str, more: Value| {
+        let mut made = json!({ "id": id, "name": id });
+        made.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        made
+    };
+    bench.hears(&json!({ "t": "mods", "mods": [made("clock", json!({ "catalog": { "id": "jira", "version": 1 }, "connection": "jira" })), made("coins", json!({}))] }));
+    bench.menu("rail-mod-coins-tab");
+    assert!(!bench.there("mod-another"));
+    bench.key(Key::Escape);
+    bench.menu("rail-mod-clock-tab");
+    bench.click("mod-another");
+    assert_eq!(bench.said(), [json!({ "t": "installMod", "entry": "jira", "another": true })]);
 }
 
 // the tags
