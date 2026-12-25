@@ -34,6 +34,8 @@ fn open() -> State {
         &mut state,
         json!({ "t": "hello", "sessions": sessions, "machines": [{ "id": "abcd1234", "name": "Studio", "state": "online", "sessions": [session(THERE, json!({ "machine": "abcd1234" }))] }] }),
     );
+    let theirs = [session(THERE, json!({ "machine": "abcd1234" }))];
+    said(&mut state, json!({ "t": "machine", "id": "abcd1234", "sessions": theirs, "hello": {} }));
     state.show("a");
     state
 }
