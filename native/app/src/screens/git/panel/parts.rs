@@ -12,6 +12,7 @@ use rune::{Color, Cursor, El, IntoPressHandler, LiveRegion, ScrollSpec, TextStyl
 use rune_kit::Placement;
 use rune_kit::headless;
 
+use crate::kit::shown::kbd;
 use crate::kit::{Button, Tone as Kind, digits, icon_button};
 use crate::screens::menus::{Action, Item, MenuItems, menu_under};
 use crate::theme::{Theme, sizes};
@@ -262,7 +263,7 @@ impl MainAction {
         body = body.help_when_descendant_truncated("words", self.label.clone(), None);
         if idle {
             let keys = if cfg!(target_os = "macos") { "⌘↵" } else { "Ctrl↵" };
-            body = body.child(text(keys).font(sizes::LABEL).color(ink).opacity(0.5).a11y_hidden());
+            body = body.child(kbd(keys, true, theme).a11y_hidden());
         }
         let press = self.press;
         let main = headless::Button::new(body).label(self.label).disabled(self.disabled).aria_disabled(self.busy).on_press(press).build();

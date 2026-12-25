@@ -164,9 +164,7 @@ pub(super) fn timeline(app: &Atrium, on: &On, status: El, steps: Vec<Drawn>, cx:
         let title = text(name).font(TextStyle::new(sizes::TEXT_SM, weight).lh(sizes::TEXT_SM * sizes::LEADING)).color(ink).truncate().grow(1.0).min_w(0.0);
         head = head.child(if drawn.reachable { title.group_color(c.text) } else { title });
         head = head.children(drawn.note.clone().map(|note| digits(text(note).font(sizes::SMALL).color(c.text_muted))));
-        if drawn.reachable {
-            head = head.cursor(Cursor::Pointer);
-        }
+        head = if drawn.reachable { head.cursor(Cursor::Pointer) } else { head.opacity(0.5) };
         let said = drawn.note.map_or(name.to_owned(), |note| format!("{name}, {note}"));
         let mut button = headless::Button::new(head).label(said).disabled(!drawn.reachable);
         if now {

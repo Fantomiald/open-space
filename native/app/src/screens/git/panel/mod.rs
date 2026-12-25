@@ -63,6 +63,9 @@ pub struct GitPanel {
     /// what was opened: by its key
     unfolded: BTreeSet<String>,
     sure: Option<Sure>,
+    /// the file the pointer is on, and the one the keyboard is in: they show what undoes them
+    pointed: Option<String>,
+    within: Option<String>,
     /// the file whose changes were undone last in each list, and what brings them back
     undone: BTreeMap<String, (String, String)>,
     /// what taking the base in ran into, by session and root
@@ -398,11 +401,11 @@ pub fn beside(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
         if let Some(away) = away(None) {
             return all.child(away.pt(8.0));
         }
-        return all.child(body().child(empty_in_halo(app, &format!("git-reading-{id}"), icons::branch(), words.reading, None, true, cx)));
+        return all.child(body().child(centered(empty_in_halo(app, &format!("git-reading-{id}"), icons::branch(), words.reading, None, true, cx))));
     };
     let Some(on) = on(app, id) else {
         let none = empty_in_halo(app, &format!("git-none-{id}"), icons::branch(), words.work.no_repository, Some(words.work.no_repository_text), false, cx);
-        return all.children(away(None)).child(body().child(none).children(changes::outside(app, &state.outside)));
+        return all.children(away(None)).child(body().child(centered(none)).children(changes::outside(app, &state.outside)));
     };
     app.git_panel.foot.borrow_mut().clear();
     app.git_panel.main.borrow_mut().take();
@@ -439,6 +442,11 @@ fn body() -> El {
     col().key("git-body").w_full().grow(1.0).min_h(0.0).px(16.0).pt(16.0).pb(24.0).scroll(ScrollSpec::default())
 }
 
+/// In the middle of the room left.
+fn centered(empty: El) -> El {
+    col().w_full().grow(1.0).justify_center().child(empty)
+}
+
 fn has_autopilot(on: &On) -> bool {
     let there = match on.link {
         Some(link) => link.forge == Forge::Github && link.state != PullRequestState::Closed,
@@ -465,13 +473,13 @@ fn head(app: &Atrium, on: &On) -> El {
     let pilot = has_autopilot(on).then(|| steps::autopilot(app, on, &mut vec![]));
     row()
         .w_full()
-        .min_h(48.0)
-        .px(16.0)
+        .min_h(44.0)
+        .px(12.0)
         .gap(sizes::SPACE_2)
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], c.border)
         .child(name)
-        .child(icons::sized(icons::branch(), sizes::ICON_MD).color(c.text_secondary))
+        .child(icons::sized(icons::branch(), sizes::ICON_SM).color(c.text_secondary))
         .child(branch_name)
         .children(into)
         .child(el().grow(1.0))

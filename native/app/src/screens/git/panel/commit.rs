@@ -287,17 +287,17 @@ fn field(app: &Atrium, on: &On, text: &str) -> El {
         edit.replace_text(text);
     }
     let whose = id.clone();
-    let writes = icon_button("git-write", words.write, icons::sparkles()).small().busy(now == Some(Busy::Write)).disabled(now == Some(Busy::Commit));
+    let writes = icon_button("git-write", words.write, icons::sparkles()).busy(now == Some(Busy::Write)).disabled(now == Some(Busy::Commit));
     let writes = writes.on_press(move |app: &mut Atrium, tx: &mut Tx| write(app, &whose, true, tx)).build(theme);
     let tunes = can_set(&app.state.store, "gitStyle").then(|| {
         let press = |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Git), None));
-        icon_button("git-tune", words.tune, icons::tune()).small().on_press(press).build(theme)
+        icon_button("git-tune", words.tune, icons::tune()).on_press(press).build(theme)
     });
     let [of_edit, of_change, of_key] = [id.clone(), id.clone(), id.clone()];
     Field::new("git-message", words.message, &edit)
         .placeholder(if now == Some(Busy::Write) { words.writing } else { words.placeholder })
         .rows(1, 7)
-        .after(row().child(writes).children(tunes))
+        .after(row().my(-3.0).child(writes).children(tunes))
         .on_edit(move |app: &mut Atrium| edited(app, &of_edit))
         .on_change(move |app: &mut Atrium, _: &mut Tx| typed(app, &of_change))
         .on_key(move |app: &mut Atrium, event, tx: &mut Tx| field_key(app, &of_key, event, tx))

@@ -111,6 +111,12 @@ impl Bench {
         self.draw();
     }
 
+    fn point_at(&mut self, key: &str) {
+        let [x, y, w, h] = self.rt.presented(key).expect("on screen").0;
+        self.rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        self.draw();
+    }
+
     fn press(&mut self, key: Key, mods: Mods) {
         self.rt.key(KeyEvent { key, mods });
         self.draw();
@@ -334,6 +340,7 @@ fn on_the_base_the_menu_offers_a_branch_named_after_the_message() {
 #[test]
 fn a_file_is_undone_at_the_second_press_and_can_come_back() {
     let mut bench = Bench::on(vec![two_and_one()]);
+    bench.point_at("git-open-src/a.ts");
     bench.click("git-undo-src/a.ts");
     assert!(bench.acted().is_empty());
     assert!(bench.names("button").contains(&t().git.work.discard_again.to_owned()));
@@ -349,6 +356,7 @@ fn a_file_is_undone_at_the_second_press_and_can_come_back() {
 #[test]
 fn a_press_on_undo_is_forgotten_after_a_while() {
     let mut bench = Bench::on(vec![two_and_one()]);
+    bench.point_at("git-open-src/a.ts");
     bench.click("git-undo-src/a.ts");
     bench.now += 4.1;
     bench.draw();

@@ -140,6 +140,15 @@ pub fn file_list(app: &Atrium, id: &str, list: &str, root: &str, files: &[&GitFi
     col().w_full().py(sizes::SPACE_1).role("list").children(lines)
 }
 
+/// Keeps `key` while something is on it.
+fn stay(kept: &mut Option<String>, key: &str, on: bool) {
+    if on {
+        *kept = Some(key.to_owned());
+    } else if kept.as_deref() == Some(key) {
+        *kept = None;
+    }
+}
+
 fn file_row(app: &Atrium, id: &str, of: &str, root: &str, file: &GitFile, source: &Source, ticks: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -149,7 +158,13 @@ fn file_row(app: &Atrium, id: &str, of: &str, root: &str, file: &GitFile, source
     let ticked = is_ticked(git.ticks(id), root, file);
     let conflict = file.status == GitFileStatus::Conflict;
     let open = git.opened(id).is_some_and(|open| open.path == *path && open.root == root);
-    let mut line = row().w_full().min_h(32.0).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).hover_group().role("listitem");
+    let row_key = format!("{of} {path}");
+    let lit = [&app.git_panel.pointed, &app.git_panel.within].into_iter().flatten().any(|key| *key == row_key);
+    let (pointed, within) = (row_key.clone(), row_key);
+    // its ground goes a little past its words, on both sides
+    let mut line = row().min_h(32.0).mx(-8.0).px(sizes::SPACE_2).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).role("listitem");
+    line = line.on_hover_change(move |app: &mut Atrium, over, _: &mut Tx| stay(&mut app.git_panel.pointed, &pointed, over));
+    line = line.on_focus_within_change(move |app: &mut Atrium, over, _: &mut Tx| stay(&mut app.git_panel.within, &within, over));
     line = if open { line.fill(c.tint_2) } else { line.hover_fill(c.tint_1) };
     if ticks {
         let (whose, key) = (id.to_owned(), path_key(root, path));
@@ -180,7 +195,8 @@ fn file_row(app: &Atrium, id: &str, of: &str, root: &str, file: &GitFile, source
                 }
             });
         });
-        line = line.child(if asked { undo } else { undo.group_opacity(0.0, 1.0) });
+        // out of sight it takes no room, and the keyboard still finds it
+        line = line.child(if asked || lit { undo } else { undo.w(0.0).ml(-8.0).opacity(0.0) });
     }
     line
 }
