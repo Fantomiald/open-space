@@ -578,7 +578,7 @@ impl ClaudeAccounts for Center {
     }
 
     fn on_key(&self, id: &str) -> bool {
-        !self.account_key(id).expose().is_empty()
+        self.store.borrow().api_of(id).is_some()
     }
 
     fn runs_claude(&self, id: &str) -> bool {
@@ -1635,6 +1635,18 @@ mod tests {
         let machines = [machine("box00001", "online", &["box00001_open"]), machine("box00002", "offline", &[]), machine("box00003", "older", &[])];
         let kept = ["box00001_open", "box00001_closed", "box00002_any", "box00003_any", "gone0001_any", "local", "run:r1"].map(|id| on_a_machine(&machines, id));
         assert_eq!(kept, [true, false, true, true, false, false, false]);
+    }
+
+    /// An API account is paid per use whether or not its key can be read now: a phone without full access stays refused.
+    #[tokio::test]
+    async fn an_api_account_whose_key_cannot_be_read_is_still_one_on_a_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = crate::app::tests::app(folder.path());
+        let api = serde_json::from_value(serde_json::json!({ "provider": "custom", "url": "https://llm.invalid", "region": "", "models": { "opus": "big", "sonnet": "medium", "haiku": "small" }, "budget": 20 })).unwrap();
+        let added = app.accounts.center.store.borrow_mut().add("API", Some(api)).unwrap();
+        let accounts = app.accounts.claude_accounts().unwrap();
+        assert!(accounts.on_key(&added.id));
+        assert!(!accounts.on_key(""), "the main one signs in");
     }
 
     /// library agent messages change the saved library
