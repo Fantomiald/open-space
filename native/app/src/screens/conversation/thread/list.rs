@@ -4,13 +4,15 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use atrium_core::state::Row;
 use atrium_core::words::t;
-use rune::{Cx, El, GrowthSpec, Key, KeyEvent, PointerEvent, ScrollSpec, SelectionChange, TextSelection, Tx, col, el, row, text};
+use rune::{Cx, El, GrowthSpec, Key, KeyEvent, PointerEvent, ScrollSpec, SelectedText, SelectionChange, TextSelection, Tx, col, el, row, text};
 use rune_kit::{Kit, scroll_bar};
 
-use super::{Copied, Spot, back, card, find, rows, session, working};
+use super::{Copied, Spot, back, card, entries, find, rows, session, speaker, working};
 use crate::kit::shown::skeleton;
 use crate::kit::{Button, Tone, ring};
+use crate::screens::conversation::message::{self, Message};
 use crate::screens::shared::media;
 use crate::screens::window::out;
 use crate::theme::sizes;
@@ -155,20 +157,45 @@ pub fn copy_selected(app: &mut Atrium, words: &str, tx: &mut Tx) {
     });
 }
 
-/// Hears the selection made with the pointer: over once the button is let go.
-fn selected(app: &mut Atrium, change: &SelectionChange, sources: &Sources, tx: &mut Tx) {
-    if change.dragging() {
-        app.thread.dragging = true;
-    } else if std::mem::take(&mut app.thread.dragging)
-        && app.state.store.preferences().and_then(|preferences| preferences.copy_on_select).unwrap_or(false)
-        && let Some(selection) = change.selection()
-    {
-        let words = copied_across(selection, sources).unwrap_or_else(|| selection.text().to_owned());
-        copy_selected(app, &words, tx);
+/// Who said the passage selected, empty when several did; none when it starts or ends outside of a message.
+fn said_by(app: &Atrium, spot: &Spot, selection: &TextSelection) -> Option<String> {
+    let mut touched = selection.texts().iter().filter(|text| text.is_selected());
+    let name = speaker(app, &spot.session);
+    let author = |text: &SelectedText| {
+        let row = text.path().split('/').find_map(|part| part.strip_prefix("row-")?.parse::<u32>().ok())?;
+        let line = app.thread.view(spot)?.lines.iter().find(|line| line.name == row)?;
+        let Row::Item(at) = entries(app, spot).get(line.entry)? else { return None };
+        Message::of_item(app.state.items(&spot.session).get(*at)?, &name).map(|message| (message.id, message.author))
+    };
+    let first = author(touched.next()?)?;
+    let last = touched.next_back().map_or_else(|| Some(first.clone()), author)?;
+    Some(if first.0 == last.0 { first.1 } else { String::new() })
+}
+
+/// Hears the selection: once the pointer is let go, what can be done with it shows over it.
+fn selected(app: &mut Atrium, spot: &Spot, change: &SelectionChange, sources: &Sources, tx: &mut Tx) {
+    let let_go = !change.dragging() && std::mem::take(&mut app.thread.dragging);
+    app.thread.dragging |= change.dragging();
+    let Some(selection) = change.selection().filter(|_| !change.dragging()) else {
+        if !message::unpick(app) {
+            // nothing drawn reads it
+            tx.live_only();
+        }
         return;
+    };
+    let words = copied_across(selection, sources).unwrap_or_else(|| selection.text().to_owned());
+    match said_by(app, spot, selection) {
+        Some(author) => {
+            let name = speaker(app, &spot.session);
+            message::pick(app, rows::spoken(spot, &name), &spot.list(), selection, &words, &author, tx);
+        }
+        None => {
+            message::unpick(app);
+        }
     }
-    // nothing drawn reads it
-    tx.live_only();
+    if let_go {
+        copy_selected(app, &words, tx);
+    }
 }
 
 /// "Copied", by the pointer.
@@ -199,8 +226,10 @@ pub(super) fn back(app: &Atrium, session: &str) -> El {
 }
 
 /// The keys that scroll the conversation when it has the keyboard, as a page does.
-fn scroll_key(list: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn scroll_key(app: &mut Atrium, list: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
+        // to what is offered for the passage selected
+        Key::Tab => return !event.mods.shift && tx.focused() == Some(list) && message::into_bubble(app, list, tx),
         Key::PageDown => tx.scroll_page(list, 1),
         Key::PageUp => tx.scroll_page(list, -1),
         Key::Text(ref space) if space == " " => tx.scroll_page(list, if event.mods.shift { -1 } else { 1 }),
@@ -311,7 +340,7 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
     let version = app.thread.view(spot).map_or(0, |view| view.version);
     let draft = app.thread.view(spot).and_then(|view| view.draft);
     let (named, drawn, kept) = ((spot.clone(), plan.clone()), (spot.clone(), plan.clone()), sources.clone());
-    let across = sources.clone();
+    let (across, selecting) = (sources.clone(), spot.clone());
     let rows = col()
         .key("rows")
         .w_full()
@@ -320,7 +349,7 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
         .gap(GAP)
         .selection_group(true)
         .selection_copy(move |selection| copied_across(selection, &across))
-        .on_selection_change(move |app: &mut Atrium, change, tx| selected(app, change, &sources, tx))
+        .on_selection_change(move |app: &mut Atrium, change, tx| selected(app, &selecting, change, &sources, tx))
         .growth(GrowthSpec::default())
         .virtual_rows_key_with(
             plan.count(),
@@ -345,7 +374,7 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
         .scroll(ScrollSpec::stick_bottom())
         .focusable(true)
         .focus_ring(2.0, -2.0, c.focus)
-        .on_key(move |_: &mut Atrium, event, tx| scroll_key(&keys, event, tx))
+        .on_key(move |app: &mut Atrium, event, tx| scroll_key(app, &keys, event, tx))
         .on_at_bottom_if(move |app: &mut Atrium, at| {
             let Some(view) = app.thread.views.get_mut(&bottom) else { return false };
             let changed = view.away == at;

@@ -15,6 +15,7 @@ use atrium_core::rules::providers::{Capability, provider_can};
 use atrium_core::state::Kind;
 use atrium_core::state::desk::{PanelView, ToastKind};
 use atrium_core::state::thread::commands::{OwnCommand, Tuning, aside_question, native_view, own_command, tuning};
+use atrium_core::state::thread::quotes::with_quotes;
 use atrium_core::words::t;
 use rune::Tx;
 use serde_json::{Value, json};
@@ -80,7 +81,7 @@ pub(super) fn ready(app: &Atrium, session: &Session) -> bool {
     let Some(draft) = app.message_box.drafts.get(&session.id) else { return false };
     match shell(app, session, &draft.edit.text) {
         Some(command) => !command.is_empty(),
-        None => (!js::trim(&draft.edit.text).is_empty() || !draft.files.is_empty()) && !draft.files.preparing(),
+        None => (!js::trim(&draft.edit.text).is_empty() || !app.state.thread.quotes.of(&session.id).is_empty() || !draft.files.is_empty()) && !draft.files.preparing(),
     }
 }
 
@@ -122,7 +123,8 @@ pub(super) fn submit(app: &mut Atrium, id: &str, tx: &mut Tx) {
             } else if let Some(tuned) = tuning(&text, provider).filter(|_| bare) {
                 tell(app, &tune(session_id, tuned), tx)
             } else {
-                send(app, &session, js::trim(&text), tx);
+                let text = with_quotes(js::trim(&text), app.state.thread.quotes.of(id), false);
+                send(app, &session, &text, tx);
                 return;
             }
         }
@@ -170,6 +172,8 @@ fn send(app: &mut Atrium, session: &Session, text: &str, tx: &mut Tx) {
     hold(app, id, text.to_owned(), files, alike, tx);
     app.message_box.clear(id);
     keep(app, id, tx);
+    let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.clear(id, effects));
+    app.apply(effects, tx);
 }
 
 fn hold(app: &mut Atrium, id: &str, text: String, files: Vec<File>, alike: usize, tx: &mut Tx) {

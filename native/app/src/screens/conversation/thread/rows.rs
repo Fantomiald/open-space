@@ -5,7 +5,7 @@ use atrium_core::protocol::{ClientMessage, Compacting, TimeFormat};
 use atrium_core::rules::machines::machine_of;
 use atrium_core::state::list::labels::{self, permission_title};
 use atrium_core::state::thread::feed::{
-    Call, Notice, Permission, PermissionStatus, Shell, Subagent, SubagentStatus, action_name, author_name, current_turn, page_copy, turn_phase, turn_word,
+    Call, Notice, Permission, PermissionStatus, Shell, Subagent, SubagentStatus, action_name, author_name, current_turn, last_turn_of, page_copy, turn_phase, turn_word,
 };
 use atrium_core::state::thread::search::{Found, Search};
 use atrium_core::state::{Item, Kind, Row};
@@ -17,6 +17,7 @@ use super::list::{At, End, Plan};
 use super::{Spot, back, card, entries, files, list, session, speaker};
 use crate::kit::{digits, icon_button, ring};
 use crate::screens::branches::{self, Branches};
+use crate::screens::conversation::message::{self, Message, Source};
 use crate::screens::conversation::{blocks, result};
 use crate::screens::shared::marks::can_now;
 use crate::screens::shared::media::{self, Mark, Prose};
@@ -600,10 +601,50 @@ fn edge(color: rune::Color) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: true }
 }
 
-/// Draws the row at `index`. Its key is given by the list.
+/// The conversation its messages are of: only the session's own can be gone back in.
+pub(super) fn spoken<'a>(spot: &'a Spot, speaker: &'a str) -> Source<'a> {
+    Source { field: &spot.session, name: speaker, session: spot.agent.is_none().then_some(&*spot.session), named: false }
+}
+
+/// Draws the row at `index`, with the menu of its message. Its key is given by the list.
 pub(super) fn draw(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, cx: &mut Cx<Atrium>) -> El {
     let Some(what) = what(app, spot, plan, index) else { return col() };
-    let pen = Pen::new(app, spot, index, pieces(app, spot, plan, index, &what));
+    let body = drawn(app, spot, plan, index, &what, cx);
+    let name = speaker(app, &spot.session);
+    let said = match &what {
+        What::Item(item) => Message::of_item(item, &name),
+        _ => None,
+    };
+    let body = if said.is_some() || matches!(what, What::Draft(_)) { message::layer(app, spoken(spot, &name), said.as_ref(), body, cx) } else { body };
+    // the end of a turn shows its buttons with the answer over it
+    let turn = match &what {
+        What::Item(Item { id, kind: Kind::Turn { .. }, .. }) => Some(*id),
+        What::Item(Item { kind: Kind::Assistant { .. }, .. }) => turn_after(app, spot, plan, index),
+        _ => None,
+    };
+    let body = match turn {
+        Some(turn) => body.hover_group_shared(format!("turn-{}-{turn}", spot.list())),
+        None if matches!(what, What::Item(Item { kind: Kind::User { .. }, .. })) => body.hover_group(),
+        None => body,
+    };
+    let at = match plan.at(index) {
+        Some(At::Line(at)) => app.thread.view(spot).and_then(|view| view.lines.get(at)).map(|line| line.item),
+        _ => None,
+    };
+    let leaves = spot.agent.is_none() && message::leaving(app, &spot.session, at);
+    body.opacity(if leaves { 0.22 } else { 1.0 }).opacity_motion(sizes::ease(0.16))
+}
+
+/// The end of the turn that comes right after this row.
+fn turn_after(app: &Atrium, spot: &Spot, plan: &Plan, index: usize) -> Option<u64> {
+    match what(app, spot, plan, index + 1)? {
+        What::Item(Item { id, kind: Kind::Turn { .. }, .. }) => Some(*id),
+        _ => None,
+    }
+}
+
+fn drawn(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, what: &What, cx: &mut Cx<Atrium>) -> El {
+    let pen = Pen::new(app, spot, index, pieces(app, spot, plan, index, what));
     if app.thread.find(spot).is_some_and(|find| find.read_otherwise(index, || texts(app, spot, plan, index))) {
         app.thread.reread.borrow_mut().insert((spot.clone(), index));
         if let Some(waker) = &app.waker {
@@ -612,7 +653,7 @@ pub(super) fn draw(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, cx: &mu
     }
     let key = plan.key(app, spot, index);
     let c = pen.colors();
-    match &what {
+    match what {
         What::Brief(_) => {
             let task = pen.words(1).map(|task| task.font(sizes::BODY).color(c.text_muted).selectable(true).wrap().wrap_anywhere());
             article(pen.said(0).to_owned()).gap(2.0).children(pen.who_alone()).children(task)
@@ -655,7 +696,7 @@ fn answer(pen: &Pen, writing: bool) -> El {
 fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Atrium>) -> El {
     let (app, spot, c) = (pen.app, pen.spot, pen.colors());
     match &item.kind {
-        Kind::User { images, files, text, .. } => user(pen, key, images, files, !text.is_empty()),
+        Kind::User { images, files, text, .. } => user(pen, key, item, images, files, !text.is_empty(), cx),
         Kind::Assistant { author, .. } => article(author_name(author.as_deref()).map_or_else(|| speaker(app, &spot.session), str::to_owned)).child(answer(pen, false)),
         Kind::Subagent(card) => agent_line(pen, key, item.id, card),
         Kind::Permission(asked) => {
@@ -709,9 +750,14 @@ fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Atrium>) -> El {
                 line.pb(sizes::SPACE_2).border_sides([0.0, 0.0, 1.0, 0.0], c.border)
             };
             let versions = back::versions(app, spot, item.id);
-            // the arrows stay when the settings hide what the line says
-            let line = if versions.is_some() { line.min_h(26.0) } else { line };
-            article(pen.said(0).to_owned()).child(line).children(versions)
+            // they stay while there are several, and when the settings hide what the line says
+            let kept = versions.is_some();
+            let name = speaker(app, &spot.session);
+            let buttons = message::turn_buttons(app, spoken(spot, &name), item.id, last_turn_of(app.state.items(&spot.session)) == Some(item.id), cx);
+            // over the end of the line, which keeps its height
+            let buttons = row().key("turn-buttons").gap(4.0).items_center().children(versions).child(buttons).pin(None, Some(-4.0), Some(0.0), None);
+            let buttons = if kept { buttons } else { buttons.group_opacity(0.0, 1.0) };
+            article(pen.said(0).to_owned()).child(line.min_h(26.0)).child(buttons)
         }
         Kind::Notice(notice) => {
             let font = if is_terminal(app) { sizes::BODY } else { sizes::BODY.italic() };
@@ -763,7 +809,7 @@ fn attached(pen: &Pen, inside: El) -> El {
 }
 
 /// The user's own message: its pictures, its files, its words in a bubble at the right.
-fn user(pen: &Pen, key: &str, images: &[String], given: &[atrium_core::protocol::UploadedFile], says: bool) -> El {
+fn user(pen: &Pen, key: &str, item: &Item, images: &[String], given: &[atrium_core::protocol::UploadedFile], says: bool, cx: &mut Cx<Atrium>) -> El {
     let (app, spot, c) = (pen.app, pen.spot, pen.colors());
     let terminal = is_terminal(app);
     let pictures = (!images.is_empty()).then(|| media::user_pictures(app, &format!("{}-{key}-pictures", spot.list()), &spot.session, images));
@@ -792,7 +838,16 @@ fn user(pen: &Pen, key: &str, images: &[String], given: &[atrium_core::protocol:
         }
     });
     // nine tenths of the row at most, at its end
-    let bubble = bubble.map(|bubble| if terminal { bubble } else { row().w_frac(0.9).self_end().justify_end().child(bubble) });
+    let name = speaker(app, &spot.session);
+    let buttons = Message::of_item(item, &name).filter(|message| !message.text.is_empty());
+    let buttons = buttons.map(|message| message::buttons(app, spoken(spot, &name), &message, false, cx).group_opacity(0.0, 1.0));
+    let bubble = bubble.map(|bubble| {
+        if terminal {
+            col().w_full().child(bubble).children(buttons.map(|buttons| buttons.pin(None, Some(4.0), Some(6.0), None)))
+        } else {
+            row().w_frac(0.9).self_end().justify_end().items_center().gap(6.0).children(buttons).child(bubble)
+        }
+    });
     let who = pen.who().map(|who| if terminal { who } else { row().w_full().justify_end().child(who) });
     article(t().session.feed.you).gap(sizes::SPACE_1).children(who).children(pictures).children(cards).children(bubble)
 }

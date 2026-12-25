@@ -5,11 +5,12 @@
 // not carried: the entry at the top of a thread is the last that starts there or above, else the first
 // because: the list of Rune gives the row at its top itself (`Tx::read_anchors`)
 
-use atrium_core::protocol::{AnswerVersions, ClientMessage, ModelChoice};
+use atrium_core::protocol::{AnswerVersions, ClientMessage};
 use atrium_core::rules::machines::machine_of;
 use atrium_core::state::list::labels::is_running;
 use atrium_core::state::rewind::goes_back;
 use atrium_core::state::thread::feed::last_turn_of;
+use atrium_core::state::thread::points::model_name;
 use atrium_core::state::workspace::left_off::Place;
 use atrium_core::state::{Item, Kind};
 use atrium_core::words::t;
@@ -48,15 +49,6 @@ pub(super) fn versions_at<'a>(app: &'a Atrium, id: &str, turn: u64) -> Option<&'
     versions_of(app, id).filter(|_| last_turn_of(app.state.items(id)) == Some(turn))
 }
 
-/// "Opus 5.6" for "Opus 5.6 (best)" (`modelName`, `src/state/retry-models.ts`).
-fn model_name(model: &ModelChoice) -> &str {
-    if model.value == "default" {
-        return t().session.models.default;
-    }
-    let named = model.label.strip_suffix(')').and_then(|label| label.split_once('(')).map(|(name, _)| name.trim_end());
-    named.unwrap_or(&model.label)
-}
-
 /// The arrows between the versions of the last answer, at the end of its turn.
 pub(super) fn versions(app: &Atrium, spot: &Spot, turn: u64) -> Option<El> {
     let versions = versions_at(app, &spot.session, turn).filter(|_| spot.agent.is_none())?;
@@ -77,7 +69,8 @@ pub(super) fn versions(app: &Atrium, spot: &Spot, turn: u64) -> Option<El> {
         };
         button.on_press(press).build(theme)
     };
-    let group = row()
+    Some(
+        row()
         .key("versions")
         .role("group")
         .label(words.versions)
@@ -85,9 +78,8 @@ pub(super) fn versions(app: &Atrium, spot: &Spot, turn: u64) -> Option<El> {
         .children(model.map(|model| text(model_name(model).to_owned()).font(sizes::SMALL).color(c.text_muted).pr(6.0)))
         .child(arrow("version-previous", words.previous, icons::chevron_left(), shown.checked_sub(1)))
         .child(digits(text((words.version)((shown + 1) as f64, count as f64)).font(sizes::SMALL).color(c.text)))
-        .child(arrow("version-next", words.next, icons::chevron_right(), Some(shown + 1).filter(|next| *next < count)));
-    // over the end of the line, which keeps its height
-    Some(group.pin(None, Some(-4.0), Some(0.0), None))
+        .child(arrow("version-next", words.next, icons::chevron_right(), Some(shown + 1).filter(|next| *next < count))),
+    )
 }
 
 /// A line of the thread about the session itself, with what can be done of it at its end.

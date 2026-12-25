@@ -13,17 +13,17 @@ use atrium_core::state::teams::agents::agent_name;
 use atrium_core::state::thread::hints;
 use atrium_core::words::{locale, t};
 use rune::time::LocalTime;
-use rune::{Color, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 
 use super::files::{self, Over};
 use super::send::{self, Ask, tell};
-use super::{field, session, wall_now};
+use super::{field, offers, session, wall_now};
 use crate::icons::marks::agent_logo;
 use crate::kit::{Button, Tone, icon_button, ring};
 use crate::screens::claude_views;
 use crate::screens::composer::dictation::{self, Dictation};
-use crate::screens::conversation::blocks;
+use crate::screens::conversation::{blocks, message};
 use crate::screens::menus::{Item, MenuItems, menu_under, session_tune_menu};
 use crate::screens::shared::marks::{cache_band, can};
 use crate::screens::window::{out, stack};
@@ -58,7 +58,22 @@ pub(super) fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     }
     let ground = el().w_full().radius(sizes::RADIUS_LG).fill(c.field).border(sizes::BORDER, if focused { c.tint_4 } else { c.tint_3 });
     let ground = ground.child(inside.radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0));
-    col().key("composer").w_full().px(MARGIN).pb(MARGIN).child(files::taking(app, ground, id, Over::Box))
+    let of = id.to_owned();
+    let keys = move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| escape(app, &of, event, tx);
+    col().key("composer").w_full().px(MARGIN).pb(MARGIN).on_key_preview(keys).child(files::taking(app, ground, id, Over::Box))
+}
+
+/// Escape is for the window, and the field keeps the keyboard: Rune would take it for itself, and leave the field. Not in
+/// the middle of a composition, nor with a list open over the field, which it closes.
+fn escape(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let composing = app.message_box.drafts.get(id).is_some_and(|draft| draft.edit.is_composing());
+    let own = event.key == Key::Escape && tx.text_focused() && !composing && offers::chosen(app, id).is_none() && session(app, id).is_some();
+    if own {
+        crate::key(app, event, tx);
+    } else {
+        message::typing(app);
+    }
+    own
 }
 
 fn above(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> Vec<El> {
@@ -81,6 +96,7 @@ fn above(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> Vec<El> {
         lines.extend(band);
     }
     lines.push(col().key("box-dictation").w_full().child(dictation::note(app, id, cx)));
+    lines.extend(message::quotes(app, id, cx));
     lines.extend(files::strip(app, id));
     lines
 }
