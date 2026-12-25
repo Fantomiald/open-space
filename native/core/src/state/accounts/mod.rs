@@ -16,14 +16,12 @@ pub mod windows;
 #[cfg(test)]
 mod tests;
 
-use std::cmp::Ordering;
-
 use serde_json::json;
 
 use super::Effects;
 use crate::help::format::Locale;
 use crate::protocol::{AccountInfo, ClaudeAccount, ClaudeUpdate, CostReport, KeysState, LogEntry, LogLevel, Message};
-use crate::rules::tags::unaccented;
+use crate::rules::js::alphabetical;
 use crate::words;
 
 /// The most lines the server keeps, and Settings > Logs shows (`MAX_SERVER_LOG`, shared/protocol.ts).
@@ -141,10 +139,4 @@ impl Accounts {
 /// The language numbers are written in.
 fn locale() -> Locale {
     if words::language() == "en" { Locale::En } else { Locale::Fr }
-}
-
-/// As `localeCompare` orders names: without case nor accents first, then the small letter before the capital.
-fn alphabetical(a: &str, b: &str) -> Ordering {
-    let plain = |text: &str| unaccented(&text.to_lowercase());
-    plain(a).cmp(&plain(b)).then_with(|| b.cmp(a))
 }

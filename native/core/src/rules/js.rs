@@ -24,6 +24,12 @@ pub fn len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
 }
 
+/// As `localeCompare` orders names: without case nor accents first, then the small letter before the capital.
+pub(crate) fn alphabetical(a: &str, b: &str) -> std::cmp::Ordering {
+    let plain = |text: &str| super::tags::unaccented(&text.to_lowercase());
+    plain(a).cmp(&plain(b)).then_with(|| b.cmp(a))
+}
+
 /// `Math.round(number)`: a half goes up, below zero too.
 pub fn round(number: f64) -> f64 {
     (number + 0.5).floor()
