@@ -20,6 +20,8 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Rail shortcuts, rail menu, shortcut picker | src/command/RailShortcuts.tsx | screens/rail/shortcuts.rs, pick.rs, order.rs | same |
 | Session list, sections, sort/options menu, resting, below pill, quick answers, sub-agents | src/command/SessionList.tsx | screens/sessions/ | same |
 | Session menu, rest and switch off | src/command/SessionMenu.tsx | screens/menus/session.rs, sessions/leaving.rs, window/session/leave.rs | same |
+| A row's one line: what it asks, its error, what it said last, since when its machine is away | src/command/SessionLine.tsx | screens/sessions/rows.rs, shared/marks/faces.rs | same; a machine's name with no room is clipped to its icon, where the page's runs under the dots |
+| The card of a row, asking and answering | src/command/RowCard.tsx | screens/sessions/card/mod.rs | same |
 | Switch off a session with its own branch | src/command/SwitchOffDialog.tsx | screens/notices/mod.rs | same |
 | Name, face, state badge | src/command/SessionTitle.tsx, SessionFace.tsx, StateBadge.tsx | screens/shared/marks | same |
 | Tags, tag editor, suggested tag | src/command/TagChips.tsx, TagEditor.tsx | screens/rail/tags.rs, shared/marks | same |
@@ -63,6 +65,10 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Settings and its search | SettingsDialog.tsx | screens/settings/main/{frame,rows,mod,draft}.rs | same |
 | Settings rows | PrefsRow.tsx | screens/settings/main/rows.rs | same |
 | Apps of the Mac a session may use without asking | AgreedAppsRow.tsx | screens/settings/main/rows.rs | same |
+| About: the version, the programs and their updates, the checkup | src/command/Checkup.tsx | screens/settings/programs/ | same; on a lost server "Check again" is freed and asks again, and an update under way is forgotten when the server comes back, where the page says it for ever |
+| Saved prompts, scripts of each repository | src/command/Snippets.tsx, ProjectScripts.tsx | screens/settings/saved/ | same |
+| Accounts and agents in the order they take over | src/command/Roster.tsx | screens/accounts/ | same |
+| Messengers (chat bots) | src/command/Messengers.tsx | screens/settings/links/bots.rs | same |
 | Sessions alive at once | LiveSessions.tsx | screens/settings/main/rows.rs | same |
 | What becomes of the sessions started | SpawnedRow.tsx | screens/automations/editor/view.rs, screens/pipelines/page/detail.rs | same |
 | Folders, language, habits fields | PreferenceFields.tsx | screens/settings/main/folders.rs, rows.rs, screens/onboarding/setup.rs | same (HabitsFields is used by nothing in the page) |
@@ -193,13 +199,13 @@ Merged up to 8d9a29d7. The words, messages, settings and shared rules of these c
 
 | What | Files of main | Window | Carried over, with its test, or why not |
 | --- | --- | --- | --- |
-| Every text reads on every theme, Stop whole with three sessions (fb125e6b) | src/design/themes.ts, src/design/components.css, src/design/git.css, src/design/onboarding.css | app/src/theme, kit, screens | `to do`: Main: every text reads on every theme |
-| One line per session, answers from the list, tag dots, a tag's colour (5b1d7f2c) | src/state/session-line.ts, src/command/SessionList.tsx, src/command/AskCard.tsx, src/command/SavedTags.tsx, src/design/tag-colors.ts | app/src/screens/sessions, settings/tags, theme | the chosen colour is carried over (app/src/theme/tests.rs); `to do`: Main: a session's one line and tag dots; Main: the colour of a saved tag; Main: the card of a session in the list |
-| The card of a session in the list (701a5eb6) | src/command/RowCard.tsx, src/state/last-said.ts, src/state/ask-card.ts | app/src/screens/sessions/card | `to do`: Main: the card of a session in the list |
-| 203 tool logos and the pencil (741f4c88) | public/tools, shared/tool-logos.ts, src/command/OwnToolLogo.tsx, src/command/ToolPanel.tsx, src/lib/mod-icon-search.ts | app/src/icons, assets, screens/tools | `to do`: Main: the tool logos and the pencil |
-| Settings page by page, updates, saved prompts, scripts, who takes over, awake (88e50307) | src/command/SettingsDialog.tsx, Checkup.tsx, Snippets.tsx, ProjectScripts.tsx, Roster.tsx, Accounts.tsx, Messengers.tsx, DevicesPanel.tsx, desktop/main.ts | app/src/screens/settings, accounts, composer, rail, palette, desktop | the first start saves main's defaults (app/src/screens/onboarding/tests.rs); `to do`: Main: the settings page by page; Main: checkup, saved prompts, scripts; Main: accounts in one list, who takes over; Main: messengers and connections; Main: what the new settings change; Main: saved prompts where one writes; Main: what the app answers the server |
-| Dictation on a local model (1080011b) | src/command/Dictation.tsx, useDictation.ts, src/state/dictation.ts, src/lib/microphone.ts, shared/dictation.ts, speech-engines, desktop/main.ts | app/src/screens/composer/dictation, package | `to do`: Main: dictation on a local model; Main: dictation in every field; Main: simulators and dictation in the packages; Main: what the app answers the server |
-| Escape cancels a dictation before it closes a card (8d9a29d7) | src/command/RowCard.tsx, src/i18n | app/src/screens/sessions/card | `to do`: Main: dictation in every field |
+| Every text reads on every theme, Stop whole with three sessions (fb125e6b) | src/design/themes.ts, src/design/components.css, src/design/git.css, src/design/onboarding.css | app/src/theme, kit, screens | carried over: app/src/theme/tests.rs compares every token with the page's own code on the 14 built in styles and three odd ones. Dimmed words are in the muted colour, icons alone stay dimmed, the first start keeps the classic colours |
+| One line per session, answers from the list, tag dots, a tag's colour (5b1d7f2c) | src/state/session-line.ts, src/command/SessionList.tsx, src/command/AskCard.tsx, src/command/SavedTags.tsx, src/design/tag-colors.ts | app/src/screens/sessions, settings/tags, theme | carried over: core/src/state/list/session_line.rs (7 tests), app/src/screens/sessions/tests.rs, marks/tests.rs, settings/tags (the colour chosen for a saved tag, in the rules, the editor, the list and the header), app/src/screens/sessions/tests/card.rs. The answers are in the card, not in the row. src/command/TagChips.tsx: carried over, FitTags removed as on main; src/command/ProviderChip.tsx and src/design/provider-tag.test.ts: removed with the page's |
+| The card of a session in the list (701a5eb6) | src/command/RowCard.tsx, src/state/last-said.ts, src/state/ask-card.ts | app/src/screens/sessions/card | carried over: app/src/screens/sessions/tests/card.rs, app/src/screens/questions (the card's sizes), core state for what was last said and asked |
+| 203 tool logos and the pencil (741f4c88) | public/tools, shared/tool-logos.ts, src/command/OwnToolLogo.tsx, src/command/ToolPanel.tsx, src/lib/mod-icon-search.ts | app/src/icons, assets, screens/tools | carried over: app/src/icons/tools_tests.rs, app/src/screens/tools/tests.rs. Four logos write their colours with `#`, which the window's toolkit reads |
+| Settings page by page, updates, saved prompts, scripts, who takes over, awake (88e50307) | src/command/SettingsDialog.tsx, Checkup.tsx, Snippets.tsx, ProjectScripts.tsx, Roster.tsx, Accounts.tsx, Messengers.tsx, DevicesPanel.tsx, desktop/main.ts | app/src/screens/settings, accounts, composer, rail, palette, desktop | the first start saves main's defaults (app/src/screens/onboarding/tests.rs); carried over: app/src/screens/settings (main, programs, saved, links), accounts/claude, composer/box, palette, screens/rail, app/src/desktop, each with its tests |
+| Dictation on a local model (1080011b) | src/command/Dictation.tsx, useDictation.ts, src/state/dictation.ts, src/lib/microphone.ts, shared/dictation.ts, speech-engines, desktop/main.ts | app/src/screens/composer/dictation, package | carried over: app/src/screens/composer/dictation/tests.rs (the composer, a new session, a question, a row's card, a pipeline's room, a window taken out), desktop and package (native/package/port.mjs, scripts/package-native.ts) |
+| Escape cancels a dictation before it closes a card (8d9a29d7) | src/command/RowCard.tsx, src/i18n | app/src/screens/sessions/card | carried over: app/src/screens/sessions/tests/card.rs |
 
 | Not needed | Why |
 | --- | --- |
@@ -225,6 +231,18 @@ Merged up to 8d9a29d7. The words, messages, settings and shared rules of these c
 | shared/devices.test.ts | 2 | the code and the name a browser gives itself when it links: the page of a phone |
 | shared/pwa.test.ts | 5 | the service worker of a browser |
 | src/state/picture-quality.test.ts | 2 | the choice between a sharp and a light picture is for a linked phone |
+
+## The walk of what main brought
+
+Page and window side by side on the same made up server (`node native/tools/pictures.ts --place <place> --out <folder>`), at 1440 and 900 px, dark and light, in French and English; then the same day's path on both, comparing what each sends the server: a message, a question answered from the list, a commit message asked from the Git panel, a mod installed, going back before a message, a prompt saved, and the server gone while something is typed. The simulator was looked at with a made up server only: no phone of the computer is listed or started.
+
+What still differs:
+
+| Difference | Reason |
+| --- | --- |
+| A result card shows an HTML page as its icon, the page draws it live | the window has no web view inside the thread; it opens in the viewer |
+| "Automatic updates" is in the window's About and not in a browser's | only the app updates itself |
+| The messages of a thread follow the text size, the page's stay at 14 px | the page's own style sheet wins over its setting, which says "in the thread and the message field" |
 
 ## Tests only the page has
 
