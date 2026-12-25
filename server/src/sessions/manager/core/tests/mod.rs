@@ -133,8 +133,9 @@ impl World {
         Self { dir, base }
     }
 
+    /// With the separators of the system, as the server writes it.
     pub fn path(&self, relative: &str) -> PathBuf {
-        self.base.join(relative)
+        self.base.join(relative).components().collect()
     }
 
     pub fn text(&self, relative: &str) -> String {
