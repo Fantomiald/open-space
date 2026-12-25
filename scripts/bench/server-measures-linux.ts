@@ -24,8 +24,9 @@ const measures = (rounds: number) => String.raw`set -eu
 processor=$(node -p process.arch)
 version=$(node -p process.versions.node)
 mkdir -p /work/base /work/branch /tmp/node /tmp/server
-tar -xzf /src/base.tar.gz -C /work/base
-tar -xzf /src/branch.tar.gz -C /work/branch
+# -m: dated now. With the commit's own dates, cargo takes the pieces a later commit left in /target for up to date
+tar -xzmf /src/base.tar.gz -C /work/base
+tar -xzmf /src/branch.tar.gz -C /work/branch
 (cd /work/base && npm_config_cache=/tmp/npm-base npm ci --no-audit --no-fund && npm run build)
 (cd /work/branch && npm ci --ignore-scripts --no-audit --no-fund && npm run build && node scripts/server.ts archive)
 curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v$version/node-v$version-linux-$processor.tar.xz"
