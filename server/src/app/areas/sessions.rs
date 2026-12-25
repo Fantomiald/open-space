@@ -212,6 +212,7 @@ impl Area for Sessions {
                 manager.forget(&session_id, branch).await?;
                 if let Some(app) = self.hub.app() {
                     app.browser.forgotten(&session_id).await;
+                    app.branches.forgotten(&session_id);
                 }
             }
             M::Tune { session_id, change } => manager.tune(&session_id, change).await?,
@@ -373,6 +374,7 @@ impl ManagerDeps for Deps {
             app.automation.turn_ended(session_id, how);
             app.computer.turn_ended(session_id);
             app.accounts.turn_ended(session_id);
+            app.branches.turn_ended(session_id, how);
         }
     }
 

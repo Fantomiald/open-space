@@ -343,7 +343,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{Area, Asker};
+    use super::Area;
     use crate::app::App;
     use crate::app::areas::terminal::tests::{on_a_session, screen};
     use crate::app::hub::Page;
@@ -419,12 +419,6 @@ mod tests {
         .await;
     }
 
-    /// A page's message handed to this area, as `App` does once it lets it through.
-    async fn ask(app: &Rc<App>, page: &Rc<Page>, message: Value) {
-        let message = crate::web::messages::parse_client_message(&message, &app.hub.home).unwrap();
-        assert!(app.branches.handle(message, &Asker { page: page.clone(), from_device: false }).await.unwrap().is_none());
-    }
-
     /// Claude Code as a script: its short answers, and a turn that goes on for a while.
     fn claude(app: &App, folder: &Path) {
         use std::os::unix::fs::PermissionsExt;
@@ -456,22 +450,21 @@ mod tests {
             let root = work_to_commit(&app, &work);
             claude(&app, work.parent().unwrap());
             let (page, mut screen) = screen(&app).await;
-            ask(&app, &page, json!({ "t": "git", "sessionId": "kept" })).await;
+            say(&app, &page, json!({ "t": "git", "sessionId": "kept" }));
             let told = screen.until("git").await;
             let repo = &told["state"]["repos"][0];
             assert_eq!((&told["t"], &repo["root"], &repo["files"][0]["path"], &repo["files"][0]["mine"]), (&json!("git"), &json!(root), &json!("a.txt"), &json!(true)), "{told}");
             assert_eq!(repo["options"]["review"], true);
-            ask(&app, &page, json!({ "t": "gitAct", "sessionId": "kept", "id": "1", "action": { "kind": "suggest", "root": root, "files": ["a.txt"], "for": "commit" } })).await;
+            say(&app, &page, json!({ "t": "gitAct", "sessionId": "kept", "id": "1", "action": { "kind": "suggest", "root": root, "files": ["a.txt"], "for": "commit" } }));
             assert_eq!(screen.until("gitDone").await, json!({ "t": "gitDone", "id": "1", "outcome": { "ok": true, "text": "Say two" } }));
-            ask(
+            say(
                 &app,
                 &page,
                 json!({ "t": "gitAct", "sessionId": "kept", "id": "2", "action": { "kind": "commit", "root": root, "message": "two", "files": ["a.txt"], "push": false } }),
-            )
-            .await;
+            );
             assert_eq!(screen.until("gitDone").await, json!({ "t": "gitDone", "id": "2", "outcome": { "ok": true } }));
             assert_eq!(screen.until("gitStale").await["sessionId"], "kept");
-            ask(&app, &page, json!({ "t": "gitFiles", "sessionId": "kept", "root": root, "range": { "kind": "commit", "sha": sh(&work, &["rev-parse", "HEAD"]).trim() } })).await;
+            say(&app, &page, json!({ "t": "gitFiles", "sessionId": "kept", "root": root, "range": { "kind": "commit", "sha": sh(&work, &["rev-parse", "HEAD"]).trim() } }));
             assert_eq!(screen.until("gitFiles").await["files"][0]["path"], "a.txt");
         })
         .await;
@@ -484,12 +477,12 @@ mod tests {
             let (page, mut screen) = screen(&app).await;
             let repair = |id: &str| json!({ "t": "gitAct", "sessionId": "kept", "id": id, "action": { "kind": "repair", "root": root, "output": "lint: no" } });
             claude(&app, work.parent().unwrap());
-            ask(&app, &page, repair("1")).await;
+            say(&app, &page, repair("1"));
             assert_eq!(screen.until("gitDone").await["outcome"], json!({ "ok": true }));
             let log = app.sessions.manager.read_log("kept", 0.0).await.events;
             let shown: Vec<Value> = log.iter().map(|event| serde_json::to_value(&event.ev).unwrap()).filter(|event| event["k"] == "start").collect();
             assert_eq!(shown.last().unwrap()["text"], words().refused_shown, "{shown:?}");
-            ask(&app, &page, repair("2")).await;
+            say(&app, &page, repair("2"));
             assert_eq!(screen.until("gitDone").await["outcome"], json!({ "ok": false, "why": (st().worktree.wait_turn)("Alpha") }));
             app.sessions.manager.shutdown().await;
         })
@@ -511,7 +504,7 @@ mod tests {
             std::fs::write(&file, json!({ format!("kept {root}"): flight, format!("gone {root}"): flight }).to_string()).unwrap();
             app.branches.loaded().await;
             let (page, mut screen) = screen(&app).await;
-            ask(&app, &page, json!({ "t": "git", "sessionId": "kept" })).await;
+            say(&app, &page, json!({ "t": "git", "sessionId": "kept" }));
             assert!(screen.until("git").await["state"]["repos"][0]["flight"].is_object());
             // a turn that ends well lets it go on: the files leave on a branch of their own, then a review is asked
             app.branches.turn_ended("kept", TurnEnd::Done);
@@ -527,6 +520,35 @@ mod tests {
             assert_eq!(sh(&work, &["log", "--format=%s", "-1", "origin/say-two"]), "Say two\n");
             assert!(!kept().contains("gone "));
             app.branches.forgotten("kept");
+            assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), "{}");
+            app.sessions.manager.shutdown().await;
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_end_of_a_turn_and_the_deletion_of_a_session_reach_the_git_panel() {
+        on_a_session(|app, work| async move {
+            let root = work_to_commit(&app, &work);
+            // a turn that ends well as soon as it is given something to do
+            let script = work.parent().unwrap().join("claude");
+            std::fs::write(&script, "#!/bin/sh\nread -r line\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\",\"num_turns\":1,\"duration_ms\":1,\"total_cost_usd\":0}'\nexec sleep 30\n").unwrap();
+            std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            app.hub.set_claude(ClaudeBinary { path: script.to_string_lossy().into_owned(), version: "1.0.0".to_owned() });
+            let file = app.hub.config().data_dir.join("autopilots.json");
+            std::fs::write(&file, json!({ format!("kept {root}"): { "held": true } }).to_string()).unwrap();
+            app.branches.loaded().await;
+            let (page, mut screen) = screen(&app).await;
+            say(&app, &page, json!({ "t": "send", "sessionId": "kept", "text": "go" }));
+            let stale = tokio::time::timeout(std::time::Duration::from_secs(10), screen.until("gitStale")).await.expect("the panel hears the turn end");
+            assert_eq!(stale["sessionId"], "kept");
+            say(&app, &page, json!({ "t": "forget", "sessionId": "kept" }));
+            for _ in 0..500 {
+                if std::fs::read_to_string(&file).unwrap().trim() == "{}" {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
             assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), "{}");
             app.sessions.manager.shutdown().await;
         })

@@ -64,9 +64,6 @@ fn not_yet(message: &ClientMessage) -> bool {
             | M::UndoRewind { .. }
             | M::Retry { .. }
             | M::ShowVersion { .. }
-            | M::Git { .. }
-            | M::GitFiles { .. }
-            | M::GitAct { .. }
             | M::Pr { .. }
             | M::PrFiles { .. }
             | M::PrAct { .. }
