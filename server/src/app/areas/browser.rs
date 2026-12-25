@@ -13,10 +13,11 @@ use shared::types::{AccountsBrowser, ClientMessage, Hello, Num, OwnMessage, Secr
 use tokio::task::spawn_local;
 
 use super::{Area, Asker};
+use crate::agents::session::added::find_program;
 use crate::app::hub::{Hub, Page};
 use crate::base::json::Json;
 use crate::browser::session::{
-    Browsers, Options, accounts_browser_of, browser_mcp_config, find_chrome, open_user_chrome, run_quietly, tester_agents, tester_lane, user_mcp_servers,
+    Browsers, Options, accounts_browser_of, browser_mcp_config, find_chrome, open_user_chrome, playwright_program, run_quietly, tester_agents, tester_lane, user_mcp_servers,
 };
 use crate::browser::shared::SharedBrowser;
 use crate::i18n::st;
@@ -83,6 +84,10 @@ impl Browser {
         let endpoint = format!("{base}/cdp/{}", own_key(&self.hub, session_id).expose());
         let shared = (accounts == Some(AccountsBrowser::Shared)).then(|| format!("{base}/shared/{}", shared_key(&self.hub, session_id).expose()));
         let servers = (self.user_servers)();
+        if let Some(program) = playwright_program(&servers).filter(|program| find_program(program, &self.hub.env).is_none()) {
+            self.hub.log(&format!("no browser for the session: {program} was not found (npx comes with Node.js)"), None);
+            return BrowserLaunch { chrome, ..BrowserLaunch::default() };
+        }
         BrowserLaunch {
             mcp_config: Some(browser_mcp_config(&endpoint, &servers, shared.as_deref(), Some(&filter))),
             agents: Some(tester_agents(&endpoint, &servers, &st().prompt.tester, shared.as_deref(), chrome, Some(&filter))),
@@ -267,6 +272,18 @@ mod tests {
             assert!(config.contains("playwright-filter"), "{config}");
             assert!(launch.agents.expect("its testers").contains(&format!("{address}/lane/1")));
             assert!(!launch.chrome);
+        })
+        .await;
+    }
+
+    /// A server that cannot start is not given: Playwright runs through `npx`, which a computer without Node.js lacks.
+    #[tokio::test]
+    async fn a_session_is_given_no_playwright_whose_command_is_not_there() {
+        on_a_session(|app, _| async move {
+            let own = json!({ "mcpServers": { "playwright": { "command": "no-such-npx", "args": ["@playwright/mcp"] } } });
+            std::fs::write(PathBuf::from(&app.hub.home).join(".claude.json"), own.to_string()).unwrap();
+            let launch = with_chrome(&app, Some("/usr/bin/false")).launch("kept", false, AccountsBrowser::Chrome);
+            assert_eq!((launch.mcp_config, launch.agents, launch.chrome), (None, None, true));
         })
         .await;
     }

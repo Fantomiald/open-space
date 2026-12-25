@@ -42,13 +42,30 @@ const BROWSER_FLAGS: [(&str, usize); 10] = [
     ("--extension", 0),
 ];
 
+/// The user's own Playwright server in ~/.claude.json, if there is one.
+fn own_playwright(user_servers: &Json) -> Option<(&String, &Value)> {
+    user_servers.iter().find(|(name, server)| {
+        let args = as_json(server).get("args").and_then(Value::as_array);
+        *name == PLAYWRIGHT_SERVER || args.is_some_and(|args| args.iter().any(|arg| arg.as_str().is_some_and(|arg| arg.contains("@playwright/mcp"))))
+    })
+}
+
+/// The program Playwright is started with, to be looked for before a session is given it: `npx`, which comes with
+/// Node.js, or the one the user's own server names. None when only the start itself can say: a path from a folder, or a
+/// server with a PATH of its own.
+pub fn playwright_program(user_servers: &Json) -> Option<String> {
+    let Some((_, server)) = own_playwright(user_servers) else { return Some("npx".to_owned()) };
+    let server = as_json(server);
+    let command = server.get("command")?.as_str()?;
+    let relative = command.contains(['/', '\\']) && !std::path::Path::new(command).has_root();
+    let own_path = server.get("env").and_then(|env| env.get("PATH")).is_some();
+    (!relative && !own_path).then(|| command.to_owned())
+}
+
 /// The user's own Playwright server (from ~/.claude.json), else `npx @playwright/mcp`, pointed at `endpoint`, and run
 /// through `filter` (the path of this program, as `playwright-filter`), which hides the session's keys in what it answers.
 fn playwright_server(endpoint: &str, user_servers: &Json, filter: Option<&str>) -> (String, Value) {
-    let found = user_servers.iter().find(|(name, server)| {
-        let args = as_json(server).get("args").and_then(Value::as_array);
-        *name == PLAYWRIGHT_SERVER || args.is_some_and(|args| args.iter().any(|arg| arg.as_str().is_some_and(|arg| arg.contains("@playwright/mcp"))))
-    });
+    let found = own_playwright(user_servers);
     let mut server = match found {
         Some((_, server)) => as_json(server).clone(),
         None if cfg!(windows) => as_json(&json!({ "type": "stdio", "command": "cmd.exe", "args": ["/d", "/c", "npx", "-y", "@playwright/mcp@latest"] })).clone(),

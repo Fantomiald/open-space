@@ -211,7 +211,7 @@ Pas le serveur. Ceci, oui, et se sert du Node.js de l'ordinateur. Atrium n'en li
 | Quoi | Pourquoi | Sans Node.js |
 |---|---|---|
 | Codex | Son adaptateur est un script pour Node.js 18 ou plus récent. La commande `codex` est nécessaire aussi. | Codex n'est pas proposé. |
-| Le navigateur d'une session | Il passe par le [serveur MCP de Playwright](https://github.com/microsoft/playwright-mcp), lancé avec `npx`. Chrome ou Chromium est nécessaire aussi. | La session n'a pas de navigateur. |
+| Le navigateur d'une session | Il passe par le [serveur MCP de Playwright](https://github.com/microsoft/playwright-mcp), lancé avec `npx`. Chrome ou Chromium est nécessaire aussi. | La session n'a pas de navigateur, et le journal du serveur dit pourquoi. |
 | Le simulateur iOS (Mac avec puce Apple et Xcode) | [serve-sim](https://github.com/EvanBacon/serve-sim), qui montre un appareil et le touche, est un paquet pour Node.js 20 ou plus récent. L'archive de ces Mac le contient. L'app Atrium n'a pas besoin de Node.js pour ça. | L'appareil ne s'affiche pas, et Atrium dit pourquoi. Le reste marche. |
 | La dictée, le micro d’un champ de message | Son moteur, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), est un paquet pour Node.js 18 ou plus récent. L'archive le contient. Le modèle est téléchargé au clic sur **Installer**. L'app Atrium n'a pas besoin de Node.js pour ça. | Le téléchargement du modèle n'est pas proposé, ce que tu dictes n'est pas écrit, et le journal du serveur dit pourquoi. Le reste marche. |
 | Un script à toi (d'un déclencheur ou d'une étape de pipeline) qui appelle `node` ou `npm` | C'est ta commande. | Il échoue, avec le message du shell. |

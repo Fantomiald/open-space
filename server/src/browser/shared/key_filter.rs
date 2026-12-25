@@ -237,7 +237,7 @@ pub(super) async fn run(args: &[String], env: &Environment, cwd: &Path, input: S
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => {
-            eprintln!("playwright-filter: {error}");
+            eprintln!("playwright-filter: cannot start {command} (npx comes with Node.js): {error}");
             return 1;
         }
     };
