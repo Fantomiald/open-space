@@ -87,7 +87,7 @@ pub(super) fn versions(app: &Atrium, spot: &Spot, turn: u64) -> Option<El> {
         .child(digits(text((words.version)((shown + 1) as f64, count as f64)).font(sizes::SMALL).color(c.text)))
         .child(arrow("version-next", words.next, icons::chevron_right(), Some(shown + 1).filter(|next| *next < count)));
     // over the end of the line, which keeps its height
-    Some(group.pin(Some(-4.0), Some(0.0), None, None))
+    Some(group.pin(None, Some(-4.0), Some(0.0), None))
 }
 
 /// A line of the thread about the session itself, with what can be done of it at its end.
