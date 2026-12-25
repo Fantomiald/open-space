@@ -20,7 +20,7 @@ use atrium_core::protocol::{ImageUpload, Session};
 use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::state::thread::dictation::with_dictated;
 use atrium_core::state::{Change, desk, rewind, store, teams};
-use rune::{Cx, El, TextEdit, Tx, col, el};
+use rune::{Cx, El, TextEdit, Tx, col};
 
 use crate::screens::composer::dictation;
 use crate::screens::new_session;
