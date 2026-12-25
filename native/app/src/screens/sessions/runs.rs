@@ -179,6 +179,7 @@ pub fn face<'a>(app: &'a Atrium, id: &str, front: &'a Session) -> Face<'a> {
 mod tests {
     use super::from_sentence;
 
+    /// starts a text cut at its start on its next sentence
     #[test]
     fn a_preview_cut_at_its_start_begins_at_the_next_sentence() {
         assert_eq!(from_sentence("Whole. Two."), "Whole. Two.");

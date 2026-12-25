@@ -68,3 +68,16 @@ pub(crate) fn once(list: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     list.into_iter().filter(|item| seen.insert(item.clone())).collect()
 }
+
+// What a tool call or a permission request shows is written by the server (shared/activity.ts): the window draws the
+// text it is given.
+// not carried: keeps the useful part of the usual tools and never throws on odd input
+// because: the server writes the detail of a tool call
+// not carried: shows commands relative to the session folder, in full
+// because: the server writes the detail of a tool call
+// not carried: clips a long tool input
+// because: the server writes the detail of a tool call
+// not carried: cuts nothing and adds no ellipsis as asked
+// because: the server writes the detail of a tool call
+// not carried: rewrites nothing as asked
+// because: the server writes the detail of a tool call
