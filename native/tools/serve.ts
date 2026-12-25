@@ -1,9 +1,9 @@
-// A throwaway Atrium with made up data and one demo mod, to run the native window against. Ctrl+C removes it.
+// A throwaway Atrium with made up data, to run the native window against. Ctrl+C removes it.
 //
 //   node native/tools/serve.ts [number of sessions] [--every-change]
 //
 // The first conversation has changed files; --every-change adds a binary one, one outside git and one too long.
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { seed } from '../../scripts/bench/seed.ts';
@@ -68,6 +68,26 @@ function release(office: string) {
   writeFileSync(file, JSON.stringify({ teams: [team, ...teams], runs: [run, ...runs] }));
 }
 
+/** A result card with its file and a check, and a pull request, on the first session; a mod that asks for a service. */
+function brought(office: string, id: string) {
+  cpSync(path.join(import.meta.dirname, '..', '..', 'public', 'mod-catalog', 'sentry'), path.join(office, 'mods', 'sentry'), { recursive: true });
+  const attach = path.join(office, 'attachments', id);
+  mkdirSync(attach, { recursive: true });
+  writeFileSync(path.join(attach, 'report.html'), '<!doctype html><body style="font:16px system-ui;padding:24px"><h1>Totals</h1><p>12 of 12 pass.</p>');
+  const log = path.join(office, 'logs', `${id}.jsonl`);
+  const lines = readFileSync(log, 'utf8').trimEnd().split('\n');
+  const add = (ev: object) => lines.push(JSON.stringify({ seq: lines.length + 1, at: Date.now() - 1000 + lines.length, ev }));
+  add({ k: 'start', text: 'Show me the totals.' });
+  add({ k: 'say', who: 'chef', text: 'Here they are, with what I ran.' });
+  add({ k: 'files', who: 'chef', caption: 'The totals page', files: [{ title: 'report.html', stored: `/attachments/${id}/report.html`, image: false, page: true, size: 140 }], result: { title: 'Totals of the order', labels: ['After'], checks: [{ command: 'npm test', label: 'Tests', status: 'passed', output: { lines: ['ok 12 tests passed'], total: 1 } }] } });
+  add({ k: 'end', ok: true, text: 'Done.', ms: 4000 });
+  writeFileSync(log, `${lines.join('\n')}\n`);
+  const file = path.join(office, 'sessions.json');
+  const saved = JSON.parse(readFileSync(file, 'utf8')) as { sessions: { id: string; pullRequests?: object[]; tags: string[] }[] };
+  saved.sessions[0].pullRequests = [{ forge: 'github', host: 'github.com', repo: 'acme/app', number: 12, url: 'https://github.com/acme/app/pull/12', title: 'Add the totals of the order', state: 'open', base: 'main', head: 'feat/totals', checks: 'success', review: 'approved', watched: true, checkedAt: Date.now() }];
+  writeFileSync(file, JSON.stringify(saved));
+}
+
 const here = throwaway();
 try {
   // git names a file by its real path, and macOS reaches its temporary folder through a link
@@ -79,8 +99,9 @@ try {
   writeFileSync(path.join(mod, 'mod.json'), JSON.stringify({ name: 'Demo', description: 'Says what the window gave it', icon: 'chart', width: 320, height: 400 }));
   writeFileSync(path.join(mod, 'index.html'), MOD_PAGE);
   release(data.office);
+  brought(data.office, data.open[0]);
   const server = await startServer(here, path.join(import.meta.dirname, '..', '..'), data);
-  console.log(`A throwaway Atrium with ${count} made up sessions, two pipelines and a demo mod is running. Ctrl+C removes it.
+  console.log(`A throwaway Atrium with ${count} made up sessions, two pipelines and two mods is running. Ctrl+C removes it.
 
 Its data is under ${here.root}. In another terminal, from the root of the repository:
 

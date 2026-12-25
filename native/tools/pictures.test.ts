@@ -4,14 +4,31 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { layoutOf, namesOf, PLACES, sheetOf } from './pictures.ts';
+import { drivesAPhone, layoutOf, namesOf, PLACES, sheetOf, worn } from './pictures.ts';
 
 const script = path.join(import.meta.dirname, 'pictures.ts');
 const run = (...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
 
 describe('the pictures of the page and of the window side by side', () => {
   it('knows a session, a page, a settings section and a dialog', () => {
-    assert.deepEqual(Object.keys(PLACES), ['conversation', 'pipelines', 'settings', 'new-session', 'palette', 'palette-search', 'shortcuts']);
+    assert.deepEqual(Object.keys(PLACES).slice(0, 7), ['conversation', 'pipelines', 'settings', 'new-session', 'palette', 'palette-search', 'shortcuts']);
+  });
+
+  it('knows each screen main brought', () => {
+    const brought = ['tabs', 'git', 'pull-request', 'result-card', 'message-menu', 'tools', 'mods', 'mod-connect', 'simulator', 'mac-apps', 'rows', 'row-card', 'question', 'dictation', 'head-tools', 'browser', 'files'];
+    const settings = ['general', 'office', 'shortcuts', 'sessions', 'claude', 'browser', 'snippets', 'tags', 'folders', 'worktrees', 'git', 'accounts', 'keys', 'devices', 'connections', 'usage', 'logs', 'about'];
+    for (const name of [...brought, ...settings.map((each) => `settings-${each}`)]) assert.ok(PLACES[name]?.script || name === 'tabs' || name === 'rows', name);
+  });
+
+  it('never lets a picture drive a phone of this computer', () => {
+    assert.deepEqual(['simulator', 'simulatorInput', 'simulatorApp', 'simulatorSettings', 'androidInstall', 'git', 'send'].map(drivesAPhone), [true, true, true, true, true, false, false]);
+  });
+
+  it('makes a session ask, without changing the others', () => {
+    const sessions = [{ id: 'a', state: 'wait' }, { id: 'b', state: 'wait' }, { id: 'c', state: 'wait' }];
+    const hello = worn({ t: 'hello', sessions }, sessions.map((each) => each.id), { 1: { state: 'perm' } });
+    assert.deepEqual(hello.sessions, [sessions[0], { id: 'b', state: 'perm' }, sessions[2]]);
+    assert.deepEqual(worn({ t: 'session', session: sessions[1] }, ['a', 'b'], { 1: { state: 'perm' } }).session, { id: 'b', state: 'perm' });
   });
 
   it('lists the places for one that does not exist, and starts nothing', () => {
