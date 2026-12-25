@@ -66,7 +66,20 @@ impl Base {
             port: 4850,
             on_change: Box::new(move |mods| changes.borrow_mut().push(mods.to_vec())),
             log: Box::new(move |message| logged.borrow_mut().push(message.to_owned())),
+            catalog_dir: Some(self.path("catalog")),
+            uses: Box::new(|_| None),
         })
+    }
+
+    /// A mod of the catalogue, as Atrium ships one.
+    fn ship(&self, id: &str, version: u32, page: &str) {
+        let folder = self.path("catalog").join(id);
+        fs::create_dir_all(folder.join("icons")).unwrap();
+        let manifest = json!({ "version": version, "icon": "list", "width": 900, "height": 600, "refresh": 300, "name": { "fr": "Tâches", "en": "Tasks" }, "description": { "fr": "Par état", "en": "By state" } });
+        fs::write(folder.join("mod.json"), manifest.to_string()).unwrap();
+        fs::write(folder.join("index.html"), page).unwrap();
+        fs::write(folder.join("icons/a.svg"), "<svg/>").unwrap();
+        fs::write(folder.join("preview.fr.webp"), "picture").unwrap();
     }
 
     fn prepared(&self, name: &str) -> Rc<Mods> {
@@ -407,6 +420,8 @@ async fn forgets_the_variables_at_once_when_the_mod_is_deleted() {
             port: 4850,
             on_change: Box::new(|_| {}),
             log: Box::new(|_| {}),
+            catalog_dir: None,
+            uses: Box::new(|_| None),
         });
         mods.prepare().unwrap();
         let made = mods.create("deleted test").unwrap();
@@ -498,4 +513,256 @@ fn reading_a_mod_is_no_change_to_it() {
     fs::read_dir(folder.path()).unwrap().count();
     let after = heard.recv_timeout(Duration::from_millis(500));
     assert!(after.is_err(), "{after:?}");
+}
+
+fn info(mods: &Mods, id: &str) -> ModInfo {
+    mods.list().into_iter().find(|each| each.id == id).unwrap()
+}
+
+/// installs a mod of the catalogue once, in the language asked, and updates its page without touching what the user set or saved
+#[tokio::test]
+async fn installs_a_mod_of_the_catalogue_and_updates_its_page_alone() {
+    local(async {
+        let base = Base::new();
+        base.ship("kanban", 1, "<!doctype html>one");
+        fs::create_dir(base.path("catalog/broken")).unwrap();
+        fs::write(base.path("catalog/broken/mod.json"), "{").unwrap();
+        let mods = base.prepared("catalog");
+        assert_eq!(mods.catalog().into_iter().map(|entry| entry.id).collect::<Vec<_>>(), ["kanban"], "one that does not read is left out");
+        assert_eq!(mods.install("nope", "en", None).unwrap(), None);
+        assert_eq!(mods.install("../kanban", "en", None).unwrap(), None);
+        let made = mods.install("kanban", "en", None).unwrap().unwrap();
+        let manifest = &made.manifest;
+        assert_eq!((made.id.as_str(), manifest.name.as_str(), manifest.description.as_str(), manifest.draft, manifest.refresh.0), ("kanban", "Tasks", "By state", false, 300.0));
+        assert_eq!(serde_json::to_value(&manifest.catalog).unwrap(), json!({ "id": "kanban", "version": 1 }));
+        let own = Path::new(&made.folder);
+        assert_eq!(fs::read_to_string(own.join("index.html")).unwrap(), "<!doctype html>one");
+        assert_eq!(fs::read_to_string(own.join("icons/a.svg")).unwrap(), "<svg/>");
+        assert!(!own.join("preview.fr.webp").exists(), "the picture the Mods page shows stays in the catalogue");
+        assert_eq!(fs::read_to_string(own.join(".address")).unwrap().trim(), made.url.expose());
+        assert_eq!(mods.install("kanban", "fr", None).unwrap().unwrap().id, made.id, "already installed: the same one");
+        assert_eq!(base.changes.borrow().last().unwrap().len(), 1);
+
+        let second = mods.install("kanban", "en", Some("Nova")).unwrap().unwrap();
+        let third = mods.install("kanban", "en", Some("")).unwrap().unwrap();
+        assert_eq!(
+            [(second.id.as_str(), second.manifest.name.as_str()), (third.id.as_str(), third.manifest.name.as_str())],
+            [("kanban-2", "Tasks Nova"), ("kanban-3", "Tasks 3")],
+            "one more, for another account"
+        );
+        fs::remove_dir_all(&second.folder).unwrap();
+        fs::remove_dir_all(&third.folder).unwrap();
+        assert!(!mods.update(&made.id, "en").unwrap(), "nothing newer");
+
+        let mut chosen = settings("Mon tableau", &[]);
+        chosen.icon = ModIcon::Star;
+        mods.configure(&made.id, &chosen).unwrap();
+        mods.store(&made.id, "tasks", json!([1]));
+        mods.flush_store();
+        base.ship("kanban", 2, "<!doctype html>two");
+        assert!(mods.update(&made.id, "en").unwrap());
+        let updated = info(&mods, &made.id);
+        assert_eq!((updated.manifest.name.as_str(), updated.manifest.icon.as_str()), ("Mon tableau", "star"));
+        assert_eq!(updated.manifest.catalog.unwrap().version.0, 2.0);
+        assert_eq!(fs::read_to_string(own.join("index.html")).unwrap(), "<!doctype html>two");
+        assert_eq!(mods.stored(&made.id, "tasks"), json!([1]));
+
+        let own = mods.create("Mes ventes").unwrap();
+        assert!(!mods.update(&own.id, "en").unwrap(), "not from the catalogue");
+        fs::create_dir_all(base.path("taken/mods/kanban")).unwrap();
+        assert_eq!(base.prepared("taken").install("kanban", "fr", None).unwrap().unwrap().id, "kanban-2", "a folder of that name is left alone");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn updates_by_itself_a_mod_left_as_installed_never_one_whose_page_was_edited() {
+    local(async {
+        let base = Base::new();
+        base.ship("kanban", 1, "<!doctype html>one");
+        let mods = base.prepared("untouched");
+        let kept = mods.install("kanban", "en", None).unwrap().unwrap();
+        let edited = mods.install("kanban", "en", Some("Mine")).unwrap().unwrap();
+        mods.configure(&kept.id, &settings("Mon tableau", &[])).unwrap();
+        fs::write(Path::new(&edited.folder).join("index.html"), "my own page").unwrap();
+        base.ship("kanban", 2, "<!doctype html>two");
+        mods.update_untouched("en");
+        assert_eq!(fs::read_to_string(Path::new(&kept.folder).join("index.html")).unwrap(), "<!doctype html>two");
+        assert_eq!(fs::read_to_string(Path::new(&edited.folder).join("index.html")).unwrap(), "my own page");
+        let version = |id: &str| info(&mods, id).manifest.catalog.unwrap().version.0;
+        assert_eq!((version(&kept.id), version(&edited.id), info(&mods, &kept.id).manifest.name.as_str()), (2.0, 1.0, "Mon tableau"));
+    })
+    .await;
+}
+
+/// the print of a page is the one the old server wrote: a copy it installed is known as untouched
+#[test]
+fn prints_a_page_as_the_old_server_did() {
+    let folder = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| fs::write(folder.path().join(name), text).unwrap();
+    fs::create_dir(folder.path().join("icons")).unwrap();
+    fs::create_dir(folder.path().join("data")).unwrap();
+    write("index.html", "page");
+    write("icons/a.svg", "<svg/>");
+    let print = page::page_print(folder.path()).unwrap();
+    // pagePrint of server/mods.ts over the same two files
+    assert_eq!(print, "6a4741ae2b534a19");
+    for (name, text) in [("mod.json", "{}"), ("logo.png", "x"), ("preview.fr.webp", "x"), (".address", "x"), ("data/a.json", "1")] {
+        write(name, text);
+    }
+    assert_eq!(page::page_print(folder.path()).unwrap(), print, "what the user and the mod itself write does not count");
+}
+
+#[tokio::test]
+async fn wears_the_logo_chosen_in_its_settings() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("logos");
+        let made = mods.create("logo test").unwrap();
+        let manifest = Path::new(&made.folder).join("mod.json");
+        let picture = "data:image/png;base64,YSBwbmc=";
+        let configure = |logo: Option<Option<String>>| {
+            let mut given = settings("Logo", &[]);
+            given.logo = logo;
+            mods.configure(&made.id, &given).unwrap();
+        };
+        let written = || read(manifest.clone()).get("logo").cloned();
+        let shown = || info(&mods, &made.id).manifest.logo;
+        configure(Some(Some("github".to_owned())));
+        assert_eq!((written(), shown().as_deref()), (Some(json!("github")), Some("github")));
+        configure(Some(Some(picture.to_owned())));
+        assert_eq!((written(), shown().as_deref()), (Some(json!("logo.png")), Some(picture)));
+        configure(None);
+        assert_eq!((written(), shown().as_deref()), (Some(json!("logo.png")), Some(picture)), "left out: unchanged");
+        fs::create_dir(Path::new(&made.folder).join("icons")).unwrap();
+        fs::write(Path::new(&made.folder).join("icons/own.png"), "own").unwrap();
+        fs::write(&manifest, r#"{"name":"Logo","logo":"icons/own.png"}"#).unwrap();
+        configure(Some(shown()));
+        assert_eq!(written(), Some(json!("icons/own.png")), "the picture it had: its file stays");
+        configure(Some(None));
+        assert_eq!((written(), shown()), (None, None));
+    })
+    .await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_logo_out_of_the_mods_folder_is_not_read() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("outside");
+        let made = mods.create("outside").unwrap();
+        fs::write(base.path("secret.png"), "secret").unwrap();
+        std::os::unix::fs::symlink(base.path("secret.png"), Path::new(&made.folder).join("logo.png")).unwrap();
+        fs::write(Path::new(&made.folder).join("mod.json"), r#"{"logo":"logo.png"}"#).unwrap();
+        assert_eq!(info(&mods, &made.id).manifest.logo, None);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn tells_what_a_mod_being_made_was_asked_and_how_long_it_took() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("making");
+        let made = mods.create("Mes ventes du jour").unwrap();
+        let making = made.making.clone().unwrap();
+        assert_eq!((making.request.as_str(), making.written), ("Mes ventes du jour", false));
+        assert!(made.added_at.0 > 0.0 && !made.opened);
+        fs::write(Path::new(&made.folder).join("index.html"), "<p>12</p>").unwrap();
+        assert!(info(&mods, &made.id).making.unwrap().written, "its page is no longer the starter");
+        let manifest = Path::new(&made.folder).join("mod.json");
+        fs::write(&manifest, r#"{"name":"Ventes"}"#).unwrap();
+        let ready = info(&mods, &made.id);
+        assert_eq!(ready.making, None);
+        let took = ready.made_in.unwrap();
+        changed_later(&manifest);
+        assert_eq!(info(&mods, &made.id).made_in, Some(took), "its settings do not change how long it took");
+        mods.mark_seen(&made.id).unwrap();
+        assert!(info(&mods, &made.id).opened, "no longer new once opened, even without data");
+    })
+    .await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn leaves_no_empty_folder_when_a_mod_cannot_be_copied() {
+    use std::os::unix::fs::PermissionsExt;
+    local(async {
+        let base = Base::new();
+        base.ship("unreadable", 1, "page");
+        fs::set_permissions(base.path("catalog/unreadable/index.html"), fs::Permissions::from_mode(0o000)).unwrap();
+        let mods = base.prepared("half");
+        assert!(mods.install("unreadable", "fr", None).is_err());
+        assert!(!base.path("half/mods/unreadable").exists());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn connects_a_mod_with_the_keys_it_asks_for_and_forgets_them() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("connected");
+        let make = |id: &str, manifest: Value| {
+            fs::create_dir(base.path("connected/mods").join(id)).unwrap();
+            fs::write(base.path("connected/mods").join(id).join("mod.json"), manifest.to_string()).unwrap();
+        };
+        make("tickets", json!({ "connection": "jira", "env": [{ "name": "SITE", "plain": true }, { "name": "TOKEN" }] }));
+        make("plain", json!({}));
+        let connected = |id: &str| info(&mods, id).connected;
+        assert_eq!([connected("tickets"), connected("plain")], [false, false]);
+        let given = |env: &[(&str, &str)]| settings("", env).env;
+        mods.connect("tickets", &given(&[("SITE", "acme"), ("OTHER", "x"), ("TOKEN", "")])).unwrap();
+        assert!(!connected("tickets"), "one key is missing");
+        assert_eq!(env(&mods, "tickets"), json!({ "SITE": "acme" }), "only what it asks for");
+        mods.connect("tickets", &given(&[("TOKEN", "abc")])).unwrap();
+        assert!(connected("tickets"));
+        mods.connect("plain", &[]).unwrap();
+        assert!(!connected("plain"), "nothing to connect without a service");
+        mods.disconnect("tickets").unwrap();
+        assert!(!connected("tickets"));
+        assert_eq!(env(&mods, "tickets"), json!({}));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn names_what_a_page_saved_written_or_waiting() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("names");
+        let made = mods.create("names").unwrap();
+        assert_eq!(mods.stored_names(&made.id), Vec::<String>::new());
+        mods.store(&made.id, "b", json!(1));
+        mods.flush_store();
+        mods.store(&made.id, "a", json!(2));
+        mods.store(&made.id, "b", json!(3));
+        assert_eq!(mods.stored_names(&made.id), ["a", "b"]);
+    })
+    .await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_update_writes_through_no_link_left_in_the_mod() {
+    local(async {
+        let base = Base::new();
+        base.ship("kanban", 1, "one");
+        let mods = base.prepared("links");
+        let made = mods.install("kanban", "en", None).unwrap().unwrap();
+        let own = Path::new(&made.folder);
+        fs::write(base.path("kept.txt"), "mine").unwrap();
+        fs::create_dir(base.path("elsewhere")).unwrap();
+        fs::remove_file(own.join("index.html")).unwrap();
+        std::os::unix::fs::symlink(base.path("kept.txt"), own.join("index.html")).unwrap();
+        fs::remove_dir_all(own.join("icons")).unwrap();
+        std::os::unix::fs::symlink(base.path("elsewhere"), own.join("icons")).unwrap();
+        base.ship("kanban", 2, "two");
+        assert!(mods.update(&made.id, "en").unwrap());
+        assert_eq!(fs::read_to_string(base.path("kept.txt")).unwrap(), "mine");
+        assert!(!base.path("elsewhere/a.svg").exists());
+        assert_eq!(fs::read_to_string(own.join("index.html")).unwrap(), "two");
+    })
+    .await;
 }

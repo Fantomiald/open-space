@@ -7,6 +7,9 @@
 //! it asks. The folder's CLAUDE.md, the rules a session writing a mod reads, is Atrium's own (the kit's GUIDE.md): written
 //! again whenever it differs.
 
+mod catalog;
+pub mod page;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::{self, DirBuilder};
@@ -18,8 +21,8 @@ use std::time::{Duration, SystemTime};
 use futures_util::future::LocalBoxFuture;
 use notify::{EventKindMask, RecommendedWatcher};
 use serde::{Deserialize, Serialize};
-use shared::accounts::mods::{MOD_DATA_FOLDER, has_new_data, is_mod_id, is_mod_store_name, mod_id_for, read_manifest};
-use shared::types::{ModInfo, ModSettings, Num, Record, Secret, SecretEntry};
+use shared::accounts::mods::{MOD_DATA_FOLDER, has_new_data, is_mod_id, is_mod_store_name, mod_id_for, read_manifest, tool_of_mod};
+use shared::types::{ModInfo, ModMaking, ModSettings, Num, Record, Secret, SecretEntry};
 use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, spawn_local};
 use tokio::time::{Instant, interval_at, sleep, timeout};
@@ -42,6 +45,8 @@ const MAX_STORE_NAMES: usize = 100;
 /// the saves of a burst (a page saving at each key typed) go to disk once
 const STORE_FLUSH: Duration = Duration::from_millis(400);
 const STARTER: &str = "starter.html";
+/// in the folder of a mod asked for: what was asked, then how long its making took
+const MAKING: &str = ".making.json";
 /// a burst of writes (a session saving several files) is one change
 const SETTLE: Duration = Duration::from_millis(250);
 /// how deep and how many files are read to tell when a mod last changed
@@ -74,6 +79,10 @@ pub struct ModsOptions {
     pub port: u16,
     pub on_change: OnChange,
     pub log: Box<dyn Fn(&str)>,
+    /// where the mods Atrium ships are (one folder each: mod.json, index.html); none without it
+    pub catalog_dir: Option<PathBuf>,
+    /// the connection of the Tools page the user gave a mod
+    pub uses: Box<dyn Fn(&str) -> Option<String>>,
 }
 
 /// A mod in the Trash: its name, and where its folder went.
@@ -137,8 +146,7 @@ fn changed_at(folder: &Path) -> Option<f64> {
                     walk(&path, depth + 1, seen, latest);
                 }
             } else {
-                let since = info.modified().ok().and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok());
-                let at = since.map_or(0.0, |since| since.as_secs_f64() * 1000.0);
+                let at = millis(info.modified());
                 *latest = Some(latest.map_or(at, |latest| latest.max(at)));
             }
         }
@@ -146,6 +154,11 @@ fn changed_at(folder: &Path) -> Option<f64> {
     let (mut seen, mut latest) = (0, None);
     walk(folder, 0, &mut seen, &mut latest);
     latest.map(f64::round)
+}
+
+/// The time of `at` in ms since 1970, 0 when the system does not say.
+fn millis(at: io::Result<SystemTime>) -> f64 {
+    at.ok().and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0.0, |since| since.as_secs_f64() * 1000.0)
 }
 
 /// Makes a folder for this account only.
@@ -350,8 +363,18 @@ impl Mods {
         }
     }
 
+    /// The names a mod's page saved something under.
+    pub fn stored_names(&self, id: &str) -> Vec<String> {
+        let written = self.folder_of(id).and_then(|own| fs::read_dir(own.join(STORE)).ok()).into_iter().flatten();
+        let mut names: Vec<String> = written.filter_map(|entry| entry.ok()?.file_name().to_str()?.strip_suffix(".json").map(str::to_owned)).collect();
+        names.extend(self.state.borrow().unwritten.get(id).into_iter().flat_map(|waiting| waiting.iter().map(|(name, _)| name.to_string())));
+        names.sort();
+        names.dedup();
+        names
+    }
+
     /// Tells the pages when the list is not what they last got.
-    fn announce(&self) {
+    pub fn announce(&self) {
         let mods = self.list();
         if mods == self.state.borrow().last {
             return;
@@ -382,16 +405,48 @@ impl Mods {
         let raw = fs::read(manifest).ok().and_then(|bytes| json::parse(&String::from_utf8_lossy(&bytes))).unwrap_or(Value::Null);
         let data_at = changed_at(&own.join(MOD_DATA_FOLDER));
         let seen_at = self.state.borrow().seen.get(&id).map(|at| at.0);
+        let mut read = read_manifest(&raw, &id);
+        read.logo = catalog::logo_in(&own, read.logo);
+        let env_set = self.options.keys.names(&id);
+        let uses = tool_of_mod(read.connection.as_ref()).and_then(|_| (self.options.uses)(&id));
+        let connected = read.connection.is_some() && (uses.is_some() || (!read.env.is_empty() && read.env.iter().all(|need| env_set.contains(&need.name))));
+        let (making, made_in) = self.making_of(&own, read.draft);
+        let made = fs::metadata(&own);
         Some(ModInfo {
-            manifest: read_manifest(&raw, &id),
+            manifest: read,
             url: mod_url(&self.options.secret, &id, self.options.port),
             version: Num(changed_at(&own).unwrap_or(0.0)),
             unread: has_new_data(data_at, seen_at),
             data_at: data_at.map(Num),
-            env_set: self.options.keys.names(&id),
+            // where the system keeps no birth time, its last change stands for it
+            added_at: Num(made.map_or(0.0, |info| millis(info.created().or_else(|_| info.modified())))),
+            opened: seen_at.is_some(),
+            env_set,
+            uses,
+            connected,
+            making,
+            made_in,
             folder: own.to_string_lossy().into_owned(),
             id,
         })
+    }
+
+    /// What a mod asked for is at: still being written, or how long that took once it is done.
+    fn making_of(&self, own: &Path, draft: bool) -> (Option<ModMaking>, Option<Num>) {
+        let file = own.join(MAKING);
+        let Some(kept) = fs::read(&file).ok().and_then(|bytes| json::parse(&String::from_utf8_lossy(&bytes))) else { return (None, None) };
+        if let Some(took) = kept["madeIn"].as_f64() {
+            return (None, Some(Num(took)));
+        }
+        let (Some(request), Some(at)) = (kept["request"].as_str(), kept["at"].as_f64()) else { return (None, None) };
+        if draft {
+            let (Ok(page), Ok(starter)) = (fs::read(own.join("index.html")), fs::read(self.options.kit_dir.join(STARTER))) else { return (None, None) };
+            return (Some(ModMaking { request: request.to_owned(), at: Num(at), written: page != starter }), None);
+        }
+        let Ok(done) = fs::metadata(own.join("mod.json")).and_then(|info| info.modified()) else { return (None, None) };
+        let took = Num((millis(Ok(done)) - at).round().max(0.0));
+        let written = write_whole(&file, &json::stringify(&serde_json::json!({ "request": request, "at": Num(at), "madeIn": took })));
+        (None, written.is_ok().then_some(took))
     }
 
     /// The folder of a new mod asked for with `request`, with a manifest and the starter page: its session fills it.
@@ -406,6 +461,8 @@ impl Mods {
         let manifest = serde_json::json!({ "name": id, "description": "", "icon": "puzzle", "width": 380, "height": 320, "draft": true });
         fs::write(own.join("mod.json"), format!("{}\n", json::stringify_pretty(&manifest)))?;
         fs::write(own.join("index.html"), starter)?;
+        let asked = serde_json::json!({ "request": request, "at": Num(millis(Ok(SystemTime::now())).floor()) });
+        fs::write(own.join(MAKING), json::stringify(&asked))?;
         self.announce();
         let made = self.list().into_iter().find(|each| each.id == id).ok_or_else(|| io::Error::other(format!("mod {id} was not made")))?;
         self.write_address(&made);
@@ -491,11 +548,15 @@ impl Mods {
     /// of the file as its agent wrote it), its variables here. A variable left out is forgotten; one given without a value
     /// keeps its own.
     pub fn configure(&self, id: &str, settings: &ModSettings) -> io::Result<()> {
-        let Some((_, manifest)) = self.manifest_of(id) else { return Ok(()) };
+        let Some((own, manifest)) = self.manifest_of(id) else { return Ok(()) };
         // one that cannot be read is set aside, and rewritten whole
         let mut raw = read_object(&manifest, |message| self.log(message)).unwrap_or_default();
-        // a logo is not written yet: it comes with the official mods, which show it
-        let ModSettings { name, description, icon, logo: _, refresh, refresh_trigger, env } = settings;
+        let ModSettings { name, description, icon, logo, refresh, refresh_trigger, env } = settings;
+        let logo = catalog::keep_logo(&own, read_manifest(&Value::Object(raw.clone()), id).logo, logo.as_ref())?;
+        match logo {
+            Some(logo) => raw.insert("logo".to_owned(), logo.into()),
+            None => raw.shift_remove("logo"),
+        };
         for (key, value) in [
             ("name", Value::from(name.as_str())),
             ("description", Value::from(description.as_str())),
@@ -526,8 +587,10 @@ impl Mods {
 
     /// The user has the mod in sight: its data as it is now counts as seen.
     pub fn mark_seen(&self, id: &str) -> io::Result<()> {
-        let Some(at) = self.folder_of(id).and_then(|own| changed_at(&own.join(MOD_DATA_FOLDER))) else { return Ok(()) };
-        if at <= self.state.borrow().seen.get(id).map_or(0.0, |seen| seen.0) {
+        let Some(own) = self.folder_of(id) else { return Ok(()) };
+        // one without data is seen too: it is no longer new
+        let at = changed_at(&own.join(MOD_DATA_FOLDER)).unwrap_or(0.0);
+        if at <= self.state.borrow().seen.get(id).map_or(-1.0, |seen| seen.0) {
             return Ok(());
         }
         self.state.borrow_mut().seen.insert(id.to_owned(), Num(at));

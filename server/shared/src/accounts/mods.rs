@@ -255,6 +255,11 @@ fn origin(value: Option<&Value>) -> Option<ModOrigin> {
     Some(ModOrigin { id: id.to_owned(), version: version(value.get("version"))? })
 }
 
+/// A name cut to what a mod's may be.
+pub fn cut_mod_name(name: &str) -> String {
+    js::cut(name, MAX_MOD_NAME)
+}
+
 /// The name of the tool of the Tools page a service is also reached with.
 pub fn tool_of_mod(connection: Option<&ModService>) -> Option<&'static str> {
     match connection? {

@@ -361,7 +361,7 @@ impl OpenSpaceApi for FakeApi {
     fn create_mod<'a>(&'a self, request: &'a str, by_session: bool, from_run: bool) -> ApiFuture<'a, CreatedMod> {
         let made: ModInfo = built(
             json!({
-                "id": "couts", "name": "couts", "description": "", "icon": "puzzle", "width": 380, "height": 320, "draft": true, "refresh": 0, "env": [], "envSet": [],
+                "id": "couts", "name": "couts", "description": "", "icon": "puzzle", "width": 380, "height": 320, "draft": true, "refresh": 0, "env": [], "envSet": [], "addedAt": 0, "opened": false, "connected": false,
                 "folder": "/mods/couts", "url": "/mods/k/couts/", "version": 0, "unread": false, "dataAt": null, "trigger": null, "pipeline": null, "refreshTrigger": null,
             }),
             json!({}),

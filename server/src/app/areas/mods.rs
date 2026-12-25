@@ -157,6 +157,8 @@ impl Area for Mods {
             port: u16::try_from(config.mods_port).unwrap_or(0),
             on_change,
             log,
+            catalog_dir: None,
+            uses: Box::new(|_| None),
         });
         mods.prepare()?;
         *self.mods.borrow_mut() = Some(mods);
