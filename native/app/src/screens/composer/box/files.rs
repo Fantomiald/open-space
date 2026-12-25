@@ -176,6 +176,8 @@ pub(super) enum From {
     Server(Attached),
     /// a picture that is no file
     Png(Arc<[u8]>),
+    /// the same, with a name of its own
+    Named(String, Arc<[u8]>),
 }
 
 /// What a picture the server kept is, by its name.
@@ -217,11 +219,12 @@ pub(super) fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
         let (name, path) = match &from {
             From::Path(path) => (path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), Some(path.clone())),
             From::Png(_) => (words.screenshot_name.to_owned(), None),
+            From::Named(name, _) => (name.clone(), None),
             From::Server(Attached::Picture(name) | Attached::File { name, .. }) => (name.clone(), None),
         };
         let media = match &from {
             From::Path(path) => media_type(path),
-            From::Png(_) => Some("image/png"),
+            From::Png(_) | From::Named(..) => Some("image/png"),
             From::Server(Attached::Picture(name)) => Some(picture_type(name)),
             From::Server(Attached::File { .. }) => None,
         };
@@ -319,7 +322,7 @@ fn prepare(from: From, media: String, waker: Option<Waker>) -> Receiver<Option<W
     std::thread::spawn(move || {
         let bytes = match from {
             From::Path(path) => std::fs::read(path).ok().map(Into::into),
-            From::Png(bytes) => Some(bytes),
+            From::Png(bytes) | From::Named(_, bytes) => Some(bytes),
             From::Server(_) => None,
         };
         // the window may be closed since: nobody waits any more
@@ -451,6 +454,11 @@ pub(super) fn paste(app: &mut Atrium, id: &str, content: &ClipboardContent, tx: 
     };
     add(app, id, files, tx);
     true
+}
+
+/// Puts a PNG taken elsewhere in the window in the box of `id`, under `name`.
+pub fn attach(app: &mut Atrium, id: &str, name: String, png: Vec<u8>, tx: &mut Tx) {
+    add(app, id, vec![From::Named(name, png.into())], tx);
 }
 
 /// Asks which files to attach.

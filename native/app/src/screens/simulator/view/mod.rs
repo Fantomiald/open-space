@@ -2,7 +2,9 @@
 //! (`picker`), the screens of those running (`screen`), what stands in their place (`notes`), their buttons (`bar`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
+use atrium_core::net::files::Answer;
 use atrium_core::protocol::{AppPhase, BesideState, ClientMessage, DeviceFamily, SimulatorAction, SimulatorPhase};
 use atrium_core::rules::session_names::display_name;
 use atrium_core::rules::simulator::{SIMULATOR_LANE, session_of_simulator, simulators_of};
@@ -16,6 +18,7 @@ use rune_kit::headless;
 
 use self::screen::{Seat, Spot};
 use crate::kit::icon_button;
+use crate::screens::composer::r#box as message_box;
 use crate::screens::shared::marks::can;
 use crate::screens::simulator::{app as app_bar, eyes, settings};
 use crate::theme::sizes;
@@ -34,6 +37,8 @@ pub struct Simulator {
     /// the panels on screen; one that leaves it forgets
     panels: BTreeMap<String, Open>,
     views: BTreeMap<Spot, screen::View>,
+    /// the pictures being taken, by device, and the message box each goes to: leaving the panel does not stop one
+    shots: BTreeMap<String, (String, Answer<Vec<u8>>)>,
     /// the sessions whose devices are touched one by one, until the window closes
     apart: BTreeSet<String>,
 }
@@ -118,6 +123,46 @@ pub fn show_settings(app: &mut Atrium, id: &str, shown: bool, tx: &mut Tx) {
     }
 }
 
+/// How often a picture being taken is looked for.
+const LOOK: Duration = Duration::from_millis(30);
+
+/// Takes a picture of the device `id`, for the message box of `draft`.
+fn shoot(app: &mut Atrium, id: &str, draft: &str, tx: &mut Tx) {
+    let Some(link) = app.link.as_ref().filter(|_| app.state.store.connection() == Connection::Live) else {
+        app.warn(t().common.notices.not_connected, tx);
+        return;
+    };
+    let answer = link.fetch(format!("/simulator/{id}/shot"));
+    app.simulator.shots.insert(id.to_owned(), (draft.to_owned(), answer));
+    tx.wake_after(LOOK);
+}
+
+/// Hands over the pictures that came; true when one did, or could not be taken.
+fn take_shots(app: &mut Atrium, tx: &mut Tx) -> bool {
+    let words = &t().session.simulator;
+    let mut done = vec![];
+    app.simulator.shots.retain(|_, (draft, answer)| {
+        let png = match answer.try_recv() {
+            Ok(None) => return true,
+            Ok(Some(Ok(png))) => Some(png),
+            _ => None,
+        };
+        done.push((std::mem::take(draft), png));
+        false
+    });
+    let changed = !done.is_empty();
+    for (draft, png) in done {
+        match png {
+            Some(png) => message_box::attach(app, &draft, format!("{}.png", words.capture_name), png, tx),
+            None => app.warn(words.capture_failed, tx),
+        }
+    }
+    if !app.simulator.shots.is_empty() {
+        tx.wake_after(LOOK);
+    }
+    changed
+}
+
 fn follow(app: &mut Atrium, tx: &mut Tx) {
     let live = app.state.store.connection() == Connection::Live;
     for session in app.simulator.panels.keys().cloned().collect::<Vec<_>>() {
@@ -155,7 +200,7 @@ impl Place for Simulator {
     }
 
     fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
-        screen::poll(app, tx)
+        take_shots(app, tx) | screen::poll(app, tx)
     }
 
     /// What a dead key or an input method composed (`App::on_ime`).
@@ -175,27 +220,34 @@ fn key_of(session: &str) -> String {
 }
 
 impl Panel for Simulator {
+    /// In the window of its session, whose message box takes the pictures.
     fn of(app: &Atrium, session: &str, cx: &mut Cx<Atrium>) -> El {
-        let (on, off) = (session.to_owned(), session.to_owned());
-        col()
-            .key(key_of(session))
-            .w_full()
-            .h_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .role("region")
-            .label(t().session.simulator.label)
-            .on_mount(move |app: &mut Atrium, tx: &mut Tx| {
-                let known = devices_of(app, &on);
-                app.simulator.panels.insert(on.clone(), Open { known, ..Open::default() });
-                follow(app, tx);
-            })
-            .on_unmount(move |app: &mut Atrium, _: &mut Tx| drop(app.simulator.panels.remove(&off)))
-            .children(inside(app, session, cx))
+        panel(app, session, Some(session), cx)
     }
 }
 
-fn inside(app: &Atrium, session: &str, cx: &mut Cx<Atrium>) -> Vec<El> {
+/// The panel of a session's simulators. `draft`: the message box the pictures taken go to, which is not the session's in
+/// the room of a pipeline; none where nothing can be written, and no picture is taken.
+pub fn panel(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>) -> El {
+    let (on, off) = (session.to_owned(), session.to_owned());
+    col()
+        .key(key_of(session))
+        .w_full()
+        .h_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .role("region")
+        .label(t().session.simulator.label)
+        .on_mount(move |app: &mut Atrium, tx: &mut Tx| {
+            let known = devices_of(app, &on);
+            app.simulator.panels.insert(on.clone(), Open { known, ..Open::default() });
+            follow(app, tx);
+        })
+        .on_unmount(move |app: &mut Atrium, _: &mut Tx| drop(app.simulator.panels.remove(&off)))
+        .children(inside(app, session, draft, cx))
+}
+
+fn inside(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>) -> Vec<El> {
     // until it is mounted, nothing can be open: drawn by the next frame
     let Some(open) = app.simulator.panels.get(session) else { return vec![] };
     let simulators = &app.state.simulators;
@@ -221,7 +273,7 @@ fn inside(app: &Atrium, session: &str, cx: &mut Cx<Atrium>) -> Vec<El> {
         all.push(bar::several(app, session));
     }
     let settings = open.settings && live;
-    all.push(bar::device(app, &id, simulator, settings, cx));
+    all.push(bar::device(app, &id, simulator, settings, draft, cx));
     if let Some(installed) = app_bar::installed(app, session, cx).filter(|_| live) {
         all.push(installed);
     } else if settings {

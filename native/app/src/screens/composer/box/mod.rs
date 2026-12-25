@@ -30,7 +30,7 @@ use offers::People;
 
 pub use above::add_menu;
 pub use field::field;
-pub use files::{choose as choose_files, drop_overlay, follow_computer, strip};
+pub use files::{attach, choose as choose_files, drop_overlay, follow_computer, strip};
 pub use offers::{chosen as suggesting, typed};
 
 const REMOVED: &str = "That session was removed, with the text not sent.";

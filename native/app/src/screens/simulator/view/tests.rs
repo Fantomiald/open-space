@@ -50,9 +50,14 @@ fn serve(mut stream: TcpStream, hello: &Value, view: &Sender<(String, TcpStream)
         let _ = write!(stream, "HTTP/1.1 303 See Other\r\nset-cookie: poste_session=k; Path=/\r\nContent-Length: 0\r\n\r\n");
         return;
     }
+    let address = text.split_whitespace().nth(1).unwrap_or_default().to_owned();
+    if address.ends_with("/shot") {
+        // answered by the test
+        let _ = view.send((address, stream));
+        return;
+    }
     let _ = write!(stream, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
     let _ = stream.write_all(HEAD);
-    let address = text.split_whitespace().nth(1).unwrap_or_default().to_owned();
     let _ = view.send((address, stream));
 }
 
@@ -611,4 +616,37 @@ fn a_device_in_a_window_of_its_own_is_touched_there_and_outlives_its_simulator()
     assert!(desk.reads(words.elsewhere_title.out));
     desk.says(&simulator("a", Value::Null));
     assert!(shown(&mut desk).expect("still there").1.contains(words.none_here));
+}
+
+fn answer(mut stream: TcpStream, status: &str, body: &[u8]) {
+    write!(stream, "HTTP/1.1 {status}\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+    stream.write_all(body).unwrap();
+}
+
+#[test]
+fn a_picture_of_the_device_goes_to_the_message_even_once_the_panel_is_left() {
+    let (mut desk, _stream) = Desk::live(json!({}));
+    desk.tap("simulator-capture");
+    let (address, shot) = desk.asked();
+    assert_eq!(address, "/simulator/a/shot");
+    // one at a time
+    desk.tap("simulator-capture");
+    desk.asks_nothing();
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.set_panel("a", PanelView::Thread)));
+    desk.settled();
+    answer(shot, "200 OK", PNG);
+    desk.until("the picture", |rt| rt.state.message_box.attached("a").0.is_some_and(|images| images.len() == 1));
+    assert!(desk.reads(&format!("{}.png", t().session.simulator.capture_name)));
+}
+
+#[test]
+fn a_picture_that_could_not_be_taken_says_so_and_can_be_asked_again() {
+    let (mut desk, _stream) = Desk::live(json!({}));
+    desk.tap("simulator-capture");
+    let (_, shot) = desk.asked();
+    answer(shot, "500 Oops", b"");
+    desk.until("it says so", |rt| rt.accessibility_json().to_string().contains(t().session.simulator.capture_failed));
+    assert!(!desk.rt.state.message_box.has_files("a"));
+    desk.tap("simulator-capture");
+    assert_eq!(desk.asked().0, "/simulator/a/shot");
 }

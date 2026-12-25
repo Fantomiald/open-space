@@ -72,7 +72,8 @@ pub(super) fn several(app: &Atrium, session: &str) -> El {
     view_bar(controls, theme)
 }
 
-pub(super) fn device(app: &Atrium, id: &str, simulator: &SimulatorState, settings: bool, cx: &mut Cx<Atrium>) -> El {
+/// The device the bars are about. `draft`: the message box a picture of it goes to; none, no picture is taken.
+pub(super) fn device(app: &Atrium, id: &str, simulator: &SimulatorState, settings: bool, draft: Option<&str>, cx: &mut Cx<Atrium>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator);
     let drives = can(&app.state.store, "simulator", None);
     let live = simulator.phase == SimulatorPhase::Live;
@@ -82,6 +83,11 @@ pub(super) fn device(app: &Atrium, id: &str, simulator: &SimulatorState, setting
         let of = id.to_owned();
         let home = icon_button("simulator-home", words.home, icons::home()).small();
         tools = tools.child(home.on_press(move |app: &mut Atrium, tx: &mut Tx| press(app, &of, SimulatorAction::Home, tx)).build(theme));
+        if let Some(draft) = draft {
+            let (of, draft) = (id.to_owned(), draft.to_owned());
+            let shoot = icon_button("simulator-capture", words.capture, icons::capture()).small().disabled(app.simulator.shots.contains_key(id));
+            tools = tools.child(shoot.on_press(move |app: &mut Atrium, tx: &mut Tx| super::shoot(app, &of, &draft, tx)).build(theme));
+        }
         if notes::elsewhere(app, id).is_none() {
             tools = tools.child(eyes::buttons(app, id, cx));
         }
