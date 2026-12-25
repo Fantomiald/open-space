@@ -5,10 +5,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use atrium_core::words;
 #[cfg(any(target_os = "macos", test))]
 use rune::MenuItem;
-use rune::{App, AppHandle, Label, Tray, TrayItem, Tx};
+use rune::{App, AppHandle, Cx, El, Label, QuitReason, QuitResponse, Tray, TrayItem, Tx};
 #[cfg(not(target_os = "macos"))]
 use rune::{TrayEvent, TrayIcon, TraySpec};
 
+use crate::desktop::server;
+use crate::kit::buttons::{Button, Tone};
+use crate::kit::over::Dialog;
+use crate::theme::sizes;
 use crate::{Atrium, MAIN, Place};
 
 pub(crate) const APP_ID: &str = "io.github.fantomiald.open-space";
@@ -20,6 +24,8 @@ pub struct Background {
     language: &'static str,
     /// this process claimed the instance lock, rather than a headless run
     claimed: bool,
+    /// how many sessions worked when a quit was asked for, while the user is asked whether to
+    asking: Option<u64>,
 }
 
 impl Background {
@@ -43,6 +49,17 @@ impl Drop for Background {
 }
 
 impl Place for Background {
+    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+        // in the main window only, which is opened to ask
+        let working = app.background.asking.filter(|_| cx.window_key().is_none_or(|key| key == MAIN))?;
+        let (title, detail, quit, cancel) = question(words::language(), working);
+        let theme = &app.look.theme;
+        let cancel = Button::new("quit-cancel", cancel).on_press(stay).build(theme).autofocus();
+        let quit = Button::new("quit-confirm", quit).tone(Tone::Primary).on_press(|_: &mut Atrium, tx: &mut Tx| tx.quit()).build(theme);
+        let detail = rune::text(detail).font(sizes::BODY).color(theme.colors.text).wrap();
+        Some(Dialog::new("quit", title).child(detail).actions([cancel, quit]).on_close(stay).build(theme, cx.window_size()))
+    }
+
     fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
         if tx.window_key() != Some(MAIN) {
             return false;
@@ -68,6 +85,49 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Asks before a quit that would stop sessions at work.
+fn asks_before_quitting(app: App<Atrium>) -> App<Atrium> {
+    // every quit the user or the system asks for; `AppHandle::quit` (SIGTERM) and `Tx::quit` (an update) pass by
+    app.on_quit_request_with_reason(quit_request)
+}
+
+fn quit_request(app: &mut Atrium, reason: QuitReason, _: &mut Tx) -> QuitResponse {
+    let working = app.server.working();
+    // a computer shutting down is held back by nothing, and an update was accepted already
+    if working == 0 || matches!(reason, QuitReason::SessionEnd | QuitReason::Update) {
+        return QuitResponse::Quit;
+    }
+    // read where the server writes it, as it holds with a server that no longer answers
+    if app.server.settings_file().is_some_and(|file| server::read_settings(&file)["confirmQuit"] == false) {
+        return QuitResponse::Quit;
+    }
+    app.background.asking.get_or_insert(working);
+    if let Some(handle) = &app.background.handle {
+        handle.open();
+    }
+    QuitResponse::Defer
+}
+
+fn stay(app: &mut Atrium, _: &mut Tx) {
+    app.background.asking = None;
+}
+
+/// The question's title, what it says of the `working` sessions, and its two buttons.
+fn question(language: &str, working: u64) -> (&'static str, String, &'static str, &'static str) {
+    let many = working > 1;
+    if language == "fr" {
+        let detail = if many {
+            format!("{working} sessions travaillent encore et seront arrêtées. Tu pourras les reprendre ensuite.")
+        } else {
+            format!("{working} session travaille encore et sera arrêtée. Tu pourras la reprendre ensuite.")
+        };
+        ("Quitter Atrium ?", detail, "Quitter", "Annuler")
+    } else {
+        let (are, them) = if many { ("sessions are", "them") } else { ("session is", "it") };
+        ("Quit Atrium?", format!("{working} {are} still working and will be stopped. You can resume {them} later."), "Quit", "Cancel")
+    }
+}
+
 /// What closing and quitting do, before the app runs.
 pub fn setup(app: App<Atrium>) -> App<Atrium> {
     let headless = headless();
@@ -83,7 +143,7 @@ pub fn setup(app: App<Atrium>) -> App<Atrium> {
         app.background.language = language;
         app.background.claimed = !headless;
     });
-    let app = app.standard_menus();
+    let app = asks_before_quitting(app.standard_menus());
     #[cfg(target_os = "macos")]
     let app = view_items(language).into_iter().fold(app, App::menu_item);
     if headless {
@@ -133,7 +193,7 @@ fn install_tray(handle: &AppHandle<Atrium>, slot: &Arc<Mutex<Option<Arc<Tray>>>>
         }
         TrayEvent::Menu(id) => match id.as_str() {
             "open" => handle.open(),
-            "quit" => handle.quit(),
+            "quit" => handle.request_quit(),
             _ => {}
         },
         _ => {}
@@ -358,10 +418,11 @@ mod tests {
     #[cfg(unix)]
     use std::time::{Duration, Instant};
 
-    use rune::{Label, TrayItem, Tx};
+    use rune::{Env, Key, Label, QuitReason, QuitResponse, Shell, TrayItem, Tx};
 
     use super::*;
-    use crate::testing::nowhere;
+    use crate::desktop::server::Server;
+    use crate::testing::{Window, nowhere};
 
     #[test]
     fn only_a_second_launch_outside_headless_is_refused() {
@@ -421,6 +482,119 @@ mod tests {
         invoke("view-zoom-reset", &mut app, &mut tx);
         assert_eq!(app.look.zoom(), 1.0);
         invoke("view-full-screen", &mut app, &mut tx);
+    }
+
+    /// The whole window as the app sets it up to quit, `working` sessions at work, its settings file holding `settings`.
+    struct Quitting {
+        window: Window,
+        data: std::path::PathBuf,
+    }
+
+    impl Drop for Quitting {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.data);
+        }
+    }
+
+    impl Quitting {
+        fn new(name: &str, working: u64, settings: Option<&str>) -> Self {
+            let data = std::env::temp_dir().join(format!("atrium-quit-{}-{name}", std::process::id()));
+            std::fs::create_dir_all(&data).unwrap();
+            if let Some(settings) = settings {
+                std::fs::write(data.join("settings.json"), settings).unwrap();
+            }
+            let (outbox, news) = nowhere();
+            let mut atrium = Atrium::new(outbox, news, None, None);
+            atrium.server = Server::of_a_test(&data, working);
+            let app = asks_before_quitting(crate::app(atrium).keep_running());
+            let handle = app.handle();
+            let held = handle.clone();
+            handle.update(move |app, _| app.background.handle = Some(held));
+            let mut window = Window { rt: app.headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 }) };
+            window.frame();
+            Self { window, data }
+        }
+
+        fn asks(&mut self, reason: QuitReason) -> QuitResponse {
+            let answer = self.window.rt.request_quit(reason);
+            self.window.frame();
+            answer
+        }
+
+        fn dialogs(&self) -> Vec<String> {
+            self.window.names("dialog")
+        }
+
+        fn says(&self, words: &str) -> bool {
+            self.window.rt.accessibility_json().to_string().contains(words)
+        }
+    }
+
+    #[test]
+    fn with_no_session_at_work_it_quits_and_asks_nothing() {
+        let mut app = Quitting::new("none", 0, None);
+        assert_eq!(app.asks(QuitReason::User), QuitResponse::Quit);
+        assert!(app.window.rt.quitted() && app.dialogs().is_empty());
+    }
+
+    #[test]
+    fn with_a_session_at_work_it_asks_once_and_cancel_is_what_enter_and_escape_do() {
+        words::follow(Some("en"));
+        let mut app = Quitting::new("one", 1, None);
+        assert_eq!(app.asks(QuitReason::User), QuitResponse::Defer);
+        assert_eq!(app.dialogs(), ["Quit Atrium?"]);
+        assert!(app.says("1 session is still working and will be stopped. You can resume it later."));
+        assert_eq!(app.asks(QuitReason::User), QuitResponse::Defer);
+        assert_eq!(app.dialogs().len(), 1, "asked once");
+        assert_eq!(app.window.rt.presented_focus_key(), Some("quit-cancel"));
+        app.window.key(Key::Enter, false);
+        assert!(app.dialogs().is_empty() && !app.window.rt.quitted());
+
+        assert_eq!(app.asks(QuitReason::User), QuitResponse::Defer);
+        app.window.key(Key::Escape, false);
+        assert!(app.dialogs().is_empty() && !app.window.rt.quitted());
+
+        assert_eq!(app.asks(QuitReason::User), QuitResponse::Defer);
+        app.window.key(Key::Tab, false);
+        assert_eq!(app.window.rt.presented_focus_key(), Some("quit-confirm"));
+        app.window.key(Key::Enter, false);
+        assert_eq!(app.window.rt.shell_request, Some(Shell::Quit));
+    }
+
+    #[test]
+    fn with_two_it_says_their_number_in_french() {
+        words::follow(Some("fr"));
+        let mut app = Quitting::new("two", 2, Some(r#"{"confirmQuit":true}"#));
+        assert_eq!(app.asks(QuitReason::Unknown), QuitResponse::Defer);
+        assert_eq!(app.dialogs(), ["Quitter Atrium ?"]);
+        assert!(app.says("2 sessions travaillent encore et seront arrêtées. Tu pourras les reprendre ensuite."));
+        for name in ["Quitter", "Annuler"] {
+            assert!(app.window.names("button").iter().any(|button| button == name), "{:?}", app.window.names("button"));
+        }
+        words::follow(Some("en"));
+    }
+
+    #[test]
+    fn nothing_is_asked_when_the_computer_shuts_down_for_an_update_or_with_the_option_off() {
+        for (name, reason) in [("shutdown", QuitReason::SessionEnd), ("update", QuitReason::Update)] {
+            let mut app = Quitting::new(name, 2, None);
+            assert_eq!(app.asks(reason), QuitResponse::Quit, "{name}");
+        }
+        let mut off = Quitting::new("off", 2, Some(r#"{"confirmQuit":false}"#));
+        assert_eq!(off.asks(QuitReason::User), QuitResponse::Quit);
+        let mut damaged = Quitting::new("damaged", 2, Some("{not json"));
+        assert_eq!(damaged.asks(QuitReason::User), QuitResponse::Defer, "asked when in doubt");
+    }
+
+    #[test]
+    fn closing_the_window_asks_nothing_and_a_quit_asks_with_it_closed() {
+        let mut app = Quitting::new("closed", 1, None);
+        app.window.rt.request_close();
+        app.window.frame();
+        assert!(app.window.rt.window_closed() && !app.window.rt.quitted(), "closing asks nothing and quits nothing");
+        assert!(app.window.rt.state.background.asking.is_none());
+        assert_eq!(app.asks(QuitReason::User), QuitResponse::Defer);
+        assert_eq!(app.window.rt.state.background.asking, Some(1));
     }
 
     #[cfg(unix)]
