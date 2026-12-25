@@ -47,12 +47,17 @@ fn serve(mut stream: TcpStream, hello: &Value, view: &Sender<(String, TcpStream)
         }
         return;
     }
+    let address = text.split_whitespace().nth(1).unwrap_or_default().to_owned();
+    if address.ends_with("/live") {
+        // answered by the test, as a WebSocket or not
+        let _ = view.send((address, stream));
+        return;
+    }
     assert!(stream.read(&mut head).unwrap() > 0);
     if text.starts_with("GET /pair") {
         let _ = write!(stream, "HTTP/1.1 303 See Other\r\nset-cookie: poste_session=k; Path=/\r\nContent-Length: 0\r\n\r\n");
         return;
     }
-    let address = text.split_whitespace().nth(1).unwrap_or_default().to_owned();
     if address.ends_with("/shot") {
         // answered by the test
         let _ = view.send((address, stream));
@@ -63,7 +68,7 @@ fn serve(mut stream: TcpStream, hello: &Value, view: &Sender<(String, TcpStream)
     let _ = view.send((address, stream));
 }
 
-fn device(name: &str, more: Value) -> Value {
+pub(super) fn device(name: &str, more: Value) -> Value {
     let mut device = json!({
         "udid": name, "name": name, "version": "iOS 27.3", "family": "iphone", "phase": "live", "step": "picture", "since": 1000, "owned": true,
         "orientation": "portrait", "size": { "width": 1000, "height": 2000 }, "pointer": null, "act": null, "film": null, "video": null
@@ -72,18 +77,23 @@ fn device(name: &str, more: Value) -> Value {
     device
 }
 
-fn simulator(id: &str, device: Value) -> Value {
+pub(super) fn simulator(id: &str, device: Value) -> Value {
     json!({ "t": "simulator", "sessionId": id, "simulator": device })
 }
 
-struct Desk {
-    rt: Runtime<Atrium>,
+pub(super) struct Desk {
+    pub(super) rt: Runtime<Atrium>,
     fake: Fake,
 }
 
 impl Desk {
-    /// The whole window with the panel of session `a` open, and what the server says of the simulators.
+    /// The whole window with the panel of session `a` open, and what the server says of the simulators. Its screens are
+    /// shown as pictures, on every system.
     fn new(more: Value) -> Self {
+        Self::opened(more, true)
+    }
+
+    pub(super) fn opened(more: Value, pictures: bool) -> Self {
         let mut hello = json!({
             "t": "hello", "browserAvailable": true, "simulatorSupport": "ready", "androidSupport": "noSdk", "iosFolders": ["/w"],
             "sessions": [{ "id": "a", "name": "Ada", "title": null, "state": "wait", "cwd": "/w" }, { "id": "b", "name": "Bea", "title": null, "state": "wait", "cwd": "/w" }]
@@ -105,6 +115,7 @@ impl Desk {
         let mut desk = Self { rt, fake: Fake { views, sent } };
         desk.until("connected", |rt| rt.state.state.opened().is_some());
         desk.rt.update(|app, tx| {
+            app.simulator.pictures_only = pictures;
             app.show("a", tx);
             app.act(tx, |desk| desk.set_panel("a", PanelView::Simulator));
         });
@@ -123,18 +134,18 @@ impl Desk {
         (desk, stream)
     }
 
-    fn paint(&self, mut stream: &TcpStream) {
+    pub(super) fn paint(&self, mut stream: &TcpStream) {
         stream.write_all(&[PNG, b"\r\n", HEAD].concat()).unwrap();
     }
 
-    fn settled(&mut self) {
+    pub(super) fn settled(&mut self) {
         for _ in 0..3 {
             self.rt.frame(1.0 / 60.0);
             self.rt.settle_all();
         }
     }
 
-    fn until(&mut self, what: &str, done: impl Fn(&Runtime<Atrium>) -> bool) {
+    pub(super) fn until(&mut self, what: &str, done: impl Fn(&Runtime<Atrium>) -> bool) {
         let end = Instant::now() + Duration::from_secs(20);
         while !done(&self.rt) {
             assert!(Instant::now() < end, "{what}: {}", self.rt.accessibility_json());
@@ -144,14 +155,14 @@ impl Desk {
         self.settled();
     }
 
-    fn says(&mut self, message: &Value) {
+    pub(super) fn says(&mut self, message: &Value) {
         let message = protocol::parse(&message.to_string()).expect("a message");
         self.rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
         self.settled();
     }
 
     /// The next screen asked for.
-    fn asked(&mut self) -> (String, TcpStream) {
+    pub(super) fn asked(&mut self) -> (String, TcpStream) {
         let end = Instant::now() + Duration::from_secs(20);
         loop {
             self.rt.frame(1.0 / 60.0);
@@ -163,7 +174,7 @@ impl Desk {
     }
 
     /// No screen is asked for in the time one takes to be.
-    fn asks_nothing(&mut self) {
+    pub(super) fn asks_nothing(&mut self) {
         for _ in 0..40 {
             self.rt.frame(1.0 / 60.0);
             if let Ok((address, _)) = self.fake.views.recv_timeout(Duration::from_millis(5)) {
@@ -211,7 +222,7 @@ impl Desk {
         self.settled();
     }
 
-    fn reads(&self, words: &str) -> bool {
+    pub(super) fn reads(&self, words: &str) -> bool {
         self.rt.accessibility_json().to_string().contains(&json!(words).to_string().trim_matches('"').to_owned())
     }
 }

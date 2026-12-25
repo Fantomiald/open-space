@@ -33,6 +33,8 @@ mod picker;
 mod screen;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, target_os = "macos"))]
+mod video_tests;
 
 /// What the panel of each session keeps, by the session's id, and the picture of each device, by its own.
 #[derive(Default)]
@@ -44,6 +46,9 @@ pub struct Simulator {
     shots: BTreeMap<String, (String, Answer<Vec<u8>>)>,
     /// the sessions whose devices are touched one by one, until the window closes
     apart: BTreeSet<String>,
+    /// as on a system that plays no video
+    #[cfg(test)]
+    pictures_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

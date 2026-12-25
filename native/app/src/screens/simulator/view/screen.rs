@@ -1,11 +1,12 @@
 //! The screen of a device as its pictures come, and the user's hand and keyboard over it: `LivePicture`,
-//! `SimulatorScreen` and `SimulatorStage` of `src/command/SimulatorView.tsx`. The stream and its decoding are in
-//! `atrium_core::state::workspace::picture`.
+//! `SimulatorScreen` and `SimulatorStage` of `src/command/SimulatorView.tsx`. It is a video (`video`) where the system
+//! decodes one, else its pictures one after the other (`atrium_core::state::workspace::picture`).
 
 use std::f32::consts::FRAC_PI_2;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use atrium_core::net::video::Told;
 use atrium_core::protocol::{ClientMessage, DeviceFamily, SimulatorInput, SimulatorOrientation, SimulatorPhase, SimulatorState, TouchType};
 use atrium_core::rules::simulator::session_of_simulator;
 use atrium_core::state::simulator::pick::{Held, key_input, pinches, screen_fraction, text_pieces};
@@ -129,6 +130,11 @@ impl View {
         self.pixels.size()
     }
 
+    #[cfg(all(test, target_os = "macos"))]
+    pub fn video_size(&self) -> Option<[u32; 2]> {
+        self.video.latest_transfer_and_display_size().map(|(_, size)| size)
+    }
+
     /// A picture is on the screen, and more are to come.
     pub fn shows(&self) -> bool {
         matches!(self.live, Live::On { shown: Some(_), .. })
@@ -157,15 +163,20 @@ impl View {
                 *shown = Some(Instant::now());
                 changed = true;
             }
+            // a video says by itself that none came
             let late = *since + FIRST;
-            if said == Some(Status::Ended) || (shown.is_none() && Instant::now() >= late) {
+            let waits = shown.is_none() && self.pictures;
+            if said == Some(Status::NoVideo) {
+                (self.pictures, self.live) = (true, Live::Off);
+                changed = true;
+            } else if said == Some(Status::Ended) || (waits && Instant::now() >= late) {
                 if shown.is_some_and(|shown| shown.elapsed() >= LASTED) {
                     self.tries = 0;
                 }
                 self.live = if self.tries < TRIES { Live::Again(Instant::now() + AGAIN) } else { Live::Cut };
                 self.tries += 1;
                 changed = true;
-            } else if shown.is_none() {
+            } else if waits {
                 next = Some(next.map_or(late, |next| next.min(late)));
             }
         }
@@ -183,7 +194,10 @@ fn live<'a>(app: &'a Atrium, id: &str) -> Option<&'a SimulatorState> {
 
 /// It is on screen: its picture is asked for.
 fn mount(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
-    let view = View { window: tx.window_key().map(str::to_owned), hidden: !tx.window_visible(), ..View::default() };
+    let pictures = !video::PLAYS;
+    #[cfg(test)]
+    let pictures = pictures || app.simulator.pictures_only;
+    let view = View { window: tx.window_key().map(str::to_owned), hidden: !tx.window_visible(), pictures, ..View::default() };
     app.simulator.views.insert(spot.clone(), view);
     follow(app, tx);
 }
@@ -214,7 +228,7 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
         let Some(view) = app.simulator.views.get_mut(&spot) else { continue };
         if view.version != wanted {
             if wanted.is_some() {
-                view.pixels = Pixels::new();
+                (view.pixels, view.video) = (Pixels::new(), NativeSurface::new());
             }
             (view.version, view.live, view.tries) = (wanted, Live::Off, 0);
         }
@@ -235,25 +249,37 @@ fn start(app: &mut Atrium, spot: &Spot) {
     let waker = app.waker.clone();
     let Some(view) = app.simulator.views.get_mut(spot) else { return };
     let heard: Arc<Mutex<Option<Status>>> = Arc::default();
-    let (drawn, told) = (view.pixels.clone(), heard.clone());
-    let mut last = None;
-    let watch = watch(link, Source::Simulator { id: spot.id.clone() }, move |seen| {
-        let (status, spare) = match seen {
-            // drawn by the next frame, without the view being built again
-            Seen::Picture(frame) => (Status::Shown, drawn.replace(frame.width, frame.height, frame.rgba)),
-            // the one before stays, and the next one follows
-            Seen::Unreadable => return Vec::new(),
-            Seen::Ended(_) => (Status::Ended, Vec::new()),
-        };
+    let (told, wake, mut last) = (heard.clone(), waker.clone(), None);
+    let mut tell = move |status| {
         if last != Some(status) {
             last = Some(status);
             *told.lock().unwrap_or_else(PoisonError::into_inner) = Some(status);
-            if let Some(wake) = &waker {
+            if let Some(wake) = &wake {
                 wake();
             }
         }
-        spare
-    });
+    };
+    let watch = if view.pictures {
+        let drawn = view.pixels.clone();
+        watch(link, Source::Simulator { id: spot.id.clone() }, move |seen| {
+            let (status, spare) = match seen {
+                // drawn by the next frame, without the view being built again
+                Seen::Picture(frame) => (Status::Shown, drawn.replace(frame.width, frame.height, frame.rgba)),
+                // the one before stays, and the next one follows
+                Seen::Unreadable => return Vec::new(),
+                Seen::Ended(_) => (Status::Ended, Vec::new()),
+            };
+            tell(status);
+            spare
+        })
+    } else {
+        if let Some(waker) = waker {
+            view.video.set_waker(waker);
+        }
+        let told = move |told| tell(if told == Told::Shown { Status::Shown } else { Status::NoVideo });
+        let Some(watch) = video::start(link, spot.id.clone(), view.video.clone(), told) else { return };
+        watch
+    };
     view.live = Live::On { heard, since: Instant::now(), shown: None, _watch: watch };
 }
 
