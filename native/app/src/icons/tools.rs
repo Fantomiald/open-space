@@ -105,6 +105,209 @@ static TOOLS: &[Logo] = logos! {
     "webflow" 0x146ef5 false;
     "wordpress" 0x21759b false;
     "zapier" 0xff4f00 false;
+    "1password" 0x145fe4 false;
+    "admob" 0xea4335 false;
+    "adyen" 0x0abf53 false;
+    "ahrefs" 0xff8800 false;
+    "airbnb" 0xff5a5f false;
+    "android" 0x3ddc84 false;
+    "anthropic" none true;
+    "apify" 0xf86606 false;
+    "apollographql" none true;
+    "apple" none true;
+    "appstore" 0x0d96f6 false;
+    "argo" 0xef7b4d false;
+    "arxiv" 0xb31b1b false;
+    "astro" 0xbc52ee false;
+    "attio" none true;
+    "auth0" 0xeb5424 false;
+    "aws" none true;
+    "axiom" none true;
+    "azure" 0x0078d4 false;
+    "betterstack" none true;
+    "bigquery" 0x669df6 false;
+    "blender" 0xe87d0d false;
+    "bluesky" 0x1185fe false;
+    "box" 0x0061d5 false;
+    "brevo" 0x0b996e false;
+    "browserbase" 0xff4500 false;
+    "browserstack" 0x6db64c false;
+    "bugsnag" 0x4949e4 false;
+    "buildkite" 0x14cc80 false;
+    "cal" none true;
+    "calendly" 0x006bff false;
+    "canva" 0x00c4cc false;
+    "chroma" 0xff6446 false;
+    "chromatic" 0xfc521f false;
+    "claude" 0xd97757 false;
+    "clerk" 0x6c47ff false;
+    "clickhouse" 0xffcc01 false;
+    "cockroachdb" 0x6933ff false;
+    "coda" 0xf46a54 false;
+    "codecov" 0xf01f7a false;
+    "cohere" 0xff7759 false;
+    "coinbase" 0x0052ff false;
+    "contentful" 0x2478cc false;
+    "context7" none true;
+    "convex" 0xee342f false;
+    "crowdin" none true;
+    "cypress" 0x69d3a7 false;
+    "databricks" 0xff3621 false;
+    "dbt" 0xff694b false;
+    "deepl" none true;
+    "deepseek" 0x5786fe false;
+    "digitalocean" 0x0080ff false;
+    "directus" none true;
+    "docusign" 0xffcc22 false;
+    "dropbox" 0x0061ff false;
+    "drupal" 0x0678be false;
+    "duckdb" none true;
+    "duckduckgo" 0xde5833 false;
+    "dynatrace" 0x1496ff false;
+    "elevenlabs" none true;
+    "exa" 0x1f40ed false;
+    "excalidraw" 0x6965db false;
+    "facebook" 0x0866ff false;
+    "fal" 0xec0648 false;
+    "firecrawl" 0xff4d00 false;
+    "flutter" none true;
+    "fly" none true;
+    "forgejo" 0xfb923c false;
+    "framer" 0x0055ff false;
+    "gemini" 0x8e75b2 false;
+    "ghost" none true;
+    "git" 0xf03c2e false;
+    "gitbook" none true;
+    "gitea" 0x609926 false;
+    "godot" 0x478cbf false;
+    "google" 0x4285f4 false;
+    "googleads" 0x4285f4 false;
+    "googlecloud" 0x4285f4 false;
+    "googledocs" 0x4285f4 false;
+    "googlemaps" 0x4285f4 false;
+    "googlemeet" 0x00897b false;
+    "googleplay" none true;
+    "googlesearchconsole" 0x458cf5 false;
+    "googlesheets" 0x34a853 false;
+    "googleslides" 0xfbbc04 false;
+    "googletasks" 0x2684fc false;
+    "gumroad" 0xff90e8 false;
+    "hasura" 0x1eb4d4 false;
+    "heroku" none true;
+    "homeassistant" 0x18bcf2 false;
+    "ifttt" none true;
+    "insomnia" none true;
+    "instagram" 0xff0069 false;
+    "jetbrains" none true;
+    "jfrog" 0x40be46 false;
+    "jina" none true;
+    "kafka" none true;
+    "keycloak" none true;
+    "langchain" 0x7fc8ff false;
+    "laravel" 0xff2d20 false;
+    "launchdarkly" none true;
+    "lemonsqueezy" 0xffc233 false;
+    "linkedin" 0x0a66c2 false;
+    "looker" 0x4285f4 false;
+    "loom" 0x625df5 false;
+    "mailchimp" none true;
+    "mailgun" 0xf06b66 false;
+    "make" none true;
+    "mapbox" none true;
+    "mariadb" none true;
+    "meta" 0x0467df false;
+    "metabase" 0x509ee3 false;
+    "microsoft" 0x5e5e5e false;
+    "milvus" 0x00a1ea false;
+    "mintlify" 0x18e299 false;
+    "mistral" 0xfa520f false;
+    "monday" 0xffcc00 false;
+    "neo4j" 0x4581c3 false;
+    "newrelic" 0x1ce783 false;
+    "nextjs" none true;
+    "npm" 0xcb3837 false;
+    "okta" 0x007dc1 false;
+    "ollama" none true;
+    "onedrive" 0x0078d4 false;
+    "openai" none true;
+    "openrouter" 0x94a3b8 false;
+    "openstreetmap" 0x7ebc6f false;
+    "opentelemetry" none true;
+    "optimizely" 0xff8110 false;
+    "outlook" 0x0078d4 false;
+    "paddle" none true;
+    "pagerduty" 0x06ac38 false;
+    "payload" none true;
+    "pinecone" none true;
+    "planetscale" none true;
+    "plausible" 0x5850ec false;
+    "postman" 0xff6c37 false;
+    "powerbi" 0xf2c811 false;
+    "prestashop" 0xdf0067 false;
+    "prometheus" 0xe6522c false;
+    "pulumi" 0x8a3391 false;
+    "python" 0x3776ab false;
+    "qdrant" 0xdc244c false;
+    "quickbooks" 0x2ca01c false;
+    "rabbitmq" 0xff6600 false;
+    "raycast" 0xff6363 false;
+    "readthedocs" none true;
+    "reddit" 0xff4500 false;
+    "render" none true;
+    "replicate" none true;
+    "rollbar" 0x3569f3 false;
+    "salesforce" 0x00a1e0 false;
+    "segment" 0x4fb58b false;
+    "selenium" 0x43b02a false;
+    "semrush" 0xff642d false;
+    "sendgrid" 0x3f72ab false;
+    "shadcn" none true;
+    "sharepoint" 0x0078d4 false;
+    "similarweb" none true;
+    "sketch" 0xf7b500 false;
+    "smithery" 0xea580c false;
+    "snyk" none true;
+    "sourcegraph" none true;
+    "splunk" none true;
+    "spotify" 0x1ed760 false;
+    "sqlite" none true;
+    "square" none true;
+    "squarespace" none true;
+    "storybook" 0xff4785 false;
+    "strapi" 0x4945ff false;
+    "strava" 0xfc4c02 false;
+    "surveymonkey" 0x00bf6f false;
+    "svelte" 0xff3e00 false;
+    "swagger" 0x85ea2d false;
+    "swift" 0xf05138 false;
+    "tableau" 0xe97627 false;
+    "tailwindcss" 0x06b6d4 false;
+    "tavily" 0x468bff false;
+    "teams" 0x6264a7 false;
+    "terraform" 0x844fba false;
+    "threads" none true;
+    "tiktok" none true;
+    "turso" none true;
+    "twilio" 0xf22f46 false;
+    "twitch" 0x9146ff false;
+    "typeform" none true;
+    "unity" none true;
+    "unrealengine" none true;
+    "upstash" 0x00e9a3 false;
+    "vault" none true;
+    "weaviate" 0x9dc03b false;
+    "whatsapp" 0x25d366 false;
+    "wikipedia" none true;
+    "wise" 0x9fe870 false;
+    "wix" 0x0c6efc false;
+    "woocommerce" 0x96588a false;
+    "workos" 0x6363f1 false;
+    "x" none true;
+    "xcode" 0x147efb false;
+    "xero" 0x13b5ea false;
+    "youtube" 0xff0000 false;
+    "zendesk" none true;
+    "zoom" 0x0b5cff false;
 };
 
 /// What a mention names that is no tool. A server without a logo has the last one: the plain mark.
@@ -116,7 +319,96 @@ static OTHERS: &[Logo] = logos! {
 const PLAIN: usize = 2;
 
 /// Wider than high: more room in a tile.
-const WIDE: [&str; 3] = ["stripe", "cloudflare", "posthog"];
+const WIDE: [&str; 9] = ["stripe", "cloudflare", "posthog", "adyen", "aws", "cal", "ifttt", "splunk", "zoom"];
+
+/// The other names of the tools.
+const OTHER_NAMES: [(&str, &str); 34] = [
+    ("jira", "atlassian"),
+    ("confluence", "atlassian"),
+    ("sonar", "sonarqube"),
+    ("sonarcloud", "sonarqube"),
+    ("postgres", "postgresql"),
+    ("mongo", "mongodb"),
+    ("gtm", "googletagmanager"),
+    ("ga4", "googleanalytics"),
+    ("gsc", "googlesearchconsole"),
+    ("searchconsole", "googlesearchconsole"),
+    ("gcp", "googlecloud"),
+    ("gcloud", "googlecloud"),
+    ("googlebigquery", "bigquery"),
+    ("gdrive", "googledrive"),
+    ("gcal", "googlecalendar"),
+    ("gsheets", "googlesheets"),
+    ("gdocs", "googledocs"),
+    ("chrome", "googlechrome"),
+    ("chromedevtools", "googlechrome"),
+    ("k8s", "kubernetes"),
+    ("elastic", "elasticsearch"),
+    ("metaads", "meta"),
+    ("microsoftazure", "azure"),
+    ("githubcopilot", "github"),
+    ("hf", "huggingface"),
+    ("scrapegraphai", "scrapegraph"),
+    ("cockroachlabs", "cockroachdb"),
+    ("tailwind", "tailwindcss"),
+    ("next", "nextjs"),
+    ("apollo", "apollographql"),
+    ("onepassword", "1password"),
+    ("asc", "appstore"),
+    ("appstoreconnect", "appstore"),
+    ("twitter", "x"),
+];
+
+/// Everyday words too: they name a tool only as a server's whole name, or as its site.
+const COMMON_WORDS: [&str; 40] = [
+    "android",
+    "apple",
+    "argo",
+    "asc",
+    "box",
+    "cal",
+    "chroma",
+    "chrome",
+    "claude",
+    "coda",
+    "convex",
+    "elastic",
+    "fal",
+    "fly",
+    "ghost",
+    "git",
+    "google",
+    "loom",
+    "make",
+    "meta",
+    "microsoft",
+    "monday",
+    "next",
+    "npm",
+    "outlook",
+    "paddle",
+    "payload",
+    "python",
+    "render",
+    "segment",
+    "sketch",
+    "square",
+    "swift",
+    "teams",
+    "threads",
+    "unity",
+    "vault",
+    "wise",
+    "x",
+    "zoom",
+];
+
+/// What the name of a server says of no tool.
+const FILLER: [&str; 4] = ["mcp", "server", "official", "remote"];
+
+/// Where anyone puts a server of their own: the address then says nothing of the tool.
+const HOSTING: [&str; 11] =
+    ["vercel.app", "netlify.app", "railway.app", "github.io", "gitlab.io", "fly.dev", "supabase.co", "amazonaws.com", "azurewebsites.net", "mintlify.app", "hf.space"];
 
 /// The names of the tools' logos, in the order of the page.
 pub fn names() -> impl Iterator<Item = &'static str> {
@@ -128,30 +420,29 @@ fn found(name: &str) -> Option<&'static Logo> {
 }
 
 fn named(word: &str) -> Option<&'static str> {
-    let name = match word {
-        "jira" | "confluence" => "atlassian",
-        "sonar" | "sonarcloud" => "sonarqube",
-        "postgres" => "postgresql",
-        "mongo" => "mongodb",
-        "gtm" => "googletagmanager",
-        _ => word,
-    };
+    let name = OTHER_NAMES.iter().find(|(other, _)| *other == word).map_or(word, |(_, name)| name);
     names().find(|each| *each == name)
 }
 
-/// `revenuecat` for `https://mcp.revenuecat.ai/mcp`.
+/// `revenuecat` for `https://mcp.revenuecat.ai/mcp`; none for a server put where anyone puts theirs.
 fn site_of(address: &str) -> Option<String> {
     let host = address.split_once("://")?.1.split(['/', '?', '#']).next()?;
-    let host = host.rsplit('@').next()?.split(':').next()?;
-    host.rsplit('.').nth(1).map(str::to_ascii_lowercase)
+    let host = host.rsplit('@').next()?.split(':').next()?.to_ascii_lowercase();
+    if HOSTING.iter().any(|place| host.strip_suffix(place).is_some_and(|own| own.ends_with('.'))) {
+        return None;
+    }
+    host.rsplit('.').nth(1).map(str::to_owned)
 }
 
-/// The logo of a server the user added, by its address's site, else by its name (`revenuecat`, `my-growthbook-mcp`).
+/// The logo of a server the user added, by its address's site, else by its name (`revenuecat`, `my-growthbook-mcp`,
+/// `work-google-drive`).
 pub fn known_logo(name: &str, address: Option<&str>) -> Option<&'static str> {
     let name = name.to_lowercase();
-    let words: Vec<&str> = name.split(|c: char| !c.is_ascii_lowercase() && !c.is_ascii_digit()).collect();
+    let words = name.split(|c: char| !c.is_ascii_lowercase() && !c.is_ascii_digit());
+    let words: Vec<&str> = words.filter(|word| !word.is_empty() && !FILLER.contains(word)).collect();
     let site = address.and_then(site_of).and_then(|site| named(&site));
-    site.or_else(|| named(&words.concat())).or_else(|| words.iter().find_map(|word| named(word)))
+    let mut parts = [3, 2, 1].into_iter().flat_map(|size| words.windows(size)).map(<[&str]>::concat).filter(|part| !COMMON_WORDS.contains(&part.as_str()));
+    site.or_else(|| named(&words.concat())).or_else(|| parts.find_map(|part| named(&part)))
 }
 
 /// Whether it is a picture the user chose: a PNG, small enough to be kept in the preferences.
@@ -162,10 +453,10 @@ pub fn is_logo_picture(logo: &str) -> bool {
     !letters.is_empty() && letters.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/')
 }
 
-/// The logo a tool shows: its own in the catalogue, else the picture chosen for a server of this `name`, else the one
-/// recognised.
+/// The logo a tool shows: its own in the catalogue, else the one recognised, else the picture chosen for a server of this
+/// `name`.
 pub fn logo_of<'a>(name: &str, tool: Option<&'a str>, recognised: Option<&'a str>, chosen: &'a BTreeMap<String, String>) -> Option<&'a str> {
-    tool.or_else(|| chosen.get(name).map(String::as_str)).or(recognised)
+    tool.or(recognised).or_else(|| chosen.get(name).map(String::as_str))
 }
 
 /// The colour of a tool's mention; none for the one of muted text.

@@ -118,11 +118,11 @@ fn body(page: &Page, one: &ShownTool, name: &str, is_in: bool, layer: &mut Vec<E
         _ => row().child(tool_state(page.summary(one), theme)),
     };
     let title = text(name.to_owned()).font(sizes::HEADING.lh(sizes::TEXT_LG * 1.25)).color(c.text).truncate().w_full().role("heading");
-    let mut all =
-        vec![row().key("panel-who").w_full().gap(12.0).items_center().child(page.logo(one, Tile::Large)).child(col().grow(1.0).min_w(0.0).gap(4.0).child(title).child(line))];
-    match one.tool {
-        Some(tool) => all.push(text(in_language(&tool.about)).key("panel-about").font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(c.text_secondary).wrap().w_full()),
-        None => all.extend(logo::own_logo(page, one.server_name())),
+    let (logo, unreadable) = if page.known(one).is_some() { (page.logo(one, Tile::Large), None) } else { logo::own_logo(page, one) };
+    let who = row().w_full().gap(12.0).items_center().child(logo).child(col().grow(1.0).min_w(0.0).gap(4.0).child(title).child(line));
+    let mut all = vec![col().key("panel-who").w_full().gap(12.0).child(who).children(unreadable)];
+    if let Some(tool) = one.tool {
+        all.push(text(in_language(&tool.about)).key("panel-about").font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(c.text_secondary).wrap().w_full());
     }
     if let Some(tool) = one.tool.filter(|_| !is_in) {
         all.push(offer(page, tool, name));

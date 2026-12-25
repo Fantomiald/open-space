@@ -560,10 +560,58 @@ fn a_server_takes_the_picture_the_user_gives_it() {
     let sent = desk.asked();
     let picture = sent[0]["preferences"]["toolLogos"]["mine"].as_str().expect("a picture").to_owned();
     assert!(picture.starts_with("data:image/png;base64,"));
+    assert!(!desk.there("logo-reset"), "nothing chosen, nothing to take away");
     desk.hears(&json!({ "t": "preferences", "preferences": { "language": "en", "toolLogos": { "mine": picture, "other": picture } } }));
     desk.click("logo-reset");
     assert_eq!(desk.asked(), [json!({ "t": "preferences", "preferences": { "toolLogos": { "other": picture } } })]);
+    desk.hears(&json!({ "t": "preferences", "preferences": { "language": "en", "toolLogos": { "other": picture } } }));
+    assert!(!desk.there("logo-reset"), "the plain mark is back");
+
+    // another panel is open before the file is read: what went wrong is not said of its server
+    let two = ["mine", "yours"].map(|name| json!({ "name": name, "kind": "local", "tool": null, "accounts": { "": { "status": null } } }));
+    desk.tools(&json!({ "servers": two, "connected": [], "working": [] }));
+    desk.click("logo-change");
+    desk.rt.resolve_file_dialog(Some(bad)).unwrap();
+    desk.rt.update(|app, _| super::open_panel(app, "server:yours"));
+    let since = std::time::Instant::now();
+    while desk.rt.state.tools_page.logo.reads() && since.elapsed().as_secs() < 20 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        desk.frame();
+    }
+    assert!(!desk.rt.state.tools_page.logo.reads() && !desk.says(unreadable));
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_tool_atrium_knows_keeps_its_own_logo() {
+    let mut desk = Desk::wide(1440.0, &json!({ "toolLogos": { "shop": "data:image/png;base64,iVBORw0KGgo=", "notes": "data:image/png;base64,iVBORw0KGgo=" } }));
+    let server = |name: &str, logo: &str| json!({ "name": name, "kind": "remote", "tool": null, "logo": logo, "accounts": { "": { "status": "connected" } } });
+    desk.server(&server("shop", "stripe"));
+    desk.click("tool-server:shop");
+    assert!(desk.there("tool-panel") && !desk.there("logo-change") && !desk.there("logo-reset"));
+    let known = json!({ "name": "notes", "tool": null, "logo": "notion", "connections": [connection("c1", "", "connected")] });
+    desk.tools(&json!({ "servers": [], "working": [], "connected": [known] }));
+    desk.click("tool-server:notes");
+    assert!(desk.there("tool-panel") && !desk.there("logo-change") && !desk.there("logo-reset"));
+}
+
+#[test]
+fn the_pencil_and_the_cross_are_reached_from_the_keyboard() {
+    let mut desk = Desk::wide(1440.0, &json!({ "toolLogos": { "mine": "data:image/png;base64,iVBORw0KGgo=" } }));
+    desk.server(&json!({ "name": "mine", "kind": "local", "tool": null, "accounts": { "": { "status": null } } }));
+    desk.click("tool-server:mine");
+    desk.asked();
+    let words = &t().addons.panel.logo;
+    assert!(desk.named("button", words.change) && desk.named("button", words.reset));
+    desk.focus("panel-close");
+    desk.key(Key::Tab);
+    assert_eq!(desk.focused(), "logo-change");
+    desk.key(Key::Enter);
+    desk.rt.resolve_file_dialog(None).expect("it asks for a file");
+    desk.key(Key::Tab);
+    assert_eq!(desk.focused(), "logo-reset");
+    desk.key(Key::Enter);
+    assert_eq!(desk.asked(), [json!({ "t": "preferences", "preferences": { "toolLogos": {} } })]);
 }
 
 #[test]

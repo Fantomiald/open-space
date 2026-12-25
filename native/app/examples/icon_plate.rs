@@ -15,7 +15,7 @@ fn main() -> Result<(), String> {
         return Err(format!("no style {name:?}: {}", style::built_ins().collect::<Vec<_>>().join(", ")));
     }
     let theme = Choice::read(&serde_json::json!({ "windowStyle": name })).theme();
-    let mut spec = AppSpec::<plate::Plate>::without_init("Icons", (1340.0, 850.0), plate::view);
+    let mut spec = AppSpec::<plate::Plate>::without_init("Icons", (1340.0, 2200.0), plate::view);
     spec.fonts = sizes::FONTS;
     spec.families = sizes::FAMILIES;
     spec.with_state(plate::Plate::new(theme)).args(["--snap".to_owned(), file, "--at".to_owned(), "1".to_owned()]).run();

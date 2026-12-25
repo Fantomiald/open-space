@@ -42,12 +42,13 @@ In `app/assets/icons`, from [Lucide](https://lucide.dev) 1.50.0, under the ISC l
 
 ## Logos of the tools
 
-In `app/assets/tools`, as the page has them in `public/tools`. Each is the mark of its owner, shown only to name the tool. In `amplitude`, `growthbook` and `sonarqube` the colours are written another way, which Rune reads, and the green of `intercom` is one step lower; the shapes are the same.
+In `app/assets/tools`, as the page has them in `public/tools`. Each is the mark of its owner, shown only to name the tool. In `amplitude`, `growthbook` and `sonarqube` the colours are written another way, which Rune reads, and the green of `intercom` and of the yellow of `chroma` is one step lower; the shapes are the same.
 
 | Logos | From | Licence |
 | --- | --- | --- |
-| airtable, atlassian, cloudflare, figma, github, linear, notion, posthog, sentry, stripe, supabase, vercel | [gilbarbara/logos](https://github.com/gilbarbara/logos) | CC0-1.0 |
+| airtable, apify, atlassian, browserbase, browserstack, chroma, cloudflare, figma, github, launchdarkly, linear, monday, notion, optimizely, pinecone, posthog, segment, sendgrid, sentry, stripe, supabase, typeform, vercel, weaviate, woocommerce, workos | [gilbarbara/logos](https://github.com/gilbarbara/logos) | CC0-1.0 |
 | gitlab | [Devicon](https://github.com/devicons/devicon), copyright (c) 2015 konpa | MIT |
+| aws, cohere, exa, fal, firecrawl, jina, smithery, tavily | [lobe-icons](https://github.com/lobehub/lobe-icons), copyright (c) 2023 LobeHub | MIT |
 | file, folder, server | [Lucide](https://lucide.dev) | ISC |
-| amplitude, growthbook, playwright, scrapegraph, slack, sonarqube | their owners' own marks | the page names no source |
+| ahrefs, amplitude, attio, axiom, coinbase, context7, growthbook, playwright, scrapegraph, slack, sonarqube | their owners' own marks | the page names no source |
 | all the others, and stripe-small | [Simple Icons](https://simpleicons.org) | CC0-1.0 |

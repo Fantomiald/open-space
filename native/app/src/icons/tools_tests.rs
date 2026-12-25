@@ -9,8 +9,8 @@ fn chosen(name: &str) -> BTreeMap<String, String> {
 }
 
 /// The same lines, their colours written another way: in a style or as `rgb(..)` there, which Rune does not read, and
-/// one step of green away for `intercom`.
-const REWRITTEN: [&str; 4] = ["amplitude", "growthbook", "intercom", "sonarqube"];
+/// one step of green away for `chroma` and `intercom`.
+const REWRITTEN: [&str; 5] = ["amplitude", "chroma", "growthbook", "intercom", "sonarqube"];
 
 fn lines(svg: &str) -> impl Iterator<Item = &str> {
     svg.split(" d=\"").skip(1).filter_map(|rest| rest.split('"').next())
@@ -28,14 +28,35 @@ fn a_server_is_recognised_by_its_address_or_its_name() {
     // the address first, whatever it carries
     assert_eq!(known_logo("slack", Some("https://me:key@MCP.Linear.app:443?x=a.stripe.com")), Some("linear"));
     assert_eq!(known_logo("Jira Cloud", Some("https://localhost/")), Some("atlassian"));
+    assert_eq!(known_logo("context7", None), Some("context7"));
+    assert_eq!(known_logo("meta-ads", None), Some("meta"));
+    assert_eq!(known_logo("work-google-drive", None), Some("googledrive"));
+    assert_eq!(known_logo("ads", Some("https://mcp.facebook.com/ads")), Some("facebook"));
 }
 
-/// shows the picture chosen before the one recognised
+/// takes an everyday word for a tool only when nothing else names the server
 #[test]
-fn the_picture_chosen_comes_before_the_one_recognised() {
-    let (none, rc, linear) = (BTreeMap::new(), chosen("rc"), chosen("linear"));
+fn an_everyday_word_is_a_tool_only_when_nothing_else_names_the_server() {
+    assert_eq!(known_logo("mcp-server-git", None), Some("git"));
+    assert_eq!(known_logo("make", None), Some("make"));
+    assert_eq!(known_logo("video-render", None), None);
+    assert_eq!(known_logo("team", Some("https://mcp.monday.com/mcp")), Some("monday"));
+}
+
+/// does not take the host of a server for the tool
+#[test]
+fn the_host_of_a_server_is_not_the_tool() {
+    assert_eq!(known_logo("invoices", Some("https://invoices.vercel.app/mcp")), None);
+    assert_eq!(known_logo("my-stripe", Some("https://abc.supabase.co/functions/v1/mcp")), Some("stripe"));
+}
+
+/// shows the logo recognised, and the picture chosen for a server without one
+#[test]
+fn the_logo_recognised_comes_before_the_picture_chosen() {
+    let (none, rc, intranet, linear) = (BTreeMap::new(), chosen("rc"), chosen("intranet"), chosen("linear"));
     assert_eq!(logo_of("rc", None, Some("revenuecat"), &none), Some("revenuecat"));
-    assert_eq!(logo_of("rc", None, Some("revenuecat"), &rc), Some(PICTURE));
+    assert_eq!(logo_of("rc", None, Some("revenuecat"), &rc), Some("revenuecat"));
+    assert_eq!(logo_of("intranet", None, None, &intranet), Some(PICTURE));
     assert_eq!(logo_of("constructor", None, None, &none), None);
     assert_eq!(logo_of("linear", Some("linear"), None, &linear), Some("linear"));
 }
@@ -60,18 +81,20 @@ fn only_a_small_png_is_a_picture() {
 
 /// ships each one, without a script nor an outside address
 #[test]
-#[ignore = "Main: the tool logos and the pencil"]
 fn every_logo_of_the_page_is_here_as_it_is_there() {
     let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/tool-logos.ts"));
     let table = source.split_once("TOOL_LOGOS").and_then(|(_, rest)| rest.split_once("\n};")).expect("the logos").0;
     let table = table.split_once("= {").expect("the logos").1;
-    let listed: Vec<(&str, &str)> = table.split([',', '\n']).filter_map(|one| one.trim().split_once(": ")).collect();
+    let listed: Vec<(&str, &str)> = table.split([',', '\n']).filter_map(|one| one.trim().split_once(": ")).map(|(name, tint)| (name.trim_matches('\''), tint)).collect();
     assert_eq!(names().collect::<Vec<_>>(), listed.iter().map(|(name, _)| *name).collect::<Vec<_>>());
     for (name, tint) in listed {
         let logo = found(name).expect(name);
         assert_eq!(logo.tint.map_or("no colour".into(), |tint| format!("'#{tint:06x}'")), if tint.contains('#') { tint } else { "no colour" }, "{name}");
         assert_eq!(logo.one_color, tint == "null" || ["sentry", "linear"].contains(&name), "{name}");
     }
+    let marks = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/lib/tool-mark.ts"));
+    let wider = marks.split_once("WIDE = new Set([").and_then(|(_, rest)| rest.split_once("])")).expect("the wide ones").0;
+    assert_eq!(WIDE.to_vec(), wider.split('\'').skip(1).step_by(2).collect::<Vec<_>>());
     let mut seen = 0;
     for file in std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join("public/tools")).expect("the logos") {
         let file = file.expect("a logo").path();
@@ -88,7 +111,9 @@ fn every_logo_of_the_page_is_here_as_it_is_there() {
         assert!(["<script", "<text", "href=\"http", " onload"].iter().all(|bad| !shape.body.contains(bad)), "{name}");
         let drawn = icon_coverage(shape, 64);
         let ink = drawn.iter().map(|&dot| f32::from(dot) / 255.0).sum::<f32>() / drawn.len() as f32;
-        assert!(ink > 0.03 && ink < 0.99, "{name}: {ink} of its square");
+        // a square is a drawing when another colour is on it
+        let on_a_square = !look(&name, false).1 && shape.body.matches("=\"#").count() > 1;
+        assert!(ink > 0.03 && (ink < 0.99 || on_a_square), "{name}: {ink} of its square");
         seen += 1;
     }
     assert_eq!(seen, names().count() + OTHERS.len() + 1);

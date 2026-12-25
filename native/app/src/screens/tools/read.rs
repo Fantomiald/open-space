@@ -186,15 +186,18 @@ impl<'a> Page<'a> {
         self.runners.iter().any(|runner| self.serves(one, &runner.id))
     }
 
+    /// The logo of a tool Atrium knows, which no picture takes the place of.
+    pub fn known<'b>(&self, one: &'b ShownTool) -> Option<&'b str> {
+        let recognised = || one.connected.map_or_else(|| one.server.and_then(|server| server.logo.as_deref()), |tool| tool.logo.as_deref());
+        one.tool.map(|tool| tool.id).or_else(recognised)
+    }
+
     /// Its logo, by name or as the picture chosen for it.
     pub fn mark<'b>(&'b self, one: &'b ShownTool) -> Option<&'b str> {
-        if let Some(tool) = one.tool {
-            return Some(tool.id);
-        }
-        let recognised = one.connected.map_or_else(|| one.server.and_then(|server| server.logo.as_deref()), |tool| tool.logo.as_deref());
+        let known = self.known(one);
         match &self.preferences.tool_logos {
-            Some(chosen) => logo_of(one.server_name(), None, recognised, chosen),
-            None => recognised,
+            Some(chosen) => logo_of(one.server_name(), None, known, chosen),
+            None => known,
         }
     }
 

@@ -9,7 +9,6 @@ fn finds(asked: &str, icon: &str) {
 
 /// The words, the labels and the order are those of the page.
 #[test]
-#[ignore = "Main: the tool logos and the pencil"]
 fn every_word_is_the_one_of_the_page() {
     let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/lib/mod-icon-search.ts"));
     for (name, fr, en) in WORDS {
@@ -22,7 +21,7 @@ fn every_word_is_the_one_of_the_page() {
     let labels = source.split_once("LOGO_LABELS").and_then(|(_, rest)| rest.split_once("\n};")).expect("the labels").0;
     assert_eq!(labels.matches(": '").count(), tools::names().filter_map(written).count());
     for (name, label) in tools::names().filter_map(|name| Some((name, written(name)?))) {
-        assert!(labels.contains(&format!("{name}: '{label}'")), "{name}");
+        assert!(labels.contains(&format!(" {name}: '{label}'")) || labels.contains(&format!("'{name}': '{label}'")), "{name}");
     }
 }
 
@@ -93,11 +92,34 @@ fn a_logo_is_named_and_found_as_its_maker_writes_it() {
 
 /// The page's own search and this one, asked the same words: every start of every term, and every logo.
 #[test]
-#[ignore = "Main: the tool logos and the pencil"]
 fn the_page_finds_the_same_for_the_same_words() {
     let mut asked: Vec<String> = WORDS.iter().flat_map(|(name, fr, en)| [*name].into_iter().chain(terms(fr)).chain(terms(en))).map(str::to_owned).collect();
     asked.extend(tools::names().map(logo_label));
-    asked.extend(["", " ", "s", "as", "bus", "ss", "œ", "É", "l’", "sonarcloud", "gtm", "my-growthbook-mcp", "日本", "a b"].map(str::to_owned));
+    asked.extend(
+        [
+            "",
+            " ",
+            "s",
+            "as",
+            "bus",
+            "ss",
+            "œ",
+            "É",
+            "l’",
+            "sonarcloud",
+            "gtm",
+            "my-growthbook-mcp",
+            "mcp-server-git",
+            "video-render",
+            "my chrome devtools",
+            "work-google-drive",
+            "GSC",
+            "twitter",
+            "日本",
+            "a b",
+        ]
+        .map(str::to_owned),
+    );
     let cut: Vec<String> = asked.iter().map(|term| term.chars().take(4).collect()).collect();
     asked.extend(cut);
     let script = "const { iconsNamed, logosNamed } = await import(process.argv[1]);
