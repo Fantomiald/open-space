@@ -55,6 +55,8 @@ const CLAUDE_CHECK: Duration = Duration::from_secs(10 * 60);
 const WORKER_DETAILS_EVERY: Duration = Duration::from_secs(60);
 /// how long after one a page connecting asks again
 const CONNECTION_CHECK: Duration = Duration::from_secs(30);
+/// how often the accounts are read again while the sign-in of one is refused
+const REFUSED_CHECK: Duration = Duration::from_secs(30);
 const WORKER_CHECK: Duration = Duration::from_secs(5 * 60);
 
 /// What a connection has read again: one at a time, and not again before `every` passed since the last one ended.
@@ -204,8 +206,14 @@ impl Center {
         }
     }
 
+    /// The accounts whose sign-in Claude refused (`claude auth status` still says signed in).
+    fn refused(&self) -> HashSet<String> {
+        self.hub.app().map(|app| app.sessions.manager.signed_out_accounts()).unwrap_or_default()
+    }
+
     fn list(&self) -> Vec<AccountInfo> {
         let manager = self.hub.app().map(|app| app.sessions.manager.clone());
+        let refused = self.refused();
         let quota = |id: &str| manager.as_ref().and_then(|manager| manager.quota_of(id));
         let store = self.store.borrow();
         let main = self.state_of("");
@@ -219,7 +227,7 @@ impl Center {
             uncounted: None,
             pinned_email: store.pinned_email("").map(str::to_owned),
             color: store.color_of(""),
-            expired: false,
+            expired: refused.contains(""),
         }];
         for each in store.list() {
             if let Some(api) = &each.api {
@@ -246,7 +254,7 @@ impl Center {
                     uncounted: None,
                     pinned_email: store.pinned_email(&each.id).map(str::to_owned),
                     color: store.color_of(&each.id),
-                    expired: false,
+                    expired: refused.contains(&each.id),
                 });
             }
         }
@@ -563,7 +571,7 @@ impl ClaudeAccounts for Center {
     }
 
     fn signed_in(&self, id: &str) -> bool {
-        self.state_of(id).logged_in && self.moved(id).is_none()
+        self.state_of(id).logged_in && self.moved(id).is_none() && !self.refused().contains(id)
     }
 
     fn on_key(&self, id: &str) -> bool {
@@ -729,6 +737,8 @@ pub struct Accounts {
     forges: Rc<Forges>,
     updating: Cell<bool>,
     checks: Checks,
+    /// what the sign-in of each refused account said of its end when it was first looked at again
+    refused_until: RefCell<HashMap<String, Option<String>>>,
 }
 
 impl Accounts {
@@ -768,7 +778,7 @@ impl Accounts {
             defaults: Check::new(CONNECTION_CHECK),
             workers: Check::new(WORKER_CHECK),
         };
-        Self { hub: hub.clone(), center, forges, updating: Cell::new(false), checks }
+        Self { hub: hub.clone(), center, forges, updating: Cell::new(false), checks, refused_until: RefCell::default() }
     }
 
     pub fn agents_changed(&self) {
@@ -1032,7 +1042,7 @@ impl Accounts {
         self.center.states.borrow_mut().insert(id.to_owned(), busy);
         self.broadcast();
         let failed = match self.center.env(id) {
-            Ok(env) => run_auth(&claude.binary.path, &env, action).await.err(),
+            Ok(env) => run_auth(&claude.binary.path, &env, action.clone()).await.err(),
             Err(error) => Some(error),
         };
         let state = match self.center.env(id) {
@@ -1040,9 +1050,51 @@ impl Accounts {
             Err(_) => None,
         };
         let state = ClaudeAccount { failed, ..state.unwrap_or_else(signed_out) };
+        let signed = action == LoginStep::Login && state.failed.is_none();
         self.center.states.borrow_mut().insert(id.to_owned(), state);
         self.center.pin_first_email(id);
+        if signed {
+            self.resume_signed_in(id);
+        }
         self.broadcast();
+    }
+
+    /// The sessions its refused sign-in had stopped go on, unless it is now signed in as someone else (confirmAccount).
+    fn resume_signed_in(&self, id: &str) {
+        if !self.center.state_of(id).logged_in || self.center.moved(id).is_some() {
+            return;
+        }
+        // a sign-in refused from here on is a new one
+        self.refused_until.borrow_mut().remove(id);
+        if let Some(app) = self.hub.app() {
+            app.sessions.manager.account_signed_in(id);
+        }
+    }
+
+    /// While a sign-in is refused, the accounts are read again: another end to it is a new sign-in, made in a terminal.
+    async fn recheck_refused(&self) {
+        let refused = self.center.refused();
+        self.refused_until.borrow_mut().retain(|id, _| refused.contains(id));
+        if refused.is_empty() {
+            return;
+        }
+        futures_util::join!(
+            async {
+                if !self.center.signing.get() {
+                    self.check_main(None).await;
+                }
+            },
+            self.check_accounts(),
+        );
+        for id in self.center.refused() {
+            let until = self.center.state_of(&id).signed_in_until;
+            let first = self.refused_until.borrow().get(&id).cloned();
+            match first {
+                None => drop(self.refused_until.borrow_mut().insert(id, until)),
+                Some(first) if until.is_some() && until != first => self.resume_signed_in(&id),
+                Some(_) => {}
+            }
+        }
     }
 
     async fn sign_main(&self, action: LoginStep) {
@@ -1054,9 +1106,13 @@ impl Accounts {
         let busy = ClaudeAccount { busy: Some(action.clone()), ..self.center.state_of("") };
         self.hub.broadcast(OwnMessage::ClaudeAccount { account: busy });
         let env = build_claude_environment(&self.hub.env, &self.hub.config().passthrough);
-        let failed = run_auth(&claude.binary.path, &env, action).await.err();
+        let failed = run_auth(&claude.binary.path, &env, action.clone()).await.err();
         self.center.signing.set(false);
+        let signed = action == LoginStep::Login && failed.is_none();
         self.check_main(Some(failed)).await;
+        if signed {
+            self.resume_signed_in("");
+        }
     }
 
     /// An account that is gone hid no server and chose no connection.
@@ -1235,6 +1291,7 @@ impl Area for Accounts {
             app.accounts.check_claude_version().await;
         });
         every(&self.hub, WORKER_DETAILS_EVERY, async |app: Rc<App>| app.accounts.center.read_worker_details().await);
+        every(&self.hub, REFUSED_CHECK, async |app: Rc<App>| app.accounts.recheck_refused().await);
         // what was closed while the server was not there
         self.keep_sections();
     }
@@ -1326,6 +1383,7 @@ impl Area for Accounts {
             M::ConfirmAccount { id } => {
                 if let Some(email) = self.center.found_email(&id).filter(|_| self.center.store.borrow().has(&id)) {
                     self.center.store.borrow_mut().pin(&id, &email).map_err(|error| error.to_string())?;
+                    self.resume_signed_in(&id);
                     self.broadcast();
                 }
             }
@@ -1670,6 +1728,56 @@ mod tests {
                 let (from, mut screen) = asker(&app).await;
                 app.greet(&from.page);
                 assert_eq!(until(&mut screen, "claudeAccount").await["account"]["email"], "sam@example.com");
+            })
+            .await;
+    }
+
+    /// a sign-in Claude refused shows as expired and is given to no run, until the user signs in again
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_refused_sign_in_is_expired_until_signed_in_again() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                claude(&app, folder.path(), SIGNED_IN, ANSWERS);
+                let (from, _screen) = asker(&app).await;
+                let runs = app.accounts.claude_accounts().unwrap();
+                let shown = || (app.accounts.list()[0].expired, runs.signed_in(""));
+                app.accounts.check_main(None).await;
+                assert_eq!(shown(), (false, true));
+                app.sessions.manager.sign_in_refused("");
+                assert_eq!(shown(), (true, false), "claude auth status still says signed in");
+                app.accounts.handle(ClientMessage::ClaudeLogin, &from).await.unwrap();
+                assert_eq!(shown(), (false, true));
+            })
+            .await;
+    }
+
+    /// a sign-in made in a terminal is seen by the check that runs while one is refused
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sign_in_made_elsewhere_takes_the_sessions_up() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let until_then = |day: u8| format!(r#"{{"loggedIn":true,"email":"sam@example.com","authMethod":"claude.ai","loginExpiresAt":"2027-01-{day}T00:00:00.000Z"}}"#);
+                claude(&app, folder.path(), &until_then(10), ANSWERS);
+                app.accounts.check_main(None).await;
+                app.sessions.manager.sign_in_refused("");
+                for _ in 0..2 {
+                    app.accounts.recheck_refused().await;
+                    assert!(app.accounts.list()[0].expired, "the same sign-in as the one refused");
+                }
+                std::fs::write(folder.path().join("account.json"), until_then(20)).unwrap();
+                app.accounts.recheck_refused().await;
+                assert!(!app.accounts.list()[0].expired);
+                app.sessions.manager.sign_in_refused("");
+                for _ in 0..2 {
+                    app.accounts.recheck_refused().await;
+                    assert!(app.accounts.list()[0].expired, "refused again, it waits for a newer sign-in");
+                }
             })
             .await;
     }

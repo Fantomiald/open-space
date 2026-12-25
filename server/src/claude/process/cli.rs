@@ -148,6 +148,7 @@ pub fn parse_account(status: &Value) -> Option<ClaudeAccount> {
     account.org_id = Some(word("orgId"));
     account.plan = Some(word("subscriptionType"));
     account.via = Some(via).filter(|via| !via.is_empty());
+    account.signed_in_until = Some(word("loginExpiresAt")).filter(|until| !until.is_empty());
     Some(account)
 }
 
@@ -258,6 +259,8 @@ pub(super) mod tests {
         status["apiProvider"] = json!("firstParty");
         assert_eq!(read(&status)["via"], "claude.ai");
         assert_eq!(read(&json!({ "loggedIn": true })), json!({ "loggedIn": true, "email": "", "org": "", "orgId": "", "plan": "" }));
+        status["loginExpiresAt"] = json!("2027-01-13T23:24:08.695Z");
+        assert_eq!(read(&status)["signedInUntil"], "2027-01-13T23:24:08.695Z", "another one is a new sign-in");
     }
 
     /// says signed out, and null for an answer it does not know
