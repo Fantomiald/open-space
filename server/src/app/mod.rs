@@ -67,11 +67,6 @@ fn not_yet(message: &ClientMessage) -> bool {
             | M::Pr { .. }
             | M::PrFiles { .. }
             | M::PrAct { .. }
-            | M::InstallMod { .. }
-            | M::UpdateMod { .. }
-            | M::ConnectMod { .. }
-            | M::DisconnectMod { .. }
-            | M::ModCall { .. }
             | M::LinkTriggerKeys { .. }
             | M::Simulator { .. }
             | M::SimulatorInput { .. }

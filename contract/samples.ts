@@ -550,6 +550,13 @@ const browserState = {
 const mod = {
   name: 'Sales', description: 'Today', icon: 'chart' as const, width: 380, height: 320, draft: false, refresh: 300, env: [{ name: 'API_KEY', label: 'The key' }], trigger: triggerId,
   pipeline: teamId, refreshTrigger: triggerId, id: 'sales', folder: '/home/sam/.open-space/mods/sales', url: 'http://sales.localhost:4849/', version: 3, unread: true, dataAt: at, envSet: ['API_KEY'],
+  logo: 'github', catalog: { id: 'sales', version: 2 }, connection: 'jira' as const, addedAt: at, opened: true, uses: 'gh', connected: true,
+  making: { request: 'Today’s sales', at, written: false }, madeIn: 40_000,
+};
+/** a mod Atrium ships, told once at the start */
+const catalogMod = {
+  id: 'jira', version: 1, name: { fr: 'Jira', en: 'Jira' }, description: { fr: 'Les tickets', en: 'The tickets' }, icon: 'ticket' as const, width: 900, height: 600, refresh: 300, connection: 'jira' as const,
+  env: [{ name: 'JIRA_SITE', label: { fr: 'Adresse', en: 'Address' }, url: 'https://example.com/keys', example: 'acme.atlassian.net', plain: true }],
 };
 const computer = {
   on: true, phase: 'waiting' as const, app: { bundleId: 'com.example.app', name: 'Example' }, card: { id: 'card-1', app: { bundleId: 'com.example.app', name: 'Example' }, once: true, reason: 'new' as const },
@@ -606,6 +613,8 @@ const claudeUpdates = {
 } satisfies Variants<Said<'claudeUpdate'>['update'], 'state'>;
 
 const hello: Full<Said<'hello'>> = {
+  // spread: the page's own type of hello gains it with the page
+  ...{ modCatalog: [catalogMod] },
   t: 'hello', machine: machineId, claude, roots: ['/home/sam/work'], sessions: [fullSession, bareSession, ...mergeSessions] as Full<SessionInfo>[], commands: [slash],
   folderCommands: { [cwd]: [slash] }, models: [model], quota, build: 'build-1', absence: { from: at, to: at }, activeAt: at, capabilities: ['made-up'], crew, preferences: fullPreferences,
   onboarded: true, rootsLocked: false, claudeDefaults, appUpdate: { state: 'ready', version: '2.8.0' }, workerStatus: { codex: 'ready', gemini: 'signedOut' }, workerDetails,
