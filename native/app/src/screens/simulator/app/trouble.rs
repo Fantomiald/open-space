@@ -5,7 +5,7 @@ use atrium_core::protocol::{AppFailure, AppPhase, BuildError};
 use atrium_core::state::desk::PanelView;
 use atrium_core::state::simulator::app::{chosen, place_of, trouble_of};
 use atrium_core::words::t;
-use rune::{Cursor, Cx, El, ScrollSpec, Tx, col, row, text};
+use rune::{Cursor, Cx, El, ScrollSpec, Span, Tx, col, row, text};
 use rune_kit::headless;
 
 use super::{fill, open_of, shown, status_key, title_of};
@@ -90,7 +90,7 @@ pub fn trouble(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atr
     let printed = output.filter(|_| listed).map(|_| {
         let (of, since) = (session.to_owned(), launched.since);
         let printed = Button::new(format!("simulator-app-output-{session}"), if whole { words.hide_output } else { words.output });
-        printed.on_press(move |app: &mut Atrium, _: &mut Tx| open_of(app, &of).whole = Some(since).filter(|_| !whole)).build(theme)
+        printed.on_press(move |app: &mut Atrium, _: &mut Tx| open_of(app, &of).whole = (!whole).then_some(since)).build(theme)
     });
     let buttons: Vec<El> = fix.into_iter().chain(printed).collect();
     let foot = (!buttons.is_empty()).then(|| {
@@ -127,6 +127,8 @@ fn said(app: &Atrium, session: &str, at: usize, error: &BuildError) -> El {
             return shown.selectable(true);
         }
         let (of, file, line) = (session.to_owned(), error.file.clone(), error.line.max(1));
+        let whole = Span::new(0, place.len()).color(c.text_secondary).underline(c.tint_3);
+        let shown = shown.spans(vec![whole]);
         let body = ring(row().max_w_full().radius(sizes::RADIUS_XS).hover_fill(c.tint_2).cursor(Cursor::Pointer).child(shown), theme);
         let body = body.key(format!("simulator-app-error-{session}-{at}")).help(words.open_file);
         headless::Button::new(body).label(place).description(words.open_file).on_press(move |app: &mut Atrium, tx: &mut Tx| open_file(app, &of, &file, line, tx)).build()

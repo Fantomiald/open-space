@@ -328,7 +328,7 @@ fn picked(app: &Atrium, session: &str, launched: &Launched) -> El {
     let c = &theme.colors;
     let name = chosen(launched).map_or("", |app| app.name.as_str()).to_owned();
     let launching = launched.phase == AppPhase::Launching;
-    let shown = text(name.clone()).key("words").font(sizes::LABEL).color(c.text).truncate().shrink();
+    let shown = text(name.clone()).key("words").font(sizes::LABEL).color(if launching { c.text_muted } else { c.text }).truncate().shrink();
     let body = row().h(sizes::HEIGHT).min_w(48.0).shrink_by(100_000.0).px(8.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
     let mut body = body.help(words.options).child(shown).child(icons::sized(icons::chevron_down(), sizes::ICON_SM).color(c.text_muted));
     if !launching {
