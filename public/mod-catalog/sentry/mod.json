@@ -1,0 +1,31 @@
+{
+  "version": 4,
+  "icon": "bolt",
+  "width": 1080,
+  "height": 760,
+  "refresh": 300,
+  "connection": "sentry",
+  "name": { "fr": "Sentry", "en": "Sentry" },
+  "description": {
+    "fr": "Tes erreurs Sentry: les résoudre, les assigner, les corriger",
+    "en": "Your Sentry errors: resolve them, assign them, fix them"
+  },
+  "env": [
+    {
+      "name": "SENTRY_ORG",
+      "label": { "fr": "Organisation, comme dans l'adresse de ton Sentry", "en": "Organization, as in your Sentry address" },
+      "url": "https://sentry.io/settings/",
+      "example": "acme",
+      "plain": true
+    },
+    {
+      "name": "SENTRY_TOKEN",
+      "label": {
+        "fr": "Jeton personnel: Organization et Member en Read, Issue & Event en Read & Write",
+        "en": "Personal token: Organization and Member on Read, Issue & Event on Read & Write"
+      },
+      "url": "https://sentry.io/settings/account/api/auth-tokens/",
+      "example": "sntryu_..."
+    }
+  ]
+}

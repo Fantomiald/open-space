@@ -112,7 +112,12 @@
 </os-section>
 
 <os-section title="États">
+  <div class="line"><button id="refusal" class="os-button">Message d'erreur</button><button id="success" class="os-button">Message de réussite</button></div>
   <os-loading rows="2" block></os-loading>
+  <os-loading shape="stats" rows="3"></os-loading>
+  <os-loading shape="board" columns="3" rows="2"></os-loading>
+  <os-loading shape="list" rows="3"></os-loading>
+  <os-loading shape="detail" rows="3"></os-loading>
   <os-empty title="Pas encore de ventes" text="Elles s'afficheront ici."></os-empty>
   <os-error title="Impossible de lire les ventes" text="La clé RevenueCat a expiré."></os-error>
   <os-list data="[]" empty="Aucun avis aujourd'hui."></os-list>
@@ -152,4 +157,6 @@
   table.columns = [{ key: 'app', label: 'App', wide: true }, { key: 'trials', label: 'Essais', align: 'right' }, { key: 'mrr', label: 'MRR', align: 'right' }];
   table.rows = [{ app: 'SteadyMen', trials: 18, mrr: '1 210 $' }, { app: 'Last Page', trials: 9, mrr: '860 $' }, { app: 'Thai Everyday', trials: 14, mrr: '540 $' }];
   updated.setAttribute('at', String(Date.now() - 4 * 60000));
+  refusal.addEventListener('click', () => OpenSpace.toast('Remplis Deliverable URL avant la review.', { tone: 'bad', action: { label: 'Réessayer', run: () => {} } }));
+  success.addEventListener('click', () => OpenSpace.toast('Ticket créé.', { tone: 'good' }));
 </script>

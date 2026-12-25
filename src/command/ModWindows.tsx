@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import type { ModInfo } from '../../shared/mods.ts';
+import { type ModInfo, toolOfMod } from '../../shared/mods.ts';
 import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { modSlot } from '../state/docking.ts';
@@ -14,7 +14,8 @@ import type { Edge } from '../state/windows.ts';
 import { boxVariables, floatingSurface } from './boxes.ts';
 import { noteFloating, useDock } from './dock.ts';
 import { FreeHandles } from './FreeHandles.tsx';
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon, MOD_ICONS, MoreIcon, PopOutIcon, RefreshIcon, SettingsIcon } from './Icons.tsx';
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, MoreIcon, PopOutIcon, RefreshIcon, SettingsIcon } from './Icons.tsx';
+import { ModAccountChoice, ModAccountSwitch } from './ModConnect.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
@@ -22,6 +23,7 @@ import { useRailPin } from './RailMods.tsx';
 import { OutControls } from './OutControls.tsx';
 import { useModPage } from './useModPage.tsx';
 import { INTERACTIVE } from './useWindowDrag.ts';
+import { ModMark } from './ModLogo.tsx';
 
 /** how far a press on the title bar goes before it carries the window */
 const CARRY_AFTER = 4;
@@ -153,10 +155,11 @@ export function ModWindow({ mod, depth, spot, detached = false, asPage = false, 
     place({ ...placement, left: moved.left, top: moved.top, size: from.edge ? { width: moved.width, height: moved.height - MOD_HEAD } : placement.size });
   };
 
-  const Icon = MOD_ICONS[mod.icon];
   const fold = () => place({ ...placement, folded: !placement.folded });
   // building: the page is the starter, nothing to show yet
   const building = mod.draft;
+  const service = mod.connection, tool = toolOfMod(mod);
+  const connects = useCan('connectMod');
   const button = (label: string, title: string, onClick: () => void, icon: ReactNode, busy = false) => (
     <button type="button" className="cp-icon-button" aria-label={label} title={title} aria-busy={busy || undefined} onClick={onClick}>{icon}</button>
   );
@@ -177,8 +180,9 @@ export function ModWindow({ mod, depth, spot, detached = false, asPage = false, 
       {...(detached ? {} : { onPointerMove: drag, onPointerUp: drop, onPointerCancel: drop, onPointerDownCapture: () => openMod(mod.id) })}
     >
       <header className="cp-mod__head" {...headTriggers} onPointerDown={(event) => { headTriggers.onPointerDown(event); if (!detached && !asPage) grab(null, event); }} onDoubleClick={(event) => { if (!detached && !docked && !(event.target as HTMLElement).closest(INTERACTIVE)) fold(); }}>
-        <span className="cp-mod__icon"><Icon /></span>
+        <span className="cp-mod__icon"><ModMark mod={mod} /></span>
         <span className="cp-mod__title">{mod.name}</span>
+        {!building && connects && service && tool && mod.uses && <ModAccountSwitch mod={mod} service={service} tool={tool} />}
         <div className="cp-detail__controls">
           {!building && button(words.reload, refreshTitle, refreshNow, <RefreshIcon />, refreshing)}
           <ActionMenu
@@ -194,7 +198,7 @@ export function ModWindow({ mod, depth, spot, detached = false, asPage = false, 
           <span className="cp-mod__skeleton" /><span className="cp-mod__skeleton" /><span className="cp-mod__skeleton" />
           {writer && <button type="button" className="cp-button" onClick={() => show(writer.id)}>{words.showSession}</button>}
         </div>
-      ) : page)}
+      ) : connects && service && tool && !mod.connected ? <ModAccountChoice key={mod.id} mod={mod} service={service} tool={tool} /> : page)}
       {!folded && !detached && !docked && !asPage && <FreeHandles onPull={grab} />}
       {headMenu.menu && <ContextMenu key={headMenu.menu.id} menu={headMenu.menu} label={mod.name} onClose={headMenu.close}><MenuItems items={headItems} close={headMenu.close} /></ContextMenu>}
       {question}
@@ -206,7 +210,7 @@ export function ModWindow({ mod, depth, spot, detached = false, asPage = false, 
  * A menu under a round button: a mod's actions out of sight, as a session's window keeps its own (its settings,
  * folding it, taking it out), or a dashboard's. `trigger`: another button than the "more" one, with its words.
  */
-export function ActionMenu({ items, trigger }: { items: readonly MenuItem[]; trigger?: { label: string; icon: ReactNode; text?: string } }) {
+export function ActionMenu({ items, trigger }: { items: readonly MenuItem[]; trigger?: { label: string; icon: ReactNode; text?: string; opens?: boolean } }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -217,7 +221,7 @@ export function ActionMenu({ items, trigger }: { items: readonly MenuItem[]; tri
   return (
     <div className="cp-detail__more" ref={box}>
       <button type="button" className={trigger?.text ? 'cp-button' : 'cp-icon-button'} aria-expanded={open} aria-haspopup="menu" aria-label={label} title={trigger?.text ? undefined : label} onClick={() => setOpen(!open)}>
-        {trigger?.icon ?? <MoreIcon />}{trigger?.text && <span className="cp-action-text">{trigger.text}</span>}
+        {trigger?.icon ?? <MoreIcon />}{trigger?.text && <span className="cp-action-text">{trigger.text}</span>}{trigger?.opens && <ChevronDownIcon />}
       </button>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={label}>

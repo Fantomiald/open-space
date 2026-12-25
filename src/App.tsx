@@ -6,12 +6,13 @@ import { TeamsPage } from './command/TeamsDialog.tsx';
 import { RecapPage } from './command/RecapPage.tsx';
 import { onTouch, touch } from './lib/touch.ts';
 import { ABSENCE_MS, AWAY_MS } from '../shared/absence.ts';
-import { ModsDialog } from './command/ModsPanel.tsx';
+import { ModConnectDialog } from './command/ModConnect.tsx';
+import { AddonsPage } from './command/AddonsPage.tsx';
 import { ModWindows } from './command/ModWindows.tsx';
 import { Dashboards } from './command/Dashboards.tsx';
 import { BrowserPip } from './command/BrowserPip.tsx';
 import { ComputerBar } from './command/ComputerBar.tsx';
-import { barSession } from './state/computer.ts';
+import { barSession, seesComputer } from './state/computer.ts';
 import { SearchPalette } from './command/SearchPalette.tsx';
 import { CopyOnSelect } from './command/CopyOnSelect.tsx';
 import { Onboarding } from './command/Onboarding.tsx';
@@ -28,6 +29,7 @@ import { useCacheAlerts } from './command/useCacheAlerts.ts';
 import { followOutWindows } from './net/out.ts';
 import { parseBackHash, parseOut } from './state/out.ts';
 import { Stack } from './command/Stack.tsx';
+import { ClosedTabs, useTabbed } from './command/OpenTabs.tsx';
 import { shiftSlot } from './state/docking.ts';
 import { TrustDialog } from './command/TrustDialog.tsx';
 import { WhatsNew } from './command/WhatsNewDialog.tsx';
@@ -35,13 +37,14 @@ import { NoticeCards } from './command/NoticeCards.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
-import { runningDrawings, runningShells } from './state/feed.ts';
-import { runSessions } from './state/teams.ts';
-import { can, isLimited } from './state/scope.ts';
-import { isRunning } from './state/labels.ts';
-import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, useSessions } from './state/sessions.ts';
+import { isTyping } from './lib/typing.ts';
+import { stopOnEscape } from './command/stopOnEscape.ts';
+import { focusSession } from './command/focusSession.ts';
+import { dashboardsClosed } from './state/dashboards-shown.ts';
+import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, tabbed, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
 import { tabTitle } from './state/queue.ts';
+import { t } from './i18n/index.ts';
 import { usePhone } from './lib/phone.ts';
 import { usePhoneBack } from './command/usePhoneBack.ts';
 import { actionOf, comboOf, resolveShortcuts, type ShortcutAction } from '../shared/shortcuts.ts';
@@ -49,9 +52,7 @@ import { TAG_PICKER_EVENT } from './command/TagEditor.tsx';
 
 /** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
 const RECAP_WAIT_MS = 1500;
-
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+const QUIET_CHECK_MS = 60 * 60 * 1000;
 
 const ONBOARDED_BEFORE = readPreference('onboarded-2', false);
 
@@ -61,10 +62,10 @@ export function App() {
   const view = useSessions((s) => s.view);
   usePhoneBack(usePhone());
   useEffect(() => { document.documentElement.dataset.mode = 'focus'; }, []);
-  const noMods = useSessions((s) => isLimited(s.scope) && !s.mods?.length);
+  const noDashboards = useSessions(dashboardsClosed);
   useEffect(() => {
-    if (noMods && view === 'dashboards') useSessions.getState().setView('focus');
-  }, [view, noMods]);
+    if (noDashboards && view === 'dashboards') useSessions.getState().setView('focus');
+  }, [view, noDashboards]);
   const attention = useSessions(selectAttentionCount);
   const selectedId = useSessions((s) => s.selectedId);
   const aquarium = useSessions((s) => s.preferences.aquarium);
@@ -75,12 +76,31 @@ export function App() {
   const automataPage = useSessions((s) => s.automataOpen && s.view === 'focus');
   const teamsPage = useSessions((s) => s.teamsOpen && s.view === 'focus');
   const recapPage = useSessions((s) => s.recapOpen && s.view === 'focus');
-  const page = automataPage || teamsPage || recapPage;
+  const addonsPage = useSessions((s) => (s.view === 'focus' ? s.addons : null));
+  const page = automataPage || teamsPage || addonsPage !== null || recapPage;
   const covered = useSessions(selectSessionsCovered);
-  const computerBar = useSessions((s) => barSession(s.computers));
+  const computerBar = useSessions((s) => {
+    const sessionId = barSession(s.computers);
+    return sessionId && !seesComputer(s, sessionId) ? sessionId : null;
+  });
   usePageStyle();
   usePresence();
   useCacheAlerts();
+
+  const inTabs = useTabbed();
+  const layout = useSessions((s) => s.preferences.sessionLayout);
+  useEffect(() => { if (known) useSessions.getState().applyLayout(); }, [known, layout]);
+  const quietTabs = useSessions((s) => s.preferences.quietTabs);
+  useEffect(() => {
+    if (!known || !quietTabs) return;
+    const check = () => useSessions.getState().closeQuietTabs();
+    check();
+    const timer = window.setInterval(check, QUIET_CHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [known, quietTabs]);
+
+  const wentOnTo = useSessions((s) => s.wentOnTo);
+  useEffect(() => { if (wentOnTo) focusSession(wentOnTo.sessionId); }, [wentOnTo]);
 
   useEffect(() => { document.title = tabTitle(attention); }, [attention]);
 
@@ -157,6 +177,17 @@ export function App() {
             e.preventDefault();
             window.dispatchEvent(new CustomEvent(TAG_PICKER_EVENT, { detail: state.selectedId }));
             return true;
+          case 'nextWaiting':
+            if (dialogOpen()) return false;
+            e.preventDefault();
+            if (!state.showNextWaiting()) state.toast('info', t.focus.openTabs.noneWaiting);
+            else focusSession(useSessions.getState().selectedId);
+            return true;
+          case 'lastTab':
+            if (dialogOpen() || !state.showLastTab()) return false;
+            e.preventDefault();
+            focusSession(useSessions.getState().selectedId);
+            return true;
           case 'windowLeft': case 'windowRight': {
             if (!state.selectedId || state.zoomedId || selectSessionsCovered(state) || dialogOpen()) return false;
             e.preventDefault();
@@ -188,31 +219,9 @@ export function App() {
         if (state.launcherOpen) { e.preventDefault(); state.closeLauncher(); return; }
         const session = state.selectedId ? state.sessions[state.selectedId] : undefined;
         // the side question (/btw), then a side view (changes, browser...), close before the session is interrupted
-        if (session && state.asides[session.id]) { e.preventDefault(); state.send({ t: 'asideClose', sessionId: session.id }); return; }
-        // in the files, Escape belongs to the editor (its search) and the tree's fields
-        if (session && state.panelView !== 'thread' && !(e.target instanceof Element && e.target.closest('.cp-files'))) { e.preventDefault(); state.showPanel('thread'); return; }
-        const drawings = runningDrawings(session);
-        if (session && drawings.length) {
-          e.preventDefault();
-          for (const workerId of drawings) state.send({ t: 'stopWorker', sessionId: session.id, workerId });
-          return;
-        }
-        const group = session?.team && (state.teamView[session.team.runId] ?? 'salon') === 'salon' ? state.teams.runs.find((run) => run.id === session.team!.runId) : undefined;
-        if (group && !group.ended && !group.halted && runSessions(group, state.sessions).some((each) => isRunning(each) && each.state !== 'starting')) {
-          e.preventDefault();
-          state.haltTeamRun(group.id);
-          return;
-        }
-        const shells = session ? runningShells(state.logs[session.id] ?? []) : [];
-        const working = session && isRunning(session) && session.state !== 'starting';
-        if (session && (working || shells.length)) {
-          e.preventDefault();
-          if (can(state.scope, 'stopShell')) for (const shellId of shells) state.send({ t: 'stopShell', sessionId: session.id, shellId });
-          if (working) state.send({ t: 'interrupt', sessionId: session.id });
-          return;
-        }
+        if (session && stopOnEscape(e, session)) return;
         if (state.zoomedId) { e.preventDefault(); state.zoom(null); return; }
-        if (session && !isTyping(target)) { state.closeOpen(session.id); return; }
+        if (session && !isTyping(target) && !tabbed(state)) { state.closeOpen(session.id); return; }
       }
       if (e.key === 'Escape' && !e.isComposing && state.modPage && !state.settingsOpen && !isTyping(target) && !dialogOpen()) { e.preventDefault(); state.openModPage(null); return; }
       if (action && plain && run(action)) return;
@@ -221,7 +230,7 @@ export function App() {
       const digit = /^Digit([1-9])$/.exec(e.code);
       if (digit && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && !isTyping(target) && !dialogOpen()) {
         const project = projectsOf(Object.values(state.sessions), state.seen, state.teams.runs)[Number(digit[1]) - 1];
-        if (project) { e.preventDefault(); state.openNewSession(project.machine ? {} : { folder: project.folder }); }
+        if (project) { e.preventDefault(); state.openNewSession({ folder: project.path, ...(project.machine ? { machine: project.machine } : {}) }); }
         return;
       }
     };
@@ -229,7 +238,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // a session or a mod's window opened from the dashboards (the search, the mods' dialog, a notification) is shown in the office
+  // a session or a mod's window opened from the dashboards (the search, a notification) is shown in the office
   useEffect(() => useSessions.subscribe((s, before) => {
     if (s.view !== 'dashboards') return;
     const session = s.selectedId && s.selectedId !== before.selectedId;
@@ -250,18 +259,18 @@ export function App() {
   if (known && !onboarded) return <div className="cp-app"><Notices /><Onboarding /></div>;
 
   return (
-    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={aquarium || undefined} data-computer={computerBar ? true : undefined}>
+    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={aquarium || undefined} data-tabs={inTabs || undefined} data-computer={computerBar ? true : undefined}>
       <Header />
       <Notices />
       {computerBar && <ComputerBar sessionId={computerBar} />}
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
       <main className="cp-main" data-detail={view !== 'dashboards' && !page && selectedId !== null} data-view={view} data-page={page ? 'automata' : undefined}>
         <div className="cp-main__content">
-          {recapPage ? <RecapPage /> : teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : null}
+          {recapPage ? <RecapPage /> : teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : addonsPage ? <AddonsPage key={addonsPage} page={addonsPage} /> : view === 'dashboards' ? <Dashboards /> : null}
           <Activity mode={covered ? 'hidden' : 'visible'}><SessionList /></Activity>
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
-        {openIds.length || docked ? <Activity mode={covered ? 'hidden' : 'visible'}><Stack /></Activity> : covered ? null : <Launcher />}
+        {openIds.length || docked ? <Activity mode={covered ? 'hidden' : 'visible'}><Stack /></Activity> : covered ? null : <><Launcher /><ClosedTabs /></>}
       </main>
       {aquarium && <Aquarium />}
       {view !== 'dashboards' && <ModWindows />}
@@ -271,7 +280,7 @@ export function App() {
       <SettingsDialog />
       <BoardDialog />
       <BranchesDialog />
-      <ModsDialog />
+      <ModConnectDialog />
       <TrustDialog />
       {known && <WhatsNew />}
       {known && <NoticeCards />}

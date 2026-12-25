@@ -12,11 +12,13 @@ import { notHidden } from '../state/teams.ts';
 import { markIcon } from './AgentMark.tsx';
 import { scheduleLabel } from './AutomataDialog.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { AutomatonIcon, EnterIcon, MOD_ICONS, ModsIcon, PipelineIcon, PlayIcon, PlusIcon, SearchIcon, SessionsIcon, TerminalIcon, UnpinIcon } from './Icons.tsx';
+import { AutomatonIcon, EnterIcon, ModsIcon, PipelineIcon, PlayIcon, PlusIcon, RailIcon, SearchIcon, SessionsIcon, TerminalIcon, UnpinIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { Modal } from './Modal.tsx';
+import { useRailPageItems } from './RailPages.tsx';
 import { Submenu } from './Submenu.tsx';
 import { useCan, useCanSet } from './useCan.ts';
+import { ModMark } from './ModLogo.tsx';
 
 const NO_SHORTCUTS: readonly RailShortcut[] = [];
 const NO_PINS: readonly string[] = [];
@@ -118,31 +120,32 @@ export function useRailMenu() {
   const pins = useSessions((s) => s.preferences.railMods ?? NO_PINS);
   const count = useSessions((s) => s.preferences.railShortcuts?.length ?? 0);
   const mods = useSessions((s) => s.mods ?? NO_MODS);
-  const pinsMods = useCanSet('railMods'), addsShortcuts = useCanSet('railShortcuts'), creates = useCan('createMod');
+  const pinsMods = useCanSet('railMods'), addsShortcuts = useCanSet('railShortcuts'), creates = useCan('createMod'), hidesPages = useCanSet('railHidden');
+  const pageItems = useRailPageItems();
   const allowed = useAllowed();
   const small = useMedia(SMALL_SCREEN);
-  const { openModsPanel, setPreferences } = useSessions.getState();
+  const { openAddons, setPreferences } = useSessions.getState();
   const words = t.mods.shortcuts;
   const known = pins.filter((id) => mods.some((mod) => mod.id === id));
   const free = mods.filter((mod) => !mod.draft && !pins.includes(mod.id));
   const modItems: MenuItem[] = [
-    ...(known.length < MAX_RAIL_MODS ? free.slice(0, SHOWN_MODS) : []).map((mod) => {
-      const Icon = MOD_ICONS[mod.icon];
-      return { label: mod.name, icon: <Icon />, run: () => setPreferences({ railMods: [...known, mod.id] }) };
-    }),
-    { label: t.mods.dashboards.allMods, icon: <ModsIcon />, run: () => openModsPanel(true), apart: true },
+    ...(known.length < MAX_RAIL_MODS ? free.slice(0, SHOWN_MODS) : []).map((mod) => ({ label: mod.name, icon: <ModMark mod={mod} />, run: () => setPreferences({ railMods: [...known, mod.id] }) })),
+    { label: t.mods.dashboards.allMods, icon: <ModsIcon />, run: () => openAddons('mods'), apart: true },
   ];
   const kinds = (['pipeline', 'trigger', 'command', 'session'] as const).filter((kind) => allowed[kind]);
   const full = count >= MAX_RAIL_SHORTCUTS;
-  const { onContextMenu, onKeyDown: _keys, ...press } = triggers('rail');
-  const railTriggers = small || !(pinsMods || addsShortcuts) ? {} : {
+  const { onContextMenu, onKeyDown, ...press } = triggers('rail', 'focused');
+  const inPopup = (target: EventTarget) => !!(target as Element).closest(POPUPS);
+  const railTriggers = small || !(pinsMods || addsShortcuts || hidesPages) ? {} : {
     ...press,
-    onContextMenu: (event: Parameters<typeof onContextMenu>[0]) => { if (!(event.target as Element).closest(POPUPS)) onContextMenu(event); },
+    onContextMenu: (event: Parameters<typeof onContextMenu>[0]) => { if (!inPopup(event.target)) onContextMenu(event); },
+    onKeyDown: (event: Parameters<typeof onKeyDown>[0]) => { if (!inPopup(event.target)) onKeyDown(event); },
   };
   const railMenu = (
     <>
       {menu && (
         <ContextMenu key={menu.id} menu={menu} label={words.menu} onClose={close}>
+          {hidesPages && <Submenu icon={<RailIcon />} label={t.mods.railPages}><MenuItems close={close} items={pageItems} /></Submenu>}
           {pinsMods && <Submenu icon={<ModsIcon />} label={words.addMod}><MenuItems close={close} items={modItems} /></Submenu>}
           {addsShortcuts && !full && (
             <Submenu icon={<PlusIcon />} label={words.add}>
@@ -150,7 +153,7 @@ export function useRailMenu() {
             </Submenu>
           )}
           {addsShortcuts && full && <MenuItems close={close} items={[{ label: words.add, title: words.full(MAX_RAIL_SHORTCUTS), icon: <PlusIcon />, run: close, disabled: true }]} />}
-          {creates && <MenuItems close={close} items={[{ label: t.mods.dashboards.newMod, icon: <PlusIcon />, run: () => openModsPanel(true) }]} />}
+          {creates && <MenuItems close={close} items={[{ label: t.mods.dashboards.newMod, icon: <PlusIcon />, run: () => openAddons('mods') }]} />}
         </ContextMenu>
       )}
       {adding && <ShortcutPicker kind={adding} onClose={() => setAdding(null)} />}

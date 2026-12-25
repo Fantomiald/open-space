@@ -500,8 +500,7 @@
 .cp-header[data-rail] .cp-header__home[aria-pressed='true'] { background: var(--panel-selected); }
 .cp-header[data-rail] .cp-header__home:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
-.cp-agent-face { align-items: center; justify-content: center; border-radius: var(--radius-sm); background: var(--tint-1); color: var(--color-text-secondary); }
-.cp-agent-face > .cp-icon { width: 0.75rem; height: 0.75rem; }
+.cp-agent-face > .cp-agent-mark.cp-agent-mark { width: 100%; height: 100%; border-radius: var(--radius-sm); }
 .cp-pick__trigger > .cp-icon:first-child, .cp-pick__option > .cp-icon:first-child { color: var(--color-text-secondary); }
 
 .cp-app[data-mode][data-view] .cp-button[data-variant='create'] {
@@ -636,7 +635,7 @@
   .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-resume { margin-top: 1.25rem; }
 }
 @media (max-height: 34rem) {
-  .cp-app .cp-header[data-rail] :is(.cp-header__tab, .cp-icon-button, .cp-header__search, .cp-account__trigger, .cp-quota__trigger, .cp-mods > .cp-button) { height: 1.875rem; }
+  .cp-app .cp-header[data-rail] :is(.cp-header__tab, .cp-icon-button, .cp-header__search, .cp-account__trigger, .cp-quota__trigger) { height: 1.875rem; }
   .cp-app .cp-header[data-rail] .cp-quota__trigger .cp-quota__ring { width: 1.625rem; height: 1.625rem; }
   .cp-app .cp-header[data-rail] .cp-header__mode.cp-segmented button { height: 1.625rem; }
   .cp-app .cp-header[data-rail] .cp-header__tabs::before { margin: 0.125rem 0 0.25rem; }
@@ -651,24 +650,13 @@
 }
 
 .cp-agent-mark {
-  --mark: var(--tag-0); --mark-size: 1.75rem; flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: var(--mark-size); height: var(--mark-size);
+  --mark: var(--color-text-secondary); --mark-size: 1.75rem; flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: var(--mark-size); height: var(--mark-size);
   border-radius: calc(var(--mark-size) * 0.3); background: color-mix(in srgb, var(--mark) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark) 24%, transparent); color: var(--mark);
 }
 .cp-agent-mark > .cp-icon { width: calc(var(--mark-size) * 0.56); height: calc(var(--mark-size) * 0.56); }
 .cp-agent-mark[data-size='xs'] { --mark-size: 1rem; }
 .cp-agent-mark[data-size='sm'] { --mark-size: 1.25rem; }
 .cp-agent-mark[data-size='lg'] { --mark-size: 2.25rem; }
-.cp-agent-mark[data-hue='1'] { --mark: var(--tag-1); }
-.cp-agent-mark[data-hue='2'] { --mark: var(--tag-2); }
-.cp-agent-mark[data-hue='3'] { --mark: var(--tag-3); }
-.cp-agent-mark[data-hue='4'] { --mark: var(--tag-4); }
-.cp-agent-mark[data-hue='5'] { --mark: var(--tag-5); }
-.cp-agent-mark[data-hue='6'] { --mark: var(--tag-6); }
-.cp-agent-mark[data-hue='7'] { --mark: var(--tag-7); }
-.cp-agent-mark[data-hue='8'] { --mark: var(--tag-8); }
-.cp-agent-mark[data-hue='9'] { --mark: var(--tag-9); }
-.cp-agent-mark[data-hue='10'] { --mark: var(--tag-10); }
-.cp-agent-mark[data-hue='11'] { --mark: var(--tag-11); }
 .cp-teams__heads { gap: 0.1875rem; }
 :is(.cp-app, .cp-modal) .cp-agent-mark.cp-agent-mark { flex: none; display: inline-grid; place-items: center; flex-direction: row; min-width: 0; max-width: none; padding: 0; margin: 0; }
 :is(.cp-app, .cp-modal) .cp-agent-mark.cp-agent-mark > .cp-icon { display: block; margin: 0; }
@@ -686,6 +674,7 @@
 .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-resume[data-agent] { min-height: var(--resume-height, 0px); align-content: start; }
 
 /* the computer of the new session, beside its folder, and why none can start on it for now */
+.cp-launcher__machine { flex: none; }
 .cp-app .cp-launcher__machine select { max-width: 11rem; height: 1.75rem; border-color: transparent; background: none; font-size: var(--text-xs); color: var(--color-text-secondary); text-overflow: ellipsis; }
 .cp-app .cp-launcher__machine[data-away] select { color: var(--color-text-muted); }
 .cp-app .cp-launcher__where .cp-launcher__machine { border-right: var(--border-width) solid var(--panel-edge); }

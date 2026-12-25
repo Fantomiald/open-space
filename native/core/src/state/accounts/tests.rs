@@ -881,3 +881,10 @@ fn asks_for_the_costs() {
     Accounts::load_costs(true, &mut effects);
     assert_eq!(effects.send, [json!({ "t": "costs" }), json!({ "t": "costs", "fresh": true })]);
 }
+
+#[test]
+fn the_release_told_is_the_one_of_the_page() {
+    let page = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/state/whats-new.ts"));
+    let listed: Vec<String> = super::whats_new::RELEASES.iter().map(|release| format!("'{release}'")).collect();
+    assert!(page.contains(&format!("export const RELEASES = [{}] as const;", listed.join(", "))), "{listed:?}");
+}

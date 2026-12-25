@@ -9,7 +9,7 @@ import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placeme
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, pageCopy, threadOf, currentTurn, turnPhase, turnWord, runningDrawings, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
-import { attentionKind, attentionQueue, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, relaysAtLimit, sessionsSignal, tabTitle } from './queue.ts';
+import { attentionKind, attentionQueue, canMarkUnread, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, relaysAtLimit, sessionsSignal, tabTitle } from './queue.ts';
 import { sessionStatus } from './status.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
@@ -147,6 +147,16 @@ describe('attention queue', () => {
     assert.deepEqual(newlyWaiting(before, after).map((item) => item.session.id), ['d', 'a']);
   });
 
+  it('a session marked as unread waits for the user again, without ringing', () => {
+    const read = session('a', 'wait', { lastSeq: 7 }), marked = { ...read, unread: true as const };
+    assert.equal(canMarkUnread(read, { a: 7 }), true);
+    assert.equal(attentionKind(marked, { a: 7 }), 'finished');
+    assert.deepEqual(newlyWaiting({ a: read }, [marked], { a: 7 }), []);
+    assert.equal(canMarkUnread(marked, { a: 7 }), false, 'already unread');
+    assert.equal(canMarkUnread(session('w', 'work'), { w: 9 }), false);
+    assert.equal(canMarkUnread(session('n', 'wait', { turns: 0 }), { n: 9 }), false, 'nothing to read yet');
+  });
+
   it('puts the count in the tab title', () => {
     assert.equal(tabTitle(0), 'Atrium');
     assert.equal(tabTitle(3), '(3) Atrium');
@@ -200,6 +210,22 @@ describe('a handoff to another provider in the thread', () => {
     const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
     assert.equal(items.some((item) => item.kind === 'user'), false);
     assert.ok(items.some((item) => item.kind === 'assistant'));
+  });
+});
+
+describe('result cards in the thread', () => {
+  const card = (title: string): OfficeEvent => ({ k: 'files', who: 'chef', caption: title, files: [{ title: 'a.png', stored: 'a.png', image: true, size: 1 }], result: { title, labels: ['After'], checks: [] } });
+  const feedOf = (...events: OfficeEvent[]) => buildFeed(events.map((ev, index) => ({ seq: index + 1, at: index, ev })));
+
+  it('numbers the cards of a title and folds the older ones', () => {
+    const cards = feedOf(card('Export'), card('Menu'), card('export')).items.flatMap((item) => (item.kind === 'files' ? [[item.version, item.replaced === true]] : []));
+    assert.deepEqual(cards, [[1, true], [1, false], [2, false]]);
+  });
+
+  it('leaves out the calls that make the card, one refused too: the agent does it again or answers without', () => {
+    const call = (id: string, ok: boolean): OfficeEvent[] => [{ k: 'act', who: 'chef', id, tool: 'mcp__open-space__show_result', detail: 'show result' }, { k: 'act_done', who: 'chef', id, ok }];
+    assert.deepEqual(threadOf(feedOf(...call('1', true), card('Export')).items, null).map((entry) => entry.kind), ['files']);
+    assert.deepEqual(threadOf(feedOf(...call('1', false)).items, null), []);
   });
 });
 
@@ -672,6 +698,16 @@ describe('markdown', () => {
     const html = mdToHtml('*ok* @Ana Lou voit https://a.example/x?y=1. mail ana@lou.example', ['Ana', 'Ana Lou']);
     assert.match(html, /<em>ok<\/em> <span class="cp-mention"><span class="cp-at">@<\/span>Ana Lou<\/span> voit <a href="https:\/\/a.example\/x\?y=1" target="_blank"/);
     assert.ok(!html.includes('@</span>lou'), 'not an email');
+  });
+
+  it('shows the tools with their logo, and the files of a message the user wrote', () => {
+    const tools = new Map([['linear', 'linear'], ['mine', 'server']]);
+    const html = mdToHtml('vois @linear, @mine et @docs/un_nom_long.md, lou@docs/a.md', [], undefined, { tools, paths: true });
+    assert.match(html, /data-is="tool" style="--mention: #7c86f0"><span class="cp-at"><span class="cp-tool-mark" data-mono="true" style='--mark: url\("\/tools\/linear\.svg"\)'><\/span>@<\/span>linear<\/span>,/);
+    assert.ok(html.includes('/tools/server.svg'));
+    assert.match(html, /data-is="file" style="[^"]*">.*@<\/span>docs\/un_nom_long\.md<\/span>, lou/);
+    assert.equal(html.match(/data-is="file"/g)?.length, 1, 'not inside a word');
+    assert.ok(!mdToHtml('@a.ts @linear').includes('data-is'), 'only when asked');
   });
 });
 

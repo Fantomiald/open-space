@@ -23,12 +23,22 @@ describe('Atrium’s own folder, out of the sessions’ reach', () => {
 
   it('hides every entry of OFFICE_DIR, those written later included, but the folders sessions read', () => {
     const hidden = hiddenPaths(office);
-    for (const file of ['secret', 'apns.json', 'triggers.json', 'accounts/a1/.credentials.json', 'logs/s1.jsonl', 'old.json.before-reorg', 'mcp-key', 'devices.json', 'machines.json']) {
+    for (const file of ['secret', 'apns.json', 'triggers.json', 'accounts/a1/.credentials.json', 'logs/s1.jsonl', 'old.json.before-reorg', 'mcp-key', 'devices.json', 'machines.json', 'simulator-launches.json']) {
       assert.equal(isHiddenPath(path.join(office, file), hidden), true, file);
     }
     for (const file of ['uploads/photo.png', 'mods/ventes/index.html', 'attachments/a.png', '../project/README.md']) {
       assert.equal(isHiddenPath(path.join(office, file), hidden), false, file);
     }
+  });
+
+  it('lets a session publish an update of the mobile app, which a device’s file explorer still does not show', () => {
+    const file = path.join(office, 'mobile-updates', 'runtimes', 'r1', 'latest.json');
+    mkdirSync(path.join(office, 'mobile-updates'));
+    const hidden = hiddenPaths(office);
+    rmSync(path.join(office, 'mobile-updates'), { recursive: true });
+    assert.equal(isHiddenPath(file, hidden), false);
+    assert.ok(!hiddenRules(hidden).some((rule) => rule.includes('/mobile-updates')));
+    assert.equal(inDataDir(file, office), true);
   });
 
   it('turns a hidden folder into a rule for all it holds', () => {

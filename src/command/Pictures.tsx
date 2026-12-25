@@ -38,19 +38,17 @@ export function PictureGallery({ runs, sessionId, openAgent, onView }: { runs: P
   );
 }
 
-export function SentPictures({ files, generated, sessionId, onView }: { files: SentFile[]; generated: GeneratedPicture; sessionId: string; onView: OnView }) {
+export function SentPictures({ files, generated, sessionId, onView }: { files: readonly SentFile[]; generated: GeneratedPicture; sessionId: string; onView: OnView }) {
   return (
-    <li className="cp-feed__item" data-kind="files" data-generated="true">
-      <div className="cp-pictures" data-many={files.length > 1 || undefined}>
-        {files.map((file) => (
-          <figure className="cp-picture" key={`${file.title}:${file.stored ?? ''}`} style={ratioStyle(pictureRatio(generated) ?? 1)}>
-            <PictureCaption file={file} generated={generated} />
-            <div className="cp-picture__frame"><PictureOpen picture={{ file, generated }} sessionId={sessionId} onView={onView} /></div>
-            <PictureActions picture={{ file, generated }} sessionId={sessionId} onView={onView} />
-          </figure>
-        ))}
-      </div>
-    </li>
+    <div className="cp-pictures" data-many={files.length > 1 || undefined}>
+      {files.map((file) => (
+        <figure className="cp-picture" key={`${file.title}:${file.stored ?? ''}`} style={ratioStyle(pictureRatio(generated) ?? 1)}>
+          <PictureCaption file={file} generated={generated} />
+          <div className="cp-picture__frame"><PictureOpen picture={{ file, generated }} sessionId={sessionId} onView={onView} /></div>
+          <PictureActions picture={{ file, generated }} sessionId={sessionId} onView={onView} />
+        </figure>
+      ))}
+    </div>
   );
 }
 

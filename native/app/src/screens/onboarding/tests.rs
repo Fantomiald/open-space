@@ -438,7 +438,17 @@ fn the_news_show_once() {
         desk
     };
     let mut desk = started(&folder.0);
-    assert!(desk.shows("news-dialog") && desk.says("More sessions at once") && desk.says("New"));
+    assert!(desk.shows("news-dialog") && desk.says("Your sessions in tabs") && desk.says("New"));
+    // the first is told under the title, its own title naming the picture
+    for item in [
+        "All your sessions in one bar, sorted by section. Choose between windows and tabs in the settings.",
+        "The next one waiting for you",
+        "A rail of your own",
+        "Time left on a launch",
+        "84 more icons for mods",
+    ] {
+        assert!(desk.says(item), "{item}");
+    }
     desk.key(Key::Escape);
     assert!(!desk.shows("news-dialog"));
     assert_eq!(desk.rt.state.state.desk.kept("whats-new"), Some(&json!(version())));
@@ -452,10 +462,22 @@ fn the_news_show_once() {
     desk.frame();
     assert!(desk.shows("news-dialog"));
     desk.click("news-history");
-    assert!(desk.says("Previous versions") && desk.shows("news-version-2.7") && desk.shows("news-version-2.6"));
+    assert!(desk.says("Previous versions") && desk.shows("news-version-2.14") && desk.shows("news-version-2.7"));
     desk.click("news-back");
-    desk.click("news-action-live");
-    assert!(!desk.shows("news-dialog") && desk.rt.state.state.desk.ui().settings_open);
+    // each action closes the news on the place it names, as the page does
+    for (action, opens) in [("news-action-tabs", "settings"), ("news-action-next", "settings"), ("news-action-icons", "mods")] {
+        desk.rt.update(|app, tx| {
+            app.act(tx, |desk| {
+                desk.open_settings(false, None, None);
+                desk.open_addons(None);
+                desk.open_whats_new(true);
+            })
+        });
+        desk.frame();
+        desk.click(action);
+        let ui = desk.rt.state.state.desk.ui();
+        assert_eq!((desk.shows("news-dialog"), if opens == "mods" { ui.addons.is_some() } else { ui.settings_open }), (false, true), "{action}");
+    }
 }
 
 /// What the page's own code sends at the end of the first start, for the choices of this one.
@@ -468,7 +490,7 @@ fn page_sends(given: &Value) -> Value {
         console.log(JSON.stringify(new Function(...Object.keys(known), `return (${literal})`)(...Object.values(known))));
     ";
     let done = std::process::Command::new("node")
-        .current_dir(atrium_core::ahead::page_root())
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .args(["--input-type=module", "-e", script, &given.to_string()])
         .output()
         .expect("Node runs the page's code");

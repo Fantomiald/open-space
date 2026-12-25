@@ -1,0 +1,16 @@
+{
+  "version": 5,
+  "icon": "note",
+  "width": 1240,
+  "height": 640,
+  "refresh": 300,
+  "connection": "linear",
+  "name": { "fr": "Linear", "en": "Linear" },
+  "description": {
+    "fr": "Tes tickets Linear par état: les glisser, les assigner, les commenter, en créer",
+    "en": "Your Linear issues by status: drag them, assign them, comment on them, create new ones"
+  },
+  "env": [
+    { "name": "LINEAR_KEY", "label": { "fr": "Une clé d'API personnelle", "en": "A personal API key" }, "url": "https://linear.app/settings/account/security", "example": "lin_api_…" }
+  ]
+}

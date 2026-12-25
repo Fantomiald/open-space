@@ -10,8 +10,8 @@ import { st } from './i18n/index.ts';
 import { MachineRelays, type PageRelay } from './machine-relays.ts';
 import { Machines } from './machines.ts';
 
-/** a silent link is dead after a second here, 20 s for real: less, and a busy computer looks like a dead one */
-const TIMING = { pingMs: 30, deadMs: 1000, minRetryMs: 5, maxRetryMs: 40 };
+/** a silent link is dead after 120 ms here, 20 s for real */
+const TIMING = { pingMs: 30, deadMs: 120, minRetryMs: 5, maxRetryMs: 40 };
 
 let folder: string, id: string;
 let machine: StandIn;
@@ -53,6 +53,36 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
+describe('a session an agent of this computer starts on a machine', () => {
+  const asked = async () => {
+    await until(() => machine.arrived.some((message) => message.t === 'create'), 'create');
+    return (machine.arrived.find((message) => message.t === 'create') as Extract<ClientMessage, { t: 'create' }>).options;
+  };
+
+  it('is told once the machine says it started, among the others', async () => {
+    await online();
+    const started = relays.start(id, { cwd: '/srv/app', text: 'Go' }, 2000);
+    const { ref, text } = await asked();
+    assert.equal(text, 'Go');
+    for (const started of [session('other'), session('mine', { ref })]) machine.raw(JSON.stringify({ t: 'session', session: started }));
+    assert.equal((await started).id, own('mine'));
+  });
+
+  it('gives back why the machine refused it', async () => {
+    await online();
+    const refused = assert.rejects(relays.start(id, { cwd: '/srv/app' }, 2000), { message: 'Not in there' });
+    const { ref } = await asked();
+    machine.raw(JSON.stringify({ t: 'toast', kind: 'error', text: 'Not in there', ref }));
+    await refused;
+  });
+
+  it('says why not: no answer, or a machine that is not there', async () => {
+    await online();
+    await assert.rejects(relays.start(id, { cwd: '/srv/app' }, 20), { message: st.machines.startUnknown(machines.get(id)!.name) });
+    await assert.rejects(relays.start('gone', { cwd: '/srv/app' }));
+  });
+});
+
 describe('the pages of this computer and a machine', () => {
   it('gives each page its own link: the events go to both, a terminal to the page that shows it', async () => {
     const one = page(), two = page();
@@ -68,6 +98,31 @@ describe('the pages of this computer and a machine', () => {
     await until(() => one.of('terminalOutput').length);
     assert.equal(one.of('terminalOutput')[0]!.terminalId, own('t1'));
     assert.equal(two.of('terminalOutput').length, 0);
+  });
+
+  it('tells a page that its own link dropped, and gives back what was typed and could not leave', async () => {
+    const one = page();
+    await linked(one);
+    machine.close();
+    await until(() => one.of('machineCut').length, 'the cut told to the page');
+    one.route({ t: 'send', sessionId: own('s1'), text: 'kept' });
+    one.route({ t: 'aside', sessionId: own('s1'), question: 'why?' });
+    assert.deepEqual(one.of('toast').map((toast) => toast.back), [[{ sessionId: own('s1'), text: 'kept' }], [{ sessionId: own('s1'), text: '/btw why?' }]]);
+  });
+
+  it('a page closed right after a message on a link that no longer answers does not lose it, nor sends it twice', async () => {
+    const one = page();
+    await linked(one);
+    await online();
+    machine.swallow(true, true);
+    one.route({ t: 'send', sessionId: own('s1'), text: 'as the page closes' });
+    one.relay.close();
+    await until(() => state() === 'offline', 'offline');
+    machine.swallow(false, false);
+    await online();
+    await until(() => machine.applied.length);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(machine.applied, ['as the page closes']);
   });
 
   it('passes on what names the machine, under its own ids, and leaves the rest to this computer', async () => {

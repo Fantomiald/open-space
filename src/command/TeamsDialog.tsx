@@ -8,7 +8,6 @@ import { t } from '../i18n/index.ts';
 import { formatAge, formatAgo, homeRelative } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 import { modeLabel } from '../state/labels.ts';
-import { isWriting, type TeamWriter } from '../state/team-writer.ts';
 import { useSessions } from '../state/sessions.ts';
 import { folderChoices } from '../state/triggers.ts';
 import { failedMember, liveCounts, newTeamInput, runState, type RunState } from '../state/teams.ts';
@@ -25,7 +24,8 @@ import { EmptyState, Row } from './PrefsRow.tsx';
 import { SpawnedRow } from './SpawnedRow.tsx';
 import { UNSET_SPAWNED } from '../../shared/triggers.ts';
 import { TeamFlow } from './TeamFlow.tsx';
-import { CheckIcon, ChevronLeftIcon, CloseIcon, DuplicateIcon, FolderIcon, MessageIcon, MoreIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, SparklesIcon, StartingIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon, ItsMeIcon, AgentIcon, SendUpIcon } from './Icons.tsx';
+import { DescribeField } from './DescribeField.tsx';
+import { CheckIcon, ChevronLeftIcon, CloseIcon, DuplicateIcon, FolderIcon, MessageIcon, MoreIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon, ItsMeIcon, AgentIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { Modal } from './Modal.tsx';
@@ -33,7 +33,6 @@ import { SaveNote } from './SaveNote.tsx';
 import { useAutosave, type SaveStatus } from './useAutosave.ts';
 import { useCan } from './useCan.ts';
 import { useUndo } from './useUndo.ts';
-import { Fibre } from './Fibre.tsx';
 
 type Shown = string | 'new' | null;
 
@@ -421,30 +420,6 @@ function TeamDetail({ asked, team, page = false, close, onAgent }: { asked?: Ask
           </div>
         </footer>
       )}
-    </div>
-  );
-}
-
-function DescribeField({ value, writer, onChange, onSend }: { value: string; writer?: TeamWriter; onChange: (value: string) => void; onSend: () => void }) {
-  const session = useSessions((s) => (writer?.sessionId ? s.sessions[writer.sessionId] : undefined));
-  const { show, openTeams } = useSessions.getState();
-  const words = t.teams.describe;
-  const writing = isWriting(writer);
-  const asking = writing && session?.state === 'perm';
-  const busy = writing && !asking;
-  const follow = () => { if (session) { openTeams(false); show(session.id); } };
-  const answered = !writing && !value && session && (writer?.step === 'unchanged' || writer?.step === 'failed');
-  return (
-    <div className="cp-teams__describe" data-busy={busy || undefined} aria-busy={busy || undefined}>
-      <SparklesIcon />
-      <input value={writing ? writer?.request ?? '' : value} readOnly={writing} placeholder={words.title} aria-label={words.title}
-        onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !writing) { e.preventDefault(); onSend(); } }} />
-      {busy && <span className="cp-sr-only" role="status">{words.busy}</span>}
-      {busy && <button type="button" className="cp-icon-button cp-describe__busy" aria-label={words.follow} title={words.follow} disabled={!session} onClick={follow}><StartingIcon /></button>}
-      {asking && <button type="button" className="cp-button cp-describe__see" onClick={follow}>{words.asking}</button>}
-      {answered && <button type="button" className="cp-button cp-describe__see" onClick={follow}>{words.see}</button>}
-      {!writing && value.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.send} title={words.send} onClick={onSend}><SendUpIcon /></button>}
-      {busy && <Fibre />}
     </div>
   );
 }

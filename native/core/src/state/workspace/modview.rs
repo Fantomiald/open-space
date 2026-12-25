@@ -352,9 +352,29 @@ mod tests {
         let mut kinds = words_of_the_kit("say({ kind: '");
         kinds.sort_unstable();
         kinds.dedup();
-        assert_eq!(kinds, ["env", "escape", "launch-pipeline", "ready", "refreshable", "refreshed", "run-trigger", "size", "store-get", "store-set", "unwatch", "watch"]);
+        assert_eq!(
+            kinds,
+            [
+                "call",
+                "connect",
+                "draft-session",
+                "env",
+                "escape",
+                "launch-pipeline",
+                "ready",
+                "refreshable",
+                "refreshed",
+                "run-trigger",
+                "size",
+                "store-get",
+                "store-set",
+                "unwatch",
+                "watch"
+            ]
+        );
         for kind in kinds {
-            let message = json!({ "openSpace": kind, "kind": kind, "name": "sessions", "height": 1, "task": "t", "value": 1, "on": true });
+            let message =
+                json!({ "openSpace": kind, "kind": kind, "name": "sessions", "height": 1, "task": "t", "value": 1, "on": true, "text": "t", "call": "1", "operation": "o" });
             assert!(heard(&message.to_string()).is_some(), "{kind}");
         }
     }
@@ -363,7 +383,8 @@ mod tests {
     fn every_event_the_kit_listens_to_has_its_message_here() {
         let mut events = words_of_the_kit("message.openSpace === '");
         events.sort_unstable();
-        assert_eq!(events, ["data", "env", "refresh", "store", "theme"]);
+        events.dedup();
+        assert_eq!(events, ["answer", "data", "env", "refresh", "store", "theme"]);
     }
 
     #[test]

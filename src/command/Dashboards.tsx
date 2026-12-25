@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, hasNews, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, unreadMods, type Dashboard, type DashboardTile } from '../../shared/dashboards.ts';
-import { MAX_MOD_REQUEST, type ModInfo } from '../../shared/mods.ts';
-import { t } from '../i18n/index.ts';
+import { installedFrom, MAX_MOD_REQUEST, type ModInfo } from '../../shared/mods.ts';
+import { language, t } from '../i18n/index.ts';
 import { formatAgo } from '../lib/format.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -10,17 +10,18 @@ import { MOD_HEAD } from '../state/mods.ts';
 import { useCan, useCanSet, useIsLimited } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
-import { CloseIcon, DashboardIcon, GripIcon, MOD_ICONS, ModsIcon, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SettingsIcon, SparklesIcon, StartingIcon, SendUpIcon } from './Icons.tsx';
+import { CloseIcon, DashboardIcon, DownloadIcon, GripIcon, ModsIcon, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SettingsIcon, SparklesIcon, StartingIcon, SendUpIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { ActionMenu } from './ModWindows.tsx';
 import { useRailPin } from './RailMods.tsx';
 import { Modal } from './Modal.tsx';
-import { ModSettingsView } from './ModsPanel.tsx';
+import { ModSettingsView } from './ModSettings.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useModPage } from './useModPage.tsx';
 import { INTERACTIVE } from './useWindowDrag.ts';
 import { Fibre } from './Fibre.tsx';
+import { ModMark } from './ModLogo.tsx';
 
 /** under this width the grid becomes one column, tiles one under the other, not moved by hand */
 const NARROW = 640;
@@ -57,8 +58,8 @@ export function Dashboards() {
   const mods = useSessions((s) => s.mods);
   const madeHere = useSessions((s) => s.madeHere);
   const unread = unreadMods(mods);
-  const settingsOf = useSessions((s) => (s.modsOpen && s.modSettings ? s.mods?.find((mod) => mod.id === s.modSettings) : undefined));
-  const { openModsPanel, placedHere } = useSessions.getState();
+  const settingsOf = useSessions((s) => s.mods?.find((mod) => mod.id === s.modSettings));
+  const { openModSettings, openAddons, placedHere } = useSessions.getState();
 
   const save = (next: Dashboard[]) => { setPending(next); setPreferences({ dashboards: next }); };
   const choose = (id: string) => { setChosen(id); writePreference('dashboard', id); setRenaming(false); };
@@ -95,7 +96,7 @@ export function Dashboards() {
     ...(canCreate ? [{ label: words.create, icon: <PlusIcon />, run: create }] : []),
     ...(shown ? [
       { label: words.rename, icon: <PencilIcon />, run: () => setRenaming(true) },
-      { label: words.allMods, icon: <ModsIcon />, run: () => openModsPanel(true), apart: true },
+      { label: words.allMods, icon: <ModsIcon />, run: () => openAddons('mods'), apart: true },
       { label: words.remove, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true },
     ] : []),
   ];
@@ -135,13 +136,13 @@ export function Dashboards() {
         </header>
 
         <div className="cp-dashboards__scroll">
-          <Grid key={shown?.id ?? 'none'} tiles={tiles} onChange={change} onCreate={() => setDescribing(true)} selected={settingsOf?.id ?? null} />
+          <Grid key={shown?.id ?? 'none'} exists={!!shown} tiles={tiles} onChange={change} onCreate={() => setDescribing(true)} selected={settingsOf?.id ?? null} />
         </div>
       </div>
 
       {settingsOf && (
         <aside className="cp-dashboards__drawer">
-          <ModSettingsView key={settingsOf.id} mod={settingsOf} drawer onClose={() => openModsPanel(false)} />
+          <ModSettingsView key={settingsOf.id} mod={settingsOf} onClose={() => openModSettings(null)} />
         </aside>
       )}
 
@@ -205,7 +206,7 @@ function NewMod({ open, onOpen: setOpen }: { open: boolean; onOpen: (open: boole
   if (!creates) return null;
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (request.trim() && useSessions.getState().createMod(request.trim(), true)) { setRequest(''); setOpen(false); }
+    if (request.trim() && useSessions.getState().createMod(request.trim())) { setRequest(''); setOpen(false); }
   };
   return (
     <div className="cp-dashboards__new" ref={box}>
@@ -256,13 +257,17 @@ function AddMod({ placed, onAdd, onCreate }: { placed: readonly DashboardTile[];
   const mods = useSessions((s) => s.mods);
   const creates = useCan('createMod');
   const left = (mods ?? []).filter((mod) => !placed.some((tile) => tile.mod === mod.id));
+  const installs = useCan('installMod');
+  const catalog = useSessions((s) => s.modCatalog);
+  const offered = installs ? catalog.filter((entry) => !installedFrom(mods ?? [], entry)) : [];
   const add = (mod: ModInfo) => onAdd(addTile(placed, mod.id, ...cellsFor(mod)));
   return (
     <ActionMenu
       trigger={{ label: words.add, icon: <ModsIcon />, text: words.add }}
       items={[
-        ...left.map((mod) => { const Icon = MOD_ICONS[mod.icon]; return { label: mod.name, title: mod.description || undefined, icon: <Icon />, run: () => add(mod) }; }),
+        ...left.map((mod) => ({ label: mod.name, title: mod.description || undefined, icon: <ModMark mod={mod} />, run: () => add(mod) })),
         ...(mods?.length && !left.length ? [{ label: words.allPlaced, icon: <ReadyIcon />, run: () => {} }] : []),
+        ...offered.map((entry, index) => ({ label: t.mods.catalog.installNamed(entry.name[language]), title: entry.description[language] || undefined, icon: <DownloadIcon />, run: () => useSessions.getState().installMod(entry.id, true), apart: index === 0 })),
         ...(creates && onCreate ? [{ label: words.newMod, icon: <SparklesIcon />, run: onCreate, apart: true }] : []),
       ]}
     />
@@ -270,7 +275,7 @@ function AddMod({ placed, onAdd, onCreate }: { placed: readonly DashboardTile[];
 }
 
 /** The grid of one dashboard: its tiles where they are, the one carried under the pointer and its spot drawn under it. */
-function Grid({ tiles, onChange, onCreate, selected }: { tiles: DashboardTile[]; onChange: (tiles: DashboardTile[]) => void; onCreate: () => void; selected: string | null }) {
+function Grid({ exists, tiles, onChange, onCreate, selected }: { exists: boolean; tiles: DashboardTile[]; onChange: (tiles: DashboardTile[]) => void; onCreate: () => void; selected: string | null }) {
   const words = t.mods.dashboards;
   const mods = useSessions((s) => s.mods);
   // a linked phone without full access neither makes mods nor lays them out: it is told where that is done
@@ -348,7 +353,7 @@ function Grid({ tiles, onChange, onCreate, selected }: { tiles: DashboardTile[];
     return (
       <div className="cp-dashboards__grid cp-autoboard__empty" ref={grid}>
         <span className="cp-autoboard__empty-icon"><DashboardIcon /></span>
-        <h3>{words.empty}</h3>
+        <h3>{exists ? words.empty : words.none}</h3>
         <p>{onDevice ? (mods?.length ? words.placedFromComputer : t.mods.fromComputer) : mods?.length ? words.emptyText : words.noMods}</p>
         {edits && <AddMod placed={tiles} onAdd={onChange} onCreate={onCreate} />}
       </div>
@@ -403,7 +408,6 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
   const writer = useSessions((s) => Object.values(s.sessions).find((session) => !session.machine && session.cwd === mod.folder));
   const show = useSessions((s) => s.show);
   const now = useNow(60_000);
-  const Icon = MOD_ICONS[mod.icon];
   const carry = { onPointerMove: onFollow, onPointerUp: onDrop, onPointerCancel: onDrop };
   // shown, the mod counts as seen at once (useModPage.tsx): the dot stays on its title until the pointer comes over it
   const [fresh, setFresh] = useState(mod.unread);
@@ -413,7 +417,7 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
   return (
     <section className="cp-mod cp-dashboards__tile" data-tile={mod.id} aria-label={words.dashboards.tileLabel(mod.name)} data-carried={carried || undefined} data-lit={lit || undefined} data-building={mod.draft} data-fitted={fitted || undefined} style={style} onPointerEnter={() => setFresh(false)}>
       <header className="cp-mod__head" data-fixed={narrow || undefined} onContextMenu={headTriggers.onContextMenu} onPointerDown={(event) => onPress(false, event)} {...carry}>
-        <span className="cp-dashboards__badge"><Icon /></span>
+        <span className="cp-dashboards__badge"><ModMark mod={mod} /></span>
         <span className="cp-mod__title">{mod.name}</span>
         {fresh && <span className="cp-dashboards__news" role="img" aria-label={words.unread} title={words.unread} />}
         {meta && <span className="cp-dashboards__meta">{meta}</span>}

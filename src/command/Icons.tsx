@@ -4,25 +4,33 @@ import type { ReactNode } from 'react';
 import type { ApiProvider } from '../../shared/api-accounts.ts';
 import type { ModIcon } from '../../shared/mods.ts';
 import {
-  AppWindow, Crown, Hand, Archive, ShieldCheck, ShieldOff, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight,
+  BadgeCheck, Split, Forward, TextQuote, AppWindow, Crown, Hand, Archive, ShieldCheck, ShieldOff, Eraser, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight,
   Bell, BellOff, ChevronDown, ChevronUp, CircleStop, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, MessagesSquare, Monitor, Moon, Sun,
-  PanelLeftClose, PanelLeftOpen, Paperclip, Pause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn, Clock, Minus, Folder, FolderOpen,
+  Paperclip, Pause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn, Clock, Minus, Folder, FolderOpen,
   FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, Activity, Webhook, TrendingUp, CalendarDays, Bot,
   CornerDownLeft, ArrowUpDown, ScrollText, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings,
   SlidersHorizontal, Layers, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff,
-  SquareArrowOutUpRight, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Blocks, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX,
+  SquareArrowOutUpRight, House, RotateCwSquare, Camera, Tablet, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX,
   Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
-  CircleCheck, CircleOff, Cloud, Cpu, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, Server, type LucideIcon,
+  CircleCheck, CircleOff, Cloud, Cpu, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, Server, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, Triangle,
+  Bug, Database, Package, ChartPie, Target, Table, SquareKanban, Mail, Send, Ticket, Flag, Bookmark, AlarmClock, BookOpen, Briefcase, Building2, Lightbulb, Music, Headphones, Gamepad2, CreditCard, Wallet, Receipt, ShoppingCart, Store, Gift, Flame, Leaf, PawPrint, Coffee, Utensils, BicepsFlexed, GraduationCap, Car, Plane, Map as MapShape, Compass,
+  PanelLeft, PanelLeftDashed, History, SquareMenu, type LucideIcon,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
 
 /** The mods (shared/mods.ts): the header's button and the pictures a mod may wear. */
-export const ModsIcon = icon(Blocks);
+export const ModsIcon = icon(Puzzle);
 export const MOD_ICONS: Record<ModIcon, () => ReactNode> = {
   puzzle: icon(Puzzle), chart: icon(ChartLine), bars: icon(ChartColumn), coins: icon(Coins), timer: icon(Timer), list: icon(List), bell: icon(Bell),
   calendar: icon(CalendarDays), star: icon(Star), heart: icon(Heart), bolt: icon(Zap), globe: icon(Globe), note: icon(NotebookPen), terminal: icon(SquareTerminal),
   trophy: icon(Trophy), shield: icon(ShieldCheck), message: icon(MessageCircle), hourglass: icon(Hourglass),
+  'pull-request': icon(GitPullRequest), branch: icon(GitBranch), merge: icon(GitMerge), commit: icon(GitCommitHorizontal), code: icon(CodeXml), bug: icon(Bug), test: icon(FlaskConical), robot: icon(Bot), workflow: icon(Workflow), webhook: icon(Webhook), server: icon(Server), database: icon(Database), cloud: icon(Cloud), cpu: icon(Cpu), package: icon(Package), rocket: icon(Rocket), plug: icon(Plug), key: icon(KeyRound), lock: icon(Lock), wrench: icon(Wrench),
+  activity: icon(Activity), gauge: icon(Gauge), trend: icon(TrendingUp), pie: icon(ChartPie), target: icon(Target), table: icon(Table), layers: icon(Layers), board: icon(SquareKanban), dashboard: icon(LayoutDashboard), search: icon(Search), eye: icon(Eye), alert: icon(TriangleAlert),
+  inbox: icon(Inbox), mail: icon(Mail), send: icon(Send), tasks: icon(ListChecks), ticket: icon(Ticket), flag: icon(Flag), pin: icon(Pin), tag: icon(Tag), bookmark: icon(Bookmark), clock: icon(Clock), alarm: icon(AlarmClock), folder: icon(Folder), file: icon(FileText), book: icon(BookOpen), link: icon(Link), briefcase: icon(Briefcase), building: icon(Building2), user: icon(User), users: icon(Users),
+  bulb: icon(Lightbulb), brain: icon(Brain), sparkles: icon(Sparkles), palette: icon(Palette), image: icon(Image), camera: icon(Camera), video: icon(Video), music: icon(Music), headphones: icon(Headphones), mic: icon(Mic), game: icon(Gamepad2), phone: icon(Smartphone), monitor: icon(Monitor),
+  card: icon(CreditCard), wallet: icon(Wallet), receipt: icon(Receipt), cart: icon(ShoppingCart), store: icon(Store), gift: icon(Gift),
+  home: icon(House), sun: icon(Sun), moon: icon(Moon), fire: icon(Flame), leaf: icon(Leaf), paw: icon(PawPrint), coffee: icon(Coffee), food: icon(Utensils), fitness: icon(BicepsFlexed), school: icon(GraduationCap), car: icon(Car), plane: icon(Plane), map: icon(MapShape), compass: icon(Compass),
 };
 
 export const PlusIcon = icon(Plus);
@@ -36,7 +44,7 @@ export const GripIcon = icon(GripVertical);
 /** Each action of a session on its own in its thread, with its diff or what it gave back (Preferences.detailedActions). */
 export const DiffIcon = icon(FileDiff);
 export const ColumnsIcon = icon(Columns2);
-export const PanelRightIcon = icon(PanelRight);
+export const OverviewIcon = icon(SquareMenu);
 export const FailedIcon = icon(CircleX);
 export const QuestionIcon = icon(CircleHelp);
 export const ToolIcon = icon(Wrench);
@@ -46,8 +54,6 @@ export const SessionsIcon = icon(MessagesSquare);
 export const MachineIcon = icon(Server);
 
 export const FilterIcon = icon(ListFilter);
-export const FoldListIcon = icon(PanelLeftClose);
-export const UnfoldListIcon = icon(PanelLeftOpen);
 export const InfoIcon = icon(Info);
 export const PagesIcon = icon(AppWindow);
 /** The floating windows docked back in the grid. */
@@ -73,6 +79,7 @@ export const SearchIcon = icon(Search);
 export const ChevronUpIcon = icon(ChevronUp);
 export const ChevronDownIcon = icon(ChevronDown);
 export const CheckIcon = icon(Check);
+export const OfficialIcon = icon(BadgeCheck);
 export const CloseIcon = icon(X);
 export const PencilIcon = icon(Pencil);
 export const StarIcon = icon(Star);
@@ -80,7 +87,23 @@ export const PowerIcon = icon(Power);
 /** A session's browser (BrowserView). */
 export const GlobeIcon = icon(Globe);
 export const PipIcon = icon(PictureInPicture2);
+/** An iOS simulator's buttons (SimulatorView). */
+export const HomeIcon = icon(House);
+/** Android's own drawing of its Back, laid on its side by the bar (cp-sim__back) */
+export const AndroidBackIcon = icon(Triangle);
+export const RotateDeviceIcon = icon(RotateCwSquare);
+export const CaptureIcon = icon(Camera);
+export const TabletIcon = icon(Tablet);
 export const CursorIcon = icon(MousePointer2);
+/** The simulator's settings and its other buttons (SimulatorSettings). */
+export const AppearanceIcon = icon(SunMoon);
+export const ElementsIcon = icon(ScanText);
+export const FilmIcon = icon(Video);
+export const PlaceIcon = icon(MapPin);
+export const ContrastIcon = icon(Contrast);
+export const TextSizeIcon = icon(ALargeSmall);
+export const QuieterIcon = icon(Volume1);
+export const OpenAppsIcon = icon(SquareStack);
 /** The apps of the Mac (ComputerView). */
 export const MacAppsIcon = icon(Monitor);
 /** A window taken out of Open Space (src/state/out.ts): out, back in, kept over the other apps or not. */
@@ -93,6 +116,9 @@ export const ShieldOffIcon = icon(ShieldOff);
 export const KeyIcon = icon(KeyRound);
 export const LockIcon = icon(Lock);
 export const UndoIcon = icon(Undo2);
+export const ForkIcon = icon(Split);
+export const ForwardIcon = icon(Forward);
+export const QuoteIcon = icon(TextQuote);
 /** a trigger that runs once, a deleted one put back */
 export const OnceIcon = icon(CalendarCheck);
 export const RestoreIcon = icon(ArchiveRestore);
@@ -158,10 +184,12 @@ export const RefreshIcon = icon(RotateCw);
 /* The search palette and the settings: one icon per kind of result, per section and per row. */
 export const CostIcon = icon(CircleDollarSign);
 export const KeyboardIcon = icon(Keyboard);
+export const PinchIcon = icon(Shrink);
 export const NotesIcon = icon(NotebookPen);
 export const MessageIcon = icon(MessageSquareText);
 export const ChartIcon = icon(ChartColumn);
 export const ClockIcon = icon(Clock);
+export const HistoryIcon = icon(History);
 export const FolderIcon = icon(Folder);
 export const FolderOpenIcon = icon(FolderOpen);
 export const NewFolderIcon = icon(FolderPlus);
@@ -213,6 +241,7 @@ export const InstructionsOffIcon = icon(FileX);
 export const SkillOffIcon = icon(LightbulbOff);
 export const MemoryOffIcon = icon(BookX);
 export const InboxIcon = icon(Inbox);
+export const UnreadIcon = icon(CircleCheck);
 export const PeakIcon = icon(Zap);
 export const ChevronLeftIcon = icon(ChevronLeft);
 export const ChevronRightIcon = icon(ChevronRight);
@@ -220,11 +249,15 @@ export const ChevronRightIcon = icon(ChevronRight);
 /* A session on a branch of its own (worktrees): its branch, merging it, a pull request, keeping it, the cleaning panel. */
 export const BranchIcon = icon(GitBranch);
 export const MergeIcon = icon(GitMerge);
+export const CommitIcon = icon(GitCommitHorizontal);
 export const PullRequestIcon = icon(GitPullRequest);
 export const PullRequestDraftIcon = icon(GitPullRequestDraft);
 export const PullRequestClosedIcon = icon(GitPullRequestClosed);
 /** stop watching a pull request */
 export const UnwatchIcon = icon(EyeOff);
+/** The pages of the rail: choosing those it shows, taking one off. */
+export const RailIcon = icon(PanelLeft);
+export const RailHideIcon = icon(PanelLeftDashed);
 export const KeepIcon = icon(Archive);
 export const CleanIcon = icon(Eraser);
 

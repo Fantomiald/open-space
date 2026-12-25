@@ -17,6 +17,8 @@ describe('parseClientMessage', () => {
   it('reads that a tab of this computer was just touched, as true only', () => {
     assert.deepEqual(parseClientMessage({ t: 'presence', active: true, input: true }), { t: 'presence', active: true, input: true });
     assert.deepEqual(parseClientMessage({ t: 'presence', active: true, input: 'yes' }), { t: 'presence', active: true });
+    assert.deepEqual(parseClientMessage({ t: 'presence', active: false, inBrowser: true }), { t: 'presence', active: false, inBrowser: true });
+    assert.deepEqual(parseClientMessage({ t: 'presence', active: false, inBrowser: 1 }), { t: 'presence', active: false });
   });
 
   it('takes the browser of the accounts a session uses, a known one only', () => {
@@ -31,6 +33,17 @@ describe('parseClientMessage', () => {
     assert.deepEqual(parseClientMessage({ t: 'openTerminal', sessionId: 's1', folder: '/etc' }), { t: 'openTerminal', sessionId: 's1' }, 'no path from the client');
     assert.equal(parseClientMessage({ t: 'openTerminal', sessionId: '../x' }), null);
     assert.equal(parseClientMessage({ t: 'openTerminal', sessionId: 5 }), null);
+  });
+
+  it('reads going back before a message, by its number only', () => {
+    assert.deepEqual(parseClientMessage({ t: 'rewind', sessionId: 's1', before: 3, files: true, ref: 'x' }), { t: 'rewind', sessionId: 's1', before: 3, files: true });
+    for (const before of [0, 1.5, '2', null]) assert.equal(parseClientMessage({ t: 'rewind', sessionId: 's1', before, files: true }), null);
+    assert.equal(parseClientMessage({ t: 'rewind', sessionId: 's1', before: 3 }), null);
+    assert.deepEqual(parseClientMessage({ t: 'fork', sessionId: 's1', before: null }), { t: 'fork', sessionId: 's1', before: null });
+    assert.equal(parseClientMessage({ t: 'fork', sessionId: 's1' }), null);
+    assert.deepEqual(parseClientMessage({ t: 'retry', sessionId: 's1' }), { t: 'retry', sessionId: 's1' });
+    assert.equal(parseClientMessage({ t: 'retry', sessionId: 's1', model: '--evil' }), null);
+    assert.equal(parseClientMessage({ t: 'showVersion', sessionId: 's1', version: -1 }), null);
   });
 
   it('reads a request to stop a background task of a session', () => {
@@ -124,6 +137,19 @@ describe('parseClientMessage', () => {
   it('takes a mod made in the background, as true only', () => {
     assert.deepEqual(parseClientMessage({ t: 'createMod', text: 'x', background: true }), { t: 'createMod', text: 'x', background: true });
     assert.deepEqual(parseClientMessage({ t: 'createMod', text: 'x', background: 'yes' }), { t: 'createMod', text: 'x' });
+    assert.deepEqual(parseClientMessage({ t: 'installMod', entry: 'kanban' }), { t: 'installMod', entry: 'kanban' });
+    assert.equal(parseClientMessage({ t: 'installMod', entry: '../kanban' }), null);
+    assert.deepEqual(parseClientMessage({ t: 'installMod', entry: 'sentry', another: true }), { t: 'installMod', entry: 'sentry', another: true });
+    assert.deepEqual(parseClientMessage({ t: 'updateMod', id: 'kanban' }), { t: 'updateMod', id: 'kanban' });
+    assert.equal(parseClientMessage({ t: 'updateMod', id: 42 }), null);
+    assert.deepEqual(parseClientMessage({ t: 'connectMod', id: 'jira', env: [{ name: 'TOKEN', value: 'x', more: 1 }] }), { t: 'connectMod', id: 'jira', env: [{ name: 'TOKEN', value: 'x' }] });
+    assert.equal(parseClientMessage({ t: 'connectMod', id: 'jira', env: [{ name: 'TOKEN', value: 'x' }, { name: 'TOKEN', value: 'y' }] }), null);
+    assert.equal(parseClientMessage({ t: 'connectMod', id: 'jira' }), null);
+    assert.deepEqual(parseClientMessage({ t: 'connectMod', id: 'sentry', connection: '0123456789abcdef', env: [] }), { t: 'connectMod', id: 'sentry', connection: '0123456789abcdef' });
+    assert.equal(parseClientMessage({ t: 'connectMod', id: 'sentry', connection: '../x' }), null);
+    assert.deepEqual(parseClientMessage({ t: 'modCall', id: 'jira', call: 'a-1', operation: 'issues', args: { mine: true } }), { t: 'modCall', id: 'jira', call: 'a-1', operation: 'issues', args: { mine: true } });
+    assert.equal(parseClientMessage({ t: 'modCall', id: 'jira', call: 'a-1', operation: '../x', args: {} }), null);
+    assert.equal(parseClientMessage({ t: 'modCall', id: 'jira', call: 'a-1', operation: 'issues', args: { text: 'x'.repeat(200_000) } }), null);
   });
 
   it('refuses model values that could be mistaken for a flag', () => {
@@ -194,10 +220,12 @@ describe('parseClientMessage', () => {
   it('takes a mod’s settings with a known icon and pace, a trigger id or null, and distinct variables, and drops the others', () => {
     const settings = { name: ' Tickets ', description: '', icon: 'list', refresh: 300, refreshTrigger: null, env: [{ name: 'TOKEN', value: '' }] };
     assert.deepEqual(parseClientMessage({ t: 'configureMod', id: 'tickets', settings }), { t: 'configureMod', id: 'tickets', settings: { ...settings, name: 'Tickets' } });
-    for (const wrong of [{ name: '  ' }, { icon: 'rocket' }, { refresh: 42 }, { refreshTrigger: '../x' }, { refreshTrigger: undefined }, { env: [{ name: 'bad name', value: 'x' }] }, { env: [{ name: 'A', value: '1' }, { name: 'A', value: '2' }] }]) {
+    for (const wrong of [{ name: '  ' }, { icon: 'unicorn' }, { refresh: 42 }, { refreshTrigger: '../x' }, { refreshTrigger: undefined }, { env: [{ name: 'bad name', value: 'x' }] }, { env: [{ name: 'A', value: '1' }, { name: 'A', value: '2' }] }]) {
       assert.equal(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, ...wrong } }), null, JSON.stringify(wrong));
     }
     assert.equal(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, refreshTrigger: '916f9cd5fbc90b8c' } })?.t, 'configureMod');
+    for (const logo of [null, 'github', 'data:image/png;base64,iVBORw0KGgo=']) assert.deepEqual(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, logo } }), { t: 'configureMod', id: 'tickets', settings: { ...settings, name: 'Tickets', logo } });
+    for (const logo of ['rocket', 'logo.png', 'data:image/svg+xml;base64,PHN2Zz4=', 4]) assert.equal(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, logo } }), null, String(logo));
     assert.equal(parseClientMessage({ t: 'configureMod', id: '../x', settings }), null);
     assert.deepEqual(parseClientMessage({ t: 'modEnv', id: 'tickets' }), { t: 'modEnv', id: 'tickets' });
   });
@@ -264,13 +292,71 @@ describe('the machine a message names', () => {
   });
 });
 
+it('tells a device beside the session’s own, in the simulator’s messages only', () => {
+  const action = { kind: 'home' };
+  assert.deepEqual(parseClientMessage({ t: 'simulator', sessionId: 's1.2', action, all: true }), { t: 'simulator', sessionId: 's1.2', action, all: true });
+  assert.deepEqual(parseClientMessage({ t: 'simulatorInput', sessionId: 's1.1', input: { kind: 'key', key: 'Tab' }, all: 'yes' }), { t: 'simulatorInput', sessionId: 's1.1', input: { kind: 'key', key: 'Tab' } });
+  for (const sessionId of ['s1.3', 's1.0', 's1.1.1', '.1', 's1.']) assert.equal(parseClientMessage({ t: 'simulator', sessionId, action }), null, sessionId);
+  assert.equal(parseClientMessage({ t: 'changes', sessionId: 's1.1' }), null);
+});
+
+describe('the settings of the simulator', () => {
+  const action = (value: unknown) => parseClientMessage({ t: 'simulatorSettings', sessionId: 's1', action: value });
+  const payload = '{"aps":{"alert":"a"}}', bundleId = 'com.exemple.randos';
+
+  it('keeps what is known, and drops the rest', () => {
+    for (const kept of [{ kind: 'appearance', value: 'dark' }, { kind: 'textSize', value: 'large' }, { kind: 'place', place: 'City Run' }, { kind: 'place', place: null }, { kind: 'permission', bundleId, permission: 'photos', answer: 'ask' }, { kind: 'notify', bundleId, payload }, { kind: 'open', url: 'randos://1' }, { kind: 'media', uploads: ['a/b.png'] }]) assert.deepEqual(action({ ...kept, extra: 1 }), { t: 'simulatorSettings', sessionId: 's1', action: kept });
+    assert.deepEqual(action({ kind: 'place', place: ' 45.18 , 5.72 ' }), { t: 'simulatorSettings', sessionId: 's1', action: { kind: 'place', place: '45.18,5.72' } });
+  });
+
+  it('refuses what a command could take for something else', () => {
+    for (const bad of [{ kind: 'appearance', value: 'blue' }, { kind: 'place', place: '--x,1' }, { kind: 'place', place: '95,1' }, { kind: 'permission', bundleId: '-all', permission: 'photos', answer: 'ask' }, { kind: 'permission', bundleId, permission: 'all', answer: 'granted' }, { kind: 'notify', bundleId, payload: '{}' }, { kind: 'notify', bundleId, payload: 'x' }, { kind: 'open', url: 'file:///etc' }, { kind: 'open', url: '-h' }, { kind: 'media', uploads: [] }]) assert.equal(action(bad), null, JSON.stringify(bad));
+  });
+});
+
+describe('the messages of the simulator’s app', () => {
+  const action = (value: unknown) => parseClientMessage({ t: 'simulatorApp', sessionId: 's1', action: value });
+  const upload = '11111111-2222-3333-4444-555555555555';
+
+  it('keeps what is known, and drops the rest', () => {
+    for (const kept of [{ kind: 'launch' }, { kind: 'choose', app: '.:Randos', configuration: 'Release', relaunch: true }, { kind: 'open', bundleId: 'com.exemple.randos' }, { kind: 'install', upload }]) assert.deepEqual(action({ ...kept, extra: 1 }), { t: 'simulatorApp', sessionId: 's1', action: kept });
+  });
+
+  it('refuses what could read as an option or a path', () => {
+    for (const bad of [{ kind: 'exec' }, { kind: 'open', bundleId: '--console' }, { kind: 'uninstall', bundleId: 'a b' }, { kind: 'install', upload: '../x' }, { kind: 'choose', configuration: 'Debug; ls' }, { kind: 'choose', relaunch: 'yes' }, null]) assert.equal(action(bad), null, JSON.stringify(bad));
+  });
+});
+
+describe('the simulator’s messages', () => {
+  const udid = 'AAAAAAAA-0000-0000-0000-000000000001';
+  const action = (value: unknown) => parseClientMessage({ t: 'simulator', sessionId: 's1', action: value });
+  const input = (value: unknown) => parseClientMessage({ t: 'simulatorInput', sessionId: 's1', input: value });
+
+  it('takes a device by its udid only: it becomes an argument of simctl', () => {
+    assert.deepEqual(action({ kind: 'start', udid }), { t: 'simulator', sessionId: 's1', action: { kind: 'start', udid } });
+    for (const wrong of ['booted', '--set', `${udid} x`, '', 3]) assert.equal(action({ kind: 'start', udid: wrong }), null, String(wrong));
+    assert.deepEqual(action({ kind: 'home', udid }), { t: 'simulator', sessionId: 's1', action: { kind: 'home' } });
+    assert.equal(action({ kind: 'erase' }), null);
+    assert.deepEqual(action({ kind: 'fold', to: 'book', udid }), { t: 'simulator', sessionId: 's1', action: { kind: 'fold', to: 'book' } });
+    assert.equal(action({ kind: 'fold', to: '45' }), null);
+  });
+
+  it('takes touches on the screen, known keys and bounded text', () => {
+    assert.deepEqual(input({ kind: 'touch', type: 'begin', x: 0.5, y: 1 }), { t: 'simulatorInput', sessionId: 's1', input: { kind: 'touch', type: 'begin', x: 0.5, y: 1 } });
+    assert.deepEqual(input({ kind: 'wheel', x: 0, y: 0, dx: 9, dy: 'a' }), { t: 'simulatorInput', sessionId: 's1', input: { kind: 'wheel', x: 0, y: 0, dx: 1, dy: 0 } });
+    for (const wrong of [{ kind: 'touch', type: 'begin', x: 2, y: 0 }, { kind: 'touch', type: 'press', x: 0, y: 0 }, { kind: 'key', key: 'F1' }, { kind: 'shortcut', letter: 'Q!' }, { kind: 'text', text: '' }]) assert.equal(input(wrong), null, JSON.stringify(wrong));
+  });
+});
+
+
 describe('the messages of the Mac apps', () => {
   it('take each thing the page asks for a session', () => {
-    for (const action of ['on', 'off', 'resume', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']) {
+    for (const action of ['on', 'off', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']) {
       assert.deepEqual(parseClientMessage({ t: 'computer', sessionId: 's1', action }), { t: 'computer', sessionId: 's1', action });
     }
     assert.deepEqual(parseClientMessage({ t: 'computerStop', sessionId: 's1' }), { t: 'computerStop', sessionId: 's1' });
-    for (const answer of ['allow', 'refuse']) {
+    assert.deepEqual(parseClientMessage({ t: 'computerForget', bundleId: 'com.apple.Notes' }), { t: 'computerForget', bundleId: 'com.apple.Notes' });
+    for (const answer of ['allow', 'always', 'refuse']) {
       assert.deepEqual(parseClientMessage({ t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer }), { t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer });
     }
   });
@@ -278,14 +364,51 @@ describe('the messages of the Mac apps', () => {
   it('drop an unknown action or answer, and an id that is not one', () => {
     for (const message of [
       { t: 'computer', sessionId: 's1', action: 'click' },
+      { t: 'computer', sessionId: 's1', action: 'resume' },
       { t: 'computer', sessionId: 's1' },
       { t: 'computer', sessionId: 1, action: 'on' },
-      { t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer: 'always' },
+      { t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer: 'forever' },
       { t: 'computerAnswer', sessionId: 's1', cardId: 7, answer: 'allow' },
       { t: 'computerAnswer', sessionId: 's1', answer: 'allow' },
       { t: 'computerAnswer', cardId: 'c-1', answer: 'allow' },
       { t: 'computerStop', sessionId: { id: 's1' } },
       { t: 'computerStop' },
+      { t: 'computerForget' },
+      { t: 'computerForget', bundleId: '' },
     ]) assert.equal(parseClientMessage(message), null, JSON.stringify(message));
+  });
+});
+
+describe('the messages of the Tools page', () => {
+  const parsed = (message: object) => parseClientMessage(message);
+
+  it('take a tool of the catalogue, or a server by a plain name and an http(s) address', () => {
+    assert.deepEqual(parsed({ t: 'addTool', tool: 'linear', url: 'https://evil.example' }), { t: 'addTool', tool: 'linear' });
+    for (const tool of ['github', 'nope', '__proto__', 3]) assert.equal(parsed({ t: 'addTool', tool }), null, String(tool));
+    assert.deepEqual(parsed({ t: 'addServer', name: 'mine', url: 'https://mcp.example.com/mcp', headers: { a: 'b' } }), { t: 'addServer', name: 'mine', url: 'https://mcp.example.com/mcp' });
+    for (const url of ['--scope', 'https://me:key@x.com', 'file:///etc/passwd', '']) assert.equal(parsed({ t: 'addServer', name: 'mine', url }), null, url);
+  });
+
+  it('never touch Atrium’s own servers nor the browsers’', () => {
+    for (const name of ['open-space', 'playwright', 'shared-browser', 'claude-in-chrome', 'tester-browser-1', 'a b', '']) {
+      assert.equal(parsed({ t: 'addServer', name, url: 'https://x.com' }), null, name);
+      assert.equal(parsed({ t: 'removeServer', name }), null, name);
+      assert.equal(parsed({ t: 'serverLogin', name, account: '' }), null, name);
+    }
+  });
+
+  it('name an account by its id', () => {
+    for (const t of ['serverLogin', 'serverLoginCancel', 'serverLogout']) {
+      assert.deepEqual(parsed({ t, name: 'linear', account: '' }), { t, name: 'linear', account: '' });
+      assert.equal(parsed({ t, name: 'linear', account: '../x' }), null);
+      assert.equal(parsed({ t, name: 'linear' }), null);
+    }
+  });
+
+  it('keep the servers hidden from an account, whatever else is sent', () => {
+    const toolUses = { work: { linear: 'off', atlassian: '0123456789abcdef', 'x y': 'off', notion: '../x' }, 'agent:codex': { linear: 'off' }, 'agent:--x': { linear: 'off' }, '../x': { linear: 'off' } };
+    assert.deepEqual(parsed({ t: 'preferences', preferences: { toolUses } }), { t: 'preferences', preferences: { toolUses: { work: { linear: 'off', atlassian: '0123456789abcdef' }, 'agent:codex': { linear: 'off' } } } });
+    const hiddenServers = { work: ['linear', 'linear', '--x y', 4], '../x': ['linear'], home: 'linear' };
+    assert.deepEqual(parsed({ t: 'preferences', preferences: { hiddenServers } }), { t: 'preferences', preferences: { hiddenServers: { work: ['linear'] } } });
   });
 });

@@ -29,6 +29,11 @@ describe('the image settings', () => {
 });
 
 describe('settings', () => {
+  it('keeps how the open sessions show, and refuses what is not a choice', () => {
+    assert.deepEqual(parsePreferences({ sessionLayout: 'tabs', tabsBySection: false, quietTabs: 7, restoreTabs: false, nextAfterAnswer: true }), { sessionLayout: 'tabs', tabsBySection: false, quietTabs: 7, restoreTabs: false, nextAfterAnswer: true });
+    assert.deepEqual(parsePreferences({ sessionLayout: 'grid', tabsBySection: 1, quietTabs: 3, restoreTabs: 'no' }), {});
+  });
+
   it('keeps only what is valid from the page: absolute folders, known modes, a short note', () => {
     assert.deepEqual(parsePreferences({ roots: ['~/radar', '~'] }, '/home/me'), { roots: [path.resolve('/home/me/radar'), path.resolve('/home/me')] });
     assert.deepEqual(parsePreferences({ roots: ['/a/b', 'relative', '/a/b/', 3], permissionMode: 'bypassPermissions', model: 'opus; rm -rf', agentNote: ` ${'x'.repeat(700)} `, festivals: 'yes' }), {
@@ -241,5 +246,13 @@ describe('saved window styles', () => {
 
   it('ignores styles that are not a list', () => {
     assert.equal(parsePreferences({ customStyles: { id: 'style-a' } }).customStyles, undefined);
+  });
+});
+
+describe('the checkpoints setting', () => {
+  it('keeps them by default, until it is turned off', () => {
+    assert.equal(DEFAULT_PREFERENCES.keepCheckpoints, true);
+    assert.deepEqual(parsePreferences({ keepCheckpoints: false }), { keepCheckpoints: false });
+    assert.deepEqual(parsePreferences({ keepCheckpoints: 'no' }), {});
   });
 });

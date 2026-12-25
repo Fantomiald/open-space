@@ -76,8 +76,7 @@ describe('the files of a machine that is not to be trusted', () => {
     front = await laptop({
       find: (id) => (id === ID ? { name: 'box', address: 'https://box.example.ts.net', cookie: MACHINE_COOKIE, online } : undefined),
       dial: () => net.connect(port, '127.0.0.1'),
-      // less, and a busy computer looks like a machine that does not answer
-      answerMs: 1000,
+      answerMs: 100,
     });
   });
   beforeEach(() => {
@@ -228,7 +227,7 @@ describe('the files of a machine that is not to be trusted', () => {
       res.writeHead(200, { 'Content-Type': 'text/html' });
       res.write('--frame 1');
       // later than the time given to answer: a still page sends nothing for long
-      setTimeout(() => res.write('--frame 2'), 1250);
+      setTimeout(() => res.write('--frame 2'), 250);
     };
     const view = front.open(at(`browser/${ID}_s1/view?lane=2&v=7`), { headers: { 'Sec-Fetch-Dest': 'image' } });
     const res = await view.answer;

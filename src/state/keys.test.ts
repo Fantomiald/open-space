@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { StoredKey } from '../../shared/secrets.ts';
-import { isStale, projectChoices, sortKeys, STALE_AFTER_MS } from './keys.ts';
+import { isLinked, isStale, linkableKeys, projectChoices, sortKeys, STALE_AFTER_MS } from './keys.ts';
 
 const key = (name: string, scope: StoredKey['scope'], owner?: string, lastUsed?: number): StoredKey => ({ id: `${name}-${scope}-${owner ?? ''}`, name, scope, ...(owner ? { owner } : {}), usedIn: [], ...(lastUsed !== undefined ? { lastUsed: { at: lastUsed, by: 'Morgane' } } : {}) });
 
@@ -21,5 +21,17 @@ describe('Settings > Keys', () => {
 
   it('offers the projects of the sessions and of the keys, once each', () => {
     assert.deepEqual(projectChoices(['/repo/app', undefined, '/repo/app'], keys), ['/repo/app', '/repo/other']);
+  });
+
+  it('offers a trigger the keys for every session and of its project, those it can read', () => {
+    const names = (project?: string) => linkableKeys([...keys, { ...key('D', 'all'), unreadable: true }], project).map((each) => each.name);
+    assert.deepEqual(names('/repo/app'), ['A', 'B']);
+    assert.deepEqual(names(), ['A']);
+  });
+
+  it('tells the linked key from another of the same name', () => {
+    const links = [{ name: 'A', scope: 'project' as const, project: '/repo/app' }];
+    assert.equal(isLinked(key('A', 'project', '/repo/app'), links), true);
+    assert.equal(isLinked(key('A', 'all'), links), false);
   });
 });

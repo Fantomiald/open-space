@@ -20,6 +20,12 @@ export function useTeamFace(_teamId: string, members: readonly TeamFace[] = NO_F
 
 const STATUS_ICONS: Partial<Record<Exclude<Status, null>, () => ReactNode>> = { working: StartingIcon, compacting: StartingIcon, paused: PauseIcon, permission: PermissionIcon, question: QuestionIcon, finished: ReadyIcon, error: FailedIcon };
 
+/** A session's state as an icon alone, in its colour (a tab, a menu). */
+export function StatusMark({ status, label }: { status: Status; /** said by a screen reader */ label: string }) {
+  const icon = status ? STATUS_ICONS[status] : undefined;
+  return icon ? <span className="cp-status-mark" data-status={status} role="img" aria-label={label}>{icon()}</span> : null;
+}
+
 export function StatusPin({ status, resting = false, label, tile = false }: { status: Status; resting?: boolean; label?: string; tile?: boolean }) {
   const icon = tile && status ? STATUS_ICONS[status] : undefined;
   return (

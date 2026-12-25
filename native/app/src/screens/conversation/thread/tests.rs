@@ -978,6 +978,7 @@ fn a_thread_of_an_agent_opens_from_its_line_and_the_conversation_comes_back() {
     assert!(tree(&mut rt).contains("One more thing."));
     find_in(&mut rt, "one more");
     assert_eq!(count(&rt), "1 of 1");
+    assert!(tree(&mut rt).contains(atrium_core::words::t().focus.panel_chat), "the way back says what the page says");
     tap(&mut rt, "thread-back");
     assert!(tree(&mut rt).contains("I wait for her."));
     assert_eq!(count(&rt), "No results", "the bar stays, on what is read now");

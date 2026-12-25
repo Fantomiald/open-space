@@ -1,5 +1,4 @@
 // Writes the native window's words (native/core/src/words/) from src/i18n/, the page's, which stay the only source.
-// While native/main-ahead.txt is there, they are main's src/i18n/ (see ahead.ts), and the words of KEPT this branch's.
 //
 //   node native/tools/convert-words.ts            writes fr.rs, en.rs, words.rs and compare.rs
 //   node native/tools/convert-words.ts --check    fails when they are behind src/i18n
@@ -11,71 +10,11 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { type ESTree, parseSync } from 'vite';
-import { ahead } from './ahead.ts';
 
-/** This branch: its page, and the files written here. */
+/** The repository: the page the words are read from, and the files written here. */
 const ROOT = new URL('../../', import.meta.url);
-/** The page the words are read from. */
-const PAGE = pathToFileURL(`${ahead()}/`);
-/**
- * The words main took away that screens not carried over yet still use, read from this branch's page. The change that
- * carries a screen over takes its words off.
- */
-const KEPT = [
-  'session.detail.changesTitle',
-  'session.feed.filesTab',
-  'session.feed.browserTab',
-  'session.feed.pagesTab',
-  'session.feed.flowTab',
-  'session.pages.wrongLink',
-  'settings.devices.step1',
-  'settings.devices.step2',
-  'settings.devices.waiting',
-  'settings.devices.add',
-  'settings.devices.addComputer',
-  'settings.devices.compareComputer',
-  'settings.devices.linkingComputer',
-  'settings.devices.kinds',
-  'settings.devices.missingStep',
-  'settings.devices.hideLink',
-  'settings.devices.orOpenLink',
-  'settings.devices.compare',
-  'settings.devices.linking',
-  'settings.devices.columns',
-  'settings.devices.emptyTitle',
-  'settings.devices.empty',
-  'settings.machines.add',
-  'settings.machines.link',
-  'settings.machines.cancel',
-  'settings.machines.save',
-  'settings.prefs.sections.machines',
-  'settings.prefs.keywords.machines',
-  'settings.prefs.intros.machines',
-  'mods.heading',
-  'mods.open',
-  'mods.draft',
-  'mods.openTitle',
-  'mods.newPlaceholder',
-  'mods.newHint',
-  'mods.settingsView.back',
-  'mods.settingsView.buttonRunAny',
-  'mods.settingsView.buttonRunNone',
-  'showcase.whatsNew.releases.2.7',
-  'focus.panelOpen',
-  'focus.tabs.thread',
-  'focus.tabs.agents',
-  'focus.agentsOpen',
-  'focus.pullRequestOpen',
-  'focus.reviews',
-  'computer.noApp',
-  'computer.resume',
-  'computer.card.title',
-  'computer.card.means',
-  'computer.card.meansOnce',
-  'computer.card.reasons.unidentified',
-];
 const LANGUAGES = ['fr', 'en'] as const;
 /** The words of the pages a phone opens, which the app keeps apart from the rest. */
 const APART = ['link', 'offline'];
@@ -138,36 +77,6 @@ async function read(page: URL, name: string): Promise<Language> {
   const values: Values = { ...(await load(page, `src/i18n/${name}/index.ts`))[name] };
   for (const area of APART) values[area] = (await load(page, `src/i18n/${name}/${area}.ts`))[area];
   return { name, values, modules: Object.fromEntries(Object.keys(values).map((area) => [area, parse(page, name, area)])) };
-}
-
-/** The file each kept text is written in, under what it is written as. */
-const keptFrom = new WeakMap<ESTree.Expression, Module>();
-
-/** Puts a word this branch's page has, and the one read does not, beside the others. */
-function keep(dotted: string, language: Language, branch: Language) {
-  const [area, ...keys] = dotted.split('.');
-  const module = branch.modules[area];
-  let [values, node] = [language.values[area] as Values, language.modules[area].words];
-  let [ours, theirs] = [branch.values[area] as Values, module.words];
-  let rest = keys.join('.');
-  while (rest) {
-    // a key may have a dot of its own (a version of the releases)
-    const whole = theirs.properties.some((each) => each.type === 'Property' && keyOf(each) === rest);
-    const key = whole ? rest : rest.split('.')[0];
-    rest = rest.slice(key.length + 1);
-    const property = theirs.properties.find((each): each is ESTree.ObjectProperty => each.type === 'Property' && keyOf(each) === key);
-    if (!property) throw new Error(`${dotted} is in no ${language.name} page: take it off KEPT`);
-    const value = unwrap(property.value as ESTree.Expression);
-    if (!(key in values)) {
-      values[key] = ours[key];
-      node.properties.push(property);
-      keptFrom.set(value, module);
-      return;
-    }
-    const there = written(language.modules[area], node).get(key) as ESTree.ObjectExpression;
-    [values, node, ours, theirs] = [values[key] as Values, there, ours[key] as Values, value as ESTree.ObjectExpression];
-  }
-  throw new Error(`${dotted} is main's: take it off KEPT`);
 }
 
 /** The plain texts of both languages as this system words them: the script runs itself once for each. */
@@ -878,15 +787,13 @@ function filled(entries: Entry[], node: ESTree.ObjectExpression, at: Read): stri
     const entry = entries.find((each) => each.key === key) ?? refuse(at.scope, source, `${[...at.path, key].join('.')} is not in the reference`);
     const inner = pascal(...at.path, key);
     const field = `${snake(key)}:`;
-    const module = keptFrom.get(source);
-    const scope: Scope = module ? { module, names: imported(), used: new Set() } : at.scope;
     if (entry.kind === 'text') return `${field} ${perSystem(at.systems.map((values) => values[key] as string))},`;
     if (entry.kind === 'list') return `${field} ${listOf(entry, at, inner)},`;
     if (entry.kind === 'fn') {
-      const { code, names } = compiled(scope, source as Arrow, entry.params, entry.many);
+      const { code, names } = compiled(at.scope, source as Arrow, entry.params, entry.many);
       return `${field} |${names.join(', ')}| ${code},`;
     }
-    const below = { scope, path: [...at.path, key], systems: at.systems.map((values) => values[key] as Values) };
+    const below = { scope: at.scope, path: [...at.path, key], systems: at.systems.map((values) => values[key] as Values) };
     return `${field} ${filled(entry.entries, source as ESTree.ObjectExpression, below)},`;
   });
   return `${name} {\n${fields.join('\n')}\n}`;
@@ -1010,12 +917,7 @@ if (asked === '--plain') {
 }
 const languages: Language[] = [];
 for (const name of LANGUAGES) {
-  const language = await read(PAGE, name);
-  if (KEPT.length) {
-    const branch = await read(ROOT, name);
-    for (const dotted of KEPT) keep(dotted, language, branch);
-  }
-  languages.push(language);
+  languages.push(await read(ROOT, name));
 }
 const [reference] = languages;
 const dictionary = Object.entries(reference.values).map(([area, values]): Entry => {
@@ -1027,16 +929,14 @@ if (asked === '--plain') {
   // the functions are left out by JSON itself
   process.stdout.write(JSON.stringify(Object.fromEntries(languages.map((language) => [language.name, language.values]))));
 } else if (asked === '--values') {
-  // a kept text counts with the `plural` of its own page
-  const pages = await Promise.all([PAGE, ROOT].map((page) => load(page, 'src/i18n/index.ts')));
+  const page = await load(ROOT, 'src/i18n/index.ts');
   const all = languages.map((language) => {
     // `plural` counts as the language shown does
-    for (const page of pages) page.setLanguage(language.name);
+    page.setLanguage(language.name);
     return [language.name, texts(dictionary, language.values, [])];
   });
   process.stdout.write(JSON.stringify(Object.fromEntries(all)));
 } else if (asked === '--check' || asked === undefined) {
-  if (KEPT.length) console.log([`kept for screens not carried over yet (${KEPT.length}):`, ...KEPT].join('\n  '));
   const systems = SYSTEMS.map(plainOn);
   const made: [string, string][] = [
     ['words', wordsFile(dictionary)],

@@ -1,22 +1,19 @@
 // A throwaway Atrium with made up data and one demo mod, to run the native window against. Ctrl+C removes it.
 //
-//   node native/tools/serve.ts [number of sessions] [--every-change] [--ahead]
+//   node native/tools/serve.ts [number of sessions] [--every-change]
 //
 // The first conversation has changed files; --every-change adds a binary one, one outside git and one too long.
-// --ahead: the server and the page of the commit of main that native/main-ahead.txt names (see ahead.ts).
-import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { seed } from '../../scripts/bench/seed.ts';
 import { startServer } from '../../scripts/bench/server.ts';
-import { type Throwaway, throwaway } from '../../scripts/bench/throwaway.ts';
-import { ahead } from './ahead.ts';
+import { throwaway } from '../../scripts/bench/throwaway.ts';
 import { seedChanges } from './changes.ts';
 
 /** the pipelines and the open conversations of the made up data take this many */
 const FEWEST = 130;
-const { values: asked, positionals } = parseArgs({ options: { ahead: { type: 'boolean' }, 'every-change': { type: 'boolean' } }, allowPositionals: true });
+const { values: asked, positionals } = parseArgs({ options: { 'every-change': { type: 'boolean' } }, allowPositionals: true });
 const count = Number(positionals[0] ?? 2300);
 if (!Number.isInteger(count) || count < FEWEST) throw new Error(`the number of sessions is a whole number, ${FEWEST} or more`);
 
@@ -71,18 +68,6 @@ function release(office: string) {
   writeFileSync(file, JSON.stringify({ teams: [team, ...teams], runs: [run, ...runs] }));
 }
 
-/** The server sends the page built in its folder: nobody else builds the one of the commit that is ahead. */
-async function buildPage(here: Throwaway, project: string) {
-  if (existsSync(path.join(project, 'dist', 'index.html'))) return;
-  console.error('building the page of the commit that is ahead');
-  const vite = here.run(process.execPath, [path.join(project, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'error', '--outDir', 'dist.part', '--emptyOutDir'], { cwd: project, stdio: 'inherit' });
-  const [code] = await once(vite, 'exit');
-  if (code !== 0) throw new Error('the build of the page failed');
-  // whole or not at all, for a run stopped on the way
-  rmSync(path.join(project, 'dist'), { recursive: true, force: true });
-  renameSync(path.join(project, 'dist.part'), path.join(project, 'dist'));
-}
-
 const here = throwaway();
 try {
   // git names a file by its real path, and macOS reaches its temporary folder through a link
@@ -94,9 +79,7 @@ try {
   writeFileSync(path.join(mod, 'mod.json'), JSON.stringify({ name: 'Demo', description: 'Says what the window gave it', icon: 'chart', width: 320, height: 400 }));
   writeFileSync(path.join(mod, 'index.html'), MOD_PAGE);
   release(data.office);
-  const project = asked.ahead ? ahead() : path.join(import.meta.dirname, '..', '..');
-  if (asked.ahead) await buildPage(here, project);
-  const server = await startServer(here, project, data);
+  const server = await startServer(here, path.join(import.meta.dirname, '..', '..'), data);
   console.log(`A throwaway Atrium with ${count} made up sessions, two pipelines and a demo mod is running. Ctrl+C removes it.
 
 Its data is under ${here.root}. In another terminal, from the root of the repository:

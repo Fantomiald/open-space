@@ -3,13 +3,14 @@ import { LANGUAGES, type Language } from '../../shared/i18n.ts';
 import { isAutomataFolder } from '../../shared/automata.ts';
 import { isFullPath } from '../../shared/paths.ts';
 import { hooksAddressOf } from '../../shared/triggers.ts';
+import { AgreedAppsRow } from './AgreedAppsRow.tsx';
 import { keptSiteOf, keptSitesOf } from '../../shared/browser.ts';
 import { TERMINAL_MODES, type TerminalKind, type TerminalMode } from '../../shared/terminal.ts';
 import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, agentClis, agentOn, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, SESSION_LAYOUTS, QUIET_TABS_DAYS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, GIT_STYLES, agentClis, agentOn, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars, homeRelative } from '../lib/format.ts';
@@ -17,7 +18,9 @@ import { modeLabel, models } from '../state/labels.ts';
 import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
-import { ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MachineIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon } from './Icons.tsx';
+import {
+  ActivityIcon, ColumnsIcon, HistoryIcon, NextIcon, TextSizeIcon, PencilIcon, PullRequestIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, UndoIcon, WebhookIcon, PagesIcon,
+} from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
 import { AppUpdateAction, CheckButton } from './AppUpdateAction.tsx';
@@ -30,7 +33,6 @@ import { AccessGroup, ConnectionsGroups, ForgesGroup } from './ConnectionsPage.t
 import { Switch } from './Switch.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { KeysPanel } from './KeysPanel.tsx';
-import { MachinesPanel } from './MachinesPanel.tsx';
 import { LogsPanel, LogsTools } from './LogsPanel.tsx';
 import { DevicesPanel } from './DevicesPanel.tsx';
 import { PushPhoneRow } from './PushPhoneRow.tsx';
@@ -44,6 +46,7 @@ import { markStarred } from './StarPrompt.tsx';
 import { agentName } from '../state/agent-name.ts';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
+import { MERGE_METHODS } from '../../shared/git.ts';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
@@ -52,15 +55,15 @@ export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 const ACCOUNT_ROWS: ReadonlySet<string> = new Set([...BUILT_IN_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)]), 'agents', 'defaultProvider', 'providerFallback', 'providerFallbackOrder', 'imageAgent', 'imageRelay']);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, machines: MachineIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, git: BranchIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
 const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs']);
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
-  ['sessions', ['sessions', 'tags', 'claude', 'folders']],
-  ['access', ['accounts', 'keys', 'devices', 'machines', 'connections']],
+  ['sessions', ['sessions', 'tags', 'git', 'claude', 'folders']],
+  ['access', ['accounts', 'keys', 'devices', 'connections']],
   ['follow', ['usage', 'logs', 'about']],
 ];
 
@@ -68,14 +71,15 @@ type Group = keyof typeof t.settings.prefs.groups;
 /** The rows of each section, by group, in the order shown. */
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
-  sessions: [['defaults', ['maxLive', 'model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'absenceRecap', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  sessions: [['defaults', ['maxLive', 'model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'nextAfterAnswer', 'absenceRecap', 'pipelineNews']], ['branches', ['isolate']], ['checkpoints', ['keepCheckpoints']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ...(IS_MAC ? [['computer', ['computerApps']] as const] : []), ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule']], ['byTag', ['sectionsByTag']]],
+  git: [['commits', ['gitSuggest', 'gitStyle', 'gitRule']], ['pullRequests', ['gitReview', 'gitPullRule', 'gitMerge']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
   ],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
-  office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'aquarium', 'reduceMotion']]],
+  office: [['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs']], ['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'aquarium', 'reduceMotion']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess', 'tailscaleTrust']]],
   about: [['appearance', ['version', 'claude', 'links', 'star', 'dockApp']]],
@@ -134,7 +138,7 @@ function SettingsToc({ scroller, section }: { scroller: RefObject<HTMLDivElement
     if (!root) return;
     const found = () => [...root.querySelectorAll<HTMLElement>(TOC_HEADINGS)];
     const read = () => {
-      const texts = found().map((head) => [...head.childNodes].filter((node) => !(node instanceof HTMLElement && node.matches('.cp-devices__step-number'))).map((node) => node.textContent).join('').trim());
+      const texts = found().map((head) => [...head.childNodes].filter((node) => !(node instanceof HTMLElement && node.matches('.cp-devices__tools'))).map((node) => node.textContent).join('').trim());
       const next = texts.map((text, at) => ({ text, id: `${text}#${texts.slice(0, at).filter((other) => other === text).length}` }));
       setHeads((current) => (current.map((head) => head.id).join('\n') === next.map((head) => head.id).join('\n') ? current : next));
     };
@@ -214,7 +218,7 @@ function SettingsEditor() {
   const search = useRef<HTMLInputElement>(null);
   const accountCount = useSessions((s) => s.accounts.length + Object.keys(s.workerStatus).length);
   const keyCount = useSessions((s) => s.keys.keys.length);
-  const deviceCount = useSessions((s) => s.devices.devices.length);
+  const deviceCount = useSessions((s) => s.devices.devices.length + Object.keys(s.machines).length);
   const outdated = useSessions(selectOutdatedCount);
   const news = appUpdate?.state === 'ready' || appUpdate?.state === 'downloading' || outdated > 0;
   const counts: Partial<Record<SettingsSection, number>> = { accounts: accountCount, keys: keyCount, devices: deviceCount };
@@ -529,6 +533,11 @@ function SettingsEditor() {
           <Switch checked={draft.absenceRecap} onChange={(absenceRecap) => change({ absenceRecap })} label={rows.absenceRecap.title} />
         </Row>
       );
+      case 'nextAfterAnswer': return (
+        <Row key={id} id={id} flash={flash} icon={<NextIcon />} title={rows.nextAfterAnswer.title} hint={rows.nextAfterAnswer.hint}>
+          <Switch checked={draft.nextAfterAnswer} onChange={(nextAfterAnswer) => change({ nextAfterAnswer })} label={rows.nextAfterAnswer.title} />
+        </Row>
+      );
       case 'pipelineNews': return (
         <Row key={id} id={id} flash={flash} icon={<PipelineIcon />} title={rows.pipelineNews.title} hint={rows.pipelineNews.hint}>
           <Switch checked={draft.pipelineNews} onChange={(pipelineNews) => change({ pipelineNews })} label={rows.pipelineNews.title} />
@@ -554,6 +563,26 @@ function SettingsEditor() {
           <Switch checked={draft.autoTag} onChange={(autoTag) => change({ autoTag })} label={rows.autoTag.title} />
         </Row>
       );
+      case 'sessionLayout': return (
+        <Row key={id} id={id} flash={flash} icon={<ColumnsIcon />} title={rows.sessionLayout.title} hint={rows.sessionLayout.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.sessionLayout} onChange={(sessionLayout) => change({ sessionLayout })} options={SESSION_LAYOUTS.map((layout) => [layout, rows.sessionLayout.options[layout]] as const)} />
+        </Row>
+      );
+      case 'tabsBySection': return draft.sessionLayout !== 'tabs' ? null : (
+        <Row key={id} id={id} flash={flash} icon={<InboxIcon />} title={rows.tabsBySection.title} hint={rows.tabsBySection.hint}>
+          <Switch checked={draft.tabsBySection} onChange={(tabsBySection) => change({ tabsBySection })} label={rows.tabsBySection.title} />
+        </Row>
+      );
+      case 'quietTabs': return draft.sessionLayout !== 'tabs' ? null : (
+        <Row key={id} id={id} flash={flash} icon={<ClockIcon />} title={rows.quietTabs.title} hint={rows.quietTabs.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={String(draft.quietTabs)} onChange={(days) => change({ quietTabs: Number(days) })} options={QUIET_TABS_DAYS.map((days) => [String(days), days ? rows.quietTabs.after(days) : rows.quietTabs.never] as const)} />
+        </Row>
+      );
+      case 'restoreTabs': return draft.sessionLayout !== 'tabs' ? null : (
+        <Row key={id} id={id} flash={flash} icon={<HistoryIcon />} title={rows.restoreTabs.title} hint={rows.restoreTabs.hint}>
+          <Switch checked={draft.restoreTabs} onChange={(restoreTabs) => change({ restoreTabs })} label={rows.restoreTabs.title} />
+        </Row>
+      );
       case 'sectionsByTag': return (
         <Row key={id} id={id} flash={flash} icon={<InboxIcon />} title={rows.sectionsByTag.title} hint={rows.sectionsByTag.hint}>
           <Switch checked={draft.sectionsByTag} onChange={(sectionsByTag) => change({ sectionsByTag })} label={rows.sectionsByTag.title} />
@@ -562,6 +591,31 @@ function SettingsEditor() {
       case 'autoTagRule': return !draft.autoTag ? null : (
         <Row key={id} id={id} flash={flash} wide icon={<TagIcon />} title={rows.autoTagRule.title} hint={rows.autoTagRule.hint}>
           <textarea aria-labelledby={`setting-${id}-title`} rows={2} maxLength={300} value={draft.autoTagRule} onChange={(e) => change({ autoTagRule: e.target.value })} placeholder={rows.autoTagRule.placeholder} />
+        </Row>
+      );
+      case 'gitSuggest': return (
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.gitSuggest.title} hint={rows.gitSuggest.hint}>
+          <Switch checked={draft.gitSuggest} onChange={(gitSuggest) => change({ gitSuggest })} label={rows.gitSuggest.title} />
+        </Row>
+      );
+      case 'gitStyle': return (
+        <Row key={id} id={id} flash={flash} icon={<TextSizeIcon />} title={rows.gitStyle.title} hint={rows.gitStyle.hints[draft.gitStyle]}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.gitStyle} onChange={(gitStyle) => change({ gitStyle })} options={GIT_STYLES.map((style) => [style, rows.gitStyle.options[style]] as const)} />
+        </Row>
+      );
+      case 'gitReview': return (
+        <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows.gitReview.title} hint={rows.gitReview.hint}>
+          <Switch checked={draft.gitReview} onChange={(gitReview) => change({ gitReview })} label={rows.gitReview.title} />
+        </Row>
+      );
+      case 'gitRule': case 'gitPullRule': return (
+        <Row key={id} id={id} flash={flash} wide icon={<PencilIcon />} title={rows[id].title} hint={rows[id].hint}>
+          <textarea aria-labelledby={`setting-${id}-title`} rows={2} maxLength={300} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })} placeholder={rows[id].placeholder} />
+        </Row>
+      );
+      case 'gitMerge': return (
+        <Row key={id} id={id} flash={flash} icon={<PullRequestIcon />} title={rows.gitMerge.title} hint={rows.gitMerge.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.gitMerge} onChange={(gitMerge) => change({ gitMerge })} options={(['', ...MERGE_METHODS] as const).map((method) => [method, method ? t.git.pr.methods[method] : rows.gitMerge.repository] as const)} />
         </Row>
       );
       case 'agentNote': return (
@@ -584,6 +638,11 @@ function SettingsEditor() {
       case 'keptSites': return (
         <Row key={id} id={id} flash={flash} wide icon={<LockIcon />} title={rows.keptSites.title} hint={rows.keptSites.hint}>
           <textarea aria-labelledby={`setting-${id}-title`} rows={3} value={(draft.keptSites ?? []).join('\n')} onChange={(e) => change({ keptSites: e.target.value.split('\n') })} placeholder={rows.keptSites.placeholder} spellCheck={false} autoCapitalize="none" />
+        </Row>
+      );
+      case 'keepCheckpoints': return (
+        <Row key={id} id={id} flash={flash} icon={<UndoIcon />} title={rows.keepCheckpoints.title} hint={rows.keepCheckpoints.hint}>
+          <Switch checked={draft.keepCheckpoints !== false} onChange={(keepCheckpoints) => change({ keepCheckpoints })} label={rows.keepCheckpoints.title} />
         </Row>
       );
       case 'autoPip': return (
@@ -704,6 +763,7 @@ function SettingsEditor() {
           <a className="cp-button" href={REPOSITORY} target="_blank" rel="noreferrer" onClick={markStarred}><StarIcon />{rows.star.action}</a>
         </Row>
       );
+      case 'computerApps': return onDevice ? null : <AgreedAppsRow key={id} id={id} flash={flash} />;
       case 'dockApp': return !IS_MAC || onDevice ? null : (
         <Row key={id} id={id} flash={flash} icon={<DeskIcon />} title={rows.dockApp.title} hint={<>{rows.dockApp.hint} <code>{rows.dockApp.command}</code></>}>{null}</Row>
       );
@@ -715,7 +775,6 @@ function SettingsEditor() {
     if (shown === 'usage') return <UsagePanel />;
     if (shown === 'keys') return <KeysPanel />;
     if (shown === 'devices') return limited ? null : <DevicesPanel wanted={draft} change={change} />;
-    if (shown === 'machines') return onDevice ? null : <MachinesPanel />;
     if (shown === 'shortcuts') return <Shortcuts />;
     if (shown === 'logs') return <LogsPanel />;
     const groups = (LAYOUT[shown] ?? []).filter(([, rows]) => rows.some((id) => rowShown(scope, id))).map(([group, rows]) => (

@@ -16,7 +16,7 @@ use super::Settings;
 use crate::{Atrium, Place};
 
 /// Where the page says which rows there are, and what each one changes.
-const INDEX: &str = "src/state/settings-index.ts";
+const INDEX: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/state/settings-index.ts"));
 
 /// Tall enough for a whole section: nothing has to be scrolled to be clicked.
 const TALL: (f32, f32) = (1440.0, 3200.0);
@@ -183,7 +183,7 @@ impl Desk {
 
 /// The rows of a table of the page's index, each with what the page writes for it.
 fn table(name: &str) -> BTreeMap<String, String> {
-    let index = atrium_core::ahead::page(INDEX);
+    let index = INDEX;
     let from = index.find(&format!("const {name}:")).unwrap_or_else(|| panic!("no {name} in the page's index"));
     let text = &index[from..];
     let text = &text[text.find("= {").expect("a table") + 3..text.find("\n};").expect("its end")];

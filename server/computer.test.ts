@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -7,7 +7,8 @@ import { after, afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { ComputerState } from '../shared/computer.ts';
 import { type ComputerOutcome, type ComputerRequest, Computers, type ComputersDeps, findApp, macDriver } from './computer.ts';
-import { DriverError } from './computer-driver.ts';
+import { AgreedApps } from './computer-agreed.ts';
+import { DriverError, type Target } from './computer-driver.ts';
 import { ComputerWatch } from './computer-watch.ts';
 
 // Nothing here touches the Mac: fake-computer.mjs stands in for the driver and for the watcher.
@@ -24,9 +25,12 @@ const APPS = new Map([EDIT, SAFARI, TERMINAL].map((app) => [app.name, app]));
 
 const windowOf = (app: typeof EDIT, pid: number, id: number) =>
   ({ id, pid, bundleId: app.bundleId, owner: app.name, layer: 0, bounds: { x: 100, y: 100, width: 800, height: 600 } });
-/** The fake screen with this app in front. */
-const inFront = (app: typeof EDIT, pid = 601, id = 61) => ({ front: { pid, ...app }, windows: [windowOf(app, pid, id)] });
+const EDITING = windowOf(EDIT, 501, 41);
+const ALL_OPEN = [EDITING, windowOf(SAFARI, 601, 61), windowOf(TERMINAL, 701, 71)];
+/** the user works in this app, a hand on the keyboard */
+const userIn = (app: typeof EDIT) => ({ front: { pid: 501, ...app }, idleMs: 0 });
 
+const MOVES = ['set_window_frame', 'agent_display', 'corner', 'show'];
 let cases = 0;
 /**
  * A Computers over the fake, and what it did. Session `a` is turned on, the others by the test. `wrap` changes the
@@ -47,44 +51,53 @@ async function computer(over: Partial<ComputersDeps> = {}, wrap = (driver: Compu
     support: 'yes',
     host: 'Atrium',
     planMode: () => false,
-    atriumInFront: () => false,
+    atriumInBrowser: () => false,
+    isAtriumPage: (url) => url.startsWith('http://127.0.0.1:4848/'),
+    inTurn: () => true,
+    appNames: async (bundleId) => [...APPS.values()].filter((app) => app.bundleId === bundleId).map(({ name }) => [name, name]),
+    appIcon: async (bundleId) => Buffer.from(bundleId),
+    always: new AgreedApps(path.join(root, String(cases), 'computer-apps.json'), assert.fail),
+    onApps: () => {},
     interrupt: (id) => { interrupted.push(id); },
     onState: (id, state) => { states.set(id, state); },
     findApp: async (name) => { const app = APPS.get(name); return app ? { app } : { close: ['TextEdit'] }; },
     ...over,
-    // no time for the hand to settle, but in the tests about it
-    limits: { settleMs: 0, ...over.limits },
   });
   made.push(mac);
 
   const file = path.join(fake, 'actions.jsonl');
-  const all = (): { tool: string; args: Record<string, unknown>; at?: { x: number; y: number } }[] =>
+  const all = (): { tool: string; args: Record<string, unknown> }[] =>
     existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
   const at = {
     mac, fake, folder, states, interrupted,
     screen: (value: object) => writeFileSync(path.join(fake, 'screen.json'), JSON.stringify(value)),
-    /** what was done on the screen: not the looks, nor the test's own moves of the pointer */
-    done: () => all().filter((each) => each.tool !== 'see' && each.tool !== 'user'),
+    /** what was done in the apps: not the looks, nor where their windows went */
+    done: () => all().filter((each) => !['get_window_state', ...MOVES].includes(each.tool)),
+    moves: () => all().filter((each) => MOVES.includes(each.tool)).map(({ tool, args }) => (tool === 'set_window_frame' ? [args.window_id, args.x, args.y] : args.action ?? tool)),
     tools: () => at.done().map((each) => each.tool),
-    looks: () => all().filter((each) => each.tool === 'see').length,
-    /** the user moves the mouse */
-    move: (x: number, y: number) => appendFileSync(file, `${JSON.stringify({ tool: 'user', at: { x, y } })}\n`),
+    looks: () => all().filter((each) => each.tool === 'get_window_state' && each.args.include_screenshot !== false).length,
     driverPid: (): number => JSON.parse(readFileSync(path.join(fake, 'driver.json'), 'utf8')).pid,
     state: (id = 'a') => mac.state(id)!,
     card: async (id = 'a') => {
       await until(() => !!mac.state(id)?.card);
       return mac.state(id)!.card!;
     },
-    answer: async (answer: 'allow' | 'refuse', id = 'a') => { mac.answer(id, (await at.card(id)).id, answer); },
-    /** turns a session on and has TextEdit agreed and opened */
-    opened: async (id = 'a') => {
+    answer: async (answer: 'allow' | 'always' | 'refuse', id = 'a') => { mac.answer(id, (await at.card(id)).id, answer); },
+    /** turns a session on and has an app agreed and opened */
+    opened: async (id = 'a', app = 'TextEdit') => {
       if (!mac.state(id)?.on) await mac.turnOn(id);
-      const open: ComputerRequest = { kind: 'open', app: 'TextEdit' };
+      const open: ComputerRequest = { kind: 'open', app };
       const opening = mac.act(id, open);
       await at.answer('allow', id);
-      // `waitMs` may run out before the yes, which then serves the same call made again, as an agent does
-      const outcome = await opening;
-      ok(outcome.done === 'waiting' && outcome.for === 'card' ? await mac.act(id, open) : outcome);
+      return at.goneOn(opening, open, id);
+    },
+    /**
+     * What a call whose card was allowed ends with. The programs may take longer to start than a short `waitMs` lasts: the
+     * call is then over before the yes, which serves the same call made again, as an agent does.
+     */
+    goneOn: async (call: Promise<ComputerOutcome>, request: ComputerRequest, id = 'a') => {
+      const outcome = await call;
+      return ok(outcome.done === 'waiting' && outcome.for === 'card' ? await mac.act(id, request) : outcome);
     },
   };
   await mac.turnOn('a');
@@ -156,19 +169,24 @@ describe('the switch and the agreements', () => {
     assert.equal(at.state().phase, 'acting');
     assert.equal(at.state().holder, 'a');
     assert.deepEqual(at.state().app, EDIT);
-    assert.deepEqual(at.done().map(({ tool, args }) => [tool, args]), [['open', ['-b', EDIT.bundleId]]]);
+    assert.deepEqual(opened.controls, [{ element: 0, role: 'Button', label: 'Save', value: '' }, { element: 1, role: 'TextField', label: 'Name', value: 'Ada' }]);
+    assert.deepEqual(at.tools(), ['start']);
 
-    ok(await at.mac.act('a', { kind: 'click', x: 10, y: 20 }));
-    // from the pixels of the picture to the screen's points
-    assert.deepEqual(at.done().at(-1)!.at, { x: 120, y: 140 });
+    const last = () => at.done().at(-1)!.args;
+    ok(await at.mac.act('a', { kind: 'click', at: { x: 10, y: 20 } }));
+    assert.deepEqual([last().x, last().y], [10, 20]);
+    ok(await at.mac.act('a', { kind: 'click', at: { element: 1 } }));
+    assert.match(String(last().element_token), /:3$/);
+    ok(await at.mac.act('a', { kind: 'set', element: 1, text: 'Bob' }));
+    assert.equal(last().value, 'Bob');
     ok(await at.mac.act('a', { kind: 'type', text: 'Héllo 🙂' }));
     assert.equal(at.done().at(-1)!.args.text, 'Héllo 🙂');
     assert.equal(at.done().at(-1)!.args.window_id, 41);
     ok(await at.mac.act('a', { kind: 'press', keys: ['cmd+b'] }));
     ok(await at.mac.act('a', { kind: 'scroll', direction: 'down' }));
     // without a point, the middle of the window
-    assert.deepEqual(at.done().at(-2)!.at, { x: 500, y: 400 });
-    assert.deepEqual(at.tools(), ['open', 'click', 'type', 'press', 'move', 'scroll']);
+    assert.deepEqual([last().x, last().y], [200, 150]);
+    assert.deepEqual(at.tools(), ['start', 'click', 'click', 'set_value', 'type_text', 'hotkey', 'scroll']);
     assert.equal(at.state().card, null);
   });
 
@@ -193,46 +211,150 @@ describe('the switch and the agreements', () => {
     assert.equal(at.state().card?.id, card.id);
   });
 
-  it('asks for the app another one put in front between two actions', async () => {
+  it('goes on in its own app while the user works in another one', async () => {
     const at = await computer();
     await at.opened();
-    at.screen(inFront(SAFARI));
-    const typing = at.mac.act('a', { kind: 'type', text: 'x' });
-    assert.deepEqual((await at.card()).app, SAFARI);
-    assert.deepEqual(at.tools(), ['open']);
-    await at.answer('refuse');
-    assert.equal((await typing).done, 'refused');
-    assert.deepEqual(at.tools(), ['open']);
+    at.screen(userIn(SAFARI));
+    ok(await at.mac.act('a', { kind: 'type', text: 'x' }));
+    assert.equal(at.state().card, null);
+    assert.equal(at.done().at(-1)!.args.window_id, 41);
   });
 
-  it('judges again after the card: the app in front changed meanwhile', async () => {
+  it('acts in nothing before an app was opened', async () => {
     const at = await computer();
-    const typing = at.mac.act('a', { kind: 'type', text: 'x' });
-    const card = await at.card();
-    assert.deepEqual(card.app, EDIT);
-    at.screen(inFront(SAFARI));
-    at.mac.answer('a', card.id, 'allow');
-    await until(() => at.state().card?.app.name === 'Safari');
-    // TextEdit was brought forward, nothing was typed
-    assert.deepEqual(at.tools(), ['open']);
-    await at.answer('refuse');
-    await typing;
+    assert.deepEqual(await at.mac.act('a', { kind: 'look' }), { done: 'blocked', why: 'noApp' });
+    assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'x' }), { done: 'blocked', why: 'noApp' });
   });
 
   it('asks a terminal at each action, for that action only', async () => {
     const at = await computer({ limits: { waitMs: 400 } });
-    at.screen(inFront(TERMINAL));
-    const first = at.mac.act('a', { kind: 'type', text: 'ls' });
+    at.screen({ windows: ALL_OPEN });
+    await at.opened('a', 'Terminal');
+    const ls: ComputerRequest = { kind: 'type', text: 'ls' };
+    const first = at.mac.act('a', ls);
     const card = await at.card();
-    assert.deepEqual({ once: card.once, reason: card.reason }, { once: true, reason: 'terminal' });
+    assert.deepEqual({ app: card.app, once: card.once, reason: card.reason }, { app: TERMINAL, once: true, reason: 'terminal' });
     at.mac.answer('a', card.id, 'allow');
-    ok(await first);
-    assert.deepEqual(at.tools(), ['open', 'type']);
-    assert.equal((await at.mac.act('a', { kind: 'type', text: 'ls' })).done, 'waiting');
+    await at.goneOn(first, ls);
+    assert.deepEqual(at.tools(), ['start', 'type_text']);
+    assert.equal((await at.mac.act('a', ls)).done, 'waiting');
     // the yes to that card is for what was asked, not for another action
     at.mac.answer('a', at.state().card!.id, 'allow');
     assert.equal((await at.mac.act('a', { kind: 'type', text: 'rm' })).done, 'waiting');
-    assert.deepEqual(at.tools(), ['open', 'type']);
+    assert.deepEqual(at.tools(), ['start', 'type_text']);
+  });
+
+  it('says on the card all that the yes covers, with what nobody would see', async () => {
+    const at = await computer({ limits: { waitMs: 300 } });
+    at.screen({ windows: ALL_OPEN });
+    await at.opened('a', 'Terminal');
+    const asked = async (request: ComputerRequest) => {
+      const call = at.mac.act('a', request);
+      const card = await at.card();
+      at.mac.answer('a', card.id, 'refuse');
+      await call;
+      return card.asked;
+    };
+    assert.deepEqual(await asked({ kind: 'type', text: 'ls\r\nrm -rf x\u202e\u200b\n' }), { kind: 'type', text: 'ls\nrm -rf x<U+202E><U+200B>\n' });
+    assert.deepEqual(await asked({ kind: 'set', element: 1, text: 'x\u200b' }), { kind: 'type', text: 'x<U+200B>' });
+    assert.deepEqual(await asked({ kind: 'press', keys: ['return'] }), { kind: 'press', keys: 'return' });
+    assert.deepEqual(await asked({ kind: 'look' }), { kind: 'look' });
+    assert.deepEqual(await asked({ kind: 'click', at: { element: 0 } }), { kind: 'click', button: 'left', double: false, at: { x: 30, y: 20, width: 400, height: 300 } });
+  });
+
+  it('asks about a window that shows Atrium, and about any browser while Atrium is open in one', async () => {
+    const page = { role: 'AXWebArea', label: 'Atrium', url: 'http://127.0.0.1:4848/', actions: [] };
+    for (const text of ['type', 'look'] as const) {
+      const at = await computer({ limits: { waitMs: 300 } });
+      await at.opened();
+      // the page came after the agent's last look
+      at.screen({ elements: [page] });
+      if (text === 'look') await at.mac.act('a', { kind: 'look' });
+      assert.equal((await at.mac.act('a', { kind: 'type', text: 'x' })).done, 'waiting');
+      assert.equal(at.state().card?.reason, 'atrium');
+      assert.deepEqual(at.tools(), ['start']);
+    }
+    const at = await computer({ atriumInBrowser: () => true, limits: { waitMs: 300 } });
+    at.screen({ windows: ALL_OPEN });
+    await at.opened('a', 'Safari');
+    assert.equal((await at.mac.act('a', { kind: 'type', text: 'x' })).done, 'waiting');
+    assert.equal(at.state().card?.reason, 'atrium');
+  });
+
+  it('names on the card every app that bears the identifier the yes is for', async () => {
+    const at = await computer({ appNames: async () => [['Slack', 'Slack']], findApp: async () => ({ app: { bundleId: 'com.tinyspeck.slackmacgap', name: 'Calculator' } }), limits: { waitMs: 300 } });
+    const call = at.mac.act('a', { kind: 'open', app: 'Calculator' });
+    const card = await at.card();
+    assert.deepEqual(card.app, { bundleId: 'com.tinyspeck.slackmacgap', name: 'Slack / Calculator' });
+    at.mac.answer('a', card.id, 'refuse');
+    await call;
+  });
+
+  it('gives the icon of the app it is in or asks for, and of no other', async () => {
+    const at = await computer();
+    assert.equal(await at.mac.icon('a', EDIT.bundleId), null);
+    await at.opened();
+    assert.equal(String(await at.mac.icon('a', EDIT.bundleId)), EDIT.bundleId);
+    assert.equal(await at.mac.icon('a', SAFARI.bundleId), null);
+    assert.equal(await at.mac.icon('b', EDIT.bundleId), null);
+  });
+
+  it('keeps an app agreed to for good, in every session, until it is taken back', async () => {
+    const told: string[][] = [];
+    const at = await computer({ onApps: (apps) => { told.push(apps.map((app) => app.name)); }, limits: { waitMs: 300 } });
+    const open: ComputerRequest = { kind: 'open', app: 'TextEdit' };
+    const opening = at.mac.act('a', open);
+    assert.equal((await at.card()).always, true);
+    await at.answer('always');
+    await at.goneOn(opening, open);
+    at.mac.turnEnded('a');
+    await at.mac.turnOn('b');
+    ok(await at.mac.act('b', { kind: 'open', app: 'TextEdit' }));
+    at.mac.forgetApp(EDIT.bundleId);
+    assert.deepEqual(told, [['TextEdit'], []]);
+    at.screen({});
+    assert.equal((await at.mac.act('b', { kind: 'look' })).done, 'waiting');
+  });
+
+  it('never agrees for good to an app asked each time, nor to one that shares its identifier', async () => {
+    const at = await computer({ limits: { waitMs: 300 } });
+    at.screen({ windows: ALL_OPEN });
+    const open: ComputerRequest = { kind: 'open', app: 'Terminal' };
+    const opening = at.mac.act('a', open);
+    assert.equal((await at.card()).always, false);
+    await at.answer('always');
+    await at.goneOn(opening, open);
+    assert.deepEqual(at.mac.apps(), []);
+
+    const browser = await computer({ limits: { waitMs: 300 } });
+    const surfing = browser.mac.act('a', { kind: 'open', app: 'Safari' });
+    assert.equal((await browser.card()).always, false);
+    await browser.answer('refuse');
+    await surfing;
+
+    const shared = await computer({ appNames: async () => [['TextEdit', 'TextEdit'], ['Other', 'Other']], limits: { waitMs: 300 } });
+    const editing = shared.mac.act('a', { kind: 'open', app: 'TextEdit' });
+    assert.equal((await shared.card()).always, false);
+    await shared.answer('refuse');
+    await editing;
+  });
+
+  it('does nothing once the turn is over', async () => {
+    let turn = true;
+    const at = await computer({ inTurn: () => turn });
+    await at.opened();
+    turn = false;
+    assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'a' }), { done: 'failed', why: 'turnEnded' });
+    assert.deepEqual(at.tools(), ['start']);
+  });
+
+  it('types a long text in parts, whole characters each', async () => {
+    const at = await computer();
+    await at.opened();
+    const text = `${'a'.repeat(199)}😀${'b'.repeat(30)}`;
+    ok(await at.mac.act('a', { kind: 'type', text }));
+    const typed = at.done().filter((each) => each.tool === 'type_text').map((each) => String(each.args.text));
+    assert.deepEqual(typed, [`${'a'.repeat(199)}😀`, 'b'.repeat(30)]);
   });
 
   it('keeps the card when the wait is over, and takes the answer at the next call', async () => {
@@ -246,7 +368,7 @@ describe('the switch and the agreements', () => {
     assert.equal((await at.mac.act('a', open)).done, 'waiting');
     await at.answer('allow');
     ok(await at.mac.act('a', open));
-    assert.deepEqual(at.tools(), ['open']);
+    assert.deepEqual(at.tools(), ['start']);
   });
 
   it('refuses an app it cannot name for sure, with the close ones', async () => {
@@ -261,24 +383,23 @@ describe('the switch and the agreements', () => {
     await at.opened();
     planMode = true;
     ok(await at.mac.act('a', { kind: 'look' }));
-    assert.deepEqual(await at.mac.act('a', { kind: 'click', x: 1, y: 1 }), { done: 'blocked', why: 'planMode' });
-    assert.deepEqual(at.tools(), ['open']);
+    assert.deepEqual(await at.mac.act('a', { kind: 'click', at: { x: 1, y: 1 } }), { done: 'blocked', why: 'planMode' });
+    assert.deepEqual(at.tools(), ['start']);
   });
 
-  it('clicks only inside the picture of the window in front', async () => {
+  it('aims only at what is in the last picture', async () => {
     const at = await computer();
-    at.screen(inFront(SAFARI));
-    const click = { kind: 'click', x: 1, y: 1 } as const;
+    const click = { kind: 'click', at: { x: 1, y: 1 } } as const;
     assert.deepEqual(await at.mac.act('a', click), { done: 'blocked', why: 'noPicture' });
-    at.screen({});
     await at.opened();
     for (const [x, y] of [[-1, 0], [400, 0], [0, 300], [Number.NaN, 0]]) {
-      assert.deepEqual(await at.mac.act('a', { kind: 'click', x, y }), { done: 'blocked', why: 'outside' });
+      assert.deepEqual(await at.mac.act('a', { kind: 'click', at: { x, y } }), { done: 'blocked', why: 'outside' });
     }
+    assert.deepEqual(await at.mac.act('a', { kind: 'click', at: { element: 2 } }), { done: 'blocked', why: 'noElement' });
     // another window of the same app took its place
     at.screen({ windows: [windowOf(EDIT, 501, 42)] });
     assert.deepEqual(await at.mac.act('a', click), { done: 'blocked', why: 'stalePicture' });
-    assert.deepEqual(at.tools(), ['open']);
+    assert.deepEqual(at.tools(), ['start']);
   });
 
   it('says a text is confirmed only when each of its parts was', async () => {
@@ -288,7 +409,7 @@ describe('the switch and the agreements', () => {
       start: async () => {
         const real = await driver.start();
         return Object.assign(real, {
-          type: async ({ text }: { text: string }) => ({ confirmed: text !== 'a' }),
+          type: async (_target: object, text: string) => ({ confirmed: text !== 'a' }),
           press: async () => ({ confirmed: true }),
         });
       },
@@ -299,262 +420,101 @@ describe('the switch and the agreements', () => {
   });
 
   it('judges each part of a text on its own: a tab or a return may lead anywhere', async () => {
-    let judged = 0;
-    let from = Number.POSITIVE_INFINITY;
-    const at = await computer({ atriumInFront: () => { judged += 1; return judged > from; }, limits: { waitMs: 1500 } });
+    let typed = 0;
+    const at = await computer({ limits: { waitMs: 1500 } }, (driver) => ({
+      ...driver,
+      start: async () => {
+        const real = await driver.start();
+        return Object.assign(Object.create(real), {
+          press: async (target: Target, chord: string) => {
+            typed += 1;
+            if (typed === 3) at.screen({ password: true });
+            return real.press(target, chord);
+          },
+        }) as typeof real;
+      },
+    }));
     await at.opened();
     ok(await at.mac.act('a', { kind: 'type', text: 'name\tsecret\r\n' }));
-    assert.deepEqual(at.done().slice(1).map(({ tool, args }) => [tool, args.text ?? args.keys]),
-      [['type', 'name'], ['press', ['tab']], ['type', 'secret'], ['press', ['return']]]);
-    // from the second part on, a page of Atrium is in front: it is asked about, the rest is not typed
-    from = judged + 1;
-    const half = await at.mac.act('a', { kind: 'type', text: 'one\ntwo' });
-    assert.deepEqual(half, { done: 'waiting', for: 'card', holder: 'a', app: EDIT, typed: 3 });
-    assert.equal(at.done().at(-1)!.args.text, 'one');
+    assert.deepEqual(at.done().slice(1).map(({ tool, args }) => [tool, args.text ?? args.key]),
+      [['type_text', 'name'], ['press_key', 'tab'], ['type_text', 'secret'], ['press_key', 'return']]);
+    // the third key leads to a password field: the rest is not typed
+    assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'one\ntwo' }), { done: 'blocked', why: 'password', typed: 3 });
+    assert.equal(at.done().at(-1)!.args.key, 'return');
   });
 });
 
-const ATRIUM = { bundleId: 'io.github.fantomiald.open-space', name: 'Atrium' };
+describe('the screen nobody sees', () => {
+  const taken = ['create', 'corner', [41, 5000, 5040], 'show'];
+  const givenBack = [[41, 100, 100], 'remove'];
 
-/** As a Mac: `open` brings the app in front, and Atrium's page has the focus only while Atrium is there. */
-async function mac(over: Partial<ComputersDeps> = {}) {
-  let show = (_app: typeof EDIT) => {};
-  let front = EDIT;
-  const at = await computer({ atriumInFront: () => front.bundleId === ATRIUM.bundleId, ...over }, (driver) => ({
-    ...driver,
-    start: async () => {
-      const real = await driver.start();
-      return Object.assign(Object.create(real), {
-        open: async (bundleId: string) => {
-          await real.open(bundleId);
-          show([EDIT, TERMINAL, ATRIUM].find((app) => app.bundleId === bundleId)!);
-        },
-      }) as typeof real;
-    },
-  }));
-  show = (app) => { front = app; at.screen(app === EDIT ? {} : inFront(app)); };
-  return Object.assign(at, { show });
-}
-const opens = (at: Awaited<ReturnType<typeof mac>>, from: number) => at.done().slice(from).map(({ tool, args }) => (tool === 'open' ? `open ${(args as unknown as string[]).at(-1)}` : tool));
-
-describe('the user in Atrium: a click or a message is not another app', () => {
-  it('goes on in its app on the next turn, with no card for Atrium', async () => {
-    const at = await mac();
+  it('holds the window while the agent uses it, and gives it back when the turn ends', async () => {
+    const at = await computer();
     await at.opened();
+    ok(await at.mac.act('a', { kind: 'click', at: { element: 0 } }));
+    assert.deepEqual(at.moves(), taken);
     at.mac.turnEnded('a');
-    for (const request of [{ kind: 'type', text: 'two' }, { kind: 'look' }] as const) {
-      at.show(ATRIUM);
-      const from = at.done().length;
-      assert.deepEqual(ok(await at.mac.act('a', request)).app, EDIT);
-      assert.equal(at.state().card, null);
-      assert.deepEqual(opens(at, from).slice(0, 1), [`open ${EDIT.bundleId}`]);
-    }
+    await until(() => at.moves().length === taken.length + givenBack.length);
+    assert.deepEqual(at.moves().slice(taken.length), givenBack);
   });
 
-  it('goes on in its app after “Let it go on”', async () => {
-    const at = await mac();
+  it('gives it back on Stop too, even with an action under way', async () => {
+    const at = await computer();
     await at.opened();
+    const typing = at.mac.act('a', { kind: 'type', text: 'x'.repeat(2000) });
     await pause(300);
-    at.move(900, 700);
+    at.mac.stop('a');
+    await typing;
+    await until(() => at.moves().length === taken.length + givenBack.length);
+  });
+
+  it('gives it back as soon as the user goes to the app, and takes it again once they left', async () => {
+    const at = await computer();
+    await at.opened();
+    at.screen({ front: { pid: 501, ...EDIT } });
+    await until(() => at.moves().length === taken.length + givenBack.length);
+    ok(await at.mac.act('a', { kind: 'type', text: 'x' }));
+    assert.equal(at.moves().length, taken.length + givenBack.length);
+    at.screen({});
+    await pause(300);
+    // a point of the picture taken before the move no longer holds
+    assert.deepEqual(await at.mac.act('a', { kind: 'click', at: { x: 1, y: 1 } }), { done: 'blocked', why: 'stalePicture' });
+    ok(await at.mac.act('a', { kind: 'look' }));
+    ok(await at.mac.act('a', { kind: 'click', at: { x: 1, y: 1 } }));
+  });
+
+  it('is done without when it cannot be had', async () => {
+    const at = await computer({}, (driver) => ({
+      ...driver,
+      start: async () => Object.assign(Object.create(await driver.start()), { addAgentScreen: async () => { throw new DriverError('refused', 'No display.'); } }),
+    }));
+    await at.opened();
+    ok(await at.mac.act('a', { kind: 'click', at: { x: 1, y: 1 } }));
+    assert.deepEqual(at.moves(), ['show']);
+  });
+});
+
+describe('the user in the same app', () => {
+  it('has the agent wait, then go on by itself once they stop', async () => {
+    const at = await computer();
+    await at.opened();
+    at.screen(userIn(EDIT));
+    const typing = at.mac.act('a', { kind: 'type', text: 'x' });
     await until(() => at.state().phase === 'paused');
-    const waiting = at.mac.act('a', { kind: 'type', text: 'second' });
-    at.show(ATRIUM);
-    const from = at.done().length;
-    at.mac.resume();
-    ok(await waiting);
-    assert.deepEqual(opens(at, from), [`open ${EDIT.bundleId}`, 'type']);
+    await pause(300);
+    assert.deepEqual(at.tools(), ['start']);
+    at.screen({ front: { pid: 501, ...EDIT } });
+    ok(await typing);
+    assert.equal(at.state().phase, 'acting');
   });
 
-  it('asks about an app it asks each time by that app’s name', async () => {
-    const at = await mac();
-    const opening = at.mac.act('a', { kind: 'open', app: 'Terminal' });
-    await at.answer('allow');
-    ok(await opening);
-    at.show(ATRIUM);
-    const typing = at.mac.act('a', { kind: 'type', text: 'ls' });
-    assert.deepEqual((await at.card()).app, TERMINAL);
-    await at.answer('refuse');
-    assert.equal((await typing).done, 'refused');
-  });
-});
-
-describe('a password field with the focus: nothing is opened or brought to the front', () => {
-  const locked = { done: 'blocked', why: 'password' };
-  const inAtrium = (at: Awaited<ReturnType<typeof mac>>, secure: boolean) => {
-    at.show(ATRIUM);
-    at.screen({ ...inFront(ATRIUM), secure });
-  };
-
-  it('does not go back to its app, for any action, and does once the field is left', async () => {
-    const at = await mac();
+  it('has it say that it waits when they do not stop, and lets it look meanwhile', async () => {
+    const at = await computer({ limits: { waitMs: 400 } });
     await at.opened();
-    ok(await at.mac.act('a', { kind: 'look' }));
-    at.mac.turnEnded('a');
-    inAtrium(at, true);
-    const from = at.done().length;
-    const requests: ComputerRequest[] = [
-      { kind: 'type', text: 'two' }, { kind: 'press', keys: ['return'] }, { kind: 'look' }, { kind: 'scroll', direction: 'down' },
-    ];
-    for (const request of requests) {
-      assert.deepEqual(await at.mac.act('a', request), locked, request.kind);
-      assert.equal(at.state().card, null, request.kind);
-    }
-    assert.deepEqual(opens(at, from), []);
-    inAtrium(at, false);
-    ok(await at.mac.act('a', { kind: 'type', text: 'two' }));
-    assert.deepEqual(opens(at, from), [`open ${EDIT.bundleId}`, 'type']);
-  });
-
-  it('keeps the yes of a card until the field is left, then brings the app back', async () => {
-    for (const request of [{ kind: 'type', text: 'two' }, { kind: 'scroll', direction: 'down' }] as const) {
-      const at = await mac();
-      const first = at.mac.act('a', request);
-      await at.card();
-      inAtrium(at, true);
-      await at.answer('allow');
-      assert.deepEqual(await first, locked, request.kind);
-      assert.deepEqual(await at.mac.act('a', request), locked, request.kind);
-      assert.equal(at.state().card, null, request.kind);
-      assert.deepEqual(at.done(), [], request.kind);
-      inAtrium(at, false);
-      ok(await at.mac.act('a', request));
-      assert.equal(at.state().card, null, request.kind);
-      // the fake records the pointer's move before a scroll
-      assert.deepEqual(opens(at, 0).filter((each) => each !== 'move'), [`open ${EDIT.bundleId}`, request.kind], request.kind);
-    }
-  });
-
-  it('opens no app', async () => {
-    const at = await mac();
-    await at.opened();
-    at.mac.turnEnded('a');
-    inAtrium(at, true);
-    const from = at.done().length;
-    assert.deepEqual(await at.mac.act('a', { kind: 'open', app: 'TextEdit' }), locked);
-    assert.deepEqual(await at.mac.act('a', { kind: 'open', app: 'Terminal' }), locked);
-    assert.equal(at.state().card, null);
-    assert.deepEqual(opens(at, from), []);
-    inAtrium(at, false);
-    ok(await at.mac.act('a', { kind: 'open', app: 'TextEdit' }));
-    assert.deepEqual(opens(at, from), [`open ${EDIT.bundleId}`]);
-  });
-});
-
-describe('the rules come before the app is brought back: nothing is opened that they refuse or ask about', () => {
-  const windowIn = (bundleId: string, owner: string, layer = 0) => ({ ...windowOf({ bundleId, name: owner }, 77, 77), layer });
-  /** The user in Atrium, with these windows over it. */
-  const inAtrium = (at: Awaited<ReturnType<typeof mac>>, ...over: object[]) => {
-    at.show(ATRIUM);
-    at.screen({ ...inFront(ATRIUM), windows: [...over, windowOf(ATRIUM, 601, 61)] });
-  };
-  const openedTerminal = async (at: Awaited<ReturnType<typeof mac>>) => {
-    const opening = at.mac.act('a', { kind: 'open', app: 'Terminal' });
-    await at.answer('allow');
-    ok(await opening);
-  };
-
-  for (const request of [{ kind: 'type', text: 'ls' }, { kind: 'look' }] as const) {
-    it(`asks about a terminal before it comes to the front (${request.kind})`, async () => {
-      const at = await mac();
-      await openedTerminal(at);
-      inAtrium(at);
-      const from = at.done().length;
-      const refused = at.mac.act('a', request);
-      const card = await at.card();
-      assert.deepEqual([card.app, card.once, card.reason], [TERMINAL, true, 'terminal']);
-      assert.deepEqual(opens(at, from), []);
-      await at.answer('refuse');
-      assert.deepEqual(await refused, { done: 'refused', app: TERMINAL });
-      assert.deepEqual(opens(at, from), []);
-
-      const allowed = at.mac.act('a', request);
-      await at.card();
-      assert.deepEqual(opens(at, from), []);
-      await at.answer('allow');
-      assert.deepEqual(ok(await allowed).app, TERMINAL);
-      assert.deepEqual(opens(at, from), [`open ${TERMINAL.bundleId}`, ...(request.kind === 'type' ? ['type'] : [])]);
-    });
-  }
-
-  const overIt = [
-    { name: 'a macOS security window', window: windowIn('com.apple.SecurityAgent', 'SecurityAgent'), why: 'systemWindow' },
-    { name: 'Spotlight', window: windowIn('com.apple.Spotlight', 'Spotlight', 23), why: 'systemWindow' },
-    { name: 'a terminal’s drop-down', window: windowIn('com.googlecode.iterm2', 'iTerm2', 25), why: 'floating' },
-  ];
-  for (const { name, window, why } of overIt) {
-    it(`opens nothing under ${name}, and goes on once it is gone`, async () => {
-      const at = await mac();
-      await at.opened();
-      at.mac.turnEnded('a');
-      inAtrium(at, window);
-      const from = at.done().length;
-      const typing = { kind: 'type', text: 'two' } as const;
-      const { done, why: said } = await at.mac.act('a', typing) as { done: string; why?: string };
-      assert.deepEqual([done, said], ['blocked', why]);
-      assert.deepEqual(opens(at, from), []);
-      inAtrium(at);
-      ok(await at.mac.act('a', typing));
-      assert.equal(at.state().card, null);
-      assert.deepEqual(opens(at, from), [`open ${EDIT.bundleId}`, 'type']);
-    });
-  }
-
-  it('keeps the yes of a card until the security window is gone, then brings the app back', async () => {
-    const at = await mac();
-    const typing = { kind: 'type', text: 'two' } as const;
-    const first = at.mac.act('a', typing);
-    await at.card();
-    inAtrium(at, overIt[0].window);
-    await at.answer('allow');
-    assert.deepEqual(await first, { done: 'blocked', why: 'systemWindow' });
-    assert.deepEqual(at.done(), []);
-    // not Atrium: only the yes brings the app back from here
-    at.show(TERMINAL);
-    ok(await at.mac.act('a', typing));
-    assert.deepEqual(opens(at, 0), [`open ${EDIT.bundleId}`, 'type']);
-  });
-
-  it('opens nothing for keys or a click refused in any app', async () => {
-    const at = await mac();
-    await at.opened();
-    inAtrium(at);
-    const from = at.done().length;
-    assert.deepEqual(await at.mac.act('a', { kind: 'press', keys: ['cmd+tab'] }), { done: 'blocked', why: 'shortcut' });
-    assert.deepEqual(await at.mac.act('a', { kind: 'press', keys: ['a', 'b'] }), { done: 'blocked', why: 'sequence' });
-    assert.deepEqual(opens(at, from), []);
-    // the click works, but a security window comes before the look that follows it: its picture is used up
-    at.show(EDIT);
-    ok(await at.mac.act('a', { kind: 'look' }));
-    const clicking = at.mac.act('a', { kind: 'click', x: 1, y: 1 });
-    await until(() => at.tools().includes('click'));
-    at.screen({ windows: [overIt[0].window, windowOf(EDIT, 501, 41)] });
-    assert.equal(ok(await clicking).picture, null);
-    inAtrium(at);
-    const then = at.done().length;
-    assert.deepEqual(await at.mac.act('a', { kind: 'click', x: 1, y: 1 }), { done: 'blocked', why: 'stalePicture' });
-    assert.deepEqual(opens(at, then), []);
-  });
-
-  it('asks for no terminal when the keys are refused anyway', async () => {
-    const at = await mac();
-    await openedTerminal(at);
-    inAtrium(at);
-    assert.deepEqual(await quickly(at.mac.act('a', { kind: 'press', keys: ['cmd+tab'] })), { done: 'blocked', why: 'shortcut' });
-    assert.equal(at.state().card, null);
-  });
-
-  it('brings an agreed app back for a look in plan mode, and for nothing else', async () => {
-    let planMode = false;
-    const at = await mac({ planMode: () => planMode });
-    await at.opened();
-    planMode = true;
-    inAtrium(at);
-    const from = at.done().length;
-    assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'x' }), { done: 'blocked', why: 'planMode' });
-    assert.deepEqual(opens(at, from), []);
-    assert.deepEqual(ok(await at.mac.act('a', { kind: 'look' })).app, EDIT);
-    assert.equal(at.state().card, null);
-    assert.deepEqual(opens(at, from), [`open ${EDIT.bundleId}`]);
+    at.screen(userIn(EDIT));
+    assert.deepEqual(await at.mac.act('a', { kind: 'press', keys: ['return'] }), { done: 'waiting', for: 'user', holder: 'a' });
+    assert.ok(ok(await at.mac.act('a', { kind: 'look' })).picture);
+    assert.deepEqual(at.tools(), ['start']);
   });
 });
 
@@ -620,177 +580,34 @@ describe('one mouse', () => {
   it('lets no session act while a card is open', async () => {
     const at = await computer({ limits: { waitMs: 300 } });
     await at.opened();
-    at.screen(inFront(SAFARI));
-    await at.mac.act('a', { kind: 'type', text: 'x' });
+    await at.mac.act('a', { kind: 'open', app: 'Safari' });
     assert.ok(at.state().card);
-    at.screen({});
     await at.mac.turnOn('b');
     assert.equal((await at.mac.act('b', { kind: 'open', app: 'TextEdit' })).done, 'waiting');
-    assert.deepEqual(at.tools(), ['open']);
-  });
-
-  it('pauses when the user moves the mouse, until they let it go on', async () => {
-    const at = await computer({ limits: { waitMs: 400 } });
-    await at.opened();
-    ok(await at.mac.act('a', { kind: 'click', x: 10, y: 10 }));
-    await pause(400);
-    assert.equal(at.state().phase, 'acting', 'the click itself is no move of the user');
-    at.move(700, 700);
-    await until(() => at.state().phase === 'paused');
-    assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'x' }), { done: 'waiting', for: 'user', holder: 'a' });
-    assert.deepEqual(at.tools(), ['open', 'click']);
-    at.mac.resume();
-    ok(await at.mac.act('a', { kind: 'type', text: 'x' }));
-    await pause(400);
-    assert.equal(at.state().phase, 'acting');
+    assert.deepEqual(at.tools(), ['start']);
   });
 
   it('does not judge on a reading of the very millisecond of the call: it may show the screen from before', async () => {
     let clock = 1000;
-    const seenAt = (app: typeof EDIT) => ({
-      at: clock, pointer: { x: 0, y: 0 }, front: { pid: 601, ...app }, windows: [windowOf(app, 601, 61)],
-      usable: [{ x: 0, y: 25, width: 1440, height: 875 }], secure: false,
-    });
-    let last = seenAt(EDIT);
+    const seen = (secure: boolean) => ({ at: clock, front: { pid: 501, ...EDIT }, windows: [EDITING], secure, idleMs: 60_000 });
+    let last = seen(false);
     let tell = () => {};
     const at = await computer({
       now: () => clock,
       watch: (onReading) => {
         tell = () => onReading(last);
-        return { start: () => {}, stop: () => {}, last: () => last, secureName: () => 'secure text field' };
+        return { start: () => {}, stop: () => {}, last: () => last };
       },
     });
-    const typing = at.mac.act('a', { kind: 'type', text: 'x' });
+    const opening = at.mac.act('a', { kind: 'open', app: 'TextEdit' });
     await pause(100);
     assert.equal(at.state().card, null, 'nothing is judged yet');
     clock = 1200;
-    last = seenAt(SAFARI);
+    last = seen(false);
     tell();
-    assert.deepEqual((await at.card()).app, SAFARI);
+    assert.deepEqual((await at.card()).app, EDIT);
     at.mac.stop('a');
-    await typing;
-  });
-
-  it('stays paused when the mouse is freed: after a while, at the end of the turn, when the driver dies', async () => {
-    const freeings: ((at: Awaited<ReturnType<typeof computer>>) => Promise<unknown>)[] = [
-      async (at) => { await until(() => at.state().holder === null); },
-      async (at) => { at.mac.turnEnded('a'); },
-      async (at) => {
-        process.kill(at.driverPid(), 'SIGKILL');
-        await pause(200);
-        await at.mac.act('a', { kind: 'look' });
-      },
-    ];
-    for (const free of freeings) {
-      const at = await computer({ limits: { waitMs: 300, mouseIdleMs: 600 } });
-      await at.opened();
-      at.move(700, 700);
-      await until(() => at.state().phase === 'paused');
-      await free(at);
-      await until(() => at.state().holder === null);
-      assert.equal(at.state().phase, 'paused', 'the button to go on stays in sight');
-      assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'x' }), { done: 'waiting', for: 'user', holder: 'a' });
-      assert.deepEqual(at.tools(), ['open']);
-      at.mac.resume();
-      ok(await at.mac.act('a', { kind: 'type', text: 'x' }));
-    }
-  });
-
-  it('lifts the pause when the paused session is stopped or turned off and no other one waits', async () => {
-    for (const end of ['stop', 'turnOff'] as const) {
-      const at = await computer({ limits: { waitMs: 300 } });
-      await at.opened();
-      at.move(700, 700);
-      await until(() => at.state().phase === 'paused');
-      at.mac[end]('a');
-      await at.opened('b');
-      assert.equal(at.state('b').phase, 'acting');
-    }
-  });
-
-  it('keeps the pause for the one that waits, and for any other session that is turned off', async () => {
-    const at = await computer({ limits: { waitMs: 300 } });
-    await at.opened();
-    await at.mac.turnOn('b');
-    await at.mac.turnOn('c');
-    at.move(700, 700);
-    await until(() => at.state().phase === 'paused');
-    assert.equal((await at.mac.act('b', { kind: 'look' })).done, 'waiting');
-    at.mac.turnOff('c');
-    at.mac.stop('a');
-    assert.equal(at.state('b').phase, 'paused');
-    assert.deepEqual(await at.mac.act('b', { kind: 'look' }), { done: 'waiting', for: 'user', holder: 'b' });
-  });
-
-  it('takes no pause from the move to the card', async () => {
-    const at = await computer();
-    await at.opened();
-    at.screen(inFront(SAFARI));
-    const typing = at.mac.act('a', { kind: 'type', text: 'x' });
-    const card = await at.card();
-    at.move(700, 700);
-    await pause(400);
-    at.mac.answer('a', card.id, 'allow');
-    ok(await typing);
-    assert.equal(at.state().phase, 'acting');
-  });
-});
-
-describe('the hand still on its way after a click in Atrium', () => {
-  it('pauses nothing just after an answer, and does once it moves later', async () => {
-    const at = await computer({ limits: { settleMs: 3000 } });
-    await at.opened();
-    at.move(700, 700);
-    await pause(300);
-    ok(await at.mac.act('a', { kind: 'press', keys: ['cmd+n'] }));
-    at.move(900, 720);
-    await pause(300);
-    assert.equal(at.state().phase, 'acting');
-    // where it settled is where it is expected from then on
-    await pause(3000);
-    assert.equal(at.state().phase, 'acting');
-    at.move(300, 300);
-    await until(() => at.state().phase === 'paused');
-  });
-
-  it('nor just after “Let it go on”', async () => {
-    const at = await computer({ limits: { settleMs: 1500 } });
-    await at.opened();
-    await pause(1700);
-    at.move(700, 700);
-    await until(() => at.state().phase === 'paused');
-    at.mac.resume();
-    ok(await at.mac.act('a', { kind: 'type', text: 'x' }));
-    at.move(900, 720);
-    await pause(300);
-    assert.equal(at.state().phase, 'acting');
-  });
-});
-
-describe('a panel over the app in front', () => {
-  const LAUNCHER = { bundleId: 'com.example.launcher', name: 'Launcher' };
-  const panel = { ...windowOf(LAUNCHER, 700, 70), layer: 8 };
-
-  it('takes no key of the agent, and is named', async () => {
-    const at = await computer();
-    await at.opened();
-    at.screen({ windows: [panel, windowOf(EDIT, 501, 41)] });
-    const refused = { done: 'blocked', why: 'floating', app: LAUNCHER };
-    assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'a' }), refused);
-    assert.deepEqual(await at.mac.act('a', { kind: 'press', keys: ['return'] }), refused);
-    assert.deepEqual(at.tools(), ['open']);
-    at.screen({});
-    ok(await at.mac.act('a', { kind: 'type', text: 'a' }));
-  });
-
-  it('is not Atrium’s own window over the app to bring back', async () => {
-    const at = await mac();
-    await at.opened();
-    at.show(ATRIUM);
-    const browser = { bundleId: 'com.example.browser', name: 'Browser' };
-    at.screen({ front: { pid: 601, ...browser }, windows: [windowOf(browser, 601, 61), windowOf(EDIT, 501, 41)] });
-    ok(await at.mac.act('a', { kind: 'type', text: 'two' }));
-    assert.deepEqual(opens(at, 1), [`open ${EDIT.bundleId}`, 'type']);
+    await opening;
   });
 });
 
@@ -855,16 +672,31 @@ describe('stop', () => {
     assert.deepEqual(at.done(), []);
   });
 
-  it('ends a call that waits on a pause', async () => {
+  it('ends a call that waits for the user to leave the app', async () => {
     const at = await computer();
     await at.opened();
-    at.move(700, 700);
-    await until(() => at.state().phase === 'paused');
+    at.screen(userIn(EDIT));
     const typing = at.mac.act('a', { kind: 'type', text: 'x' });
-    await pause(100);
+    await until(() => at.state().phase === 'paused');
     at.mac.stop('a');
     assert.deepEqual(await quickly(typing), { done: 'stopped' });
-    assert.deepEqual(at.tools(), ['open']);
+    assert.deepEqual(at.tools(), ['start']);
+  });
+
+  it('turns the session off and ends its turn even when the driver cannot be stopped cleanly', async () => {
+    const at = await computer({}, (driver) => ({
+      ...driver,
+      start: async () => {
+        const each = await driver.start();
+        const { kill } = each;
+        each.kill = () => { kill.call(each); throw new Error('EPERM'); };
+        return each;
+      },
+    }));
+    await at.opened();
+    at.mac.stop('a');
+    await until(() => at.interrupted.length === 1);
+    assert.equal(at.state().on, false);
   });
 
   it('does not wait for the interrupt', async () => {
@@ -889,9 +721,9 @@ describe('a driver or a watcher that dies', () => {
   });
 
   it('reads the screen once the driver is there, not before it was started', async () => {
-    for (const change of ['password', 'mouse'] as const) {
+    for (const change of ['password', 'user'] as const) {
       let slow = false;
-      const at = await computer({ limits: { driverIdleMs: 500, waitMs: 1500 } }, (driver) => ({
+      const at = await computer({ limits: { driverIdleMs: 1500, waitMs: 1500 } }, (driver) => ({
         ...driver,
         start: async () => {
           if (slow) await pause(1000);
@@ -902,12 +734,11 @@ describe('a driver or a watcher that dies', () => {
       const pid = at.driverPid();
       await until(() => !alive(pid));
       slow = true;
-      const call = at.mac.act('a', change === 'password' ? { kind: 'type', text: 'secret' } : { kind: 'scroll', direction: 'down' });
+      const call = at.mac.act('a', { kind: 'type', text: 'secret' });
       await pause(400);
-      if (change === 'password') at.screen({ secure: true });
-      else at.move(700, 700);
+      at.screen(change === 'password' ? { secure: true, front: { pid: 501, ...EDIT } } : userIn(EDIT));
       assert.deepEqual(await call, change === 'password' ? { done: 'blocked', why: 'password' } : { done: 'waiting', for: 'user', holder: 'a' });
-      assert.deepEqual(at.tools(), ['open']);
+      assert.deepEqual(at.tools(), ['start']);
     }
   });
 
@@ -927,7 +758,7 @@ describe('pictures', () => {
   it('gives none of a password field, to the agent nor to the viewers, and drops the last one', async () => {
     const at = await computer({ limits: { lookMs: 100 } });
     await at.opened();
-    at.screen({ secure: true });
+    at.screen({ secure: true, front: { pid: 501, ...EDIT } });
     await until(() => at.state().hidden === 'password');
     const page = viewer();
     at.mac.watch('a', page.res);
@@ -943,33 +774,42 @@ describe('pictures', () => {
   it('gives none when the list of what is on screen is cut short: a password field may be missing from it', async () => {
     const at = await computer();
     await at.opened();
-    at.screen({ cut: 'truncated' });
+    at.screen({ cut: true });
     const looked = ok(await at.mac.act('a', { kind: 'look' }));
     assert.equal(looked.picture, null);
     assert.equal(looked.hidden, 'password');
     const page = viewer();
     at.mac.watch('a', page.res);
     assert.equal(page.pictures(), 0);
-    assert.deepEqual(await at.mac.act('a', { kind: 'click', x: 1, y: 1 }), { done: 'blocked', why: 'noPicture' });
+    assert.deepEqual(await at.mac.act('a', { kind: 'click', at: { x: 1, y: 1 } }), { done: 'blocked', why: 'noPicture' });
+  });
+
+  it('gives one of an app whose window is not on screen, which can be used all the same', async () => {
+    const at = await computer();
+    at.screen({ windows: [], offScreen: [{ ...EDITING, title: 'Untitled' }] });
+    const opened = await at.opened();
+    assert.ok(opened.picture);
+    ok(await at.mac.act('a', { kind: 'click', at: { element: 0 } }));
+    at.screen({ windows: [], offScreen: [] });
+    assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'x' }), { done: 'blocked', why: 'noWindow' });
   });
 
   describe('of a window the driver cannot read', () => {
-    const main = windowOf(EDIT, 501, 41);
+    const main = EDITING;
     /** what TextEdit lays over its window while one types: a window of its own, no window for Accessibility */
     const bubble = { ...main, id: 42, bounds: { x: 200, y: 200, width: 120, height: 40 }, unreadable: true };
-    const pid = { front: { pid: 501, ...EDIT } };
 
     it('shows the window under the app’s suggestion bubble, which can be clicked and typed in', async () => {
       const at = await computer();
       await at.opened();
-      at.screen({ ...pid, windows: [bubble, main] });
+      at.screen({ windows: [bubble, main] });
       const typed = ok(await at.mac.act('a', { kind: 'type', text: 'hello' }));
       assert.deepEqual(typed.picture?.size, { width: 400, height: 300 });
       assert.deepEqual(ok(await at.mac.act('a', { kind: 'look' })).picture?.size, { width: 400, height: 300 });
       ok(await at.mac.act('a', { kind: 'type', text: 'again' }));
       assert.equal(at.done().at(-1)!.args.window_id, 41);
-      ok(await at.mac.act('a', { kind: 'click', x: 10, y: 20 }));
-      assert.deepEqual(at.done().at(-1)!.at, { x: 120, y: 140 });
+      ok(await at.mac.act('a', { kind: 'click', at: { x: 10, y: 20 } }));
+      assert.equal(at.done().at(-1)!.args.window_id, 41);
     });
 
     it('takes the picture again when the bubble came while it was taken', async () => {
@@ -979,50 +819,43 @@ describe('pictures', () => {
         start: async () => {
           const real = await driver.start();
           return Object.assign(Object.create(real), {
-            look: async (id: number) => { const seen = await real.look(id); during(); return seen; },
+            look: async (...asked: Parameters<typeof real.look>) => { const seen = await real.look(...asked); during(); return seen; },
           }) as typeof real;
         },
       }));
       await at.opened();
-      during = () => at.screen({ ...pid, windows: [bubble, main] });
+      during = () => at.screen({ windows: [bubble, main] });
       assert.ok(ok(await at.mac.act('a', { kind: 'type', text: 'hello' })).picture);
     });
 
     it('withholds the window under it too when it holds a password field', async () => {
-      const at = await computer({}, (driver) => ({
-        ...driver,
-        start: async () => {
-          const real = await driver.start();
-          return Object.assign(Object.create(real), {
-            look: async (id: number) => ({ ...await real.look(id), elements: [{ id: 'T1', role: 'textField', axRole: 'AXSecureTextField', roleDescription: null, label: null, title: null, value: null, bounds: null }] }),
-          }) as typeof real;
-        },
-      }));
-      at.screen({ ...pid, windows: [bubble, main] });
+      const at = await computer();
+      at.screen({ windows: [bubble, main], password: true });
       const opening = at.mac.act('a', { kind: 'open', app: 'TextEdit' });
       await at.answer('allow');
       const opened = ok(await opening);
       assert.deepEqual([opened.picture, opened.hidden], [null, 'password']);
     });
 
-    it('never shows another document in its place', async () => {
+    it('neither types in another document of the app nor shows it, when it cannot be read', async () => {
       const at = await computer();
       await at.opened();
-      at.screen({ ...pid, windows: [{ ...main, id: 43, unreadable: true }, main] });
-      const typed = ok(await at.mac.act('a', { kind: 'type', text: 'x' }));
-      assert.deepEqual([typed.picture, typed.unread], [null, true]);
+      at.screen({ windows: [{ ...main, id: 43, unreadable: true }, main] });
+      assert.equal((await at.mac.act('a', { kind: 'type', text: 'x' })).done, 'failed');
+      assert.equal((await at.mac.act('a', { kind: 'look' })).done, 'failed');
+      assert.deepEqual(at.tools(), ['start']);
     });
 
     it('tries once more', async () => {
       const at = await computer();
       await at.opened();
-      at.screen({ ...pid, windows: [{ ...main, unreadable: 'once' }] });
+      at.screen({ windows: [{ ...main, unreadable: 'once' }] });
       assert.ok(ok(await at.mac.act('a', { kind: 'look' })).picture);
     });
 
     it('says what was done all the same, and that the picture is missing', async () => {
       const at = await computer();
-      at.screen({ ...pid, windows: [{ ...main, unreadable: true }] });
+      at.screen({ windows: [{ ...main, unreadable: true }] });
       const opening = at.mac.act('a', { kind: 'open', app: 'TextEdit' });
       await at.answer('allow');
       const opened = ok(await opening);
@@ -1044,7 +877,7 @@ describe('pictures', () => {
     assert.equal(page.pictures(), 1);
     await until(() => page.pictures() >= 3);
     // the agent's click still goes through: it names the latest look
-    ok(await at.mac.act('a', { kind: 'click', x: 10, y: 10 }));
+    ok(await at.mac.act('a', { kind: 'click', at: { element: 0 } }));
     at.mac.turnEnded('a');
     await pause(200);
     const after = at.looks();
@@ -1058,7 +891,7 @@ describe('pictures', () => {
     await at.opened();
     const page = viewer();
     at.mac.watch('a', page.res);
-    at.screen(inFront(SAFARI));
+    at.mac.forgetApp(EDIT.bundleId);
     await pause(400);
     const taken = at.looks();
     await pause(300);
@@ -1094,26 +927,19 @@ describe('rest, forget and the end', () => {
   });
 
   it('kills the driver long after the last action', async () => {
-    const at = await computer({ limits: { driverIdleMs: 300 } });
+    const at = await computer({ limits: { driverIdleMs: 1500 } });
     await at.opened();
     const pid = at.driverPid();
-    await until(() => !alive(pid), 2000);
+    await until(() => !alive(pid));
     ok(await at.mac.act('a', { kind: 'look' }));
   });
 
-  it('kills all and empties the pictures when the server stops, and at its start', async () => {
+  it('kills the driver when the server stops', async () => {
     const at = await computer();
     await at.opened();
     const pid = at.driverPid();
-    const left = path.join(at.folder, 'pictures', 'left.png');
-    writeFileSync(left, 'x');
     at.mac.shutdown();
     await until(() => !alive(pid), 1000);
-    assert.equal(existsSync(left), false);
-    mkdirSync(path.dirname(left), { recursive: true });
-    writeFileSync(left, 'x');
-    await computer({ folder: at.folder });
-    assert.ok(!existsSync(path.dirname(left)) || !readdirSync(path.dirname(left)).includes('left.png'));
   });
 });
 
@@ -1121,7 +947,7 @@ describe('what is missing', () => {
   const driverWith = (over: Partial<ComputersDeps['driver']>): ComputersDeps['driver'] => ({
     installed: async () => true,
     install: async () => {},
-    start: async () => { throw new DriverError('install', 'Peekaboo is not installed.'); },
+    start: async () => { throw new DriverError('install', 'Not installed.'); },
     ask: async () => {},
     openPane: async () => {},
     ...over,
@@ -1146,7 +972,7 @@ describe('what is missing', () => {
 
   it('installs the driver, and says why it could not', async () => {
     let installed = false;
-    let failure: DriverError | null = new DriverError('npm', 'npm was not found.');
+    let failure: DriverError | null = new DriverError('network', 'No network.');
     const phases: string[] = [];
     const at = await computer({
       driver: driverWith({
@@ -1162,8 +988,8 @@ describe('what is missing', () => {
     assert.deepEqual(at.state().missing, ['install']);
     await at.mac.install();
     assert.deepEqual(phases, ['installing']);
-    assert.deepEqual(at.state().missing, ['npm', 'install']);
-    assert.equal(at.state().failure, 'npm was not found.');
+    assert.deepEqual(at.state().missing, ['install']);
+    assert.equal(at.state().failure, 'No network.');
     failure = null;
     await at.mac.install();
     assert.deepEqual(at.state().missing, []);

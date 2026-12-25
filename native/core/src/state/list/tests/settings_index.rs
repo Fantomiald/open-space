@@ -125,7 +125,7 @@ const NEW: [(&str, SettingsSection); 13] = [
 
 /// The rows of the page's index, in its order.
 fn page_rows() -> Vec<String> {
-    let index = crate::ahead::page("src/state/settings-index.ts");
+    let index = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/state/settings-index.ts"));
     let from = index.find("export const ROWS").expect("the page's rows");
     let table = &index[from..from + index[from..].find("\n};").expect("their end")];
     let mut rows = vec![];

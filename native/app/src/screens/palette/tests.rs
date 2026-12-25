@@ -338,7 +338,7 @@ fn the_results_of_30_searches_are_those_of_the_page() {
             "language": spoken, "platform": if cfg!(target_os = "macos") { "MacIntel" } else if cfg!(windows) { "Win32" } else { "Linux" },
             "sessions": sessions(), "commands": commands(), "mods": mods(), "teams": teams(), "queries": queries,
         });
-        let root = atrium_core::ahead::page_root();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let done = Command::new("node").current_dir(root).args(["--input-type=module", "-e", PAGE, &given.to_string()]).output().expect("Node runs the page's code");
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
         let page: Vec<Vec<String>> = serde_json::from_slice(&done.stdout).expect("JSON");

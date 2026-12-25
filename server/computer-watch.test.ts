@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, afterEach, describe, it } from 'node:test';
 import type { Reading } from './computer-gate.ts';
-import { ComputerWatch, WATCH_SCRIPT, watchCommand } from './computer-watch.ts';
+import { ComputerWatch, shownName, WATCH_SCRIPT, watchCommand } from './computer-watch.ts';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'computer-watch-'));
 const watches: ComputerWatch[] = [];
@@ -13,11 +13,10 @@ afterEach(() => { for (const watch of watches.splice(0)) watch.stop(); });
 
 const READING: Reading = {
   at: 1000,
-  pointer: { x: 10, y: 20 },
   front: { pid: 7, bundleId: 'com.apple.TextEdit', name: 'TextEdit' },
   windows: [{ id: 41, pid: 7, bundleId: 'com.apple.TextEdit', owner: 'TextEdit', layer: 0, bounds: { x: 0, y: 30, width: 400, height: 300 } }],
-  usable: [{ x: 0, y: 30, width: 1800, height: 1000 }],
   secure: false,
+  idleMs: 40,
 };
 const LINE = JSON.stringify(READING);
 
@@ -45,15 +44,13 @@ async function until(done: () => boolean): Promise<void> {
 const alive = (pid: number) => { try { return process.kill(pid, 0); } catch { return false; } };
 
 describe('computer watch', () => {
-  it('turns each line into a reading, and keeps the password field name of the first one', async () => {
-    const first = JSON.stringify({ ...READING, secureName: 'champ de texte sécurisé' });
+  it('turns each line into a reading', async () => {
     const second = { ...READING, at: 1200, front: null };
-    const output = [first, JSON.stringify(second), ''].join('\n');
+    const output = [LINE, JSON.stringify(second), ''].join('\n');
     const { watch, seen } = watching(`out(${JSON.stringify(output)});`);
     await until(() => seen.length === 2);
     assert.deepEqual(seen, [READING, second]);
     assert.deepEqual(watch.last(), second);
-    assert.equal(watch.secureName(), 'champ de texte sécurisé');
   });
 
   it('puts a line cut in two back together', async () => {
@@ -66,9 +63,8 @@ describe('computer watch', () => {
 
   it('gives null for a line it cannot read', async () => {
     const broken = [
-      'not json', '{}', JSON.stringify({ ...READING, secure: 0 }), JSON.stringify({ ...READING, pointer: { x: 1 } }),
+      'not json', '{}', JSON.stringify({ ...READING, secure: 0 }), JSON.stringify({ ...READING, idleMs: undefined }),
       JSON.stringify({ ...READING, front: { pid: 7 } }), JSON.stringify({ ...READING, windows: [{ pid: 7 }] }),
-      JSON.stringify({ ...READING, usable: null }),
       JSON.stringify({ ...READING, windows: [{ ...READING.windows[0], id: undefined }] }),
     ];
     const { watch, seen } = watching(`out(${JSON.stringify([LINE, ...broken, ''].join('\n'))});`);
@@ -95,7 +91,7 @@ describe('computer watch', () => {
 
   it('leaves no process once stopped, calls back no more, and starts again', async () => {
     const { watch, seen } = watching(
-      `setInterval(() => out(JSON.stringify({ ...${LINE}, at: process.pid, secureName: 'secure' }) + '\\n'), 5);`,
+      `setInterval(() => out(JSON.stringify({ ...${LINE}, at: process.pid }) + '\\n'), 5);`,
     );
     watch.start(); // already running: no second process
     await until(() => seen.length > 2);
@@ -104,7 +100,6 @@ describe('computer watch', () => {
     watch.stop();
     const count = seen.length;
     assert.equal(watch.last(), null);
-    assert.equal(watch.secureName(), '');
     await until(() => !alive(pid));
     assert.equal(seen.length, count);
     watch.start();
@@ -130,9 +125,6 @@ Date.now = () => 1000;
 const appOf = (pid) => (pid === 7
   ? { isNil: () => false, processIdentifier: 7, bundleIdentifier: 'com.apple.TextEdit', localizedName: 'TextEdit' }
   : { isNil: () => true });
-const rect = ([x, y, width, height]) => ({ origin: { x, y }, size: { width, height } });
-const screen = (frame, visible) => ({ frame: rect(frame), visibleFrame: rect(visible) });
-const screens = [screen([0, 0, 1800, 1169], [0, 80, 1800, 1050]), screen([1800, 169, 1000, 1000], [1800, 169, 1000, 975])];
 const windowInfo = (pid, owner) => ({
   kCGWindowNumber: pid * 10, kCGWindowOwnerPID: pid, kCGWindowOwnerName: owner, kCGWindowName: ${JSON.stringify(TITLE)}, kCGWindowLayer: 0,
   kCGWindowBounds: { X: 1, Y: 2, Width: 3, Height: 4 },
@@ -146,13 +138,10 @@ const $ = Object.assign((value = '') => ({ toString: () => value, dataUsingEncod
     runningApplicationWithProcessIdentifier: (pid) => { appendFileSync(${JSON.stringify(looked)}, pid + ' '); return appOf(pid); },
   },
   NSWorkspace: { sharedWorkspace: { frontmostApplication: appOf(7) } },
-  NSScreen: { screens: { count: screens.length, objectAtIndex: (index) => screens[index] } },
-  NSAccessibilityRoleDescription: (role, subrole) => role + '/' + subrole,
   NSRunLoop: { currentRunLoop: { runUntilDate: () => { left -= 1; if (left === 0) process.exit(0); } } },
   NSDate: { dateWithTimeIntervalSinceNow: (seconds) => seconds },
   IsSecureEventInputEnabled: () => true,
-  CGEventCreate: () => ({}),
-  CGEventGetLocation: () => ({ x: 5, y: 6 }),
+  CGEventSourceSecondsSinceLastEventType: () => 1.5,
   CGWindowListCopyWindowInfo: () => [windowInfo(7, 'TextEdit'), windowInfo(9, 'Window Server')],
 });
 const same = (value) => value;
@@ -166,28 +155,32 @@ const ObjC = { import: same, bindFunction: same, unwrap: same, deepUnwrap: same,
     await until(() => seen.length === 4);
     assert.deepEqual(seen.slice(0, 3), Array(3).fill({
       at: 1000,
-      pointer: { x: 5, y: 6 },
       front: { pid: 7, bundleId: 'com.apple.TextEdit', name: 'TextEdit' },
       windows: [
         { id: 70, pid: 7, bundleId: 'com.apple.TextEdit', owner: 'TextEdit', layer: 0, bounds: { x: 1, y: 2, width: 3, height: 4 } },
         { id: 90, pid: 9, bundleId: '', owner: 'Window Server', layer: 0, bounds: { x: 1, y: 2, width: 3, height: 4 } },
       ],
-      // NSScreen counts from the bottom of the main screen, the windows from its top
-      usable: [{ x: 0, y: 39, width: 1800, height: 1050 }, { x: 1800, y: 25, width: 1000, height: 975 }],
       secure: true,
+      idleMs: 1500,
     }));
     assert.doesNotMatch(WATCH_SCRIPT, /kCGWindowName/);
     assert.ok(!JSON.stringify(seen).includes(TITLE));
     // a bundle id is kept while the app is on screen; one macOS did not give is asked again
     assert.equal(readFileSync(looked, 'utf8'), '7 9 9 9 ');
   });
+});
 
-  it('gives the password field name of this Mac with its first line', async () => {
-    const { watch, seen } = watching(`${madeUpMac(-1, path.join(dir, 'looked-again'))}
-let written = 0;
-$.NSRunLoop.currentRunLoop.runUntilDate = () => { written += 1; if (written === 2) for (;;); };
-{${WATCH_SCRIPT}}`);
-    await until(() => seen.length === 2);
-    assert.equal(watch.secureName(), 'AXTextField/AXSecureTextField');
+describe('the name of an app on its card', () => {
+  const slack = { bundleId: 'com.tinyspeck.slackmacgap', name: 'Slack' };
+  it('is the one macOS opens, in the words of this Mac', () => {
+    assert.equal(shownName({ bundleId: 'com.apple.calculator', name: 'Calculator' }, [['Calculatrice', 'Calculator']]), 'Calculatrice');
+  });
+  it('says every app that bears the same identifier', () => {
+    assert.equal(shownName({ ...slack, name: 'Calculator' }, [['Slack', 'Slack']]), 'Slack / Calculator');
+    assert.equal(shownName({ ...slack, name: 'Calculator' }, [['Calculator', 'Calculator'], ['Slack', 'Slack']]), 'Calculator / Slack');
+    assert.equal(shownName(slack, ['a', 'b', 'c', 'd', 'e'].map((name) => [name, name] as const)), 'a / Slack / b / c…');
+  });
+  it('adds the identifier when macOS says nothing', () => {
+    assert.equal(shownName(slack, []), 'Slack (com.tinyspeck.slackmacgap)');
   });
 });

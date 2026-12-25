@@ -6,11 +6,10 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use super::{ClientMessage, Message, SessionState, parse};
-use crate::ahead::page;
 
-/// `shared/protocol.ts` of the commit of main the window is ahead on.
-fn protocol_ts() -> String {
-    page("shared/protocol.ts")
+/// `shared/protocol.ts`, the server's side of the wire.
+fn protocol_ts() -> &'static str {
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/protocol.ts"))
 }
 
 /// What this window never says nor hears, and why.
@@ -124,7 +123,7 @@ fn names(sources: &[String], name: &str, found: &mut BTreeSet<String>) {
 }
 
 fn union(protocol: &str, name: &str) -> BTreeSet<String> {
-    let sources = [code(protocol), code(&page("shared/machines.ts"))];
+    let sources = [code(protocol), code(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/machines.ts")))];
     let mut found = BTreeSet::new();
     names(&sources, name, &mut found);
     found
@@ -146,9 +145,9 @@ fn missing(protocol: &str) -> Vec<String> {
 #[test]
 fn every_message_of_the_two_unions_is_here_or_ignored_with_a_reason() {
     let protocol = protocol_ts();
-    assert_eq!(missing(&protocol), Vec::<String>::new());
+    assert_eq!(missing(protocol), Vec::<String>::new());
     // the reading of the file finds them
-    let (heard, said) = (union(&protocol, "ServerMessage"), union(&protocol, "ClientMessage"));
+    let (heard, said) = (union(protocol, "ServerMessage"), union(protocol, "ClientMessage"));
     assert!(heard.len() > 80 && said.len() > 180, "{} heard, {} said", heard.len(), said.len());
     for name in ["hello", "machine", "tune"] {
         assert!(heard.contains(name) || said.contains(name), "{name}");
@@ -221,7 +220,7 @@ fn every_message_of_a_server_is_read_whole() {
         lost(&said, &serde_json::to_value(&read).expect("written"), &name, &mut wrong);
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    let unsampled: Vec<String> = union(&protocol_ts(), "ServerMessage").into_iter().filter(|name| !ignored(name) && !seen.contains(name)).collect();
+    let unsampled: Vec<String> = union(protocol_ts(), "ServerMessage").into_iter().filter(|name| !ignored(name) && !seen.contains(name)).collect();
     assert_eq!(unsampled, Vec::<String>::new(), "a sample is wanted in protocol/samples");
 }
 
@@ -238,7 +237,7 @@ fn what_is_said_is_written_as_the_page_writes_it() {
         lost(&written, &said, "", &mut wrong);
         assert!(wrong.is_empty() && keys(&said) == keys(&written), "{said}\n{written}\n{wrong:?}");
     }
-    let unsampled: Vec<String> = union(&protocol_ts(), "ClientMessage").into_iter().filter(|name| !ignored(name) && !seen.contains(name)).collect();
+    let unsampled: Vec<String> = union(protocol_ts(), "ClientMessage").into_iter().filter(|name| !ignored(name) && !seen.contains(name)).collect();
     assert_eq!(unsampled, Vec::<String>::new(), "a sample is wanted in protocol/samples/client.jsonl");
 }
 
@@ -359,7 +358,7 @@ fn what_was_saved_before_main_still_reads_with_mains_defaults() {
     assert_eq!((saved.session_layout, saved.keep_checkpoints), (None, None));
 
     // the defaults are those main's server writes
-    let source = [page("server/settings.ts"), protocol_ts()].concat();
+    let source = [include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/settings.ts")), protocol_ts()].concat();
     let Value::Object(defaults) = serde_json::to_value(super::Preferences::added_by_main()).expect("written") else { panic!("an object") };
     assert_eq!(defaults.len(), 12);
     for (key, value) in defaults {

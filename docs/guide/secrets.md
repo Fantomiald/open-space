@@ -36,7 +36,7 @@ Without the desktop app (`npm start`, the server alone), or on Linux with no key
 
 A saved key is handed to a session without asking only when that session's project is allowed for it. You allow it with **Always for this project**, or by saving the key from a session of that project. Otherwise the session's request shows a card, "X wants N saved keys", with **Always for this project**, **Just this once** and **Refuse**.
 
-A session in a folder you have not approved never gets a saved key without the card, and the card has no **Always**. Trigger runs do not reach the vault by scope: they only get the keys of their own trigger.
+A session in a folder you have not approved never gets a saved key without the card, and the card has no **Always**. Trigger runs do not reach the vault by scope: they only get the keys of their own trigger, pasted in it or linked by you.
 
 When a request mixes saved keys and keys to paste, the saved ones show as chips you can untick (✕ keeps one back), and each key to paste has its own line with its scope.
 
@@ -51,7 +51,7 @@ A key given through Telegram is good for the session only. A request that only c
 
 ## Settings › Keys
 
-All the saved keys, each with its name, a scope chip (Everywhere, the project's name, the trigger's or the mod's), where it is used and its last use (in amber after 30 days). You can replace or delete a key. Filters: All, Everywhere, This project (the project of the session shown). **Add a key** saves one for everywhere or for a project. A line at the bottom says how keys are stored. On a narrow window the list becomes cards.
+All the saved keys, each with its name, a scope chip (Everywhere, the project's name, the trigger's or the mod's), where it is used (projects and automatons) and its last use (in amber after 30 days). You can replace or delete a key. Filters: All, Everywhere, This project (the project of the session shown). **Add a key** saves one for everywhere or for a project. A line at the bottom says how keys are stored. On a narrow window the list becomes cards.
 
 ## `os-secret`
 
@@ -76,7 +76,9 @@ In a trigger run nobody follows, `ask` fails at once, unless a messaging bot fol
 
 ## Keys of a trigger
 
-A trigger can hold keys of its own, given to every run when it starts. They go in the vault, with the scope "this trigger". Without a vault they are saved in `trigger-keys.json` under `OFFICE_DIR`, readable by your account only. Once saved they cannot be read again, only replaced, so prefer keys with limited rights. See [Automations](automations.md).
+A trigger can hold keys of its own, given to every run when it starts. They go in the vault, with the scope "this trigger". Without a vault they are saved in `trigger-keys.json` under `OFFICE_DIR`, readable by your account only. Once saved they cannot be read again, only replaced, so prefer keys with limited rights.
+
+With **Choose a saved key**, you can also link it to a key kept for everywhere or for its project. It is a link, not a copy: replacing the key in **Settings › Keys** changes it for all its triggers, and deleting it keeps their runs from starting. Only you make this link, in Atrium. See [Automations](automations.md).
 
 ## Mod variables
 

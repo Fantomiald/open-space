@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type KeysStorage, type SecretEntry, type StoredKey, type VaultScope } from '../shared/secrets.ts';
+import { isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type KeyLink, type KeyLinkProblem, type KeysStorage, type SecretEntry, type StoredKey, type VaultScope } from '../shared/secrets.ts';
 import { isJson } from './json.ts';
 
 /** Seals and opens values: the app's safeStorage, or a fake one in the tests. `open` gives null for a value it cannot open. */
@@ -32,13 +32,18 @@ interface Entry {
   lastUsed?: { at: number; by: string };
 }
 
+/** A saved key linked to a trigger, by its name and scope: one deleted then saved again there works again. */
+interface Link { trigger: string; name: string; scope: SharedScope }
+type SharedScope = Extract<VaultScope, { kind: 'project' | 'all' }>;
+
 const MAX_KEYS = 500;
+const MAX_LINKS = 2500;
 const MAX_PROJECTS = 50;
 /** a use is written down at most this often per key: the filter around Playwright reads keys at every answer */
 const TOUCH_WRITE_MS = 60_000;
 
 const sameScope = (a: VaultScope, b: VaultScope) =>
-  a.kind === b.kind && (a.kind === 'project' ? a.path === (b as typeof a).path : a.kind === 'trigger' || a.kind === 'mod' || a.kind === 'account' ? a.id === (b as typeof a).id : true);
+  a.kind === b.kind && (a.kind === 'project' ? a.path === (b as typeof a).path : a.kind === 'trigger' || a.kind === 'mod' || a.kind === 'account' || a.kind === 'tool' ? a.id === (b as typeof a).id : true);
 const ownerOf = (scope: VaultScope) => (scope.kind === 'project' ? scope.path : scope.kind === 'all' ? undefined : scope.id);
 const strings = (raw: unknown) => (Array.isArray(raw) ? raw.filter((each): each is string => typeof each === 'string') : []);
 
@@ -46,10 +51,24 @@ function parseScope(raw: unknown): VaultScope | null {
   if (!isJson(raw)) return null;
   if (raw.kind === 'all') return { kind: 'all' };
   if (raw.kind === 'project' && typeof raw.path === 'string' && path.isAbsolute(raw.path)) return { kind: 'project', path: raw.path };
-  if ((raw.kind === 'trigger' || raw.kind === 'mod' || raw.kind === 'account') && typeof raw.id === 'string' && raw.id) return { kind: raw.kind, id: raw.id };
+  if ((raw.kind === 'trigger' || raw.kind === 'mod' || raw.kind === 'account' || raw.kind === 'tool') && typeof raw.id === 'string' && raw.id) return { kind: raw.kind, id: raw.id };
   return null;
 }
 
+function parseLinks(raw: unknown): Link[] {
+  const links: Link[] = [];
+  for (const each of (Array.isArray(raw) ? raw : []).slice(0, MAX_LINKS)) {
+    if (!isJson(each) || typeof each.trigger !== 'string' || !each.trigger || typeof each.name !== 'string' || !isSecretName(each.name)) continue;
+    const { trigger, name } = each;
+    const scope = parseScope(each.scope);
+    if (!scope || (scope.kind !== 'all' && scope.kind !== 'project') || links.some((link) => link.trigger === trigger && link.name === name)) continue;
+    links.push({ trigger, name, scope });
+  }
+  return links;
+}
+
+/** Whose keys a shelf holds: each trigger's, each mod's, each API account's, each connection's to a tool (server/connections.ts). */
+export type ShelfKind = 'trigger' | 'mod' | 'account' | 'tool';
 /** The name an API account's key is kept under (scope `account`, its id). */
 export const ACCOUNT_KEY = 'API_KEY';
 
@@ -59,6 +78,7 @@ export class Vault {
   private readonly cipher: Cipher;
   private readonly now: () => number;
   private entries: Entry[] = [];
+  private links: Link[] = [];
   /** seals and writes, one after the other */
   private writing: Promise<void> = Promise.resolve();
   private failure: unknown = null;
@@ -92,6 +112,7 @@ export class Vault {
     try { opened = await cipher.open(read.map((entry) => entry.sealed ?? '')); } catch { /* none opened: all count as missing */ }
     read.forEach((entry, index) => { entry.value = typeof opened[index] === 'string' && opened[index] ? opened[index] : null; });
     vault.entries = read;
+    vault.links = parseLinks(isJson(raw) ? raw.links : undefined);
     return vault;
   }
 
@@ -100,7 +121,10 @@ export class Vault {
 
   /** The keys, for the page: never their values. */
   list(): StoredKey[] {
-    return this.entries.filter((entry) => entry.scope.kind !== 'account').map(({ id, name, scope, usedIn, lastUsed }) => ({ id, name, scope: scope.kind, ...(ownerOf(scope) ? { owner: ownerOf(scope) } : {}), usedIn: [...usedIn], ...(lastUsed ? { lastUsed: { ...lastUsed } } : {}) }));
+    return this.entries.filter((entry) => entry.scope.kind !== 'account' && entry.scope.kind !== 'tool').map(({ id, name, scope, value, usedIn, lastUsed }) => {
+      const triggers = this.links.filter((link) => link.name === name && sameScope(link.scope, scope)).map((link) => link.trigger);
+      return { id, name, scope: scope.kind, ...(ownerOf(scope) ? { owner: ownerOf(scope) } : {}), usedIn: [...usedIn], ...(lastUsed ? { lastUsed: { ...lastUsed } } : {}), ...(triggers.length ? { triggers } : {}), ...(value === null ? { unreadable: true as const } : {}) };
+    });
   }
 
   has(id: string) { return this.entries.some((entry) => entry.id === id); }
@@ -144,7 +168,7 @@ export class Vault {
   }
 
   /** The names of a kind of owner's keys, by owner (a trigger's or a mod's, for the page). */
-  namesBy(kind: 'trigger' | 'mod' | 'account'): Record<string, string[]> {
+  namesBy(kind: ShelfKind): Record<string, string[]> {
     const names: Record<string, string[]> = {};
     for (const entry of this.entries) {
       if (entry.scope.kind !== kind || entry.value === null) continue;
@@ -227,6 +251,65 @@ export class Vault {
     for (const entry of this.entries.filter((each) => sameScope(each.scope, scope))) this.touch(entry.id, by);
   }
 
+  /**
+   * Links a saved key, kept for every session or for `project`, to a trigger, in place of the one it had under that
+   * name. Returns that name, null when the key is not one it may have.
+   */
+  link(trigger: string, id: string, project: string): string | null {
+    const entry = this.entries.find((each) => each.id === id);
+    if (!entry || entry.value === null || (entry.scope.kind !== 'all' && entry.scope.kind !== 'project')) return null;
+    if (entry.scope.kind === 'project' && entry.scope.path !== project) return null;
+    const others = this.links.filter((link) => link.trigger !== trigger || link.name !== entry.name);
+    if (others.length >= MAX_LINKS || others.filter((link) => link.trigger === trigger).length >= MAX_SECRETS) return null;
+    this.links = [...others, { trigger, name: entry.name, scope: entry.scope }];
+    this.later(async () => this.write());
+    this.onChange();
+    return entry.name;
+  }
+
+  /** Takes a saved key back from a trigger, or all of them; the key itself stays. */
+  unlink(trigger: string, name?: string) {
+    const before = this.links.length;
+    this.links = this.links.filter((link) => link.trigger !== trigger || (name !== undefined && link.name !== name));
+    if (this.links.length === before) return;
+    this.later(async () => this.write());
+    this.onChange();
+  }
+
+  /** The keys linked to a trigger of `project`, and why one cannot be given. */
+  linksOf(trigger: string, project: string): KeyLink[] {
+    return this.links.filter((link) => link.trigger === trigger).map(({ name, scope }) => {
+      const problem = this.linkProblem(name, scope, project);
+      return { name, scope: scope.kind, ...(scope.kind === 'project' ? { project: scope.path } : {}), ...(problem ? { problem } : {}) };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** The values of the keys linked to a trigger of `project` that can be given. */
+  linkedEntries(trigger: string, project: string): { id: string; name: string; value: string }[] {
+    return this.links.filter((link) => link.trigger === trigger && !this.linkProblem(link.name, link.scope, project)).map((link) => {
+      const entry = this.shared(link.name, link.scope)!;
+      return { id: entry.id, name: entry.name, value: entry.value! };
+    });
+  }
+
+  /** The names linked to each trigger, whatever became of the keys. */
+  linkedNames(): Record<string, string[]> {
+    const names: Record<string, string[]> = {};
+    for (const { trigger, name } of this.links) names[trigger] = [...(names[trigger] ?? []), name];
+    return names;
+  }
+
+  private shared(name: string, scope: SharedScope) {
+    return this.entries.find((entry) => entry.name === name && sameScope(entry.scope, scope));
+  }
+
+  private linkProblem(name: string, scope: SharedScope, project: string): KeyLinkProblem | null {
+    const entry = this.shared(name, scope);
+    if (!entry) return 'gone';
+    if (scope.kind === 'project' && scope.path !== project) return 'otherProject';
+    return entry.value === null ? 'unreadable' : null;
+  }
+
   /** Waits for the seals and writes asked so far; throws when one of them failed since the last flush. */
   async flush() {
     await this.writing;
@@ -244,7 +327,7 @@ export class Vault {
     const keys = this.entries.filter((entry) => entry.sealed !== null).map(({ id, name, scope, sealed, allowed, usedIn, lastUsed }) => ({ id, name, scope, sealed, allowed, usedIn, ...(lastUsed ? { lastUsed } : {}) }));
     mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
     const temporary = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(temporary, `${JSON.stringify({ version: 1, keys }, null, 2)}\n`, { mode: 0o600 });
+    writeFileSync(temporary, `${JSON.stringify({ version: 1, keys, ...(this.links.length ? { links: this.links } : {}) }, null, 2)}\n`, { mode: 0o600 });
     chmodSync(temporary, 0o600);
     renameSync(temporary, this.file);
   }
@@ -262,9 +345,9 @@ export interface KeyShelf {
 /** A KeyShelf in the vault: the keys of each trigger, or each mod, under a scope of its own. */
 export class VaultShelf implements KeyShelf {
   private readonly vault: Vault;
-  private readonly kind: 'trigger' | 'mod' | 'account';
+  private readonly kind: ShelfKind;
 
-  constructor(vault: Vault, kind: 'trigger' | 'mod' | 'account') {
+  constructor(vault: Vault, kind: ShelfKind) {
     this.vault = vault;
     this.kind = kind;
   }
@@ -310,7 +393,9 @@ export async function migrateShelf(file: string, from: KeyShelf, to: KeyShelf, v
 export interface VaultOwners { triggers: Record<string, string[]>; mods: Record<string, string[]> }
 
 export function writeVaultOwners(file: string, vault: Vault) {
-  const owners: VaultOwners = { triggers: vault.namesBy('trigger'), mods: vault.namesBy('mod') };
+  const triggers = vault.namesBy('trigger');
+  for (const [id, names] of Object.entries(vault.linkedNames())) triggers[id] = [...new Set([...(triggers[id] ?? []), ...names])].sort();
+  const owners: VaultOwners = { triggers, mods: vault.namesBy('mod') };
   writeFileSync(file, `${JSON.stringify(owners)}\n`, { mode: 0o600 });
 }
 

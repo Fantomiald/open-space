@@ -9,12 +9,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, providerCan, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
 import { sharedPlaces } from '../shared/places.ts';
-import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
+import { LEAD, MEMBER_ID, TEAM_ID, type PostPage, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
 import { accountRelay, agentsAtLimit, isProvider, type Relay, relayAccount, relayList, relayOrder, savedRelays, signInCommand } from '../shared/providers.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type SpawnedPolicy, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
 import { roleText } from './agent-roles.ts';
-import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
+import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, keptImage, saveAttachment, sweepAttachments } from './attachments.ts';
 import { sweepUploads, UPLOAD_PATTERN, uploadPath, uploadsFolder } from './uploads.ts';
 import { modsFolder } from './mods.ts';
 import { ConversationTags } from './conversation-tags.ts';
@@ -24,10 +24,12 @@ import { COMPUTER_TOOLS, hasComputerServer, withComputerServer } from './compute
 import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
+import { agentRunner, type NamedTool, type ToolRunner, toolsNotSessions } from '../shared/tools.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
 import { displayName, isNumberedName } from '../shared/session-names.ts';
 import type { AgentTurn } from '../shared/agent-usage.ts';
-import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import { isAsk, visibleEvents } from '../shared/cuts.ts';
+import type { OfficeEvent, AnswerVersions, ConversationPlace, Rewound, LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, ResultInfo, GeneratedPicture, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import { awaitsResult, RESULT_TRIES, type ResultWriter } from './turn-result.ts';
@@ -38,7 +40,7 @@ import { choiceAccount, type LimitDetails, limitQuestionText, LimitQuestions } f
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { desktopArchived, desktopSourceBranch } from './claude-desktop.ts';
 import type { Config } from './config.ts';
-import { importConversation, lastExchanges, lastUse, lastName, listConversations, searchConversations, worktreeTranscript } from './conversations.ts';
+import { importConversation, lastExchanges, messageBefore, lastUse, lastName, listConversations, searchConversations, worktreeTranscript } from './conversations.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson } from './json.ts';
 import { mayRestWhenDone } from './spawned.ts';
@@ -51,7 +53,9 @@ import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import { draftTitle, pickSessionName } from './names.ts';
 import type { Titler } from './auto-title.ts';
-import { loggedFiles, sessionChanges } from './changes.ts';
+import { loggedFiles, sessionChanges, shellRuns, writtenFiles } from './changes.ts';
+import type { ShellRun } from './shell-runs.ts';
+import { CHECKPOINT_LIMIT, type CheckpointGuard, CheckpointTooBig, dropCheckpoints, inTurn, previewCheckpoint, repositoryOf, restoreCheckpoint, RestoreBlocked, RestoreInterrupted, type Restored, takeCheckpoint, TRACKED_TOTAL_LIMIT } from './checkpoints.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { MAX_FIRST_MESSAGE, Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
@@ -105,10 +109,13 @@ export interface SessionManagerDeps {
   home?: string;
   /** a session now waits for the user (see Session's deps) */
   onAttention?: SessionDeps['onAttention'];
-  onFiles?: (sessionId: string, caption: string, files: SentFile[]) => void;
+  onFiles?: (sessionId: string, caption: string, files: SentFile[], result?: ResultInfo, generated?: GeneratedPicture) => void;
+  onPage?: (sessionId: string, page: PostPage) => void;
   onSubagentLeft?: (sessionId: string, type: string) => void;
   /** a turn ended (after the manager's own work on it) */
   onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
+  /** whether a checkpoint is kept at the end of each turn (Preferences.keepCheckpoints); absent: yes */
+  keepCheckpoints?: () => boolean;
   /** a turn ended on a session run on another agent than Claude Code, with what the agent reported for it (the usage report's second block) */
   agentTurn?: (turn: AgentTurn) => void;
   /** a session launched by an automaton or a pipeline rested on its own once done (its browser goes with it) */
@@ -162,6 +169,8 @@ export interface SessionManagerDeps {
   accountFallback?: () => boolean;
   /** Preferences.defaultAccount: the account new sessions run on */
   defaultAccount?: () => string;
+  /** an account's sign-in was refused, or works again (signedOutAccounts) */
+  onSignInChanged?: () => void;
   /** an account's usage changed */
   onAccountQuota?: () => void;
   /** the --mcp-config of the open-space MCP server for a session (server/mcp.ts); nothing for one whose folder was not trusted */
@@ -182,6 +191,12 @@ export interface SessionManagerDeps {
   agentsFound?: () => WorkerCli[];
   /** an agent the user turned off in Settings > Accounts (its switch): never started nor switched to */
   agentOff?: (cli: WorkerCli) => boolean;
+  /** the tools Open Space hands a session of this account or agent (server/tool-relay.ts), their addresses by name */
+  toolServers?: (sessionId: string, runner: ToolRunner) => Record<string, string>;
+  /** the MCP servers of Claude Code a session on this account starts without (shared/tools.ts deniedServers) */
+  hiddenServers?: (account: string) => readonly string[];
+  /** the tools "@" can name in a session of this account or agent (shared/tools.ts) */
+  tools?: (runner: ToolRunner, claude: boolean) => readonly NamedTool[];
   /** a limit question was just asked (its first session joined it): the phones are told once */
   onLimitQuestion?: (question: LimitQuestion, words: { title: string; body: string }) => void;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
@@ -217,6 +232,7 @@ export class SessionManager {
   private quota: Quota | null = null;
   /** the last usage of each added account (`quota` is the main one's) */
   private quotas = new Map<string, Quota>();
+  private readonly refusedAccounts = new Set<string>();
   /** the account each running process was started on (MAIN_ACCOUNT: the main one) */
   private launchedAccounts = new Map<string, string>();
   /** an idle compaction failed (the session limit, most often): none is tried again until a turn ends well */
@@ -225,6 +241,8 @@ export class SessionManager {
   private sweeping = false;
   private releaseTimer: NodeJS.Timeout | null = null;
   private sweepAgain = false;
+  /** the sessions told that their last turns had no checkpoint, their modified files being too big: said once, until one is kept again */
+  private readonly toldTooBig = new Set<string>();
   /** wakes the sessions the usage limit paused, a minute after the nearest reset */
   private limitTimer: NodeJS.Timeout | null = null;
   /** what the usage limit asks the user: go on with Codex or Gemini, then back to Claude (server/limit-question.ts) */
@@ -249,7 +267,8 @@ export class SessionManager {
   /** sessions whose process waits for the end of a turn to be released for other browsers (switchBrowsers) */
   private switchingBrowsers = new Set<string>();
   /** the sessions switch_browser switches: they go on by themselves once relaunched (see switchBrowserOnRequest) */
-  private browserRequests = new Map<string, AccountsBrowser>();
+  /** what each is told once relaunched; `always`: relaunched even with the browsers it has, for what else it gets at launch */
+  private relaunchRequests = new Map<string, { note: string; always?: true }>();
   /** the Codex and Gemini workers the sessions delegated to (attachWorkers): stopped with their session */
   private workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available' | 'imageWorkers'> | null = null;
 
@@ -285,6 +304,7 @@ export class SessionManager {
       if (session.snapshot().state === 'closed') log.release();
       this.logs.set(info.id, log);
       this.sessions.set(info.id, session);
+      if (info.signedOut) this.refusedAccounts.add(this.accountOf(info.id));
     }
     this.releaseTimer = setInterval(() => this.releaseIdleLogs(), LOG_RELEASE_EVERY_MS);
     this.releaseTimer.unref();
@@ -301,7 +321,10 @@ export class SessionManager {
     this.resumeDue();
   }
 
-  /** The sessions the usage limit paused whose reset is a minute past resume; the timer is set for the next one. */
+  /**
+   * The sessions the usage limit paused whose reset is a minute past resume, and those another account can take since its
+   * own reset go on there; the timer is set for the next one.
+   */
   private resumeDue() {
     this.limitTimer = null;
     const now = this.now();
@@ -310,7 +333,7 @@ export class SessionManager {
       if (until !== undefined && until + LIMIT_RESUME_DELAY_MS <= now) {
         session.resumeAfterLimit();
         this.leaveLimitQuestion(session.snapshot().id);
-      }
+      } else if (until !== undefined && this.automaticRelays(session.snapshot()).length) this.fallBack(session.snapshot().id);
       const origin = session.snapshot().limitOrigin;
       if (origin?.backAt !== undefined && origin.backAt + LIMIT_RESUME_DELAY_MS <= now) this.originIsBack(session.snapshot().id, origin.agent);
     }
@@ -523,6 +546,7 @@ export class SessionManager {
     this.limitTimer = null;
     const pauses = [...this.sessions.values()].flatMap((session) => [session.pausedUntil ?? [], session.snapshot().limitOrigin?.backAt ?? []].flat());
     if (!pauses.length || this.stopping) return;
+    if ([...this.sessions.values()].some((session) => session.paused)) pauses.push(...this.accountResets());
     // already due: an agent to go back to that is not signed in, looked at again in a minute
     const next = Math.min(...pauses) + LIMIT_RESUME_DELAY_MS - this.now();
     this.limitTimer = setTimeout(() => this.resumeDue(), Math.min(MAX_TIMER_MS, next > 0 ? next : LIMIT_RESUME_DELAY_MS));
@@ -625,11 +649,11 @@ export class SessionManager {
   private switchBrowsers(id: string) {
     const session = this.sessions.get(id);
     const account = this.accountChanged(id);
-    if (!session?.alive || !(account || this.browsersChanged(id))) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); return; }
-    const asked = this.browserRequests.get(id);
-    const switched = asked ? session.relaunch(st.prompt.browserSwitched(asked), st.sessions.stopped.relaunched)
+    const asked = this.relaunchRequests.get(id);
+    if (!session?.alive || !(account || asked?.always || this.browsersChanged(id))) { this.switchingBrowsers.delete(id); this.relaunchRequests.delete(id); return; }
+    const switched = asked ? session.relaunch(asked.note, st.sessions.stopped.relaunched)
       : session.release(this.releaseNote(id, account));
-    if (switched) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); }
+    if (switched) { this.switchingBrowsers.delete(id); this.relaunchRequests.delete(id); }
     else this.switchingBrowsers.add(id);
   }
 
@@ -653,10 +677,26 @@ export class SessionManager {
   switchBrowserOnRequest(id: string, browser: AccountsBrowser): 'switching' | 'same' {
     // called during the session's turn: setAccountsBrowser leaves the switch for its end
     this.setAccountsBrowser(id, browser);
+    return this.relaunchWithBrowsers(id, st.prompt.browserSwitched(browser));
+  }
+
+  /** use_mac_apps, once the Mac's apps are on for the session: it goes on with them right after its turn. */
+  macAppsOnRequest(id: string): 'switching' | 'same' { return this.relaunchWithBrowsers(id, st.prompt.macAppsOn); }
+
+  private relaunchWithBrowsers(id: string, note: string): 'switching' | 'same' {
     if (!this.browsersChanged(id)) return 'same';
-    this.browserRequests.set(id, browser);
+    this.relaunchRequests.set(id, { note });
     this.switchingBrowsers.add(id);
     return 'switching';
+  }
+
+  /** The session goes on with `note` on a new process, which gets the tools connected meanwhile: now, or once its turn is over. */
+  goOnRelaunched(id: string, note: string) {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    if (!session.alive) { session.send(note); return; }
+    this.relaunchRequests.set(id, { note, always: true });
+    this.switchBrowsers(id);
   }
 
   /**
@@ -678,12 +718,13 @@ export class SessionManager {
     // Chrome nor the testers (Claude Code's); kept as launched, so the shared browser lets it in
     const mcpConfig = info && !info.untrusted ? this.browserLaunch(id).mcpConfig : undefined;
     this.launchedBrowsers.set(id, mcpConfig ? { mcpConfig } : {});
+    const toolsMcp = this.toolsMcp(id, agentRunner(acp.provider), launch.restrict?.mcpServers);
     const extras = {
       ...(role ? { role } : {}), ...(launch.worktree ? { worktree: launch.worktree } : {}), ...(launch.run ? { run: true } : {}),
       ...(mcpConfig ? { browser: true, shared: hasSharedBrowser(mcpConfig) } : {}),
     };
     return this.deps.spawnAcpProcess({
-      ...launch, ...acp, model, ...(chosen ? { options: chosen } : {}), ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
+      ...launch, ...acp, model, ...(chosen ? { options: chosen } : {}), ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}), ...(toolsMcp ? { toolsMcp } : {}),
       systemPrompt: acpIdentityPrompt(launch.runOf ?? launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl, launch.ways, extras),
     }, handlers);
   }
@@ -732,6 +773,19 @@ export class SessionManager {
   private accountOf(id: string, stored?: StoredInfo): string {
     const account = this.sessions.get(id)?.snapshot().account ?? stored?.account;
     return account && this.deps.accounts?.has(account) ? account : MAIN_ACCOUNT;
+  }
+
+  /** When each subscription at its limit takes sessions again (epoch ms): once the last of its full windows has reset. */
+  private accountResets(): number[] {
+    if (!this.deps.accountFallback?.()) return [];
+    return [MAIN_ACCOUNT, ...(this.deps.accounts?.ids() ?? [])].flatMap((account) => {
+      const quota = this.quotaOf(account);
+      if (!quota || this.deps.accounts?.onKey?.(account)) return [];
+      const full = [{ utilization: quota.fiveHour ?? 0, resetsAt: quota.resetsAt }, ...quota.windows].filter((window) => window.utilization >= FULL_ACCOUNT);
+      const last = Math.max(...full.map(({ resetsAt }) => (resetsAt === null ? Infinity : resetsAt < 1e12 ? resetsAt * 1000 : resetsAt)));
+      // one that has just reset still counts: the sessions go on a minute later
+      return Number.isFinite(last) && last + LIMIT_RESUME_DELAY_MS > this.now() ? [last] : [];
+    });
   }
 
   /** Whether an account's last usage says it is at its limit (or close): a window at `threshold` (90 %) or more that has not reset. */
@@ -787,10 +841,28 @@ export class SessionManager {
     return true;
   }
 
+  /** The accounts whose sign-in Claude refused: `claude auth status` still says signed in, only a session's turn tells. */
+  signedOutAccounts(): ReadonlySet<string> { return this.refusedAccounts; }
+
+  private signInRefused(account: string) {
+    if (this.refusedAccounts.has(account)) return;
+    this.refusedAccounts.add(account);
+    this.deps.onSignInChanged?.();
+  }
+
+  /** An account's sign-in works (signed in again, or an answer came on it): the sessions it had stopped go on. */
+  accountSignedIn(account: string) {
+    if (!this.refusedAccounts.delete(account)) return;
+    const stopped = [...this.sessions].filter(([id, session]) => session.snapshot().signedOut && this.accountOf(id) === account);
+    for (const [, session] of stopped) session.signedInAgain();
+    this.deps.onSignInChanged?.();
+  }
+
   /** An account was removed: its sessions go on on the main one. */
   accountRemoved(account: string) {
     for (const [id, session] of this.sessions) if (session.snapshot().account === account) this.setAccount(id, MAIN_ACCOUNT, true);
     this.quotas.delete(account);
+    this.refusedAccounts.delete(account);
     this.save();
   }
 
@@ -820,7 +892,7 @@ export class SessionManager {
 
   private async sweepOnce() {
     await this.dropOldThreads().catch((error) => this.deps.log('cannot drop the old threads', error));
-    const [pictures, uploads] = await namedInLogs(this.logsDir, [ATTACHMENT_PATTERN, UPLOAD_PATTERN]);
+    const [pictures, uploads] = await namedInLogs(this.logsDir, [ATTACHMENT_PATTERN, UPLOAD_PATTERN], [path.join(this.deps.config.dataDir, 'teams.json')]);
     await sweepAttachments(attachmentsFolder(this.deps.config.dataDir), pictures, this.now(), this.chromePictures())
       .catch((error) => this.deps.log('cannot sweep the attachments', error));
     await sweepUploads(uploadsFolder(this.deps.config.dataDir), uploads, this.now())
@@ -875,6 +947,29 @@ export class SessionManager {
     return log;
   }
 
+  /** The tools a message names with "@" ("@Linear"), each with how the session reaches it. */
+  private introduceTools(tools: readonly NamedTool[], text: string, claude: boolean): string[] {
+    const written = new Set(findMentions(text, tools.map((tool) => tool.name)).map((mention) => mention.name));
+    return tools.filter((tool) => written.has(tool.name)).map((tool) => (tool.server ? st.prompt.mentionTool(tool.name, tool.server, claude) : st.prompt.mentionGithub(tool.name)));
+  }
+
+  /** The tools "@" can name in this session. */
+  private toolsOf(sessionId: string, text: string, others: readonly { name: string; title?: string }[]): NamedTool[] {
+    if (!this.deps.tools || !text.includes('@')) return [];
+    const provider = this.sessions.get(sessionId)?.snapshot().provider;
+    return toolsNotSessions(this.deps.tools(provider ? agentRunner(provider) : this.accountOf(sessionId), !provider), others);
+  }
+
+  /**
+   * The --mcp-config of the tools Open Space is signed in to, for a session of `runner`: like the open-space server, not
+   * for a folder that was not trusted; without those its trigger or its role turns off.
+   */
+  private toolsMcp(id: string, runner: ToolRunner, off: readonly string[] = []): string | undefined {
+    if (this.sessions.get(id)?.snapshot().untrusted) return undefined;
+    const servers = Object.entries(this.deps.toolServers?.(id, runner) ?? {}).filter(([name]) => !off.includes(name));
+    return servers.length ? JSON.stringify({ mcpServers: Object.fromEntries(servers.map(([name, url]) => [name, { type: 'http', url }])) }) : undefined;
+  }
+
   /**
    * The other sessions a message of `sessionId` names with "@", by name or tag: each woken up (a released process cannot be reached)
    * and introduced to Claude, with how to write to it, or as asleep when it cannot be woken ('' : none named).
@@ -882,9 +977,11 @@ export class SessionManager {
   private introduceMentioned(sessionId: string, text: string): string {
     const others = [...this.sessions.values()].map((session) => ({ session, info: session.snapshot() })).filter(({ info }) => info.id !== sessionId);
     const runId = this.sessions.get(sessionId)?.snapshot().team?.runId;
+    const tools = this.toolsOf(sessionId, text, [...others.map(({ info }) => info), ...(this.deps.pipelines?.() ?? [])]);
+    const toolNames = new Set(tools.map((tool) => tool.name.toLowerCase()));
     const mates = new Set((runId ? this.deps.teamNames?.(runId) ?? [] : []).map((name) => name.toLowerCase()));
     const runs = (this.deps.pipelines?.() ?? []).filter((run) => run.id !== runId);
-    const mentions = findMentions(text, mentionNames([...others.map(({ info }) => info), ...runs])).filter((each) => !mates.has(each.name.toLowerCase()));
+    const mentions = findMentions(text, mentionNames([...others.map(({ info }) => info), ...runs])).filter((each) => !mates.has(each.name.toLowerCase()) && !toolNames.has(each.name.toLowerCase()));
     const pipelines = runs.flatMap((run) => {
       const mention = mentions.find((each) => isNamedBy(each.name, run));
       const lead = this.sessions.get(run.leadSessionId);
@@ -894,9 +991,14 @@ export class SessionManager {
       const mention = mentions.find((each) => isNamedBy(each.name, info) && !pipelines.some((named) => named.run.id === info.team?.runId && named.mention === each.name));
       return mention ? [{ session, info, mention: mention.name }] : [];
     });
+    const onAgent = !!this.sessions.get(sessionId)?.snapshot().provider;
+    // SendMessage only joins two sessions of Claude Code
+    const throughAtrium = (to: Session) => onAgent || !!to.snapshot().provider;
+    const writeTo = (to: Session) => (throughAtrium(to) ? `send_message (open-space), sessionId: "${to.id}"` : `SendMessage, to: "${to.addressName}"`);
     return [
-      ...pipelines.map(({ run, lead, mention }) => (lead.wake() ? st.prompt.mentionPipeline(mention, run.name, lead.shownName, lead.addressName) : st.prompt.mentionAsleep(mention, lead.shownName))),
-      ...found.map(({ session, info, mention }) => (session.wake() ? st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title })) : st.prompt.mentionAsleep(mention, session.shownName))),
+      ...this.introduceTools(tools, text, !onAgent),
+      ...pipelines.map(({ run, lead, mention }) => (lead.wake() ? st.prompt.mentionPipeline(mention, run.name, lead.shownName, writeTo(lead)) : st.prompt.mentionAsleep(mention, lead.shownName))),
+      ...found.map(({ session, info, mention }) => (session.wake() ? st.prompt.mention(mention, session.titleShown, info.cwd.replace(os.homedir(), '~'), writeTo(session), throughAtrium(session) ? session.titleShown : session.addressName, !isNamedBy(mention, { name: info.name, title: info.title })) : st.prompt.mentionAsleep(mention, session.titleShown))),
     ].join('\n');
   }
 
@@ -919,7 +1021,9 @@ export class SessionManager {
         const workers = this.workersOf(info.id);
         // Atrium checks each action on the Mac itself: Claude Code is not to ask again for each one
         const allowed = hasComputerServer(browsers.mcpConfig) ? { allowedTools: [...(launch.allowedTools ?? []), COMPUTER_TOOLS] } : {};
-        return this.deps.spawnProcess({ ...launch, ...allowed, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
+        const hiddenServers = this.deps.hiddenServers?.(account) ?? [];
+        const toolsMcp = this.toolsMcp(info.id, account, launch.restrict?.mcpServers);
+        return this.deps.spawnProcess({ ...launch, ...allowed, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(toolsMcp ? { toolsMcp } : {}), ...(hiddenServers.length ? { hiddenServers } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,
@@ -939,6 +1043,12 @@ export class SessionManager {
         else if (dollars > 0) this.agentSpent.set(info.id, (this.agentSpent.get(info.id) ?? 0) + dollars);
       },
       knownReset: () => this.knownReset(this.accountOf(info.id)),
+      onKey: () => !!this.deps.accounts?.onKey?.(this.accountOf(info.id)),
+      onSignIn: (works) => {
+        const account = this.accountOf(info.id);
+        if (works) this.accountSignedIn(account);
+        else this.signInRefused(account);
+      },
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       agentOff: (provider) => !!this.deps.agentOff?.(provider),
       onCleared: () => this.awaitingTag.add(info.id),
@@ -954,7 +1064,8 @@ export class SessionManager {
       bundlePage: (page, files) => bundlePage(attachmentsFolder(this.deps.config.dataDir), page, files),
       onAttention: (kind, session) => this.deps.onAttention?.(kind, session),
       onSubagentLeft: (type) => this.deps.onSubagentLeft?.(info.id, type),
-      onFiles: (caption, files) => this.deps.onFiles?.(info.id, caption, files),
+      onFiles: (caption, files, result, generated) => this.deps.onFiles?.(info.id, caption, files, result, generated),
+      onPage: (page) => this.deps.onPage?.(info.id, page),
       sharedBrowser: () => this.hasSharedBrowser(info.id),
       chrome: () => !!this.launchedBrowsers.get(info.id)?.chrome,
       ...(this.deps.secrets ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),
@@ -977,6 +1088,7 @@ export class SessionManager {
       graceMs: this.deps.graceMs,
       runShell: this.deps.runShell,
       onTurnEnd: (session, how) => this.onTurnEnd(session.id, how),
+      onCheckpoint: (turn) => { void this.checkpoint(info.id, turn); },
       onAutoCompactFailed: () => { this.idleCompactPaused = true; },
       runPermissionMs: this.deps.runPermissionMs,
     });
@@ -1113,11 +1225,242 @@ export class SessionManager {
     return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base, logged);
   }
 
+  /** The files a session wrote with its editing tools, for the Git panel (server/git-panel.ts). */
+  async written(id: string): Promise<string[]> {
+    const { cwd, conversationId, provider, providerConversations } = this.session(id).snapshot();
+    return writtenFiles(cwd, conversationId ?? id, this.deps.home, provider || providerConversations ? loggedFiles((await this.readLog(id, 0)).events, cwd) : []);
+  }
+  /** The commands it ran, which may have changed files too (server/shell-writes.ts). */
+  async shellRuns(id: string): Promise<ShellRun[]> {
+    const { cwd, conversationId } = this.session(id).snapshot();
+    return shellRuns(cwd, conversationId ?? id, this.deps.home);
+  }
+  allows(directory: string): boolean { return resolveAllowedDirectory(directory, this.roots()) !== null; }
+  /** Starts a turn on a prompt of Atrium's own, shown in the thread as `shown`; throws when the session cannot take one now. */
+  ask(id: string, prompt: string, shown: string) { this.session(id).instruct(prompt, shown); }
+  busyNow(id: string): boolean { return this.sessions.get(id)?.isBusy ?? false; }
+  /** Whether the pushes of the session's own shell ask the user first (server/pilot.ts). */
+  holdPushes(id: string, on: boolean) { this.sessions.get(id)?.holdPushes(on); }
+
+  /**
+   * Keeps what a session's repository holds at the end of turn `turn` (server/checkpoints.ts), and says so in its
+   * thread; nothing for a folder outside git, nor for a session whose folder is not trusted or that runs restricted
+   * (git would read a repository config that may run code), nor when the settings turn them off. One left out because
+   * the modified files are too big is said in the thread; one that fails is only logged: the turn is not the worse for it.
+   */
+  async checkpoint(id: string, turn: number): Promise<void> {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    const info = session.snapshot();
+    if (this.deps.keepCheckpoints?.() === false || !this.checkpointsAllowed(info)) return;
+    const cwd = info.cwd;
+    const here = () => this.sessions.get(id) === session && session.snapshot().cwd === cwd;
+    try {
+      const taken = await inTurn(id, () => takeCheckpoint(cwd, id, CHECKPOINT_LIMIT, this.checkpointGuard(), () => this.lastCheckpoint(id)));
+      this.toldTooBig.delete(id);
+      if (taken && here()) session.recordCheckpoint({ k: 'checkpoint', n: taken.number, turn, files: taken.files }, taken.oldest);
+    } catch (error) {
+      if (error instanceof CheckpointTooBig) {
+        if (here() && !this.toldTooBig.has(id)) session.announce({ k: 'note', text: st.checkpoints.tooBigToKeep(TRACKED_TOTAL_LIMIT / 1024 / 1024) });
+        this.toldTooBig.add(id);
+        return;
+      }
+      this.deps.log(`cannot keep a checkpoint of ${session.snapshot().name}`, error);
+    }
+  }
+
+  /**
+   * Brings a session's files back to its checkpoint `checkpoint` (the state just before is kept as a new one, to come
+   * back to it, even when the return fails halfway). Throws with the reason for the user.
+   */
+  private async restoreFiles(id: string, checkpoint: number): Promise<{ before: number; files: number }> {
+    const session = this.session(id);
+    const info = session.snapshot();
+    const { turn } = await this.filesFrom(id, checkpoint);
+    const say = ({ before, files }: Restored) => session.recordCheckpoint({ k: 'checkpoint', n: before.number, turn: info.turns, files, undo: turn }, before.oldest);
+    try {
+      const restored = await inTurn(id, () => restoreCheckpoint(info.cwd, id, checkpoint, CHECKPOINT_LIMIT, this.checkpointGuard()));
+      say(restored);
+      return { before: restored.before.number, files: restored.files };
+    } catch (error) {
+      if (!(error instanceof RestoreInterrupted)) throw this.whyNotRestored(error);
+      say(error.restored);
+      const back = await inTurn(id, () => restoreCheckpoint(info.cwd, id, error.restored.before.number, CHECKPOINT_LIMIT, this.checkpointGuard())).catch(() => null);
+      if (!back) throw this.whyNotRestored(error);
+      say(back);
+      throw new Error(st.checkpoints.undone(error.message), { cause: error });
+    }
+  }
+
+  /** A checkpoint the files may come back to now; throws with the reason when they may not. */
+  private async filesFrom(id: string, checkpoint: number): Promise<{ turn: number }> {
+    const info = this.session(id).snapshot();
+    if (!this.checkpointsAllowed(info)) throw new Error(st.checkpoints.off);
+    const { events } = await this.readLog(id, 0);
+    const kept = events.findLast(({ ev }) => ev.k === 'checkpoint' && ev.n === checkpoint);
+    if (kept?.ev.k !== 'checkpoint') throw new Error(st.checkpoints.gone);
+    const sharing = await this.workedInRepository(id, info.cwd, kept.at);
+    if (sharing.length) throw new Error(st.checkpoints.shared(sharing));
+    return { turn: kept.ev.turn };
+  }
+
+  private whyNotRestored(error: unknown): Error {
+    if (error instanceof RestoreInterrupted) return new Error(st.checkpoints.interrupted(error.message));
+    if (error instanceof CheckpointTooBig) return new Error(st.checkpoints.tooBig(TRACKED_TOTAL_LIMIT / 1024 / 1024));
+    if (error instanceof RestoreBlocked) return new Error(st.checkpoints.notKept(error.paths.slice(0, 3), error.paths.length));
+    const reason = error instanceof Error ? error.message : String(error);
+    const known: Record<string, string> = { 'checkpoint gone': st.checkpoints.gone, 'checkpoint elsewhere': st.checkpoints.elsewhere, 'not a git repository': st.checkpoints.notRepo, 'checkpoints off': st.checkpoints.off };
+    return new Error(known[reason] ?? st.checkpoints.failed(reason));
+  }
+
+  private async pointBefore(id: string, before: number): Promise<{ place: ConversationPlace; ask: LoggedEvent; exchanges: number; checkpoint?: number; earlier: LoggedEvent[] }> {
+    const info = this.session(id).snapshot();
+    const { events } = await this.readLog(id, 0);
+    const visible = visibleEvents(events);
+    const at = visible.findIndex((logged) => logged.seq === before && isAsk(logged));
+    if (at === -1) throw new Error(st.rewind.gone);
+    const restarts = ({ ev }: LoggedEvent) => ev.k === 'cleared' || ev.k === 'compact';
+    if (visible.slice(at).some(restarts)) throw new Error(st.rewind.compacted);
+    const asks = visible.slice(visible.slice(0, at).findLastIndex(restarts) + 1).filter(isAsk);
+    const source = info.forkOf ?? info.conversationId ?? info.id;
+    const message = await messageBefore(info.cwd, source, asks.map(({ ev }) => (ev.k === 'start' ? ev.text : '')), asks.findIndex(({ seq }) => seq === before), info.forkAt, this.deps.home);
+    if (message === undefined) throw new Error(st.rewind.notFound);
+    const earlier = visible.slice(0, at);
+    const lastEnd = earlier.findLastIndex(({ ev }) => ev.k === 'end');
+    const first = lastEnd === -1 || earlier.slice(lastEnd).some(({ ev }) => ev.k === 'forked');
+    const kept = first
+      ? visible.find(({ ev }) => ev.k === 'checkpoint' && ev.turn === 0 && ev.undo === undefined)
+      : earlier.slice(lastEnd).find(({ ev }) => ev.k === 'checkpoint' && ev.undo === undefined);
+    return {
+      place: { conversationId: randomUUID(), resumable: false, ...(message === null ? {} : { forkOf: source, forkAt: message }) },
+      ask: visible[at], exchanges: visible.slice(at).filter(isAsk).length, earlier,
+      ...(kept?.ev.k === 'checkpoint' ? { checkpoint: kept.ev.n } : {}),
+    };
+  }
+
+  private async whileStill<T>(id: string, work: (session: Session) => Promise<T>): Promise<T> {
+    const session = this.session(id);
+    const info = session.snapshot();
+    this.requireCan(id, 'duplicate');
+    if (info.team) throw new Error(st.rewind.team);
+    if (!session.restorable) throw new Error(st.checkpoints.working(info.name));
+    session.hold();
+    try {
+      return await work(session);
+    } finally {
+      session.finishPreparing(true);
+      this.save();
+    }
+  }
+
+  async previewRewind(id: string, before: number): Promise<{ exchanges: number; files: string[] | null; why?: string }> {
+    const { exchanges, checkpoint } = await this.pointBefore(id, before);
+    if (checkpoint === undefined) return { exchanges, files: null, why: st.rewind.noFiles };
+    try {
+      await this.filesFrom(id, checkpoint);
+    } catch (error) {
+      return { exchanges, files: null, why: error instanceof Error ? error.message : String(error) };
+    }
+    const { cwd } = this.session(id).snapshot();
+    return inTurn(id, () => previewCheckpoint(cwd, id, checkpoint, this.checkpointGuard()))
+      .then((files) => ({ exchanges, files }), (error: unknown) => ({ exchanges, files: null, why: this.whyNotRestored(error).message }));
+  }
+
+  /** Back before the message `before`, in a conversation of its own: the one it leaves stays whole, for undoRewind. */
+  rewind(id: string, before: number, files: boolean): Promise<void> {
+    return this.whileStill(id, async (session) => {
+      const { place, exchanges, checkpoint } = await this.pointBefore(id, before);
+      if (files && checkpoint === undefined) throw new Error(st.rewind.noFiles);
+      const restored = files && checkpoint !== undefined ? await this.restoreFiles(id, checkpoint) : undefined;
+      await session.stopForMove(st.sessions.stopped.rewound);
+      session.goBack(before, place, exchanges, restored);
+    });
+  }
+
+  undoRewind(id: string): Promise<void> {
+    return this.whileStill(id, async (session) => {
+      const rewound = session.snapshot().rewound;
+      if (!rewound) throw new Error(st.rewind.gone);
+      if (rewound.checkpoint !== undefined) await this.restoreFiles(id, rewound.checkpoint);
+      await session.stopForMove(st.sessions.stopped.rewound);
+      session.undoBack();
+    });
+  }
+
+  private async filesIfPossible(session: Session, checkpoint: number | undefined): Promise<{ before: number; files: number } | undefined> {
+    if (checkpoint === undefined) return undefined;
+    return this.restoreFiles(session.id, checkpoint).catch((error: unknown) => {
+      session.announce({ k: 'note', text: st.rewind.filesStay(error instanceof Error ? error.message : String(error)) });
+      return undefined;
+    });
+  }
+
+  /** What the user asked in the conversation as it stands, each with the `seq` a fork or a rewind names it by. */
+  async messagesOf(id: string): Promise<{ seq: number; at: number; text: string }[]> {
+    const { events } = await this.readLog(id, 0);
+    return visibleEvents(events).filter(isAsk).map(({ seq, at, ev }) => ({ seq, at, text: ev.k === 'start' ? ev.text : '' }));
+  }
+
+  retry(id: string, model?: string): Promise<void> {
+    return this.whileStill(id, async (session) => {
+      const { events } = await this.readLog(id, 0);
+      const last = visibleEvents(events).findLast(isAsk);
+      if (!last) throw new Error(st.rewind.gone);
+      const { place, checkpoint } = await this.pointBefore(id, last.seq);
+      const restored = await this.filesIfPossible(session, checkpoint);
+      await session.stopForMove(st.sessions.stopped.rewound);
+      const ask = last as LoggedEvent & { ev: { k: 'start' } };
+      const images = (ask.ev.images ?? []).flatMap((name) => keptImage(attachmentsFolder(this.deps.config.dataDir), name) ?? []);
+      session.askAgain(ask, place, images, restored, model);
+    });
+  }
+
+  showVersion(id: string, version: number): Promise<void> {
+    return this.whileStill(id, async (session) => {
+      const versions = session.snapshot().versions;
+      const target = versions?.list[version];
+      if (!target || version === versions.shown) return;
+      const restored = await this.filesIfPossible(session, target.checkpoint);
+      await session.stopForMove(st.sessions.stopped.rewound);
+      session.showVersion(version, restored);
+    });
+  }
+
+  /** Whether git may run for a session's checkpoints: its folder trusted, and no restriction of a trigger on it. */
+  private checkpointsAllowed(info: SessionInfo): boolean {
+    return !info.untrusted && this.sessionTrusted(info) && !info.restrict;
+  }
+
+  /** Where checkpoints are never kept: a repository that is the home folder, or that holds Atrium's data folder. */
+  private checkpointGuard(): CheckpointGuard {
+    return { home: this.deps.home ?? os.homedir(), dataDir: this.deps.config.dataDir };
+  }
+
+  /** The names of the other sessions at work in the same repository as `cwd`, or that worked in it since `since`. */
+  private async workedInRepository(id: string, cwd: string, since: number): Promise<string[]> {
+    const top = await repositoryOf(cwd);
+    if (!top) return [];
+    const names: string[] = [];
+    for (const session of this.sessions.values()) {
+      const other = session.snapshot();
+      if (other.id === id || (other.cwd !== top && !other.cwd.startsWith(top + path.sep))) continue;
+      const worked = session.isBusy || (this.logs.get(other.id)?.inMemory.some(({ at, ev }) => at > since && (ev.k === 'start' || ev.k === 'end')) ?? false);
+      if (worked && await repositoryOf(other.cwd) === top) names.push(other.name);
+    }
+    return names;
+  }
+
+  /** The highest checkpoint number a session's thread names: one switched off then resumed goes on past its old ones. */
+  private async lastCheckpoint(id: string): Promise<number> {
+    const { events } = await this.readLog(id, 0);
+    return events.reduce((highest, { ev }) => (ev.k === 'checkpoint' ? Math.max(highest, ev.n) : highest), 0);
+  }
+
   /** The Claude Code conversations of an allowed folder that are not open here yet; with `query`, those that contain its words. */
   async conversations(directory: string, query?: string, signal?: AbortSignal): Promise<Conversation[]> {
     const cwd = resolveAllowedDirectory(directory, this.roots());
     if (!cwd) throw new Error(st.sessions.outsideRoots);
-    const open = new Set([...this.sessions.values()].map((session) => session.conversationId));
+    const open = new Set([...this.sessions.values()].flatMap((session) => [session.conversationId, ...(session.snapshot().leftConversations ?? [])]));
     const [found, archived] = await Promise.all([
       query ? searchConversations(cwd, query, open, this.deps.home, this.conversationTags.all(), { signal }) : listConversations(cwd, open, this.deps.home),
       desktopArchived(this.deps.home).catch(() => new Set<string>()),
@@ -1188,8 +1531,9 @@ export class SessionManager {
   address(id: string): string | undefined { return this.sessions.get(id)?.otherAddress; }
 
   lastSaid(id: string): string {
-    const said = this.logs.get(id)?.inMemory.findLast(({ ev }) => ev.k === 'say');
-    return said?.ev.k === 'say' ? said.ev.text : '';
+    const said = this.logs.get(id)?.inMemory;
+    const last = said && visibleEvents(said).findLast(({ ev }) => ev.k === 'say' && ev.who === 'chef');
+    return last?.ev.k === 'say' ? last.ev.text : '';
   }
 
   private releaseIdleLogs() {
@@ -1201,7 +1545,7 @@ export class SessionManager {
 
   /** The threads of every session (what is in memory) searched for `query`. */
   search(query: string): SearchHit[] {
-    return searchSessions([...this.logs].map(([id, log]): [string, readonly LoggedEvent[]] => [id, log.inMemory]), query);
+    return searchSessions([...this.logs].map(([id, log]): [string, readonly LoggedEvent[]] => [id, visibleEvents(log.inMemory)]), query);
   }
 
   // ── commands ──
@@ -1271,6 +1615,12 @@ export class SessionManager {
   /** Whether a folder may run with its own settings: it runs no code, or the user trusted it (here or in Claude Code). */
   private folderTrusted(cwd: string, code = folderCode(cwd)): boolean {
     return !runsCode(code) || trustedInClaudeCode(cwd, this.deps.home) || this.trusted.has(cwd);
+  }
+
+  /** The folder of a session whose code may be run for it: one still trusted now, not only when it started. */
+  codeFolder(id: string): string | null {
+    const info = this.sessions.get(id)?.snapshot();
+    return info && !info.untrusted && this.sessionTrusted(info) ? info.cwd : null;
   }
 
   private sessionTrusted(info: Pick<SessionInfo, 'cwd' | 'worktree'>): boolean {
@@ -1864,30 +2214,58 @@ export class SessionManager {
    * `recheck` (a linked device's copy): its folder must still be in the roots, as for `create`, and a folder no longer
    * trusted runs without its settings, the answer a device can give to `create`'s question of trust.
    */
-  async duplicate(id: string, name?: string, recheck = false): Promise<SessionInfo> {
+  duplicate(id: string, name?: string, recheck = false): Promise<SessionInfo> { return this.copyOf(id, name, recheck); }
+
+  /** Like `duplicate`, from before the message `before` (null: from now), its thread up to there copied. */
+  async fork(id: string, before: number | null, recheck = false): Promise<SessionInfo> {
+    const info = this.session(id).snapshot();
+    if (info.team) throw new Error(st.rewind.team);
+    const point = before === null ? null : await this.pointBefore(id, before);
+    const events = point?.earlier ?? visibleEvents((await this.readLog(id, 0)).events);
+    return this.copyOf(id, undefined, recheck, { place: point?.place ?? { forkOf: info.forkOf ?? info.conversationId ?? info.id, forkAt: info.forkAt, resumable: false }, events });
+  }
+
+  private nextTitle(title: string): string {
+    const base = title.replace(/ \d+$/, '');
+    const taken = new Set([...this.sessions.values()].map((session) => session.titleShown));
+    let number = 2;
+    while (taken.has(`${base} ${number}`)) number++;
+    return `${base} ${number}`;
+  }
+
+  private async copyOf(id: string, name?: string, recheck = false, from?: { place: ConversationPlace; events: readonly LoggedEvent[] }): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
     this.requireCan(id, 'duplicate');
     const source = this.session(id).snapshot();
-    if (!source.resumable) throw new Error(st.sessions.nothingToDuplicate);
+    if (!from && !source.resumable && !source.forkOf) throw new Error(st.sessions.nothingToDuplicate);
     const cwd = recheck ? resolveAllowedDirectory(source.cwd, this.roots()) : source.cwd;
     if (!cwd) throw new Error(st.sessions.outsideRoots);
     const untrusted = source.untrusted || (recheck && !this.folderTrusted(cwd));
-    const conversation = source.conversationId ?? source.id;
+    const conversation = source.forkOf ?? source.conversationId ?? source.id;
     const taken = new Set([...this.sessions.values()].map((session) => session.snapshot().name));
     const chosen = name?.trim() ? this.freeName(name.trim().slice(0, MAX_NAME)) : null;
     const info = newSessionInfo({ id: randomUUID(), name: chosen ?? pickSessionName(taken), cwd, model: source.model, permissionMode: source.permissionMode }, this.now());
     Object.assign(info, {
       ...(chosen ? { named: true as const } : {}),
-      forkOf: conversation, introducedAs: source.introducedAs ?? source.name, context: source.context, ...(source.toldSharedBrowser ? { toldSharedBrowser: true as const } : {}), ...(source.toldChrome ? { toldChrome: true as const } : {}), ...(source.toldSecrets ? { toldSecrets: true as const } : {}), ...(source.toldWorkers ? { toldWorkers: true as const } : {}),
+      forkOf: conversation, forkAt: source.forkAt, introducedAs: source.introducedAs ?? source.name, context: source.context, ...(source.toldSharedBrowser ? { toldSharedBrowser: true as const } : {}), ...(source.toldChrome ? { toldChrome: true as const } : {}), ...(source.toldSecrets ? { toldSecrets: true as const } : {}), ...(source.toldWorkers ? { toldWorkers: true as const } : {}),
       ...(source.effort ? { effort: source.effort } : {}), ...(source.ultracode ? { ultracode: true } : {}), ...(source.fastMode ? { fastMode: true } : {}), ...(untrusted ? { untrusted: true } : {}), ...(source.project ? { project: source.project } : {}), ...(source.spawned ? { spawned: true as const } : {}), ...(source.fromRun ? { fromRun: true as const } : {}), ...(source.tags ? { tags: [...source.tags] } : {}), ...(source.role ? { role: source.role } : {}), ...(source.allowedTools ? { allowedTools: [...source.allowedTools] } : {}), ...(source.restrict ? { restrict: source.restrict } : {}),
     });
+    if (from) {
+      const { forkOf, forkAt } = from.place;
+      Object.assign(info, {
+        forkOf, forkAt, filesMovedOn: true, context: undefined, title: this.nextTitle(source.title ?? source.name),
+        toldSharedBrowser: undefined, toldChrome: undefined, toldSecrets: undefined, toldWorkers: undefined,
+      });
+    }
     const log = await this.openLog(info.id);
+    for (const { at, ev } of from?.events ?? []) if (!OWN_EVENTS.has(ev.k)) log.append(at, ev);
     const session = this.createSession(info, log);
     this.logs.set(info.id, log);
     this.sessions.set(info.id, session);
     this.deps.broadcast({ t: 'session', session: session.snapshot() });
     this.save();
-    session.showHistory(st.sessions.duplicateOf(source.name), await lastExchanges(source.cwd, conversation, 8, this.deps.home));
+    if (from) session.forkedFrom(source.id, source.title ?? source.name);
+    else session.showHistory(st.sessions.duplicateOf(source.name), await lastExchanges(source.cwd, conversation, 8, this.deps.home));
     this.remoteByDefault(session);
     return session.snapshot();
   }
@@ -1945,7 +2323,7 @@ export class SessionManager {
   }
 
   private saidInLastTurn(id: string): string {
-    const events = this.logs.get(id)?.inMemory ?? [];
+    const events = visibleEvents(this.logs.get(id)?.inMemory ?? []);
     const start = events.findLastIndex(({ ev }) => ev.k === 'start');
     return events.slice(start + 1).flatMap(({ ev }) => (ev.k === 'say' && ev.who === 'chef' ? [ev.text] : [])).join('\n\n');
   }
@@ -2041,6 +2419,9 @@ export class SessionManager {
   }
   /** The user saw the session up to `seq`, on one of their screens (SessionInfo.seenSeq); nothing for a session gone meanwhile. */
   markSeen(id: string, seq: number) { this.sessions.get(id)?.markSeen(seq); }
+
+  markUnread(id: string) { this.sessions.get(id)?.markUnread(); }
+  showResult(id: string, ...args: Parameters<Session['showResult']>) { return this.session(id).showResult(...args); }
   setPending(id: string, items: readonly unknown[]): string[] { return this.session(id).setPending(items); }
   dismissPending(id: string, itemId: string) { this.session(id).dismissPending(itemId); }
   dismissSuggestedTag(id: string) { this.session(id).suggestTag(undefined); this.save(); }
@@ -2098,11 +2479,14 @@ export class SessionManager {
     }
     this.closeAside(id);
     this.sessions.delete(id);
+    this.toldTooBig.delete(id);
+    const repository = worktree?.mainRoot ?? session.snapshot().cwd;
+    void inTurn(id, () => dropCheckpoints(repository, id)).catch((error) => this.deps.log(`cannot drop the checkpoints of ${session.snapshot().name}`, error));
     this.limitQuestions.drop(id);
     this.launchedBrowsers.delete(id);
     this.launchedAccounts.delete(id);
     this.switchingBrowsers.delete(id);
-    this.browserRequests.delete(id);
+    this.relaunchRequests.delete(id);
     const log = this.logs.get(id);
     this.logs.delete(id);
     await log?.close();
@@ -2204,6 +2588,34 @@ export class TrustNeeded extends Error {
 const storedCommands = (raw: unknown): SlashCommand[] => asArray(raw).map(asJson).filter((c) => asString(c.name))
   .map((c) => ({ name: asString(c.name), description: asString(c.description) || undefined, argumentHint: asString(c.argumentHint) || undefined }));
 
+/** Events that only mean something in the thread of their own session, left out of a copy of it: `cut` names events by number. */
+const OWN_EVENTS: ReadonlySet<OfficeEvent['k']> = new Set(['state', 'checkpoint', 'cut', 'uncut']);
+
+/** A stored checkpoint or turn number: a whole number from 1. */
+const storedTurn = (value: unknown) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined);
+
+const storedId = (value: unknown) => (/^[\w-]{1,100}$/.test(asString(value)) ? asString(value) : undefined);
+const storedLeft = (raw: unknown) => {
+  const left = asArray(raw).flatMap((each) => storedId(each) ?? []);
+  return left.length ? left : undefined;
+};
+const storedPlace = (raw: unknown): ConversationPlace => {
+  const place = asJson(raw);
+  return { conversationId: storedId(place.conversationId), forkOf: storedId(place.forkOf), forkAt: storedId(place.forkAt), resumable: place.resumable === true };
+};
+function storedRewound(raw: unknown): Rewound | undefined {
+  const cut = isJson(raw) ? storedTurn(raw.cut) : undefined;
+  return isJson(raw) && cut ? { cut, place: storedPlace(raw.place), checkpoint: storedTurn(raw.checkpoint) } : undefined;
+}
+function storedVersions(raw: unknown): AnswerVersions | undefined {
+  if (!isJson(raw)) return undefined;
+  const list = asArray(raw.list).filter(isJson).map((version) => ({
+    from: asNumber(version.from), to: asNumber(version.to), model: asString(version.model), place: storedPlace(version.place), cut: storedTurn(version.cut), checkpoint: storedTurn(version.checkpoint),
+  }));
+  const shown = asNumber(raw.shown);
+  return list.length > 1 && list[shown] ? { list, shown } : undefined;
+}
+
 function parseStoredSession(raw: unknown): StoredInfo | null {
   if (!isJson(raw)) return null;
   const id = asString(raw.id);
@@ -2225,12 +2637,14 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     titleDraft: title && raw.titleDraft === true ? true : undefined,
     named: raw.named === true || (!title && asNumber(raw.turns) > 0) || undefined,
     forkOf: /^[\w-]{1,100}$/.test(asString(raw.forkOf)) ? asString(raw.forkOf) : undefined,
+    forkAt: storedId(raw.forkAt),
     quietFrom: typeof raw.quietFrom === 'number' && Number.isInteger(raw.quietFrom) && raw.quietFrom >= 0 ? raw.quietFrom : undefined,
     conversationId: /^[\w-]{1,100}$/.test(asString(raw.conversationId)) ? asString(raw.conversationId) : undefined,
     context: isJson(raw.context) && asNumber(raw.context.max) > 0 ? { used: asNumber(raw.context.used), max: asNumber(raw.context.max) } : undefined,
     cache: parseCache(raw.cache),
     tags: storedTags(raw).length ? storedTags(raw) : undefined,
     seenSeq: typeof raw.seenSeq === 'number' && Number.isInteger(raw.seenSeq) && raw.seenSeq > 0 ? raw.seenSeq : undefined,
+    unread: raw.unread === true || undefined,
     suggestedTag: storedTags({ tag: raw.suggestedTag })[0],
     pending: parsePending(raw.pending),
     dismissedPending: parseDismissed(raw.dismissedPending),
@@ -2253,6 +2667,11 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     pausedCrons: typeof raw.pausedCrons === 'number' && Number.isInteger(raw.pausedCrons) && raw.pausedCrons > 0 ? raw.pausedCrons : undefined,
     worktree: parseWorktree(raw.worktree),
     toldPlace: asString(raw.toldPlace) || undefined,
+    checkpointFrom: storedTurn(raw.checkpointFrom),
+    filesMovedOn: raw.filesMovedOn === true || undefined,
+    leftConversations: storedLeft(raw.leftConversations),
+    rewound: storedRewound(raw.rewound),
+    versions: storedVersions(raw.versions),
     toldSharedBrowser: raw.toldSharedBrowser === true || undefined,
     toldChrome: raw.toldChrome === true || undefined,
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,
@@ -2272,6 +2691,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
       ? { to: raw.pendingSwitch.to, reason: raw.pendingSwitch.reason }
       : undefined,
     accountChosen: raw.accountChosen === true || undefined,
+    signedOut: raw.signedOut === true || undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     toldWorkers: raw.toldWorkers === true || undefined,
     trigger: parseTriggerTag(raw.trigger),

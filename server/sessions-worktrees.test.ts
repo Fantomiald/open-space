@@ -213,6 +213,21 @@ describe('an isolated session', () => {
     await manager.shutdown();
   });
 
+  it('back in the main checkout, none of its worktree\'s checkpoints can be brought back there', async () => {
+    const { manager, processes, find, events, repo, id } = await isolated();
+    const worktree = find(id).worktree!;
+    const checkpoints = () => events(id).filter((ev) => ev.k === 'checkpoint');
+    write(path.join(worktree.root, 'app.ts'), 'in the worktree\n');
+    processes[0].turn(id);
+    await until(() => checkpoints().length === 1, 'the checkpoint');
+    await manager.discardBranch(id);
+    assert.equal(find(id).checkpointFrom, undefined);
+    commit(repo, 'later.ts', 'mine\n');
+    assert.equal(find(id).rewound, undefined);
+    assert.equal(git(repo, 'status', '--short'), '');
+    await manager.shutdown();
+  });
+
   it('switched off with work, its branch is kept (wip) and comes back with its conversation', async () => {
     const { manager, find, repo, id } = await isolated();
     const worktree = find(id).worktree!;

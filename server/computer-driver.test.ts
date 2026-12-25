@@ -1,42 +1,35 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { askPermission, type Driver, DriverError, driverInstalled, installDriver, openCommand, openPane, startDriver } from './computer-driver.ts';
+import { askCommand, askPermission, type Driver, DriverError, type DriverOptions, driverInstalled, installDriver, openCommand, openPane, macCommand, startDriver } from './computer-driver.ts';
 
-// Nothing here runs Peekaboo, npm or /usr/bin/open: a fake npm, and fake-computer.mjs for the program.
 const FAKE = fileURLToPath(new URL('./fixtures/fake-computer.mjs', import.meta.url));
 const root = mkdtempSync(path.join(tmpdir(), 'computer-driver-'));
 const drivers: Driver[] = [];
 after(() => rmSync(root, { recursive: true, force: true }));
 afterEach(() => { for (const driver of drivers.splice(0)) driver.kill(); });
 
+const WINDOW = { pid: 501, windowId: 41 };
+
 let cases = 0;
 function sandbox() {
   cases += 1;
   const dir = path.join(root, String(cases));
-  const [fake, bin, folder] = ['fake', 'bin', 'computer'].map((name) => path.join(dir, name));
-  for (const each of [fake, bin]) mkdirSync(each, { recursive: true });
-  return { fake, bin, folder };
+  const [fake, folder] = ['fake', 'computer'].map((name) => path.join(dir, name));
+  mkdirSync(fake, { recursive: true });
+  return { dir, fake, folder };
 }
 type Sandbox = ReturnType<typeof sandbox>;
 
-/** What is left of the captures under a home, as paths inside its snapshots folder. */
-const kept = (home: string) => {
-  const snapshots = path.join(home, '.peekaboo', 'snapshots');
-  return existsSync(snapshots) ? readdirSync(snapshots, { recursive: true }).map(String).sort() : [];
-};
-const ownHome = ({ folder }: Sandbox) => path.join(folder, 'home');
-const accountHome = ({ fake }: Sandbox) => path.join(fake, 'account');
-
-/** The environment of a test: the fake program in place of Peekaboo. */
 const replaced = ({ fake }: Sandbox): NodeJS.ProcessEnv => ({ ...process.env, OFFICE_COMPUTER_DRIVER: FAKE, FAKE_COMPUTER: fake });
 
 async function start(at: Sandbox, options: { timeoutMs?: number } = {}) {
-  const driver = await startDriver(at.folder, { env: replaced(at), home: accountHome(at), ...options });
+  const driver = await startDriver(at.folder, { env: replaced(at), ...options });
   drivers.push(driver);
   return driver;
 }
@@ -46,7 +39,7 @@ const actions = ({ fake }: Sandbox) => {
   const file = path.join(fake, 'actions.jsonl');
   return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
 };
-const sent = (at: Sandbox) => actions(at).map(({ tool, args }) => ({ tool, args }));
+const sent = (at: Sandbox) => actions(at).filter(({ tool }) => tool !== 'get_window_state').map(({ tool, args }) => ({ tool, args }));
 const started = ({ fake }: Sandbox) => JSON.parse(readFileSync(path.join(fake, 'driver.json'), 'utf8'));
 const alive = (pid: number) => { try { return process.kill(pid, 0); } catch { return false; } };
 
@@ -65,120 +58,89 @@ const failsWith = (reason: string, message?: RegExp) => (error: unknown) => {
   return true;
 };
 
-// The fake npm and the program it installs are scripts run by their first line, which Windows cannot do. Peekaboo is
-// installed on a Mac only.
 const scripts = { skip: process.platform === 'win32' };
+const sha256 = (content: string | Buffer) => createHash('sha256').update(content).digest('hex');
+const programOf = ({ folder }: Sandbox) => path.join(folder, 'cua-driver', 'CuaDriver.app', 'Contents', 'MacOS', 'cua-driver');
 
-/** What the fake npm installs as Peekaboo: the fake program, which finds its folder by itself. */
-const program = ({ fake }: Sandbox) => `#!${process.execPath}\nprocess.env.FAKE_COMPUTER = ${JSON.stringify(fake)};\nimport(${JSON.stringify(new URL('./fixtures/fake-computer.mjs', import.meta.url).href)});\n`;
-const sha256 = (content: string) => createHash('sha256').update(content).digest('hex');
-
-/** An environment whose npm writes `content` where the package's program goes, or fails with `error`. */
-function withNpm(at: Sandbox, content: string, error = ''): NodeJS.ProcessEnv {
-  const npm = path.join(at.bin, 'npm');
-  writeFileSync(npm, `#!${process.execPath}
-const fs = require('node:fs');
-const args = process.argv.slice(2);
-fs.writeFileSync(${JSON.stringify(path.join(at.fake, 'npm.json'))}, JSON.stringify({ args, env: process.env }));
-if (${JSON.stringify(error)}) { console.error(${JSON.stringify(error)}); process.exit(1); }
-const to = args[args.indexOf('--prefix') + 1] + '/node_modules/@steipete/peekaboo';
-fs.mkdirSync(to, { recursive: true });
-fs.writeFileSync(to + '/peekaboo', ${JSON.stringify(content)}, { mode: 0o755 });
-`);
-  chmodSync(npm, 0o755);
-  return { PATH: at.bin, HOME: at.fake, ANTHROPIC_API_KEY: 'sk-test', GH_TOKEN: 'ghp-test', CLAUDE_CODE_OAUTH_TOKEN: 'oauth-test' };
+function released(at: Sandbox): { options: DriverOptions; asked: string[]; program: string } {
+  const program = `#!${process.execPath}\nprocess.env.FAKE_COMPUTER = ${JSON.stringify(at.fake)};\nimport(${JSON.stringify(new URL('./fixtures/fake-computer.mjs', import.meta.url).href)});\n`;
+  const folder = path.join(at.dir, 'release', 'cua-driver-cli', 'CuaDriver.app', 'Contents', 'MacOS');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, 'cua-driver'), program, { mode: 0o755 });
+  const file = path.join(at.dir, 'release.tar.gz');
+  execFileSync('tar', ['-czf', file, '-C', path.join(at.dir, 'release'), 'cua-driver-cli']);
+  const archive = readFileSync(file);
+  const asked: string[] = [];
+  return {
+    asked,
+    program,
+    options: {
+      env: { HOME: at.fake, TMPDIR: tmpdir(), ANTHROPIC_API_KEY: 'sk-test' },
+      release: { archive: 'cua-driver-cli.tar.gz', archiveSha256: sha256(archive), programSha256: sha256(program) },
+      download: async (url) => { asked.push(url); return archive; },
+    },
+  };
 }
 
-describe('installing Peekaboo', () => {
-  it('asks npm for the pinned version, with no script and none of the user’s keys, and checks the program', scripts, async () => {
+describe('installing Cua Driver', () => {
+  it('downloads the pinned release, checks it, and leaves only the program', scripts, async () => {
     const at = sandbox();
-    const env = withNpm(at, program(at));
-    assert.equal(await driverInstalled(at.folder, { env, sha256: sha256(program(at)) }), false);
-    await installDriver(at.folder, { env, sha256: sha256(program(at)) });
-    const asked = JSON.parse(readFileSync(path.join(at.fake, 'npm.json'), 'utf8'));
-    assert.deepEqual(asked.args, ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', at.folder, '@steipete/peekaboo@4.11.0']);
-    assert.equal(asked.env.HOME, at.fake);
-    for (const name of ['ANTHROPIC_API_KEY', 'GH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']) assert.equal(asked.env[name], undefined, name);
-    assert.equal(await driverInstalled(at.folder, { env, sha256: sha256(program(at)) }), true);
+    const { options, asked } = released(at);
+    mkdirSync(path.join(at.folder, 'node_modules', '@steipete'), { recursive: true });
+    assert.equal(await driverInstalled(at.folder, options), false);
+    await installDriver(at.folder, options);
+    assert.deepEqual(asked, ['https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.85.0/cua-driver-cli.tar.gz']);
+    assert.equal(await driverInstalled(at.folder, options), true);
+    assert.deepEqual(readdirSync(at.folder), ['cua-driver']);
   });
 
-  it('refuses another program than the expected one, and never starts it', scripts, async () => {
+  it('refuses another archive than the expected one before opening it', scripts, async () => {
     const at = sandbox();
-    const env = withNpm(at, program(at));
-    // the real constant: what the fake npm wrote is not Peekaboo
-    await assert.rejects(installDriver(at.folder, { env }), failsWith('checksum', /not the expected/));
-    assert.equal(await driverInstalled(at.folder, { env }), false);
-    await assert.rejects(startDriver(at.folder, { env }), failsWith('checksum'));
-    assert.equal(existsSync(path.join(at.fake, 'driver.json')), false);
+    const { options } = released(at);
+    await assert.rejects(installDriver(at.folder, { ...options, download: async () => Buffer.from('else') }), failsWith('checksum', /not the expected/));
+    assert.equal(existsSync(at.folder), false);
   });
 
   it('checks the program again at each start', scripts, async () => {
     const at = sandbox();
-    const options = { env: withNpm(at, program(at)), sha256: sha256(program(at)) };
+    const { options, program } = released(at);
     await installDriver(at.folder, options);
-    writeFileSync(path.join(at.folder, 'node_modules/@steipete/peekaboo/peekaboo'), `${program(at)}// changed\n`);
+    writeFileSync(programOf(at), `${program}// changed\n`);
     await assert.rejects(startDriver(at.folder, options), failsWith('checksum'));
     assert.equal(existsSync(path.join(at.fake, 'driver.json')), false);
   });
 
-  it('says so when it is not installed', async () => {
+  it('says so when it is not installed, or could not be downloaded', async () => {
     const at = sandbox();
-    await assert.rejects(startDriver(at.folder, { env: { PATH: at.bin } }), failsWith('install', /not installed/));
-  });
-
-  it('says plainly that npm is missing', async () => {
-    const at = sandbox();
-    await assert.rejects(installDriver(at.folder, { env: { PATH: at.bin } }), failsWith('npm', /npm was not found/));
-  });
-
-  it('says plainly that there is no network', scripts, async () => {
-    const at = sandbox();
-    const env = withNpm(at, '', 'npm error code ENOTFOUND\nnpm error network request to https://registry.npmjs.org failed');
-    await assert.rejects(installDriver(at.folder, { env }), failsWith('network', /network/));
-  });
-
-  it('says so when its folder cannot be used', async () => {
-    const at = sandbox();
-    mkdirSync(path.dirname(at.folder), { recursive: true });
-    writeFileSync(at.folder, 'a file where the folder goes');
-    await assert.rejects(installDriver(at.folder, { env: withNpm(at, '') }), failsWith('install'));
-  });
-
-  it('gives npm’s own words for another failure', scripts, async () => {
-    const at = sandbox();
-    const env = withNpm(at, '', 'npm error code ENOSPC\nnpm error no space left on device');
-    await assert.rejects(installDriver(at.folder, { env }), failsWith('install', /no space left/));
+    const { options } = released(at);
+    await assert.rejects(startDriver(at.folder, options), failsWith('install', /not installed/));
+    await assert.rejects(installDriver(at.folder, { ...options, download: async () => { throw new Error('ENOTFOUND'); } }), failsWith('network'));
   });
 
   it('is skipped when OFFICE_COMPUTER_DRIVER names another program', async () => {
     const at = sandbox();
-    await installDriver(at.folder, { env: { ...withNpm(at, ''), OFFICE_COMPUTER_DRIVER: FAKE } });
-    assert.equal(existsSync(path.join(at.fake, 'npm.json')), false);
+    await installDriver(at.folder, { env: replaced(at), download: async () => assert.fail('downloaded') });
     assert.equal(await driverInstalled(at.folder, { env: replaced(at) }), true);
   });
-});
 
-describe('the installed program', () => {
   it('is started as an MCP server, with an environment built from nothing of the user’s', scripts, async () => {
     const at = sandbox();
-    const options = { env: withNpm(at, program(at)), sha256: sha256(program(at)) };
+    const { options } = released(at);
     await installDriver(at.folder, options);
-    drivers.push(await startDriver(at.folder, { ...options, env: { ...options.env, TMPDIR: tmpdir(), SHELL: '/bin/zsh', LANG: 'fr_FR.UTF-8' } }));
+    drivers.push(await startDriver(at.folder, options));
     const { args, env } = started(at);
-    assert.deepEqual(args, ['mcp', 'serve', '--allow-foreground']);
-    // macOS adds this one by itself, and the fake program sets its folder
+    assert.deepEqual(args, ['mcp', '--embedded', '--direct']);
     const given = Object.fromEntries(Object.entries(env).filter(([name]) => name !== '__CF_USER_TEXT_ENCODING' && name !== 'FAKE_COMPUTER'));
+    const home = path.join(at.folder, 'driver-home');
     assert.deepEqual(given, {
-      // its captures and settings stay in Atrium's folder
-      HOME: ownHome(at),
-      CFFIXED_USER_HOME: ownHome(at),
+      HOME: home,
+      CFFIXED_USER_HOME: home,
       TMPDIR: tmpdir(),
       PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-      PEEKABOO_ALLOW_TOOLS: 'see,click,type,press,scroll,move,permissions',
-      PEEKABOO_NO_REMOTE: '1',
-      PEEKABOO_AI_PROVIDERS: '',
-      PEEKABOO_CONFIG_DIR: path.join(at.folder, 'config'),
-      PEEKABOO_CONFIG_DISABLE_MIGRATION: '1',
+      CUA_DRIVER_EMBEDDED: '1',
+      CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false',
+      CUA_TELEMETRY_ENABLED: 'false',
+      CUA_DRIVER_RS_UPDATE_CHECK: 'false',
     });
   });
 });
@@ -192,204 +154,132 @@ describe('talking to the driver', () => {
     assert.deepEqual(await driver.permissions(), { screen: false, accessibility: false });
   });
 
-  it('looks at one window and leaves no picture on the disk', async () => {
+  it('looks at one window, with its elements', async () => {
     const at = sandbox();
-    const driver = await start(at);
-    const seen = await driver.look(41);
+    const seen = await (await start(at)).look(WINDOW, 'agent');
     assert.equal(seen.type, 'image/png');
     assert.equal(seen.picture.subarray(1, 4).toString(), 'PNG');
     assert.deepEqual(seen.size, { width: 400, height: 300 });
-    assert.deepEqual(seen.bounds, { x: 100, y: 100, width: 800, height: 600 });
-    assert.match(seen.snapshot, /^ps1_[0-9a-f]{32}$/);
-    assert.deepEqual(seen.elements, [{ id: 'B1', role: 'button', axRole: 'AXButton', roleDescription: 'button', label: 'Save', title: null, value: null, bounds: { x: 110, y: 110, width: 80, height: 24 } }]);
-    const [{ args }] = actions(at);
-    // a tree from its cache may be of another screen, and its own limits cut most apps short
-    assert.deepEqual({ ...args, path: path.dirname(args.path) }, { window_id: 41, include_elements: true, fresh: true, max_depth: 40, max_elements: 3000, max_children: 500, path: path.join(at.folder, 'pictures') });
-    assert.deepEqual(readdirSync(path.join(at.folder, 'pictures')), []);
+    assert.deepEqual(seen.elements?.[1], { id: 's00000001:1', role: 'AXButton', subrole: '', label: 'Save', value: '', url: '', actionable: true, at: { x: 30, y: 20 } });
+    assert.equal(seen.elements?.[2].actionable, false);
   });
 
-  it('gives the elements a password field is told by', async () => {
+  it('tells a password field, and gives no list when the driver cut it short', async () => {
     const at = sandbox();
-    screen(at, { secure: true });
-    const seen = await (await start(at)).look(41);
-    // as a real Mac says it: the role of any text field, told apart by its description
-    assert.ok(seen.elements?.some((each) => each.axRole === 'AXTextField' && each.roleDescription === 'secure text field'));
+    const driver = await start(at);
+    screen(at, { password: true });
+    assert.ok((await driver.elements(WINDOW))?.some((each) => each.subrole === 'AXSecureTextField'));
+    screen(at, { cut: true });
+    assert.equal(await driver.elements(WINDOW), null);
+    assert.equal((await driver.look(WINDOW, 'agent')).elements, null);
   });
-
-  for (const cut of ['truncated', 'incomplete']) {
-    it(`gives no element list when the driver says it was ${cut}: a password field may be missing from it`, async () => {
-      const at = sandbox();
-      screen(at, { cut });
-      assert.equal((await (await start(at)).look(41)).elements, null);
-    });
-  }
 
   it('reads an answer whose text holds a line separator', async () => {
     const at = sandbox();
-    screen(at, { front: { pid: 501, bundleId: 'com.apple.TextEdit', name: 'Text\u2028Edit' } });
-    assert.equal((await (await start(at)).look(41)).type, 'image/png');
+    screen(at, { elements: [{ role: 'AXStaticText', label: 'one\u2028two', actions: [] }] });
+    assert.ok((await (await start(at)).elements(WINDOW))?.some((each) => each.label === 'one\u2028two'));
   });
 
-  it('clicks at a pixel of the picture it was given', async () => {
+  it('acts in one window, always in the background', async () => {
     const at = sandbox();
     const driver = await start(at);
-    const expected = [];
-    for (const [spot, more, button, double] of [
-      [{ x: 10, y: 20 }, {}, 'left', false],
-      [{ x: 10, y: 20 }, { right: true }, 'right', false],
-      [{ x: 1.5, y: 2 }, { double: true }, 'left', true],
-    ] as const) {
-      // a click uses its picture up
-      const { snapshot } = await driver.look(41);
-      await driver.click({ snapshot, ...spot, button, double });
-      expected.push({ tool: 'click', args: { coords: `${spot.x},${spot.y}`, coordinate_space: 'image_pixels', coordinate_reference: snapshot, snapshot, foreground: true, accept_dispatched: true, ...more } });
-    }
-    assert.deepEqual(sent(at).filter(({ tool }) => tool === 'click'), expected);
-  });
-
-  it('types and presses in one window, in front', async () => {
-    const at = sandbox();
-    const driver = await start(at);
-    const text = 'héllo 👋 \\n "quoted"\nsecond line\u2028third';
-    await driver.type({ windowId: 41, text });
-    await driver.press({ windowId: 41, keys: ['cmd+b'] });
+    const { snapshot, elements } = await driver.look(WINDOW, 'agent');
+    const element = elements![1].id;
+    const left = { button: 'left', double: false } as const;
+    await driver.click(WINDOW, { spot: { element }, ...left });
+    await driver.click(WINDOW, { spot: { snapshot, x: 3, y: 4 }, ...left });
+    await driver.click(WINDOW, { spot: { snapshot, x: 3, y: 4 }, button: 'right', double: false });
+    await driver.click(WINDOW, { spot: { element }, button: 'left', double: true });
+    await driver.setValue(WINDOW, element, 'green');
+    await driver.type(WINDOW, 'héllo 👋\u2028');
+    await driver.press(WINDOW, 'Command+comma');
+    await driver.press(WINDOW, 'Enter');
+    assert.deepEqual(await driver.scroll(WINDOW, { x: 5, y: 6, direction: 'down', amount: 3 }), { confirmed: false });
+    const at41 = { session: 'agent', pid: 501, window_id: 41 };
+    const behind = { ...at41, delivery_mode: 'background' };
     assert.deepEqual(sent(at), [
-      { tool: 'type', args: { text, window_id: 41, foreground: true } },
-      { tool: 'press', args: { keys: ['cmd+b'], window_id: 41, foreground: true, accept_dispatched: true } },
+      { tool: 'click', args: { ...behind, element_token: element, button: 'left' } },
+      { tool: 'click', args: { ...behind, x: 3, y: 4, button: 'left', capture_id: snapshot } },
+      { tool: 'right_click', args: { ...behind, x: 3, y: 4 } },
+      { tool: 'double_click', args: { ...behind, element_token: element } },
+      { tool: 'set_value', args: { ...at41, element_token: element, value: 'green' } },
+      { tool: 'type_text', args: { ...behind, text: 'héllo 👋\u2028' } },
+      { tool: 'hotkey', args: { ...behind, keys: ['cmd', ','] } },
+      { tool: 'press_key', args: { ...behind, key: 'return' } },
+      { tool: 'scroll', args: { ...behind, x: 5, y: 6, direction: 'down', amount: 3 } },
     ]);
   });
 
-  it('moves the pointer to the place, then scrolls there', async () => {
+  it('leaves it to the next picture to tell whether an Electron window scrolled', async () => {
     const at = sandbox();
-    await (await start(at)).scroll({ x: 500.4, y: 400, direction: 'down', amount: 3 });
-    assert.deepEqual(sent(at), [
-      { tool: 'move', args: { to: '500,400', foreground: true } },
-      { tool: 'scroll', args: { direction: 'down', amount: 3, foreground: true } },
-    ]);
+    screen(at, { electron: true });
+    assert.deepEqual(await (await start(at)).scroll(WINDOW, { x: 5, y: 6, direction: 'down', amount: 3 }), { confirmed: false });
   });
 
-  it('says an action is confirmed only when the driver could tell', async () => {
+  it('keeps the agent’s elements when the viewers look, and fails with the driver’s words once they are old', async () => {
     const at = sandbox();
     const driver = await start(at);
-    // Peekaboo answers an error to typing and scrolling in front even when the keys and the wheel went
-    assert.deepEqual(await driver.type({ windowId: 41, text: 'a' }), { confirmed: false });
-    assert.deepEqual(await driver.scroll({ x: 500, y: 400, direction: 'up', amount: 1 }), { confirmed: false });
-    assert.deepEqual(await driver.press({ windowId: 41, keys: ['Return'] }), { confirmed: false });
-  });
-
-  it('fails with the driver’s words when nothing was done', async () => {
-    const at = sandbox();
-    const driver = await start(at);
-    await assert.rejects(driver.click({ snapshot: 'ps1_gone', x: 1, y: 1, button: 'left', double: false }), failsWith('refused', /snapshot is unavailable/));
+    const { elements } = await driver.look(WINDOW, 'agent');
+    const click = { spot: { element: elements![1].id }, button: 'left', double: false } as const;
+    await driver.look(WINDOW, 'viewers');
+    await driver.elements(WINDOW);
+    await driver.click(WINDOW, click);
+    await driver.look(WINDOW, 'agent');
+    await assert.rejects(driver.click(WINDOW, click), failsWith('refused', /stale/));
     assert.equal(driver.alive, true);
   });
 
-  it('opens an app and macOS’s permission windows through the other program when there is one, never through macOS', async () => {
+  it('starts an app quietly, and asks it for a window only when it has none', async () => {
     const at = sandbox();
     const driver = await start(at);
-    await driver.open('com.apple.TextEdit');
-    await askPermission(at.folder, 'screen', { env: replaced(at) });
-    await askPermission(at.folder, 'accessibility', { env: replaced(at) });
-    await openPane('screen', { env: replaced(at) });
-    await openPane('accessibility', { env: replaced(at) });
+    assert.equal(await driver.open('com.apple.TextEdit'), 501);
+    assert.equal(await driver.open('com.apple.Notes'), 777);
     assert.deepEqual(sent(at), [
-      { tool: 'open', args: ['-b', 'com.apple.TextEdit'] },
-      { tool: 'permissions', args: ['request', 'screen-recording'] },
-      { tool: 'permissions', args: ['request', 'event-synthesizing'] },
-      { tool: 'open', args: ['x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'] },
-      { tool: 'open', args: ['x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'] },
+      { tool: 'start', args: ['com.apple.TextEdit'] },
+      { tool: 'start', args: ['com.apple.Notes'] },
+      { tool: 'launch_app', args: { session: 'agent', bundle_id: 'com.apple.Notes' } },
     ]);
   });
 
-  it('gives what it opens none of the user’s variables: an app opened by macOS gets its caller’s', async () => {
+  it('finds the largest titled window of an app, on screen or not', async () => {
     const at = sandbox();
-    const env = { ...replaced(at), SECRET_TOKEN: 'test-secret' };
-    const driver = await startDriver(at.folder, { env });
-    drivers.push(driver);
-    await driver.open('com.apple.TextEdit');
+    const window = (id: number, title: string, width: number, layer = 0) => ({ id, pid: 501, title, layer, bounds: { x: 0, y: 0, width, height: 100 } });
+    screen(at, { windows: [], offScreen: [window(1, '', 900), window(2, 'Small', 100), window(3, 'Main', 800), window(4, 'Menu', 950, 101)] });
+    const driver = await start(at);
+    assert.deepEqual(await driver.mainWindow(501), { pid: 501, windowId: 3 });
+    assert.equal(await driver.mainWindow(502), null);
+  });
+});
+
+describe('what goes to macOS itself', () => {
+  it('goes to the other program when there is one, with none of the user’s variables', async () => {
+    const at = sandbox();
+    const env = { ...replaced(at), SECRET_TOKEN: 'test-value' };
+    await askPermission('screen', { env });
+    await askPermission('accessibility', { env });
     await openPane('screen', { env });
-    assert.equal(actions(at).length, 2);
+    await openPane('accessibility', { env });
+    assert.deepEqual(sent(at), [
+      { tool: 'permissions', args: ['screen'] },
+      { tool: 'permissions', args: ['accessibility'] },
+      { tool: 'open', args: ['x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'] },
+      { tool: 'open', args: ['x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'] },
+    ]);
     for (const action of actions(at)) assert.equal(action.env.SECRET_TOKEN, undefined);
   });
 
   it('says a permission request or a pane failed as any other failure', async () => {
-    const at = sandbox();
-    const env = { OFFICE_COMPUTER_DRIVER: path.join(at.bin, 'absent') };
-    await assert.rejects(askPermission(at.folder, 'screen', { env }), failsWith('refused', /permission/));
+    const env = { OFFICE_COMPUTER_DRIVER: path.join(sandbox().dir, 'absent') };
+    await assert.rejects(askPermission('screen', { env }), failsWith('refused', /permission/));
     await assert.rejects(openPane('screen', { env }), failsWith('refused', /settings/));
   });
 
-  it('uses /usr/bin/open for them otherwise', () => {
-    assert.deepEqual(openCommand({}, ['-b', 'com.apple.TextEdit']), ['/usr/bin/open', ['-b', 'com.apple.TextEdit']]);
-  });
-});
-
-describe('the captures the driver keeps', () => {
-  const click = (snapshot: string) => ({ snapshot, x: 1, y: 1, button: 'left' as const, double: false });
-
-  it('are in a folder of its own, without their picture, the last one only, and gone once clicked', async () => {
-    const at = sandbox();
-    const driver = await start(at);
-    const first = await driver.look(41);
-    assert.deepEqual(kept(ownHome(at)), [first.snapshot, path.join(first.snapshot, 'snapshot.json')]);
-    const second = await driver.look(41);
-    assert.deepEqual(kept(ownHome(at)), [second.snapshot, path.join(second.snapshot, 'snapshot.json')]);
-    await driver.click(click(second.snapshot));
-    assert.deepEqual(kept(ownHome(at)), []);
-  });
-
-  it('are gone when a click fails too', async () => {
-    const at = sandbox();
-    const driver = await start(at);
-    await driver.look(41);
-    await assert.rejects(driver.click(click('ps1_gone')), failsWith('refused'));
-    const { snapshot } = await driver.look(41);
-    screen(at, { die: true });
-    await assert.rejects(driver.click(click(snapshot)), failsWith('stopped'));
-    assert.deepEqual(kept(ownHome(at)), []);
-  });
-
-  it('are gone when the driver is killed', async () => {
-    const at = sandbox();
-    const driver = await start(at);
-    await driver.look(41);
-    driver.kill();
-    assert.deepEqual(kept(ownHome(at)), []);
-  });
-
-  it('of an earlier run are gone at the next start, pictures too', async () => {
-    const at = sandbox();
-    for (const left of [path.join(ownHome(at), '.peekaboo/snapshots/ps1_old/raw.png'), path.join(at.folder, 'pictures/old.png')]) {
-      mkdirSync(path.dirname(left), { recursive: true });
-      writeFileSync(left, 'left by a crash');
-    }
-    await start(at);
-    assert.deepEqual(kept(ownHome(at)), []);
-    assert.deepEqual(readdirSync(path.join(at.folder, 'pictures')), []);
-  });
-
-  it('are removed from the account’s home too, should the driver not heed its own', async () => {
-    const at = sandbox();
-    screen(at, { ignoresHome: true });
-    const driver = await start(at);
-    const { snapshot } = await driver.look(41);
-    assert.deepEqual(kept(accountHome(at)), [snapshot, path.join(snapshot, 'snapshot.json')]);
-    await driver.click(click(snapshot));
-    assert.deepEqual(kept(accountHome(at)), []);
-    await driver.look(41);
-    driver.kill();
-    assert.deepEqual(kept(accountHome(at)), []);
-  });
-
-  it('leave the user’s own Peekaboo captures alone', async () => {
-    const at = sandbox();
-    screen(at, { ignoresHome: true });
-    const theirs = path.join(accountHome(at), '.peekaboo/snapshots/ps1_theirs');
-    mkdirSync(theirs, { recursive: true });
-    const driver = await start(at);
-    await driver.look(41);
-    driver.kill();
-    assert.deepEqual(kept(accountHome(at)), ['ps1_theirs']);
+  it('uses macOS’s own programs otherwise', () => {
+    assert.deepEqual(openCommand({}, ['x']), ['/usr/bin/open', ['x']]);
+    assert.equal(askCommand({}, 'screen')[0], '/usr/bin/osascript');
+    const [program, args] = macCommand({}, 'start', 'com.apple.TextEdit');
+    assert.equal(program, '/usr/bin/osascript');
+    assert.deepEqual(args.slice(-2), ['--', 'com.apple.TextEdit']);
   });
 });
 
@@ -398,7 +288,7 @@ describe('ending the driver', () => {
     const at = sandbox();
     const driver = await start(at);
     screen(at, { hang: true });
-    const calls = [driver.look(41), driver.type({ windowId: 41, text: 'a' })];
+    const calls = [driver.look(WINDOW, 'agent'), driver.type(WINDOW, 'a')];
     const rejected = Promise.all(calls.map((call) => assert.rejects(call, failsWith('stopped'))));
     await until(() => !!started(at).helper);
     const { pid, helper } = started(at);
@@ -430,6 +320,6 @@ describe('ending the driver', () => {
 
   it('fails the start when the program cannot run', async () => {
     const at = sandbox();
-    await assert.rejects(startDriver(at.folder, { env: { OFFICE_COMPUTER_DRIVER: path.join(at.bin, 'absent') } }), failsWith('stopped'));
+    await assert.rejects(startDriver(at.folder, { env: { OFFICE_COMPUTER_DRIVER: path.join(at.dir, 'absent') } }), failsWith('stopped'));
   });
 });

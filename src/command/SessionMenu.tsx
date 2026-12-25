@@ -5,11 +5,11 @@ import { t } from '../i18n/index.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { usePhone } from '../lib/phone.ts';
 import { backgroundWork } from '../state/labels.ts';
-import { displayName } from '../state/queue.ts';
+import { canMarkUnread, displayName } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { asksBeforeSwitchingOff } from '../state/worktrees.ts';
-import { CheckIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, InboxIcon, LayersIcon, PencilIcon, PhoneIcon, PinIcon, PlusIcon, PowerIcon, RestIcon, TerminalIcon, UnpinIcon, WakeIcon } from './Icons.tsx';
+import { CheckIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, InboxIcon, LayersIcon, PencilIcon, PhoneIcon, PinIcon, PlusIcon, PowerIcon, RestIcon, TerminalIcon, UnpinIcon, UnreadIcon, WakeIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { Submenu } from './Submenu.tsx';
 import { SwitchOffDialog } from './SwitchOffDialog.tsx';
@@ -36,8 +36,8 @@ export function fileSession(sections: ListSections, session: SessionInfo, sectio
 }
 
 /** `find`, `keys`, `view`: what only the session's own window offers. */
-export function SessionMenuItems({ session, close, onRename, onLeave, find, keys, view }: {
-  session: SessionInfo; close: () => void; onRename?: () => void; onLeave?: (leaving: Leaving) => void; find?: ReactNode; keys?: ReactNode; view?: ReactNode;
+export function SessionMenuItems({ session, close, onRename, onLeave, inList = false, find, keys, view }: {
+  session: SessionInfo; close: () => void; onRename?: () => void; onLeave?: (leaving: Leaving) => void; inList?: boolean; find?: ReactNode; keys?: ReactNode; view?: ReactNode;
 }) {
   const send = useSessions((s) => s.send);
   const editors = useSessions((s) => s.editors);
@@ -52,6 +52,8 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
   const remotes = useCan('remoteControl') && here, remoteBlocked = !providerCan(session.provider, 'remote') && !session.remote;
   // a machine's terminal is the built-in one, never a window of this computer
   const terminal = useCan(here ? 'openTerminal' : 'terminalOpen', session), opens = useCan('openIn') && here;
+  const marksUnread = useCan('unread', session) && inList;
+  const readable = useSessions((s) => canMarkUnread(session, s.seen));
   const words = t.session.detail;
   const asleep = session.resting === true || session.state === 'closed';
   const pinned = isPinned(sections, session);
@@ -64,11 +66,13 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
     if (next === sections) return;
     fileSession(next, session, id);
     useSessions.setState({ namingSection: id });
+    useSessions.getState().hideList(false);
   };
   const line = <hr className="cp-list__menu-line" />;
   return (
     <>
       {asleep && <button type="button" role="menuitem" title={words.wakeTitle} onClick={pick(() => send({ t: 'wake', sessionId: session.id }))}><WakeIcon />{words.wake}</button>}
+      {marksUnread && readable && <button type="button" role="menuitem" onClick={pick(() => send({ t: 'unread', sessionId: session.id }))}><UnreadIcon />{words.markUnread}</button>}
       {!asleep && files && !session.trigger && (
         <>
           <button type="button" role="menuitem" onClick={pick(() => useSessions.getState().setPreferences({ listSections: pinSession(sections, session, !pinned) }))}>{pinned ? <UnpinIcon /> : <PinIcon />}{pinned ? words.unpin : words.pin}</button>

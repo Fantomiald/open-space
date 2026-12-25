@@ -1,6 +1,6 @@
 // Words and tones for session states. One place, so the design can restyle the tones without touching logic.
 import type { BackgroundTask, PermissionMode, SessionInfo } from '../../shared/protocol.ts';
-import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, WITH_APPROVAL_TOOL } from '../../shared/triggers.ts';
+import { CONNECT_TOOL_TOOL, KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, USE_MAC_APPS_TOOL, WITH_APPROVAL_TOOL } from '../../shared/triggers.ts';
 import { t } from '../i18n/index.ts';
 import { clockTime, resetLabel } from '../lib/format.ts';
 import { displayName, type AttentionKind, isPaused, isWorking } from './queue.ts';
@@ -73,6 +73,13 @@ export function stateLabel(session: SessionInfo, kind: AttentionKind | null): st
   }
 }
 
+/** A state in the words of the session list, for what speaks for several sessions at once. */
+export function statusLabel(status: AttentionKind | 'working' | 'compacting'): string {
+  const words = t.session.states;
+  if (status === 'working') return words.work;
+  return status === 'compacting' ? words.compacting.manual : words.attention[status];
+}
+
 /**
  * How full a session's context is, as its meter shows it: calm, filling (half the window, or 200k tokens in a very large
  * one: answers get less sharp in a long context, and every message reads it all again, which eats the usage limits),
@@ -89,7 +96,17 @@ export function contextLevel(context: SessionInfo['context']): 'calm' | 'rising'
 export const isRunning = (session: SessionInfo) => session.state === 'starting' || session.state === 'work' || session.state === 'perm';
 
 /** A permission's title: the tool's name, in words for Open Space's own (switch_browser, keep_signed_in). */
-export const permissionTitle = (tool: string) => (tool === SWITCH_BROWSER_TOOL ? t.composer.permission.switchBrowser : tool === KEEP_SIGNED_IN_TOOL ? t.composer.permission.keepSignedIn : tool === WITH_APPROVAL_TOOL ? t.composer.permission.withApproval : tool);
+export function permissionTitle(tool: string): string {
+  const words = t.composer.permission;
+  switch (tool) {
+    case SWITCH_BROWSER_TOOL: return words.switchBrowser;
+    case KEEP_SIGNED_IN_TOOL: return words.keepSignedIn;
+    case WITH_APPROVAL_TOOL: return words.withApproval;
+    case USE_MAC_APPS_TOOL: return words.useMacApps;
+    case CONNECT_TOOL_TOOL: return words.connectTool;
+    default: return tool;
+  }
+}
 
 /** What the user has to do for a session, as a to-do line ("Répondre à Lina", "Autoriser Bash pour Iris"). */
 export function todoLabel(session: SessionInfo, kind: AttentionKind): string {

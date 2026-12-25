@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { PermissionPrompt, Question, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
+import { answersBegun } from '../state/left-off.ts';
 import { questionAnswers } from '../state/questions.ts';
 import { useSessions } from '../state/sessions.ts';
 import { SessionPin } from './SessionFace.tsx';
@@ -20,9 +21,11 @@ export function QuestionPrompt({ sessionId, prompt, session }: { sessionId: stri
   const answerPermission = useSessions((s) => s.answerPermission);
   const buttons = useAnswerButtons();
   const questions = prompt.questions ?? [];
-  const [chosen, setChosen] = useState<Record<string, string[]>>({});
-  const [other, setOther] = useState<Record<string, string>>({});
-  const [step, setStep] = useState(0);
+  const [begun] = useState(() => { const last = answersBegun.get(sessionId); return last?.requestId === prompt.requestId ? last : undefined; });
+  const [chosen, setChosen] = useState<Record<string, string[]>>(begun?.chosen ?? {});
+  const [other, setOther] = useState<Record<string, string>>(begun?.other ?? {});
+  const [step, setStep] = useState(begun?.step ?? 0);
+  useEffect(() => { answersBegun.set(sessionId, { requestId: prompt.requestId, chosen, other, step }); }, [sessionId, prompt.requestId, chosen, other, step]);
   const advancing = useRef<number | undefined>(undefined);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { if (document.activeElement === document.body) form.current?.focus({ preventScroll: true }); }, []);

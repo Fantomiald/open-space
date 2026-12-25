@@ -6,6 +6,7 @@ import { createReadStream, statSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { ATTACHMENT_NAME, readBundle, SHOWN_EXTENSIONS, VIDEO_EXTENSIONS } from './attachments.ts';
 import { PREVIEW_TYPES, TEXT_EXTENSIONS } from '../shared/protocol.ts';
@@ -14,17 +15,22 @@ import { resolveInside } from './paths.ts';
 import { MAX_UPLOAD_BYTES, saveUpload, uploadPath } from './uploads.ts';
 import { principalOf, checkUpgrade, clearedSessionCookie, clientAddress, deviceCookie, hasSessionCookie, hostAllowed, hostKind, originAllowed, parseRequestUrl, phoneModsHost, secretsMatch, sessionCookie, viaOf, type AccessPolicy, type DeviceOf, type Principal } from './security.ts';
 import type { DeviceKind, DevicePermissions, DeviceVia } from '../shared/devices.ts';
+import { PICTURE_QUALITIES, type PictureQuality } from '../shared/simulator.ts';
 import { parseClaimInput, parseLinkInput, parseTrustedInput, type ClaimOutcome, type DeviceKey, type LinkInput, type LinkOutcome } from './devices.ts';
 import { ID_PATTERN } from '../shared/push.ts';
 import { parsePushSubscription, type PushSubscription } from './push.ts';
+import { isConnectionId } from '../shared/tools.ts';
+import { st } from './i18n/index.ts';
 import { isJson } from './json.ts';
+import type { SignInAnswer } from './connections.ts';
+import { MAX_RELAYED_BODY, type RelayedRequest } from './tool-relay.ts';
 import { browserId } from '../shared/browser.ts';
 import { isModId, PHONE_MODS_PORT } from '../shared/mods.ts';
 import { TESTERS } from './browser.ts';
 import { MAX_HOOK_BODY, type TriggerRunOutcome } from '../shared/triggers.ts';
 import { MAX_MCP_BODY, type Caller, type McpReply } from './mcp.ts';
 import { MANIFEST, SERVICE_WORKER } from '../shared/pwa.ts';
-import { assetFile, latestUpdate, manifestAnswer } from './mobile-updates.ts';
+import { latestUpdate, manifestAnswer, openAsset } from './mobile-updates.ts';
 import { type Transcriber, VoiceUnavailable } from './voice.ts';
 
 /** The file types served: the compiled UI's, and what sessions send or publish. */
@@ -60,6 +66,8 @@ export interface WebServerOptions {
     proofValid: (deviceId: string, proof: string | null) => boolean;
     /** whether that device is another computer (server/computer-scope.ts), not a phone: asked before the phones' permissions */
     computer: (deviceId: string) => boolean;
+    /** an answer given to that device, to cut once it is unlinked */
+    hold?: (deviceId: string, res: http.ServerResponse) => void;
     /** whether an offer for that kind of device is open through that access: without one, its path answers 404 at once */
     offerOpen: (via: DeviceVia, kind: DeviceKind) => boolean;
     /** a request on the open offer, through that access; null: a body that is not one, counted as a wrong try */
@@ -99,6 +107,14 @@ export interface WebServerOptions {
   };
   /** the triggers' webhooks (server/triggers.ts): fires the trigger whose id and token match, with the body as data */
   hooks?: (id: string, token: string, body: string) => Promise<TriggerRunOutcome | 'unknown' | { refused: string }>;
+  /** the tools the sessions reach through Open Space (server/tool-relay.ts), and where the browser comes back from their sign-in */
+  tools?: {
+    /** whether a session may use the connection now, and its key to it */
+    known: (sessionId: string, connection: string) => boolean;
+    key: (sessionId: string, connection: string) => string;
+    relay: (connection: string, request: RelayedRequest, res: http.ServerResponse) => Promise<void>;
+    answer: (answer: SignInAnswer) => 'done' | 'refused' | 'unknown';
+  };
   /** the open-space MCP server (server/mcp.ts) */
   mcp?: {
     /** a session's key, and whether the session exists */
@@ -110,6 +126,18 @@ export interface WebServerOptions {
     messenger: (botId: string) => string | null;
     handle: (caller: Caller, body: string) => Promise<McpReply>;
   };
+  /** the sessions' iOS simulators (see simulators.ts): the live picture, and one of it for the user's message */
+  simulators?: {
+    follow: (deviceId: string, cut: () => void) => () => void;
+    watch: (sessionId: string, res: http.ServerResponse) => Promise<void>;
+    /** the live screen as a video */
+    stream: (sessionId: string, socket: WebSocket, quality?: PictureQuality) => Promise<void>;
+    capture: (sessionId: string) => Promise<Buffer>;
+    /** where the last film of its screen is */
+    film: (sessionId: string) => string | null;
+    /** a file of an app dropped on the page (dropped-apps.ts), false when it is refused */
+    drop: (upload: string, name: string, bytes: Buffer) => Promise<boolean>;
+  };
   /** the apps of the Mac, for the sessions that have them on (server/computer-mcp.ts, server/computer.ts) */
   computer?: {
     key: (sessionId: string) => string;
@@ -117,6 +145,7 @@ export interface WebServerOptions {
     on: (sessionId: string) => boolean;
     handle: (sessionId: string, body: string) => Promise<McpReply>;
     watch: (sessionId: string, res: http.ServerResponse, deviceId: string | null) => void;
+    icon: (sessionId: string, bundleId: string) => Promise<Buffer | null>;
   };
   browser?: {
     watch: (sessionId: string, lane: number, res: http.ServerResponse) => Promise<void>;
@@ -239,6 +268,14 @@ export function uploadAnswer(fileName: string, download: boolean): Served {
 
 /** /files/<session>/<path>: the file changes as the session works: asked again each time; an SVG never runs anything (see SVG_CSP). */
 export const previewAnswer = (type: string): Served => ({ ranged: true, headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) } });
+/** What the browser shows once back from a tool's sign-in. */
+const SIGNED_IN_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const signedInPage = ({ title, text }: { title: string; text: string }) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Atrium</title>`
+  + '<style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-content:center;gap:8px;padding:24px;text-align:center;background:#0c0d11;color:#eceef4;font:15px/1.5 system-ui,-apple-system,sans-serif}h1{margin:0;font-size:22px;letter-spacing:-.02em}p{margin:0;color:#9a9fae}</style>'
+  + `<h1>${title}</h1><p>${text}</p>`;
+
+/** What answers with a file or a stream that may last: cut when its device is unlinked. */
+const HELD_PATHS = ['/browser/', '/machines/', '/files/', '/uploads/', '/attachments/'];
 
 type McpOptions = NonNullable<WebServerOptions['mcp']>;
 
@@ -409,6 +446,46 @@ export function createWebServer(options: WebServerOptions) {
     });
   }
 
+  /** POST /simulator-app?upload=<id>&name=<path>: a file of an app (.app) dropped on a simulator, from Open Space's own page on this computer. */
+  async function dropApp(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    if (!options.simulators || req.method !== 'POST' || principalOfRequest(req)?.kind !== 'master') { res.writeHead(404).end(); return; }
+    if (!originAllowed(policy, req)) { res.writeHead(403).end(); return; }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > MAX_UPLOAD_BYTES) { res.writeHead(413, { Connection: 'close' }).end(); return; }
+      chunks.push(chunk);
+    }
+    const kept = await options.simulators.drop(url.searchParams.get('upload') ?? '', url.searchParams.get('name') ?? '', Buffer.concat(chunks));
+    res.writeHead(kept ? 204 : 400).end();
+  }
+
+  /** /simulator/<session>/view: the live screen of a session's iOS simulator as pictures (as a video by a WebSocket, /live: see the upgrades), /shot: its screen now, to a page holding the session cookie; /film: its last film, to this computer's page or a device with full access. */
+  async function serveSimulator(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    const matched = /^\/simulator\/([\w-]{1,100}(?:\.\d)?)\/(view|shot|film)$/.exec(url.pathname);
+    if (!options.simulators || req.method !== 'GET' || !matched) { res.writeHead(404).end(); return; }
+    if (!authorised(req)) { res.writeHead(401).end(); return; }
+    // the simulators stay at this computer, as the Mac's apps do: a linked computer sees none
+    if (fromComputer(principalOfRequest(req))) { res.writeHead(404).end(); return; }
+    const [, sessionId, kind] = matched;
+    if (kind === 'view') {
+      const viewer = principalOfRequest(req);
+      if (viewer?.kind === 'device') res.on('close', options.simulators.follow(viewer.deviceId, () => { res.destroy(); }));
+      await options.simulators.watch(sessionId, res);
+      return;
+    }
+    if (kind === 'film') {
+      const film = options.simulators.film(sessionId);
+      if (!film || (principalOfRequest(req)?.kind !== 'master' && !options.devicePermissions?.().full)) { res.writeHead(404).end(); return; }
+      serveRanges(film, req, res, { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store' });
+      return;
+    }
+    const picture = await options.simulators.capture(sessionId).catch(() => null);
+    if (!picture) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).end(picture);
+  }
+
   /**
    * /browser/<session>/view?lane=n: the picture of a session's browser (lane: see browserId), to a page holding the session cookie.
    * /browser/<session>/cdp/<key>[/lane/<n>]/json/version/: asked by the session's Playwright before it connects (no
@@ -532,17 +609,26 @@ export function createWebServer(options: WebServerOptions) {
 
   /**
    * /computer/<session>/view: the picture of the app the session's agent uses, to a page holding the session cookie.
+   * /computer/<session>/icon?app=<bundle id>: the icon of the app it is in or asks for, to the same pages.
    * /computer/<session>/<key>: the MCP server `computer` of that session, let in as serveMcp lets the other one.
    */
   async function serveComputer(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     const [sessionId = '', key = '', ...rest] = url.pathname.slice('/computer/'.length).split('/');
     const computer = options.computer;
     if (!computer || rest.length || !/^[\w-]{1,100}$/.test(sessionId)) { res.writeHead(404).end(); req.resume(); return; }
+    // the Mac's apps stay at the Mac: a linked computer sees neither their picture nor which one it is
+    if (fromComputer(principalOfRequest(req))) { res.writeHead(404).end(); req.resume(); return; }
     if (key === 'view' && req.method === 'GET') {
       const caller = principalOfRequest(req);
       if (!caller) { res.writeHead(401).end(); return; }
-      if (fromComputer(caller)) { res.writeHead(404).end(); return; }
       computer.watch(sessionId, res, caller.kind === 'device' ? caller.deviceId : null);
+      return;
+    }
+    if (key === 'icon' && req.method === 'GET') {
+      if (!principalOfRequest(req)) { res.writeHead(401).end(); return; }
+      const icon = await computer.icon(sessionId, url.searchParams.get('app') ?? '');
+      if (icon) res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' }).end(icon);
+      else res.writeHead(404).end();
       return;
     }
     const allowed = req.headers.origin === undefined && hostKind(policy, req) === 'local' && secretsMatch(computer.key(sessionId), key) && computer.on(sessionId);
@@ -553,6 +639,34 @@ export function createWebServer(options: WebServerOptions) {
     const reply = await computer.handle(sessionId, body);
     if (reply.json === null) res.writeHead(reply.status).end();
     else sendJson(res, reply.status, reply.json);
+  }
+
+  /**
+   * /relay/<session>/<connection>/<key>: a tool, for a session (server/tool-relay.ts), let in like /mcp/: by its key, never
+   * from a page nor from a phone.
+   */
+  async function serveTool(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    const [session = '', connection = '', key = '', ...rest] = url.pathname.slice('/relay/'.length).split('/');
+    const tools = options.tools;
+    const allowed = !!tools && !rest.length && req.headers.origin === undefined && req.headers['sec-fetch-mode'] !== 'navigate' && hostKind(policy, req) === 'local' && /^[\w-]{1,100}$/.test(session) && isConnectionId(connection)
+      && secretsMatch(tools.key(session, connection), key) && tools.known(session, connection);
+    if (!allowed) { res.writeHead(404).end(); req.resume(); return; }
+    const body = await readBody(req, res, MAX_RELAYED_BODY);
+    if (body === null) return;
+    await tools.relay(connection, { method: req.method ?? '', headers: req.headers, body }, res);
+  }
+
+  /**
+   * GET /relay/callback: the browser back from a tool's sign-in, from another site, so without our cookie: the state it
+   * brings, made for this one sign-in, is what lets it in (server/connections.ts). It only ever gets a line of text.
+   */
+  function serveSignIn(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    req.resume();
+    if (!options.tools || req.method !== 'GET' || hostKind(policy, req) !== 'local') { res.writeHead(404).end(); return; }
+    const { searchParams: given } = url;
+    const outcome = options.tools.answer({ state: given.get('state') ?? '', code: given.get('code'), issuer: given.get('iss') });
+    const words = st.tools.back[outcome];
+    res.writeHead(outcome === 'done' ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': SIGNED_IN_CSP }).end(signedInPage(words));
   }
 
   /**
@@ -699,14 +813,22 @@ export function createWebServer(options: WebServerOptions) {
     if (!dir || (req.method !== 'GET' && req.method !== 'HEAD')) { res.writeHead(404).end(); return; }
     if (url.pathname === '/mobile-updates/manifest') {
       const header = (name: string) => (typeof req.headers[name] === 'string' ? req.headers[name] : '');
-      const update = header('expo-platform') === 'ios' ? latestUpdate(dir, header('expo-runtime-version')) : null;
+      const update = header('expo-platform') === 'ios' ? await latestUpdate(dir, header('expo-runtime-version')) : null;
       const answer = manifestAnswer(update, { expectSignature: header('expo-expect-signature') !== '', currentUpdateId: header('expo-current-update-id') || null });
       res.writeHead(answer.status, answer.headers).end(answer.body);
       return;
     }
-    const file = url.pathname.startsWith('/mobile-updates/assets/') ? assetFile(dir, url.pathname.slice('/mobile-updates/assets/'.length)) : null;
-    if (!file) { res.writeHead(404).end(); return; }
-    await serveFile(file, res, { 'Cache-Control': 'public, max-age=31536000, immutable' });
+    const asset = url.pathname.startsWith('/mobile-updates/assets/') ? await openAsset(dir, url.pathname.slice('/mobile-updates/assets/'.length)) : null;
+    if (!asset) { res.writeHead(404).end(); return; }
+    try {
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Content-Length': asset.size, 'Cache-Control': 'public, max-age=31536000, immutable' });
+      if (req.method === 'HEAD') res.end();
+      else await pipeline(asset.chunks(), res);
+    } catch {
+      res.destroy();
+    } finally {
+      await asset.close();
+    }
   }
 
   /** The files of a linked machine, under this computer's rules: a linked computer reaches none (no chains). */
@@ -723,9 +845,15 @@ export function createWebServer(options: WebServerOptions) {
     if (url?.pathname.startsWith('/hooks/')) { await serveHook(req, res, url); return; }
     if (!hostAllowed(policy, req)) { res.writeHead(403).end('Forbidden host.'); return; }
     if (!url) { res.writeHead(400).end('Bad request.'); return; }
+    if (options.devices?.hold && HELD_PATHS.some((prefix) => url.pathname.startsWith(prefix))) {
+      const caller = principalOfRequest(req);
+      if (caller?.kind === 'device') options.devices.hold(caller.deviceId, res);
+    }
     // by the address as written: one that climbs out of a machine is refused there, never resolved to a path of ours
     if (req.url?.startsWith('/machines/')) { serveMachine(req, res, url); return; }
     if (url.pathname.startsWith('/mcp/')) { await serveMcp(req, res, url); return; }
+    if (url.pathname === '/relay/callback') { serveSignIn(req, res, url); return; }
+    if (url.pathname.startsWith('/relay/')) { await serveTool(req, res, url); return; }
     if (url.pathname === '/pair') { pair(req, res, url); return; }
     if (url.pathname.startsWith('/mobile-updates/')) { await serveMobileUpdates(req, res, url); return; }
     if (OFFER_PATHS.has(url.pathname) || url.pathname === '/link/claim' || url.pathname === '/link/tailscale' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
@@ -776,6 +904,8 @@ export function createWebServer(options: WebServerOptions) {
     }
     if (url.pathname.startsWith('/pages/')) { await servePage(req, res, url); return; }
     if (url.pathname.startsWith('/browser/')) { await serveBrowser(req, res, url); return; }
+    if (url.pathname === '/simulator-app') { await dropApp(req, res, url); return; }
+    if (url.pathname.startsWith('/simulator/')) { await serveSimulator(req, res, url); return; }
     if (url.pathname.startsWith('/computer/')) { await serveComputer(req, res, url); return; }
     if (url.pathname.startsWith('/secrets/')) { await serveSecrets(req, res, url); return; }
     if (url.pathname.startsWith('/sounds/')) {
@@ -870,9 +1000,17 @@ export function createWebServer(options: WebServerOptions) {
       });
       return;
     }
+    const watched = /^\/simulator\/([\w-]{1,100}(?:\.\d)?)\/live$/.exec(url?.pathname ?? '');
+    const proves = (who: Principal | null) => who?.kind !== 'device' || !!options.devices?.proofValid(who.deviceId, url?.searchParams.get('proof') ?? null);
+    const watcher = watched && options.simulators ? checkUpgrade(policy, req, deviceOf) : null;
+    if (watched && options.simulators && watcher?.decision === 'ok' && proves(watcher.caller) && !fromComputer(watcher.caller)) {
+      const { simulators } = options, { caller } = watcher;
+      relays.handleUpgrade(req, socket, head, (viewer) => { if (caller?.kind === 'device') viewer.on('close', simulators.follow(caller.deviceId, () => { viewer.terminate(); })); simulators.stream(watched[1], viewer, PICTURE_QUALITIES.find((each) => each === url?.searchParams.get('quality'))).catch((error: unknown) => { log('cannot show the simulator', error); viewer.close(); }); });
+      return;
+    }
     const { decision, caller } = url?.pathname === '/ws' ? checkUpgrade(policy, req, deviceOf) : { decision: 'bad-host', caller: null };
     // a device's cookie is not enough: the nonce it was just given, signed by the key its browser keeps (devices.ts)
-    const proved = caller?.kind !== 'device' || !!options.devices?.proofValid(caller.deviceId, url?.searchParams.get('proof') ?? null);
+    const proved = proves(caller);
     if (decision !== 'ok' || !caller || !proved) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();

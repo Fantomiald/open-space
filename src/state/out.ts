@@ -1,6 +1,7 @@
 // A window taken out of Open Space: a session, a mod or a browser in a popup of the browser. Its page is Open Space's own
 // on /?out=<key>, showing that window alone.
 import { MOD_HEAD } from './mods.ts';
+import { SIMULATOR_LANE } from '../../shared/simulator.ts';
 
 export type OutTarget =
   | { kind: 'session'; sessionId: string }
@@ -43,7 +44,7 @@ export function outSize(target: OutTarget, mod?: { width: number; height: number
   switch (target.kind) {
     case 'session': return { width: 520, height: 720 };
     case 'mod': return { width: mod?.width ?? 360, height: (mod?.height ?? 280) + MOD_HEAD };
-    case 'browser': return { width: 640, height: 396 };
+    case 'browser': return target.lane === SIMULATOR_LANE ? { width: 360, height: 800 } : { width: 640, height: 396 };
   }
 }
 

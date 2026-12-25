@@ -90,18 +90,22 @@ function KeyRow({ stored, replace }: { stored: StoredKey; replace: () => void })
   const ownerName = useOwnerName();
   const inTrash = useSessions((s) => stored.scope === 'mod' && !s.mods?.some((mod) => mod.id === stored.owner) && !!s.keys.trashedMods?.[stored.owner ?? '']);
   const [removing, setRemoving] = useState(false);
+  const triggers = useSessions((s) => s.triggers.triggers);
   const words = t.settings.keys;
+  const automata = triggers.filter((each) => stored.triggers?.includes(each.id)).map((each) => each.name);
   const owner = ownerName(stored);
   const usedBy = stored.scope === 'trigger' ? words.trigger(owner)
     : stored.scope === 'mod' ? (inTrash ? words.modInTrash : words.mod(owner))
-    : stored.usedIn.length > MAX_PROJECTS_NAMED ? words.projects(stored.usedIn.length)
-    : stored.usedIn.map(folderName).join(', ') || words.unused;
+    : [
+      stored.usedIn.length > MAX_PROJECTS_NAMED ? words.projects(stored.usedIn.length) : stored.usedIn.map(folderName).join(', '),
+      automata.length > MAX_PROJECTS_NAMED ? words.automata(automata.length) : automata.map(words.trigger).join(', '),
+    ].filter(Boolean).join(', ') || words.unused;
   const now = Date.now();
   if (removing) {
     return (
       <tr>
         <td className="cp-keys__confirm" colSpan={5}>
-          <span>{words.removeAsk(stored.name)}</span>
+          <span>{automata.length ? words.removeLinked(stored.name, automata.length) : words.removeAsk(stored.name)}</span>
           <span className="cp-keys__confirm-buttons">
             <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={() => deleteKey(stored.id)}>{words.remove}</button>
             <button type="button" className="cp-button" data-size="small" onClick={() => setRemoving(false)}>{words.cancel}</button>

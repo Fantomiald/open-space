@@ -3,13 +3,16 @@
 // (OFFICE_DIR/mods-seen.json). The variables the user gives a mod in its settings are kept apart from its folder, which its
 // session reads (in the vault, else OFFICE_DIR/mods-env.json: see `keys`), and go only to its page when it asks. The folder's CLAUDE.md, the rules a session writing a mod reads, is Open Space's own
 // (the kit's GUIDE.md): written again whenever it differs.
-import { createHmac } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { createHash, createHmac } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
-import { hasNewData, isModId, MOD_DATA_FOLDER, modIdFor, readManifest, type ModInfo, type ModSettings } from '../shared/mods.ts';
+import type { Language } from '../shared/i18n.ts';
+import { hasNewData, isLogoFile, isModId, MAX_MOD_NAME, MOD_DATA_FOLDER, modIdFor, readCatalogMod, readManifest, toolOfMod, type CatalogMod, type ModInfo, type ModMaking, type ModSettings } from '../shared/mods.ts';
+import { isLogoPicture } from '../shared/tool-logos.ts';
 import { asJson } from './json.ts';
+import { SHIPPED_PAGES } from './mod-shipped-pages.ts';
 import { resolveInside } from './paths.ts';
 import { pruneShelf, type KeyShelf } from './vault.ts';
 import { moveToTrash } from './trash.ts';
@@ -30,11 +33,14 @@ const MAX_STORE_NAMES = 100;
 /** the saves of a burst (a page saving at each key typed) go to disk once */
 const STORE_FLUSH_MS = 400;
 const STARTER = 'starter.html';
+const MAKING = '.making.json';
 /** a burst of writes (a session saving several files) is one change */
 const SETTLE_MS = 250;
 /** how deep and how many files are read to tell when a mod last changed */
 const MAX_DEPTH = 4;
 const MAX_FILES = 400;
+const LOGO_FILE = 'logo.png';
+const PICTURE_START = 'data:image/png;base64,';
 const isShown = (name: string) => !name.startsWith('.') && name !== 'node_modules';
 
 /** The latest change time (ms) among the files under `folder`, null when it holds none. */
@@ -55,6 +61,16 @@ function changedAt(folder: string): number | null {
   return latest === null ? null : Math.round(latest);
 }
 
+function logoIn(folder: string, logo: string | null): string | null {
+  if (!isLogoFile(logo)) return logo;
+  const file = resolveInside(folder, logo);
+  if (!file) return null;
+  try {
+    const picture = `${PICTURE_START}${readFileSync(file).toString('base64')}`;
+    return isLogoPicture(picture) ? picture : null;
+  } catch { return null; }
+}
+
 /** how often the mods in the Trash are looked for: put back, or the Trash emptied */
 const TRASH_CHECK_MS = 60_000;
 
@@ -63,11 +79,15 @@ export interface ModsOptions {
   folder: string;
   /** where the kit ships (GUIDE.md, starter.html, served under /mod-kit/) */
   kitDir: string;
+  /** where the mods Open Space ships are (one folder each: mod.json, index.html); none without it */
+  catalogDir?: string;
   /** OFFICE_DIR/mods-seen.json */
   seenFile: string;
   /** the variables given to each mod, by mod id: in the vault (server/vault.ts), else OFFICE_DIR/mods-env.json (server/key-file.ts) */
   keys: KeyShelf;
-  /** OFFICE_DIR/mods-trashed.json: the mods put in the Trash, whose variables stay until the Trash is emptied */
+  /** the connection of the Tools page the user gave a mod (server/connections.ts) */
+  uses?: (id: string) => string | null;
+  /** OFFICE_DIR/mods-trashed.json:the mods put in the Trash, whose variables stay until the Trash is emptied */
   trashFile: string;
   /** the Trash folder, given by the tests */
   trash?: string;
@@ -76,6 +96,33 @@ export interface ModsOptions {
   port: number;
   onChange: (mods: ModInfo[]) => void;
   log: (message: string, error?: unknown) => void;
+}
+
+/** Copies a folder file by file: `cpSync` cannot read the installed app's archive (app.asar), where the catalogue is. */
+function copyFolder(from: string, to: string, takes: (name: string) => boolean = () => true) {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    if (!takes(entry.name)) continue;
+    const source = path.join(from, entry.name), target = path.join(to, entry.name);
+    if (entry.isDirectory()) copyFolder(source, target);
+    else if (entry.isFile()) writeFileSync(target, readFileSync(source));
+  }
+}
+
+const isPreview = (name: string) => /^preview\.\w+\.webp$/.test(name);
+const isPageFile = (name: string) => isShown(name) && ![MOD_DATA_FOLDER, LOGO_FILE, 'mod.json'].includes(name) && !isPreview(name);
+
+export function pagePrint(folder: string): string {
+  const hash = createHash('sha256');
+  const add = (directory: string, within: string, names: string[]) => {
+    for (const name of names.sort()) {
+      const file = path.join(directory, name), relative = `${within}${name}`;
+      if (statSync(file).isDirectory()) add(file, `${relative}/`, readdirSync(file).filter(isShown));
+      else hash.update(`${relative}\0`).update(createHash('sha256').update(readFileSync(file)).digest());
+    }
+  };
+  add(folder, '', readdirSync(folder).filter(isPageFile));
+  return hash.digest('hex').slice(0, 16);
 }
 
 export class Mods {
@@ -146,6 +193,14 @@ export class Mods {
     try { return JSON.parse(await readFile(path.join(own, STORE, `${name}.json`), 'utf8')); } catch { return null; }
   }
 
+  /** The names a mod's page saved something under. */
+  storedNames(id: string): string[] {
+    const own = this.folderOf(id);
+    let names: string[] = [];
+    try { names = own ? readdirSync(path.join(own, STORE)).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length)) : []; } catch { /* none yet */ }
+    return [...new Set([...names, ...(this.unwritten.get(id)?.keys() ?? [])])].sort();
+  }
+
   /** Keeps what a mod's page saved, written a little later; false when the mod is gone or has too many names already. */
   store(id: string, name: string, value: unknown): boolean {
     const own = this.folderOf(id);
@@ -182,7 +237,7 @@ export class Mods {
   }
 
   /** Tells the pages when the list is not what they last got. */
-  private announce() {
+  announce() {
     const mods = this.list();
     const now = JSON.stringify(mods);
     if (now === this.last) return;
@@ -204,30 +259,131 @@ export class Mods {
       let raw: unknown = null;
       try { raw = JSON.parse(readFileSync(manifest, 'utf8')); } catch { /* being written */ }
       const dataAt = changedAt(path.join(own, MOD_DATA_FOLDER));
+      const read = readManifest(raw, id);
+      const envSet = this.options.keys.names(id);
+      const uses = toolOfMod(read) ? this.options.uses?.(id) ?? null : null;
       mods.push({
-        ...readManifest(raw, id), id, folder: own, url: modUrl(secret, id, this.options.port),
+        ...read, logo: logoIn(own, read.logo), id, folder: own, url: modUrl(secret, id, this.options.port),
         version: changedAt(own) ?? 0,
         unread: hasNewData(dataAt, this.seen[id]),
         dataAt,
-        envSet: this.options.keys.names(id),
+        addedAt: statSync(own).birthtimeMs,
+        opened: id in this.seen,
+        envSet,
+        uses,
+        connected: read.connection !== null && (uses !== null || (read.env.length > 0 && read.env.every((need) => envSet.includes(need.name)))),
+        ...this.makingOf(own, read.draft),
       });
     }
     return mods.sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  private makingOf(own: string, draft: boolean): { making?: ModMaking; madeIn?: number } {
+    const file = path.join(own, MAKING);
+    try {
+      const { request, at, madeIn } = asJson(JSON.parse(readFileSync(file, 'utf8')));
+      if (typeof madeIn === 'number') return { madeIn };
+      if (typeof request !== 'string' || typeof at !== 'number') return {};
+      if (draft) return { making: { request, at, written: readFileSync(path.join(own, 'index.html'), 'utf8') !== this.starter() } };
+      const took = Math.max(0, Math.round(statSync(path.join(own, 'mod.json')).mtimeMs - at));
+      writeFileSync(file, JSON.stringify({ request, at, madeIn: took }));
+      return { madeIn: took };
+    } catch { return {}; }
+  }
+
+  private starter = () => readFileSync(path.join(this.options.kitDir, STARTER), 'utf8');
+
   /** The folder of a new mod asked for with `request`, with a manifest and the starter page: its session fills it. */
   create(request: string): ModInfo {
-    const { folder, kitDir } = this.options;
+    const { folder } = this.options;
     const id = modIdFor(request, new Set(readdirSync(folder)));
     const own = path.join(folder, id);
     mkdirSync(own, { mode: 0o700 });
     writeFileSync(path.join(own, 'mod.json'), `${JSON.stringify({ name: id, description: '', icon: 'puzzle', width: 380, height: 320, draft: true }, null, 2)}\n`);
-    writeFileSync(path.join(own, 'index.html'), readFileSync(path.join(kitDir, STARTER), 'utf8'));
+    writeFileSync(path.join(own, 'index.html'), this.starter());
+    writeFileSync(path.join(own, MAKING), JSON.stringify({ request, at: Date.now() }));
     this.announce();
     const made = this.list().find((mod) => mod.id === id);
     if (!made) throw new Error(`mod ${id} was not made`);
     this.writeAddress(made);
     return made;
+  }
+
+  /** The mods Open Space ships, by id: every folder of the catalogue whose mod.json reads. */
+  catalog(): CatalogMod[] {
+    const { catalogDir } = this.options;
+    if (!catalogDir) return [];
+    let names: string[];
+    try { names = readdirSync(catalogDir).filter(isModId).sort(); } catch { return []; }
+    return names.flatMap((id) => {
+      try { return readCatalogMod(JSON.parse(readFileSync(path.join(catalogDir, id, 'mod.json'), 'utf8')), id) ?? []; } catch { return []; }
+    });
+  }
+
+  /** The files of a catalogue's mod but its mod.json, which the installed copy has one of its own, and the pictures of it the Mods page shows. */
+  private copyPage(entry: CatalogMod, own: string) {
+    const source = resolveInside(this.options.catalogDir ?? '', entry.id);
+    if (!source) throw new Error(`mod ${entry.id} is not in the catalogue`);
+    copyFolder(source, own, (name) => name !== 'mod.json' && !isPreview(name));
+  }
+
+  /** What a catalogue's mod says of its service, written in the installed copy's mod.json. */
+  private connectionOf({ connection, env }: CatalogMod, language: Language) {
+    return { ...(connection ? { connection } : {}), ...(env.length ? { env: env.map((need) => ({ ...need, label: need.label[language] })) } : {}) };
+  }
+
+  /**
+   * Installs a mod of the catalogue: a copy of its page in a folder of the user's mods, named and described in
+   * `language`. The one already installed from it when there is one, unless `another` is asked for (a second company's
+   * Sentry), whose name ends with `called` when it has one; null when the catalogue has no such mod.
+   */
+  install(id: string, language: Language, another?: { called: string }): ModInfo | null {
+    const entry = this.catalog().find((each) => each.id === id);
+    if (!entry) return null;
+    const copies = this.list().filter((mod) => mod.catalog?.id === entry.id);
+    if (copies.length && !another) return copies[0];
+    const { folder } = this.options;
+    const made = modIdFor(entry.id.replaceAll('-', ' '), new Set(readdirSync(folder)));
+    const name = copies.length ? `${entry.name[language]} ${another?.called || copies.length + 1}`.slice(0, MAX_MOD_NAME) : entry.name[language];
+    const own = path.join(folder, made);
+    mkdirSync(own, { mode: 0o700 });
+    try { this.copyPage(entry, own); } catch (error) { rmSync(own, { recursive: true, force: true }); throw error; }
+    const { icon, width, height, refresh, version } = entry;
+    writeFileSync(path.join(own, 'mod.json'), `${JSON.stringify({ name, description: entry.description[language], icon, width, height, refresh, draft: false, ...this.connectionOf(entry, language), catalog: { id: entry.id, version, page: pagePrint(own) } }, null, 2)}\n`);
+    this.announce();
+    const mod = this.list().find((each) => each.id === made);
+    if (mod) this.writeAddress(mod);
+    return mod ?? null;
+  }
+
+  /**
+   * Brings a mod installed from the catalogue to the catalogue's version: its page is replaced, what it saved and what
+   * the user set (name, icon, pace, variables) stay. False when there is nothing newer.
+   */
+  update(id: string, language: Language): boolean {
+    const mod = this.list().find((each) => each.id === id);
+    const entry = this.catalog().find((each) => each.id === mod?.catalog?.id);
+    if (!mod?.catalog || !entry || entry.version <= mod.catalog.version) return false;
+    this.copyPage(entry, mod.folder);
+    const manifest = path.join(mod.folder, 'mod.json');
+    let raw: Record<string, unknown> = {};
+    try { raw = asJson(JSON.parse(readFileSync(manifest, 'utf8'))); } catch { /* rewritten whole */ }
+    writeFileSync(manifest, `${JSON.stringify({ ...raw, ...this.connectionOf(entry, language), catalog: { id: entry.id, version: entry.version, page: pagePrint(mod.folder) } }, null, 2)}\n`);
+    this.announce();
+    return true;
+  }
+
+  updateUntouched(language: Language) {
+    for (const mod of this.list()) {
+      try { if (mod.catalog && this.isUntouched(mod.folder, mod.catalog.id)) this.update(mod.id, language); }
+      catch (error) { this.options.log(`cannot update mod ${mod.id}`, error); }
+    }
+  }
+
+  private isUntouched(folder: string, entry: string): boolean {
+    const { page } = asJson(asJson(JSON.parse(readFileSync(path.join(folder, 'mod.json'), 'utf8'))).catalog);
+    const now = pagePrint(folder);
+    return typeof page === 'string' ? page === now : SHIPPED_PAGES[entry]?.includes(now) === true;
   }
 
   /** The rules for writing a mod: the folder's CLAUDE.md. */
@@ -286,11 +442,35 @@ export class Mods {
     let raw: Record<string, unknown> = {};
     try { raw = asJson(JSON.parse(await readFile(manifest, 'utf8'))); } catch { /* rewritten whole */ }
     const { name, description, icon, refresh, refreshTrigger } = settings;
-    await writeFile(manifest, `${JSON.stringify({ ...raw, name, description, icon, refresh, refreshTrigger }, null, 2)}\n`);
+    const logo = await this.keepLogo(own, readManifest(raw, id).logo, settings.logo);
+    await writeFile(manifest, `${JSON.stringify({ ...raw, name, description, icon, logo, refresh, refreshTrigger }, null, 2)}\n`);
     const { keys } = this.options;
     const before = keys.names(id);
     for (const name of before) if (!settings.env.some((each) => each.name === name)) keys.drop(id, name);
     keys.set(id, settings.env.filter(({ value }) => value));
+    this.announce();
+  }
+
+  private async keepLogo(folder: string, before: string | null, wanted: string | null | undefined): Promise<string | undefined> {
+    if (wanted === undefined || (wanted !== null && wanted === logoIn(folder, before))) return before ?? undefined;
+    if (!isLogoPicture(wanted)) return wanted ?? undefined;
+    await writeFile(path.join(folder, LOGO_FILE), Buffer.from(wanted.slice(PICTURE_START.length), 'base64'));
+    return LOGO_FILE;
+  }
+
+  /** The user connects a mod to its service: keeps the variables given among those it asks for. */
+  connect(id: string, given: readonly { name: string; value: string }[]) {
+    const mod = this.list().find((each) => each.id === id);
+    if (!mod?.connection) return;
+    this.options.keys.set(id, given.filter(({ name, value }) => value && mod.env.some((need) => need.name === name)));
+    this.announce();
+  }
+
+  /** Ends it: the variables its service asked for are forgotten, the others stay. */
+  disconnect(id: string) {
+    const mod = this.list().find((each) => each.id === id);
+    if (!mod?.connection) return;
+    for (const { name } of mod.env) if (mod.envSet.includes(name)) this.options.keys.drop(id, name);
     this.announce();
   }
 
@@ -302,8 +482,8 @@ export class Mods {
   /** The user has the mod in sight: its data as it is now counts as seen. */
   async markSeen(id: string) {
     const own = this.folderOf(id);
-    const at = own ? changedAt(path.join(own, MOD_DATA_FOLDER)) : null;
-    if (at === null || at <= (this.seen[id] ?? 0)) return;
+    const at = own ? changedAt(path.join(own, MOD_DATA_FOLDER)) ?? 0 : null;
+    if (at === null || at <= (this.seen[id] ?? -1)) return;
     this.seen[id] = at;
     await this.saveSeen();
     this.announce();

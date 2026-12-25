@@ -10,7 +10,7 @@ use super::{Ground, Place};
 
 /// What the page's own code answers: `script` reads `process.argv[1]` and prints JSON.
 fn page(script: &str, given: &Value) -> Value {
-    let root = atrium_core::ahead::page_root();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let done = Command::new("node").current_dir(root).args(["--input-type=module", "-e", script, &given.to_string()]).output().expect("Node runs the page's code");
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     serde_json::from_slice(&done.stdout).expect("JSON")

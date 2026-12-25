@@ -3,12 +3,16 @@
 // prefix, so a machine only ever names its own sessions. Going out: the prefix comes off, another's id is refused.
 import { z } from 'zod';
 import { OPTION_ID, storedOptions } from '../shared/agent-options.ts';
+import {
+  MERGE_METHODS,
+  type GitCommit, type GitFile, type GitFlight, type GitOutcome, type GitRange, type GitRepo, type GitState, type PilotOptions, type PrCheck, type PrComment, type PrDetail, type PrFix, type PrPilot, type PrReviewer, type PrThread, type PrVerdict, type ReviewPoint,
+} from '../shared/git.ts';
 import type { MachineSnapshot } from '../shared/machines.ts';
 import {
   ACCOUNTS_BROWSERS, EFFORTS, FORGES, isWorkerCli, PERMISSION_MODES,
-  type Aside, type BackgroundTask, type BranchRow, type BranchStatus, type CacheRequest, type ChromeView, type ClientMessage, type Conversation, type FileChange, type FileDiff, type FolderRepo,
+  type AnswerVersion, type AnswerVersions, type Aside, type ConversationPlace, type Rewound, type BackgroundTask, type BranchRow, type BranchStatus, type CacheRequest, type ChromeView, type ClientMessage, type Conversation, type FileChange, type FileDiff, type FolderRepo,
   type GeneratedPicture, type GitPending, type ImageFailure, type LimitChoice, type LimitQuestion, type LoggedEvent, type MergeProblem, type ModelChoice, type OfficeEvent, type PendingItem, type PermissionPrompt,
-  type PullRequestLink, type Question, type QueuedMessage, type Quota, type SentFile, type ServerMessage, type SessionCache, type SessionInfo, type SlashCommand, type SubagentInfo, type UploadedFile,
+  type PullRequestLink, type Question, type QueuedMessage, type Quota, type ResultCheck, type ResultInfo, type SentFile, type ServerMessage, type SessionCache, type SessionInfo, type SlashCommand, type SubagentInfo, type TestCount, type ToolOutput, type UploadedFile,
   type WorkerCli, type WorkerDetails, type WorkerInfo, type WorkerOption, type WorktreeInfo,
 } from '../shared/protocol.ts';
 import { RUN_ENDS, type TriggerRestrict } from '../shared/triggers.ts';
@@ -83,6 +87,12 @@ const uploaded = z.object({ id: str.regex(UPLOAD_ID), name: str, size: num } sat
 const failure = z.object({ by: cli, cause: z.enum(['limit', 'signedOut', 'noImage', 'error']), reason: str } satisfies Shape<ImageFailure>);
 const sentFile = z.object({ title: str, stored: stored.nullable().catch(null), image: bool, page: may(yes), video: may(yes), size: num } satisfies Shape<SentFile>);
 
+const output = z.object({
+  lines: strs, total: num, read: may(yes), image: may(stored), end: may(strs), tests: may(z.object({ passed: num, failed: num } satisfies Shape<TestCount>)),
+} satisfies Shape<ToolOutput>);
+const check = z.object({ command: str, label: may(str), status: z.enum(['passed', 'failed', 'stale', 'unseen']), output: may(output), fixed: may(yes) } satisfies Shape<ResultCheck>);
+const result = z.object({ title: str, labels: strs, checks: array(check) } satisfies Shape<ResultInfo>);
+
 const EVENTS = {
   start: { text: str, images: may(list(stored)), files: may(list(uploaded)), handoff: may(yes), quiet: may(yes) },
   init: { model: str },
@@ -91,7 +101,7 @@ const EVENTS = {
   plan: { items: array(z.object({ text: str, status: z.enum(['pending', 'in_progress', 'completed']) })) },
   hire: { id: str, type: str, name: str, task: str, prompt: str, workflow: may(str), worker: may(cli) },
   act: { who: str, id: str, tool: str, detail: str },
-  act_done: { who: str, id: str, ok: bool, quiet: may(yes), output: may(z.object({ lines: strs, total: num, read: may(yes), image: may(stored) })) },
+  act_done: { who: str, id: str, ok: bool, quiet: may(yes), output: may(output) },
   diff: { who: str, id: str, diff },
   report: { who: str, text: str, provider: may(cli) },
   leave: { who: str, ok: bool, tokens: num, tools: num, ms: num, failure: may(failure) },
@@ -102,7 +112,7 @@ const EVENTS = {
   peer: { from: str, text: str, subagent: may(str) },
   shell: { id: str, command: str },
   shell_done: { id: str, code: num.nullable(), output: str, ms: num, byUser: may(yes) },
-  files: { who: str, caption: may(str), files: list(sentFile), generated: may(z.object({ by: cli, prompt: str, width: may(num), height: may(num), run: may(str) } satisfies Shape<GeneratedPicture>)) },
+  files: { who: str, caption: may(str), files: list(sentFile), generated: may(z.object({ by: cli, prompt: str, width: may(num), height: may(num), run: may(str) } satisfies Shape<GeneratedPicture>)), result: may(result) },
   // `bundle` is left out: a page of a machine is the single one kept in /attachments/
   artifact: { who: str, title: str, url, stored: stored.nullable().catch(null) },
   compact: { auto: bool, before: num, after: num, idle: may(yes) },
@@ -110,6 +120,10 @@ const EVENTS = {
   note: { text: str },
   branch: { what: z.enum(['moved', 'merged', 'discarded', 'kept', 'cleaned']), branch: str, base: str, behind: may(num) },
   state: { state, reason: may(str) },
+  checkpoint: { n: num, turn: num, files: num, undo: may(num) },
+  cut: { why: z.enum(['rewind', 'retry', 'version']), from: num, to: num, exchanges: may(num), files: may(num) },
+  uncut: { of: num },
+  forked: { from: str, name: str },
 } satisfies Events;
 const EVENT_SHAPES = new Map(Object.entries(EVENTS).map(([k, fields]) => [k, z.object({ k: z.literal(k), ...fields })]));
 const event = z.unknown().transform((raw, context) => {
@@ -165,8 +179,47 @@ const browserState = z.object({
 });
 const scope = z.object({ messages: strs, preferences: strs, full: may(yes) });
 
+/** what git and GitHub say there (shared/git.ts): the links lead to the web only */
+const reviewPoint = z.object({ id: str, path: str, line: num.nullable(), text: str, root: may(str) } satisfies Shape<ReviewPoint>);
+const gitFile = z.object({ path: str, status: z.enum(['modified', 'added', 'deleted', 'conflict']), added: num, removed: num, patch: str, binary: may(yes), truncated: may(yes), mine: bool, by: may(str) } satisfies Shape<GitFile>);
+const gitCommit = z.object({ sha: str, subject: str, author: str, at: num, pushed: bool } satisfies Shape<GitCommit>);
+const pilotOptions = z.object({ review: bool.default(true), checks: bool, comments: bool, conflicts: bool, merge: bool } satisfies Shape<PilotOptions>);
+const pilotStop = z.enum(['attempts', 'budget', 'moved', 'empty', 'failed']);
+const gitRepo = z.object({
+  root: str, name: str, branch: str.nullable(), base: str.nullable(), onBase: bool, behind: num, unpushed: num, published: bool, remote: may(z.object({ host: str, repo: str })),
+  operation: may(z.enum(['merge', 'rebase', 'cherry-pick', 'revert'])), files: list(gitFile), more: num, commits: list(gitCommit), reviewed: may(z.enum(['clean', 'fixed', 'skipped'])), options: may(pilotOptions),
+  flight: may(z.object({ options: pilotOptions, step: may(z.enum(['commit', 'repair', 'review', 'fix', 'open'])), attempts: num, costUsd: num, stopped: may(pilotStop), problem: may(str) } satisfies Shape<GitFlight>)),
+} satisfies Shape<GitRepo>);
+const gitState = z.object({ repos: list(gitRepo), outside: strs, points: list(reviewPoint), reviewing: bool, fixing: may(yes) } satisfies Shape<GitState>);
+const gitRange = z.union([z.object({ kind: z.literal('branch') }), z.object({ kind: z.enum(['commit', 'since']), sha: str })]) as z.ZodType<GitRange>;
+const gitOutcome = z.union([
+  z.object({ ok: yes, undo: may(str), text: may(str), title: may(str), url: may(url) }),
+  z.object({ ok: z.literal(false), why: str, refused: may(z.enum(['commit', 'push'])), conflict: may(strs) }),
+]) as z.ZodType<GitOutcome>;
+const prThread = z.object({
+  id: str, path: str, line: num.nullable(), side: z.enum(['old', 'new']), resolved: bool, outdated: may(yes), trusted: bool, url: may(url),
+  comments: list(z.object({ id: num, author: str, bot: may(yes), body: str, at: num } satisfies Shape<PrComment>)),
+} satisfies Shape<PrThread>);
+const prDetail = z.object({
+  url, number: num, host: str, repo: str, title: str, body: str, state: z.enum(['open', 'draft', 'merged', 'closed']), author: str, viewer: str, mine: bool, canWrite: bool, base: str, head: str, headSha: str,
+  conflicts: bool, moved: may(yes), computing: bool, held: bool, needsReview: bool, checks: list(z.object({ name: str, state: z.enum(['success', 'failure', 'pending', 'skipped']), url: may(url), job: may(str), run: may(str), redOnBase: may(yes) } satisfies Shape<PrCheck>)),
+  threads: list(prThread), reviewers: list(z.object({ login: str, state: z.enum(['approved', 'changes_requested', 'commented', 'pending']) } satisfies Shape<PrReviewer>)), methods: list(z.enum(MERGE_METHODS)),
+  added: num, removed: num, files: num, root: str.nullable(), readAt: num,
+} satisfies Shape<PrDetail>);
+const prPilot = z.object({
+  mode: z.enum(['manual', 'auto']), options: pilotOptions, attempts: num, costUsd: num, stopped: may(pilotStop), problem: may(str),
+  verdicts: entries(str, z.object({ verdict: z.enum(['fix', 'ask', 'leave']), title: may(str), reason: may(str), reply: may(str), options: may(strs), heard: num } satisfies Shape<PrVerdict>)), choices: entries(str, str), busy: may(z.enum(['triage', 'review'])),
+  fix: may(z.object({ status: z.enum(['working', 'ready', 'pushing']), items: strs, from: str, at: num, replies: entries(str, str), commits: may(strs), files: may(num), auto: may(yes) } satisfies Shape<PrFix>)),
+  points: may(list(reviewPoint)), heads: strs, method: may(z.enum(MERGE_METHODS)), toldReady: may(str),
+} satisfies Shape<PrPilot>);
+
 /** An id a machine gave: with the prefix it must still be one (messages.ts takes 100 characters of [\w-]). */
 const rawId = str.regex(/^[\w-]{1,91}$/);
+const place = z.object({ conversationId: may(rawId), forkOf: may(rawId), forkAt: may(rawId), resumable: bool } satisfies Shape<ConversationPlace>);
+const rewound = z.object({ cut: num, place, checkpoint: may(num) } satisfies Shape<Rewound>);
+const versions = z.object({
+  shown: num, list: list(z.object({ from: num, to: num, model: str, place, cut: may(num), checkpoint: may(num) } satisfies Shape<AnswerVersion>)),
+} satisfies Shape<AnswerVersions>);
 /** a session's browser, by its lane (shared/browser.ts browserId) */
 const rawBrowserId = str.regex(/^[\w-]{1,91}(\.\d{1,2})?$/);
 
@@ -189,13 +242,13 @@ function shapes(machine: string) {
   } satisfies Shape<WorktreeInfo>);
   // team, trigger, hidden and spawnedBy are left out: they name things this computer does not have
   const session = z.object({
-    ref: may(str), id, name: str, cwd: str, model: str, activeModel: str, forkOf: may(rawId), claudeVersion: may(str), compacting: may(z.enum(['auto', 'manual'])), quietFrom: may(num), effort: may(z.enum(EFFORTS)),
+    ref: may(str), id, name: str, cwd: str, model: str, activeModel: str, forkOf: may(rawId), forkAt: may(rawId), checkpointFrom: may(num), filesMovedOn: may(yes), leftConversations: may(list(rawId)), rewound: may(rewound), versions: may(versions), claudeVersion: may(str), compacting: may(z.enum(['auto', 'manual'])), quietFrom: may(num), effort: may(z.enum(EFFORTS)),
     ultracode: may(bool), fastMode: may(bool), fastModeBlocked: may(str), permissionMode: z.enum(PERMISSION_MODES), introducedAs: may(str), tags: may(strs), suggestedTag: may(str), title: may(str), titleDraft: may(yes), named: may(yes),
     untrusted: may(bool), pending: may(list(z.object({ id: str, text: str, since: num } satisfies Shape<PendingItem>))), dismissedPending: may(strs),
     git: may(z.object({ dirty: num, unpushed: num, noUpstream: bool, branch: str } satisfies Shape<GitPending>)),
     pullRequests: may(list(z.object({
       forge: z.enum(FORGES), host: str, repo: str, number: num, url, title: str, state: z.enum(['open', 'draft', 'merged', 'closed']), base: may(str), head: may(str), checks: z.enum(['none', 'pending', 'success', 'failure']),
-      review: z.enum(['approved', 'changes_requested', 'commented', 'none']), headSha: may(str), changesAt: may(str), watched: bool, checkedAt: num,
+      review: z.enum(['approved', 'changes_requested', 'commented', 'none']), headSha: may(str), changesAt: may(str), conflicts: may(bool), watched: bool, checkedAt: num,
     } satisfies Shape<PullRequestLink>))),
     repo: may(z.object({ root: str, main: str, branch: may(str) })), firstMessage: may(str), manual: may(z.object({ tags: may(yes), section: may(yes), added: may(strs), removed: may(strs) })), autoTag: may(str), resting: may(bool),
     queued: may(list(z.object({ id: str, text: str, images: may(num), files: may(num), handoff: may(agent), relay: may(z.object({ from: agent, since: num.nullable() })), quiet: may(yes) } satisfies Shape<QueuedMessage>))),
@@ -204,8 +257,8 @@ function shapes(machine: string) {
     subagents: list(z.object({ id: str, name: str, type: str, task: may(str) } satisfies Shape<SubagentInfo>)),
     workers: may(list(z.object({ id: str, name: str, worker: cli, kind: z.enum(['review', 'task', 'image']), since: num } satisfies Shape<WorkerInfo>))),
     background: may(list(z.object({ id: str, description: str, kind: may(z.enum(['shell', 'monitor'])) } satisfies Shape<BackgroundTask>))),
-    scheduled: may(num), pausedUntil: may(num), pausedCrons: may(num), command: str, lastMessage: str, lastWords: may(str), result: may(z.object({ text: str, turn: num })), error: may(str), turnFailed: may(yes),
-    resumable: bool, lastSeq: num, seenSeq: may(num), conversationId: may(rawId), context: may(z.object({ used: num, max: num })), agentCostUsd: may(num),
+    scheduled: may(num), pausedUntil: may(num), pausedCrons: may(num), command: str, lastMessage: str, lastWords: may(str), result: may(z.object({ text: str, turn: num })), error: may(str), turnFailed: may(yes), signedOut: may(yes),
+    resumable: bool, lastSeq: num, seenSeq: may(num), unread: may(yes), conversationId: may(rawId), context: may(z.object({ used: num, max: num })), agentCostUsd: may(num),
     cache: may(z.object({ requests: list(cacheRequest), totals: z.object({ requests: num, read: num, write: num, uncached: num, output: num, rebuilds: num, rebuildUsd: num }) } satisfies Shape<SessionCache>)),
     remote: may(z.object({ url: z.union([z.literal(''), url]), state: z.enum(['connecting', 'connected', 'failed']) })),
     chrome: may(z.object({ url, title: str, at: num, picture: may(z.object({ name: stored, url: str, at: num })) } satisfies Shape<ChromeView>)),
@@ -258,7 +311,15 @@ function shapes(machine: string) {
     aside: z.object({ ...bySession, aside: aside.nullable() }),
     partial: z.object({ ...bySession, who: str, text: str }),
     log: z.object({ ...bySession, events: list(logged), truncated: bool }),
+    rewindPreview: z.object({ ...bySession, before: num, exchanges: num, files: strs.nullable(), why: may(str) }),
     changes: z.object({ ...bySession, changes: z.object({ files: list(change), added: num, removed: num, touched: num }) }),
+    git: z.object({ ...bySession, state: gitState }),
+    gitStale: z.object(bySession),
+    gitFiles: z.object({ ...bySession, root: str, range: gitRange, files: list(gitFile) }),
+    // the page's own request id, given back as it was
+    gitDone: here({ id: str, outcome: gitOutcome }),
+    pr: z.object({ ...bySession, url, detail: may(prDetail), pilot: prPilot, error: may(str) }),
+    prFiles: z.object({ ...bySession, url, files: list(gitFile), error: may(str) }),
     folder: z.object({ ...bySession, folder: str, entries: list(z.object({ name: str, folder: bool })).nullable() }),
     file: z.object({
       ...bySession, outcome: z.enum(['read', 'saved', 'conflict']),

@@ -13,21 +13,26 @@ import { MAX_CUSTOM_COMMAND } from '../shared/custom-command.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
-import { parseRailMods } from '../shared/mods.ts';
-import { parseRailShortcuts } from '../shared/rail.ts';
+import { isModSort, parseRailMods } from '../shared/mods.ts';
+import { parseRailHidden, parseRailShortcuts } from '../shared/rail.ts';
 import { parseSavedTags, TAG_FALLBACKS } from '../shared/tags.ts';
 import { parseTagRules } from '../shared/tag-rules.ts';
 import { isStyleId, parseSavedStyles, parseStyleOverrides } from '../shared/custom-style.ts';
 import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
+import { isLogoPicture } from '../shared/tool-logos.ts';
+import { isConnectionId, isServerName, NO_CONNECTION } from '../shared/tools.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, IMAGE_AGENTS, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_LAYOUT_PREFERENCES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, GIT_STYLES, IDLE_COMPACT_MINUTES, IMAGE_AGENTS, ISOLATE_MODES, isPermissionMode, isWorkerCli, QUIET_TABS_DAYS, RUN_PERMISSION_MINUTES, SESSION_LAYOUTS, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
 import { type AddedAgent, BUILT_IN_CLIS, isAddedCli, providerOrder, type Relay } from '../shared/providers.ts';
+import { MERGE_METHODS } from '../shared/git.ts';
 import { asArray, isJson } from './json.ts';
 import { readStoredJson } from './stored-file.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
 import { TERMINAL_MODES, TERMINALS, type TerminalKind, type TerminalMode } from '../shared/terminal.ts';
+
+const MAX_HIDDEN_SERVERS = 100;
 
 export const DEFAULT_PREFERENCES: Preferences = {
   notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: DEFAULT_PERMISSION_MODE, agentNote: '',
@@ -53,9 +58,16 @@ export const DEFAULT_PREFERENCES: Preferences = {
   idleCompact: 0,
   autoTag: false,
   autoTagRule: '',
+  gitSuggest: true,
+  gitStyle: 'repo',
+  gitRule: '',
+  gitPullRule: '',
+  gitReview: true,
+  gitMerge: '',
   savedTags: [],
   autoTagFallback: 'suggest',
   sectionsByTag: true,
+  ...DEFAULT_LAYOUT_PREFERENCES,
   pipelineNews: true,
   absenceRecap: true,
   remoteByDefault: false,
@@ -70,6 +82,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   accountsBrowser: 'shared',
   // Google's sites are kept without being listed: these are the user's own
   keptSites: [],
+  keepCheckpoints: true,
   defaultAccount: '',
   accountFallback: true,
   automataAccount: '',
@@ -122,11 +135,13 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (TERMINAL_MODES.includes(raw.terminalMode as TerminalMode)) found.terminalMode = raw.terminalMode as TerminalMode;
   if (typeof raw.notifications === 'boolean') found.notifications = raw.notifications;
   if (typeof raw.maxLive === 'number' && Number.isInteger(raw.maxLive) && raw.maxLive >= MIN_MAX_LIVE && raw.maxLive <= MAX_MAX_LIVE) found.maxLive = raw.maxLive;
-  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'sectionsByTag', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
+  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'keepCheckpoints', 'reduceMotion', 'autoTag', 'gitSuggest', 'gitReview', 'sectionsByTag', 'tabsBySection', 'restoreTabs', 'nextAfterAnswer', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   if (raw.effort === '' || EFFORTS.some((effort) => effort === raw.effort)) found.effort = raw.effort as Preferences['effort'];
   if (RUN_PERMISSION_MINUTES.some((minutes) => minutes === raw.runPermissionMinutes)) found.runPermissionMinutes = raw.runPermissionMinutes as number;
   if (IDLE_COMPACT_MINUTES.some((minutes) => minutes === raw.idleCompact)) found.idleCompact = raw.idleCompact as number;
   if (WINDOW_STYLES.some((style) => style === raw.windowStyle)) found.windowStyle = raw.windowStyle as Preferences['windowStyle'];
+  if (SESSION_LAYOUTS.some((layout) => layout === raw.sessionLayout)) found.sessionLayout = raw.sessionLayout as Preferences['sessionLayout'];
+  if (QUIET_TABS_DAYS.some((days) => days === raw.quietTabs)) found.quietTabs = raw.quietTabs as number;
   if (THREAD_FONTS.some((font) => font === raw.threadFont)) found.threadFont = raw.threadFont as Preferences['threadFont'];
   if (TIME_FORMATS.some((format) => format === raw.timeFormat)) found.timeFormat = raw.timeFormat as Preferences['timeFormat'];
   if (ISOLATE_MODES.some((mode) => mode === raw.isolate)) found.isolate = raw.isolate as Preferences['isolate'];
@@ -150,8 +165,24 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (tagRules) found.tagRules = tagRules;
   const railMods = parseRailMods(raw.railMods);
   if (railMods) found.railMods = railMods;
+  if (isModSort(raw.modSort)) found.modSort = raw.modSort;
+  if (isJson(raw.hiddenServers)) {
+    found.hiddenServers = Object.fromEntries(Object.entries(raw.hiddenServers).flatMap(([account, names]) => {
+      const hidden = [...new Set(asArray(names).filter(isServerName))].slice(0, MAX_HIDDEN_SERVERS);
+      return ACCOUNT_ID.test(account) && hidden.length ? [[account, hidden]] : [];
+    }));
+  }
+  if (isJson(raw.toolUses)) {
+    found.toolUses = Object.fromEntries(Object.entries(raw.toolUses).flatMap(([runner, own]) => {
+      const uses = Object.entries(isJson(own) ? own : {}).filter((entry): entry is [string, string] => isServerName(entry[0]) && (entry[1] === NO_CONNECTION || isConnectionId(entry[1]))).slice(0, MAX_HIDDEN_SERVERS);
+      return (ACCOUNT_ID.test(runner) || (runner.startsWith('agent:') && isWorkerCli(runner.slice('agent:'.length)))) && uses.length ? [[runner, Object.fromEntries(uses)]] : [];
+    }));
+  }
+  if (isJson(raw.toolLogos)) found.toolLogos = Object.fromEntries(Object.entries(raw.toolLogos).filter((entry): entry is [string, string] => isServerName(entry[0]) && isLogoPicture(entry[1])).slice(0, MAX_HIDDEN_SERVERS));
   const railShortcuts = parseRailShortcuts(raw.railShortcuts);
   if (railShortcuts) found.railShortcuts = railShortcuts;
+  const railHidden = parseRailHidden(raw.railHidden);
+  if (railHidden) found.railHidden = railHidden;
   const customStyles = parseSavedStyles(raw.customStyles);
   if (customStyles) found.customStyles = customStyles;
   if (isStyleId(raw.customStyleId)) found.customStyleId = raw.customStyleId;
@@ -167,6 +198,9 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (savedTags) found.savedTags = savedTags;
   if (TAG_FALLBACKS.some((fallback) => fallback === raw.autoTagFallback)) found.autoTagFallback = raw.autoTagFallback as Preferences['autoTagFallback'];
   if (typeof raw.autoTagRule === 'string') found.autoTagRule = raw.autoTagRule.trim().slice(0, MAX_TAG_RULE);
+  for (const key of ['gitRule', 'gitPullRule'] as const) if (typeof raw[key] === 'string') found[key] = raw[key].trim().slice(0, MAX_TAG_RULE);
+  if (GIT_STYLES.some((style) => style === raw.gitStyle)) found.gitStyle = raw.gitStyle as Preferences['gitStyle'];
+  if (raw.gitMerge === '' || MERGE_METHODS.some((method) => method === raw.gitMerge)) found.gitMerge = raw.gitMerge as Preferences['gitMerge'];
   for (const cli of BUILT_IN_CLIS) {
     const on = raw[workerKey(cli)];
     const model = raw[workerModelKey(cli)];

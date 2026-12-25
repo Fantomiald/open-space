@@ -5,21 +5,27 @@ import { apiKeyFor, MAX_KEY, parseAccountApi } from '../shared/api-accounts.ts';
 import { MACHINE_ID } from '../shared/machines.ts';
 import { MESSENGER_ID, parseMessengerInput } from '../shared/messengers.ts';
 import { RUN_ID } from '../shared/automata.ts';
-import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
+import { isOwnServer, MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
 import { MAX_TEAM_TASK, MEMBER_ID, parseTeamInput, TEAM_ID } from '../shared/teams.ts';
 import { AGENT_ID, parseAgent } from '../shared/agents.ts';
 import { choiceChanges, storedChoices } from '../shared/agent-options.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type ComputerCommand, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type ServerMessage, type SessionOptions } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type ComputerCommand, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type ServerMessage, type SessionOptions, type TypedText } from '../shared/protocol.ts';
+import { gitRoot, parseGitAction, parseGitRange, parsePrAction } from './git-messages.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
 import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
 import { isEntryName } from './files.ts';
 import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type SecretEntry } from '../shared/secrets.ts';
 import { MAX_TAG, storedTags } from '../shared/tags.ts';
-import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
+import { GH_ACCOUNT, isModCallName, isModId, isModStoreName, isShippedLogo, MAX_MOD_CALL, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
+import { isLogoPicture } from '../shared/tool-logos.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
+import { APP_UPLOAD, BUNDLE_ID, type SimulatorAppAction } from '../shared/simulator-app.ts';
+import { ALL_PERMISSIONS, ANSWERS, isRoute, MAX_MEDIA, openableUrl, placeOf, pushPayload, type SimulatorSettingsAction, TEXT_SIZES } from '../shared/simulator-settings.ts';
+import { MAX_SIMULATOR_TEXT, SIMULATOR_BUTTONS, SIMULATOR_FOLDS, SIMULATOR_KEYS, SIMULATOR_UDID, type SimulatorAction, type SimulatorInput } from '../shared/simulator.ts';
 import type { ComputerAnswer } from '../shared/computer.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
+import { cleanLabel, isConnectionId, isServerName, serverUrl, TOOLS } from '../shared/tools.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
 import { asArray, asJson, asNumber, isJson } from './json.ts';
@@ -44,9 +50,13 @@ const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,99}$/;
 const boundedString = (value: unknown, max: number): string | null => (typeof value === 'string' && value.length <= max ? value : null);
 const INSPECT_VIEWS: ReadonlySet<InspectView> = new Set(['mcp', 'context', 'usage']);
 const MCP_ACTIONS: ReadonlySet<McpAction> = new Set(['reconnect', 'enable', 'disable', 'authenticate']);
-const COMPUTER_COMMANDS: ReadonlySet<ComputerCommand> = new Set(['on', 'off', 'resume', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']);
-const COMPUTER_ANSWERS: ReadonlySet<ComputerAnswer> = new Set(['allow', 'refuse']);
+/** A session, or a device beside its own (shared/simulator.ts simulatorId). */
+const simulatorAt = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,100}(?:\.[12])?$/.test(value) ? value : null);
+const COMPUTER_COMMANDS: ReadonlySet<ComputerCommand> = new Set(['on', 'off', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']);
+const COMPUTER_ANSWERS: ReadonlySet<ComputerAnswer> = new Set(['allow', 'always', 'refuse']);
 const identifier = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : null);
+/** An MCP server of the user's own: never Open Space's nor a browser's, which nothing here replaces or removes. */
+const userServer = (value: unknown): value is string => isServerName(value) && !isOwnServer(value);
 const MAX_NOTE_QUERY = 200;
 /** What follows an "@" in the message field: a path from the session's folder, as long as the explorer takes one. */
 const MAX_PATH_QUERY = 1024;
@@ -99,6 +109,13 @@ function parseImages(raw: unknown): ImageUpload[] | undefined | null {
     images.push({ mediaType: mediaType as ImageUpload['mediaType'], data: image.data });
   }
   return images.length ? images : undefined;
+}
+
+/** What the user typed in a message to a session, as its field takes it back. */
+export function typedIn(message: ClientMessage): TypedText | null {
+  if (message.t === 'send') return message.text ? { sessionId: message.sessionId, text: message.text } : null;
+  if (message.t === 'aside') return { sessionId: message.sessionId, text: `/btw ${message.question}` };
+  return message.t === 'shell' ? { sessionId: message.sessionId, text: `!${message.command}` } : null;
 }
 
 /** What is told when `message` is refused: a request for a session is named, so that the page stops waiting for that one. */
@@ -233,6 +250,8 @@ function aboutFolder(raw: { machine?: unknown }, message: ClientMessage): Client
 
 /** The user's bust is 20 x 21 pixels: a few kilobytes at most. */
 
+const isSeq = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+
 export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (!isJson(raw) || typeof raw.t !== 'string') return null;
   const sessionId = identifier(raw.sessionId);
@@ -291,7 +310,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && question ? { t: 'aside', sessionId, question, ...(raw.follow === true ? { follow: true } : {}) } : null;
     }
     case 'asideClose': return sessionId ? { t: 'asideClose', sessionId } : null;
-    case 'presence': return typeof raw.active === 'boolean' ? { t: 'presence', active: raw.active, ...(raw.input === true ? { input: true as const } : {}) } : null;
+    case 'presence': return typeof raw.active === 'boolean' ? { t: 'presence', active: raw.active, ...(raw.input === true ? { input: true as const } : {}), ...(raw.inBrowser === true ? { inBrowser: true as const } : {}) } : null;
     case 'pushSubscribe': {
       // an address of the push services we send to, and the phone's keys, checked field by field (server/push.ts)
       const subscription = parsePushSubscription(raw.subscription);
@@ -316,6 +335,24 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'preferences': return { t: 'preferences', preferences: parsePreferences(raw.preferences) };
     case 'suggestRoots': return { t: 'suggestRoots' };
     case 'forges': return { t: 'forges' };
+    case 'tools': return { t: 'tools', ...(raw.again === true ? { again: true as const } : {}), ...(raw.list === true ? { list: true as const } : {}) };
+    case 'addTool': {
+      const tool = TOOLS.find((each) => each.url && each.id === raw.tool);
+      if (!tool || (raw.account !== undefined && (typeof raw.account !== 'string' || !ACCOUNT_ID.test(raw.account)))) return null;
+      return { t: 'addTool', tool: tool.id, ...(raw.account !== undefined ? { account: raw.account as string } : {}) };
+    }
+    case 'addServer': {
+      const url = serverUrl(raw.url);
+      return userServer(raw.name) && url ? { t: 'addServer', name: raw.name, url } : null;
+    }
+    case 'connection':
+      return isConnectionId(raw.id) && (raw.do === 'login' || raw.do === 'cancel' || raw.do === 'remove') ? { t: 'connection', id: raw.id, do: raw.do } : null;
+    case 'nameConnection': return isConnectionId(raw.id) && typeof raw.label === 'string' ? { t: 'nameConnection', id: raw.id, label: cleanLabel(raw.label) } : null;
+    case 'removeServer': return userServer(raw.name) ? { t: 'removeServer', name: raw.name } : null;
+    case 'serverLogin':
+    case 'serverLoginCancel':
+    case 'serverLogout':
+      return userServer(raw.name) && typeof raw.account === 'string' && ACCOUNT_ID.test(raw.account) ? { t: raw.t, name: raw.name, account: raw.account } : null;
     case 'checkSetup': return { t: 'checkSetup' };
     case 'testNotification': return { t: 'testNotification' };
     case 'onboard': {
@@ -356,6 +393,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'rest': return sessionId ? { t: 'rest', sessionId } : null;
     case 'wake': return sessionId ? { t: 'wake', sessionId } : null;
+    case 'unread': return sessionId ? { t: 'unread', sessionId } : null;
     case 'tags': return sessionId && Array.isArray(raw.tags) ? { t: 'tags', sessionId, tags: storedTags({ tags: raw.tags }) } : null;
     case 'seen': return sessionId && typeof raw.seq === 'number' && Number.isInteger(raw.seq) && raw.seq >= 0 ? { t: 'seen', sessionId, seq: raw.seq } : null;
     case 'pullRequest': {
@@ -415,7 +453,34 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'restartOutdated': return { t: 'restartOutdated' };
     case 'restartApp': return { t: 'restartApp' };
     case 'checkApp': return { t: 'checkApp' };
+    case 'git': return sessionId ? { t: 'git', sessionId } : null;
+    case 'gitFiles': {
+      const root = gitRoot(raw.root), range = parseGitRange(raw.range);
+      return sessionId && root && range ? { t: 'gitFiles', sessionId, root, range } : null;
+    }
+    case 'gitAct': {
+      const id = identifier(raw.id), action = parseGitAction(raw.action);
+      return sessionId && id && action ? { t: 'gitAct', sessionId, id, action } : null;
+    }
+    case 'pr': case 'prFiles': {
+      const url = boundedString(raw.url, 2000);
+      if (!sessionId || !url) return null;
+      return raw.t === 'pr' ? { t: 'pr', sessionId, url, ...(raw.known === true ? { known: true as const } : {}) } : { t: 'prFiles', sessionId, url };
+    }
+    case 'prAct': {
+      const id = identifier(raw.id), url = boundedString(raw.url, 2000), action = parsePrAction(raw.action);
+      return sessionId && id && url && action ? { t: 'prAct', sessionId, url, id, action } : null;
+    }
     case 'changes': return sessionId ? { t: 'changes', sessionId } : null;
+    case 'fork': return sessionId && (raw.before === null || isSeq(raw.before)) ? { t: 'fork', sessionId, before: raw.before } : null;
+    case 'previewRewind': return sessionId && isSeq(raw.before) ? { t: 'previewRewind', sessionId, before: raw.before } : null;
+    case 'rewind': return sessionId && isSeq(raw.before) && typeof raw.files === 'boolean' ? { t: 'rewind', sessionId, before: raw.before, files: raw.files } : null;
+    case 'undoRewind': return sessionId ? { t: 'undoRewind', sessionId } : null;
+    case 'retry': {
+      if (!sessionId || (raw.model !== undefined && !(typeof raw.model === 'string' && (raw.model === '' || MODEL_PATTERN.test(raw.model))))) return null;
+      return { t: 'retry', sessionId, ...(raw.model === undefined ? {} : { model: raw.model }) };
+    }
+    case 'showVersion': return sessionId && typeof raw.version === 'number' && Number.isSafeInteger(raw.version) && raw.version >= 0 ? { t: 'showVersion', sessionId, version: raw.version } : null;
     case 'listFolder': {
       const folder = relativePath(raw.folder);
       return sessionId && folder !== null ? { t: 'listFolder', sessionId, folder } : null;
@@ -550,7 +615,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'teamSay': {
       const images = parseImages(raw.images);
       const files = parseFiles(raw.files);
-      if (typeof raw.runId !== 'string' || !TEAM_ID.test(raw.runId) || typeof raw.text !== 'string' || !raw.text.trim() || images === null || files === null) return null;
+      if (typeof raw.runId !== 'string' || !TEAM_ID.test(raw.runId) || typeof raw.text !== 'string' || images === null || files === null || (!raw.text.trim() && !images && !files)) return null;
       return { t: 'teamSay', runId: raw.runId, text: raw.text.slice(0, MAX_TEAM_TASK), ...(images ? { images } : {}), ...(files ? { files } : {}) };
     }
     case 'forgetTeamRun': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) ? { t: 'forgetTeamRun', runId: raw.runId } : null;
@@ -573,6 +638,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       if (typeof raw.id !== 'string' || !TRIGGER_ID.test(raw.id)) return null;
       const entries = Array.isArray(raw.entries) && raw.entries.length <= MAX_SECRETS ? raw.entries.map(parseSecret) : null;
       return entries?.length && entries.every((entry) => entry) ? { t: raw.t, id: raw.id, entries: entries as SecretEntry[] } : null;
+    }
+    case 'linkTriggerKeys': {
+      if (typeof raw.id !== 'string' || !TRIGGER_ID.test(raw.id) || !Array.isArray(raw.keys) || !raw.keys.length || raw.keys.length > MAX_SECRETS) return null;
+      const keys = raw.keys.filter((key): key is string => typeof key === 'string' && KEY_ID.test(key));
+      return keys.length === raw.keys.length ? { t: raw.t, id: raw.id, keys } : null;
     }
     case 'saveMessenger': {
       const id = raw.id === undefined ? undefined : typeof raw.id === 'string' && MESSENGER_ID.test(raw.id) ? raw.id : null;
@@ -605,8 +675,20 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const text = boundedString(raw.text, MAX_MOD_REQUEST)?.trim();
       return text ? { t: 'createMod', text, ...(raw.background === true ? { background: true as const } : {}) } : null;
     }
+    case 'installMod': return isModId(raw.entry) ? { t: 'installMod', entry: raw.entry, ...(raw.another === true ? { another: true as const } : {}) } : null;
+    case 'updateMod': return isModId(raw.id) ? { t: 'updateMod', id: raw.id } : null;
     case 'deleteMod': return isModId(raw.id) ? { t: 'deleteMod', id: raw.id } : null;
     case 'modSeen': return isModId(raw.id) ? { t: 'modSeen', id: raw.id } : null;
+    case 'connectMod': {
+      if (raw.connection !== undefined) return isModId(raw.id) && (raw.connection === GH_ACCOUNT || isConnectionId(raw.connection)) ? { t: 'connectMod', id: raw.id, connection: raw.connection } : null;
+      const env = parseModEnv(raw.env);
+      return isModId(raw.id) && env ? { t: 'connectMod', id: raw.id, env } : null;
+    }
+    case 'disconnectMod': return isModId(raw.id) ? { t: 'disconnectMod', id: raw.id } : null;
+    case 'modCall': {
+      if (!isModId(raw.id) || !isModCallName(raw.call) || !isModCallName(raw.operation) || !isJson(raw.args)) return null;
+      return JSON.stringify(raw.args).length <= MAX_MOD_CALL ? { t: 'modCall', id: raw.id, call: raw.call, operation: raw.operation, args: raw.args } : null;
+    }
     case 'modEnv': return isModId(raw.id) ? { t: 'modEnv', id: raw.id } : null;
     case 'modStoreGet': return isModId(raw.id) && isModStoreName(raw.name) ? { t: 'modStoreGet', id: raw.id, name: raw.name } : null;
     case 'modStoreSet': {
@@ -631,11 +713,32 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const input = parseBrowserInput(raw.input);
       return sessionId && input ? { t: 'browserInput', sessionId, lane: laneNumber(raw.lane), input } : null;
     }
+    case 'simulator': {
+      const at = simulatorAt(raw.sessionId);
+      const action = parseSimulatorAction(raw.action);
+      return at && action ? { t: 'simulator', sessionId: at, action, ...(raw.all === true ? { all: true as const } : {}) } : null;
+    }
+    case 'simulatorInput': {
+      const at = simulatorAt(raw.sessionId);
+      const input = parseSimulatorInput(raw.input);
+      return at && input ? { t: 'simulatorInput', sessionId: at, input, ...(raw.all === true ? { all: true as const } : {}) } : null;
+    }
+    case 'simulatorApp': {
+      const at = simulatorAt(raw.sessionId);
+      const action = parseSimulatorAppAction(raw.action);
+      return at && action ? { t: 'simulatorApp', sessionId: at, action } : null;
+    }
+    case 'simulatorSettings': {
+      const at = simulatorAt(raw.sessionId);
+      const action = parseSimulatorSettingsAction(raw.action);
+      return at && action ? { t: 'simulatorSettings', sessionId: at, action } : null;
+    }
     case 'computer': return sessionId && COMPUTER_COMMANDS.has(raw.action as ComputerCommand) ? { t: 'computer', sessionId, action: raw.action as ComputerCommand } : null;
     case 'computerAnswer': {
       const cardId = identifier(raw.cardId), answer = raw.answer as ComputerAnswer;
       return sessionId && cardId && COMPUTER_ANSWERS.has(answer) ? { t: 'computerAnswer', sessionId, cardId, answer } : null;
     }
+    case 'computerForget': return typeof raw.bundleId === 'string' && raw.bundleId && raw.bundleId.length <= 200 ? { t: 'computerForget', bundleId: raw.bundleId } : null;
     case 'computerStop': return sessionId ? { t: 'computerStop', sessionId } : null;
     case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) && DEVICE_KINDS.includes(raw.kind as DeviceKind) ? { t: 'deviceOffer', via: raw.via as DeviceVia, kind: raw.kind as DeviceKind } : null;
     case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': case 'unlinkMe': return { t: raw.t };
@@ -724,17 +827,96 @@ function parseBrowserInput(value: unknown): BrowserInput | null {
   }
 }
 
+const TOUCH_TYPES = new Set(['begin', 'move', 'end']);
+
+function parseSimulatorAction(value: unknown): SimulatorAction | null {
+  if (!isJson(value)) return null;
+  switch (value.kind) {
+    case 'start': case 'copy': return typeof value.udid === 'string' && SIMULATOR_UDID.test(value.udid) ? { kind: value.kind, udid: value.udid, ...(value.beside === true ? { beside: true as const } : {}) } : null;
+    case 'fold': { const to = SIMULATOR_FOLDS.find((each) => each === value.to); return to ? { kind: 'fold', to } : null; }
+    case 'stop': case 'home': case 'back': case 'rotate': case 'devices': case 'check': case 'elements': case 'film': case 'cut': case 'dropVideo': return { kind: value.kind };
+    default: { const button = SIMULATOR_BUTTONS.find((each) => each === value.kind); return button ? { kind: button } : null; }
+  }
+}
+
+function parseSimulatorAppAction(value: unknown): SimulatorAppAction | null {
+  if (!isJson(value)) return null;
+  switch (value.kind) {
+    case 'look': case 'launch': case 'reload': case 'stop': case 'installed': case 'pick': case 'clearLog': case 'readLog': return { kind: value.kind };
+    case 'choose': {
+      const app = value.app === undefined ? undefined : boundedString(value.app, 1000);
+      if (app === null || (value.configuration !== undefined && value.configuration !== 'Debug' && value.configuration !== 'Release') || (value.relaunch !== undefined && typeof value.relaunch !== 'boolean')) return null;
+      return { kind: 'choose', ...(app ? { app } : {}), ...(value.configuration ? { configuration: value.configuration } : {}), ...(typeof value.relaunch === 'boolean' ? { relaunch: value.relaunch } : {}) };
+    }
+    case 'open': case 'close': case 'uninstall': return typeof value.bundleId === 'string' && BUNDLE_ID.test(value.bundleId) ? { kind: value.kind, bundleId: value.bundleId } : null;
+    case 'install': return typeof value.upload === 'string' && APP_UPLOAD.test(value.upload) ? { kind: 'install', upload: value.upload } : null;
+    default: return null;
+  }
+}
+
+function parseSimulatorSettingsAction(value: unknown): SimulatorSettingsAction | null {
+  if (!isJson(value)) return null;
+  const bundleId = typeof value.bundleId === 'string' && BUNDLE_ID.test(value.bundleId) ? value.bundleId : null;
+  switch (value.kind) {
+    case 'read': return value.bundleId === undefined ? { kind: 'read' } : bundleId ? { kind: 'read', bundleId } : null;
+    case 'appearance': return value.value === 'light' || value.value === 'dark' ? { kind: 'appearance', value: value.value } : null;
+    case 'contrast': return typeof value.on === 'boolean' ? { kind: 'contrast', on: value.on } : null;
+    case 'textSize': { const size = TEXT_SIZES.find((each) => each === value.value); return size ? { kind: 'textSize', value: size } : null; }
+    case 'place': {
+      if (value.place === null) return { kind: 'place', place: null };
+      const place = typeof value.place === 'string' ? (isRoute(value.place) ? value.place : placeOf(value.place)) : null;
+      return place ? { kind: 'place', place } : null;
+    }
+    case 'permission': {
+      const permission = ALL_PERMISSIONS.find((each) => each === value.permission), answer = ANSWERS.find((each) => each === value.answer);
+      return bundleId && permission && answer ? { kind: 'permission', bundleId, permission, answer } : null;
+    }
+    case 'askAgain': return bundleId ? { kind: 'askAgain', bundleId } : null;
+    case 'notify': { const payload = typeof value.payload === 'string' ? pushPayload(value.payload) : null; return bundleId && payload ? { kind: 'notify', bundleId, payload } : null; }
+    case 'open': { const url = typeof value.url === 'string' ? openableUrl(value.url) : null; return url ? { kind: 'open', url } : null; }
+    case 'media': {
+      const uploads = Array.isArray(value.uploads) ? value.uploads.filter((each): each is string => typeof each === 'string' && each.length <= 300) : [];
+      return uploads.length && uploads.length <= MAX_MEDIA ? { kind: 'media', uploads } : null;
+    }
+    case 'erase': return { kind: 'erase' };
+    default: return null;
+  }
+}
+
+/** a scroll of the simulator, as a fraction of its screen */
+const share = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0);
+
+function parseSimulatorInput(value: unknown): SimulatorInput | null {
+  if (!isJson(value)) return null;
+  const x = fraction(value.x), y = fraction(value.y);
+  switch (value.kind) {
+    case 'touch': case 'pinch': return x === null || y === null || !TOUCH_TYPES.has(value.type as string) ? null : { kind: value.kind, type: value.type as 'begin', x, y };
+    case 'wheel': return x === null || y === null ? null : { kind: 'wheel', x, y, dx: share(value.dx), dy: share(value.dy) };
+    case 'key': { const key = SIMULATOR_KEYS.find((each) => each === value.key); return key ? { kind: 'key', key } : null; }
+    case 'shortcut': return typeof value.letter === 'string' && /^[a-z]$/.test(value.letter) ? { kind: 'shortcut', letter: value.letter } : null;
+    case 'text': { const text = boundedString(value.text, MAX_SIMULATOR_TEXT); return text ? { kind: 'text', text } : null; }
+    default: return null;
+  }
+}
+
 /** A mod's settings: a name, a known icon and pace, a trigger's id or null for its refresh button, and distinct variables (a value of '' keeps the one given before). */
+/** The variables given to a mod, each name once; null when one is not a variable. */
+function parseModEnv(raw: unknown): { name: string; value: string }[] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_MOD_ENV) return null;
+  const entries = raw.flatMap((entry) => (isJson(entry) && typeof entry.name === 'string' && isSecretName(entry.name) && typeof entry.value === 'string' && entry.value.length <= MAX_SECRET_LENGTH ? [{ name: entry.name, value: entry.value }] : []));
+  return entries.length === raw.length && new Set(entries.map((entry) => entry.name)).size === entries.length ? entries : null;
+}
+
 function parseModSettings(raw: unknown): ModSettings | null {
   if (!isJson(raw)) return null;
   const name = boundedString(raw.name, MAX_MOD_NAME)?.trim(), description = boundedString(raw.description, MAX_MOD_DESCRIPTION)?.trim();
   const icon = MOD_ICONS.find((each) => each === raw.icon), refresh = MOD_REFRESH.find((each) => each === raw.refresh);
-  const env = Array.isArray(raw.env) && raw.env.length <= MAX_MOD_ENV ? raw.env.map((entry) =>
-    isJson(entry) && typeof entry.name === 'string' && isSecretName(entry.name) && typeof entry.value === 'string' && entry.value.length <= MAX_SECRET_LENGTH ? { name: entry.name, value: entry.value } : null) : null;
+  const env = parseModEnv(raw.env);
+  if (raw.logo !== undefined && raw.logo !== null && !isShippedLogo(raw.logo) && !isLogoPicture(raw.logo)) return null;
+  const logo = raw.logo === undefined ? {} : { logo: raw.logo };
   const refreshTrigger = raw.refreshTrigger === null ? null : typeof raw.refreshTrigger === 'string' && TRIGGER_ID.test(raw.refreshTrigger) ? raw.refreshTrigger : undefined;
-  if (!name || description === undefined || !icon || refresh === undefined || refreshTrigger === undefined || !env || env.some((entry) => !entry)) return null;
-  const entries = env as { name: string; value: string }[];
-  return new Set(entries.map((entry) => entry.name)).size === entries.length ? { name, description, icon, refresh, refreshTrigger, env: entries } : null;
+  if (!name || description === undefined || !icon || refresh === undefined || refreshTrigger === undefined || !env) return null;
+  return { name, description, icon, ...logo, refresh, refreshTrigger, env };
 }
 
 /** A key given in the box: a variable name and a value, never trimmed (a token is taken as pasted). */

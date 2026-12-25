@@ -7,11 +7,11 @@ const screen = { width: 1600, height: 1000 };
 const proportion = (box: { width: number; height: number }) => (box.height - PIP_HEAD) / box.width;
 
 describe('the floating browser', () => {
-  it('opens at the top left, under the header, its page without bands', () => {
+  it('opens small at the bottom left, its page without bands', () => {
     const box = fitPip(null, 'desktop', screen);
-    assert.equal(box.width, 480);
-    assert.equal(box.height, 270 + PIP_HEAD);
-    assert.deepEqual([box.left, box.top], [PIP_MARGIN, 72]);
+    assert.equal(box.width, 360);
+    assert.equal(box.height, Math.round(202.5 + PIP_HEAD));
+    assert.deepEqual([box.left, box.top + box.height], [PIP_MARGIN, screen.height - PIP_MARGIN]);
   });
 
   it('turns into a phone in the corner it was in, tall enough to read', () => {
@@ -36,7 +36,7 @@ describe('the floating browser', () => {
   it('stays under the header, which may wrap on several lines', () => {
     const wrapped = { ...screen, top: 160 };
     assert.equal(placePip({ left: 40, top: 20, width: 480, height: 306 }, wrapped).top, 160);
-    assert.equal(fitPip(null, 'desktop', wrapped).top, 160);
+    assert.equal(fitPip(null, 'desktop', { width: 800, height: 380, top: 160 }).top, 160);
     const phone = fitPip(null, 'mobile', { width: 800, height: 700, top: 160 });
     assert.ok(phone.top >= 160 && phone.top + phone.height <= 700 - PIP_MARGIN);
   });

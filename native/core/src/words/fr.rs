@@ -554,7 +554,6 @@ pub static FR: Dictionary = Dictionary {
             switch_off_agent_only: |agent| format!("Elle quitte Atrium. Elle n’a tourné que sur {agent}: « Reprendre » ne pourra pas la retrouver."),
             cancel: "Annuler",
             plan: |done, total| format!("Plan ({done}/{total})"),
-            changes_title: "Changements non commités",
         },
         remote: SessionRemote {
             states: SessionRemoteStates { connecting: "connexion…", connected: "connectée", failed: "coupée" },
@@ -831,10 +830,6 @@ pub static FR: Dictionary = Dictionary {
             report: "Son rapport",
             subagent_message: |name| format!("Message de {name}"),
             thinking: |name| format!("{name} réfléchit"),
-            files_tab: "Fichiers",
-            browser_tab: "Navigateur",
-            pages_tab: "Pages",
-            flow_tab: "Suivi",
         },
         search: SessionSearch {
             label: "Chercher dans la conversation",
@@ -1008,7 +1003,6 @@ pub static FR: Dictionary = Dictionary {
             empty: "Les pages que la session publie sur claude.ai s’affichent ici. Tu peux aussi coller le lien d’une page qu’on t’a partagée.",
             no_copy: "Atrium n’a pas de copie de cette page. Elle s’affiche en direct dans l’app Mac.",
             copy_only: "Copie gardée par Atrium, sans les données en direct. La page s’affiche en direct dans l’app Mac.",
-            wrong_link: "Ce n’est pas un lien d’artifact claude.ai.",
         },
         simulator: SessionSimulator {
             label: "Simulateur",
@@ -2290,22 +2284,6 @@ pub static FR: Dictionary = Dictionary {
                     hint: "Il fait tout comme l’ordinateur: réglages, clés, terminal, mises à jour. Lier un autre ordinateur se fait seulement ici. Seulement pour un téléphone à toi.",
                 },
             },
-            step1: "Comment ton téléphone ou un autre ordinateur rejoint celui-ci",
-            step2: "Appareils liés",
-            waiting: |reason| format!("Activé, en attente: {reason}"),
-            add: "Ajouter un téléphone",
-            add_computer: "Lier un ordinateur",
-            compare_computer: "Vérifie que l’autre ordinateur affiche le même code:",
-            linking_computer: "Autorisé: l’ordinateur se connecte…",
-            kinds: SettingsDevicesKinds { mobile: "Téléphone", computer: "Ordinateur" },
-            missing_step: "Tailscale n’est pas prêt: active-le d’abord à l’étape 1, et suis ce qu’il demande.",
-            hide_link: "Masquer le lien",
-            or_open_link: "Ou ouvre ce lien sur le téléphone",
-            compare: "Vérifie que le téléphone affiche le même code:",
-            linking: "Autorisé: le téléphone se connecte…",
-            columns: SettingsDevicesColumns { name: "Nom", added: "Ajouté", seen: "Vu", address: "Adresse", notifications: "Notifications", actions: "Actions" },
-            empty_title: "Aucun appareil lié",
-            empty: "Un téléphone lié voit et pilote tes sessions, sans toucher aux réglages ni aux clés. Un autre ordinateur peut aussi être lié, pour lancer des sessions ici.",
         },
         machines: SettingsMachines {
             address: "Adresse de l’autre ordinateur",
@@ -2353,10 +2331,6 @@ pub static FR: Dictionary = Dictionary {
             revoke_there: |name| {
                 format!("{name} ne peut pas être prévenu maintenant: retire aussi cet ordinateur là-bas (dans ses Réglages > Appareils, ou avec npm run machine -- revoke).")
             },
-            add: "Ajouter une machine",
-            link: "Lier",
-            cancel: "Annuler",
-            save: "Enregistrer",
         },
         prefs: SettingsPrefs {
             open: "Ouvrir",
@@ -2384,11 +2358,9 @@ pub static FR: Dictionary = Dictionary {
                 about: "À propos",
                 git: "Commits et PR",
                 tags: "Tags et sections",
-                machines: "Machines",
             },
             keywords: SettingsPrefsKeywords {
                 devices: "téléphone mobile ordinateur tailscale QR code iPhone Android appairer lier machine distante serveur server VPS SSH piloter",
-                machines: "distante ordinateur serveur server VPS SSH tailscale ajouter lier",
             },
             intros: SettingsPrefsIntros {
                 general: "La langue, l’affichage des fils, les sons et les notifications.",
@@ -2406,7 +2378,6 @@ pub static FR: Dictionary = Dictionary {
                 shortcuts: "Tout se fait aussi au clavier. Clique sur un raccourci pour le changer.",
                 logs: "Les erreurs du serveur et les notifications passées. Tes clés sont masquées, rien n’est écrit sur le disque.",
                 about: "La version d’Atrium et de Claude Code.",
-                machines: "D’autres ordinateurs qui font tourner Atrium, pilotés d’ici. Leurs sessions tournent là-bas, avec leurs clés et leurs comptes.",
             },
             groups: SettingsPrefsGroups {
                 open_sessions: "Sessions ouvertes",
@@ -3295,9 +3266,6 @@ pub static FR: Dictionary = Dictionary {
             save: "Enregistrer",
             close: "Fermer",
             button_pick: "L’automate que le bouton relance",
-            back: "Retour aux mods",
-            button_run_any: "Relance un automate",
-            button_run_none: "Aucun automate à relancer",
         },
         openings: ModsOpenings { page: "Ouvrir en page", beside: "Ouvrir à côté des sessions", floating: "Ouvrir en flottant" },
         shortcuts: ModsShortcuts {
@@ -3368,12 +3336,6 @@ pub static FR: Dictionary = Dictionary {
             remove_mod_question: |name| format!("Mettre « {name} » à la corbeille ?"),
             remove_mod_text: "Son dossier part à la corbeille de l’ordinateur, d’où tu peux le remettre. Ses variables restent tant qu’il y est.",
         },
-        heading: "Tes mods",
-        open: "ouvert",
-        draft: "en création",
-        open_title: "Ouvrir sa fenêtre",
-        new_placeholder: "Décris le mod que tu veux",
-        new_hint: "Un agent le code dans une session. Il s’ouvre ici une fois prêt.",
     },
     addons: Addons {
         tools_title: "Outils",
@@ -4386,28 +4348,6 @@ pub static FR: Dictionary = Dictionary {
                         },
                     },
                 },
-                _2_7: ShowcaseWhatsNewReleases27 {
-                    title: "Plus de sessions à la fois",
-                    items: ShowcaseWhatsNewReleases27Items {
-                        live: ShowcaseWhatsNewReleases27ItemsLive {
-                            title: "Choisis ta limite",
-                            text: "De 3 à 40 sessions en vie en même temps. Le réglage montre les places prises et prévient si c’est lourd pour ton ordinateur.",
-                        },
-                        kept: ShowcaseWhatsNewReleases27ItemsKept {
-                            title: "Toujours une place pour toi",
-                            text: "2 places sont gardées pour les sessions que tu ouvres. Automates et pipelines attendent leur tour.",
-                        },
-                        webhooks: ShowcaseWhatsNewReleases27ItemsWebhooks {
-                            title: "Webhooks en parallèle",
-                            text: "Choisis combien de runs un webhook lance à la fois, de 1 à 20. Les autres appels attendent.",
-                        },
-                        wakes: ShowcaseWhatsNewReleases27ItemsWakes {
-                            title: "Chacun se réveille à son tour",
-                            text: "Un agent en veille attend une place pour se réveiller, et lit alors ce qu’il a reçu.",
-                        },
-                    },
-                    thanks: "Merci à JbPons.",
-                },
             },
             actions: ShowcaseWhatsNewActions {
                 automata: "Ouvrir les automates",
@@ -4925,7 +4865,7 @@ pub static FR: Dictionary = Dictionary {
         card_asks: "t’attend",
         remote_on: "Remote Control",
         back: "Retour aux sessions",
-        tabs: FocusTabs { changes: "Git", files: "Fichiers", browser: "Navigateur", simulator: "Simulateur", pages: "Artifacts", flow: "Suivi", thread: "Fil", agents: "Agents" },
+        tabs: FocusTabs { changes: "Git", files: "Fichiers", browser: "Navigateur", simulator: "Simulateur", pages: "Artifacts", flow: "Suivi" },
         shared_browser: "Navigateur partagé",
         other_browser: "Changer de navigateur",
         agent_here: "l’agent agit",
@@ -4972,10 +4912,6 @@ pub static FR: Dictionary = Dictionary {
         machine_typing: |name| format!("{name} n’est pas connectée : rien de ce qui est tapé n’est envoyé."),
         machine_no_chrome: |name| format!("Pas de Chrome trouvé sur {name} : le navigateur ne peut pas s’y ouvrir."),
         machine_dropped: |name| format!("{name} s’est déconnectée : ce qui attendait son terminal est abandonné."),
-        panel_open: "Ouvrir le panneau de droite",
-        agents_open: |name| format!("Ouvrir le fil de {name}"),
-        pull_request_open: "Ouvrir la pull request",
-        reviews: FocusReviews { approved: "Approuvée", changes_requested: "Changements demandés", commented: "Commentée", none: "" },
     },
     git: Git {
         tab: "Git",
@@ -5526,7 +5462,6 @@ pub static FR: Dictionary = Dictionary {
                 terminal: "Ce qui y est tapé s’exécute sur ton Mac.",
                 automation: "Cette app peut piloter les autres.",
                 atrium: "Atrium y est ouvert. L’agent pourrait accepter ses propres demandes.",
-                unidentified: "macOS ne dit pas quelle est cette app.",
             },
             allow: "Pour cette session",
             always: "Toujours",
@@ -5534,9 +5469,6 @@ pub static FR: Dictionary = Dictionary {
             allow_once: "Autoriser une fois",
             refuse: "Refuser",
             at_computer: "La réponse se donne sur l’ordinateur.",
-            title: |name, app| format!("{name} veut utiliser {app}"),
-            means: "L’agent verra ses fenêtres, y cliquera et y tapera, avec tout ce que cette app permet de faire.",
-            means_once: "L’agent verra ses fenêtres, y cliquera et y tapera, pour cette action seulement.",
         },
         guide: ComputerGuide {
             title: "Préparer ton Mac",
@@ -5559,8 +5491,6 @@ pub static FR: Dictionary = Dictionary {
             restart_terminal: "Rien ne bouge après avoir coché ? Quitte le terminal, redémarre Atrium, puis réactive les apps du Mac.",
             retry: "Réessayer",
         },
-        no_app: "Aucune app",
-        resume: "Laisser continuer",
     },
     link: Link {
         title: "Lier ce navigateur",

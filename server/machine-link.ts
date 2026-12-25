@@ -1,29 +1,32 @@
 // One WebSocket to a machine (server/machines.ts), from challenge to close, that comes back by itself. The nonce the
 // machine gives is signed with the key made at pairing, then the socket is watched: a silent one (the other computer
 // asleep) is dropped. What acts carries a `mid` the machine applies once (server/once.ts), and is kept until it says it
-// took it: sent again, in order, to the same run of the machine only, else said not to have arrived. Everything that
+// took it: sent again, in order, to the same run of the machine only and not long after, else said not to have arrived. Everything that
 // comes in goes through fromMachine, everything that leaves through toMachine (server/machine-messages.ts).
 import { createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { WebSocket } from 'ws';
 import type { Capability } from '../shared/capabilities.ts';
 import type { MachineState } from '../shared/machines.ts';
-import type { ClientMessage } from '../shared/protocol.ts';
+import type { ClientMessage, TypedText } from '../shared/protocol.ts';
+import { typedIn } from './messages.ts';
 import { st } from './i18n/index.ts';
 import { asArray, isJson, type Json } from './json.ts';
 import { fromMachine, toMachine, type FromMachine } from './machine-messages.ts';
 import { post, reach, type Dial, type Machine, type Machines } from './machines.ts';
 import { DEVICE_COOKIE } from './security.ts';
 
-const TIMING = { pingMs: 10_000, deadMs: 20_000, minRetryMs: 500, maxRetryMs: 15_000 };
+const TIMING = { pingMs: 10_000, deadMs: 20_000, minRetryMs: 500, maxRetryMs: 15_000, staleMs: 5 * 60_000 };
 /** what a machine must speak (shared/capabilities.ts) */
 const NEEDED: readonly Capability[] = ['protocol-1', 'computer-1'];
 /** reads, and what is of the moment only: never kept, never sent again */
 const NOT_KEPT: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>([
-  'log', 'presence', 'directories', 'folderInfo', 'conversations', 'changes', 'branches', 'listFolder', 'readFile', 'findPaths', 'inspect',
+  'log', 'presence', 'directories', 'folderInfo', 'conversations', 'changes', 'previewRewind', 'git', 'gitFiles', 'pr', 'prFiles', 'branches', 'listFolder', 'readFile', 'findPaths', 'inspect',
   'terminalAttach', 'terminalDetach', 'terminalInput', 'terminalResize', 'browserInput',
 ]);
 /** messages sent and not taken yet: past this, the machine is not taking them and no more are */
 const MAX_KEPT = 500;
+/** the sessions of a machine followed at once: a new one past this is not heard of */
+export const MAX_SESSIONS = 1000;
 /** the largest message read from a machine: a larger one ends the connection */
 const MAX_FRAME = 32_000_000;
 
@@ -36,7 +39,7 @@ export interface LinkOptions {
   onMessage: (message: FromMachine) => void;
   onState?: (state: MachineState) => void;
   dial?: Dial;
-  timing?: typeof TIMING;
+  timing?: Partial<typeof TIMING>;
 }
 
 export class MachineLink {
@@ -55,11 +58,12 @@ export class MachineLink {
   /** the run of the machine what is kept was sent to */
   private boot: string | undefined;
   /** what acts and was not taken yet, by mid, in the order sent */
-  private readonly kept = new Map<string, string>();
+  private readonly kept = new Map<string, { payload: string; at: number }>();
+  private readonly sessions = new Set<string>();
 
   constructor(options: LinkOptions) {
     this.options = options;
-    this.timing = options.timing ?? TIMING;
+    this.timing = { ...TIMING, ...options.timing };
     void this.connect();
   }
 
@@ -79,9 +83,18 @@ export class MachineLink {
     if (this.kept.size >= MAX_KEPT) return false;
     const mid = randomUUID();
     const payload = JSON.stringify({ ...out, mid });
-    this.kept.set(mid, payload);
+    this.kept.set(mid, { payload, at: Date.now() });
     socket.send(payload);
     return true;
+  }
+
+  /** Takes over what another link to the same run of the machine sent and does not know taken: applied once all the same (server/once.ts). */
+  adopt(other: MachineLink) {
+    if (this.boot === undefined || other.boot !== this.boot) return;
+    for (const [mid, kept] of other.kept) {
+      this.kept.set(mid, kept);
+      if (this.state === 'online' && this.socket?.readyState === WebSocket.OPEN) this.socket.send(kept.payload);
+    }
   }
 
   /** Tries at once instead of waiting out the back off. */
@@ -166,7 +179,7 @@ export class MachineLink {
         if (typeof raw.mid === 'string') this.kept.delete(raw.mid);
       } else {
         const message = fromMachine(this.options.id, raw);
-        if (message) this.options.onMessage(message);
+        if (message && this.follows(message)) this.options.onMessage(message);
       }
     });
     // `close` follows every error
@@ -199,29 +212,49 @@ export class MachineLink {
     }
     const restarted = this.boot !== undefined && this.boot !== hello.boot;
     this.boot = hello.boot;
-    const lost = restarted && this.kept.size > 0;
-    const asked = lost ? this.askedFor() : undefined;
-    if (restarted) this.kept.clear();
-    for (const payload of this.kept.values()) socket.send(payload);
+    // hours later, a permission given or a message sent may no longer be what the user wants
+    const lost = this.drop(({ at }) => restarted || Date.now() - at > this.timing.staleMs);
+    for (const { payload } of this.kept.values()) socket.send(payload);
     this.become('online');
-    this.options.onMessage(snapshot);
-    if (lost) this.notArrived(asked);
+    if (this.follows(snapshot)) this.options.onMessage(snapshot);
+    this.notArrived(lost);
     return true;
   }
 
-  /** The id of the last session asked for that was not taken (SessionOptions.ref): the page that waits for it is told. */
-  private askedFor(): string | undefined {
-    return [...this.kept.values()].map((payload) => (JSON.parse(payload) as { options?: { ref?: string } }).options?.ref).findLast((ref) => ref !== undefined);
+  /** Whether what a machine says is passed on; the sessions it can make this computer hold are bounded. */
+  private follows(message: FromMachine): boolean {
+    if (message.t === 'machine') {
+      message.sessions.length = Math.min(message.sessions.length, MAX_SESSIONS);
+      this.sessions.clear();
+      for (const { id } of message.sessions) this.sessions.add(id);
+    } else if (message.t === 'session') {
+      if (!this.sessions.has(message.session.id) && this.sessions.size >= MAX_SESSIONS) return false;
+      this.sessions.add(message.session.id);
+    } else if (message.t === 'forgotten') this.sessions.delete(message.sessionId);
+    return true;
   }
 
-  private notArrived(ref?: string) {
+  private drop(which: (kept: { at: number }) => boolean): string[] {
+    const dropped = [...this.kept].filter(([, kept]) => which(kept));
+    for (const [mid] of dropped) this.kept.delete(mid);
+    return dropped.map(([, { payload }]) => payload);
+  }
+
+  /** Says what did not arrive; a page waiting for a session among them (SessionOptions.ref) is told by the last one's id. */
+  private notArrived(lost: readonly string[]) {
+    if (!lost.length) return;
+    const messages = lost.map((payload) => JSON.parse(payload) as ClientMessage);
+    const ref = messages.flatMap((message) => (message.t === 'create' && message.options.ref ? [message.options.ref] : [])).at(-1);
+    const back = messages.flatMap((message): TypedText[] => {
+      const typed = typedIn(message);
+      return typed ? [{ ...typed, sessionId: `${this.options.id}_${typed.sessionId}` }] : [];
+    });
     const name = this.options.machines.get(this.options.id)?.name ?? '';
-    this.options.onMessage({ t: 'toast', kind: 'error', text: st.machines.notArrived(name), machine: this.options.id, ...(ref ? { ref } : {}) });
+    this.options.onMessage({ t: 'toast', kind: 'error', text: st.machines.notArrived(name), machine: this.options.id, ...(ref ? { ref } : {}), ...(back.length ? { back } : {}) });
   }
 
   private revoked() {
-    if (this.kept.size) this.notArrived(this.askedFor());
-    this.kept.clear();
+    this.notArrived(this.drop(() => true));
     this.become('revoked');
   }
 

@@ -3,7 +3,7 @@ import { DEFAULT_DEVICE_PERMISSIONS } from '../../shared/devices.ts';
 import { LANGUAGES } from '../../shared/i18n.ts';
 import { isFullPath } from '../../shared/paths.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
-import { DEFAULT_WORKER_PREFERENCES, type IsolateMode, type Preferences, type WorkerDetails, agentChange, agentClis, agentModel as agentModelOf } from '../../shared/protocol.ts';
+import { DEFAULT_LAYOUT_PREFERENCES, DEFAULT_WORKER_PREFERENCES, type IsolateMode, type Preferences, type WorkerDetails, agentChange, agentClis, agentModel as agentModelOf } from '../../shared/protocol.ts';
 import { askModes as askModesOf, isBuiltIn, providerOrder, type AskMode, type BuiltInCli, type WorkerCli } from '../../shared/providers.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 import { t } from '../i18n/index.ts';
@@ -12,7 +12,7 @@ import { IS_WINDOWS } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
 import { askModeFor, installCommand, type SetupAgent, setupAgents, type SetupCli, setupDefault, signInLine } from '../state/setup-agents.ts';
 import {
-  AutomatonIcon, BrandMark, CheckIcon, ClaudeIcon, ChevronDownIcon, DashboardIcon, FolderIcon, HandIcon, PencilIcon, PipelineIcon, PlusIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TuneIcon, GuardIcon,
+  AutomatonIcon, BrandMark, CheckIcon, ClaudeIcon, ChevronDownIcon, McpIcon, FolderIcon, HandIcon, PencilIcon, PipelineIcon, PlusIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TuneIcon, GuardIcon,
 } from './Icons.tsx';
 import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
@@ -107,7 +107,7 @@ export function Onboarding() {
     setLeaving(true);
     markNewsSeen();
     const preferences: Preferences = {
-      notifications: true, defaultFolder: home, model, permissionMode: askMode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, absenceRecap: true,
+      notifications: true, defaultFolder: home, model, permissionMode: askMode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', gitSuggest: true, gitStyle: 'repo', gitRule: '', gitPullRule: '', gitReview: true, gitMerge: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, ...DEFAULT_LAYOUT_PREFERENCES, pipelineNews: true, absenceRecap: true,
       journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '',
       copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES,  defaultProvider: agent, providerFallback: false, providerFallbackOrder: providerOrder(storedPreferences), agents: storedPreferences.agents, imageAgent: 'off', imageRelay: true, ...(agent !== 'claude' && agentChange(agent, storedPreferences, { model: agentModel[agent] ?? '' })),
       ...CACHE_PREFERENCES,
@@ -160,10 +160,10 @@ export function Onboarding() {
           <div className="cp-onb__rail-card">
             <BrandMark />
             <hr />
-            <i data-here><SessionsIcon /></i><i><PipelineIcon /></i><i><AutomatonIcon /></i><i><DashboardIcon /></i>
+            <i data-here><SessionsIcon /></i><i><PipelineIcon /></i><i><AutomatonIcon /></i><i><McpIcon /></i><i><ModsIcon /></i>
           </div>
           <div className="cp-onb__rail-card">
-            <i><SearchIcon /></i><i><ModsIcon /></i><i><SettingsIcon /></i>
+            <i><SearchIcon /></i><i><SettingsIcon /></i>
           </div>
         </nav>
         <main className="cp-onb__stage" aria-labelledby="onboarding-title">

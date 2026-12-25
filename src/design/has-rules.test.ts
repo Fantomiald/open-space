@@ -18,6 +18,10 @@ describe('rules that state what they read on the element they style', () => {
     assert.match(read('./components.css'), /\.cp-feed__item\[data-kind='user'\] > \.cp-feed__who:not\(:has\(> \.cp-feed__time\)\) \{ display: none; \}/);
   });
 
+  it('keeps the buttons of a message free of it: every message has them', () => {
+    assert.doesNotMatch(read('./messages.css'), /:has\(/);
+  });
+
   it('places the check of a model without a hint from an attribute of its button', () => {
     assert.match(read('./redesign-launcher.css'), /\.cp-tune__model:not\(\[data-hint\]\) > \.cp-icon \{/);
     assert.match(read('../command/TuneMenu.tsx'), /className="cp-tune__model" data-hint=\{/);

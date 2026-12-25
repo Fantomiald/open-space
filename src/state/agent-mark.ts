@@ -6,7 +6,7 @@ export type MarkKind = (typeof MARK_KINDS)[number];
 const WORDS: readonly (readonly [MarkKind, RegExp])[] = [
   ['lead', /\b(lead|chef|orchestr|coordin|manager)/],
   ['deploy', /\b(deploy|déploi|release|mep|ship|livr)/],
-  ['merge', /\b(pr|pull request|merge|git)\b/],
+  ['merge', /\b(prs?|pull requests?|merge|git)\b/],
   ['test', /\b(qa|test|vérif|verif|check)/],
   ['review', /\b(review|relect|relecture|relire|relit|audit|critique)/],
   ['health', /\b(santé|sante|health|monitor|surveill|sentry|alert)/],
@@ -32,4 +32,6 @@ export function markKind(...about: readonly (string | undefined)[]): MarkKind {
   return 'agent';
 }
 
-export const markHue = (name: string) => tagHue(name);
+export const markHue = (name: string) => tagHue(name) % 6;
+
+export const markSide = (name: string) => tagHue(`side ${name}`) % 4;

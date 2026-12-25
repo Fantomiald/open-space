@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { LimitChoice } from '../../shared/protocol.ts';
+import { needsSignIn, type LimitChoice } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { agentName } from '../state/agent-name.ts';
 import { pauseTime } from '../state/labels.ts';
@@ -32,7 +32,7 @@ function AwayCard({ line: { question, sessions } }: { line: LimitQuestionLine })
   const [waiting, setWaiting] = useState<readonly string[]>([]);
   const words = t.session.status;
   const name = (agent: (typeof relays)[number]) => agentName(agent, preferences);
-  const keys = question.agent ? [] : accounts.filter((account) => account.loggedIn && (account.api || (account.id !== question.account && claudeCanResume(true, account.quota, undefined, now))));
+  const keys = question.agent ? [] : accounts.filter((account) => !needsSignIn(account) && (account.api || (account.id !== question.account && claudeCanResume(true, account.quota, undefined, now))));
   if (!relays.length && !keys.length) return null;
   const alone = sessions.length === 1;
   const going = sessions.filter((session) => alone || !waiting.includes(session.id));

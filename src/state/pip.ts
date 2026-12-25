@@ -14,9 +14,7 @@ export const PIP_MARGIN = 12;
 const STICK = 20;
 const MIN_PICTURE = { desktop: 240, mobile: 160 } as const;
 /** the size it opens at: the picture's width for a computer's screen, its height for a phone's */
-const OPENING = { desktop: 480, mobile: 680 } as const;
-/** it opens at the top left, under the header: the sessions' windows and their message fields are on the right */
-const OPENING_TOP = 72;
+const OPENING = { desktop: 360, mobile: 680 } as const;
 
 const within = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 const topOf = (surface: Surface) => surface.top ?? PIP_MARGIN;
@@ -48,12 +46,12 @@ export function placePip(box: Box, surface: Surface): Box {
 export function fitPip(previous: Box | null, format: BrowserFormat, surface: Surface): Box {
   const width = previous ? (format === 'desktop' ? Math.max(previous.width, OPENING.desktop) : (Math.max(previous.height, OPENING.mobile) - PIP_HEAD) / ratio(format)) : format === 'desktop' ? OPENING.desktop : OPENING.mobile / ratio(format);
   const size = sized(width, format, surface);
-  if (!previous) return placePip({ left: 0, top: OPENING_TOP, ...size }, surface);
+  if (!previous) return placePip({ left: 0, top: surface.height, ...size }, surface);
   const right = previous.left + previous.width / 2 > surface.width / 2, bottom = previous.top + previous.height / 2 > surface.height / 2;
   return placePip({ left: right ? previous.left + previous.width - size.width : previous.left, top: bottom ? previous.top + previous.height - size.height : previous.top, ...size }, surface);
 }
 
-const shownUrl = (state: BrowserState | null | undefined) => state?.tabs.find((tab) => tab.id === state.active)?.url;
+export const shownUrl = (state: BrowserState | null | undefined) => state?.tabs.find((tab) => tab.id === state.active)?.url;
 
 /** A browser shows a page, not a blank one: worth floating in sight. */
 export const showsPage = (state: BrowserState | null | undefined) => { const url = shownUrl(state); return !!url && url !== 'about:blank'; };

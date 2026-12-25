@@ -1,7 +1,7 @@
 // What a session changed in its files: the files it (or one of its sub-agents) wrote with Edit, Write, MultiEdit or
 // NotebookEdit, found in Claude Code's transcripts (an agent's session: in Open Space's own log), and what git says of each against the last commit. Like Claude
 // Code's /diff, a file whose changes were committed shows nothing any more. A file changed by a shell command (sed, a
-// generator) is not seen: only the editing tools leave its path.
+// generator) is not seen here: only the editing tools leave its path (the Git panel finds it: server/shell-writes.ts).
 import { execFile } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
@@ -9,10 +9,11 @@ import path from 'node:path';
 import type { FileChange, LoggedEvent, SessionChanges } from '../shared/protocol.ts';
 import { projectFolder } from './conversations.ts';
 import { asArray, asString, isJson } from './json.ts';
+import { type OpenRuns, readShellRuns, type ShellRun } from './shell-runs.ts';
 
 const EDITING_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const FILE_LIMIT = 200;
-const PATCH_LIMIT = 80 * 1024;
+export const PATCH_LIMIT = 80 * 1024;
 const TOTAL_LIMIT = 800 * 1024;
 const UNTRACKED_LIMIT = 4 * 1024 * 1024;
 /** Git's empty tree: what a repository without any commit is compared with. */
@@ -21,6 +22,7 @@ const SCANNED_LIMIT = 5000;
 const LINE_LIMIT = 64 * 1024 * 1024;
 const NEWLINE = 0x0a;
 const TOOL_USE = Buffer.from('"tool_use"');
+const TOOL_RESULT = Buffer.from('"tool_result"');
 
 /** The files written by the editing tools in a transcript (JSON lines), the last written last. */
 export function editedFiles(transcript: string): string[] {
@@ -57,7 +59,7 @@ export function loggedFiles(events: readonly Pick<LoggedEvent, 'ev'>[], cwd: str
   return [...files.keys()];
 }
 
-interface Scanned { size: number; offset: number; files: Map<string, true> }
+interface Scanned { size: number; offset: number; files: Map<string, true>; open: OpenRuns; runs: ShellRun[] }
 const scanned = new Map<string, Scanned>();
 const scanning = new Map<string, Promise<Scanned>>();
 
@@ -72,7 +74,7 @@ async function scan(file: string): Promise<Scanned> {
   const size = (await stat(file)).size;
   const known = scanned.get(file);
   if (known && known.size === size) return known;
-  const entry: Scanned = known && known.offset <= size ? { size, offset: known.offset, files: new Map(known.files) } : { size, offset: 0, files: new Map() };
+  const entry: Scanned = known && known.offset <= size ? { size, offset: known.offset, files: new Map(known.files), open: new Map(known.open), runs: [...known.runs] } : { size, offset: 0, files: new Map(), open: new Map(), runs: [] };
   let rest: Buffer[] = [];
   let restLength = 0;
   let skipping = false;
@@ -85,7 +87,11 @@ async function scan(file: string): Promise<Scanned> {
       const line = rest.length ? Buffer.concat([...rest, piece.subarray(start, end)]) : piece.subarray(start, end);
       rest = [];
       restLength = 0;
-      if (!skipping && line.includes(TOOL_USE)) remember(entry.files, editedFiles(line.toString('utf8')));
+      if (!skipping && (line.includes(TOOL_USE) || (entry.open.size > 0 && line.includes(TOOL_RESULT)))) {
+        const text = line.toString('utf8');
+        remember(entry.files, editedFiles(text));
+        readShellRuns(text, entry.open, entry.runs);
+      }
       skipping = false;
       entry.offset = read - piece.length + end + 1;
       start = end + 1;
@@ -111,13 +117,13 @@ async function scan(file: string): Promise<Scanned> {
   return { ...entry, files };
 }
 
-async function editedIn(file: string): Promise<string[]> {
+async function scannedOf(file: string): Promise<Scanned | null> {
   let pending = scanning.get(file);
   if (!pending) {
     pending = scan(file).finally(() => scanning.delete(file));
     scanning.set(file, pending);
   }
-  return pending.then((entry) => [...entry.files.keys()], () => []);
+  return pending.catch(() => null);
 }
 
 /** The transcripts of a conversation: its own, then those of its sub-agents. */
@@ -158,7 +164,7 @@ export function splitPatch(text: string): Map<string, string> {
 const cutPatch = (patch: string): { patch: string; truncated?: true } => (patch.length > PATCH_LIMIT ? { patch: patch.slice(0, patch.lastIndexOf('\n', PATCH_LIMIT) + 1), truncated: true } : { patch });
 
 /** A new file not yet known to git, as an addition of all its lines. */
-async function untracked(file: string): Promise<Omit<FileChange, 'path'>> {
+export async function untracked(file: string): Promise<Omit<FileChange, 'path'>> {
   const info = await stat(file).catch(() => null);
   if (!info) return { status: 'deleted', added: 0, removed: 0, patch: '' };
   if (info.size > UNTRACKED_LIMIT) return { status: 'added', added: 0, removed: 0, patch: '', truncated: true };
@@ -227,6 +233,20 @@ async function branchWork(cwd: string, base: string): Promise<{ top: string; sta
   }
 }
 
+/** The files a session and its sub-agents wrote with their editing tools, the last written last. */
+export async function writtenFiles(cwd: string, sessionId: string, home?: string, logged: readonly string[] = []): Promise<string[]> {
+  const perTranscript: string[][] = [];
+  for (const file of await transcripts(cwd, sessionId, home)) perTranscript.push([...(await scannedOf(file))?.files.keys() ?? []]);
+  return [...new Set([...perTranscript.flat(), ...logged])];
+}
+
+/** The commands a session and its sub-agents ran, finished ones only. */
+export async function shellRuns(cwd: string, sessionId: string, home?: string): Promise<ShellRun[]> {
+  const runs: ShellRun[] = [];
+  for (const file of await transcripts(cwd, sessionId, home)) for (const run of (await scannedOf(file))?.runs ?? []) runs.push(run);
+  return runs;
+}
+
 /**
  * The changes of a session's files. `allowed`: whether a folder may be read (inside the roots); a file outside them, or
  * outside any git repository, is listed without its diff. `base`: the session works on a branch of its own, which is
@@ -234,9 +254,7 @@ async function branchWork(cwd: string, base: string): Promise<{ top: string; sta
  * transcript of Claude Code holds.
  */
 export async function sessionChanges(cwd: string, sessionId: string, allowed: (directory: string) => boolean, home?: string, base?: string, logged: readonly string[] = []): Promise<SessionChanges> {
-  const perTranscript: string[][] = [];
-  for (const file of await transcripts(cwd, sessionId, home)) perTranscript.push(await editedIn(file));
-  const edited = [...new Set([...perTranscript.flat(), ...logged])];
+  const edited = await writtenFiles(cwd, sessionId, home, logged);
   const branch = base ? await branchWork(cwd, base) : null;
   const files = [...new Set([...(branch?.files ?? []), ...edited])].slice(-FILE_LIMIT);
   const repositories = new Map<string, string[]>();

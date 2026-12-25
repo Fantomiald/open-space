@@ -25,7 +25,8 @@ export function typedNumber(text: string, { min, max, fallback, before, current 
 export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   language: 'general', timeFormat: 'general', reduceMotion: 'office', windowStyle: 'office', threadFont: 'office', terminalThread: 'office', aquarium: 'office', sound: 'general', notifications: 'general', pushPhone: 'general', terminalMode: 'general', terminal: 'general',
   timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
-  maxLive: 'sessions', model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', tagRules: 'tags', savedTags: 'tags', autoTag: 'tags', autoTagFallback: 'tags', autoTagRule: 'tags', sectionsByTag: 'tags', pipelineNews: 'sessions', absenceRecap: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
+  sessionLayout: 'office', tabsBySection: 'office', quietTabs: 'office', restoreTabs: 'office', nextAfterAnswer: 'sessions', maxLive: 'sessions', model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', tagRules: 'tags', savedTags: 'tags', autoTag: 'tags', autoTagFallback: 'tags', autoTagRule: 'tags', gitSuggest: 'git', gitStyle: 'git', gitRule: 'git', gitReview: 'git', gitPullRule: 'git', gitMerge: 'git', sectionsByTag: 'tags', pipelineNews: 'sessions', absenceRecap: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
+  computerApps: 'sessions', keepCheckpoints: 'sessions',
   cacheTimer: 'sessions', cacheTtl: 'sessions', cacheLead: 'sessions', cacheCostLimit: 'sessions', cacheCostStyle: 'sessions',
   ...(Object.fromEntries(BUILT_IN_CLIS.flatMap((cli) => [[workerKey(cli), 'accounts'], [workerModelKey(cli), 'accounts']])) as Record<`${BuiltInCli}${'Worker' | 'Model'}`, SettingsSection>),
   providerFallback: 'accounts', providerFallbackOrder: 'accounts', agents: 'accounts', defaultProvider: 'accounts', imageAgent: 'accounts', imageRelay: 'accounts',
@@ -50,8 +51,6 @@ export const CONFIG_LABELS: Readonly<Partial<Record<SettingRow, string>>> = {
 const DESKTOP = 'desktop';
 /** Shown on a linked phone only: what is about the phone itself (its notifications). */
 const PHONE = 'phone';
-/** Shown on a browser of this computer only, never on a phone, full access or not: the machines it drives (server/device-scope.ts). */
-const HERE = 'here';
 /** What a row changes: a setting (`set`), a message it sends (`send`), nothing of the server's (null: this page's own, or only shown), the computer (DESKTOP) or the phone (PHONE). */
 type RowNeed = { set: keyof Preferences } | { send: ClientMessage['t'] } | typeof DESKTOP | typeof PHONE | null;
 const CLAUDE = { set: 'claude' } as const;
@@ -59,20 +58,22 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, windowStyle: { set: 'windowStyle' }, threadFont: { set: 'threadFont' }, terminalThread: { set: 'terminalThread' },
   aquarium: { set: 'aquarium' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
   turnDuration: { set: 'turnDuration' }, detailedActions: { set: 'detailedActions' }, copyOnSelect: { set: 'copyOnSelect' },
-  maxLive: { set: 'maxLive' }, model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, tagRules: { set: 'tagRules' }, savedTags: { set: 'savedTags' }, autoTag: { set: 'autoTag' }, autoTagFallback: { set: 'autoTagFallback' }, autoTagRule: { set: 'autoTagRule' }, sectionsByTag: { set: 'sectionsByTag' }, pipelineNews: { set: 'pipelineNews' }, absenceRecap: { set: 'absenceRecap' },
-  remoteByDefault: { set: 'remoteByDefault' }, isolate: { set: 'isolate' }, accountsBrowser: { set: 'accountsBrowser' }, keptSites: { set: 'keptSites' }, autoPip: { set: 'autoPip' }, agentCursor: { set: 'agentCursor' },
+  sessionLayout: { set: 'sessionLayout' }, tabsBySection: { set: 'tabsBySection' }, quietTabs: { set: 'quietTabs' }, restoreTabs: { set: 'restoreTabs' }, nextAfterAnswer: { set: 'nextAfterAnswer' },
+  maxLive: { set: 'maxLive' }, model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, tagRules: { set: 'tagRules' }, savedTags: { set: 'savedTags' }, autoTag: { set: 'autoTag' }, autoTagFallback: { set: 'autoTagFallback' }, autoTagRule: { set: 'autoTagRule' }, gitSuggest: { set: 'gitSuggest' }, gitStyle: { set: 'gitStyle' }, gitRule: { set: 'gitRule' }, gitReview: { set: 'gitReview' }, gitPullRule: { set: 'gitPullRule' }, gitMerge: { set: 'gitMerge' }, sectionsByTag: { set: 'sectionsByTag' }, pipelineNews: { set: 'pipelineNews' }, absenceRecap: { set: 'absenceRecap' },
+  remoteByDefault: { set: 'remoteByDefault' }, isolate: { set: 'isolate' }, keepCheckpoints: { set: 'keepCheckpoints' }, accountsBrowser: { set: 'accountsBrowser' }, keptSites: { set: 'keptSites' }, autoPip: { set: 'autoPip' }, agentCursor: { set: 'agentCursor' },
   thinking: CLAUDE, outputStyle: CLAUDE, responseLanguage: CLAUDE, promptSuggestions: { set: 'promptSuggestions' }, autoCompact: CLAUDE, idleCompact: { set: 'idleCompact' },
   autoContinue: CLAUDE, autoModeInPlan: CLAUDE, workflows: CLAUDE, ultracodeKeyword: CLAUDE, workflowSize: CLAUDE, inbound: CLAUDE, artifacts: CLAUDE,
   roots: { set: 'roots' }, defaultFolder: { set: 'defaultFolder' },
   automata: { send: 'saveTrigger' }, hooksAddress: { set: 'hooksAddress' }, phoneAccess: { send: 'deviceOffer' }, tailscaleTrust: { set: 'tailscaleTrust' },
   journalFolder: { set: 'journalFolder' }, automataFolder: { set: 'automataFolder' }, automataPaused: { set: 'automataPaused' }, runPermissionMinutes: { set: 'runPermissionMinutes' },
+  computerApps: DESKTOP,
   cacheTimer: { set: 'cacheTimer' }, cacheTtl: { set: 'cacheTtl' }, cacheLead: { set: 'cacheLead' }, cacheCostLimit: { set: 'cacheCostLimit' }, cacheCostStyle: { set: 'cacheCostStyle' },
   ...(Object.fromEntries(BUILT_IN_CLIS.flatMap((cli) => [[workerKey(cli), { set: workerKey(cli) }], [workerModelKey(cli), { set: workerModelKey(cli) }]]))),
   providerFallback: { set: 'providerFallback' }, providerFallbackOrder: { set: 'providerFallbackOrder' }, agents: { set: 'agents' }, defaultProvider: { set: 'defaultProvider' }, imageAgent: { set: 'imageAgent' }, imageRelay: { set: 'imageRelay' },
   version: null, claude: null, account: null, links: null, star: null, dockApp: DESKTOP, terminalMode: DESKTOP,
 };
 /** The sections without rows, by what they send; the keyboard's shortcuts, by the computer. */
-const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t'] | typeof DESKTOP | typeof HERE>>> = { accounts: DESKTOP, devices: 'deviceOffer', machines: HERE, keys: 'saveKey', usage: 'costs', shortcuts: DESKTOP, logs: 'getLogs' };
+const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t'] | typeof DESKTOP>>> = { accounts: DESKTOP, devices: 'deviceOffer', keys: 'saveKey', usage: 'costs', shortcuts: DESKTOP, logs: 'getLogs' };
 
 /** Whether this page shows a row: every one on a browser of this computer, on a linked phone those it may use (src/state/scope.ts). */
 export function rowShown(scope: DeviceScope | null, row: SettingRow): boolean {
@@ -86,7 +87,6 @@ export function rowShown(scope: DeviceScope | null, row: SettingRow): boolean {
 export function sectionsShown<S extends SettingsSection>(scope: DeviceScope | null, sections: readonly S[]): S[] {
   return sections.filter((section) => {
     const need = SECTION_NEEDS[section];
-    if (need === HERE) return !isDevice(scope);
     if (need) return need === DESKTOP ? !isLimited(scope) : can(scope, need);
     const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ROWS[row] === section);
     return !rows.length || rows.some((row) => rowShown(scope, row));
@@ -96,12 +96,12 @@ export function sectionsShown<S extends SettingsSection>(scope: DeviceScope | nu
 /** The rows and the sections without rows, with the words they answer to (their title, hint and section); those this page shows. */
 export function settingEntries(scope: DeviceScope | null = null): SettingEntry[] {
   const words = t.settings.prefs;
-  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => (row !== 'dockApp' || IS_MAC) && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
+  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ((row !== 'dockApp' && row !== 'computerApps') || IS_MAC) && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
     const { title, hint } = words.rows[row] as { title: string; hint?: string };
     return { section: ROWS[row], row, label: title, sectionLabel: words.sections[ROWS[row]], words: `${hint ?? ''} ${CONFIG_LABELS[row] ? `${CONFIG_LABELS[row]} /config` : ''}` };
   });
   const keywords: Partial<Record<SettingsSection, string>> = words.keywords;
-  const whole = sectionsShown(scope, ['devices', 'machines', 'keys', 'usage', 'shortcuts', 'logs'] as const).map((section) => ({
+  const whole = sectionsShown(scope, ['devices', 'keys', 'usage', 'shortcuts', 'logs'] as const).map((section) => ({
     section, row: section, label: words.sections[section], sectionLabel: words.sections[section],
     words: `${words.intros[section]} ${keywords[section] ?? ''}${section === 'logs' ? ` ${t.settings.logs.words}` : ''}`,
   }));

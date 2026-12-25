@@ -72,15 +72,15 @@ describe('buildClaudeArgs', () => {
     assert.equal(args[args.indexOf('--agent') + 1], 'security-reviewer');
     const allowed = buildClaudeArgs({ ...base, allowedTools: ['Edit', 'Bash(git push *)'] });
     assert.equal(allowed[allowed.indexOf('--allowedTools') + 1], 'Edit,Bash(git push *)');
-    assert.equal(args[args.indexOf('--allowedTools') + 1], 'mcp__open-space__set_pending,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)', 'a session with the open-space server says what is left pending and links its PRs without a prompt');
+    assert.equal(args[args.indexOf('--allowedTools') + 1], 'mcp__open-space__pull_request_points,mcp__open-space__review_points,mcp__open-space__set_pending,mcp__open-space__show_result,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)', 'a session with the open-space server says what is left pending and links its PRs without a prompt');
     assert.ok(!buildClaudeArgs(base).includes('--allowedTools'));
     const run = buildClaudeArgs({ ...base, allowedTools: ['Edit'], run: true });
-    assert.equal(run[run.indexOf('--allowedTools') + 1], 'Edit,mcp__open-space__rename_session,mcp__open-space__finish_run,mcp__open-space__set_pending,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)');
+    assert.equal(run[run.indexOf('--allowedTools') + 1], 'Edit,mcp__open-space__rename_session,mcp__open-space__finish_run,mcp__open-space__pull_request_points,mcp__open-space__review_points,mcp__open-space__set_pending,mcp__open-space__show_result,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)');
     // the open-space server alone does not tell the session it has a browser
     const alone = buildClaudeArgs({ ...base, openSpaceMcp: openSpace });
     assert.equal(alone[alone.indexOf('--append-system-prompt') + 1], identityPrompt('Iris', '', '', undefined, false, false, false, false, true));
     // switch_browser always waits for the user's yes, even in auto mode or allowed by the trigger
-    assert.deepEqual(JSON.parse(alone[alone.indexOf('--settings') + 1]).permissions, { ask: ['mcp__open-space__switch_browser', 'mcp__open-space__keep_signed_in', 'mcp__open-space__with_approval'] });
+    assert.deepEqual(JSON.parse(alone[alone.indexOf('--settings') + 1]).permissions, { ask: ['mcp__open-space__switch_browser', 'mcp__open-space__keep_signed_in', 'mcp__open-space__with_approval', 'mcp__open-space__use_mac_apps', 'mcp__open-space__connect_tool'] });
     assert.ok(!buildClaudeArgs(base).includes('--settings'), 'no open-space server, no rule');
   });
 
@@ -140,6 +140,7 @@ describe('parseAccount', () => {
   it('reads who `claude auth status --json` says is signed in, and nothing else', () => {
     const status = { loggedIn: true, authMethod: 'claude.ai', email: 'ada@example.com', orgId: 'org-1', orgName: 'Example', subscriptionType: 'team', configDirectory: '/x' };
     assert.deepEqual(parseAccount(status), { loggedIn: true, email: 'ada@example.com', org: 'Example', orgId: 'org-1', plan: 'team', via: 'claude.ai' });
+    assert.equal(parseAccount({ ...status, loginExpiresAt: '2027-01-13T23:24:08.695Z' })?.signedInUntil, '2027-01-13T23:24:08.695Z');
     assert.equal(parseAccount({ ...status, apiProvider: 'bedrock' })?.via, 'bedrock', 'the cloud it goes through, when not Anthropic');
   });
 
@@ -225,7 +226,7 @@ describe('a trigger\'s restrictions', () => {
       claudeMdExcludes: ['/tmp/work/CLAUDE.md', '/tmp/notes/**'],
       skillOverrides: { deploy: 'off', 'anthropic-skills:pdf': 'off' },
       autoMemoryEnabled: false,
-      permissions: { ask: ['mcp__open-space__switch_browser', 'mcp__open-space__keep_signed_in', 'mcp__open-space__with_approval'] },
+      permissions: { ask: ['mcp__open-space__switch_browser', 'mcp__open-space__keep_signed_in', 'mcp__open-space__with_approval', 'mcp__open-space__use_mac_apps', 'mcp__open-space__connect_tool'] },
       fastMode: true,
     });
     assert.equal(args.filter((arg) => arg === '--settings').length, 1);
@@ -244,6 +245,14 @@ describe('a trigger\'s restrictions', () => {
     const mcpConfig = JSON.stringify({ mcpServers: { 'playwright-bridge': { command: 'npx' } } });
     const args = buildClaudeArgs({ ...base, home, mcpConfig, restrict: { ...NO_RESTRICT, mcpServers: ['playwright-bridge', 'github'] } });
     assert.deepEqual(settingsOf(args).deniedMcpServers, [{ serverName: 'github' }]);
+  });
+
+  it('adds the servers its account does not see to those of the trigger, and never the session\'s own', () => {
+    const openSpaceMcp = '{"mcpServers":{"open-space":{}}}';
+    const denied = (extra: object) => settingsOf(buildClaudeArgs({ ...base, home, openSpaceMcp, ...extra })).deniedMcpServers;
+    assert.deepEqual(denied({ hiddenServers: ['linear', 'open-space'] }), [{ serverName: 'linear' }]);
+    assert.deepEqual(denied({ restrict: { ...NO_RESTRICT, mcpServers: ['github', 'linear'] }, hiddenServers: ['linear', 'notion'] }), [{ serverName: 'github' }, { serverName: 'linear' }, { serverName: 'notion' }]);
+    assert.equal(denied({ hiddenServers: [] }), undefined, 'nothing hidden, nothing denied');
   });
 });
 

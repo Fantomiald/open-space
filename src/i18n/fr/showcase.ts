@@ -10,17 +10,17 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.7': {
-        title: 'Plus de sessions à la fois',
+      '2.14': {
+        title: 'Tes sessions en onglets',
         items: {
-          live: { title: 'Choisis ta limite', text: 'De 3 à 40 sessions en vie en même temps. Le réglage montre les places prises et prévient si c’est lourd pour ton ordinateur.' },
-          kept: { title: 'Toujours une place pour toi', text: '2 places sont gardées pour les sessions que tu ouvres. Automates et pipelines attendent leur tour.' },
-          webhooks: { title: 'Webhooks en parallèle', text: 'Choisis combien de runs un webhook lance à la fois, de 1 à 20. Les autres appels attendent.' },
-          wakes: { title: 'Chacun se réveille à son tour', text: 'Un agent en veille attend une place pour se réveiller, et lit alors ce qu’il a reçu.' },
+          tabs: { title: 'Les sessions ouvertes en onglets', text: 'Toutes tes sessions dans une seule barre, rangées par section. Tu choisis entre fenêtres et onglets dans les réglages.' },
+          next: { title: 'La prochaine qui t’attend', text: '⌘J, ou Ctrl+J, ouvre la prochaine session qui attend ta réponse. Un réglage peut aussi l’ouvrir dès que tu as répondu.' },
+          rail: { title: 'Un rail à ta façon', text: 'Glisse tes mods épinglés dans l’ordre que tu veux, et masque d’un clic droit les pages dont tu ne te sers pas.' },
+          simulator: { title: 'Le temps restant d’un lancement', text: 'Le simulateur dit combien de temps il reste, d’après les derniers lancements de la même app.' },
+          icons: { title: '84 icônes de plus pour les mods', text: 'Cherche un mot dans les réglages du mod: ticket, panier, café…' },
         },
-        thanks: 'Merci à JbPons.',
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', liveSessions: 'Ouvrir le réglage', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', tools: 'Brancher mes outils', settings: 'Ouvrir le réglage', liveSessions: 'Ouvrir le réglage', sessionTabs: 'Passer aux onglets', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un appareil', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions' },
   },
 };

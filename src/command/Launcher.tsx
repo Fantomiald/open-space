@@ -5,10 +5,12 @@ import { newSessionProvider } from '../../shared/providers.ts';
 import { useDefaultAccount } from './Accounts.tsx';
 import { defaultFolder, folderName, formatAge, homeRelative } from '../lib/format.ts';
 import { useProjects } from '../state/useProjects.ts';
+import { quotesOf, useQuotes, withQuotes } from '../state/quotes.ts';
 import { useSessions } from '../state/sessions.ts';
+import { Quotes } from './Quotes.tsx';
 import { agentName } from '../state/agent-name.ts';
 import { can, isLimited } from '../state/scope.ts';
-import { LAUNCHER_DRAFT, readDraft, writeDraft } from '../state/drafts.ts';
+import { LAUNCHER_DRAFT, readDraft } from '../state/drafts.ts';
 import { awaySince, homeOf, onComputer, placeOf, projectFolder, startState, type Machine } from '../state/machines.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { isolationOffer, occupants } from '../state/worktrees.ts';
@@ -16,8 +18,10 @@ import { BranchName } from './BranchCard.tsx';
 import { Switch } from './Switch.tsx';
 import { AddMenu, AttachmentStrip, DropOverlay } from './Attachments.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
+import { useNamedTools } from './useNamedTools.ts';
 import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
+import { useDraft } from './useDraft.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, InboxIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -89,12 +93,12 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const agentModel = agentPick?.provider === provider ? agentPick.model : '';
   const setAgentModel = (model: string) => setAgentPick({ provider, model });
   const onAgent = provider !== 'claude';
+  const namedTools = useNamedTools(account ?? defaultAccount, provider === 'claude' ? null : provider, machine);
   const chooseProvider = (next: WorkerCli | 'claude') => { setChosenProvider(next); setAgentPick(null); if (next !== 'claude') setResumeId(null); };
   // the settings arrive with the server's hello, maybe after the launcher showed
   useEffect(() => { setModel(preferences.model); setEffort(preferences.effort || undefined); setPermissionMode(preferences.permissionMode); }, [machine, preferences.model, preferences.effort, preferences.permissionMode]);
   // kept while a session is open in its place: going back finds it again
-  const [text, setTyped] = useState(() => readDraft(LAUNCHER_DRAFT));
-  const setText = useCallback((value: string) => { writeDraft(LAUNCHER_DRAFT, value); setTyped(value); }, []);
+  const { text, setText } = useDraft(LAUNCHER_DRAFT);
   const [resumeId, setResumeId] = useState<string | null>(null);
   // words to find in the folder's conversations (their messages, not only their titles)
   const [query, setQuery] = useState('');
@@ -147,12 +151,13 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   useEffect(() => {
     if (!draft) return;
     const path = draft.resumeIn || draft.folder;
-    if (path) { chooseMachine(draft.machine ?? ''); setFolderPick({ machine: draft.machine, path }); }
+    if ((path || draft.machine) && draft.machine !== machine) chooseMachine(draft.machine ?? '');
+    if (path) setFolderPick({ machine: draft.machine, path });
     if (draft.command) setText(draft.command);
     if (folded) setExpanded(true);
-    field.current?.focus();
+    field.current?.focus({ preventScroll: true });
     openNewSession(null);
-  }, [draft, folded, openNewSession, setText, chooseMachine]);
+  }, [draft, folded, machine, openNewSession, setText, chooseMachine]);
 
   // the folder's conversations, asked for once the user stops typing it or the words to find
   useEffect(() => {
@@ -171,7 +176,8 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (change.options && provider !== 'claude') setAgentChoices({ ...agentChoices, [provider]: { ...agentChoices[provider], ...change.options } });
   };
 
-  const message = text.trim();
+  const quotes = useQuotes(quotesOf(LAUNCHER_DRAFT));
+  const message = withQuotes(text.trim(), quotes, true);
   // asked of the machine and not there yet: what was typed stays, and is not asked twice
   const waiting = useSessions((s) => !!machine && s.machineStart?.machine === machine);
   const ready = !waiting && (team ? message !== '' : !attachments.preparing && (message !== '' || attachments.items.length > 0 || resuming));
@@ -182,7 +188,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (chosen?.model) setModel(chosen.model);
     if (chosen?.effort) setEffort(chosen.effort);
   };
-  const done = () => { setText(''); attachments.clear(); setResumeId(null); setAsked(AUTO); setExpanded(false); };
+  const done = () => { setText(''); useQuotes.getState().clear(LAUNCHER_DRAFT); attachments.clear(); setResumeId(null); setAsked(AUTO); setExpanded(false); };
   const start = () => {
     if (!ready) return;
     if (away) { useSessions.getState().toast('error', why); return; }
@@ -201,6 +207,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     const sent = attachments.items.map((item) => item.id);
     return () => {
       if (readDraft(LAUNCHER_DRAFT) === text) setText('');
+      useQuotes.getState().clear(LAUNCHER_DRAFT);
       attachments.drop(sent);
       setResumeId(null); setAsked(AUTO); setExpanded(false);
     };
@@ -217,12 +224,12 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const pickConversation = (id: string) => {
     if (resumeId === id) { setResumeId(null); return; }
     setResumeId(id);
-    field.current?.focus();
+    field.current?.focus({ preventScroll: true });
   };
   const shown = !folded || expanded;
   const insert = (mark: string) => {
     setText(mark === '/' ? (text.startsWith('/') ? text : `/${text}`) : text === '' || /\s$/.test(text) ? `${text}${mark}` : `${text} ${mark}`);
-    requestAnimationFrame(() => field.current?.focus());
+    requestAnimationFrame(() => field.current?.focus({ preventScroll: true }));
   };
   const sendButton = folded && !expanded ? (
     <button type="submit" className="cp-launcher__send" disabled={!ready} title={team && !message ? words.pipelineTask : undefined}>
@@ -314,11 +321,12 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
         )}
 
         <div className="cp-launcher__box" onFocus={() => { if (folded) setExpanded(true); }}>
+          <Quotes field={LAUNCHER_DRAFT} />
           <AttachmentStrip attachments={attachments} />
           <CommandField
             provider={provider}
             ref={field} id="launcher-field" label={words.fieldLabel} value={text} onChange={setText} onSubmit={() => { if (message || attachments.items.length || resuming) start(); }}
-            onPaste={attachments.onPaste} people={mentionable} paths={{ cwd, machine }}
+            onPaste={attachments.onPaste} people={mentionable} tools={namedTools} paths={{ cwd, machine }}
             placeholder={resuming ? words.placeholderResume : words.placeholder}
           />
           {shown && (

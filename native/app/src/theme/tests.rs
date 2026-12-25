@@ -15,7 +15,7 @@ use crate::Atrium;
 use crate::testing::{Window, nowhere};
 
 fn root() -> PathBuf {
-    atrium_core::ahead::page_root().to_owned()
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn read(path: &str) -> String {

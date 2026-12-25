@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn has_the_actions_of_main_in_its_order() {
-        let source = crate::ahead::page("shared/shortcuts.ts");
+        let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/shortcuts.ts"));
         let listed = source.split("export const SHORTCUT_ACTIONS = [").nth(1).and_then(|rest| rest.split(']').next()).expect("the list");
         let words: Vec<&str> = listed.split(',').map(|word| word.trim().trim_matches('\'')).collect();
         assert_eq!(words, SHORTCUT_ACTIONS.map(ShortcutAction::as_str));

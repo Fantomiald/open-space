@@ -46,7 +46,7 @@ mod tests {
 
     #[test]
     fn lists_what_the_server_of_today_lists() {
-        let source = crate::ahead::page("shared/capabilities.ts");
+        let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/capabilities.ts"));
         let listed = source.split("export const CAPABILITIES = [").nth(1).and_then(|rest| rest.split(']').next()).expect("the list");
         let words: Vec<&str> = listed.split(',').map(|word| word.trim().trim_matches('\'')).collect();
         assert_eq!(words, CAPABILITIES);

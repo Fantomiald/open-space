@@ -11,7 +11,7 @@ Deux mots servent ici :
 
 Les deux se parlent par [Tailscale](https://tailscale.com), un réseau privé entre tes appareils : aucun port à ouvrir sur ta box ou ton pare-feu. Les clés et les comptes restent sur chaque ordinateur, rien n'est copié.
 
-> Lier donne à ton ordinateur un terminal sur la machine et ses fichiers, autant qu'une session SSH. La machine n'a rien de ton ordinateur : aucun accès, aucune clé, aucune session.
+> Lier donne à ton ordinateur un terminal sur la machine et ses fichiers, autant qu'une session SSH : Atrium ne lui montre pas les clés et les comptes de la machine, mais ce terminal permet d'aller les lire. Ne lie que tes propres ordinateurs. La machine n'a rien de ton ordinateur : aucun accès, aucune clé, aucune session.
 
 ## Ce qu'il te faut
 
@@ -153,13 +153,13 @@ Maintenant, [lie les deux](#lier-les-deux).
 
 1. Installe Atrium sur ce Mac, installe Claude Code et connecte-toi, installe Tailscale et connecte-toi.
 2. Dans **Réglages › Dossiers et notes**, choisis les dossiers où les sessions peuvent travailler.
-3. Dans **Réglages › Appareils**, active Tailscale (étape 1 du panneau). Fais ce qu'il demande jusqu'à ce qu'il dise **Prêt**.
+3. Dans **Réglages › Appareils**, active Tailscale (**Accès à distance**). Fais ce qu'il demande jusqu'à ce qu'il dise **Prêt**.
 4. Ajoute Atrium dans **Réglages Système › Général › Ouverture**, pour qu'il s'ouvre après un redémarrage. Pour qu'il revienne après une coupure de courant sans personne devant, le Mac doit aussi ouvrir sa session tout seul.
 5. Garde le Mac éveillé : dans **Réglages Système › Énergie** (ou **Batterie**, sous **Options**), empêche-le de dormir quand l'écran est éteint.
 
 Fermer la fenêtre d'Atrium laisse les sessions tourner. Quitter l'app les arrête, et la machine reste hors ligne jusqu'à ce que tu la rouvres.
 
-Pour le lier, utilise là-bas **Réglages › Appareils › Lier un ordinateur** au lieu des commandes ci-dessous : il affiche une adresse à coller sur ton ordinateur, puis les mêmes 6 chiffres à comparer, et tu choisis **Autoriser**.
+Pour le lier, utilise là-bas **Réglages › Appareils › Lier un appareil › Donner accès à cet ordinateur** au lieu des commandes ci-dessous : il affiche une adresse à coller sur ton ordinateur, puis les mêmes 6 chiffres à comparer, et tu choisis **Oui, autoriser**.
 
 ## Un Mac sans l'app
 
@@ -230,7 +230,7 @@ npm run machine -- link
 
 Elle affiche une adresse, valable 2 minutes et une seule fois.
 
-1. Sur ton ordinateur, ouvre **Réglages › Machines**, colle l'adresse et choisis **Lier**.
+1. Sur ton ordinateur, ouvre **Réglages › Appareils › Lier un appareil › Piloter un autre ordinateur**, colle l'adresse et choisis **Continuer**.
 2. Les deux côtés affichent 6 chiffres. Vérifie qu'ils sont identiques.
 3. Dans la session SSH, à la question `Le lier ? o/N` (`Link it? y/N` en anglais), réponds `o` ou `y`.
 
@@ -244,9 +244,9 @@ Dans une nouvelle session, un choix à côté du dossier propose **Cet ordinateu
 
 La machine a sa propre [limite de sessions actives](sessions.fr.md#la-limite-de-sessions-actives), 12 par défaut, et celles que tu lances depuis ton ordinateur y comptent. Elle se règle sur la machine : **Réglages > Nouvelles sessions > Sessions en vie** là où l'app est installée, sinon `OFFICE_MAX_LIVE` ([Les variables d'environnement](settings.fr.md)).
 
-Ses sessions sont dans ta liste avec un badge. Le fil, le terminal, le diff, les fichiers, les branches et le navigateur des agents marchent comme d'habitude, sur la machine : les fichiers que tu joins y sont envoyés. Le navigateur demande Chrome ou Chromium sur la machine (sur Debian, `sudo apt-get install -y chromium` ; sur Ubuntu, prends [Google Chrome](https://www.google.com/chrome/), son `chromium` est un snap).
+Ses sessions sont dans ta liste avec un badge. Le fil, le terminal, le panneau Git (commit, push et pull requests, avec le GitHub de la machine), les fichiers, les branches et le navigateur des agents marchent comme d'habitude, sur la machine : les fichiers que tu joins y sont envoyés. Le navigateur demande Chrome ou Chromium sur la machine (sur Debian, `sudo apt-get install -y chromium` ; sur Ubuntu, prends [Google Chrome](https://www.google.com/chrome/), son `chromium` est un snap).
 
-**Quand la connexion coupe**, les sessions continuent là-bas. Atrium dit que la machine est hors ligne, et ce que tu tapes reste dans le champ. Quand elle revient, le fil se rattrape, sans rien de manquant ni de doublé. Si la machine a redémarré entre-temps et qu'un message n'y est pas arrivé à coup sûr, Atrium le dit au lieu de l'envoyer deux fois.
+**Quand la connexion coupe**, les sessions continuent là-bas. Atrium dit que la machine est hors ligne, et ce que tu tapes reste dans le champ. Quand elle revient, le fil se rattrape, sans rien de manquant ni de doublé. Si la machine a redémarré entre-temps, ou si la coupure a duré plus de cinq minutes, et qu'un message n'y est pas arrivé à coup sûr, Atrium le dit et remet le texte dans le champ au lieu de l'envoyer en retard ou deux fois.
 
 **Quand ton ordinateur est éteint**, les sessions continuent aussi. Une autorisation ou une question t'attend là-bas. Les notifications partent de ton ordinateur : tu ne les reçois que tant qu'il est allumé et éveillé.
 
@@ -262,17 +262,17 @@ Ses notifications nomment la machine. Elles n'ont pas de bouton **Autoriser** ni
 |---|---|
 | Les réglages de la machine, ses dossiers autorisés, ses connexions et ses comptes | Ils sont à la machine. Change-les là-bas. |
 | Les clés enregistrées et les autres comptes | Ils restent où ils sont. Quand une session de la machine demande une clé, tu peux en coller une pour cette session seulement. |
-| Les pipelines, automates, bots de messagerie, mods, notes, coûts, journaux, mises à jour | Un ordinateur lié ne les reçoit pas. |
+| Les apps du Mac | Elles s'allument, s'autorisent et se voient seulement devant ce Mac. Une session où tu les as allumées là-bas peut quand même recevoir tes messages d'ici. |
+| Les pipelines, automates, bots de messagerie, outils, mods, notes, coûts, journaux, mises à jour | Un ordinateur lié ne les reçoit pas. |
 | La recherche dans le texte des conversations | ⌘K trouve les sessions de la machine par leur nom, la machine, les tags et le dossier. |
 | Ouvrir dans un éditeur, montrer dans le Finder, Remote Control | Ça agit sur un écran devant lequel tu n'es pas. |
 | Un terminal dans ton application de terminal | Une session d'une machine ouvre le terminal intégré. |
-| Lier ou délier une pull request à la main | Demande à la session de le faire. |
 | Une page publiée en plusieurs fichiers | C'est sa copie en un seul fichier qui s'affiche. |
 | Une deuxième machine, ou les machines de la machine | Une seule machine pour l'instant, et pas de chaîne de l'une à l'autre. |
 
 ## Mettre à jour
 
-Mets à jour les deux ordinateurs. Les deux versions peuvent différer un peu ; quand elles diffèrent trop, **Réglages › Machines** dit quel côté mettre à jour, et les sessions de la machine ne s'affichent pas tant que ce n'est pas fait.
+Mets à jour les deux ordinateurs. Les deux versions peuvent différer un peu ; quand elles diffèrent trop, **Réglages › Appareils** dit quel côté mettre à jour, et les sessions de la machine ne s'affichent pas tant que ce n'est pas fait.
 
 Fais-le quand aucune session de la machine ne travaille : un redémarrage arrête le tour en cours, avec les terminaux et tout ce que les sessions ont lancé. Les conversations sont gardées : écris à une session et elle reprend.
 
@@ -296,8 +296,8 @@ Si SSH coupe ou qu'une étape échoue en route, Atrium peut rester arrêté : re
 
 Chaque côté peut le faire, et c'est immédiat.
 
-- **Depuis ton ordinateur** : **Réglages › Machines › Retirer**. Ses sessions quittent ta liste et continuent là-bas. Si la machine est hors ligne, elle ne peut pas être prévenue : délie aussi ton ordinateur sur la machine.
-- **Depuis la machine** : `npm run machine -- list` montre les ordinateurs liés, `npm run machine -- revoke <nom>` en délie un. Avec un écran, **Réglages › Appareils**. Fais-le si tu perds ton ordinateur.
+- **Depuis ton ordinateur** : **Réglages › Appareils**, menu « ⋯ » de la machine, **Retirer**. Ses sessions quittent ta liste et continuent là-bas. Si la machine est hors ligne, elle ne peut pas être prévenue : délie aussi ton ordinateur sur la machine.
+- **Depuis la machine** : `npm run machine -- list` montre les ordinateurs liés, `npm run machine -- revoke <nom>` en délie un. Avec un écran, **Réglages › Appareils**. Fais-le si tu perds ton ordinateur, puis change les clés et les mots de passe gardés sur la machine : délier coupe l'accès, mais n'annule pas ce qui y a été lu ou lancé avant.
 
 `npm run machine -- off` ferme tout à fait l'accès à distance de la machine. Un ordinateur qui ne s'est pas connecté depuis 30 jours est délié tout seul : lie-le à nouveau.
 

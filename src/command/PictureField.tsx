@@ -7,9 +7,13 @@ const WAITING_FRAME_MS = 1000 / 30;
 const REVEAL_FRAME_MS = 1000 / 60;
 const REVEAL_MS = 1300;
 const CALM = 0.55;
+const NOTHING = () => {};
 const POSED_SECONDS = 3;
 
-export function PictureField({ seed, drawing, picture, onRevealed }: { seed: number; drawing: boolean; picture: string | null; onRevealed: () => void }) {
+interface PictureFieldProps { seed: number; drawing: boolean; picture?: string | null; onRevealed?: () => void; around?: number }
+
+export function PictureField({ seed, drawing, picture = null, onRevealed = NOTHING, around }: PictureFieldProps) {
+  const quiet = around !== undefined && !drawing;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(drawing);
   drawingRef.current = drawing;
@@ -20,7 +24,7 @@ export function PictureField({ seed, drawing, picture, onRevealed }: { seed: num
 
   useEffect(() => {
     const canvas = canvasRef.current!;
-    const field = createDotField(canvas, seed);
+    const field = createDotField(canvas, seed, around === undefined ? undefined : { around });
     const system = matchMedia('(prefers-reduced-motion: reduce)');
     let request = 0;
     let last = 0;
@@ -66,7 +70,7 @@ export function PictureField({ seed, drawing, picture, onRevealed }: { seed: num
     const recolor = () => {
       const style = getComputedStyle(canvas);
       const ink = `rgb(${style.getPropertyValue('--ink').trim().split(/\s+/).join(', ')})`;
-      field.setColors({ rest: ink, glow: style.getPropertyValue('--tone-work').trim(), crest: ink });
+      field.setColors({ rest: ink, glow: quiet ? ink : (style.getPropertyValue('--halo-tone') || style.getPropertyValue('--tone-work')).trim(), crest: ink });
       if (!request) draw(performance.now());
     };
     const measure = () => {
@@ -92,7 +96,7 @@ export function PictureField({ seed, drawing, picture, onRevealed }: { seed: num
       unwatch();
       revealRef.current = null;
     };
-  }, [seed, reduceMotion]);
+  }, [seed, reduceMotion, around, quiet]);
 
   useEffect(() => {
     if (!picture) return;

@@ -5,7 +5,6 @@ use super::marks::{Badge, ChatApp, MarkSize, ROBOT, agent_badge, agent_logo, age
 use super::tools::{Tile, mod_logo, mod_mark, tool_logo};
 use super::*;
 use crate::theme::Theme;
-use atrium_core::ahead::page;
 use rune::text::icon::icon_coverage;
 use rune::{AppSpec, Color, Cx, Env, el};
 use std::path::{Path, PathBuf};
@@ -70,17 +69,18 @@ fn nodes(tree: &str) -> usize {
 
 #[test]
 fn every_icon_of_the_page_is_here_with_the_same_shape() {
-    let source = page("src/command/Icons.tsx");
+    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/command/Icons.tsx"));
     let mut asked = 0;
     for line in source.lines() {
         let Some((name, shape)) = line.trim_start_matches("export ").strip_prefix("const ").and_then(|line| line.split_once("Icon = icon(")) else { continue };
-        let (name, shape) = (apart(name, '_'), lucide(&source, shape.trim_end_matches(");")));
+        let (name, shape) = (apart(name, '_'), lucide(source, shape.trim_end_matches(");")));
         let found = ALL.iter().find(|(it, ..)| it.trim_start_matches("r#") == name);
         assert_eq!(found.map(|(_, file, _)| *file), Some(shape.as_str()), "{name}");
         asked += 1;
     }
-    // the page's OverviewIcon took its place; the header of a session here still draws it
-    let left = ["panel_right"];
+    // the page's OverviewIcon took its place, though the header of a session here still draws it; the two that hide the
+    // list are of the Mac's title bar, which the page does not have
+    let left = ["panel_right", "fold_list", "unfold_list"];
     assert!(asked > 170 && asked + left.len() == ALL.len(), "{asked} on the page, {} here", ALL.len());
 }
 
@@ -102,22 +102,22 @@ fn every_icon_file_is_drawn() {
 
 #[test]
 fn a_mod_and_an_account_have_the_icon_of_the_page() {
-    let source = page("src/command/Icons.tsx");
-    let mods = page("shared/mods.ts");
+    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/command/Icons.tsx"));
+    let mods = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/mods.ts"));
     let ours = here("native/app/src/icons/mod.rs");
-    let pictures = between(&source, "MOD_ICONS: Record<ModIcon, () => ReactNode> = {", "};");
-    let names = quoted(between(&mods, "MOD_ICONS = [", "] as const"));
+    let pictures = between(source, "MOD_ICONS: Record<ModIcon, () => ReactNode> = {", "};");
+    let names = quoted(between(mods, "MOD_ICONS = [", "] as const"));
     assert_eq!(names.len(), 102);
     for name in names {
         let shape = pictures.split(',').find_map(|one| {
             let (key, shape) = one.trim().split_once(": icon(")?;
-            (key.trim_matches('\'') == name).then(|| lucide(&source, shape.trim_end_matches(')')))
+            (key.trim_matches('\'') == name).then(|| lucide(source, shape.trim_end_matches(')')))
         });
         let shape = format!("shape!(\"{}\")", shape.unwrap_or_else(|| panic!("{name} has no picture on the page")));
         let name = if name == "puzzle" { "_".into() } else { format!("\"{name}\"") };
         assert!(between(&ours, "pub fn mod_icon", "\n}").contains(&format!("{name} => {shape}")), "{name} is {shape}");
     }
-    for name in quoted(between(&page("shared/api-accounts.ts"), "API_PROVIDERS = [", "]")) {
+    for name in quoted(between(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/api-accounts.ts")), "API_PROVIDERS = [", "]")) {
         assert!(name == "custom" || between(&ours, "pub fn provider_icon", "\n}").contains(&format!("\"{name}\"")), "{name}");
     }
 }
@@ -150,8 +150,8 @@ fn an_agent_without_a_mark_has_the_robot() {
 
 #[test]
 fn each_kind_of_agent_has_the_icon_of_the_page() {
-    let source = page("src/command/AgentMark.tsx");
-    let icons = between(&source, "Record<MarkKind, () => ReactNode> = {", "};");
+    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/command/AgentMark.tsx"));
+    let icons = between(source, "Record<MarkKind, () => ReactNode> = {", "};");
     let ours = here("native/app/src/icons/marks.rs");
     let ours = between(&ours, "pub fn kind_icon", "\n}");
     let mut seen = 0;
@@ -162,7 +162,7 @@ fn each_kind_of_agent_has_the_icon_of_the_page() {
         assert!(ours.contains(&format!("{kind} => super::{icon}()")), "{kind} is {icon}");
         seen += 1;
     }
-    assert_eq!(seen, quoted(between(&page("src/state/agent-mark.ts"), "MARK_KINDS = [", "]")).len());
+    assert_eq!(seen, quoted(between(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/state/agent-mark.ts")), "MARK_KINDS = [", "]")).len());
 }
 
 #[test]

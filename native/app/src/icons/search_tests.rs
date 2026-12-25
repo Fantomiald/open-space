@@ -1,5 +1,3 @@
-use atrium_core::ahead::page;
-
 use super::super::tools;
 use super::*;
 
@@ -12,11 +10,11 @@ fn finds(asked: &str, icon: &str) {
 /// The words, the labels and the order are those of the page.
 #[test]
 fn every_word_is_the_one_of_the_page() {
-    let source = page("src/lib/mod-icon-search.ts");
+    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/lib/mod-icon-search.ts"));
     for (name, fr, en) in WORDS {
         assert!(source.contains(&format!("{name}: {{ fr: '{fr}', en: '{en}' }}")) || source.contains(&format!("'{name}': {{ fr: '{fr}', en: '{en}' }}")), "{name}");
     }
-    let mods = page("shared/mods.ts");
+    let mods = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/mods.ts"));
     let names = mods.split_once("MOD_ICONS = [").and_then(|(_, rest)| rest.split_once("] as const")).expect("the names").0;
     let names: Vec<&str> = names.split('\'').skip(1).step_by(2).collect();
     assert_eq!(mod_icons().collect::<Vec<_>>(), names);
@@ -103,7 +101,7 @@ fn the_page_finds_the_same_for_the_same_words() {
     let script = "const { iconsNamed, logosNamed } = await import(process.argv[1]);
         const asked = JSON.parse(process.argv[2]);
         console.log(JSON.stringify(asked.map((each) => [iconsNamed(each), logosNamed(each)])));";
-    let module = atrium_core::ahead::page_root().join("src/lib/mod-icon-search.ts");
+    let module = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join("src/lib/mod-icon-search.ts");
     let module = format!("file://{}", module.display());
     let done = std::process::Command::new("node").args(["--input-type=module", "-e", script, &module, &serde_json::to_string(&asked).unwrap()]).output().expect("node");
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));

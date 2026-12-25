@@ -1423,7 +1423,6 @@ pub struct SessionDetail {
     pub switch_off_agent_only: fn(&str) -> String,
     pub cancel: &'static str,
     pub plan: fn(f64, f64) -> String,
-    pub changes_title: &'static str,
 }
 
 pub struct SessionRemote {
@@ -1568,10 +1567,6 @@ pub struct SessionFeed {
     pub report: &'static str,
     pub subagent_message: fn(&str) -> String,
     pub thinking: fn(&str) -> String,
-    pub files_tab: &'static str,
-    pub browser_tab: &'static str,
-    pub pages_tab: &'static str,
-    pub flow_tab: &'static str,
 }
 
 pub struct SessionFeedDiff {
@@ -2179,7 +2174,6 @@ pub struct SessionPages {
     pub empty: &'static str,
     pub no_copy: &'static str,
     pub copy_only: &'static str,
-    pub wrong_link: &'static str,
 }
 
 pub struct SessionSimulator {
@@ -4293,22 +4287,6 @@ pub struct SettingsDevices {
     pub expiry: &'static str,
     pub push_detail: SettingsDevicesPushDetail,
     pub permissions: SettingsDevicesPermissions,
-    pub step1: &'static str,
-    pub step2: &'static str,
-    pub waiting: fn(&str) -> String,
-    pub add: &'static str,
-    pub add_computer: &'static str,
-    pub compare_computer: &'static str,
-    pub linking_computer: &'static str,
-    pub kinds: SettingsDevicesKinds,
-    pub missing_step: &'static str,
-    pub hide_link: &'static str,
-    pub or_open_link: &'static str,
-    pub compare: &'static str,
-    pub linking: &'static str,
-    pub columns: SettingsDevicesColumns,
-    pub empty_title: &'static str,
-    pub empty: &'static str,
 }
 
 pub struct SettingsDevicesHere {
@@ -4655,46 +4633,6 @@ impl SettingsDevicesPermissionsFull {
     }
 }
 
-pub struct SettingsDevicesKinds {
-    pub mobile: &'static str,
-    pub computer: &'static str,
-}
-
-impl SettingsDevicesKinds {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "mobile" => Some(self.mobile),
-            "computer" => Some(self.computer),
-            _ => None,
-        }
-    }
-}
-
-pub struct SettingsDevicesColumns {
-    pub name: &'static str,
-    pub added: &'static str,
-    pub seen: &'static str,
-    pub address: &'static str,
-    pub notifications: &'static str,
-    pub actions: &'static str,
-}
-
-impl SettingsDevicesColumns {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "name" => Some(self.name),
-            "added" => Some(self.added),
-            "seen" => Some(self.seen),
-            "address" => Some(self.address),
-            "notifications" => Some(self.notifications),
-            "actions" => Some(self.actions),
-            _ => None,
-        }
-    }
-}
-
 pub struct SettingsMachines {
     pub address: &'static str,
     pub steps: SettingsMachinesSteps,
@@ -4720,10 +4658,6 @@ pub struct SettingsMachines {
     pub remove_ask: fn(&str) -> String,
     pub remove_text: &'static str,
     pub revoke_there: fn(&str) -> String,
-    pub add: &'static str,
-    pub link: &'static str,
-    pub cancel: &'static str,
-    pub save: &'static str,
 }
 
 pub struct SettingsMachinesSteps {
@@ -4826,7 +4760,6 @@ pub struct SettingsPrefsSections {
     pub about: &'static str,
     pub git: &'static str,
     pub tags: &'static str,
-    pub machines: &'static str,
 }
 
 impl SettingsPrefsSections {
@@ -4848,7 +4781,6 @@ impl SettingsPrefsSections {
             "about" => Some(self.about),
             "git" => Some(self.git),
             "tags" => Some(self.tags),
-            "machines" => Some(self.machines),
             _ => None,
         }
     }
@@ -4856,7 +4788,6 @@ impl SettingsPrefsSections {
 
 pub struct SettingsPrefsKeywords {
     pub devices: &'static str,
-    pub machines: &'static str,
 }
 
 impl SettingsPrefsKeywords {
@@ -4864,7 +4795,6 @@ impl SettingsPrefsKeywords {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "devices" => Some(self.devices),
-            "machines" => Some(self.machines),
             _ => None,
         }
     }
@@ -4886,7 +4816,6 @@ pub struct SettingsPrefsIntros {
     pub shortcuts: &'static str,
     pub logs: &'static str,
     pub about: &'static str,
-    pub machines: &'static str,
 }
 
 impl SettingsPrefsIntros {
@@ -4908,7 +4837,6 @@ impl SettingsPrefsIntros {
             "shortcuts" => Some(self.shortcuts),
             "logs" => Some(self.logs),
             "about" => Some(self.about),
-            "machines" => Some(self.machines),
             _ => None,
         }
     }
@@ -7428,12 +7356,6 @@ pub struct Mods {
     pub openings: ModsOpenings,
     pub shortcuts: ModsShortcuts,
     pub dashboards: ModsDashboards,
-    pub heading: &'static str,
-    pub open: &'static str,
-    pub draft: &'static str,
-    pub open_title: &'static str,
-    pub new_placeholder: &'static str,
-    pub new_hint: &'static str,
 }
 
 pub struct ModsCatalog {
@@ -7548,9 +7470,6 @@ pub struct ModsSettingsView {
     pub save: &'static str,
     pub close: &'static str,
     pub button_pick: &'static str,
-    pub back: &'static str,
-    pub button_run_any: &'static str,
-    pub button_run_none: &'static str,
 }
 
 pub struct ModsOpenings {
@@ -9587,7 +9506,6 @@ pub struct ShowcaseWhatsNew {
 
 pub struct ShowcaseWhatsNewReleases {
     pub _2_14: ShowcaseWhatsNewReleases214,
-    pub _2_7: ShowcaseWhatsNewReleases27,
 }
 
 pub struct ShowcaseWhatsNewReleases214 {
@@ -9673,83 +9591,6 @@ pub struct ShowcaseWhatsNewReleases214ItemsIcons {
 }
 
 impl ShowcaseWhatsNewReleases214ItemsIcons {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "title" => Some(self.title),
-            "text" => Some(self.text),
-            _ => None,
-        }
-    }
-}
-
-pub struct ShowcaseWhatsNewReleases27 {
-    pub title: &'static str,
-    pub items: ShowcaseWhatsNewReleases27Items,
-    pub thanks: &'static str,
-}
-
-pub struct ShowcaseWhatsNewReleases27Items {
-    pub live: ShowcaseWhatsNewReleases27ItemsLive,
-    pub kept: ShowcaseWhatsNewReleases27ItemsKept,
-    pub webhooks: ShowcaseWhatsNewReleases27ItemsWebhooks,
-    pub wakes: ShowcaseWhatsNewReleases27ItemsWakes,
-}
-
-pub struct ShowcaseWhatsNewReleases27ItemsLive {
-    pub title: &'static str,
-    pub text: &'static str,
-}
-
-impl ShowcaseWhatsNewReleases27ItemsLive {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "title" => Some(self.title),
-            "text" => Some(self.text),
-            _ => None,
-        }
-    }
-}
-
-pub struct ShowcaseWhatsNewReleases27ItemsKept {
-    pub title: &'static str,
-    pub text: &'static str,
-}
-
-impl ShowcaseWhatsNewReleases27ItemsKept {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "title" => Some(self.title),
-            "text" => Some(self.text),
-            _ => None,
-        }
-    }
-}
-
-pub struct ShowcaseWhatsNewReleases27ItemsWebhooks {
-    pub title: &'static str,
-    pub text: &'static str,
-}
-
-impl ShowcaseWhatsNewReleases27ItemsWebhooks {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "title" => Some(self.title),
-            "text" => Some(self.text),
-            _ => None,
-        }
-    }
-}
-
-pub struct ShowcaseWhatsNewReleases27ItemsWakes {
-    pub title: &'static str,
-    pub text: &'static str,
-}
-
-impl ShowcaseWhatsNewReleases27ItemsWakes {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10689,10 +10530,6 @@ pub struct Focus {
     pub machine_typing: fn(&str) -> String,
     pub machine_no_chrome: fn(&str) -> String,
     pub machine_dropped: fn(&str) -> String,
-    pub panel_open: &'static str,
-    pub agents_open: fn(&str) -> String,
-    pub pull_request_open: &'static str,
-    pub reviews: FocusReviews,
 }
 
 pub struct FocusQuotaShort {
@@ -10724,8 +10561,6 @@ pub struct FocusTabs {
     pub simulator: &'static str,
     pub pages: &'static str,
     pub flow: &'static str,
-    pub thread: &'static str,
-    pub agents: &'static str,
 }
 
 impl FocusTabs {
@@ -10738,8 +10573,6 @@ impl FocusTabs {
             "simulator" => Some(self.simulator),
             "pages" => Some(self.pages),
             "flow" => Some(self.flow),
-            "thread" => Some(self.thread),
-            "agents" => Some(self.agents),
             _ => None,
         }
     }
@@ -10808,26 +10641,6 @@ impl FocusFileStatus {
             "added" => Some(self.added),
             "deleted" => Some(self.deleted),
             "outside" => Some(self.outside),
-            _ => None,
-        }
-    }
-}
-
-pub struct FocusReviews {
-    pub approved: &'static str,
-    pub changes_requested: &'static str,
-    pub commented: &'static str,
-    pub none: &'static str,
-}
-
-impl FocusReviews {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "approved" => Some(self.approved),
-            "changes_requested" => Some(self.changes_requested),
-            "commented" => Some(self.commented),
-            "none" => Some(self.none),
             _ => None,
         }
     }
@@ -11704,8 +11517,6 @@ pub struct Computer {
     pub open_tab: fn(&str) -> String,
     pub card: ComputerCard,
     pub guide: ComputerGuide,
-    pub no_app: &'static str,
-    pub resume: &'static str,
 }
 
 pub struct ComputerPromises {
@@ -11764,9 +11575,6 @@ pub struct ComputerCard {
     pub allow_once: &'static str,
     pub refuse: &'static str,
     pub at_computer: &'static str,
-    pub title: fn(&str, &str) -> String,
-    pub means: &'static str,
-    pub means_once: &'static str,
 }
 
 pub struct ComputerCardAsk {
@@ -11795,7 +11603,6 @@ pub struct ComputerCardReasons {
     pub terminal: &'static str,
     pub automation: &'static str,
     pub atrium: &'static str,
-    pub unidentified: &'static str,
 }
 
 impl ComputerCardReasons {
@@ -11810,7 +11617,6 @@ impl ComputerCardReasons {
             "terminal" => Some(self.terminal),
             "automation" => Some(self.automation),
             "atrium" => Some(self.atrium),
-            "unidentified" => Some(self.unidentified),
             _ => None,
         }
     }

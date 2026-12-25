@@ -131,7 +131,6 @@ pub fn agent_light(kind: MarkKind, name: &str, size: MarkSize, title: Option<&st
 mod tests {
     use std::process::Command;
 
-    use atrium_core::ahead::page_root;
     use atrium_core::state::teams::agents::{mark_hue, mark_kind, mark_side};
     use serde_json::{Value, json};
 
@@ -171,7 +170,11 @@ mod tests {
               const [kind, side] = [markKind(...about), markSide(about[0])];
               return { hue: markHue(about[0]), side, kind, dots: [false, true].map((small) => lightDots(kind, side, small)) };
             })));";
-        let done = Command::new("node").current_dir(page_root()).args(["--input-type=module", "-e", script, &json!(AGENTS).to_string()]).output().expect("node");
+        let done = Command::new("node")
+            .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .args(["--input-type=module", "-e", script, &json!(AGENTS).to_string()])
+            .output()
+            .expect("node");
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
         let theirs: Vec<Value> = serde_json::from_slice(&done.stdout).expect("JSON");
         let mut kinds = std::collections::BTreeSet::new();
@@ -198,7 +201,7 @@ mod tests {
 
     #[test]
     fn the_hues_and_the_steps_of_light_are_those_of_the_style_sheet() {
-        let css = atrium_core::ahead::page("src/design/agent-light.css");
+        let css = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/design/agent-light.css"));
         for (at, hue) in HUES.iter().enumerate() {
             // the last one is said for all, before the others
             let selector = if at == 5 { "[data-light] {".to_owned() } else { format!("[data-light='{at}'] {{") };

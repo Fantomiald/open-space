@@ -6,11 +6,15 @@ import { after, describe, it, mock } from 'node:test';
 import type { LibraryAgent } from '../shared/agents.ts';
 import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
+import type { SimulatorApp } from '../shared/simulator-app.ts';
+import type { SimulatorSettings, SimulatorSettingsAction } from '../shared/simulator-settings.ts';
+import type { SimulatorState } from '../shared/simulator.ts';
+import { ElementError } from './simulators.ts';
 import { parseTeamInput, type Team, type TeamRun } from '../shared/teams.ts';
 import type { DelegateRequest } from './workers/registry.ts';
 import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger, type TriggerAuthor } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
-import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
+import { callTool, ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { RUN_TOOLS } from './claude-process.ts';
 import { Teams } from './teams.ts';
@@ -18,6 +22,62 @@ import { Triggers } from './triggers.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'mcp-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
+
+/** A simulator whose screen the agent sees as 460 x 1000, and what it was asked; none is live until started. */
+function fakeSimulator() {
+  const asked: unknown[] = [];
+  let live = false;
+  const use: OpenSpaceApi['simulators']['use'] = {
+    states: (): Record<string, SimulatorState> => (live ? { s1: { udid: 'U1', name: 'iPhone 18 Pro', version: 'iOS 27.3', phase: 'live' } as SimulatorState } : {}),
+    devices: async () => [
+      { udid: 'U2', name: 'iPhone 17', version: 'iOS 27.3', family: 'iphone', booted: true, sessionId: 's2', last: false },
+      { udid: 'U1', name: 'iPhone 18 Pro', version: 'iOS 27.3', family: 'iphone', booted: false, sessionId: null, last: true },
+    ],
+    start: async (...args) => { asked.push(['start', ...args]); live = true; },
+    startBeside: async (...args) => { if (!live) return null; asked.push(['startBeside', ...args]); return 's1'; },
+    stop: async () => { live = false; },
+    touch: async (...args) => { asked.push(['touch', ...args]); },
+    swipe: async (...args) => { asked.push(['swipe', ...args]); },
+    write: async (...args) => { asked.push(['write', ...args]); },
+    button: async (...args) => { asked.push(['button', ...args]); },
+    foldAndWait: async (...args) => { asked.push(['fold', ...args]); },
+    look: async () => ({ data: 'abc', mediaType: 'image/jpeg', width: 460, height: 1000 }),
+    agentSize: () => ({ width: 460, height: 1000 }),
+    listElements: async () => '@e2 Button "Add"',
+    touchElement: async (...args) => { asked.push(['touchElement', ...args]); if (args[1] === '@e9') throw new ElementError('gone'); return 'touched'; },
+    settle: async () => 'screen: stable',
+  };
+  return { use, asked };
+}
+const noSimulator = fakeSimulator().use;
+
+/** The app of a session's folder: launched, it runs, or fails with an error of the compiler when `broken`. */
+function fakeApps(broken = false) {
+  const asked: string[] = [];
+  const base: SimulatorApp = {
+    apps: [{ id: '.:expo', name: 'Randos', kind: 'expo' }], chosen: '.:expo', configuration: 'Debug', bundleId: 'com.exemple.randos', relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: 0, took: 0,
+    failure: null, errors: [], output: '', metro: null, beside: {}, warned: 0, failed: 0,
+  };
+  let app = base;
+  const start = (what: string) => async () => {
+    asked.push(what);
+    app = broken ? { ...base, phase: 'failed', failure: 'build', errors: [{ file: 'App.swift', line: 15, message: 'Cannot find x', code: 'x' }], output: 'long' } : { ...base, phase: 'running', failed: 1 };
+    return app;
+  };
+  const apps: OpenSpaceApi['simulators']['apps'] = {
+    look: () => app, choose: (_id, { app: id }) => { asked.push(`choose ${id}`); }, launch: start('launch'), reload: start('reload'), ended: async () => {}, stop: () => { asked.push('stop'); }, states: () => ({ s1: app }),
+    logs: () => [{ n: 1, at: 0, level: 'info', text: 'ready' }, { n: 2, at: 0, level: 'error', text: 'no rando' }],
+  };
+  return { apps, asked };
+}
+
+/** The settings of a simulator: what was set, in order. */
+function fakeSettings() {
+  const set: SimulatorSettingsAction[] = [];
+  const state: SimulatorSettings = { appearance: 'light', contrast: false, textSize: 'large', place: null, bundleId: 'com.exemple.randos', permissions: null };
+  const settings: OpenSpaceApi['simulators']['settings'] = { act: async (_id, action) => { set.push(action); return state; }, read: async () => state };
+  return { settings, set };
+}
 
 function fakeApi() {
   const triggers: Trigger[] = [];
@@ -106,6 +166,12 @@ function fakeApi() {
       if (tagged) tagged.tags = [...tags];
     },
     setPending: (id, items) => { done.push(`pending ${id} ${JSON.stringify(items)}`); return []; },
+    showResult: async (id, request) => {
+      if (request.title === 'Other') return 'oneCard';
+      if (request.items[0]?.path === '/work/app/gone.png') return { missing: ['/work/app/gone.png'] };
+      done.push(`result ${id} ${request.title} ${request.items.map((item) => item.label).join('|')}`);
+      return request.checks.map(({ command }) => ({ command, status: command === 'npm test' ? 'passed' as const : 'unseen' as const }));
+    },
     finish: (id, quiet) => { done.push(`finish ${id}${quiet ? ' quiet' : ''}`); },
     switchBrowser: (id, browser) => { done.push(`browser ${id} ${browser}`); return browser === 'shared' ? 'same' : 'switching'; },
     sendFile: async (bot, file) => { done.push(`file ${bot} ${file}`); },
@@ -116,7 +182,7 @@ function fakeApi() {
     mods: () => mods,
     modGuide: () => '# the rules',
     createMod: async (request, bySession, fromRun) => {
-      const mod: ModInfo = { id: 'couts', name: 'couts', description: '', icon: 'puzzle', width: 380, height: 320, draft: true, refresh: 0, env: [], envSet: [], folder: '/mods/couts', url: '/mods/k/couts/', version: 0, unread: false, dataAt: null, trigger: null, pipeline: null, refreshTrigger: null };
+      const mod: ModInfo = { id: 'couts', name: 'couts', description: '', icon: 'puzzle', logo: null, width: 380, height: 320, draft: true, refresh: 0, env: [], envSet: [], folder: '/mods/couts', url: '/mods/k/couts/', version: 0, unread: false, dataAt: null, addedAt: 0, opened: false, trigger: null, pipeline: null, refreshTrigger: null, catalog: null, connection: null, uses: null, connected: false };
       if (!mods.some((each) => each.id === mod.id)) mods.push(mod);
       done.push(`mod ${request}${bySession ? '' : ' by the caller'}${fromRun ? ' from a run' : ''}`);
       return { mod, sessionId: bySession ? 's9' : null };
@@ -126,15 +192,25 @@ function fakeApi() {
       done.push(`change ${id} ${request}${fromRun ? ' from a run' : ''}`);
       return { sessionId: 's9' };
     },
+    callMod: async (mod, operation, args, acts) => {
+      done.push(`call ${mod.id} ${operation} ${JSON.stringify(args)}${acts ? ' acts' : ''}`);
+      return operation === 'move' && !args.set ? { ok: false, reason: 'failed', message: 'Deliverable URL is required', fields: [{ id: 'customfield_1', name: 'Deliverable URL', kind: 'url' }] } : { ok: true, value: operation === 'me' ? { id: 'me-1' } : null };
+    },
+    savedNames: () => ['tasks'],
+    savedInMod: async (_id, name) => (name === 'tasks' ? [{ id: 't1', title: 'Call' }] : null),
+    saveInMod: (id, name, value) => { done.push(`save ${id} ${name} ${JSON.stringify(value)}`); return true; },
     deleteMod: async (id) => {
       const at = mods.findIndex((mod) => mod.id === id);
       if (at < 0) return false;
       mods.splice(at, 1);
       return true;
     },
+    reportPoints: () => 1,
+    reportReview: async () => 2,
     linkPullRequest: async (id, asked, watch) => { done.push(`link ${id} ${JSON.stringify(asked)} ${watch}`); return { url: 'url' in asked ? asked.url : '', watched: watch } as PullRequestLink; },
     // only #12 is linked
     watchPullRequest: (id, url, watched) => { done.push(`watch ${id} ${url} ${watched}`); return url.endsWith('/pull/12') ? { url, watched } as PullRequestLink : null; },
+    simulators: { offeredTo: () => false, use: noSimulator, apps: fakeApps().apps, settings: fakeSettings().settings },
     workers: {
       available: () => available,
       imageWorkers: () => (['opencode', 'gemini', 'codex'] as WorkerCli[]).filter((cli) => available.includes(cli)),
@@ -157,6 +233,19 @@ function fakeApi() {
     renameTag: async (from, to) => { done.push(`retag ${from} ${to}`); },
     tune: async (id, change) => { done.push(`tune ${id} ${JSON.stringify(change)}`); },
     duplicate: async (id) => { done.push(`duplicate ${id}`); return { id: 's10', name: 'Copy' } as SessionInfo; },
+    messages: async () => [{ seq: 4, at: 0, text: 'First ask' }, { seq: 9, at: 0, text: 'x'.repeat(400) }],
+    fork: async (id, before) => { done.push(`fork ${id} ${before}`); return { id: 's11', name: 'Fork' } as SessionInfo; },
+    previewRewind: async (id, before) => { done.push(`preview ${id} ${before}`); return { exchanges: 2, files: ['a.ts'] }; },
+    rewind: async (id, before, files) => { done.push(`rewind ${id} ${before} ${files}`); },
+    undoRewind: async (id) => { done.push(`undo ${id}`); },
+    retry: async (id, model) => { done.push(`retry ${id} ${model}`); },
+    markUnread: (id) => { done.push(`unread ${id}`); },
+    machines: () => [{ id: 'm1', name: 'Mini', address: 'mini.ts.net', state: 'online', sessions: [{ id: 'm1_a', name: 'Far', cwd: '/srv/app', state: 'work' } as SessionInfo] }],
+    startOnMachine: async (machine, options) => { done.push(`machine ${machine} ${JSON.stringify(options)}`); return { id: 'm1_b', name: 'New', cwd: options.cwd, permissionMode: options.permissionMode } as SessionInfo; },
+    catalog: () => [{ id: 'kanban', name: { fr: 'Kanban', en: 'Kanban' }, description: { fr: 'Tes tâches', en: 'Your tasks' }, version: 1, env: [], connection: null, icon: 'puzzle', width: 1, height: 1, refresh: 0 }],
+    installMod: (entry, another) => { done.push(`install ${entry} ${another}`); return { id: entry, name: 'Kanban' } as ModInfo; },
+    macApps: { offeredTo: (id) => id === 's1', turnOn: async (id) => { done.push(`mac ${id}`); return 'unconfirmed'; } },
+    connectTool: (id, name) => { done.push(`connect ${id} ${name}`); return name === 'linear' ? 'connected' : 'opened'; },
     configureMod: async (id, settings) => { done.push(`configure ${id} ${JSON.stringify(settings)}`); },
     teamVerdict: async () => ({ error: 'notInTeam' as const }),
   };
@@ -177,13 +266,153 @@ const tool = async (api: OpenSpaceApi, name: string, args: Record<string, unknow
   return { text: content, isError: result?.isError === true };
 };
 
+describe('show_result', () => {
+  const items = [{ path: '/work/app/before.png', label: 'Before' }, { path: '/work/app/after.png', label: 'After' }];
+
+  it('shows a card, and tells which checks Atrium did not see pass', async () => {
+    const { api, done } = fakeApi();
+    assert.equal((await tool(api, 'show_result', { title: 'Export', items, checks: ['npm test'] })).text, 'shown');
+    assert.deepEqual(done, ['result s1 Export Before|After']);
+    assert.match((await tool(api, 'show_result', { title: 'Export', items, checks: ['npm test | tail'] })).text, /npm test \| tail \(unseen\)/);
+  });
+
+  it('refuses what has nothing to see, a second card in a turn, and a missing file', async () => {
+    const { api, done } = fakeApi();
+    for (const args of [{ items }, { title: 'Export' }, { title: 'Export', items: [{ path: '/work/app/server.ts', label: 'Code' }] }, { title: 'Export', items: Array(9).fill(items[0]) }, { title: 'Other', items }, { title: 'Export', items: [{ path: '/work/app/gone.png', label: 'Gone' }] }]) {
+      assert.equal((await tool(api, 'show_result', args)).isError, true, JSON.stringify(args));
+    }
+    assert.deepEqual(done, []);
+  });
+
+  it('is only for a session', () => {
+    assert.ok(!toolsFor(EXTERNAL).some((each) => each.name === 'show_result') && !toolsFor(BOT).some((each) => each.name === 'show_result'));
+  });
+});
+
+describe('what the app does and an agent may too', () => {
+  const people = (over: Partial<SessionInfo> = {}) => [
+    { id: 's1', name: 'Ada', cwd: '/work/app', state: 'work', permissions: [], permissionMode: 'acceptEdits', ...over },
+    { id: 'child', name: 'Bob', cwd: '/work/app', state: 'wait', permissions: [], permissionMode: 'auto', spawnedBy: 's1' },
+    { id: 'peer', name: 'Cy', cwd: '/work/app', state: 'wait', permissions: [], permissionMode: 'manual', provider: 'codex' },
+    { id: 'free', name: 'Di', cwd: '/work/app', state: 'wait', permissions: [], permissionMode: 'auto' },
+    { id: 'zoe', name: 'Zoé', cwd: '/work/app', state: 'wait', permissions: [], permissionMode: 'manual', team: { runId: 'r', teamId: 't', name: 'P', member: 'm1' } },
+  ] as unknown as SessionInfo[];
+  const among = (over: Partial<SessionInfo> = {}) => {
+    const fake = fakeApi();
+    return { ...fake, api: { ...fake.api, sessions: () => people(over) } as OpenSpaceApi };
+  };
+  const refused = async (api: OpenSpaceApi, name: string, args: Record<string, unknown>, caller: Caller = S1) => assert.equal((await tool(api, name, args, caller)).isError, true, `${name} ${JSON.stringify(args)}`);
+
+  it('has a session write to another in its own name, never to a freer one, a pipeline\'s agent or itself', async () => {
+    const { api, done } = among();
+    assert.equal((await tool(api, 'send_message', { sessionId: 'peer', text: 'Ready?' })).isError, false);
+    assert.match(done[0], /^send peer \(.*« Ada ».*sessionId "s1".*\)\n\nReady\?$/s);
+    assert.equal((await tool(api, 'send_message', { sessionId: 'child', text: 'Go' })).isError, false, 'one it started, whatever its mode');
+    for (const sessionId of ['free', 'zoe', 's1', 'nope']) await refused(api, 'send_message', { sessionId, text: 'Go' });
+    assert.equal(done.length, 2);
+  });
+
+  it('keeps what runs without the user to the sessions it started', async () => {
+    for (const over of [{ trigger: { id: 'abcdef1234', name: 'Night' } }, { fromRun: true as const }, { team: { runId: 'r2', teamId: 't', name: 'P', member: 'lead' } }]) {
+      const { api, done } = among({ ...over, permissionMode: 'auto' } as Partial<SessionInfo>);
+      await refused(api, 'send_message', { sessionId: 'peer', text: 'Go' });
+      await refused(api, 'fork_session', { prompt: 'Go' });
+      await refused(api, 'list_machines', {});
+      await refused(api, 'start_on_machine', { machine: 'Mini', cwd: '/srv/app', prompt: 'Go' });
+      await refused(api, 'connect_tool', { tool: 'notion' });
+      assert.deepEqual(done, []);
+      assert.equal((await tool(api, 'send_message', { sessionId: 'child', text: 'Go' })).isError, false);
+    }
+  });
+
+  it('reads and forks its own conversation or one it started, from a message', async () => {
+    const { api, done } = among();
+    const messages = JSON.parse((await tool(api, 'session_messages')).text) as { seq: number; text: string }[];
+    assert.deepEqual(messages.map((each) => [each.seq, each.text.length]), [[4, 9], [9, 301]]);
+    assert.equal(JSON.parse((await tool(api, 'fork_session', { before: 4, prompt: 'Other way' })).text).id, 's11');
+    await tool(api, 'fork_session', { sessionId: 'child' });
+    assert.deepEqual(done, ['fork s1 4', 'send s11 Other way', 'fork child null']);
+    await refused(api, 'session_messages', { sessionId: 'peer' });
+    await refused(api, 'fork_session', { sessionId: 'peer' });
+    await refused(api, 'fork_session', { before: 'x' });
+    assert.equal((await tool(api, 'session_messages', { sessionId: 'peer' }, EXTERNAL)).isError, false);
+    await refused(api, 'session_messages', {}, EXTERNAL);
+  });
+
+  it('rewinds and retries only a session it started, and changes nothing in plan mode', async () => {
+    const { api, done } = among();
+    await tool(api, 'rewind_session', { sessionId: 'child', before: 4, preview: true });
+    await tool(api, 'rewind_session', { sessionId: 'child', before: 4 });
+    await tool(api, 'rewind_session', { sessionId: 'child', before: 4, files: true });
+    await tool(api, 'rewind_session', { sessionId: 'child', undo: true });
+    await tool(api, 'retry_session', { sessionId: 'child', model: 'opus' });
+    assert.deepEqual(done, ['preview child 4', 'rewind child 4 false', 'rewind child 4 true', 'undo child', 'retry child opus']);
+    for (const sessionId of ['s1', 'peer', 'nope']) {
+      await refused(api, 'rewind_session', { sessionId, before: 4 });
+      await refused(api, 'retry_session', { sessionId });
+    }
+    await refused(api, 'rewind_session', { sessionId: 'child' });
+    const planning = among({ permissionMode: 'plan' });
+    await refused(planning.api, 'rewind_session', { sessionId: 'child', before: 4, files: true });
+    await refused(planning.api, 'retry_session', { sessionId: 'child' });
+    await refused(planning.api, 'fork_session', {});
+    assert.deepEqual(planning.done, []);
+  });
+
+  it('starts a session on another computer, never freer than itself', async () => {
+    const { api, done } = among();
+    assert.equal(JSON.parse((await tool(api, 'list_machines')).text)[0].sessions[0].id, 'm1_a');
+    const started = JSON.parse((await tool(api, 'start_on_machine', { machine: 'mini', cwd: '/srv/app', prompt: 'Go', permissionMode: 'auto' })).text);
+    assert.equal(started.permissionMode, 'acceptEdits');
+    assert.equal(started.notes.length, 1);
+    assert.match(done[0], /^machine m1 .*"text":"Go".*"permissionMode":"acceptEdits"/);
+    await refused(api, 'start_on_machine', { machine: 'other', cwd: '/srv/app', prompt: 'Go' });
+    await refused(api, 'start_on_machine', { machine: 'mini', prompt: 'Go' });
+  });
+
+  it('marks unread, installs a mod of the catalogue and sets the rail\'s shortcuts', async () => {
+    const { api, done, preferences } = among();
+    await tool(api, 'mark_unread');
+    assert.equal(JSON.parse((await tool(api, 'install_mod')).text)[0].entry, 'kanban');
+    await tool(api, 'install_mod', { entry: 'kanban' });
+    await refused(api, 'install_mod', { entry: 'nope' });
+    assert.deepEqual(done, ['unread s1', 'install kanban false']);
+    const railShortcuts = [{ kind: 'command', id: 'qa' }];
+    assert.equal((await tool(api, 'update_settings', { settings: { railShortcuts } })).isError, false);
+    assert.deepEqual(preferences().railShortcuts, railShortcuts);
+    await refused(api, 'update_settings', { settings: { railShortcuts: [{ kind: 'mod', id: 'x' }] } });
+    assert.equal((await tool(api, 'update_settings', { settings: { railHidden: ['tools'] } })).isError, false);
+    assert.deepEqual(preferences().railHidden, ['tools']);
+    await refused(api, 'update_settings', { settings: { railHidden: ['sessions'] } });
+  });
+
+  it('asks for the Mac\'s apps where a session may have them, and says when the yes did not come from the Mac', async () => {
+    const { api } = among();
+    const names = async (caller: Caller) => ((await call(api, 'tools/list', {}, caller)).result!.tools as { name: string }[]).map((each) => each.name);
+    assert.ok((await names(S1)).includes('use_mac_apps'));
+    assert.ok(!(await names({ session: 'peer' })).includes('use_mac_apps'));
+    assert.match((await tool(api, 'use_mac_apps', { reason: 'Notes' })).text, /sur le Mac/);
+    await refused(api, 'use_mac_apps', {}, { session: 'child' });
+    const on = { ...api, macApps: { ...api.macApps, turnOn: async () => ({ missing: ['screen'] }) } } as OpenSpaceApi;
+    assert.match((await tool(on, 'use_mac_apps', { reason: 'Notes' })).text, /Termine ton tour.*screen/);
+  });
+
+  it('opens the sign-in of a tool of the catalogue, and only of those', async () => {
+    const { api, done } = among();
+    assert.match((await tool(api, 'connect_tool', { tool: 'notion' })).text, /Termine ton tour/);
+    assert.match((await tool(api, 'connect_tool', { tool: 'linear' })).text, /déjà connecté/);
+    for (const id of ['figma', 'github', 'https://evil.example']) await refused(api, 'connect_tool', { tool: id });
+    assert.deepEqual(done, ['connect s1 notion', 'connect s1 linear']);
+  });
+});
+
 describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 22, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers and generate_image included');
+    assert.equal(external.length, TOOLS.length - 31, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers, its simulator and generate_image included');
     assert.ok(external.every((each) => !('for' in each)));
-    assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
+    assert.ok(!toolsFor(S1).some((each) => ['answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
     const widened = { name: 'Push', prompt: 'Go', kind: 'cron', allowedTools: ['Bash(git push *)'] };
     assert.equal((await tool(api, 'create_trigger', widened)).isError, true, 'nor give a trigger rights');
@@ -481,7 +710,7 @@ describe('the open-space MCP server', () => {
   it('offers neither switch_browser nor keep_signed_in to a session on another agent, and refuses them', async () => {
     const { api, done } = fakeApi();
     const onCodex: OpenSpaceApi = { ...api, sessions: () => [{ id: 's1', name: 'Ada', cwd: '/work/app', provider: 'codex' } as SessionInfo] };
-    assert.ok(!toolsFor(S1, [], true).some((each) => ['switch_browser', 'keep_signed_in', 'with_approval'].includes(each.name)));
+    assert.ok(!toolsFor(S1, [], true).some((each) => ['switch_browser', 'keep_signed_in', 'with_approval', 'use_mac_apps', 'connect_tool'].includes(each.name)));
     assert.ok(toolsFor(S1, [], true).some((each) => each.name === 'set_pending'));
     const list = await handleMcp(onCodex, S1, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), '1');
     const names = ((list.json as { result: { tools: { name: string }[] } }).result.tools).map((each) => each.name);
@@ -733,10 +962,11 @@ describe('the open-space MCP server', () => {
     const triggerId = JSON.parse(trigger).id as string;
     assert.equal((await tool(api, 'configure_mod', { id: 'nope', name: 'x' })).isError, true);
     assert.equal((await tool(api, 'configure_mod', { id: 'couts' })).isError, true, 'nothing given');
-    assert.equal((await tool(api, 'configure_mod', { id: 'couts', icon: 'rocket' })).isError, true);
+    assert.equal((await tool(api, 'configure_mod', { id: 'couts', icon: 'unicorn' })).isError, true);
     assert.equal((await tool(api, 'configure_mod', { id: 'couts', refresh: 42 })).isError, true);
     assert.equal((await tool(api, 'configure_mod', { id: 'couts', refreshTrigger: '916f9cd5fbc90b8c' })).isError, true, 'a trigger there is');
     assert.equal((await tool(api, 'configure_mod', { id: 'couts', env: [{ name: 'A', value: '1' }] })).isError, true, 'no variables from here');
+    assert.equal((await tool(api, 'configure_mod', { id: 'couts', logo: 'rocket' })).isError, true);
     const changed = JSON.parse((await tool(api, 'configure_mod', { id: 'couts', name: ' Coûts ', icon: 'coins', refresh: 300, refreshTrigger: triggerId })).text);
     assert.deepEqual(changed, { id: 'couts', name: 'Coûts', icon: 'coins', refresh: 300, refreshTrigger: triggerId });
     assert.equal(done.filter((each) => each.startsWith('configure')).length, 1);
@@ -881,7 +1111,7 @@ describe('the open-space MCP server', () => {
     assert.deepEqual((init.result!.serverInfo as { name: string }).name, 'open-space');
     assert.equal((await call(api, 'initialize', { protocolVersion: '1999-01-01' })).result?.protocolVersion, '2025-06-18');
     const list = await call(api, 'tools/list');
-    assert.deepEqual((list.result!.tools as { name: string }[]).map((each) => each.name), toolsFor(S1).map((each) => each.name));
+    assert.deepEqual((list.result!.tools as { name: string }[]).map((each) => each.name), toolsFor(S1, [], false, [], false, true).map((each) => each.name));
     assert.deepEqual(await handleMcp(api, S1, JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), '1'), { status: 202, json: null });
     assert.equal((await call(api, 'resources/list')).error?.code, -32601);
     assert.equal((await handleMcp(api, S1, '{nope', '1')).status, 400);
@@ -1119,6 +1349,32 @@ describe('the open-space MCP server', () => {
     assert.equal((await tool(api, 'run_trigger', { id: 'abcdef1234' })).isError, false);
   });
 
+  it('reads and acts through a mod: its service once connected, and what its page saved', async () => {
+    const { api, done } = fakeApi();
+    await tool(api, 'create_mod', { request: 'x' });
+    const mod = api.mods()[0]!;
+    done.length = 0;
+    const list = async () => JSON.parse((await tool(api, 'read_mod', { id: 'couts' })).text);
+    const names = (actions: { action: string }[]) => actions.map((each) => each.action);
+    assert.deepEqual([names((await list()).read_mod), names((await list()).act_on_mod), (await list()).saved], [['saved'], ['save'], ['tasks']]);
+    assert.match((await tool(api, 'read_mod', { id: 'couts', action: 'saved', args: { name: 'tasks' } })).text, /Call/);
+    assert.equal((await tool(api, 'act_on_mod', { id: 'couts', action: 'save', args: { name: 'tasks', value: [] } })).isError, false);
+    for (const args of [{ name: '../x', value: 1 }, { name: 'tasks' }, { name: 'tasks', value: 'x'.repeat(300_000) }]) assert.equal((await tool(api, 'act_on_mod', { id: 'couts', action: 'save', args })).isError, true);
+    Object.assign(mod, { connection: 'linear', connected: true, uses: null });
+    assert.equal((await tool(api, 'act_on_mod', { id: 'couts', action: 'move', args: { key: 'A-1' } })).isError, true, 'a key only its page uses');
+    Object.assign(mod, { connection: 'jira', uses: 'a'.repeat(16) });
+    assert.ok(names((await list()).act_on_mod).includes('set'));
+    assert.equal((await tool(api, 'act_on_mod', { id: 'couts', action: 'set', args: { key: 'A-1', field: 'Deliverable URL', value: 'https://x.y' } })).isError, false);
+    const refused = await tool(api, 'act_on_mod', { id: 'couts', action: 'move', args: { key: 'A-1', move: 'Review' } });
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /is required[\s\S]*Deliverable URL/);
+    assert.match((await tool(api, 'read_mod', { id: 'couts', action: 'me' })).text, /me-1/);
+    assert.equal((await tool(api, 'read_mod', { id: 'couts', action: 'set' })).isError, true, 'reading never writes');
+    assert.equal((await tool(api, 'read_mod', { id: 'nope' })).isError, true);
+    assert.deepEqual(done, ['save couts tasks []', 'call couts set {"key":"A-1","field":"Deliverable URL","value":"https://x.y"} acts', 'call couts move {"key":"A-1","move":"Review"} acts', 'call couts me {}']);
+    assert.ok(!toolsFor(BOT).some((each) => ['read_mod', 'act_on_mod'].includes(each.name)));
+  });
+
   it('makes, changes and deletes mods', async () => {
     const { api, done } = fakeApi();
     assert.equal((await tool(api, 'create_mod', { request: ' ' })).isError, true);
@@ -1170,7 +1426,7 @@ describe('the open-space MCP server', () => {
     const { api, preferences } = fakeApi();
     const shown = JSON.parse((await tool(api, 'get_settings')).text);
     // the language and the rail's mods are left out until chosen
-    assert.deepEqual(Object.keys(shown), [...MCP_SETTINGS.filter((key) => key !== 'language' && key !== 'railMods' && key !== 'tagRules' && key !== 'maxLive'), 'places']);
+    assert.deepEqual(Object.keys(shown), [...MCP_SETTINGS.filter((key) => key !== 'language' && key !== 'railMods' && key !== 'railShortcuts' && key !== 'railHidden' && key !== 'modSort' && key !== 'tagRules' && key !== 'maxLive'), 'places']);
     for (const key of ['roots', 'agentNote', 'permissionMode', 'automataFolder', 'claude', 'accountsBrowser', 'keptSites', 'journalFolder']) assert.ok(!(MCP_SETTINGS as readonly string[]).includes(key), key);
     for (const key of ['roots', 'agentNote', 'permissionMode', 'automataFolder', 'claude', 'accountsBrowser', 'keptSites', 'journalFolder', 'agents', 'defaultProvider']) assert.ok(!(MCP_SETTINGS as readonly string[]).includes(key), key);
     const command = await tool(api, 'update_settings', { settings: { agents: [{ id: 'acp-mine', name: 'Mine', command: 'agent --acp' }] } });
@@ -1180,6 +1436,8 @@ describe('the open-space MCP server', () => {
     assert.equal(refused.isError, true);
     assert.deepEqual(preferences().roots, []);
     assert.equal(preferences().timestamps, DEFAULT_PREFERENCES.timestamps, 'nothing changes when one key is refused');
+    assert.equal((await tool(api, 'update_settings', { settings: { nextAfterAnswer: true } })).isError, true, 'how the approvals follow one another is for the user alone');
+    assert.equal(preferences().nextAfterAnswer, DEFAULT_PREFERENCES.nextAfterAnswer);
     assert.equal((await tool(api, 'update_settings', { settings: { timestamps: true, autoPip: false } })).isError, false);
     assert.equal(preferences().timestamps, true);
     assert.equal(preferences().autoPip, false);
@@ -1572,7 +1830,7 @@ describe('the short tool list of an agent that sends every schema to its model',
     ];
     for (const [label, caller, session] of callers) {
       const { api } = onProviders(session ? { s1: session } : {});
-      assert.deepEqual(await listed(api, caller), toolsFor(caller, [], !!session?.provider), label);
+      assert.deepEqual(await listed(api, caller), toolsFor(caller, [], !!session?.provider, [], false, 'session' in caller), label);
       const init = (await rpc(api, caller, 'initialize')).json as { result: { capabilities: unknown } };
       assert.deepEqual(init.result.capabilities, { tools: { listChanged: false } }, label);
       const refused = answered(await find(api, ['notify'], caller));
@@ -1586,14 +1844,14 @@ describe('the short tool list of an agent that sends every schema to its model',
     const short = await listed(api);
     const everything = toolsFor(S1, [], true);
     const used = everything.map((each) => each.name).filter((name) => sessionToolNames.includes(name));
-    assert.ok(used.includes('set_pending') && used.length === 9, used.join(' '));
+    assert.ok(used.includes('set_pending') && used.length === 12, used.join(' '));
     assert.deepEqual(short.map((each) => each.name), [...used, 'find_tools']);
     assert.ok(JSON.stringify(short).length < JSON.stringify(everything).length / 5, `${JSON.stringify(short).length} of ${JSON.stringify(everything).length}`);
     const loader = short.at(-1)!;
     assert.deepEqual(loader.inputSchema.required, ['names']);
     assert.equal(loader.annotations?.readOnlyHint, true);
     for (const each of everything.filter((tool) => !used.includes(tool.name))) assert.match(loader.description, new RegExp(`\\b${each.name}\\b`));
-    for (const never of ['switch_browser', 'keep_signed_in', 'answer_permission', 'send_message', 'delegate', ...used]) assert.doesNotMatch(loader.description, new RegExp(`\\b${never}\\b`), never);
+    for (const never of ['switch_browser', 'keep_signed_in', 'use_mac_apps', 'connect_tool', 'answer_permission', 'delegate', ...used]) assert.doesNotMatch(loader.description, new RegExp(`\\b${never}\\b`), never);
     const init = (await rpc(api, S1, 'initialize')).json as { result: { capabilities: unknown } };
     assert.deepEqual(init.result.capabilities, { tools: { listChanged: true } });
   });
@@ -2028,6 +2286,201 @@ describe('scripts over MCP', () => {
     for (const name of ['create_trigger', 'update_trigger', 'create_pipeline', 'update_pipeline']) {
       assert.match(TOOLS.find((each) => each.name === name)!.description, /[Ss]cript.*in Atrium/, name);
     }
+  });
+});
+
+describe('the simulator tool', () => {
+  const drive = (api: OpenSpaceApi, args: Record<string, unknown>, caller: Caller = S1) => callTool(api, caller, 'simulator', args) as Promise<{ isError?: boolean; content: { type: string; text?: string; data?: string }[] }>;
+  const run = (api: OpenSpaceApi, args: Record<string, unknown>) => callTool(api, S1, 'simulator_app', args) as ReturnType<typeof drive>;
+  const read = (api: OpenSpaceApi, args: Record<string, unknown>) => callTool(api, S1, 'simulator_app_state', args) as ReturnType<typeof drive>;
+  const withSimulator = () => {
+    const { use, asked } = fakeSimulator();
+    return { api: { ...fakeApi().api, simulators: { offeredTo: (id: string) => id === 's1', use, apps: fakeApps().apps, settings: fakeSettings().settings } } satisfies OpenSpaceApi, asked };
+  };
+
+  it('launches the app, tells why it does not run, and reads its log', async () => {
+    const at = (apps: OpenSpaceApi['simulators']['apps']) => ({ ...fakeApi().api, simulators: { offeredTo: () => true, use: noSimulator, apps, settings: fakeSettings().settings } }) satisfies OpenSpaceApi;
+    const good = fakeApps(), ran = await run(at(good.apps), { action: 'launch' });
+    assert.ok(!ran.isError);
+    assert.match(ran.content[0].text!, /"state": "running"/);
+    assert.match((await read(at(good.apps), { action: 'log' })).content[0].text!, /info ready\n.*error no rando/);
+    assert.doesNotMatch((await read(at(good.apps), { action: 'log', level: 'error' })).content[0].text!, /ready/);
+    const failed = await run(at(fakeApps(true).apps), { action: 'launch' });
+    assert.equal(failed.isError, true);
+    assert.match(failed.content[0].text!, /Cannot find x/);
+    await run(at(good.apps), { action: 'close' });
+    assert.equal((await run(at(good.apps), { action: 'exec' })).isError, true);
+    assert.equal((await drive(at(good.apps), { action: 'launch' })).isError, true, 'the touches’ tool runs no code');
+    for (const action of ['log', 'state']) assert.equal((await run(at(good.apps), { action })).isError, true, 'what runs code does not read');
+    for (const action of ['launch', 'reload', 'close']) assert.equal((await read(at(good.apps), { action })).isError, true, 'what reads runs no code');
+    assert.deepEqual(good.asked, ['launch', 'stop']);
+    assert.equal((await run(at(good.apps), { action: 'launch', app: 'Other' })).isError, true);
+    await run(at(good.apps), { action: 'launch', app: 'randos' });
+    assert.deepEqual(good.asked.slice(2), ['choose .:expo', 'launch']);
+  });
+
+  it('answers in the time a client waits, and lets the build go on', async (context) => {
+    const { api } = withSimulator(), { apps } = fakeApps(), building = { ...apps.states().s1, phase: 'launching', step: 'compile' } as SimulatorApp;
+    let end = () => {};
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    const long = { ...api, simulators: { ...api.simulators, apps: { ...apps, look: () => building, states: () => ({ s1: building }), launch: () => new Promise<SimulatorApp>(() => {}), ended: () => ended } } } satisfies OpenSpaceApi;
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const launch = run(long, { action: 'launch' }), waited = read(long, { action: 'wait' });
+    context.mock.timers.tick(50_000);
+    for (const told of await Promise.all([launch, waited])) {
+      assert.ok(!told.isError);
+      assert.equal(told.content[0].text, st.simulator.stillBuilding);
+    }
+    const over = read(long, { action: 'wait' });
+    end();
+    assert.match((await over).content[0].text!, /"state": "launching"/);
+  });
+
+  it('leaves what changed on the screen to the answer that is still awaited', async (context) => {
+    const { api } = withSimulator(), { apps } = fakeApps(), running = { ...apps.states().s1, phase: 'running' } as SimulatorApp;
+    let end = () => {}, settled = 0;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    const use = { ...api.simulators.use, settle: async () => { settled += 1; return settled === 1 ? 'screen: Welcome' : 'screen: nothing changed'; } };
+    const long = { ...api, simulators: { ...api.simulators, use, apps: { ...apps, look: () => running, states: () => ({ s1: running }), launch: () => ended.then(() => running), ended: () => ended } } } satisfies OpenSpaceApi;
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const late = [run(long, { action: 'launch' }), read(long, { action: 'wait' }), read(long, { action: 'wait' })];
+    context.mock.timers.tick(50_000);
+    for (const told of await Promise.all(late)) assert.equal(told.content[0].text, st.simulator.stillBuilding);
+    const awaited = read(long, { action: 'wait' });
+    end();
+    assert.match((await awaited).content[0].text!, /screen: Welcome$/);
+    assert.equal(settled, 1);
+  });
+
+  it('says what is on the screen once the app runs, as data, and nothing of it when it does not', async () => {
+    const at = (apps: OpenSpaceApi['simulators']['apps']) => ({ ...withSimulator().api, simulators: { ...withSimulator().api.simulators, apps } }) satisfies OpenSpaceApi;
+    for (const action of ['launch', 'reload']) {
+      const told = (await run(at(fakeApps().apps), { action })).content[0].text!;
+      assert.match(told, /"running".*screen: stable$/s);
+      assert.ok(told.endsWith(`${st.simulator.screenIsData}\nscreen: stable`), action);
+    }
+    assert.doesNotMatch((await run(at(fakeApps(true).apps), { action: 'launch' })).content[0].text!, /screen/);
+  });
+
+  it('does not pass an app it did not launch off as closed', async () => {
+    const { api } = withSimulator(), { apps } = fakeApps(), idle = apps.states().s1;
+    const told = async (phase: SimulatorApp['phase']) => (await read({ ...api, simulators: { ...api.simulators, apps: { ...apps, states: () => ({ s1: { ...idle, phase } }) } } }, { action: 'state' })).content[0].text!;
+    for (const phase of ['idle', 'stopped'] as const) assert.ok((await told(phase)).includes(st.simulator.onlyLaunchedHere), phase);
+    assert.ok(!(await told('running')).includes(st.simulator.onlyLaunchedHere));
+  });
+
+  it('says how far a launch is, and makes up no time left', async () => {
+    const { api } = withSimulator(), { apps } = fakeApps(), idle = apps.states().s1;
+    const at = (more: Partial<SimulatorApp>) => ({ ...api, simulators: { ...api.simulators, apps: { ...apps, states: () => ({ s1: { ...idle, phase: 'launching', step: 'compile', since: Date.now() - 60_000, ...more } as SimulatorApp }) } } }) satisfies OpenSpaceApi;
+    const told = async (more: Partial<SimulatorApp>) => JSON.parse((await read(at(more), { action: 'state' })).content[0].text!) as Record<string, unknown>;
+    const known = await told({ built: 12, usual: { ms: 90_000, built: 40, whole: false } });
+    assert.deepEqual([known.elapsedSeconds, known.filesCompiled, known.usuallySeconds, known.aboutSecondsLeft], [60, 12, 90, 30]);
+    const first = await told({ usual: null });
+    assert.deepEqual([first.elapsedSeconds, first.usuallySeconds, first.aboutSecondsLeft], [60, undefined, undefined]);
+  });
+
+  it('sets the device for a test, all at once, and nothing when one value is wrong', async () => {
+    const { api } = withSimulator(), { settings, set } = fakeSettings();
+    const at = { ...api, simulators: { ...api.simulators, settings } } satisfies OpenSpaceApi;
+    const tune = (args: Record<string, unknown>, on: OpenSpaceApi = at) => callTool(on, S1, 'simulator_settings', args) as ReturnType<typeof drive>;
+    assert.equal((await tune({})).isError, true, 'no simulator is on');
+    await drive(at, { action: 'start' });
+    assert.match((await tune({})).content[0].text!, /"textSize": "large"/);
+    await tune({ appearance: 'dark', textSize: 'accessibility-large', place: '45.18, 5.72', permissions: { photos: 'denied' }, url: 'randos://1', notification: { title: 'a', body: 'b' } });
+    assert.deepEqual(set.map((each) => each.kind), ['appearance', 'textSize', 'place', 'permission', 'open', 'notify']);
+    set.length = 0;
+    for (const wrong of [{ appearance: 'dark', textSize: 'huge' }, { place: 'Grenoble' }, { permissions: { camera: 'granted' } }, { url: 'file:///etc/passwd' }, { url: '--help' }, { erase: true }, { permissions: 'photos' }, { notification: 'salut' }, { appearance: 'dark', notification: {} }]) assert.equal((await tune(wrong)).isError, true, JSON.stringify(wrong));
+    const planning = { ...at, sessions: () => [{ id: 's1', permissionMode: 'plan' }] as unknown as SessionInfo[] };
+    assert.equal((await tune({ appearance: 'dark' }, planning)).isError, true);
+    assert.ok(!(await tune({}, planning)).isError);
+    assert.deepEqual(set, []);
+    const refusing = { ...at, simulators: { ...at.simulators, settings: { ...settings, act: async (id: string, action: SimulatorSettingsAction) => { if (action.kind === 'notify') throw new Error('Source is not authorized.'); return settings.act(id, action); } } } } satisfies OpenSpaceApi;
+    const half = await tune({ appearance: 'dark', notification: { title: 'a' } }, refusing);
+    assert.equal(half.isError, true);
+    assert.ok(half.content[0].text!.includes('appearance') && half.content[0].text!.includes(st.simulator.pushRefused), 'told what was done, and why the rest was not');
+  });
+
+  it('is given to the sessions with an iOS app only', async () => {
+    assert.ok(!toolsFor(S1).some((each) => each.name.startsWith('simulator')));
+    const given = toolsFor(S1, [], false, [], true).filter((each) => each.name.startsWith('simulator'));
+    assert.deepEqual(given.map((each) => each.name), ['simulator', 'simulator_app', 'simulator_app_state', 'simulator_settings']);
+    assert.equal((given[2].annotations as { readOnlyHint: boolean }).readOnlyHint, true);
+    for (const each of given.filter(({ name }) => name !== 'simulator_app_state')) assert.equal((each.annotations as { openWorldHint: boolean }).openWorldHint, true, `${each.name} may reach the web`);
+    for (const caller of [EXTERNAL, BOT]) assert.ok(!toolsFor(caller, [], false, [], true).some((each) => each.name.startsWith('simulator')));
+    const { api } = withSimulator();
+    assert.equal((await drive(api, { action: 'devices' }, EXTERNAL)).isError, true);
+    assert.equal((await drive({ ...api, simulators: { ...api.simulators, offeredTo: () => false } }, { action: 'devices' })).isError, true);
+  });
+
+  it('says which system image a device lacks', async () => {
+    const { api } = withSimulator(), image = 'system-images;android-37.1;google_apis_playstore_ps16k;arm64-v8a';
+    const devices = async () => [{ udid: 'avd:Pixel_7', name: 'Pixel 7', version: 'Android 17', platform: 'android' as const, family: 'iphone' as const, broken: image, booted: false, sessionId: null, last: false }];
+    const told = await drive({ ...api, simulators: { ...api.simulators, use: { ...api.simulators.use, devices } } }, { action: 'devices' });
+    assert.ok(told.content[0].text!.includes(image));
+  });
+
+  it('starts the last device used by default, never another session’s', async () => {
+    const { api, asked } = withSimulator();
+    assert.equal((await drive(api, { action: 'touch', x: 1, y: 1 })).isError, true, 'none is live');
+    assert.match((await drive(api, { action: 'start', device: 'U2' })).content[0].text!, /iPhone 17/);
+    assert.equal((await drive(api, { action: 'start', device: 'Pixel' })).isError, true);
+    assert.deepEqual(asked, []);
+    assert.match((await drive(api, { action: 'start' })).content[0].text!, /"udid": "U1"/);
+    assert.deepEqual(asked, [['start', 's1', 'U1']]);
+  });
+
+  it('only looks in plan mode', async () => {
+    const { api, asked } = withSimulator();
+    const planning = { ...api, sessions: () => [{ id: 's1', permissionMode: 'plan' }] as unknown as SessionInfo[] };
+    await drive(api, { action: 'start' });
+    asked.length = 0;
+    for (const args of [{ action: 'start' }, { action: 'stop' }, { action: 'touch', x: 1, y: 1 }, { action: 'type', text: 'a' }, { action: 'home' }]) assert.equal((await drive(planning, args)).isError, true, args.action);
+    for (const action of ['devices', 'screenshot', 'elements', 'wait']) assert.ok(!(await drive(planning, { action })).isError, action);
+    for (const action of ['launch', 'reload', 'close']) assert.equal((await run(planning, { action })).isError, true, action);
+    for (const action of ['log', 'state']) assert.ok(!(await read(planning, { action })).isError, action);
+    assert.deepEqual(asked, []);
+  });
+
+  it('works on the device it names among its own, and puts another one beside', async () => {
+    const { api, asked } = withSimulator();
+    assert.equal((await drive(api, { action: 'start', beside: true })).content[0].text, st.simulator.noPlace, 'none to put it beside');
+    await drive(api, { action: 'start' });
+    asked.length = 0;
+    await drive(api, { action: 'start', device: 'U1', beside: true });
+    assert.deepEqual(asked, [['startBeside', 's1', 'U1']]);
+    asked.length = 0;
+    assert.equal((await drive(api, { action: 'start', device: 'iPhone 18 Pro 2', beside: true })).content[0].text, st.simulator.noDevice);
+    asked.length = 0;
+    await drive(api, { action: 'touch', ref: '@e2', device: 'iphone 18 pro' });
+    assert.deepEqual(asked, [['touchElement', 's1', '@e2', false]]);
+    asked.length = 0;
+    assert.equal((await drive(api, { action: 'touch', ref: '@e2', device: 'iPhone 17' })).content[0].text, st.simulator.notYours, 'another session’s');
+    assert.deepEqual(asked, []);
+  });
+
+  it('touches an element by its name, long when held, and says when it is gone', async () => {
+    const { api, asked } = withSimulator();
+    await drive(api, { action: 'start' });
+    asked.length = 0;
+    assert.match((await drive(api, { action: 'elements' })).content[0].text!, /@e2 Button/);
+    assert.equal((await drive(api, { action: 'touch', ref: '@e2' })).content[0].text, 'touched');
+    await drive(api, { action: 'touch', ref: '@e2', ms: 800 });
+    assert.deepEqual(asked, [['touchElement', 's1', '@e2', false], ['touchElement', 's1', '@e2', true]]);
+    assert.equal((await drive(api, { action: 'touch', ref: '@e9' })).content[0].text, st.simulator.elementGone);
+    asked.length = 0;
+    for (const ref of ['e2', '@e2; ls', '', 3]) assert.equal((await drive(api, { action: 'touch', ref })).isError, true, String(ref));
+    assert.deepEqual(asked, []);
+  });
+
+  it('takes its touches in the pixels of the picture it gives, inside it only', async () => {
+    const { api, asked } = withSimulator();
+    await drive(api, { action: 'start' });
+    asked.length = 0;
+    assert.deepEqual((await drive(api, { action: 'screenshot' })).content.map((each) => each.type), ['image', 'text']);
+    await drive(api, { action: 'touch', x: 230, y: 250, ms: 60_000 });
+    await drive(api, { action: 'swipe', x: 230, y: 750, toX: 230, toY: 250 });
+    assert.deepEqual(asked, [['touch', 's1', 0.5, 0.25, 5000], ['swipe', 's1', { x: 0.5, y: 0.75 }, { x: 0.5, y: 0.25 }, undefined]]);
+    for (const args of [{ action: 'touch', x: 461, y: 2 }, { action: 'touch', x: 3 }, { action: 'swipe', x: 1, y: 1 }, { action: 'type' }, { action: 'boot' }]) assert.equal((await drive(api, args)).isError, true, JSON.stringify(args));
   });
 });
 

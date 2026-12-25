@@ -1,6 +1,6 @@
 {
   "name": "open-space",
-  "version": "2.7.1",
+  "version": "2.14.2",
   "private": true,
   "description": "The ADE to run a whole team of coding agents: sessions, pipelines, automations and dashboards in one app.",
   "author": "Fantomiald",
@@ -66,6 +66,7 @@
     "node-pty": "^1.1.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "serve-sim": "0.1.50",
     "ws": "^8.22.0",
     "zod": "4.6.7",
     "zustand": "^5.0.15"

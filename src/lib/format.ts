@@ -36,6 +36,14 @@ export function formatDuration(ms: number): string {
   return hours < 24 ? duration.hours(hours, String(minutes % 60).padStart(2, '0')) : duration.days(Math.floor(hours / 24));
 }
 
+export function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000)), minutes = Math.floor(seconds / 60);
+  if (!minutes) return `${seconds} s`;
+  return minutes < 60 ? `${minutes} min ${String(seconds % 60).padStart(2, '0')}` : formatDuration(ms);
+}
+
+export const roundedMinutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`;
+
 /** A countdown, minutes and seconds: "4:32", "59:07". */
 export function formatCountdown(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));

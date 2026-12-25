@@ -95,7 +95,7 @@ mod tests {
     /// the permissions, sizes and places are those of the page
     #[test]
     fn lists_what_the_page_lists() {
-        let source = crate::ahead::page("shared/simulator-settings.ts");
+        let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/simulator-settings.ts"));
         for word in TEXT_SIZES.iter().map(|size| size.as_str()).chain(PERMISSIONS).chain(ANDROID_PERMISSIONS).chain(ROUTES) {
             assert!(source.contains(&format!("'{word}'")), "{word}");
         }

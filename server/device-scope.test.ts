@@ -36,6 +36,7 @@ const allowed: ClientMessage[] = [
   { t: 'stopTask', sessionId: 's1', taskId: 't1' },
   { t: 'rest', sessionId: 's1' },
   { t: 'wake', sessionId: 's1' },
+  { t: 'unread', sessionId: 's1' },
   { t: 'dismissPending', sessionId: 's1', id: 'p1' },
   { t: 'changes', sessionId: 's1' },
   { t: 'branches', cwd: '/work/app' },
@@ -67,6 +68,10 @@ const refused: ClientMessage[] = [
   { t: 'saveTeam', team: {} as never },
   { t: 'restoreTrigger', id: 'abcdef1234', at: 1 },
   { t: 'remoteControl', sessionId: 's1', enabled: true },
+  // the user's MCP servers: read, added, removed and signed in to from the computer
+  { t: 'tools' }, { t: 'addTool', tool: 'linear' }, { t: 'addServer', name: 'mine', url: 'https://mcp.example.com' }, { t: 'removeServer', name: 'linear' },
+  { t: 'connection', id: '0123456789abcdef', do: 'login' }, { t: 'nameConnection', id: '0123456789abcdef', label: 'Work' },
+  { t: 'serverLogin', name: 'linear', account: '' }, { t: 'serverLoginCancel', name: 'linear', account: '' }, { t: 'serverLogout', name: 'linear', account: '' },
 ];
 
 /** What each permission opens, as Settings > Devices promises it. */
@@ -76,7 +81,7 @@ const OPENS: Record<Exclude<DevicePermission, 'full'>, ClientMessage[]> = {
     { t: 'renameNote', name: 'a.md', newName: 'b.md' }, { t: 'searchNotes', query: 'x' },
   ],
   files: [{ t: 'listFolder', sessionId: 's1', folder: '' }, { t: 'readFile', sessionId: 's1', path: 'a.ts' }, { t: 'inspect', sessionId: 's1', view: 'mcp' }, { t: 'findPaths', id: 0, query: 'src', sessionId: 's1' }],
-  branches: [{ t: 'branch', sessionId: 's1', action: 'merge' }, { t: 'cleanBranches', cwd: '/work/app', branches: [] }, { t: 'forget', sessionId: 's1', branch: 'discard' }],
+  branches: [{ t: 'branch', sessionId: 's1', action: 'merge' }, { t: 'cleanBranches', cwd: '/work/app', branches: [] }, { t: 'forget', sessionId: 's1', branch: 'discard' }, { t: 'rewind', sessionId: 's1', before: 2, files: true }, { t: 'previewRewind', sessionId: 's1', before: 2 }, { t: 'undoRewind', sessionId: 's1' }, { t: 'retry', sessionId: 's1' }, { t: 'showVersion', sessionId: 's1', version: 0 }],
   triggers: [{ t: 'runTrigger', id: 'abcdef1234' }, { t: 'cancelTriggerRun', id: 'abcdef1234' }],
   preferences: [{ t: 'preferences', preferences: { timestamps: true, turnDuration: false } }],
 };
@@ -160,7 +165,7 @@ describe('the settings a linked device may change', () => {
   });
 
   it('never changes the settings a phone does not show', () => {
-    for (const preferences of [{ copyOnSelect: true }, { aquarium: false }, { reduceMotion: true }, { autoPip: false }]) {
+    for (const preferences of [{ copyOnSelect: true }, { aquarium: false }, { reduceMotion: true }, { autoPip: false }, { railHidden: ['tools'] }]) {
       assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
     }
   });
@@ -418,12 +423,35 @@ describe('a phone and the other computers linked to this one', () => {
   });
 });
 
+describe('the iOS simulator on a linked device', () => {
+  const messages: ClientMessage[] = [
+    { t: 'simulator', sessionId: 's1', action: { kind: 'home' } },
+    { t: 'simulatorInput', sessionId: 's1', input: { kind: 'touch', type: 'begin', x: 0.5, y: 0.5 } },
+    { t: 'simulatorApp', sessionId: 's1', action: { kind: 'launch' } },
+    { t: 'simulatorSettings', sessionId: 's1', action: { kind: 'erase' } },
+  ];
+
+  it('is watched, never touched, whatever is allowed but full access', () => {
+    for (const message of messages) {
+      assert.equal(deviceMay(message, NONE), false, message.t);
+      assert.equal(deviceMay(message, ALL), false, message.t);
+      assert.equal(deviceMay(message, FULL), true, message.t);
+    }
+    const seen: ServerMessage = { t: 'simulator', sessionId: 's1', simulator: null };
+    assert.deepEqual(forDevice(seen, NONE), seen);
+    const failed = { t: 'simulator', sessionId: 's1', simulator: { name: 'iPhone', phase: 'failed', failure: { reason: 'boot', detail: '/Users/me/Library' } } } as unknown as ServerMessage;
+    assert.ok(!JSON.stringify(forDevice(failed, ALL)).includes('/Users/me'), 'what simctl printed stays on the computer');
+    assert.equal(forDevice({ t: 'simulatorDevices', devices: [] }, ALL), null);
+    for (const message of [{ t: 'simulatorApp', sessionId: 's1', app: null }, { t: 'simulatorLog', sessionId: 's1', entries: [], cleared: true }, { t: 'installedApps', sessionId: 's1', apps: [] }, { t: 'simulatorElements', sessionId: 's1', udid: 'U', elements: [] }, { t: 'simulatorSettings', sessionId: 's1', settings: { appearance: null, contrast: null, textSize: null, place: null, bundleId: null, permissions: null } }] satisfies ServerMessage[]) assert.equal(forDevice(message, ALL), null, message.t);
+  });
+});
+
 describe('the Mac apps, from a linked device', () => {
   const stop: ClientMessage = { t: 'computerStop', sessionId: 's1' };
   const computerOnly: ClientMessage[] = [
     { t: 'computer', sessionId: 's1', action: 'on' },
-    { t: 'computer', sessionId: 's1', action: 'resume' },
     { t: 'computerAnswer', sessionId: 's1', cardId: 'c1', answer: 'allow' },
+    { t: 'computerForget', bundleId: 'com.apple.Notes' },
   ];
 
   it('can always be stopped, and is turned on or agreed to at the computer only, full access included', () => {

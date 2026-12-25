@@ -5,6 +5,9 @@ import { cut } from '../shared/activity.ts';
 import type { AttentionKind, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { FromMachine } from './machine-messages.ts';
 
+/** the notifications one machine may raise in a minute: the rest only show in the list */
+const MAX_PER_MINUTE = 20;
+
 /** what was last seen of a session: the requests that waited, the turns ended, whether it had failed */
 interface Seen { asked: ReadonlySet<string>; turns: number; state: SessionInfo['state']; stopped?: boolean }
 
@@ -40,6 +43,8 @@ export class MachineNotices {
   /** by machine, then by session; a machine not in it has said nothing yet since this computer started */
   private readonly machines = new Map<string, Map<string, Seen>>();
   private readonly tell: (machine: string, kind: AttentionKind, session: SessionInfo) => void;
+  /** when each machine last raised one, over the last minute */
+  private readonly told = new Map<string, number[]>();
 
   constructor(tell: (machine: string, kind: AttentionKind, session: SessionInfo) => void) {
     this.tell = tell;
@@ -69,6 +74,7 @@ export class MachineNotices {
   }
 
   forget(machine: string) {
+    this.told.delete(machine);
     this.machines.delete(machine);
   }
 
@@ -83,6 +89,14 @@ export class MachineNotices {
       ...(before.stopped && !counted ? { stopped: true } : {}),
     });
     const kind = started(before, session);
-    if (kind) this.tell(machine, kind, session);
+    if (kind && this.mayTell(machine)) this.tell(machine, kind, session);
+  }
+
+  private mayTell(machine: string): boolean {
+    const now = Date.now();
+    const recent = (this.told.get(machine) ?? []).filter((at) => now - at < 60_000);
+    const may = recent.length < MAX_PER_MINUTE;
+    this.told.set(machine, may ? [...recent, now] : recent);
+    return may;
   }
 }

@@ -1,4 +1,3 @@
-use atrium_core::ahead::{page, page_root};
 use rune::text::icon::icon_coverage;
 
 use super::*;
@@ -62,7 +61,7 @@ fn only_a_small_png_is_a_picture() {
 /// ships each one, without a script nor an outside address
 #[test]
 fn every_logo_of_the_page_is_here_as_it_is_there() {
-    let source = page("shared/tool-logos.ts");
+    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/tool-logos.ts"));
     let table = source.split_once("TOOL_LOGOS").and_then(|(_, rest)| rest.split_once("\n};")).expect("the logos").0;
     let table = table.split_once("= {").expect("the logos").1;
     let listed: Vec<(&str, &str)> = table.split([',', '\n']).filter_map(|one| one.trim().split_once(": ")).collect();
@@ -73,7 +72,7 @@ fn every_logo_of_the_page_is_here_as_it_is_there() {
         assert_eq!(logo.one_color, tint == "null" || ["sentry", "linear"].contains(&name), "{name}");
     }
     let mut seen = 0;
-    for file in std::fs::read_dir(page_root().join("public/tools")).expect("the logos") {
+    for file in std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join("public/tools")).expect("the logos") {
         let file = file.expect("a logo").path();
         let name = file.file_stem().expect("a name").to_string_lossy().into_owned();
         let shape = if name == "stripe-small" { svg!("stripe-small") } else { found(&name).expect(&name).shape };

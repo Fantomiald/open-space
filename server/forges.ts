@@ -16,6 +16,8 @@ export const CLI: Record<Forge, string> = { github: 'gh', gitea: 'gt' };
 export const MAX_PULL_REQUESTS = 20;
 /** How often the watched pull requests are read again. */
 export const PULL_REQUEST_POLL_MS = 60_000;
+/** a pull request nobody watches is read this often, for the user's notifications alone */
+const FOLLOW_EVERY_MS = 3 * 60_000;
 /** The longest a pull request whose reads fail waits before the next try. */
 const MAX_BACKOFF_MS = 30 * 60_000;
 const CLI_TIMEOUT_MS = 20_000;
@@ -108,7 +110,7 @@ export function forgeFor(host: string, statuses: readonly ForgeStatus[]): ForgeT
 /** What is read of a pull request each time. */
 export type PullRequestRead = Pick<PullRequestLink, 'number' | 'title' | 'url' | 'state' | 'checks' | 'review' | 'base' | 'head' | 'headSha' | 'changesAt'>;
 
-export const GH_FIELDS = 'number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName,headRefOid';
+export const GH_FIELDS = 'number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName,headRefOid,mergeable';
 export const GT_FIELDS = 'number,title,url,state,draft,merged,review_decision,reviews';
 
 const FAILED = new Set(['failure', 'error', 'timed_out', 'cancelled', 'action_required', 'startup_failure']);
@@ -170,6 +172,8 @@ export function fromGh(raw: unknown): PullRequestRead | null {
     checks: checksOf(checks), review: reviewOf(asString(raw.reviewDecision), reviews),
     ...branchesOf(asString(raw.baseRefName), asString(raw.headRefName)),
     ...newsMarks(asString(raw.headRefOid), reviews),
+    // UNKNOWN while GitHub works it out: what was known stays
+    ...(raw.mergeable === 'CONFLICTING' || raw.mergeable === 'MERGEABLE' ? { conflicts: raw.mergeable === 'CONFLICTING' } : {}),
   };
 }
 
@@ -330,8 +334,8 @@ function fail(cli: string): never { throw new Error(st.forges.unreadable(cli)); 
 
 // ── what changed ──
 
-export type PullRequestNews = 'checksPassed' | 'checksFailed' | 'approved' | 'changesRequested' | 'commented' | 'merged' | 'closed';
-type Watched = Pick<PullRequestLink, 'state' | 'checks' | 'review' | 'headSha' | 'changesAt'>;
+export type PullRequestNews = 'checksPassed' | 'checksFailed' | 'approved' | 'changesRequested' | 'commented' | 'conflicts' | 'merged' | 'closed';
+type Watched = Pick<PullRequestLink, 'conflicts' | 'state' | 'checks' | 'review' | 'headSha' | 'changesAt'>;
 
 const ended = (state: PullRequestState) => state === 'merged' || state === 'closed';
 const REVIEW_NEWS: Partial<Record<ReviewState, PullRequestNews>> = { approved: 'approved', changes_requested: 'changesRequested', commented: 'commented' };
@@ -349,6 +353,7 @@ export function pullRequestNews(before: Watched, after: Watched): PullRequestNew
   const askedAgain = after.review === 'changes_requested' && !!after.changesAt && after.changesAt !== before.changesAt;
   const review = after.review !== before.review || askedAgain ? REVIEW_NEWS[after.review] : undefined;
   if (review) news.push(review);
+  if (after.conflicts && !before.conflicts) news.push('conflicts');
   return news;
 }
 
@@ -357,6 +362,9 @@ const WAKES: ReadonlySet<PullRequestNews> = new Set(['checksFailed', 'changesReq
 
 /** The news the user is told on the chat too: what waits for them. */
 const FOR_THE_USER: ReadonlySet<PullRequestNews> = new Set(['merged', 'changesRequested', 'checksFailed']);
+
+/** The news shown on the computer and the phones for a pull request nobody drives: what waits for the user, or what they waited for. */
+const ON_THE_DESK: ReadonlySet<PullRequestNews> = new Set(['checksFailed', 'changesRequested', 'commented', 'approved', 'conflicts', 'closed']);
 
 // ── a session's pull requests ──
 
@@ -379,6 +387,11 @@ export interface PullRequestsDeps {
   log: (message: string, error?: unknown) => void;
   now?: () => number;
   followsAll?: () => boolean;
+  /** whether the pilot drives it alone (server/pilot.ts): it is read every minute, and the pilot acts in place of a wake */
+  driven?: (sessionId: string, url: string) => boolean;
+  drive?: (sessionId: string, url: string) => Promise<void>;
+  /** shows a news of any linked pull request on the computer and the phones; without it, only the watched ones are read */
+  show?: (sessionId: string, text: string) => void;
 }
 
 /** The pull requests linked to the sessions: linking, watching, and the reads of the watched ones. */
@@ -425,11 +438,20 @@ export class PullRequests {
     this.polling = true;
     try {
       const due = this.deps.sessions().filter((session) => session.state !== 'closed').flatMap((session) => (session.pullRequests ?? [])
-        .filter((link) => (link.watched || this.deps.followsAll?.()) && !ended(link.state) && this.deps.forges.isOn(link.forge)).map((link) => ({ sessionId: session.id, link })));
+        .filter((link) => (link.watched || this.deps.followsAll?.() || this.deps.driven?.(session.id, link.url) || (!!this.deps.show && this.now() - link.checkedAt >= FOLLOW_EVERY_MS)) && !ended(link.state) && this.deps.forges.isOn(link.forge)).map((link) => ({ sessionId: session.id, link })));
       for (const { sessionId, link } of due) await this.pollOne(sessionId, link);
     } finally {
       this.polling = false;
     }
+  }
+
+  /** Reads one linked pull request again now, after something was done to it. */
+  async refresh(sessionId: string, url: string) {
+    const link = (this.session(sessionId)?.pullRequests ?? []).find((each) => each.url === url);
+    if (!link) return;
+    const fresh = await this.deps.forges.read({ forge: link.forge, host: link.host }, link.repo, link.number);
+    const links = this.session(sessionId)?.pullRequests ?? [];
+    this.deps.setLinks(sessionId, links.map((each) => (each.url === url ? { ...each, ...fresh, url, watched: each.watched && !ended(fresh.state), checkedAt: this.now() } : each)));
   }
 
   private async pollOne(sessionId: string, link: PullRequestLink) {
@@ -449,12 +471,15 @@ export class PullRequests {
     // unwatched or unlinked while it was read
     const links = this.session(sessionId)?.pullRequests ?? [];
     const before = links.find((each) => each.url === link.url);
-    if (!before || (!before.watched && !this.deps.followsAll?.())) return;
+    const driven = this.deps.driven?.(sessionId, link.url) ?? false;
+    if (!before || (!before.watched && !driven && !this.deps.followsAll?.() && !this.deps.show)) return;
     const after: PullRequestLink = { ...before, ...fresh, url: before.url, watched: before.watched && !ended(fresh.state), checkedAt: this.now() };
     this.deps.setLinks(sessionId, links.map((each) => (each === before ? after : each)));
-    if (!before.watched) return;
-    const news = pullRequestNews(before, after);
-    if (!news.length) return;
+    if (driven) await this.deps.drive?.(sessionId, link.url).catch((error: unknown) => this.deps.log(`pull request ${link.url}: its pilot failed`, error));
+    if (driven) return;
+    const news = pullRequestNews(before, after), shown = news.filter((each) => ON_THE_DESK.has(each));
+    if (shown.length) this.deps.show?.(sessionId, st.forges.shown(after.number, after.repo, shown.map((each) => st.forges.news[each])));
+    if (!before.watched || !news.length) return;
     const summary = st.forges.summary(after.number, after.repo, news.map((each) => st.forges.news[each]), after.url);
     if (news.some((each) => WAKES.has(each))) {
       try {
@@ -483,7 +508,7 @@ export function parsePullRequestLinks(raw: unknown): PullRequestLink[] | undefin
     if (!parsePullRequestUrl(url) || url.length > 2000 || !PULL_REQUEST_STATES.has(state) || !CHECKS_STATES.has(checks) || !REVIEW_STATES.has(review)) return [];
     return [{
       forge, host, repo, number, url, title: title.slice(0, 300), state: state as PullRequestState, ...branchesOf(base, head), checks: checks as ChecksState, review: review as ReviewState,
-      ...(headSha ? { headSha: headSha.slice(0, 100) } : {}), ...(changesAt ? { changesAt: changesAt.slice(0, 100) } : {}),
+      ...(headSha ? { headSha: headSha.slice(0, 100) } : {}), ...(changesAt ? { changesAt: changesAt.slice(0, 100) } : {}), ...(item.conflicts === true ? { conflicts: true } : {}),
       watched: item.watched === true, checkedAt: Math.max(0, asNumber(item.checkedAt)),
     }];
   }).slice(-MAX_PULL_REQUESTS);

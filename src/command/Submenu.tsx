@@ -38,7 +38,7 @@ export function Submenu({ icon, label, title, children }: { icon: ReactNode; lab
   const openNow = () => {
     window.clearTimeout(timer.current);
     setOpen(true);
-    requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
+    requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus());
   };
 
   return (

@@ -96,7 +96,7 @@ Transitions base: 140ms cubic-bezier(.2,.7,.3,1). `:active` translateY(1px) (C:2
 | Bouton | min-height 1.5rem, padding 0 .5rem, radius 5px, .75rem/500 (small: padding 0 .4375rem, .6875rem) |
 | Actif (`aria-pressed|selected|checked=true`) | bg rgb(255 255 255/.075), box-shadow none, color --color-text |
 | Hover | color text (base) |
-| Variantes même look | onglets entête carte `.cp-detail__head .cp-tabs__list` (F:401-409: bg rgb(0 0 0/.2), padding 2px, gap 1px, radius .4375rem; bouton 1.5rem haut, min-w 1.625rem, padding 0 .3125rem, radius .3125rem, icône .9375rem, actif bg .075, couleur muted→text); tab question (F:458-460: bg .25, bouton 1.5rem, .75rem, radius 5px, actif .075); `.cp-tune__modes` (F:509-511: margin .125rem .25rem .25rem→(.125 .5 .375 rem après F:769), bouton 1.5rem radius 5px .75rem, actif .075); `.cp-browser__lanes` (F:617-619: bouton 1.5rem, .71875rem, radius 5px); `.cp-pipes__views` (P:288-291: padding 2px, gap 2px, radius .5rem, bg rgb(255 255 255/.04), bouton 1.75rem .8125rem/500 radius .375rem, actif .075); `.cp-pipes__switch-view` (P:307-309: 1.5rem, .78rem/500, padding 0 .625rem, radius .3125rem); inspecteur `.cp-pipes__tabs` (P:381-383: 1.5rem, .75rem/500, radius 5px, actif .075); rail mode `.cp-header__mode` (F:294-297: padding 2px, radius .5rem, bg rgb(0 0 0/.25), boutons 2rem carrés radius 8px, actif bg --panel-selected + color text, inactif icône opacity .55; ligne F:371 le met à rgb(255 255 255/.04) dans le bloc flottant) |
+| Variantes même look | tab question (F:458-460: bg .25, bouton 1.5rem, .75rem, radius 5px, actif .075); `.cp-tune__modes` (F:509-511: margin .125rem .25rem .25rem→(.125 .5 .375 rem après F:769), bouton 1.5rem radius 5px .75rem, actif .075); `.cp-browser__lanes` (F:617-619: bouton 1.5rem, .71875rem, radius 5px); `.cp-pipes__views` (P:288-291: padding 2px, gap 2px, radius .5rem, bg rgb(255 255 255/.04), bouton 1.75rem .8125rem/500 radius .375rem, actif .075); `.cp-pipes__switch-view` (P:307-309: 1.5rem, .78rem/500, padding 0 .625rem, radius .3125rem); inspecteur `.cp-pipes__tabs` (P:381-383: 1.5rem, .75rem/500, radius 5px, actif .075); rail mode `.cp-header__mode` (F:294-297: padding 2px, radius .5rem, bg rgb(0 0 0/.25), boutons 2rem carrés radius 8px, actif bg --panel-selected + color text, inactif icône opacity .55; ligne F:371 le met à rgb(255 255 255/.04) dans le bloc flottant) |
 | Onglets du panneau droit `.cp-work__tabs` | bouton height 1.75rem, padding 0 .5rem, radius 6px, .75rem/500, muted; hover bg .04 + text; actif bg .075 + text (F:565-571). **L'ancien soulignement accent (F:85-91) n'existe plus en focus** |
 | Filtres automates `.cp-autos__tabs button` | height 1.75rem, padding 0 .5rem, radius 6px, .75rem; hover .04; actif .075 (A:203-206); badge `check` = pastille 0.9375rem permission 16% |
 | `.cp-pipes__choices` (run) | non surchargé en focus: grid, padding 3px, boutons 1.625rem, .75rem/550, actif surface-raised + inset 1px border-strong (P:97-100) |
@@ -246,10 +246,19 @@ Aucun liseré sur les cartes de session, les messages assistant ou les listes de
 `.cp-detail__head`: align flex-start, padding-block .625rem.
 `.cp-detail__title`: flex, flex-wrap wrap, row-gap .5rem, min-height 1.75rem, `flex 1 1 auto`, align-content center.
 - Ligne 1: badge (point 0.875rem seul) + h2 nom + tags (`.cp-detail__tags` flex 0 1 auto, overflow hidden) + `.cp-detail__controls` **order 2, margin-left auto**.
-- Saut de ligne: `.cp-detail__title:has(> .cp-detail__line > *, > .cp-tabs)::after { content:''; order:5; flex-basis:100%; height:0 }`.
-- Ligne 2: `.cp-tabs` **order 6, margin-left 0**; `.cp-detail__line` **order 7, flex 1 1 0, min-width 0** (vide: display none). 
+- Saut de ligne: `.cp-detail__title:has(> .cp-detail__line > *)::after { content:''; order:5; flex-basis:100%; height:0 }`.
 - Le `order: 10` + `flex 1 1 100%` de F:740 est écrasé par F:853 (order 7, flex 1 1 0).
 - Point d'état: `.cp-badge` 0.875rem × 0.875rem, `.cp-badge__label` clip 1px (F:847-848); dans titre `::before` 6px.
+
+### En onglets (`open-tabs.css`, relevé du 23/12)
+| Élément | Valeurs |
+|---|---|
+| Barre `.cp-open-bar` | height 1.75rem, padding 0 .25rem 0 .5rem, gap --space-2; prend la ligne 1, le reste passe dessous (`[data-under]`) |
+| Onglet `.cp-open-tab` | height 1.75rem, radius --radius-md, max 11.5rem, au moins `--tab-min` (88 px, moins si le nom est court, 160 px pendant un renommage); texte --text-sm/500 muted, survol --tint-1, ouvert --tint-3 + text; croix 1.25rem en absolu, visible au survol; provisoire en italique |
+| Groupes `.cp-open-tabs__group`, `__tabs` | `display: contents`: tous les onglets rétrécissent dans la barre, aucun sous `--tab-min`; filet 1px × 1rem --tint-3, marge .375rem |
+| Nom de section `.cp-open-tabs__section` | --text-xs/500 muted, 8.75rem au plus, cède après les onglets; replié: nombre --text-2xs et icône d'état |
+| État `.cp-status-mark` | icône .875rem à `--status-tone` (permission, reply, error, work), muted en pause |
+| « +N » et menus `.cp-open-tabs__list` | 18.75rem, 30rem ou 70vh de haut au plus; titres --text-2xs/500 muted (la section des onglets); dossier 7rem au plus, remplacé par la machine et depuis quand si elle est hors ligne |
 
 ## 13. États vides, toasts, skeletons
 - Vide `.cp-empty` (F:549-552; base C:333 border 1px dashed border-strong, radius 8px, padding 1rem): border 0, justify-items center; icône 2.5rem carré radius 8px bg #1b1c1f inset .11 color text-secondary; titre .8125rem/600; p max-width 18rem .75rem/1.5. `.cp-empty-state` base: centré padding 2.5rem 1rem, gap .75rem.

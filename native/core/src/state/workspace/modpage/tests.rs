@@ -629,12 +629,12 @@ fn an_agent_that_acted_through_the_mod_has_its_pages_refresh() {
     let mut window = window_on(with_service(Some("one")));
     window.server(json!({ "t": "modStore", "id": ID, "name": MOD_ACTED, "value": 5 }));
     assert_eq!(window.told(), [json!({ "openSpace": "store", "name": MOD_ACTED, "value": 5 })]);
-    assert!(crate::ahead::page("public/mod-kit/kit.js").contains(&format!("'{MOD_ACTED}'")), "the name the kit waits for");
+    assert!(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../public/mod-kit/kit.js")).contains(&format!("'{MOD_ACTED}'")), "the name the kit waits for");
 }
 
 #[test]
 fn every_message_of_the_kit_of_main_is_known() {
-    let kit = crate::ahead::page("public/mod-kit/kit.js");
+    let kit = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../public/mod-kit/kit.js"));
     let kinds: std::collections::BTreeSet<&str> = kit.split("say({ kind: '").skip(1).filter_map(|rest| rest.split('\'').next()).collect();
     assert!(kinds.contains("call") && kinds.contains("draft-session") && kinds.len() > 12, "{kinds:?}");
     for kind in kinds {

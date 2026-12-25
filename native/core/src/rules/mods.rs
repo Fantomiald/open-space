@@ -84,7 +84,7 @@ mod tests {
     /// names each icon once, and the guide of the mods lists them all
     #[test]
     fn knows_each_icon_of_the_guide() {
-        let guide = crate::ahead::page("public/mod-kit/GUIDE.md");
+        let guide = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../public/mod-kit/GUIDE.md"));
         let listed: Vec<&str> = guide.split("`icon` (un parmi `").nth(1).and_then(|rest| rest.split('`').next()).expect("the list").split(' ').collect();
         assert_eq!(crate::rules::once(listed.iter().map(|&icon| icon.to_owned())), listed);
         assert!(listed.len() > 100 && listed.iter().all(|icon| !matches!(ModIcon::from(*icon), ModIcon::Other(_))));

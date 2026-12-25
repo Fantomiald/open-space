@@ -234,7 +234,7 @@ pub(super) fn copied(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
 /// The way back from the thread of an agent to the conversation.
 pub(super) fn back(app: &Atrium, session: &str) -> El {
     let of = session.to_owned();
-    let back = Button::new("thread-back", t().focus.tabs.thread).tone(Tone::Quiet).icon(icons::back());
+    let back = Button::new("thread-back", t().focus.panel_chat).tone(Tone::Quiet).icon(icons::back());
     let back = back.on_press(move |app: &mut Atrium, _: &mut Tx| super::show_agent(app, &of, None));
     row().px(sizes::SPACE_3).pt(sizes::SPACE_2).child(back.build(&app.look.theme))
 }

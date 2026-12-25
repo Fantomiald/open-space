@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { newPilot } from '../shared/git.ts';
 import type { ClientMessage, LoggedEvent, OfficeEvent, SessionInfo } from '../shared/protocol.ts';
 import { computerScope } from './computer-scope.ts';
 import { session } from './fixtures/stand-in-machine.ts';
@@ -29,7 +30,7 @@ const FULL: SessionInfo = session('s1', {
   permissions: [{ requestId: 'r1', who: 'chef', tool: 'Bash', detail: 'ls', canAlways: true, always: ['ls'], questions: [{ question: 'Which?', header: 'h', options: [{ label: 'a', description: 'b' }], multiSelect: false, hint: 'x' }], secrets: ['TOKEN'], declinable: true, diff: { path: 'a', created: false, added: 1, removed: 0, hunks: [{ oldStart: 1, newStart: 1, lines: ['+a'] }], truncated: true }, reason: 'why', cause: 'rule' }],
   secrets: ['TOKEN'], inheritedSecrets: ['TOKEN'], project: '/r', spawned: true, fromRun: true, strictModes: true, restWhenDone: true,
   subagents: [{ id: 'a1', name: 'n', type: 't', task: 'do' }], workers: [{ id: 'w1', name: 'n', worker: 'codex', kind: 'review', since: 1 }], background: [{ id: 'b1', description: 'd', kind: 'shell' }],
-  scheduled: 1, pausedUntil: 2, pausedCrons: 1, lastWords: 'bye', result: { text: 'ok', turn: 1 }, error: 'e', turnFailed: true, seenSeq: 1, conversationId: 'c1', context: { used: 1, max: 2 }, agentCostUsd: 0.5,
+  scheduled: 1, pausedUntil: 2, pausedCrons: 1, lastWords: 'bye', result: { text: 'ok', turn: 1 }, error: 'e', turnFailed: true, signedOut: true, seenSeq: 1, unread: true, conversationId: 'c1', context: { used: 1, max: 2 }, agentCostUsd: 0.5,
   cache: { requests: [{ at: 1, model: 'm', fast: true, read: 1, write: 1, uncached: 1, output: 1, ttl: '5m', rebuild: 'idle', rebuildUsd: 0.1 }], totals: { requests: 1, read: 1, write: 1, uncached: 1, output: 1, rebuilds: 1, rebuildUsd: 0.1 } },
   remote: { url: '', state: 'connecting' }, chrome: { url: 'https://example.com', title: 't', at: 1, picture: { name: HASH, url: 'https://example.com', at: 1 } }, suggestion: 'go', accountsBrowser: 'shared', account: 'work',
   provider: 'codex', providerConversations: { codex: 'c' }, providerSeen: { claude: 1, codex: 2 }, providerModels: { codex: 'm' }, providerOptions: { codex: { effort: 'high' } }, agentOptions: [{ id: 'effort', name: 'Effort', category: 'thought_level', current: 'high', values: [{ id: 'low', name: 'Low', description: 'd' }, { id: 'high', name: 'High' }] }], commands: [{ name: 'x', description: 'd', argumentHint: 'a', aliases: ['y'] }],
@@ -59,6 +60,33 @@ describe('what a machine sends the laptop', () => {
     assert.deepEqual(through({ t: 'browser', sessionId: 's1', lane: 0, browser: null }), { t: 'browser', sessionId: `${M}_s1`, lane: 0, browser: null });
     const question = { id: 'q1', account: '', direction: 'away', resetsAt: null, sessions: ['s1'], answer: 'wait', agent: 'codex' };
     assert.deepEqual(through({ t: 'limitQuestions', questions: [question] }), { t: 'limitQuestions', questions: [{ ...question, id: `${M}_q1`, sessions: [`${M}_s1`] }], machine: M });
+  });
+
+  it('tells the Git panel whole, its links to the web only', () => {
+    const file = { path: 'a.ts', status: 'modified', added: 1, removed: 0, patch: '@@', mine: true, by: 'Ada', truncated: true };
+    const repo = { root: '/r', name: 'r', branch: 'x', base: 'main', onBase: false, behind: 1, unpushed: 2, published: true, remote: { host: 'github.com', repo: 'a/b' }, operation: 'merge', files: [file], more: 0, commits: [{ sha: 'abc1234', subject: 's', author: 'a', at: 1, pushed: false }] };
+    const url = 'https://github.com/a/b/pull/1', at = { t: 'pr', sessionId: 's1', url };
+    const detail = {
+      url, number: 1, host: 'github.com', repo: 'a/b', title: 't', body: 'b', state: 'open', author: 'a', viewer: 'v', mine: true, canWrite: true, base: 'main', head: 'x', headSha: 'abc1234', conflicts: false, computing: false, held: false, needsReview: true,
+      checks: [{ name: 'ci', state: 'failure', url, job: '1', run: '2', redOnBase: true }], threads: [{ id: 'T', path: 'a.ts', line: 3, side: 'new', resolved: false, outdated: true, trusted: true, url, comments: [{ id: 1, author: 'n', bot: true, body: 'x', at: 1 }] }],
+      reviewers: [{ login: 'n', state: 'approved' }], methods: ['squash'], added: 1, removed: 0, files: 1, root: '/r', readAt: 1,
+    };
+    const pilot = { ...newPilot(), verdicts: { T: { verdict: 'fix', title: 'x', heard: 1 } }, choices: { T: 'a' }, fix: { status: 'ready', items: ['T'], from: 'abc', at: 1, replies: { T: 'ok' }, commits: ['d'], files: 1, auto: true }, points: [{ id: 'p', path: '', line: null, text: 't' }], heads: ['abc'], method: 'squash' };
+    const messages = [
+      { t: 'git', sessionId: 's1', state: { repos: [repo], outside: ['/x'], points: [{ id: 'p', path: 'a.ts', line: 1, text: 't', root: '/r' }], reviewing: false } }, { t: 'gitStale', sessionId: 's1' },
+      { t: 'gitFiles', sessionId: 's1', root: '/r', range: { kind: 'commit', sha: 'abc1234' }, files: [file] }, { ...at, detail, pilot }, { ...at, pilot, error: 'no' }, { t: 'prFiles', sessionId: 's1', url, files: [file] },
+    ];
+    for (const message of messages) assert.deepEqual(through(message), { ...message, sessionId: `${M}_s1` });
+    for (const outcome of [{ ok: true, url }, { ok: false, why: 'no', refused: 'push', conflict: ['a'] }]) assert.deepEqual(through({ t: 'gitDone', id: 'g1', outcome }), { t: 'gitDone', id: 'g1', outcome, machine: M });
+    assert.equal(through({ ...at, url: 'javascript:alert(1)', pilot }), null);
+    const planted = through({ ...at, detail: { ...detail, checks: [{ name: 'ci', state: 'failure', url: 'javascript:alert(1)' }] }, pilot })!.detail as { checks: unknown[] };
+    assert.deepEqual(planted.checks, [{ name: 'ci', state: 'failure' }]);
+    assert.deepEqual(toMachine(M, { t: 'git', sessionId: `${M}_s1` }), { t: 'git', sessionId: 's1' });
+  });
+
+  it('never tells of the apps of that Mac, nor turns them on there', () => {
+    for (const message of [{ t: 'computer', sessionId: 's1', computer: null }, { t: 'computerApps', apps: [] }, { t: 'tools', state: {} }]) assert.equal(fromMachine(M, message), null);
+    for (const message of [{ t: 'computer', sessionId: `${M}_s1`, action: 'on' }, { t: 'computerAnswer', sessionId: `${M}_s1`, cardId: 'c', answer: 'allow' }] as const) assert.equal(toMachine(M, message), null);
   });
 
   it('is nothing for a type not listed, or for what is not a message', () => {
@@ -227,6 +255,14 @@ describe('what a machine sends the laptop', () => {
       { k: 'compact', auto: true, before: 2, after: 1, idle: true }, { k: 'cleared' }, { k: 'note', text: 't' }, { k: 'branch', what: 'merged', branch: 'b', base: 'main', behind: 1 }, { k: 'state', state: 'work', reason: 'r' },
     ];
     assert.deepEqual(events(...all), all);
+  });
+
+  it('keeps a result card and what its checks wrote, and nothing it was not told of', () => {
+    const output = { lines: ['a'], total: 90, end: ['z'], tests: { passed: 2, failed: 0 } };
+    const card = { k: 'files', who: 'chef', caption: 'c', files: [], result: { title: 'c', labels: [], checks: [{ command: 'npm test', label: 'Tests', status: 'passed', output, fixed: true }, { command: 'x', status: 'unseen' }] } };
+    const done = { k: 'act_done', who: 'chef', id: 'i', ok: true, output };
+    assert.deepEqual(events(card, done), [card, done]);
+    assert.deepEqual(events({ ...card, result: { title: 'c', labels: [], checks: [{ command: 'x', status: 'toString' }] } }), [{ k: 'files', who: 'chef', caption: 'c', files: [] }]);
   });
 });
 

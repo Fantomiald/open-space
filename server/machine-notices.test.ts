@@ -10,7 +10,7 @@ import { Machines } from './machines.ts';
 import { notificationText } from './notifier.ts';
 import { pushPayload } from './push.ts';
 
-const TIMING = { pingMs: 30, deadMs: 1000, minRetryMs: 5, maxRetryMs: 40 };
+const TIMING = { pingMs: 30, deadMs: 120, minRetryMs: 5, maxRetryMs: 40 };
 
 let folder: string, id: string;
 let machine: StandIn;
@@ -148,6 +148,14 @@ describe('a session of a machine that starts to wait', () => {
       assert.equal(payload.requestId, undefined);
       assert.match(JSON.stringify(payload), /box · Fix the login/);
     }
+  });
+
+  it('raises a bounded number at once, however many sessions a machine makes up', async () => {
+    for (let index = 0; index < 60; index++) {
+      machine.raw(JSON.stringify({ t: 'session', session: session(`n${index}`, { state: 'perm', permissions: [prompt(`r${index}`)] }) }));
+    }
+    await until(() => relays.session(`${id}_n59`));
+    assert.equal(told.length, 20);
   });
 
   it('forgets a machine that is removed', async () => {

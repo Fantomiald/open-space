@@ -610,7 +610,7 @@ mod tests {
     /// says everything in both languages, with something to ask
     #[test]
     fn says_everything_in_both_languages() {
-        let source = crate::ahead::page("shared/tools.ts");
+        let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/tools.ts"));
         for tool in TOOLS {
             for words in [tool.name, tool.line, tool.about] {
                 assert!(!words.fr.trim().is_empty() && !words.en.trim().is_empty(), "{}", tool.id);

@@ -8,7 +8,6 @@ Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyc
 | `app` | the window: `screens/<screen>`, `desktop/<subject>` (the side of the system), `theme`, `kit`, `icons`, `sound`, `keys`, `access` |
 | `tools/serve.ts` | a throwaway server with made up data, two pipelines, a demo mod and changed files in its first conversation |
 | `tools/pictures.ts` | pictures of the page and of the window side by side |
-| `tools/ahead.ts` | the sources of the commit of main the window is ahead on |
 | `tools/tests-carried.ts` | the titles of the page's tests that no Rust test bears |
 | `tools/convert-words.ts` | writes `core/src/words` from `src/i18n`, the only source of the words: run it after a change there, the tests fail until then |
 
@@ -69,10 +68,6 @@ node native/tools/pictures.ts --place conversation --out <folder>
 ```
 
 The places are in `PLACES` of [tools/pictures.ts](tools/pictures.ts): a screen written in the window adds there what brings the window to it.
-
-Until main is merged in, the window is ahead of this branch's page. [main-ahead.txt](main-ahead.txt) names main's commit, and [tools/ahead.ts](tools/ahead.ts) writes its sources once in `target/main/` (the commit has to be in the clone).
-A test reads them with `atrium_core::ahead::page("src/...")` or `page_root()`; `serve.ts --ahead` and `pictures.ts --ahead` show main's page.
-They run on this branch's `node_modules`, so a page that needs a new dependency does not build.
 
 `headless.sh` builds a release with Rune's headless tools and runs it in a sandbox that cannot reach the window server. Use it rather than `cargo run`, which opens a window: a release build without those tools ignores Rune's headless flags, which is why the program refuses `--shot` and `--tree` there.
 

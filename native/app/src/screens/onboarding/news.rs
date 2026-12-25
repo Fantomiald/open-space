@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use atrium_core::state::accounts::whats_new::{MinorNotes, RELEASES, capture_of, parse_changelog, release_to_show};
-use atrium_core::state::desk::Click;
 use atrium_core::state::desk::SettingsSection;
+use atrium_core::state::desk::{AddonsPage, Click};
 use atrium_core::state::{Change, store};
 use atrium_core::words::t;
 use rune::{Cursor, Cx, El, ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, el, row, text};
@@ -57,7 +57,6 @@ struct Item {
 
 struct Release {
     title: &'static str,
-    thanks: &'static str,
     /// the first is what the picture shows
     items: Vec<Item>,
 }
@@ -65,18 +64,19 @@ struct Release {
 /// A release of `RELEASES`: the last one only.
 fn told(release: &str) -> Option<Release> {
     let words = &t().showcase.whats_new;
-    let news = &words.releases._2_7;
+    let news = &words.releases._2_14;
     let items = &news.items;
-    let live = Action { name: words.actions.live_sessions, opens: |desk| desk.open_settings(true, Some(SettingsSection::Sessions), Some("maxLive")) };
-    let automata = Action { name: words.actions.automata, opens: |desk| desk.open_automata(true, None, None, false) };
-    (release == "2.7").then(|| Release {
+    let tabs = Action { name: words.actions.session_tabs, opens: |desk| desk.open_settings(true, Some(SettingsSection::Office), Some("sessionLayout")) };
+    let shortcuts = Action { name: words.actions.shortcuts, opens: |desk| desk.open_settings(true, Some(SettingsSection::Shortcuts), None) };
+    let mods = Action { name: words.actions.mods, opens: |desk| desk.open_addons(Some(AddonsPage::Mods)) };
+    (release == "2.14").then(|| Release {
         title: news.title,
-        thanks: news.thanks,
         items: vec![
-            Item { id: "live", icon: icons::crew(), title: items.live.title, text: items.live.text, action: Some(live) },
-            Item { id: "kept", icon: icons::pin(), title: items.kept.title, text: items.kept.text, action: None },
-            Item { id: "webhooks", icon: icons::webhook(), title: items.webhooks.title, text: items.webhooks.text, action: Some(automata) },
-            Item { id: "wakes", icon: icons::clock(), title: items.wakes.title, text: items.wakes.text, action: None },
+            Item { id: "tabs", icon: icons::columns(), title: items.tabs.title, text: items.tabs.text, action: Some(tabs) },
+            Item { id: "next", icon: icons::message(), title: items.next.title, text: items.next.text, action: Some(shortcuts) },
+            Item { id: "rail", icon: icons::rail(), title: items.rail.title, text: items.rail.text, action: None },
+            Item { id: "simulator", icon: icons::phone(), title: items.simulator.title, text: items.simulator.text, action: None },
+            Item { id: "icons", icon: icons::mods(), title: items.icons.title, text: items.icons.text, action: Some(mods) },
         ],
     })
 }
@@ -211,8 +211,7 @@ fn news(app: &Atrium, name: &str, release: Release, narrow: bool, theme: &Theme)
         }
     }
     let items = col().role("list").w_full().gap(8.0).children(lines.into_iter().map(|line| row().w_full().gap(8.0).items_stretch().children(line)));
-    let thanks = (!release.thanks.is_empty()).then(|| text(release.thanks).font(sizes::SMALL).color(c.text_muted).wrap());
-    col().gap(16.0).child(shot).child(head).child(items).children(thanks)
+    col().gap(16.0).child(shot).child(head).child(items)
 }
 
 /// The changelog, the versions of a minor together, the last one open.

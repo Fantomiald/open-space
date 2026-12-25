@@ -8,12 +8,12 @@ import type { LoggedEvent } from '../shared/protocol.ts';
 import { CAPABILITIES } from '../shared/capabilities.ts';
 import { session, standInMachine, until, type StandIn } from './fixtures/stand-in-machine.ts';
 import { st } from './i18n/index.ts';
-import { MachineLink } from './machine-link.ts';
+import { MachineLink, MAX_SESSIONS } from './machine-link.ts';
 import type { FromMachine } from './machine-messages.ts';
 import { Machines } from './machines.ts';
 
-/** a silent link is dead after a second here, 20 s for real: less, and a busy computer looks like a dead one */
-const TIMING = { pingMs: 30, deadMs: 1000, minRetryMs: 5, maxRetryMs: 40 };
+/** a silent link is dead after 120 ms here, 20 s for real */
+const TIMING = { pingMs: 30, deadMs: 120, minRetryMs: 5, maxRetryMs: 40 };
 
 let folder: string, file: string, id: string;
 let machine: StandIn;
@@ -152,7 +152,7 @@ describe('the link to a machine', () => {
     send('next');
     await until(() => machine.applied.length === 1);
     assert.deepEqual(machine.applied, ['next']);
-    assert.deepEqual(got.filter((message) => message.t === 'toast'), [{ t: 'toast', kind: 'error', text: st.machines.notArrived('box'), machine: id }]);
+    assert.deepEqual(got.filter((message) => message.t === 'toast'), [{ t: 'toast', kind: 'error', text: st.machines.notArrived('box'), machine: id, back: [{ sessionId: own('s1'), text: 'lost' }] }]);
   });
 
   it('a session asked for and lost with the run of the machine is named, for the page that waits for it', async () => {
@@ -165,7 +165,34 @@ describe('the link to a machine', () => {
     machine.swallow(false, false);
     await back(before);
     await until(() => got.some((message) => message.t === 'toast'));
-    assert.deepEqual(got.filter((message) => message.t === 'toast'), [{ t: 'toast', kind: 'error', text: st.machines.notArrived('box'), machine: id, ref: 'asked-1' }]);
+    assert.deepEqual(got.filter((message) => message.t === 'toast'), [{ t: 'toast', kind: 'error', text: st.machines.notArrived('box'), machine: id, ref: 'asked-1', back: [{ sessionId: own('s1'), text: 'lost too' }] }]);
+  });
+
+  it('back too long after, does not act on what was asked before, and says so', async () => {
+    link = new MachineLink({ machines, id, version: '2.6.2', dial: machine.dial, timing: { ...TIMING, staleMs: 1 }, onMessage: (message) => got.push(message) });
+    await until(() => link.state === 'online', 'online');
+    const before = machine.connections;
+    machine.swallow(true, true);
+    send('of last night');
+    await until(() => link.state === 'offline', 'found dead');
+    machine.swallow(false, false);
+    await back(before);
+    await until(() => got.some((message) => message.t === 'toast'));
+    send('of this morning');
+    await until(() => machine.applied.length === 1);
+    assert.deepEqual(machine.applied, ['of this morning']);
+  });
+
+  it('hears of a bounded number of sessions, those known still kept up to date', async () => {
+    link = new MachineLink({ machines, id, version: '2.6.2', dial: machine.dial, timing: { ...TIMING, pingMs: 1000, deadMs: 10_000 }, onMessage: (message) => got.push(message) });
+    await until(() => link.state === 'online', 'online');
+    const heard = () => got.flatMap((message) => (message.t === 'session' ? [message.session] : []));
+    for (let from = 0; from < MAX_SESSIONS + 50; from += 150) {
+      for (let index = from; index < from + 150; index++) machine.raw(JSON.stringify({ t: 'session', session: session(`n${index}`) }));
+      machine.raw(JSON.stringify({ t: 'session', session: session('s1', { title: `after ${from}` }) }));
+      await until(() => heard().at(-1)?.title === `after ${from}`);
+    }
+    assert.equal(new Set(heard().map((each) => each.id)).size, MAX_SESSIONS);
   });
 
   it('while the machine is away, takes nothing: the page keeps the text', async () => {

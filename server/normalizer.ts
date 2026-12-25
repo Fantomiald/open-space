@@ -15,7 +15,8 @@ import { asArray, asJson, asNumber, asString, isJson, type Json } from './json.t
 import { addTokens, costOf, isPriced, modelKey, NO_TOKENS, totalTokens, type Tokens } from '../shared/usage.ts';
 import { answerUsage, TRAIL_IDS } from './usage.ts';
 
-export interface TurnResult { ok: boolean; text: string; ms: number }
+/** `answered`: the model answered in it; `signedOut`: it failed because the account's sign-in was refused (expired, revoked) */
+export interface TurnResult { ok: boolean; text: string; ms: number; answered?: true; signedOut?: true }
 
 /** `socket`: where other Claude Code sessions reach this one ("/tmp/cc-socks/<pid>.sock"; their SendMessage calls write "uds:" before it). */
 /** `conversationId`: the conversation Claude Code goes on with (a new one after /clear) */
@@ -76,7 +77,7 @@ export function chromeSight(content: unknown): ChromeSight | null {
 }
 
 /** What a session on an agent says of a picture its agent made (server/workers/acp-session.ts), when it is well formed. */
-function generatedOf(value: unknown): GeneratedPicture | undefined {
+export function generatedOf(value: unknown): GeneratedPicture | undefined {
   const generated = asJson(value);
   if (!isWorkerCli(generated.by)) return undefined;
   const width = asNumber(generated.width);
@@ -231,6 +232,8 @@ export class Normalizer {
   private lastLimit: LimitHit = NO_LIMIT;
   /** the limit was already told for the turn under way */
   private limitTold = false;
+  /** Claude refused the account's sign-in in the turn under way */
+  private signInRefused = false;
   /** the session's own agent's answers already told (onAnswer) */
   private answered = new Set<string>();
   /** when the session's own agent was last given something to answer (a message, a tool result), until its next answer */
@@ -279,6 +282,9 @@ export class Normalizer {
         // `limit`: an ACP agent at its own quota (server/workers/acp-session.ts), whatever its words
         if (message.is_error && (LIMIT_TEXT.test(asString(message.result)) || message.limit === true)) this.tellLimit();
         this.limitTold = false;
+        const signedOut = message.is_error === true && (this.signInRefused || message.api_error_status === 401);
+        this.signInRefused = false;
+        const answered = this.answeredInTurn;
         // what was given to answer was answered (or was a command with no request): a turn Claude Code starts next is its own.
         // After an answer, what is still asked was sent once the turn's last answer: it keeps its time.
         if (!this.answeredInTurn) this.askedAt = null;
@@ -288,6 +294,7 @@ export class Normalizer {
         this.settle(asJson(message.modelUsage));
         this.options.onResult({
           ok: !message.is_error && message.subtype === 'success', text: asString(message.result), ms: asNumber(message.duration_ms),
+          ...(answered ? { answered: true as const } : {}), ...(signedOut ? { signedOut: true as const } : {}),
         });
         break;
       }
@@ -570,6 +577,7 @@ export class Normalizer {
   private assistant(message: Json) {
     const who = asString(message.parent_tool_use_id) || 'chef';
     if (who === 'chef' && message.error === 'rate_limit' && LIMIT_TEXT.test(textOf(asJson(message.message).content))) this.tellLimit();
+    if (who === 'chef' && message.error === 'authentication_failed') this.signInRefused = true;
     // what this answer was given to read is the context as it stands (cache included); a sub-agent has its own
     const usage = asJson(asJson(message.message).usage);
     this.spend(asJson(message.message), usage);

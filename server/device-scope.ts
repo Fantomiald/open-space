@@ -14,9 +14,13 @@
 import { DEVICE_PERMISSIONS, type DeviceKind, type DevicePermission, type DevicePermissions, type DeviceScope, MASTER_ONLY_PREFERENCES } from '../shared/devices.ts';
 import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import type { Script } from '../shared/scripts.ts';
+import type { SimulatorState } from '../shared/simulator.ts';
 import type { TeamLead, TeamMember } from '../shared/teams.ts';
 
 type MessageType = ClientMessage['t'];
+
+/** A simulator without what simctl printed when it failed, which may name a path of the computer. */
+const withoutDetail = (simulator: SimulatorState): SimulatorState => (simulator.failure ? { ...simulator, failure: { reason: simulator.failure.reason, detail: '' } } : simulator);
 
 /** The messages a device may always send; the page also sends `presence` (handled before) and nothing else on its own at load. */
 const ALWAYS: readonly MessageType[] = [
@@ -27,11 +31,11 @@ const ALWAYS: readonly MessageType[] = [
   // stopping a session's use of the Mac's apps: turning it on and agreeing to an app are the computer's (deviceMay)
   'computerStop',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
-  'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
+  'rename', 'tags', 'dismissSuggestedTag', 'seen', 'unread', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate', 'fork',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
   'create', 'directories', 'folderInfo', 'conversations',
   // what a session changed, a folder's branches, what Claude Code spent: read only
-  'changes', 'branches', 'costs',
+  'changes', 'git', 'gitFiles', 'pr', 'prFiles', 'branches', 'costs',
   // a mod's page shown on the phone: its news seen (the mods themselves are made and changed from the computer)
   'modSeen',
   // its own notifications (server/push.ts): its subscription, or none (the detail level stays the computer's)
@@ -44,7 +48,8 @@ export const PERMISSION_MESSAGES = {
   notes: ['notes', 'readNote', 'writeNote', 'deleteNote', 'renameNote', 'searchNotes'],
   // reading only: never writeFile, fileAction nor revealFile
   files: ['listFolder', 'readFile', 'inspect', 'findPaths'],
-  branches: ['branch', 'cleanBranches'],
+  // going back in a session brings its files back too, like throwing a branch away
+  branches: ['branch', 'cleanBranches', 'gitAct', 'prAct', 'previewRewind', 'rewind', 'undoRewind', 'retry', 'showVersion'],
   triggers: ['runTrigger', 'cancelTriggerRun'],
   preferences: ['preferences'],
   // everything: deviceMay and forDevice let it all through
@@ -68,9 +73,10 @@ export function deviceScope(permissions: DevicePermissions): DeviceScope {
   return { messages: [...messages], preferences, ...(permissions.full ? { full: true as const } : {}) };
 }
 
-/** Never a device's, full access included. */
-const AT_THE_COMPUTER: ReadonlySet<MessageType> = new Set(['onboard', 'computer', 'computerAnswer']);
 const MACHINE_SETTINGS: ReadonlySet<MessageType> = new Set<MessageType>(['machineLink', 'machineLinkCancel', 'machineRename', 'machineRemove', 'machineRetry']);
+
+/** Never a device's, full access included. */
+const AT_THE_COMPUTER: ReadonlySet<MessageType> = new Set(['onboard', 'computer', 'computerAnswer', 'computerForget']);
 
 /**
  * Whether a device may send this message (already parsed by messages.ts) under the permissions in effect now. `pairing`:
@@ -82,7 +88,7 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
   // so are the computers that may drive this one: linked by a phone, one would keep its terminal once that phone is gone
   if (message.t === 'deviceOffer' && message.kind === 'computer') return false;
   if (message.t === 'deviceDecide' && pairing === 'computer') return false;
-  // the permissions stay the computer's, and so do the settings that hold a command: a message carrying one is refused, and the onboarding, which writes them all.
+  // the permissions stay the computer's, and so do the settings that hold a command: a message carrying one is refused, and the onboarding, which writes them all
   // Whoever lets a session use the Mac's apps sits at the Mac
   if (permissions.full) return !AT_THE_COMPUTER.has(message.t) && (message.t !== 'preferences' || !MASTER_ONLY_PREFERENCES.some((key) => key in message.preferences));
   const scope = deviceScope(permissions);
@@ -132,7 +138,7 @@ const DEVICE_SEES = {
   // the sessions, their threads and what the page needs to show and drive them
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
-  paths: 'send', changes: 'send', branches: 'send', browser: 'send', computer: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
+  paths: 'send', changes: 'send', git: 'send', gitStale: 'send', gitFiles: 'send', gitDone: 'send', pr: 'send', prFiles: 'send', branches: 'send', browser: 'send', computer: 'send', simulator: 'redact', simulatorSupport: 'send', androidSupport: 'send', iosFolders: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
   appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send', limitQuestions: 'send', absence: 'send',
   deviceScope: 'send',
   // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
@@ -141,11 +147,16 @@ const DEVICE_SEES = {
   // the settings without the custom agent's command (its NAME=value words may be keys)
   teamError: 'deny',
   // a machine's sessions, already cut by the machine itself to what a linked computer gets
-  machine: 'send', machines: 'redact',
+  machine: 'send', machineCut: 'send', machines: 'redact',
   teams: 'redact', triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact', preferences: 'redact',
   notes: 'notes', note: 'notes', noteMatches: 'notes',
+  rewindPreview: 'branches',
   folder: 'files', file: 'files', inspection: 'files',
-  devices: 'deny', places: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny', took: 'deny',
+  devices: 'deny', places: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modAnswer: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny', took: 'deny',
+  // the answer to `simulator`, which a device does not send: it only watches
+  simulatorDevices: 'deny',
+  // the build and the log of an app: the computer's paths, and whatever the app prints
+  simulatorApp: 'deny', simulatorLog: 'deny', installedApps: 'deny', simulatorSettings: 'deny', simulatorElements: 'deny',
   // the answers to automatonLog, saveTrigger and updateClaude, never a device's (a failed update's text may name Claude Code's path)
   automatonLog: 'deny', triggerError: 'deny', claudeUpdate: 'deny',
   agentRoles: 'deny',
@@ -154,7 +165,11 @@ const DEVICE_SEES = {
   terminalTabs: 'deny', terminalOpened: 'deny', terminalOutput: 'deny',
   // the forges' CLI and the accounts they are signed in to: Settings > Connections, the computer's only
   forges: 'deny',
+  // the user's MCP servers and the accounts signed in to them: installed and signed in from the computer only
+  tools: 'deny',
   setup: 'deny',
+  // the apps of the Mac agreed to for good, taken back at the computer
+  computerApps: 'deny',
 } as const satisfies Record<ServerMessage['t'], 'send' | 'redact' | 'deny' | DevicePermission>;
 
 /** A message as a device gets it under the permissions in effect: without what it may not have; null when it gets nothing of it (any type not listed above). */
@@ -175,7 +190,7 @@ function cut(message: ServerMessage, permissions: DevicePermissions): ServerMess
   switch (message.t) {
     case 'triggers': {
       const { state } = message;
-      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...blankScript(trigger), token: '' })), history: {}, deleted: [] } };
+      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...blankScript(trigger), token: '' })), history: {}, deleted: [], links: {}, projects: {} } };
     }
     case 'teams': {
       const { state } = message;
@@ -189,7 +204,8 @@ function cut(message: ServerMessage, permissions: DevicePermissions): ServerMess
         },
       };
     }
-    case 'hello': return { ...message, claude: withoutPath(message.claude), preferences: withoutCommand(message.preferences) };
+    case 'simulator': return { ...message, simulator: message.simulator && withoutDetail(message.simulator) };
+    case 'hello': return { ...message, simulatorApps: undefined, ...(message.simulators ? { simulators: Object.fromEntries(Object.entries(message.simulators).map(([id, simulator]) => [id, withoutDetail(simulator)])) } : {}), claude: withoutPath(message.claude), preferences: withoutCommand(message.preferences) };
     case 'preferences': return { ...message, preferences: withoutCommand(message.preferences) };
     case 'claude': return { ...message, claude: withoutPath(message.claude) };
     case 'claudeAccount': {

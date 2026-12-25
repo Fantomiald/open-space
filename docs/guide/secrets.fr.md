@@ -36,7 +36,7 @@ Sans l'app de bureau (`npm start`, le serveur seul), ou sur Linux sans trousseau
 
 Une clé enregistrée n'est donnée sans rien demander qu'à une session dont le projet est autorisé pour elle. Tu l'autorises avec **Toujours pour ce projet**, ou en enregistrant la clé depuis une session de ce projet. Sinon la demande de la session affiche une carte, « X veut N clés enregistrées », avec **Toujours pour ce projet**, **Cette fois** et **Refuser**.
 
-Une session d'un dossier que tu n'as pas approuvé ne reçoit jamais de clé enregistrée sans la carte, et la carte n'a pas **Toujours**. Les runs des déclencheurs n'accèdent pas au coffre par portée : ils ne reçoivent que les clés de leur déclencheur.
+Une session d'un dossier que tu n'as pas approuvé ne reçoit jamais de clé enregistrée sans la carte, et la carte n'a pas **Toujours**. Les runs des déclencheurs n'accèdent pas au coffre par portée : ils ne reçoivent que les clés de leur déclencheur, collées ou liées par toi.
 
 Quand une demande mêle des clés enregistrées et des clés à coller, les enregistrées apparaissent en pastilles que tu peux décocher (✕ en retient une), et chaque clé à coller a sa ligne avec sa portée.
 
@@ -51,7 +51,7 @@ Une clé donnée par Telegram vaut pour la session seulement. Une demande qui ne
 
 ## Réglages › Clés
 
-Toutes les clés enregistrées, chacune avec son nom, une pastille de portée (Partout, le nom du projet, du déclencheur ou du mod), où elle sert et son dernier usage (en ambre après 30 jours). Tu peux remplacer ou supprimer une clé. Filtres : Toutes, Partout, Ce projet (le projet de la session affichée). **Ajouter une clé** en enregistre une pour partout ou pour un projet. Une ligne en bas dit comment les clés sont gardées. Sur une fenêtre étroite, la liste devient des fiches.
+Toutes les clés enregistrées, chacune avec son nom, une pastille de portée (Partout, le nom du projet, du déclencheur ou du mod), où elle sert (projets et automates) et son dernier usage (en ambre après 30 jours). Tu peux remplacer ou supprimer une clé. Filtres : Toutes, Partout, Ce projet (le projet de la session affichée). **Ajouter une clé** en enregistre une pour partout ou pour un projet. Une ligne en bas dit comment les clés sont gardées. Sur une fenêtre étroite, la liste devient des fiches.
 
 ## `os-secret`
 
@@ -76,7 +76,9 @@ Dans un run de déclencheur que personne ne suit, `ask` échoue tout de suite, s
 
 ## Les clés d'un déclencheur
 
-Un déclencheur peut avoir ses propres clés, données à chaque run à son lancement. Elles vont dans le coffre, avec la portée « ce déclencheur ». Sans coffre, elles sont enregistrées dans `trigger-keys.json` sous `OFFICE_DIR`, lisible par ton compte seulement. Une fois enregistrées, elles ne peuvent plus être relues, seulement remplacées : préfère des clés aux droits limités. Voir [Automates](automations.fr.md).
+Un déclencheur peut avoir ses propres clés, données à chaque run à son lancement. Elles vont dans le coffre, avec la portée « ce déclencheur ». Sans coffre, elles sont enregistrées dans `trigger-keys.json` sous `OFFICE_DIR`, lisible par ton compte seulement. Une fois enregistrées, elles ne peuvent plus être relues, seulement remplacées : préfère des clés aux droits limités.
+
+Avec **Choisir une clé enregistrée**, tu peux aussi lui lier une clé de partout ou de son projet. C'est un lien, pas une copie : la remplacer dans **Réglages › Clés** la change pour tous ses déclencheurs, et la supprimer empêche leurs runs de partir. Toi seul crées ce lien, dans Atrium. Voir [Automates](automations.fr.md).
 
 ## Les variables des mods
 

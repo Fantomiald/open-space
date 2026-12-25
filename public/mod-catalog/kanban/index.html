@@ -1,0 +1,470 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Kanban</title>
+<link rel="stylesheet" href="/mod-kit/kit.css">
+<script src="/mod-kit/kit.js"></script>
+<style>
+  .bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
+  .side { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+  .add { display: flex; gap: var(--space-2); flex: 1 1 14rem; max-width: 26rem; min-width: 0; }
+  .add .os-input { flex: 1 1 auto; min-width: 0; }
+  .filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .filters > * { flex: 1 1 9rem; min-width: 0; }
+  .filters > .os-input { flex: 2 1 11rem; }
+  .filters > .os-button { flex: none; }
+  .start { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
+  os-card[draggable="true"] { cursor: grab; }
+  os-card[data-dragged] { opacity: 0.4; }
+  os-column > os-card[data-drop="before"] { box-shadow: inset 0 0 0 1px var(--tint-3), 0 -3px 0 var(--color-accent); }
+  os-column > os-card[data-drop="after"] { box-shadow: inset 0 0 0 1px var(--tint-3), 0 3px 0 var(--color-accent); }
+  os-column[data-over] { border-radius: var(--radius-lg); background: var(--color-accent-soft); }
+  .limit { color: var(--tone-warn); }
+  .tags { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+  .meta { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .meta > span { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .meta [data-tone] { color: var(--tone); }
+  .meta .os-icon { width: 0.875rem; height: 0.875rem; }
+  .head { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+  .name { height: 2rem; margin-inline: calc(var(--space-2) * -1); width: calc(100% + var(--space-2) * 2); padding-inline: var(--space-2); background-color: transparent; box-shadow: none; font-size: var(--text-lg); font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
+  .name:hover { box-shadow: inset 0 0 0 1px var(--color-border-strong); }
+  .chip { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-muted); font: inherit; cursor: pointer; }
+  .chip:hover { color: var(--color-text); }
+  .chip .os-icon { flex: none; width: 0.75rem; height: 0.75rem; }
+  .steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .step { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); font-size: var(--text-xs); cursor: pointer; }
+  .step input { margin: 0; accent-color: var(--color-accent); cursor: pointer; }
+  .step > span { overflow-wrap: anywhere; }
+  .step .os-button { width: 1.5rem; }
+  .step[data-done] > span { color: var(--color-text-muted); text-decoration: line-through; }
+  .inline { display: flex; gap: var(--space-2); min-width: 0; }
+  .inline .os-input { flex: 1 1 auto; min-width: 0; }
+  .setting { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: var(--space-2); }
+  .date { width: auto; max-width: 100%; }
+  os-split[data-bare] { grid-template-columns: minmax(0, 1fr); }
+  os-split[data-bare] > os-detail { display: none; }
+</style>
+
+<os-loading id="waiting" shape="board" columns="3" rows="3"></os-loading>
+<script>
+  const WORDS = {
+    fr: {
+      back: 'Toutes les tâches',
+      newTask: 'Nouvelle tâche',
+      add: 'Ajouter',
+      search: 'Chercher',
+      searchLabel: 'Chercher une tâche',
+      tagFilter: 'Filtrer par étiquette',
+      priorityFilter: 'Filtrer par priorité',
+      allTags: 'Toutes les étiquettes',
+      allPriorities: 'Toutes les priorités',
+      reset: 'Effacer',
+      columns: { todo: 'À faire', doing: 'En cours', review: 'À relire', done: 'Terminé' },
+      priorities: { urgent: 'Urgente', high: 'Haute', normal: 'Normale', low: 'Basse' },
+      priorityOf: (label) => `Priorité ${label.toLowerCase()}`,
+      tags: { product: 'Produit', bug: 'Bug', design: 'Design', technical: 'Technique' },
+      untitled: 'Sans titre',
+      late: 'En retard',
+      due: 'Échéance',
+      subtasks: 'Sous-tâches',
+      noResult: 'Aucun résultat',
+      nothing: 'Rien ici',
+      overLimit: (total, limit) => `${total} sur ${limit}, limite dépassée`,
+      outOf: (count, total) => `${count} sur ${total}`,
+      title: 'Titre',
+      description: 'Description',
+      notes: 'Ce qu\'il faut savoir pour la faire',
+      removeSubtask: 'Retirer la sous-tâche',
+      up: 'Monter',
+      down: 'Descendre',
+      deleteTask: 'Supprimer la tâche',
+      cancel: 'Annuler',
+      startSession: 'Lancer une session',
+      remaining: 'Reste à faire',
+      duplicate: 'Dupliquer',
+      copyOf: (title) => `${title} (copie)`,
+      newSubtask: 'Nouvelle sous-tâche',
+      labels: 'Étiquettes',
+      removeTag: (tag) => `Retirer ${tag}`,
+      newTag: 'Nouvelle étiquette',
+      details: 'Détails',
+      status: 'État',
+      priority: 'Priorité',
+      position: 'Position',
+      created: 'Créée',
+      settings: 'Réglages',
+      columnsTitle: 'Colonnes',
+      columnsNote: 'Un nom et, si tu veux, le nombre de tâches à ne pas dépasser.',
+      columnName: (label) => `Nom de la colonne ${label}`,
+      limit: 'Limite',
+      columnLimit: (label) => `Limite de la colonne ${label}`,
+      close: 'Fermer',
+      deleteMany: (count) => (count > 1 ? `Supprimer ${count} tâches` : 'Supprimer 1 tâche'),
+      clear: (label) => `Vider ${label}`,
+      setColumns: 'Régler les colonnes',
+      emptyTitle: 'Ton tableau est vide',
+      emptyText: 'Écris ta première tâche en haut, ou pars de trois exemples pour voir comment ça marche.',
+      addSamples: 'Ajouter trois exemples',
+      samples: [
+        { title: 'Ajouter l\'export CSV des factures', tags: ['Produit'], text: 'Un bouton sur la page Factures, avec les filtres déjà choisis. Les montants gardent leur devise.', subtasks: ['Bouton sur la page Factures', 'Reprendre les filtres choisis', 'Tester avec deux devises'] },
+        { title: 'Le menu passe sous la carte sur mobile', tags: ['Bug', 'Mobile'], text: 'Visible sur la page Contact, sous 400 px de large.', subtasks: [] },
+        { title: 'Nouvelle page Tarifs', tags: ['Design'], text: 'Trois offres, bascule mois ou année, questions fréquentes en bas.', subtasks: ['Les trois offres', 'Bascule mois ou année'] },
+      ],
+    },
+    en: {
+      back: 'All tasks',
+      newTask: 'New task',
+      add: 'Add',
+      search: 'Search',
+      searchLabel: 'Search tasks',
+      tagFilter: 'Filter by label',
+      priorityFilter: 'Filter by priority',
+      allTags: 'All labels',
+      allPriorities: 'All priorities',
+      reset: 'Clear',
+      columns: { todo: 'To do', doing: 'In progress', review: 'In review', done: 'Done' },
+      priorities: { urgent: 'Urgent', high: 'High', normal: 'Normal', low: 'Low' },
+      priorityOf: (label) => `${label} priority`,
+      tags: { product: 'Product', bug: 'Bug', design: 'Design', technical: 'Technical' },
+      untitled: 'Untitled',
+      late: 'Overdue',
+      due: 'Due date',
+      subtasks: 'Subtasks',
+      noResult: 'No match',
+      nothing: 'Nothing here',
+      overLimit: (total, limit) => `${total} of ${limit}, over the limit`,
+      outOf: (count, total) => `${count} of ${total}`,
+      title: 'Title',
+      description: 'Description',
+      notes: 'What you need to know to do it',
+      removeSubtask: 'Remove subtask',
+      up: 'Move up',
+      down: 'Move down',
+      deleteTask: 'Delete task',
+      cancel: 'Cancel',
+      startSession: 'Start a session',
+      remaining: 'Still to do',
+      duplicate: 'Duplicate',
+      copyOf: (title) => `${title} (copy)`,
+      newSubtask: 'New subtask',
+      labels: 'Labels',
+      removeTag: (tag) => `Remove ${tag}`,
+      newTag: 'New label',
+      details: 'Details',
+      status: 'Status',
+      priority: 'Priority',
+      position: 'Position',
+      created: 'Created',
+      settings: 'Settings',
+      columnsTitle: 'Columns',
+      columnsNote: 'A name and, if you want, the most tasks it should hold.',
+      columnName: (label) => `Name of the ${label} column`,
+      limit: 'Limit',
+      columnLimit: (label) => `Limit of the ${label} column`,
+      close: 'Close',
+      deleteMany: (count) => (count > 1 ? `Delete ${count} tasks` : 'Delete 1 task'),
+      clear: (label) => `Empty ${label}`,
+      setColumns: 'Set up columns',
+      emptyTitle: 'Your board is empty',
+      emptyText: 'Write your first task above, or start from three examples to see how it works.',
+      addSamples: 'Add three examples',
+      samples: [
+        { title: 'Add CSV export for invoices', tags: ['Product'], text: 'A button on the Invoices page, with the filters already chosen. Amounts keep their currency.', subtasks: ['Button on the Invoices page', 'Carry over the chosen filters', 'Test with two currencies'] },
+        { title: 'Menu slides under the map on mobile', tags: ['Bug', 'Mobile'], text: 'Seen on the Contact page, under 400 px wide.', subtasks: [] },
+        { title: 'New Pricing page', tags: ['Design'], text: 'Three plans, a monthly or yearly switch, common questions at the bottom.', subtasks: ['The three plans', 'Monthly or yearly switch'] },
+      ],
+    },
+  };
+
+  async function start() {
+    const { h, icon, format, store } = OpenSpace;
+    await OpenSpace.ready;
+    const language = OpenSpace.language ?? (document.documentElement.lang || navigator.language || 'en');
+    const words = language.startsWith('fr') ? WORDS.fr : WORDS.en;
+    const DAY = 24 * 3600e3, now = Date.now();
+    const onClick = (element, act) => { element.addEventListener('click', act); return element; };
+    const button = (label, name, act, variant) => onClick(h('button', { class: 'os-button', type: 'button', 'data-variant': variant }, icon(name), label), act);
+    const facts = (data) => Object.assign(h('os-facts'), { data });
+    const heading = (over, title) => h('div', {}, h('div', { class: 'side' }, ...over), h('h2', {}, title));
+    const iconButton = (title, name, act, size) => onClick(h('button', { class: 'os-button', 'data-icon': true, 'data-variant': 'quiet', 'data-size': size, type: 'button', title, 'aria-label': title }, icon(name)), act);
+
+    const field = h('input', { class: 'os-input', placeholder: words.newTask, 'aria-label': words.newTask, maxlength: 140 });
+    const add = h('form', { class: 'add' }, field, h('button', { class: 'os-button', type: 'submit' }, words.add));
+    const tools = h('span', { class: 'side' });
+    const search = h('input', { class: 'os-input', type: 'search', placeholder: words.search, 'aria-label': words.searchLabel });
+    const tagFilter = h('select', { class: 'os-select', 'aria-label': words.tagFilter });
+    const priorityFilter = h('select', { class: 'os-select', 'aria-label': words.priorityFilter });
+    const reset = h('button', { class: 'os-button', type: 'button', 'data-variant': 'quiet', hidden: true }, words.reset);
+    const filters = h('div', { class: 'filters', hidden: true }, search, tagFilter, priorityFilter, reset);
+    const loading = h('os-loading', { shape: 'board', columns: 3, rows: 3 });
+    const begin = h('div', { class: 'start', hidden: true });
+    const board = h('os-board', { hidden: true });
+    const detail = h('os-detail');
+    const split = h('os-split', { back: words.back }, h('div', {}, h('div', { class: 'bar' }, add, tools), filters, loading, begin, board), detail);
+    const known = h('datalist', { id: 'known' });
+    waiting.replaceWith(split, known);
+
+    const COLUMNS = [
+      { key: 'todo', tone: 'idle', progress: 0 },
+      { key: 'doing', tone: 'warn', progress: 0.4 },
+      { key: 'review', tone: 'info', progress: 0.75 },
+      { key: 'done', tone: 'good', progress: 1 },
+    ].map((each) => ({ ...each, label: words.columns[each.key] }));
+    const FIRST = COLUMNS[0].key, LAST = COLUMNS.at(-1).key;
+    const PRIORITIES = {
+      urgent: { label: words.priorities.urgent, icon: 'circle-alert', tone: 'bad' },
+      high: { label: words.priorities.high, icon: 'chevrons-up', tone: 'warn' },
+      normal: { label: words.priorities.normal },
+      low: { label: words.priorities.low, icon: 'chevron-down', tone: 'idle' },
+    };
+    const TAG_COLORS = { product: '1', bug: 'bad', design: '5', technical: '3' };
+    const TAGS = Object.fromEntries(Object.values(WORDS).flatMap((each) => Object.entries(each.tags).map(([key, tag]) => [tag, TAG_COLORS[key]])));
+    const tagColor = (tag) => TAGS[tag] ?? String([...tag].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) >>> 0, 7) % 8 + 1);
+    const dayKey = (time) => { const date = new Date(time); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+    const today = dayKey(now);
+    const SAMPLE_SHAPES = [
+      { column: 'todo', priority: 'high', due: dayKey(now + 3 * DAY), done: 1 },
+      { column: 'doing', priority: 'urgent', due: dayKey(now - DAY), done: 0 },
+      { column: 'review', done: 2 },
+    ];
+    const samples = () => words.samples.map((sample, index) => ({
+      ...SAMPLE_SHAPES[index], id: `t${index + 1}`, title: sample.title, tags: sample.tags, text: sample.text,
+      subtasks: sample.subtasks.map((title, step) => ({ id: `s${step + 1}`, title, done: step < SAMPLE_SHAPES[index].done })),
+    }));
+    const tidy = (task) => ({
+      id: String(task.id ?? `t${Math.random().toString(36).slice(2)}`),
+      column: COLUMNS.some((each) => each.key === task.column) ? task.column : FIRST,
+      title: String(task.title ?? words.untitled),
+      text: task.text ?? '',
+      tags: Array.isArray(task.tags) ? task.tags.filter(Boolean).map(String) : task.tag ? [String(task.tag)] : [],
+      priority: PRIORITIES[task.priority] ? task.priority : task.high ? 'high' : 'normal',
+      due: /^\d{4}-\d{2}-\d{2}$/.test(task.due) ? task.due : '',
+      subtasks: Array.isArray(task.subtasks) ? task.subtasks.map((each, index) => ({ id: String(each.id ?? `s${index}`), title: String(each.title ?? ''), done: !!each.done })) : [],
+      session: !!task.session,
+      created: task.created ?? null,
+    });
+    const tidyAll = (saved) => (Array.isArray(saved) ? saved.filter((task) => task && typeof task === 'object').map(tidy) : []);
+
+    let tasks = [], settings = { columns: {} }, loaded = false;
+    let chosen = null, dragged = null, panel = 'task', asking = null, refocus = null;
+    let query = '', tagPick = '', priorityPick = '';
+    const columns = () => COLUMNS.map((each) => ({ ...each, label: settings.columns?.[each.key]?.label || each.label, limit: Math.max(0, Math.floor(Number(settings.columns?.[each.key]?.limit) || 0)) }));
+    const isLate = (task) => !!task.due && task.due < today && task.column !== LAST;
+    const filtering = () => !!(query || tagPick || priorityPick);
+    const matches = (task) => (!tagPick || task.tags.includes(tagPick)) && (!priorityPick || task.priority === priorityPick)
+      && (!query || [task.title, task.text, ...task.tags, ...task.subtasks.map((each) => each.title)].join(' ').toLowerCase().includes(query));
+    const keep = () => store.set('tasks', tasks);
+    const save = () => { draw(); keep(); };
+    const update = (id, change) => { tasks = tasks.map((each) => each.id === id ? { ...each, ...change } : each); save(); };
+    function place(id, column, target, after) {
+      const task = tasks.find((each) => each.id === id);
+      if (!task || id === target) return;
+      const moved = { ...task, column };
+      const rest = tasks.filter((each) => each !== task), at = target ? rest.findIndex((each) => each.id === target) : -1;
+      if (at < 0) rest.push(moved); else rest.splice(after ? at + 1 : at, 0, moved);
+      tasks = rest;
+      save();
+    }
+    function shift(task, direction) {
+      const same = tasks.filter((each) => each.column === task.column), neighbour = same[same.indexOf(task) + direction];
+      if (neighbour) place(task.id, task.column, neighbour.id, direction > 0);
+    }
+    const pick = (id) => { chosen = id; panel = 'task'; asking = null; split.setAttribute('open', ''); draw(); };
+    function sessionText(task) {
+      const left = task.subtasks.filter((each) => !each.done && each.title);
+      return [task.title, task.text.trim(), left.length > 0 && `${words.remaining}:\n${left.map((each) => `- ${each.title}`).join('\n')}`].filter(Boolean).join('\n\n');
+    }
+
+    function card(task) {
+      const done = task.subtasks.filter((each) => each.done).length, priority = PRIORITIES[task.priority], late = isLate(task);
+      const meta = [
+        task.due && h('span', { 'data-tone': late ? 'bad' : null, title: late ? words.late : words.due }, icon('calendar'), format.date(`${task.due}T12:00`)),
+        task.subtasks.length > 0 && h('span', { title: words.subtasks }, h('os-state', { progress: done / task.subtasks.length, tone: done === task.subtasks.length ? 'good' : 'info' }), `${done}/${task.subtasks.length}`),
+        priority.icon && h('span', { 'data-tone': priority.tone, title: words.priorityOf(priority.label) }, icon(priority.icon)),
+      ].filter(Boolean);
+      const labels = task.tags.length ? [...task.tags.slice(0, 2).map((tag) => h('os-tag', { color: tagColor(tag) }, tag)), task.tags.length > 2 && h('span', { class: 'os-note' }, `+${task.tags.length - 2}`)] : [];
+      const element = h('os-card', { action: true, draggable: 'true', selected: panel === 'task' && task.id === chosen },
+        h('h3', {}, task.title),
+        (labels.length > 0 || meta.length > 0) && h('footer', {}, h('span', { class: 'tags' }, ...labels), meta.length > 0 && h('span', { class: 'meta' }, ...meta)));
+      element.addEventListener('open', () => pick(task.id));
+      element.addEventListener('dragstart', (event) => { dragged = task.id; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', task.title); element.toggleAttribute('data-dragged', true); });
+      element.addEventListener('dragend', () => { dragged = null; draw(); });
+      element.addEventListener('dragover', (event) => {
+        if (!dragged || dragged === task.id) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const box = element.getBoundingClientRect();
+        element.dataset.drop = event.clientY > box.top + box.height / 2 ? 'after' : 'before';
+      });
+      element.addEventListener('dragleave', (event) => { if (!element.contains(event.relatedTarget)) delete element.dataset.drop; });
+      element.addEventListener('drop', (event) => {
+        if (!dragged) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const moving = dragged, after = element.dataset.drop === 'after';
+        dragged = null;
+        place(moving, task.column, task.id, after);
+      });
+      return element;
+    }
+    function column(each) {
+      const total = tasks.filter((task) => task.column === each.key).length, over = each.limit > 0 && total > each.limit;
+      const element = h('os-column', { title: each.label, tone: over ? 'warn' : each.tone, progress: each.progress, empty: filtering() && total ? words.noResult : words.nothing },
+        over && h('span', { class: 'os-note limit' }, words.overLimit(total, each.limit)),
+        ...tasks.filter((task) => task.column === each.key && matches(task)).map(card));
+      element.addEventListener('dragover', (event) => { if (!dragged) return; event.preventDefault(); element.toggleAttribute('data-over', true); });
+      element.addEventListener('dragleave', (event) => { if (!element.contains(event.relatedTarget)) element.removeAttribute('data-over'); });
+      element.addEventListener('drop', (event) => { event.preventDefault(); if (!dragged) return; const moving = dragged; dragged = null; place(moving, each.key); });
+      return element;
+    }
+    function choice(options, value, change, label) {
+      const select = h('select', { class: 'os-select', 'aria-label': label }, ...options.map(([key, text]) => h('option', { value: key }, text)));
+      select.value = value;
+      select.addEventListener('change', () => change(select.value));
+      return select;
+    }
+    function inline(name, placeholder, submit, list) {
+      const input = h('input', { class: 'os-input', placeholder, 'aria-label': placeholder, maxlength: 80, 'data-field': name, list });
+      const form = h('form', { class: 'inline' }, input, h('button', { class: 'os-button', type: 'submit' }, words.add));
+      form.addEventListener('submit', (event) => { event.preventDefault(); const value = input.value.trim(); if (value) { refocus = name; submit(value); } });
+      return form;
+    }
+
+    function drawTask(task) {
+      const change = (patch) => update(task.id, patch);
+      const quiet = (patch) => { tasks = tasks.map((each) => each.id === task.id ? { ...each, ...patch } : each); drawBoard(); keep(); };
+      const current = columns().find((each) => each.key === task.column), late = isLate(task);
+      const done = task.subtasks.filter((each) => each.done).length;
+      const name = h('input', { class: 'os-input name', 'aria-label': words.title, maxlength: 140 });
+      name.value = task.title;
+      name.addEventListener('change', () => { const title = name.value.trim(); if (title) quiet({ title }); else name.value = task.title; });
+      name.addEventListener('keydown', (event) => { if (event.key === 'Enter') name.blur(); });
+      const notes = h('textarea', { class: 'os-input', rows: 4, placeholder: words.notes, 'aria-label': words.description });
+      notes.value = task.text;
+      notes.addEventListener('change', () => quiet({ text: notes.value }));
+      const due = h('input', { class: 'os-input date', type: 'date', 'aria-label': words.due });
+      due.value = task.due;
+      due.addEventListener('change', () => change({ due: due.value }));
+      const steps = task.subtasks.map((each) => {
+        const box = h('input', { type: 'checkbox' });
+        box.checked = each.done;
+        box.addEventListener('change', () => change({ subtasks: task.subtasks.map((other) => other === each ? { ...other, done: box.checked } : other) }));
+        return h('label', { class: 'step', 'data-done': each.done }, box, h('span', {}, each.title),
+          iconButton(words.removeSubtask, 'x', (event) => { event.preventDefault(); change({ subtasks: task.subtasks.filter((other) => other !== each) }); }, 'small'));
+      });
+      const same = tasks.filter((each) => each.column === task.column), position = same.indexOf(task);
+      const up = iconButton(words.up, 'arrow-up', () => shift(task, -1)), down = iconButton(words.down, 'arrow-down', () => shift(task, 1));
+      up.disabled = position === 0;
+      down.disabled = position === same.length - 1;
+      const launch = () => { OpenSpace.draftSession(sessionText(task)); if (task.column === FIRST) place(task.id, 'doing'); };
+      const actions = asking === `delete:${task.id}`
+        ? [button(words.deleteTask, 'trash-2', () => { asking = null; tasks = tasks.filter((each) => each.id !== task.id); split.removeAttribute('open'); save(); }, 'danger'), button(words.cancel, 'x', () => { asking = null; draw(); }, 'quiet')]
+        : [typeof OpenSpace.draftSession === 'function' && task.column !== LAST && button(words.startSession, 'play', launch, 'primary'),
+          h('span', { class: 'os-push side' },
+            iconButton(words.duplicate, 'copy', () => { const copy = { ...task, id: `t${Date.now()}`, title: words.copyOf(task.title), created: Date.now(), subtasks: task.subtasks.map((each) => ({ ...each })) }; tasks = tasks.flatMap((each) => each.id === task.id ? [each, copy] : [each]); chosen = copy.id; save(); }),
+            iconButton(words.deleteTask, 'trash-2', () => { asking = `delete:${task.id}`; draw(); }))];
+      detail.show(
+        h('div', { class: 'head' }, h('div', { class: 'side' }, h('os-state', { progress: current.progress, tone: current.tone }), current.label, late && h('os-tag', { color: 'bad', icon: 'clock' }, words.late)), name),
+        h('div', { class: 'os-actions' }, ...actions.filter(Boolean)),
+        h('os-section', { title: words.description }, notes),
+        h('os-section', { title: words.subtasks, action: task.subtasks.length ? words.outOf(done, task.subtasks.length) : null },
+          steps.length > 0 && h('div', { class: 'steps' }, ...steps),
+          inline('step', words.newSubtask, (title) => change({ subtasks: [...task.subtasks, { id: `s${Date.now()}`, title, done: false }] }))),
+        h('os-section', { title: words.labels },
+          task.tags.length > 0 && h('div', { class: 'tags' }, ...task.tags.map((tag) => onClick(h('button', { class: 'chip', type: 'button', title: words.removeTag(tag) }, h('os-tag', { color: tagColor(tag) }, tag), icon('x')), () => change({ tags: task.tags.filter((other) => other !== tag) })))),
+          inline('tag', words.newTag, (tag) => change({ tags: task.tags.includes(tag) ? task.tags : [...task.tags, tag] }), 'known')),
+        h('os-section', { title: words.details }, facts([
+          { label: words.status, value: choice(columns().map((each) => [each.key, each.label]), task.column, (value) => place(task.id, value), words.status) },
+          { label: words.priority, value: choice(Object.entries(PRIORITIES).map(([key, each]) => [key, each.label]), task.priority, (priority) => change({ priority }), words.priority) },
+          { label: words.due, value: due },
+          { label: words.position, value: h('span', { class: 'side' }, words.outOf(position + 1, same.length), up, down) },
+          ...(task.created ? [{ label: words.created, value: format.ago(task.created) }] : []),
+        ])));
+      if (refocus) detail.querySelector(`[data-field="${refocus}"]`)?.focus();
+      refocus = null;
+    }
+    function drawColumns() {
+      const change = (key, patch) => { settings = { ...settings, columns: { ...settings.columns, [key]: { ...settings.columns?.[key], ...patch } } }; store.set('settings', settings); drawBoard(); };
+      detail.show(
+        heading([words.settings], words.columnsTitle),
+        h('p', { class: 'os-note' }, words.columnsNote),
+        ...columns().map((each, index) => {
+          const name = h('input', { class: 'os-input', placeholder: COLUMNS[index].label, 'aria-label': words.columnName(COLUMNS[index].label), maxlength: 24 });
+          name.value = settings.columns?.[each.key]?.label ?? '';
+          name.addEventListener('change', () => change(each.key, { label: name.value.trim() }));
+          const limit = h('input', { class: 'os-input', type: 'number', min: 0, max: 99, placeholder: words.limit, 'aria-label': words.columnLimit(COLUMNS[index].label) });
+          limit.value = each.limit || '';
+          limit.addEventListener('change', () => change(each.key, { limit: Math.max(0, Math.floor(Number(limit.value) || 0)) }));
+          return h('os-section', { title: COLUMNS[index].label }, h('div', { class: 'setting' }, name, limit));
+        }),
+        h('div', { class: 'os-actions' }, button(words.close, 'check', () => { panel = 'task'; split.removeAttribute('open'); draw(); })));
+    }
+    function drawTools() {
+      const done = tasks.filter((task) => task.column === LAST).length, last = columns().at(-1).label;
+      const shown = tasks.filter(matches).length;
+      const clear = asking === 'clear'
+        ? [button(words.deleteMany(done), 'trash-2', () => { asking = null; tasks = tasks.filter((task) => task.column !== LAST); save(); }, 'danger'), button(words.cancel, 'x', () => { asking = null; draw(); }, 'quiet')]
+        : done > 0 ? [button(words.clear(last), 'trash-2', () => { asking = 'clear'; draw(); }, 'quiet')] : [];
+      tools.replaceChildren(...[
+        filtering() && h('span', {}, words.outOf(shown, tasks.length)),
+        ...clear,
+        tasks.length > 0 && iconButton(words.setColumns, 'settings', () => { panel = 'columns'; asking = null; split.setAttribute('open', ''); draw(); }),
+      ].filter(Boolean));
+    }
+    function drawFilters() {
+      const tags = [...new Set(tasks.flatMap((task) => task.tags))].sort((first, second) => first.localeCompare(second));
+      if (tagPick && !tags.includes(tagPick)) tagPick = '';
+      tagFilter.replaceChildren(h('option', { value: '' }, words.allTags), ...tags.map((tag) => h('option', { value: tag }, tag)));
+      tagFilter.value = tagPick;
+      priorityFilter.value = priorityPick;
+      known.replaceChildren(...[...new Set([...Object.values(words.tags), ...tags])].map((tag) => h('option', { value: tag })));
+      reset.hidden = !filtering();
+    }
+    function drawBoard() {
+      drawFilters();
+      drawTools();
+      board.replaceChildren(...columns().map(column));
+    }
+    function draw() {
+      loading.hidden = loaded;
+      if (!loaded) { split.toggleAttribute('data-bare', true); return; }
+      const bare = tasks.length === 0;
+      split.toggleAttribute('data-bare', bare);
+      if (bare) split.removeAttribute('open');
+      filters.hidden = bare;
+      board.hidden = bare;
+      begin.hidden = !bare;
+      if (bare) {
+        drawTools();
+        begin.replaceChildren(h('os-empty', { title: words.emptyTitle, text: words.emptyText }), button(words.addSamples, 'sparkles', () => { tasks = tidyAll(samples()).map((task) => ({ ...task, created: Date.now() })); chosen = tasks[0].id; save(); }));
+        return;
+      }
+      if (!tasks.some((task) => task.id === chosen)) chosen = tasks[0].id;
+      drawBoard();
+      if (panel === 'columns') drawColumns(); else drawTask(tasks.find((each) => each.id === chosen));
+    }
+    add.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const title = field.value.trim();
+      if (!title) return;
+      chosen = `t${Date.now()}`;
+      panel = 'task';
+      tasks = [{ ...tidy({ id: chosen, title }), created: Date.now() }, ...tasks];
+      field.value = '';
+      save();
+    });
+    priorityFilter.replaceChildren(h('option', { value: '' }, words.allPriorities), ...Object.entries(PRIORITIES).map(([key, each]) => h('option', { value: key }, each.label)));
+    search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); drawBoard(); });
+    tagFilter.addEventListener('change', () => { tagPick = tagFilter.value; drawBoard(); });
+    priorityFilter.addEventListener('change', () => { priorityPick = priorityFilter.value; drawBoard(); });
+    reset.addEventListener('click', () => { query = ''; tagPick = ''; priorityPick = ''; search.value = ''; drawBoard(); });
+    split.addEventListener('close', () => { if (panel === 'columns') { panel = 'task'; draw(); } });
+    draw();
+    store.watch('settings', (saved) => { if (saved && typeof saved === 'object' && JSON.stringify(saved) !== JSON.stringify(settings)) { settings = { columns: {}, ...saved }; if (loaded) draw(); } });
+    store.watch('tasks', (saved) => {
+      const read = tidyAll(saved), first = !loaded;
+      loaded = true;
+      if (first || JSON.stringify(read) !== JSON.stringify(tasks)) { tasks = read; draw(); }
+    });
+  }
+  start();
+</script>
