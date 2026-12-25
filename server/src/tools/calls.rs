@@ -235,12 +235,14 @@ async fn reply_to(id: u64, mut answer: Answer) -> Option<Value> {
             return None;
         }
         if events {
-            let mut text = String::from_utf8_lossy(&held).replace("\r\n", "\n");
+            // whole lines alone are read as text: a frame may end inside a letter, a line's end never does
+            let whole = if done { held.len() } else { held.iter().rposition(|&byte| byte == b'\n').map_or(0, |at| at + 1) };
+            let mut text = String::from_utf8_lossy(&held[..whole]).replace("\r\n", "\n");
             if done {
                 text.push_str("\n\n");
             }
             let mut blocks: Vec<&str> = text.split("\n\n").collect();
-            let rest = blocks.pop().unwrap_or_default().as_bytes().to_vec();
+            let rest = [blocks.pop().unwrap_or_default().as_bytes(), &held[whole..]].concat();
             for block in blocks {
                 let data: Vec<&str> = block.split('\n').filter_map(|line| line.strip_prefix("data:")).map(str::trim_start).collect();
                 if let Some(found) = json::parse(&data.join("\n")).filter(|found| found["id"] == id) {
@@ -261,9 +263,43 @@ async fn reply_to(id: u64, mut answer: Answer) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tokio::task::spawn_local;
 
     use super::*;
+    use crate::base::environment::Environment;
     use crate::tools::connections::tests::{connected, local};
+    use crate::tools::http::Web;
+
+    /// a frame that ends in the middle of an accented letter, or of a line's end, changes nothing of what is read
+    #[tokio::test]
+    async fn keeps_a_letter_cut_between_two_frames() {
+        local(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/", listener.local_addr().unwrap());
+            spawn_local(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let _ = socket.read(&mut [0; 4096]).await;
+                socket.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n").await.unwrap();
+                let event = "data: {\"id\":1,\"result\":\"Jérôme\"}\r\n\r\n".as_bytes();
+                // inside "é" (C3 A9), then between the two bytes of the first end of line
+                let letter = event.iter().position(|byte| *byte == 0xC3).unwrap() + 1;
+                let line = event.iter().position(|byte| *byte == b'\r').unwrap() + 1;
+                for part in [&event[..letter], &event[letter..line], &event[line..]] {
+                    socket.write_all(format!("{:x}\r\n", part.len()).as_bytes()).await.unwrap();
+                    socket.write_all(part).await.unwrap();
+                    socket.write_all(b"\r\n").await.unwrap();
+                    socket.flush().await.unwrap();
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                socket.write_all(b"0\r\n\r\n").await.unwrap();
+            });
+            let answer = Web::new(&Environment::new()).send("GET", &url, &[], Vec::new()).await.unwrap();
+            assert_eq!(reply_to(1, answer).await.unwrap()["result"], "Jérôme");
+        })
+        .await;
+    }
 
     #[tokio::test]
     async fn opens_one_session_for_them_all_whether_the_answers_are_json_or_events() {
