@@ -2,6 +2,8 @@
 
 pub mod activity;
 pub mod custom_style;
+pub mod cut_markdown;
+pub mod cuts;
 pub mod dashboard_grid;
 pub mod dashboards;
 pub mod file_mentions;
