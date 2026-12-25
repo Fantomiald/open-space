@@ -12,17 +12,17 @@ use shared::lists::cut_markdown::cut_markdown;
 use shared::lists::js;
 use shared::lists::tags::{parse_tags_by_hand, stored_tags};
 use shared::types::{
-    Effort, Language, Manual, MemberStep, Num, OrEmpty, PostKind, Record, ScriptOutcome, SentFile, SessionState, Team, TeamPost, TeamRun, TeamRunAgent, TeamRunCrew, TeamRunMember,
-    TeamsState, UploadedFile, Verdict, PostPage,
+    Effort, Language, Manual, MemberStep, Num, OrEmpty, PostKind, PostPage, Record, ScriptOutcome, SentFile, SessionState, Team, TeamPost, TeamRun, TeamRunAgent, TeamRunCrew,
+    TeamRunMember, TeamsState, UploadedFile, Verdict,
 };
 
 use super::words::note;
 use crate::automation::teams::{Run, Teams};
+use crate::base::stored_file::{read_stored_json, write_whole};
+use crate::base::{json, text};
 use crate::claude::stream::normalizer::generated_of;
 use crate::claude::stream::result_card::stored_result;
 use crate::files::guard::uploads::is_upload_id;
-use crate::base::stored_file::{read_stored_json, write_whole};
-use crate::base::{json, text};
 
 /// How many files a line of the room shows.
 pub(super) const MAX_POST_FILES: usize = 50;

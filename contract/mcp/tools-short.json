@@ -131,6 +131,70 @@
    }
   },
   {
+   "name": "show_result",
+   "description": "Shows the user a result card in the thread, once a change is finished: what can be seen (items) and what proves it (checks). A screen: screenshots, videos or HTML pages side by side (before and after; options to choose from, labels \"1 · Name\"; a mockup and the result, labels \"Mockup\", \"Result\"). No screen (server, API, database, script, bug): checks alone, no items. Once, right before your final answer; the same title again replaces the card. Not for a question, an intermediate step, or a tiny change (a renaming, a comment, a config value): a sentence is enough. Frame the captures on the part that changes, large enough to read in a thumbnail. Real captures only, never a drawing of what it should look like, except for a mockup they asked for.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "description": "What it shows, in a few words (\"Export button\")"
+     },
+     "items": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "What can be seen, in reading order; leave out when there is no screen",
+      "items": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Absolute path of a picture, a video or an HTML page"
+        },
+        "label": {
+         "type": "string",
+         "description": "A word or two (\"Before\", \"After\", \"Phone\")"
+        }
+       },
+       "required": [
+        "path",
+        "label"
+       ]
+      }
+     },
+     "checks": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+       "type": "object",
+       "properties": {
+        "command": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string",
+         "description": "What it checks, in a few plain words (\"Tests\", \"GET /vat answers\")"
+        }
+       },
+       "required": [
+        "command",
+        "label"
+       ]
+      },
+      "description": "Commands you already ran that prove it, exactly as you ran them, alone or chained with &&, without a pipe that hides their exit code (\"npm test\", a curl of the route, a dry run of the job). Atrium shows how each really ended and what it wrote, and that it failed before when it did"
+     }
+    },
+    "required": [
+     "title"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
    "name": "finish_run",
    "description": "For an automaton's run only: says your task is done and nothing waits for the user; your session closes at the end of this turn (its conversation stays in Resume).",
    "inputSchema": {
@@ -213,8 +277,114 @@
    }
   },
   {
+   "name": "pull_request_points",
+   "description": "Only when a message of Atrium asks for it: says what you think of the points of a pull request it gave you (comments, checks, conflict), which Atrium then shows to the user. Nothing is sent to GitHub.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "The address of the pull request, e.g. https://github.com/OWNER/REPO/pull/12 or https://gitea.example.com/OWNER/REPO/pulls/12"
+     },
+     "points": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "id",
+        "verdict"
+       ],
+       "properties": {
+        "id": {
+         "type": "string",
+         "description": "The id in brackets above the point"
+        },
+        "verdict": {
+         "type": "string",
+         "enum": [
+          "fix",
+          "leave",
+          "ask"
+         ]
+        },
+        "title": {
+         "type": "string",
+         "description": "The point in one short sentence"
+        },
+        "reason": {
+         "type": "string",
+         "description": "Your view, one sentence"
+        },
+        "reply": {
+         "type": "string",
+         "description": "The answer to give in its thread"
+        },
+        "options": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "For ask: 2 to 4 short answers"
+        }
+       }
+      }
+     }
+    },
+    "required": [
+     "url",
+     "points"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "review_points",
+   "description": "Only when a message of Atrium asks for a review: gives what it found, which Atrium shows to the user, who sends it or not. Nothing is sent to GitHub.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "The pull request reviewed; left out for your own changes"
+     },
+     "points": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "text"
+       ],
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "From the root of the repository"
+        },
+        "line": {
+         "type": "integer",
+         "description": "In the new version"
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    },
+    "required": [
+     "points"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
    "name": "find_tools",
-   "description": "Adds other Atrium tools to your tools, by name; then call them directly. The others: list_triggers, create_trigger, update_trigger, delete_trigger, run_trigger, create_session, list_accounts, switch_account, list_roles, list_agents, create_agent, list_sessions, rest_session, rename_tag, tune_session, duplicate_session, pin_session, manage_section, send_file, notify, delegate, generate_image, list_workers, stop_worker, list_pipelines, pipeline_run, create_pipeline, update_pipeline, launch_pipeline, pipeline_status, pipeline_say, pipeline_rename, pipeline_tag, pipeline_verdict, start_pipeline_agent, pipeline_send_back, list_mods, create_mod, configure_mod, update_mod, delete_mod, list_dashboards, save_dashboard, delete_dashboard, list_tag_rules, save_tag_rule, delete_tag_rule, move_tag_rule, set_status_rules, get_settings, update_settings.",
+   "description": "Adds other Atrium tools to your tools, by name; then call them directly. The others: list_triggers, create_trigger, update_trigger, delete_trigger, run_trigger, create_session, list_accounts, switch_account, list_roles, list_agents, create_agent, list_sessions, send_message, rest_session, rename_tag, tune_session, duplicate_session, session_messages, fork_session, rewind_session, retry_session, mark_unread, list_machines, start_on_machine, pin_session, manage_section, send_file, notify, delegate, generate_image, list_workers, stop_worker, list_pipelines, pipeline_run, create_pipeline, update_pipeline, launch_pipeline, pipeline_status, pipeline_say, pipeline_rename, pipeline_tag, pipeline_verdict, start_pipeline_agent, pipeline_send_back, list_mods, create_mod, install_mod, configure_mod, update_mod, read_mod, act_on_mod, delete_mod, list_dashboards, save_dashboard, delete_dashboard, list_tag_rules, save_tag_rule, delete_tag_rule, move_tag_rule, set_status_rules, get_settings, update_settings.",
    "inputSchema": {
     "type": "object",
     "properties": {

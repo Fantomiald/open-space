@@ -918,16 +918,15 @@ fn gives_its_state_in_the_status() {
     });
 }
 
-/// keeps the whole end of a long output, cut where the old server cuts it
+/// keeps a script's output whole in its post: what a script keeps is well within what a line of the room holds
 #[test]
-fn keeps_the_end_of_a_long_output() {
+fn keeps_the_whole_output_of_a_script_in_its_post() {
     local(async {
         let (made, _, run) = launched_scripts(vec![script("m1", "Tests", json!({ "onKo": "continue" }))]).await;
-        let output = format!("{}the end", "x".repeat(shared::automation::teams::MAX_POST * 2));
+        let output = format!("{}the end", "x".repeat(shared::automation::scripts::MAX_SCRIPT_OUTPUT - 7));
         made.exit(0, 1, &output).await;
-        let said = feed(&run).into_iter().find(|post| post.kind == PostKind::Say).and_then(|post| post.text).expect("a post");
-        assert_eq!(said.len(), shared::automation::teams::MAX_POST);
-        assert!(said.ends_with("the end"));
+        let post = feed(&run).into_iter().find(|post| post.kind == PostKind::Say).expect("a post");
+        assert_eq!((post.text, post.cut), (Some(output), false));
         assert_eq!(now_of(&run, "m1").script.and_then(|script| script.code), Some(Num(1.0)));
     });
 }

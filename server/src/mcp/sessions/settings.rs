@@ -6,11 +6,11 @@ use shared::accounts::browser::{MAX_KEPT_SITES, kept_site_of};
 use shared::lists::rail::{parse_rail_hidden, parse_rail_shortcuts};
 use shared::types::{AccountsBrowser, RailPage};
 
+use crate::automation::watch::session_agent::from_automation;
 use crate::base::json::{Json, as_array, as_json};
 use crate::base::text::trim;
 use crate::browser::shared::is_kept;
 use crate::i18n::st;
-use crate::automation::watch::session_agent::from_automation;
 use crate::mcp::server::{BrowserSwitch, MacApps, ToolCall, ToolResult, failure, json_text, mcp_settings, on_agent, places_refusal, text};
 use crate::tools::catalog::{CatalogTool, TOOLS};
 

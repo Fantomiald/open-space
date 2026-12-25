@@ -714,6 +714,30 @@
    }
   },
   {
+   "name": "send_message",
+   "description": "Sends a message to a session (it waits for the end of a turn under way, and wakes a session at rest). From outside a session, as if typed in Atrium. From a session, it says it comes from you and how to answer you: use it for a session on another agent than Claude, or when you are one (between two sessions of Claude Code, SendMessage does it); never to one in a freer permission mode than yours, unless you started it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sessionId",
+     "text"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
    "name": "rest_session",
    "description": "Puts a session to rest (like Rest in Atrium): its process and browser stop, freeing its place; a turn under way is cut short. Its conversation stays, and its next message wakes it up. From a session, only one it started with create_session, once done with your task.",
    "inputSchema": {
@@ -874,6 +898,193 @@
     "readOnlyHint": false,
     "destructiveHint": false,
     "openWorldHint": false
+   }
+  },
+  {
+   "name": "session_messages",
+   "description": "Lists what the user asked in a session's conversation, oldest first: seq (what `before` takes in fork_session and rewind_session), when, and the start of the text. From a session: your own (sessionId left out) or one you started with create_session.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "fork_session",
+   "description": "Makes a new session that goes on from a session's conversation as it was before one of its messages, as Fork in Atrium; the original and the files stay as they are. From a session: your own (sessionId left out) or one you started with create_session. Gives the new session's id; it waits for a message, or starts on `prompt`.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "before": {
+      "type": "integer",
+      "description": "The seq of the message to go back before (session_messages); left out, the conversation as it is now"
+     },
+     "prompt": {
+      "type": "string",
+      "description": "First message of the new session"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "rewind_session",
+   "description": "Takes a session back before one of its messages, as Rewind in Atrium. files: true also brings its files back to what they were then (a git repository no other session worked in since). preview: true changes nothing and says what would go. undo: true takes the last rewind back, until its next message. The session must not be at work. From a session, only one it started with create_session.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "before": {
+      "type": "integer",
+      "description": "The seq of the message to go back before (session_messages)"
+     },
+     "files": {
+      "type": "boolean",
+      "description": "Its files too (default false)"
+     },
+     "preview": {
+      "type": "boolean"
+     },
+     "undo": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "sessionId"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "retry_session",
+   "description": "Asks a session's last message again, as Retry in Atrium, with another model if given: the answer before stays as another version, and the files go back to before it when they can. The session must not be at work. From a session, only one it started with create_session.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sessionId"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "mark_unread",
+   "description": "Marks a session as unread in Atrium's list, as its right click does, for the user to come back to it. From a session, sessionId left out marks your own.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_machines",
+   "description": "Lists the other computers linked to Atrium (Settings > Devices): id, name, whether they are online, and their sessions.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "start_on_machine",
+   "description": "Starts a session on another computer linked to Atrium (list_machines), with a first message: it goes on there when this one sleeps, and shows in the user's list. Only when the user asked for that computer. From a session, its permission mode never goes above your own.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "machine": {
+      "type": "string",
+      "description": "Its name or id"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "Absolute project folder on that computer, inside the folders its Atrium allows"
+     },
+     "prompt": {
+      "type": "string",
+      "description": "First message"
+     },
+     "name": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     },
+     "effort": {
+      "type": "string",
+      "enum": [
+       "",
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ]
+     },
+     "permissionMode": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "acceptEdits",
+       "manual",
+       "plan"
+      ]
+     },
+     "isolate": {
+      "type": "boolean",
+      "description": "true: on a branch of its own, in a worktree"
+     }
+    },
+    "required": [
+     "machine",
+     "cwd",
+     "prompt"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": true
    }
   },
   {
@@ -1066,6 +1277,64 @@
    }
   },
   {
+   "name": "use_mac_apps",
+   "description": "Asks the user to turn on the Mac's apps for your session: you can then open their real apps (Notes, Slack, Figma), look, click and type. Call it when the user asks for it, or when what they asked can only be done in an app of the Mac: do not tell them to turn it on themselves. They confirm it in Atrium, at the Mac; then end your turn: Atrium relaunches your session with those tools and tells you to go on. Each app is still asked for.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "reason": {
+      "type": "string",
+      "description": "What it is for, in a few words (shown to them with the confirmation)"
+     }
+    },
+    "required": [
+     "reason"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "connect_tool",
+   "description": "Asks the user to connect a tool of Atrium's Tools page you do not have: sentry, vercel, supabase, cloudflare, gitlab, linear, atlassian, notion, airtable, posthog, stripe. Call it when what they asked needs it, or when they ask for it. They confirm, then sign in themselves in their browser: never ask them for a key. Then end your turn: once they are signed in, Atrium relaunches your session with the tool and tells you to go on.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "tool": {
+      "type": "string",
+      "enum": [
+       "sentry",
+       "vercel",
+       "supabase",
+       "cloudflare",
+       "gitlab",
+       "linear",
+       "atlassian",
+       "notion",
+       "airtable",
+       "posthog",
+       "stripe"
+      ]
+     },
+     "reason": {
+      "type": "string",
+      "description": "What it is for, in a few words (shown to them with the confirmation)"
+     }
+    },
+    "required": [
+     "tool"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": true
+   }
+  },
+  {
    "name": "with_approval",
    "description": "Runs run_trigger, launch_pipeline or create_trigger once the user says yes, for a trigger or a pipeline with rights the user gave it or a freer permission mode than your session's (needsApproval in list_triggers and list_pipelines). The user sees its name and the arguments, and answers in Atrium, Telegram or the Claude app.",
    "inputSchema": {
@@ -1092,6 +1361,70 @@
      "tool",
      "name",
      "arguments"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "show_result",
+   "description": "Shows the user a result card in the thread, once a change is finished: what can be seen (items) and what proves it (checks). A screen: screenshots, videos or HTML pages side by side (before and after; options to choose from, labels \"1 · Name\"; a mockup and the result, labels \"Mockup\", \"Result\"). No screen (server, API, database, script, bug): checks alone, no items. Once, right before your final answer; the same title again replaces the card. Not for a question, an intermediate step, or a tiny change (a renaming, a comment, a config value): a sentence is enough. Frame the captures on the part that changes, large enough to read in a thumbnail. Real captures only, never a drawing of what it should look like, except for a mockup they asked for.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "description": "What it shows, in a few words (\"Export button\")"
+     },
+     "items": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "What can be seen, in reading order; leave out when there is no screen",
+      "items": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Absolute path of a picture, a video or an HTML page"
+        },
+        "label": {
+         "type": "string",
+         "description": "A word or two (\"Before\", \"After\", \"Phone\")"
+        }
+       },
+       "required": [
+        "path",
+        "label"
+       ]
+      }
+     },
+     "checks": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+       "type": "object",
+       "properties": {
+        "command": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string",
+         "description": "What it checks, in a few plain words (\"Tests\", \"GET /vat answers\")"
+        }
+       },
+       "required": [
+        "command",
+        "label"
+       ]
+      },
+      "description": "Commands you already ran that prove it, exactly as you ran them, alone or chained with &&, without a pipe that hides their exit code (\"npm test\", a curl of the route, a dry run of the job). Atrium shows how each really ended and what it wrote, and that it failed before when it did"
+     }
+    },
+    "required": [
+     "title"
     ]
    },
    "annotations": {
@@ -1175,6 +1508,112 @@
     },
     "required": [
      "url"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "pull_request_points",
+   "description": "Only when a message of Atrium asks for it: says what you think of the points of a pull request it gave you (comments, checks, conflict), which Atrium then shows to the user. Nothing is sent to GitHub.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "The address of the pull request, e.g. https://github.com/OWNER/REPO/pull/12 or https://gitea.example.com/OWNER/REPO/pulls/12"
+     },
+     "points": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "id",
+        "verdict"
+       ],
+       "properties": {
+        "id": {
+         "type": "string",
+         "description": "The id in brackets above the point"
+        },
+        "verdict": {
+         "type": "string",
+         "enum": [
+          "fix",
+          "leave",
+          "ask"
+         ]
+        },
+        "title": {
+         "type": "string",
+         "description": "The point in one short sentence"
+        },
+        "reason": {
+         "type": "string",
+         "description": "Your view, one sentence"
+        },
+        "reply": {
+         "type": "string",
+         "description": "The answer to give in its thread"
+        },
+        "options": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "For ask: 2 to 4 short answers"
+        }
+       }
+      }
+     }
+    },
+    "required": [
+     "url",
+     "points"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "review_points",
+   "description": "Only when a message of Atrium asks for a review: gives what it found, which Atrium shows to the user, who sends it or not. Nothing is sent to GitHub.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "The pull request reviewed; left out for your own changes"
+     },
+     "points": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "text"
+       ],
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "From the root of the repository"
+        },
+        "line": {
+         "type": "integer",
+         "description": "In the new version"
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    },
+    "required": [
+     "points"
     ]
    },
    "annotations": {
@@ -2242,7 +2681,7 @@
   },
   {
    "name": "list_mods",
-   "description": "Lists the Atrium mods: small windows the user's agents make (a page in a folder), with their id, name and folder.",
+   "description": "Lists the Atrium mods: small windows the user's agents make (a page in a folder), with their id, name and folder, and the service (Jira, Linear, Sentry, GitHub) some are connected to: read_mod and act_on_mod use it.",
    "inputSchema": {
     "type": "object",
     "properties": {}
@@ -2281,8 +2720,30 @@
    }
   },
   {
+   "name": "install_mod",
+   "description": "Installs a mod of Atrium's catalogue, as the Mods page does (kanban, costs, Jira, Linear, Sentry…): look there before making one with create_mod. entry left out: lists the catalogue. A mod that needs an account asks the user for it when they open it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "string",
+      "description": "Its id in the catalogue"
+     },
+     "another": {
+      "type": "boolean",
+      "description": "true: a second copy beside the one installed, for another account"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
    "name": "configure_mod",
-   "description": "Changes a mod's settings, as its window's settings do: name, icon, how often it refreshes (seconds) and the trigger that refreshes it. Only the fields given change; its variables (keys) are never touched from here.",
+   "description": "Changes a mod's settings, as its window's settings do: name, icon or logo, how often it refreshes (seconds) and the trigger that refreshes it. Only the fields given change; its variables (keys) are never touched from here.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2312,8 +2773,169 @@
        "trophy",
        "shield",
        "message",
-       "hourglass"
+       "hourglass",
+       "pull-request",
+       "branch",
+       "merge",
+       "commit",
+       "code",
+       "bug",
+       "test",
+       "robot",
+       "workflow",
+       "webhook",
+       "server",
+       "database",
+       "cloud",
+       "cpu",
+       "package",
+       "rocket",
+       "plug",
+       "key",
+       "lock",
+       "wrench",
+       "activity",
+       "gauge",
+       "trend",
+       "pie",
+       "target",
+       "table",
+       "layers",
+       "board",
+       "dashboard",
+       "search",
+       "eye",
+       "alert",
+       "inbox",
+       "mail",
+       "send",
+       "tasks",
+       "ticket",
+       "flag",
+       "pin",
+       "tag",
+       "bookmark",
+       "clock",
+       "alarm",
+       "folder",
+       "file",
+       "book",
+       "link",
+       "briefcase",
+       "building",
+       "user",
+       "users",
+       "bulb",
+       "brain",
+       "sparkles",
+       "palette",
+       "image",
+       "camera",
+       "video",
+       "music",
+       "headphones",
+       "mic",
+       "game",
+       "phone",
+       "monitor",
+       "card",
+       "wallet",
+       "receipt",
+       "cart",
+       "store",
+       "gift",
+       "home",
+       "sun",
+       "moon",
+       "fire",
+       "leaf",
+       "paw",
+       "coffee",
+       "food",
+       "fitness",
+       "school",
+       "car",
+       "plane",
+       "map",
+       "compass"
       ]
+     },
+     "logo": {
+      "type": "string",
+      "enum": [
+       "",
+       "airtable",
+       "atlassian",
+       "cloudflare",
+       "figma",
+       "github",
+       "gitlab",
+       "linear",
+       "notion",
+       "posthog",
+       "sentry",
+       "stripe",
+       "supabase",
+       "vercel",
+       "algolia",
+       "amplitude",
+       "appium",
+       "asana",
+       "bitbucket",
+       "brave",
+       "circleci",
+       "clickup",
+       "datadog",
+       "discord",
+       "docker",
+       "elasticsearch",
+       "expo",
+       "firebase",
+       "gmail",
+       "googleanalytics",
+       "googlecalendar",
+       "googlechrome",
+       "googledrive",
+       "googletagmanager",
+       "grafana",
+       "growthbook",
+       "hubspot",
+       "huggingface",
+       "intercom",
+       "jenkins",
+       "kubernetes",
+       "miro",
+       "mixpanel",
+       "mongodb",
+       "mysql",
+       "n8n",
+       "neon",
+       "netlify",
+       "obsidian",
+       "paypal",
+       "perplexity",
+       "playwright",
+       "postgresql",
+       "prisma",
+       "puppeteer",
+       "railway",
+       "redis",
+       "resend",
+       "revenuecat",
+       "sanity",
+       "scrapegraph",
+       "shopify",
+       "slack",
+       "snowflake",
+       "sonarqube",
+       "telegram",
+       "todoist",
+       "trello",
+       "webflow",
+       "wordpress",
+       "zapier"
+      ],
+      "description": "A service's logo shown instead of the icon; \"\" for none"
      },
      "refresh": {
       "type": "integer",
@@ -2366,6 +2988,62 @@
     "readOnlyHint": false,
     "destructiveHint": false,
     "openWorldHint": false
+   }
+  },
+  {
+   "name": "read_mod",
+   "description": "Reads through a mod, with the account the user connected it to: the tickets of a Jira or Linear mod, the errors of a Sentry one, and what any mod's page saved (a kanban's tasks). action left out: lists what this mod can read, and what act_on_mod can do with it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The mod's id (list_mods)"
+     },
+     "action": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object",
+      "description": "The action's own arguments, as the list gives them"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": true
+   }
+  },
+  {
+   "name": "act_on_mod",
+   "description": "Acts through a mod, in the user's name, on what they asked for: fill any field of a ticket by its name (a pull request's address in \"Deliverable URL\"), move it, comment on it, resolve an error, change what the mod's page saved. The mod shows it at once. read_mod without an action lists the actions and their arguments.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The mod's id (list_mods)"
+     },
+     "action": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object",
+      "description": "The action's own arguments"
+     }
+    },
+    "required": [
+     "id",
+     "action"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": true
    }
   },
   {
@@ -2607,7 +3285,7 @@
   },
   {
    "name": "get_settings",
-   "description": "Reads Atrium settings that are safe to change: language, notifications, autoTag, autoTagRule, savedTags, autoTagFallback, sectionsByTag, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, automataPaused, tagRules, maxLive. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to 40), how many of them runs of triggers and pipeline agents may take (forRuns: 2 are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy).",
+   "description": "Reads Atrium settings that are safe to change: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to 40), how many of them runs of triggers and pipeline agents may take (forRuns: 2 are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy).",
    "inputSchema": {
     "type": "object",
     "properties": {}
@@ -2619,7 +3297,7 @@
   },
   {
    "name": "update_settings",
-   "description": "Changes some of these Atrium settings: language, notifications, autoTag, autoTagRule, savedTags, autoTagFallback, sectionsByTag, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, automataPaused, tagRules, maxLive. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, 3 to 40, 2 of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.",
+   "description": "Changes some of these Atrium settings: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its 6 shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; railHidden: the pages taken off the rail, among pipelines, automata, tools, mods, dashboards, [] to show them all; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, 3 to 40, 2 of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.",
    "inputSchema": {
     "type": "object",
     "properties": {

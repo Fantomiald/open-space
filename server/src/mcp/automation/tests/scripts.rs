@@ -220,7 +220,7 @@ async fn answers_a_running_script_as_started() {
     ok(&server, &EXTERNAL, "run_trigger", json!({ "id": TRIGGER })).await;
     *api.run_outcome.borrow_mut() = TriggerRunOutcome::Skipped;
     assert_eq!(refused(&server, &EXTERNAL, "run_trigger", json!({ "id": TRIGGER })).await, "skipped");
-    let tools = tools_for(&EXTERNAL, &[], false, &[]);
+    let tools = tools_for(&EXTERNAL, &[], false, &[], Default::default());
     for name in ["create_trigger", "update_trigger", "create_pipeline", "update_pipeline"] {
         let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
         let description = tool["description"].as_str().unwrap().to_lowercase();

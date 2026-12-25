@@ -239,7 +239,7 @@
   },
   {
    "name": "send_message",
-   "description": "Sends a message to a session, as if typed in Atrium (it waits for the end of a turn under way).",
+   "description": "Sends a message to a session (it waits for the end of a turn under way, and wakes a session at rest). From outside a session, as if typed in Atrium. From a session, it says it comes from you and how to answer you: use it for a session on another agent than Claude, or when you are one (between two sessions of Claude Code, SendMessage does it); never to one in a freer permission mode than yours, unless you started it.",
    "inputSchema": {
     "type": "object",
     "properties": {

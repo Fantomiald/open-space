@@ -9,7 +9,7 @@ use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
 use shared::automation::teams::LEAD;
-use shared::types::{LaunchChoice, MemberStep, Num, PostKind, PullRequestLink, ScriptOutcome, SessionState, TeamRun, TeamRunAgent};
+use shared::types::{ImageUpload, LaunchChoice, MemberStep, Num, PostKind, PullRequestLink, ScriptOutcome, SessionState, TeamRun, TeamRunAgent, UploadedFile};
 use tokio::sync::oneshot;
 use tokio::task::{LocalSet, spawn_local, yield_now};
 
@@ -52,6 +52,19 @@ pub(crate) struct Fake {
     /// how many of the next messages cannot be delivered
     pub(crate) refuses: Cell<usize>,
     pub(crate) starter: RefCell<Option<Starter>>,
+    /// what went with the messages that had something attached
+    pub(crate) attached: RefCell<Vec<(String, Attached)>>,
+}
+
+/// The names the user's attachments are kept under, and the picture kept.
+pub(crate) fn picture() -> String {
+    format!("{}.png", "c".repeat(64))
+}
+pub(crate) fn upload() -> UploadedFile {
+    UploadedFile { id: format!("{}/prices.csv", "d".repeat(16)), name: "prices.csv".to_owned(), size: Num(8.0) }
+}
+pub(crate) fn image() -> ImageUpload {
+    serde_json::from_value(json!({ "mediaType": "image/png", "data": "aGk=" })).expect("an image")
 }
 
 impl TeamsHost for Fake {
@@ -66,10 +79,20 @@ impl TeamsHost for Fake {
         self.states.borrow_mut().insert(id.clone(), SessionState::Work);
         ready(Ok(id)).boxed_local()
     }
-    fn send(&self, session_id: &str, text: &str, _attached: Option<&Attached>) -> Result<(), String> {
+    fn keep_attached(&self, attached: &Attached) -> Result<(Vec<String>, Vec<UploadedFile>), String> {
+        let images = attached.images.iter().map(|_| picture()).collect();
+        Ok((images, attached.files.iter().map(|_| upload()).collect()))
+    }
+    fn kept_image(&self, name: &str) -> Option<ImageUpload> {
+        (name == picture()).then(image)
+    }
+    fn send(&self, session_id: &str, text: &str, attached: Option<&Attached>) -> Result<(), String> {
         if self.refuses.get() > 0 {
             self.refuses.set(self.refuses.get() - 1);
             return Err("busy".to_owned());
+        }
+        if let Some(attached) = attached {
+            self.attached.borrow_mut().push((session_id.to_owned(), attached.clone()));
         }
         self.sent.borrow_mut().push((session_id.to_owned(), text.to_owned()));
         Ok(())
@@ -340,7 +363,7 @@ fn shows_the_files_an_agent_sent() {
     local(async {
         let (made, _, run) = launched(json!({})).await;
         let file = serde_json::from_value(json!({ "title": "banner.png", "stored": format!("{}.png", "a".repeat(64)), "image": true, "size": 1200 })).expect("a file");
-        made.teams.files_sent("s3", " The new banner ", vec![file]);
+        made.teams.files_sent("s3", " The new banner ", vec![file], None, None);
         let post = run.borrow().feed.as_ref().and_then(|feed| feed.last().cloned()).expect("a post");
         assert_eq!((post.from.as_deref(), post.text.as_deref()), (Some("m2"), Some("The new banner")));
         assert_eq!(post.files.expect("files")[0].title, "banner.png");

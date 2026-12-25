@@ -6,7 +6,7 @@ use super::*;
 use crate::mcp::server::{Places, mcp_settings, tools_for};
 
 fn named(caller: &Caller, on_agent: bool) -> Vec<String> {
-    tools_for(caller, &[], on_agent, &[]).iter().map(|tool| tool["name"].as_str().unwrap().to_owned()).collect()
+    tools_for(caller, &[], on_agent, &[], Default::default()).iter().map(|tool| tool["name"].as_str().unwrap().to_owned()).collect()
 }
 
 /// reads and changes the harmless settings only
@@ -15,8 +15,10 @@ async fn reads_and_changes_harmless_settings_only() {
     let (api, server) = made();
     let shown = answer(&server, &s1(), "get_settings", json!({})).await;
     let keys: Vec<&str> = shown.as_object().unwrap().keys().map(String::as_str).collect();
-    // the language, the rail's mods, the tag rules and the number of places are left out until chosen
-    let mut wanted: Vec<&str> = mcp_settings().iter().map(String::as_str).filter(|key| !["language", "railMods", "tagRules", "maxLive"].contains(key)).collect();
+    // the language, the rail's mods, shortcuts and hidden pages, the mods' order, the tag rules and the number of places
+    // are left out until chosen
+    let until_chosen = ["language", "railMods", "railShortcuts", "railHidden", "modSort", "tagRules", "maxLive"];
+    let mut wanted: Vec<&str> = mcp_settings().iter().map(String::as_str).filter(|key| !until_chosen.contains(key)).collect();
     wanted.push("places");
     assert_eq!(keys, wanted);
     for key in ["roots", "agentNote", "permissionMode", "automataFolder", "claude", "accountsBrowser", "keptSites", "journalFolder", "agents", "defaultProvider"] {

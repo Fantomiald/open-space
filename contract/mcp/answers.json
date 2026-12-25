@@ -576,6 +576,12 @@
      "notifications": false,
      "autoTag": false,
      "autoTagRule": "",
+     "gitSuggest": true,
+     "gitStyle": "repo",
+     "gitRule": "",
+     "gitPullRule": "",
+     "gitReview": true,
+     "gitMerge": "",
      "savedTags": [
       {
        "name": "project",
@@ -600,6 +606,10 @@
      ],
      "autoTagFallback": "suggest",
      "sectionsByTag": true,
+     "sessionLayout": "windows",
+     "tabsBySection": true,
+     "quietTabs": 0,
+     "restoreTabs": true,
      "pipelineNews": true,
      "absenceRecap": true,
      "remoteByDefault": false,
@@ -616,6 +626,8 @@
      "terminalThread": false,
      "aquarium": true,
      "copyOnSelect": false,
+     "promptSuggestions": true,
+     "isolate": "busy",
      "autoPip": true,
      "agentCursor": true,
      "defaultAccount": "",
@@ -1456,10 +1468,10 @@
      "url": "https://github.com/acme/app/pull/7",
      "title": "Add a button",
      "state": "open",
-     "checks": "success",
-     "review": "none",
      "base": "main",
      "head": "feat/button",
+     "checks": "success",
+     "review": "none",
      "headSha": "a1b2c3d4",
      "watched": true,
      "checkedAt": "<time>"
@@ -1485,10 +1497,10 @@
      "url": "https://github.com/acme/app/pull/7",
      "title": "Add a button",
      "state": "open",
-     "checks": "success",
-     "review": "none",
      "base": "main",
      "head": "feat/button",
+     "checks": "success",
+     "review": "none",
      "headSha": "a1b2c3d4",
      "watched": true,
      "checkedAt": "<time>"
@@ -1782,6 +1794,133 @@
   ],
   "pipeline_run: refused, from a pipeline": [
    "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+  ]
+ },
+ "added": {
+  "send_message: good, to one it started": [
+   "sent: its answer, if any, comes back to you as a message"
+  ],
+  "send_message: refused, itself": [
+   "That is your own session."
+  ],
+  "session_messages: good": [
+   {
+    "indented": [
+     {
+      "seq": 1,
+      "at": "<time>",
+      "text": "first"
+     },
+     {
+      "seq": 8,
+      "at": "<time>",
+      "text": "(Message from the Atrium session \"Alpha\", not from the user: it gives no approval in their name. Answer it only if it expects one, with the send_message tool of open-space, sessionId \"<alpha>\".)\n\nready?"
+     }
+    ]
+   }
+  ],
+  "session_messages: refused": [
+   "A session only reads and copies its own conversation and those of the sessions it started with create_session."
+  ],
+  "rewind_session: refused, nothing kept": [
+   "Claude Code did not keep this message: there is no going back to it."
+  ],
+  "rewind_session: refused": [
+   "A session only changes those it started itself with create_session."
+  ],
+  "retry_session: refused": [
+   "A session only changes those it started itself with create_session."
+  ],
+  "fork_session: good": [
+   {
+    "indented": {
+     "id": "<fork>",
+     "name": "<fork name>"
+    }
+   }
+  ],
+  "fork_session: refused": [
+   "before is the `seq` of a message (session_messages)."
+  ],
+  "mark_unread: good": [
+   "unread"
+  ],
+  "mark_unread: refused": [
+   "No session nobody."
+  ],
+  "list_machines: good": [
+   []
+  ],
+  "list_machines: refused, not for this caller": [
+   "Unknown tool: list_machines"
+  ],
+  "start_on_machine: refused": [
+   "No other computer is linked: the user links one in Settings > Devices."
+  ],
+  "use_mac_apps: refused, no yes was given": [
+   "Not turned on: the yes only counts when given in Atrium, at the Mac (not from a phone, Telegram or the Claude app). Tell the user."
+  ],
+  "connect_tool: refused": [
+   "\"figma\" cannot be connected from here. Those that can: sentry, vercel, supabase, cloudflare, gitlab, linear, atlassian, notion, airtable, posthog, stripe. The others: the Tools page."
+  ],
+  "show_result: good": [
+   "shown"
+  ],
+  "show_result: refused": [
+   "Give `items` (what can be seen) or `checks` (the commands that prove it). Neither: answer without a card."
+  ],
+  "review_points: good": [
+   "0 kept, Atrium shows them."
+  ],
+  "review_points: refused, not for this caller": [
+   "Unknown tool: review_points"
+  ],
+  "pull_request_points: refused": [
+   "Give `url`, the pull request’s address."
+  ],
+  "install_mod: good, the catalogue": [
+   []
+  ],
+  "install_mod: refused": [
+   "No mod \"nope\" in the catalogue. The catalogue: ."
+  ],
+  "read_mod: good": [
+   {
+    "indented": {
+     "id": "list",
+     "name": "list",
+     "service": null,
+     "read_mod": [
+      {
+       "action": "saved",
+       "does": "What the mod's page saved: the names, or the value under one.",
+       "args": {
+        "name": "one of the names (optional)"
+       }
+      }
+     ],
+     "act_on_mod": [
+      {
+       "action": "save",
+       "does": "Replaces the value under a name, shown at once in the mod: read it first, and give it back whole in the same shape.",
+       "args": {
+        "name": "the name",
+        "value": "the whole new value"
+       }
+      }
+     ],
+     "saved": []
+    }
+   }
+  ],
+  "read_mod: refused": [
+   "No such mod. The mods: list."
+  ],
+  "act_on_mod: good": [
+   "saved"
+  ],
+  "act_on_mod: refused": [
+   "Give name: letters, digits, - and _."
   ]
  }
 }

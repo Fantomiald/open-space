@@ -1,5 +1,6 @@
 //! The old `teams.test.ts` and the old `teams-scripts.test.ts`, what they say of the end of a turn or of a script.
 
+mod arrived;
 mod room;
 mod scripts;
 mod sweep;

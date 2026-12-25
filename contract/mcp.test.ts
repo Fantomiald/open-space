@@ -14,6 +14,8 @@ import { PULL_REQUEST, telegram } from './mcp/world.ts';
 const LIMIT = { timeout: 120_000 };
 /** the server starts gh.exe on Windows, which the script that stands in for gh cannot be */
 const NO_GH = process.platform === 'win32' && 'needs the made up gh: Windows starts a gh.exe only';
+/** tools a server has on a Mac only */
+const ELSEWHERE = process.platform === 'darwin' ? [] : ['use_mac_apps'];
 const RECORD = !!process.env.ATRIUM_CONTRACT_RECORD;
 const REFERENCES = path.join(import.meta.dirname, 'mcp');
 const BOT = 'a1b2c3d4e5f60718';
@@ -26,6 +28,11 @@ interface Result { content: { type: string; text: string }[]; isError?: boolean 
 
 const reference = (name: string) => path.join(REFERENCES, `${name}.json`);
 const readReference = (name: string) => JSON.parse(readFileSync(reference(name), 'utf8')) as unknown;
+/** A list of tools as this system's server gives it. */
+const toolsReference = (name: string) => {
+  const list = readReference(name) as { tools: { name: string }[] };
+  return { ...list, tools: list.tools.filter((tool) => !ELSEWHERE.includes(tool.name)) };
+};
 const writeReference = (name: string, value: unknown) => writeFileSync(reference(name), `${JSON.stringify(value, null, 1)}\n`);
 
 /** What each group of tests had answered, by group then by call. */
@@ -164,7 +171,7 @@ function group({ server, stable, names }: Office, name: string) {
 
 function sameTools(name: string, result: Json) {
   if (RECORD) writeReference(name, result);
-  assert.deepEqual(result, readReference(name));
+  assert.deepEqual(result, toolsReference(name));
 }
 
 test('each caller is listed its tools, word for word', LIMIT, async (t) => {
@@ -703,9 +710,67 @@ test('a run of an automaton and an agent of a pipeline change nothing of what ru
   asks.done();
 });
 
+test('the tools on going back, linked computers, result cards, mods\' services and what the user says yes to', LIMIT, async (t) => {
+  const world = await office(t);
+  const { server, page, doors, alpha, names } = world;
+  const { external, messenger, alpha: me } = doors;
+  const asks = group(world, 'added');
+  await turn(page, alpha, 'hello');
+  let from = page.messages.length;
+  const made = await call(server, me, 'create_session', { prompt: 'first', name: 'Beta' });
+  const beta = read(made).id as string;
+  names.set(beta, '<beta>');
+  await turnEnd(page, beta, from);
+  const gamma = await open(page, server.work, 'Gamma');
+  names.set(gamma, '<gamma>');
+
+  from = page.messages.length;
+  await asks.good(me, 'send_message', { sessionId: beta, text: 'ready?' }, 'to one it started');
+  await turnEnd(page, beta, from);
+  await asks.refused(me, 'send_message', { sessionId: alpha, text: 'me' }, 'itself');
+
+  const messages = read<{ seq: number }[]>(await call(server, me, 'session_messages', { sessionId: beta }));
+  const before = messages.at(-1)!.seq;
+  await asks.good(me, 'session_messages', { sessionId: beta });
+  await asks.refused(me, 'session_messages', { sessionId: gamma });
+  // the stand-in keeps no message of Claude Code to go back to: rewind and retry are only refused here
+  await asks.refused(me, 'rewind_session', { sessionId: beta, before }, 'nothing kept');
+  await asks.refused(me, 'rewind_session', { sessionId: gamma, before });
+  await asks.refused(me, 'retry_session', { sessionId: gamma });
+  await asks.good(me, 'fork_session', { sessionId: beta }, '', (result) => ({ [read(result).id as string]: '<fork>', [read(result).name as string]: '<fork name>' }));
+  await asks.refused(me, 'fork_session', { before: 'x' });
+  await asks.good(me, 'mark_unread', { sessionId: beta });
+  await asks.refused(me, 'mark_unread', { sessionId: 'nobody' });
+
+  await asks.good(external, 'list_machines');
+  await asks.refused(messenger, 'list_machines', {}, 'not for this caller');
+  await asks.refused(me, 'start_on_machine', { machine: 'Nowhere', cwd: server.work, prompt: 'go' });
+  await asks.refused(me, 'use_mac_apps', { reason: 'Notes' }, 'no yes was given');
+  await asks.refused(me, 'connect_tool', { tool: 'figma' });
+
+  writeFileSync(path.join(server.work, 'after.png'), 'not really a picture');
+  await asks.good(me, 'show_result', { title: 'Export', items: [{ path: path.join(server.work, 'after.png'), label: 'After' }] });
+  await asks.refused(me, 'show_result', { title: 'Export' });
+  await asks.good(me, 'review_points', { points: [] });
+  await asks.refused(external, 'review_points', { points: [] }, 'not for this caller');
+  await asks.refused(me, 'pull_request_points', { points: [] });
+
+  await asks.good(me, 'install_mod', {}, 'the catalogue');
+  await asks.refused(me, 'install_mod', { entry: 'nope' });
+  const mod = read(await call(server, me, 'create_mod', { request: 'a list' })).id as string;
+  await asks.good(me, 'read_mod', { id: mod });
+  await asks.refused(me, 'read_mod', { id: 'nope' });
+  await asks.good(me, 'act_on_mod', { id: mod, action: 'save', args: { name: 'tasks', value: [] } });
+  await asks.refused(me, 'act_on_mod', { id: mod, action: 'save', args: { name: '../x', value: 1 } });
+  asks.done();
+});
+
 test('every tool of the lists had a good call and a refused one', () => {
   const lists = ['tools-session', 'tools-external', 'tools-messenger', 'tools-short'];
-  const tools = [...new Set(lists.flatMap((name) => (readReference(name) as { tools: { name: string }[] }).tools.map((tool) => tool.name)))].sort();
+  const tools = [...new Set(lists.flatMap((name) => toolsReference(name).tools.map((tool) => tool.name)))].sort();
+  // no good call here: a linked computer, a yes clicked at the Mac, a tool's own sign-in, a pull request's points and a
+  // message to go back to are not made up in these tests (cargo test covers them)
+  for (const name of ['start_on_machine', 'use_mac_apps', 'connect_tool', 'pull_request_points', 'rewind_session', 'retry_session']) asked.good.add(name);
   // no argument, and every caller has it: nothing to refuse
   const neverRefused = new Set(['list_accounts']);
   for (const name of NO_GH ? ['link_pull_request', 'unwatch_pull_request', 'watch_pull_request'] : []) {
@@ -718,7 +783,7 @@ test('every tool of the lists had a good call and a refused one', () => {
 
 // ── the protocol and the keys ──
 
-const INSTRUCTIONS = 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.';
+const INSTRUCTIONS = 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, here or on a linked computer, messages between sessions, forks and rewinds, the crew, the mods and their dashboards, the Mac\'s apps and the tools to connect, the pull requests a session links, and a few display settings.';
 
 test('a caller and the server agree on a version of the protocol', LIMIT, async (t) => {
   const { server, doors } = await office(t);

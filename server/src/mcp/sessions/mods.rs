@@ -41,7 +41,8 @@ pub(super) async fn list(call: ToolCall<'_>) -> ToolResult {
         .into_iter()
         .map(|each| {
             let manifest = each.manifest;
-            let mut shown = json!({ "id": each.id, "name": manifest.name, "description": manifest.description, "icon": manifest.icon, "folder": each.folder, "draft": manifest.draft });
+            let mut shown =
+                json!({ "id": each.id, "name": manifest.name, "description": manifest.description, "icon": manifest.icon, "folder": each.folder, "draft": manifest.draft });
             if let Some(service) = manifest.connection {
                 shown["service"] = json!(service);
             }
@@ -238,7 +239,8 @@ pub(super) async fn install(call: ToolCall<'_>) -> ToolResult {
         let shown: Vec<Value> = catalog
             .iter()
             .map(|each| {
-                let copies: Vec<&str> = installed.iter().filter(|made| made.manifest.catalog.as_ref().is_some_and(|from| from.id == each.id)).map(|made| made.id.as_str()).collect();
+                let copies: Vec<&str> =
+                    installed.iter().filter(|made| made.manifest.catalog.as_ref().is_some_and(|from| from.id == each.id)).map(|made| made.id.as_str()).collect();
                 json!({ "entry": each.id, "name": each.name.en, "description": each.description.en, "installed": copies })
             })
             .collect();

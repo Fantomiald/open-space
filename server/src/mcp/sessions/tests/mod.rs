@@ -1,5 +1,6 @@
 //! The tools of this folder on a made-up Atrium, the tests of the old `mcp.test.ts` about them carried over.
 
+mod arrived;
 mod create;
 mod live;
 mod mods;

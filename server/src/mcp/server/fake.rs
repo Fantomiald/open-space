@@ -2,19 +2,27 @@
 //! `done`. Fixtures take the fields that matter to a test and fill in the others.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
 
 use futures_util::FutureExt;
+use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 use shared::automation::teams::parse_team_input;
 use shared::automation::triggers::{default_trigger, parse_trigger_input};
 use shared::types::{
-    AccountsBrowser, Agent, AgentRole, Dashboard, FollowMode, LaunchChoice, LibraryAgent, ListSections, ModInfo, ModSettings, PermissionDecision, Preferences, PullRequestLink,
-    RunTune, SessionInfo, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TriggerRunOutcome, TuneChange, WorkerCli, WorkerInfo,
+    AccountsBrowser, Agent, AgentRole, AppLog, CatalogMod, Dashboard, FollowMode, LaunchChoice, LibraryAgent, ListSections, MachineKnown, ModAnswer, ModInfo, ModSettings,
+    PermissionDecision, Preferences, PullRequestLink, ResultCheck, RunTune, SessionInfo, SessionOptions, SimulatorApp, SimulatorDevice, SimulatorFold, SimulatorSettings,
+    SimulatorSettingsAction, SimulatorState, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TriggerRunOutcome, TuneChange, WorkerCli, WorkerInfo,
 };
 
 use super::*;
 use crate::base::json::Json;
+use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
+use crate::sessions::manager::RewindPreview;
 use crate::settings::preferences::{default_preferences, parse_preferences};
+use crate::simulators::Error as SimulatorError;
+use crate::simulators::manager::{ElementWhy, Picture};
 
 fn with(mut base: Value, fields: Value) -> Value {
     for (key, value) in fields.as_object().cloned().unwrap_or_default() {
@@ -101,6 +109,12 @@ pub struct FakeApi {
     pub member_of: RefCell<Option<(TeamRun, String)>>,
     pub said: RefCell<Result<TeamSaid, TeamGone>>,
     pub send_back: Cell<Option<SendBackRefusal>>,
+    /// the sessions offered the simulator tools and use_mac_apps
+    pub simulator_offered: RefCell<Vec<String>>,
+    pub mac_offered: RefCell<Vec<String>>,
+    /// what turning the Mac's apps on comes to
+    pub mac_apps: RefCell<MacApps>,
+    pub simulator: Rc<FakeSimulator>,
 }
 
 impl Default for FakeApi {
@@ -139,6 +153,10 @@ impl Default for FakeApi {
             member_of: RefCell::default(),
             said: RefCell::new(Err(TeamGone::NotInTeam)),
             send_back: Cell::default(),
+            simulator_offered: RefCell::default(),
+            mac_offered: RefCell::default(),
+            mac_apps: RefCell::new(MacApps::Unconfirmed),
+            simulator: Rc::default(),
         }
     }
 }
@@ -359,13 +377,7 @@ impl OpenSpaceApi for FakeApi {
         self.mods.borrow().clone()
     }
     fn create_mod<'a>(&'a self, request: &'a str, by_session: bool, from_run: bool) -> ApiFuture<'a, CreatedMod> {
-        let made: ModInfo = built(
-            json!({
-                "id": "couts", "name": "couts", "description": "", "icon": "puzzle", "width": 380, "height": 320, "draft": true, "refresh": 0, "env": [], "envSet": [], "addedAt": 0, "opened": false, "connected": false,
-                "folder": "/mods/couts", "url": "/mods/k/couts/", "version": 0, "unread": false, "dataAt": null, "trigger": null, "pipeline": null, "refreshTrigger": null,
-            }),
-            json!({}),
-        );
+        let made = a_mod(json!({}));
         let mut mods = self.mods.borrow_mut();
         if !mods.iter().any(|each| each.id == made.id) {
             mods.push(made.clone());
@@ -449,6 +461,114 @@ impl OpenSpaceApi for FakeApi {
     fn stop_worker(&self, _session_id: &str, id: &str) -> bool {
         id == "w1"
     }
+    fn messages<'a>(&'a self, _session_id: &'a str) -> ApiFuture<'a, Vec<(f64, f64, String)>> {
+        ready(Ok(vec![(4.0, 0.0, "First ask".to_owned()), (9.0, 0.0, "x".repeat(400))]))
+    }
+    fn fork<'a>(&'a self, session_id: &'a str, before: Option<f64>) -> ApiFuture<'a, SessionInfo> {
+        self.did(format!("fork {session_id} {before:?}"));
+        self.sessions.borrow_mut().push(session(json!({ "id": "s11", "name": "Fork", "spawnedBy": "s1" })));
+        ready(Ok(session(json!({ "id": "s11", "name": "Fork" }))))
+    }
+    fn preview_rewind<'a>(&'a self, session_id: &'a str, before: f64) -> ApiFuture<'a, RewindPreview> {
+        self.did(format!("preview {session_id} {before}"));
+        ready(Ok(RewindPreview { exchanges: 2, files: Some(vec!["a.ts".to_owned()]), why: None }))
+    }
+    fn rewind<'a>(&'a self, session_id: &'a str, before: f64, files: bool) -> ApiFuture<'a, ()> {
+        self.did(format!("rewind {session_id} {before} {files}"));
+        ready(Ok(()))
+    }
+    fn undo_rewind<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, ()> {
+        self.did(format!("undo {session_id}"));
+        ready(Ok(()))
+    }
+    fn retry<'a>(&'a self, session_id: &'a str, model: Option<&'a str>) -> ApiFuture<'a, ()> {
+        self.did(format!("retry {session_id} {}", model.unwrap_or("-")));
+        ready(Ok(()))
+    }
+    fn mark_unread(&self, session_id: &str) {
+        self.did(format!("unread {session_id}"));
+    }
+    fn machines(&self) -> Vec<MachineKnown> {
+        vec![built(
+            json!({ "id": "m1", "name": "Mini", "address": "mini.ts.net", "state": "online",
+                "sessions": [session(json!({ "id": "m1_a", "name": "Far", "cwd": "/srv/app", "state": "work" }))] }),
+            json!({}),
+        )]
+    }
+    fn start_on_machine<'a>(&'a self, machine: &'a str, options: SessionOptions) -> ApiFuture<'a, SessionInfo> {
+        self.did(format!("machine {machine} {}", json!(options)));
+        let made = session(json!({ "id": "m1_b", "name": "New", "cwd": options.cwd, "permissionMode": options.permission_mode }));
+        ready(Ok(made))
+    }
+    fn mac_apps_offered(&self, session_id: &str) -> bool {
+        self.mac_offered.borrow().iter().any(|id| id == session_id)
+    }
+    fn turn_on_mac_apps<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, MacApps> {
+        self.did(format!("mac {session_id}"));
+        ready(Ok(self.mac_apps.borrow().clone()))
+    }
+    fn connect_tool(&self, session_id: &str, tool: &str) -> Result<bool, String> {
+        self.did(format!("connect {session_id} {tool}"));
+        Ok(tool == "linear")
+    }
+    fn show_result<'a>(&'a self, session_id: &'a str, request: ResultRequest) -> ApiFuture<'a, Result<Vec<ResultCheck>, CardRefused>> {
+        if request.title == "Other" {
+            return ready(Ok(Err(CardRefused::Refused(ResultRefusal::OneCard))));
+        }
+        if request.items.first().is_some_and(|item| item.path == "/work/app/gone.png") {
+            return ready(Ok(Err(CardRefused::Missing(vec!["/work/app/gone.png".to_owned()]))));
+        }
+        let labels: Vec<&str> = request.items.iter().map(|item| item.label.as_str()).collect();
+        self.did(format!("result {session_id} {} {}", request.title, labels.join("|")));
+        let checks =
+            request.checks.iter().map(|check| built(json!({ "command": check.command, "status": if check.command == "npm test" { "passed" } else { "unseen" } }), json!({})));
+        ready(Ok(Ok(checks.collect())))
+    }
+    fn report_points(&self, session_id: &str, url: &str, _points: &Value) -> Result<usize, String> {
+        self.did(format!("points {session_id} {url}"));
+        Ok(usize::from(url.ends_with("/pull/12")))
+    }
+    fn report_review<'a>(&'a self, session_id: &'a str, url: &'a str, _points: &'a Value) -> ApiFuture<'a, usize> {
+        self.did(format!("review {session_id} {url}"));
+        ready(Ok(2))
+    }
+    fn catalog(&self) -> Vec<CatalogMod> {
+        vec![built(
+            json!({ "id": "kanban", "name": { "fr": "Kanban", "en": "Kanban" }, "description": { "fr": "Tes tâches", "en": "Your tasks" }, "version": 1,
+                "env": [], "connection": null, "icon": "puzzle", "width": 1, "height": 1, "refresh": 0 }),
+            json!({}),
+        )]
+    }
+    fn install_mod(&self, entry: &str, another: bool) -> Result<Option<ModInfo>, String> {
+        self.did(format!("install {entry} {another}"));
+        Ok(Some(a_mod(json!({ "id": entry, "name": "Kanban" }))))
+    }
+    fn call_mod<'a>(&'a self, r#mod: &'a ModInfo, operation: &'a str, args: Json, acts: bool) -> ApiFuture<'a, ModAnswer> {
+        let args = Value::Object(args);
+        self.did(format!("call {} {operation} {args}{}", r#mod.id, if acts { " acts" } else { "" }));
+        let answer = if operation == "move" && args.get("set").is_none() {
+            json!({ "ok": false, "reason": "failed", "message": "Deliverable URL is required", "fields": [{ "id": "customfield_1", "name": "Deliverable URL", "kind": "url" }] })
+        } else {
+            json!({ "ok": true, "value": if operation == "me" { json!({ "id": "me-1" }) } else { Value::Null } })
+        };
+        ready(Ok(built(answer, json!({}))))
+    }
+    fn saved_names(&self, _id: &str) -> Vec<String> {
+        vec!["tasks".to_owned()]
+    }
+    fn saved_in_mod(&self, _id: &str, name: &str) -> Value {
+        if name == "tasks" { json!([{ "id": "t1", "title": "Call" }]) } else { Value::Null }
+    }
+    fn save_in_mod(&self, id: &str, name: &str, value: Value) -> bool {
+        self.did(format!("save {id} {name} {value}"));
+        true
+    }
+    fn simulator_offered(&self, session_id: &str) -> bool {
+        self.simulator_offered.borrow().iter().any(|id| id == session_id)
+    }
+    fn simulator(&self) -> Rc<dyn SimulatorApi> {
+        self.simulator.clone()
+    }
     fn teams(&self) -> Vec<Team> {
         self.teams.borrow().clone()
     }
@@ -523,9 +643,205 @@ impl OpenSpaceApi for FakeApi {
     }
 }
 
+/// A mod of the page's list, with what a test says of it.
+pub fn a_mod(fields: Value) -> ModInfo {
+    built(
+        json!({ "id": "couts", "name": "couts", "description": "", "icon": "puzzle", "width": 380, "height": 320, "draft": true, "refresh": 0, "env": [], "envSet": [], "addedAt": 0, "opened": false, "connected": false,
+            "folder": "/mods/couts", "url": "/mods/k/couts/", "version": 0, "unread": false, "dataAt": null, "trigger": null, "pipeline": null, "refreshTrigger": null }),
+        fields,
+    )
+}
+
 fn pull_request(url: &str, watched: bool) -> PullRequestLink {
     built(
         json!({ "forge": "github", "host": "github.com", "repo": "acme/app", "number": 12, "url": url, "title": "", "state": "open", "checks": "none", "review": "none", "watched": watched, "checkedAt": 0 }),
         json!({}),
     )
+}
+
+/// A simulator whose screen the agent sees as 460 x 1000, and the app of the folder run on it; what it was asked, a line
+/// each. None is live until started.
+pub struct FakeSimulator {
+    pub asked: RefCell<Vec<String>>,
+    pub live: Cell<bool>,
+    /// launched, the app fails with an error of the compiler
+    pub broken: Cell<bool>,
+    pub app: RefCell<SimulatorApp>,
+    /// while true, a launch and what waits for it never end; false ends them
+    pub building: tokio::sync::watch::Sender<bool>,
+    /// what settle says, the last one again once all are said
+    pub screens: RefCell<Vec<String>>,
+    pub settled: Cell<usize>,
+}
+
+impl Default for FakeSimulator {
+    fn default() -> Self {
+        let app = built(
+            json!({ "apps": [{ "id": ".:expo", "name": "Randos", "kind": "expo" }], "chosen": ".:expo", "configuration": "Debug", "bundleId": "com.exemple.randos",
+                "relaunch": false, "outdated": false, "phase": "idle", "step": null, "file": "", "since": 0, "took": 0, "failure": null, "errors": [], "output": "",
+                "metro": null, "beside": {}, "warned": 0, "failed": 0 }),
+            json!({}),
+        );
+        Self {
+            asked: RefCell::default(),
+            live: Cell::default(),
+            broken: Cell::default(),
+            app: RefCell::new(app),
+            building: tokio::sync::watch::Sender::new(false),
+            screens: RefCell::new(vec!["screen: stable".to_owned()]),
+            settled: Cell::default(),
+        }
+    }
+}
+
+fn done<T: 'static>(value: Result<T, SimulatorError>) -> Device<T> {
+    async move { value }.boxed_local()
+}
+
+impl FakeSimulator {
+    fn did(&self, line: String) -> Device<()> {
+        self.asked.borrow_mut().push(line);
+        done(Ok(()))
+    }
+
+    /// Ends once nothing is building.
+    fn built(&self) -> LocalBoxFuture<'static, ()> {
+        let mut building = self.building.subscribe();
+        async move {
+            let _ = building.wait_for(|building| !*building).await;
+        }
+        .boxed_local()
+    }
+
+    fn run(&self, what: &str) -> LocalBoxFuture<'static, Result<(), String>> {
+        self.asked.borrow_mut().push(what.to_owned());
+        let mut app = self.app.borrow_mut();
+        if self.broken.get() {
+            app.phase = "failed".into();
+            app.failure = Some("build".to_owned());
+            app.errors = vec![built(json!({ "file": "App.swift", "line": 15, "message": "Cannot find x", "code": "x" }), json!({}))];
+            "long".clone_into(&mut app.output);
+        } else if *self.building.borrow() {
+            app.phase = "launching".into();
+            app.step = Some("compile".into());
+        } else {
+            app.phase = "running".into();
+        }
+        let ended = self.built();
+        async move {
+            ended.await;
+            Ok(())
+        }
+        .boxed_local()
+    }
+}
+
+impl SimulatorApi for FakeSimulator {
+    fn states(&self) -> Vec<(String, SimulatorState)> {
+        let state = built(
+            json!({ "udid": "U1", "name": "iPhone 18 Pro", "version": "iOS 27.3", "family": "iphone", "phase": "live", "step": "picture", "since": 0, "owned": true,
+                "orientation": "portrait", "size": null, "pointer": null, "act": null, "film": null, "video": null }),
+            json!({}),
+        );
+        if self.live.get() { vec![("s1".to_owned(), state)] } else { Vec::new() }
+    }
+    fn devices(&self) -> Device<Vec<SimulatorDevice>> {
+        done(Ok(built(
+            json!([
+                { "udid": "U2", "name": "iPhone 17", "version": "iOS 27.3", "family": "iphone", "booted": true, "sessionId": "s2", "last": false },
+                { "udid": "U1", "name": "iPhone 18 Pro", "version": "iOS 27.3", "family": "iphone", "booted": false, "sessionId": null, "last": true },
+            ]),
+            json!({}),
+        )))
+    }
+    fn start(&self, id: &str, udid: &str) -> Device<()> {
+        self.live.set(true);
+        self.did(format!("start {id} {udid}"))
+    }
+    fn start_beside(&self, id: &str, udid: &str) -> Device<Option<String>> {
+        if !self.live.get() {
+            return done(Ok(None));
+        }
+        self.asked.borrow_mut().push(format!("startBeside {id} {udid}"));
+        done(Ok(Some("s1".to_owned())))
+    }
+    fn stop(&self, id: &str) -> Device<()> {
+        self.live.set(false);
+        self.did(format!("stop {id}"))
+    }
+    fn touch(&self, id: &str, x: f64, y: f64, held: Duration) -> Device<()> {
+        self.did(format!("touch {id} {x} {y} {}", held.as_millis()))
+    }
+    fn swipe(&self, id: &str, from: (f64, f64), to: (f64, f64), over: Duration) -> Device<()> {
+        self.did(format!("swipe {id} {from:?} {to:?} {}", over.as_millis()))
+    }
+    fn write(&self, id: &str, text: &str) -> Device<()> {
+        self.did(format!("write {id} {text}"))
+    }
+    fn home(&self, id: &str) -> Device<()> {
+        self.did(format!("home {id}"))
+    }
+    fn back(&self, id: &str) -> Device<()> {
+        self.did(format!("back {id}"))
+    }
+    fn rotate(&self, id: &str) -> Device<()> {
+        self.did(format!("rotate {id}"))
+    }
+    fn fold(&self, id: &str, to: SimulatorFold) -> Device<()> {
+        self.did(format!("fold {id} {}", to.as_str()))
+    }
+    fn look(&self, _id: &str) -> Device<Picture> {
+        done(Ok(Picture { data: "abc".to_owned(), media_type: "image/jpeg", width: 460, height: 1000 }))
+    }
+    fn agent_size(&self, _id: &str) -> Result<(u32, u32), SimulatorError> {
+        Ok((460, 1000))
+    }
+    fn list_elements(&self, _id: &str) -> Device<String> {
+        done(Ok("@e2 Button \"Add\"".to_owned()))
+    }
+    fn touch_element(&self, id: &str, element: &str, long: bool) -> Device<String> {
+        self.asked.borrow_mut().push(format!("touchElement {id} {element} {long}"));
+        done(if element == "@e9" { Err(SimulatorError::Element(ElementWhy::Gone)) } else { Ok("touched".to_owned()) })
+    }
+    fn settle(&self, _id: &str) -> Device<String> {
+        let screens = self.screens.borrow();
+        let at = self.settled.replace(self.settled.get() + 1).min(screens.len() - 1);
+        done(Ok(screens[at].clone()))
+    }
+    fn app_state(&self, _session_id: &str) -> Option<SimulatorApp> {
+        Some(self.app.borrow().clone())
+    }
+    fn app_look(&self, _session_id: &str) -> Option<SimulatorApp> {
+        Some(self.app.borrow().clone())
+    }
+    fn app_choose(&self, _session_id: &str, app: &str) -> LocalBoxFuture<'static, Result<(), String>> {
+        self.asked.borrow_mut().push(format!("choose {app}"));
+        async { Ok(()) }.boxed_local()
+    }
+    fn app_launch(&self, _session_id: &str) -> LocalBoxFuture<'static, Result<(), String>> {
+        self.run("launch")
+    }
+    fn app_reload(&self, _session_id: &str) -> LocalBoxFuture<'static, Result<(), String>> {
+        self.run("reload")
+    }
+    fn app_ended(&self, _session_id: &str) -> LocalBoxFuture<'static, ()> {
+        self.built()
+    }
+    fn app_stop(&self, _session_id: &str) {
+        self.asked.borrow_mut().push("close".to_owned());
+    }
+    fn app_logs(&self, _session_id: &str) -> Vec<AppLog> {
+        built(json!([{ "n": 1, "at": 0, "level": "info", "text": "ready" }, { "n": 2, "at": 0, "level": "error", "text": "no rando" }]), json!({}))
+    }
+    fn settings_act(&self, _id: &str, action: SimulatorSettingsAction) -> LocalBoxFuture<'static, Result<(), String>> {
+        let kind = json!(action)["kind"].as_str().unwrap_or_default().to_owned();
+        let refused = matches!(&action, SimulatorSettingsAction::Notify { .. }) && self.broken.get();
+        self.asked.borrow_mut().push(kind);
+        async move { if refused { Err("Not authorized".to_owned()) } else { Ok(()) } }.boxed_local()
+    }
+    fn settings_read(&self, _id: &str) -> LocalBoxFuture<'static, Result<SimulatorSettings, String>> {
+        let settings =
+            built(json!({ "appearance": "light", "contrast": false, "textSize": "large", "place": null, "bundleId": "com.exemple.randos", "permissions": null }), json!({}));
+        async move { Ok(settings) }.boxed_local()
+    }
 }

@@ -87,7 +87,7 @@ async fn lists_each_caller_the_tools_of_the_contract_word_for_word() {
 #[tokio::test]
 async fn speaks_mcp() {
     let (_, server) = made();
-    let instructions = "Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.";
+    let instructions = "Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, here or on a linked computer, messages between sessions, forks and rewinds, the crew, the mods and their dashboards, the Mac's apps and the tools to connect, the pull requests a session links, and a few display settings.";
     for (wanted, given) in
         [(json!("2025-03-26"), "2025-03-26"), (json!("2024-11-05"), "2024-11-05"), (json!("2099-01-01"), "2025-06-18"), (Value::Null, "2025-06-18"), (json!(3), "2025-06-18")]
     {
@@ -177,7 +177,10 @@ fn gives_a_messengers_agent_only_the_tools_it_needs() {
 fn gives_the_worker_tools_to_a_session_only() {
     let workers = |caller: &Caller, clis: &[&str]| {
         let clis: Vec<String> = clis.iter().map(|cli| (*cli).to_owned()).collect();
-        tools_for(caller, &clis, false, &[], Offered::default()).into_iter().filter(|tool| ["delegate", "list_workers", "stop_worker"].contains(&tool["name"].as_str().unwrap())).collect::<Vec<_>>()
+        tools_for(caller, &clis, false, &[], Offered::default())
+            .into_iter()
+            .filter(|tool| ["delegate", "list_workers", "stop_worker"].contains(&tool["name"].as_str().unwrap()))
+            .collect::<Vec<_>>()
     };
     assert!(workers(&me(), &[]).is_empty());
     let given = workers(&me(), &["codex"]);
@@ -284,7 +287,20 @@ async fn lists_the_tools_every_session_uses_and_find_tools() {
     let (_, server) = opencode();
     let short = listed(&server, &me()).await;
     let everything = tools_for(&me(), &[], true, &[], Offered::default());
-    let used = ["rename_session", "tag_session", "move_to_section", "list_section", "set_pending", "finish_run", "link_pull_request", "watch_pull_request", "unwatch_pull_request"];
+    let used = [
+        "rename_session",
+        "tag_session",
+        "move_to_section",
+        "list_section",
+        "set_pending",
+        "show_result",
+        "finish_run",
+        "link_pull_request",
+        "watch_pull_request",
+        "unwatch_pull_request",
+        "pull_request_points",
+        "review_points",
+    ];
     assert_eq!(short.iter().map(|tool| tool["name"].as_str().unwrap()).collect::<Vec<_>>(), [&used[..], &["find_tools"]].concat());
     assert!(json!(short).to_string().len() < json!(everything).to_string().len() / 5);
     let loader = short.last().unwrap();
@@ -295,7 +311,7 @@ async fn lists_the_tools_every_session_uses_and_find_tools() {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(words.contains(&name), !used.contains(&name), "{name}");
     }
-    for never in ["switch_browser", "keep_signed_in", "answer_permission", "send_message", "delegate"] {
+    for never in ["switch_browser", "keep_signed_in", "use_mac_apps", "connect_tool", "answer_permission", "delegate"] {
         assert!(!words.contains(&never), "{never}");
     }
     assert_eq!(capabilities(&server, &me()).await, json!({ "tools": { "listChanged": true } }));

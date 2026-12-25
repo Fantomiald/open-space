@@ -14,12 +14,12 @@ use super::{Area, Asker};
 use crate::app::hub::{Hub, Page};
 use crate::computer::rules::watch::{ComputerWatch, app_icon, app_names};
 use crate::computer::sessions::{AgreedApps, ComputerOutcome, ComputerRequest, ComputerServer, Computers, ComputersDeps, Limits, MacDriver};
+use crate::computer::tools::may_use_computer;
 use crate::computer::tools::{ComputerCaller, Switch, computer_host, computer_mcp_config, computer_support, handle_computer, translated_driver};
 use crate::devices::linked::computer_scope::To;
 use crate::i18n::st;
 use crate::web::http::sides::{self, McpReply};
 use crate::web::security::computer_key;
-use crate::computer::tools::may_use_computer;
 use shared::types::ComputerCommand;
 
 pub struct Computer {

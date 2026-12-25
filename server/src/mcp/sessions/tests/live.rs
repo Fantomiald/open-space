@@ -6,7 +6,7 @@ use super::*;
 use crate::mcp::server::tools_for;
 
 fn names(caller: &Caller) -> Vec<String> {
-    tools_for(caller, &[], false, &[]).iter().map(|tool| tool["name"].as_str().unwrap().to_owned()).collect()
+    tools_for(caller, &[], false, &[], Default::default()).iter().map(|tool| tool["name"].as_str().unwrap().to_owned()).collect()
 }
 
 fn resting(id: &str, spawned_by: Option<&str>) -> Value {
@@ -21,7 +21,7 @@ fn resting(id: &str, spawned_by: Option<&str>) -> Value {
 #[tokio::test]
 async fn follows_and_answers_from_outside() {
     let (api, server) = made();
-    for never in ["send_message", "answer_permission", "stop_session"] {
+    for never in ["answer_permission", "stop_session"] {
         assert!(!names(&s1()).contains(&never.to_owned()));
     }
     refused(&server, &s1(), "answer_permission", json!({ "sessionId": "s5", "requestId": "r1", "decision": "allow" })).await;

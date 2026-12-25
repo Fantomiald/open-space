@@ -1354,10 +1354,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             stopped: "Cua Driver stopped: try again.",
         },
     },
-    server: Server {
-        stopping_retry: "The server is stopping: try again once it’s back.",
-        name_taken: |asked, name| format!("{asked} wasn’t free: {name} is on it."),
-    },
+    server: Server { stopping_retry: "The server is stopping: try again once it’s back.", name_taken: |asked, name| format!("{asked} wasn’t free: {name} is on it.") },
     console: Console {
         port_taken: |port| format!("  Port {port} is already taken: Atrium may already be running."),
         cannot_start: "  The server won’t start:",

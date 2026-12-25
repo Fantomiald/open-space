@@ -22,7 +22,7 @@ use crate::base::text::{slice, trim};
 use crate::i18n::st;
 use crate::mcp::server::{Caller, ToolCall, ToolGroup, ToolResult, calling_session, failure, json_text, text};
 use crate::simulators::Error;
-use crate::simulators::devices::{simulators_of};
+use crate::simulators::devices::simulators_of;
 use crate::simulators::manager::ElementWhy;
 
 #[cfg(test)]
@@ -341,7 +341,8 @@ async fn set_up(call: ToolCall<'_>) -> ToolResult {
         Ok(actions) => actions,
         Err(refusal) => return Ok(failure(refusal)),
     };
-    let android_only = |action: &SimulatorSettingsAction| matches!(action, SimulatorSettingsAction::Permission { permission, .. } if ANDROID_PERMISSIONS.contains(&permission.as_str()));
+    let android_only =
+        |action: &SimulatorSettingsAction| matches!(action, SimulatorSettingsAction::Permission { permission, .. } if ANDROID_PERMISSIONS.contains(&permission.as_str()));
     if state.platform != Some(SimulatorPlatform::Android) && actions.iter().any(android_only) {
         return Ok(failure((words.wrong_setting)("permissions")));
     }
@@ -508,7 +509,9 @@ async fn drive(call: ToolCall<'_>) -> ToolResult {
         }
         "screenshot" => {
             let taken = simulator.look(&id).await.map_err(said)?;
-            Ok(json!({ "content": [{ "type": "image", "data": taken.data, "mimeType": taken.media_type }, { "type": "text", "text": format!("{} x {}", taken.width, taken.height) }] }))
+            Ok(
+                json!({ "content": [{ "type": "image", "data": taken.data, "mimeType": taken.media_type }, { "type": "text", "text": format!("{} x {}", taken.width, taken.height) }] }),
+            )
         }
         "touch" => {
             let Some((x, y)) = at("x", "y") else { return outside() };

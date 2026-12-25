@@ -536,7 +536,8 @@ impl Simulator {
         let Some(session) = app.sessions.manager.list().into_iter().find(|session| session.id == session_id) else { return false };
         let home = PathBuf::from(&self.hub.home);
         phones.ready()
-            && (self.ios.projects.has(Path::new(&session.cwd), crate::base::now_ms(), |folder| is_ios_project(folder, &home)) || phones.states().iter().any(|(id, _)| id == session_id))
+            && (self.ios.projects.has(Path::new(&session.cwd), crate::base::now_ms(), |folder| is_ios_project(folder, &home))
+                || phones.states().iter().any(|(id, _)| id == session_id))
     }
 
     /// The devices and the apps as the sessions' agent drives them.
@@ -727,7 +728,6 @@ mod tests {
     use crate::app::areas::{Area, Asker};
     use crate::app::hub::Page;
     use crate::i18n::st;
-use crate::mcp::server::{Device, SimulatorApi};
     use crate::simulators::apps::{Start, Started};
     use crate::simulators::host::{Gone, Host};
     use crate::simulators::{Ran, Run};

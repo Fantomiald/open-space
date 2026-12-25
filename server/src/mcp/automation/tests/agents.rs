@@ -20,7 +20,7 @@ async fn lets_a_bot_follow_a_session() {
 #[tokio::test]
 async fn lets_a_session_write_to_the_chat() {
     let (api, server) = made();
-    let given = |caller: Caller| tools_for(&caller, &[], false, &[]).iter().any(|tool| tool["name"] == "notify");
+    let given = |caller: Caller| tools_for(&caller, &[], false, &[], Default::default()).iter().any(|tool| tool["name"] == "notify");
     assert!(given(s1()) && given(EXTERNAL) && !given(bot()));
     ok(&server, &s1(), "notify", json!({ "text": "  Which branch?  " })).await;
     refused(&server, &s1(), "notify", json!({ "text": " " })).await;

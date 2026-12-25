@@ -27,7 +27,7 @@ fn asked(worker: &str, kind: &str, task: &str, model: Option<&str>, scope: crate
 #[tokio::test]
 async fn links_and_watches_pull_requests() {
     let (api, server) = made();
-    assert!(!tools_for(&EXTERNAL, &[], false, &[]).iter().any(|tool| tool["name"].as_str().unwrap().contains("pull_request")));
+    assert!(!tools_for(&EXTERNAL, &[], false, &[], Default::default()).iter().any(|tool| tool["name"].as_str().unwrap().contains("pull_request")));
     ok(&server, &s1(), "link_pull_request", json!({ "number": "#12" })).await;
     ok(&server, &s1(), "link_pull_request", json!({ "url": " https://github.com/acme/app/pull/12 ", "watch": false })).await;
     let forges = &crate::i18n::st().forges;

@@ -20,8 +20,6 @@ use tokio::task::spawn_local;
 use tokio::time::sleep;
 
 use super::{Area, Asker};
-use shared::lists::activity::USE_MAC_APPS_TOOL;
-use shared::types::PermissionDecision;
 use crate::app::App;
 use crate::app::hub::{Hub, Page};
 use crate::automation::triggers::run_first_message;
@@ -43,6 +41,8 @@ use crate::scripts::shell::{Shell, ShellRunner};
 use crate::sessions::manager::{AcpFactory, BrowserLaunch, ClaudeAccounts, ManagerDeps, PipelineRun, Refused, RewindPreview, SessionManager, Started};
 use crate::sessions::session::TurnEnd;
 use crate::tools::catalog::NamedTool;
+use shared::lists::activity::USE_MAC_APPS_TOOL;
+use shared::types::PermissionDecision;
 
 const COMPACT_EVERY: Duration = Duration::from_secs(60);
 /// Why a result card is not shown.
@@ -224,7 +224,10 @@ impl Area for Sessions {
                 // the yes to the Mac's apps counts only when clicked at this computer
                 let at_the_mac = from.page.is_master() && decision == PermissionDecision::Allow;
                 let asks_mac_apps = at_the_mac
-                    && manager.list().iter().any(|session| session.id == session_id && session.permissions.iter().any(|each| each.request_id == request_id && each.tool == USE_MAC_APPS_TOOL));
+                    && manager
+                        .list()
+                        .iter()
+                        .any(|session| session.id == session_id && session.permissions.iter().any(|each| each.request_id == request_id && each.tool == USE_MAC_APPS_TOOL));
                 if asks_mac_apps && let Some(app) = self.hub.app() {
                     app.computer.agreed_here(&session_id);
                 }

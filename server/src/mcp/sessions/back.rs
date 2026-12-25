@@ -159,7 +159,8 @@ pub(super) async fn start_on_machine(call: ToolCall<'_>) -> ToolResult {
     }
     let wanted = trim(call.string("machine")).to_lowercase();
     let machines = call.api.machines();
-    let matches: Vec<_> = machines.iter().filter(|machine| !wanted.is_empty() && [&machine.info.id, &machine.info.name].iter().any(|known| known.to_lowercase() == wanted)).collect();
+    let matches: Vec<_> =
+        machines.iter().filter(|machine| !wanted.is_empty() && [&machine.info.id, &machine.info.name].iter().any(|known| known.to_lowercase() == wanted)).collect();
     let [machine] = matches[..] else {
         let names: Vec<String> = machines.iter().map(|machine| machine.info.name.clone()).collect();
         return Ok(failure((mcp.no_machine)(as_string(call.arg("machine"), ""), &names)));
@@ -179,7 +180,8 @@ pub(super) async fn start_on_machine(call: ToolCall<'_>) -> ToolResult {
     if mode_rank(&PermissionMode::from(mode.as_str())).is_none() {
         return Ok(failure(st().triggers.errors.mode));
     }
-    let mut options: SessionOptions = serde_json::from_value(json!({ "cwd": cwd, "text": prompt, "permissionMode": mode, "provider": "claude" })).map_err(|error| error.to_string())?;
+    let mut options: SessionOptions =
+        serde_json::from_value(json!({ "cwd": cwd, "text": prompt, "permissionMode": mode, "provider": "claude" })).map_err(|error| error.to_string())?;
     options.name = Some(trim(call.string("name")).to_owned()).filter(|name| !name.is_empty());
     options.model = Some(trim(call.string("model")).to_owned()).filter(|model| !model.is_empty());
     options.effort = effort;
@@ -187,11 +189,9 @@ pub(super) async fn start_on_machine(call: ToolCall<'_>) -> ToolResult {
         options.isolate = Some(serde_json::from_value(json!({})).map_err(|error| error.to_string())?);
     }
     let started = call.api.start_on_machine(&machine.info.id, options).await?;
-    let mut shown =
-        json!({ "id": started.id, "name": started.name, "machine": machine.info.name, "cwd": started.cwd, "permissionMode": started.permission_mode });
+    let mut shown = json!({ "id": started.id, "name": started.name, "machine": machine.info.name, "cwd": started.cwd, "permissionMode": started.permission_mode });
     if let Some(note) = mode_note(asked_mode, &started.permission_mode) {
         shown["notes"] = json!([note]);
     }
     Ok(json_text(&shown))
 }
-
