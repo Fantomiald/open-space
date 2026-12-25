@@ -968,3 +968,62 @@ fn every_control_has_a_name() {
     bench.click("tags-a-add");
     named(&bench, &["button", "text-input", "menu-item-check-box", "dialog"]);
 }
+
+// where its menus open
+
+/// The menu of `button` is at its right, 8 points away, top to top.
+fn beside_of(bench: &Bench, menu: &str, button: &str) {
+    let ([left, top, ..], [x, y, w, _]) = (bench.rt.presented(menu).unwrap_or_else(|| panic!("{menu} is not drawn")).0, bench.rt.presented(button).expect("the button").0);
+    assert!((left - (x + w + 8.0)).abs() < 1.0 && (top - y).abs() < 1.0, "{menu} is at {left}, {top}; {button} ends at {}, {y}", x + w);
+}
+
+fn menu_key(bench: &mut Bench, on: &str) {
+    bench.focus(on);
+    bench.press(Key::Function(10), Mods { shift: true, ..Mods::default() });
+}
+
+fn opens_beside(button: &str) {
+    let menu = format!("{button}-menu");
+    let mut bench = Bench::new(pinned());
+    // a press in a corner of the button, not in its middle
+    let [x, y, ..] = bench.rt.presented(button).expect("the button").0;
+    bench.menu_at(x + 4.0, y + 4.0);
+    beside_of(&bench, &menu, button);
+    bench.key(Key::Escape);
+    menu_key(&mut bench, button);
+    beside_of(&bench, &menu, button);
+    bench.key(Key::Escape);
+    assert_eq!(bench.rt.presented_focus_key(), Some(button), "the button has the keyboard again");
+}
+
+#[test]
+fn the_menu_of_a_page_opens_beside_its_button() {
+    opens_beside("rail-tools");
+}
+
+#[test]
+fn the_menu_of_a_mod_opens_beside_its_button() {
+    opens_beside("rail-mod-coins-tab");
+}
+
+#[test]
+fn the_menu_of_a_shortcut_opens_beside_its_button() {
+    opens_beside("rail-shortcut-session:b-tab");
+}
+
+#[test]
+fn the_menu_of_the_empty_rail_opens_beside_the_button_that_has_the_keyboard_or_at_the_pointer() {
+    let mut bench = Bench::new(pinned());
+    // the mark of the recap has no menu of its own: Shift+F10 there is the rail's
+    menu_key(&mut bench, "rail-recap");
+    beside_of(&bench, "rail-void-menu", "rail-recap");
+    // from the keyboard the first row is chosen already: Enter opens its pages
+    bench.key(Key::Enter);
+    assert!(bench.there("rail-page-tools"), "Enter does the first row");
+    bench.key(Key::Escape);
+    bench.key(Key::Escape);
+    assert_eq!(bench.rt.presented_focus_key(), Some("rail-recap"), "the button has the keyboard again");
+    bench.menu_at(28.0, 700.0);
+    let [left, top, ..] = bench.rt.presented("rail-void-menu").expect("the menu").0;
+    assert!((left - 28.0).abs() < 1.0 && (top - 700.0).abs() < 1.0, "{left}, {top}");
+}

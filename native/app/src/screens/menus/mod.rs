@@ -135,9 +135,16 @@ pub fn context_menu_beside(key: impl Into<String>, area: El, beside: Beside, ite
             let (right, top) = (point.window_x - point.x + point.w, point.window_y - point.y);
             Menus::show(app, key, Anchor::At(right + BESIDE_GAP, top), items, tx, false);
         } else if let Some(focused) = tx.focused().filter(|_| tx.by_keys()).map(str::to_owned) {
+            let window = tx.window_key().map(str::to_owned);
             tx.read_layout(focused.clone(), move |app: &mut Atrium, rect, tx| {
                 let at = rect.map_or(Anchor::At(point.window_x, point.window_y), |[x, y, w, _]| Anchor::At(x + w + BESIDE_GAP, y));
+                let focus = format!("{key}-menu");
                 Menus::set(app, key, at, focused, items, tx);
+                // what is given to a read of the layout knows neither its window nor that the keyboard asked
+                if let Some(Open::Menu(open)) = &mut app.menus.open {
+                    open.window = window;
+                }
+                tx.focus_when_shown(focus, true);
             });
         } else {
             Menus::show(app, key, Anchor::At(point.window_x, point.window_y), items, tx, false);

@@ -11,7 +11,7 @@ use super::keep;
 use super::order::{List, movable, put, tell};
 use super::pages::{Tab, nav};
 use crate::icons::tools::mod_mark;
-use crate::screens::menus::{Item, MenuItems, context_menu};
+use crate::screens::menus::{Beside, Item, MenuItems, context_menu_beside};
 use crate::screens::shared::marks::{can, can_set};
 use crate::theme::sizes;
 use crate::{Atrium, icons};
@@ -160,7 +160,7 @@ pub(super) fn buttons(app: &Atrium) -> Option<El> {
             let width = app.rail.width.get();
             app.act(tx, |desk| desk.toggle_mod(&id, width));
         });
-        context_menu(key, movable(app, List::Mods, &each.id, button), move |app| pinned_items(app, &of))
+        context_menu_beside(key, movable(app, List::Mods, &each.id, button), Beside::Always, move |app| pinned_items(app, &of))
     });
     let placed = el().key("rail-placed").size(0.0, 0.0).role("status").label(app.rail.placed.clone()).live_region(LiveRegion::Polite);
     Some(nav(t().mods.rail, buttons, theme).child(placed.absolute(0.0, 0.0)))

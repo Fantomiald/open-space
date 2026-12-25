@@ -23,7 +23,7 @@ use crate::screens::shared::marks::{can, can_set, is_limited};
 use crate::theme::{Theme, sizes};
 use crate::{
     Atrium,
-    screens::menus::{Item, MenuItems, context_menu},
+    screens::menus::{Beside, Item, MenuItems, context_menu_beside},
 };
 
 /// A button of the rail: an icon, its name read out and shown beside it.
@@ -288,7 +288,7 @@ fn pages(app: &Atrium) -> El {
         let button = tab.build(theme, move |app, tx| open(app, &opens, tx));
         let beside = keys.get(at + 1).cloned().unwrap_or_else(|| at.checked_sub(1).map_or_else(|| "rail-sessions".to_owned(), |before| keys[before].clone()));
         let key = keys[at].clone();
-        buttons.push(if hides { context_menu(key, button, move |_| hiding(page.clone(), label, beside.clone())) } else { button });
+        buttons.push(if hides { context_menu_beside(key, button, Beside::Always, move |_| hiding(page.clone(), label, beside.clone())) } else { button });
     }
     nav(words.rooms, buttons, theme)
 }
@@ -342,5 +342,5 @@ pub fn rail(app: &Atrium, tools: Option<El>, cx: &mut Cx<Atrium>) -> El {
         .children(shortcuts::buttons(app));
     let mut rail = col().w(WIDTH).h_full().pl(sizes::GAP).py(sizes::GAP).gap(sizes::GAP).child(top).child(el().grow(1.0));
     rail = rail.children(tools.map(|tools| card("rail-foot", theme).child(tools)));
-    if shortcuts::menu(app).entries.is_empty() { rail.key("rail-void") } else { context_menu("rail-void", rail, shortcuts::menu) }
+    if shortcuts::menu(app).entries.is_empty() { rail.key("rail-void") } else { context_menu_beside("rail-void", rail, Beside::FromKeys, shortcuts::menu) }
 }

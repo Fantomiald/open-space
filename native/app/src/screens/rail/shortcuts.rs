@@ -14,7 +14,7 @@ use rune::{El, Key, KeyEvent, Mods, Tx};
 use super::order::{List, movable};
 use super::pages::{Tab, leave_settings, may_hide, nav, page_items};
 use super::{keep, mods, pick};
-use crate::screens::menus::{Item, MenuItems, context_menu};
+use crate::screens::menus::{Beside, Item, MenuItems, context_menu_beside};
 use crate::screens::palette::write_snippet;
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
@@ -168,7 +168,7 @@ pub(super) fn buttons(app: &Atrium) -> Option<El> {
             }
             shift
         });
-        context_menu(key, movable(app, List::Shortcuts, &id, button), move |app| items(app, &of))
+        context_menu_beside(key, movable(app, List::Shortcuts, &id, button), Beside::Always, move |app| items(app, &of))
     });
     Some(nav(words.title, buttons.collect::<Vec<_>>(), &app.look.theme))
 }
