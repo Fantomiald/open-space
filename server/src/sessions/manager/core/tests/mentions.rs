@@ -255,3 +255,22 @@ async fn keeps_the_furthest_event_seen() {
     })
     .await;
 }
+
+/// calls a session by the first words shown as its title, its address set apart
+#[tokio::test(start_paused = true)]
+async fn calls_a_session_by_its_title_with_its_address_apart() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        let named = server.create(json!({ "cwd": world.a(), "text": "fais le tour des boutons" })).await;
+        let title = named.title.clone().expect("a title from its first words");
+        assert_ne!(title, named.name);
+        server.create(json!({ "cwd": world.a(), "name": "Iris", "text": format!("demande à @{title}") })).await;
+        let told = server.told("demande").sent()[0].clone();
+        assert!(told.contains(&format!("la session « {title} » d’Atrium")), "{told}");
+        assert!(told.contains(&format!("to: \"{}\". Ce n’est que son adresse", named.name)), "{told}");
+        server.manager.shutdown().await;
+    })
+    .await;
+}

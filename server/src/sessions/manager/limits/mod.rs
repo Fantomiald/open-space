@@ -39,12 +39,14 @@ impl SessionManager {
         self.state.borrow_mut().limit_timer = None;
         let now = self.deps.now();
         let due = |at: f64| at + LIMIT_RESUME_DELAY_MS <= now;
+        // an account that has just reset is left the same minute as a session's own reset
+        let resetting = self.account_resets().iter().any(|&reset| reset <= now);
         for session in self.all() {
             let until = session.paused_until();
             if until.is_some_and(due) {
                 session.resume_after_limit();
                 self.leave_limit_question(&session.id());
-            } else if until.is_some() && !self.automatic_relays(&session.snapshot()).is_empty() {
+            } else if until.is_some() && !resetting && !self.automatic_relays(&session.snapshot()).is_empty() {
                 // another account can take it since its own reset
                 self.fall_back(&session.id());
             }

@@ -1,6 +1,7 @@
 //! The Claude accounts.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 
 use serde_json::json;
 use shared::accounts::api::{counts_at_end, parse_account_api};
@@ -461,6 +462,90 @@ async fn an_agent_is_never_charged_to_a_claude_account() {
         // what the session is told an answer of its agent cost
         server.manager.session(&on_agent).expect("the session is there").deps.on_spend(3.0, None);
         assert_eq!(accounts.spent.borrow().len(), 1, "the agent's dollars stay out of every Claude account");
+        server.stop().await;
+    })
+    .await;
+}
+
+fn configured(server: &Server, index: usize) -> bool {
+    folder(server, index).is_some()
+}
+
+/// an expired sign-in marks its account, and signing in again takes its sessions up where they stopped
+#[tokio::test(start_paused = true)]
+async fn an_expired_sign_in_marks_its_account_until_signed_in_again() {
+    local(async {
+        let world = World::new();
+        let server = world.server(NOW, with(two(|_| {}), false)).await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go", "account": "taf" })).await;
+        server.process(0).feed("signed-out");
+        assert!(server.find(&id).signed_out);
+        assert_eq!(server.manager.signed_out_accounts(), HashSet::from(["taf".to_owned()]));
+        server.manager.account_signed_in("");
+        server.settle().await;
+        assert_eq!(server.processes(), 1, "another account signing in changes nothing");
+        server.manager.account_signed_in("taf");
+        server.settle().await;
+        assert_eq!(server.processes(), 2);
+        assert!(server.process(1).sent()[0].starts_with("Le compte est reconnecté"), "{:?}", server.process(1).sent());
+        assert!(!server.find(&id).signed_out);
+        assert_eq!(server.manager.signed_out_accounts(), HashSet::new());
+        server.stop().await;
+    })
+    .await;
+}
+
+/// keeps the queue of a signed-out session, and takes the others up once an answer goes through on the account
+#[tokio::test(start_paused = true)]
+async fn keeps_the_queue_of_a_signed_out_session() {
+    local(async {
+        let world = World::new();
+        let server = world.server(NOW, with(two(|_| {}), false)).await;
+        let stopped = server.create(json!({ "cwd": world.a(), "text": "go", "account": "taf" })).await;
+        server.send(&stopped, "and then this");
+        server.process(0).feed("signed-out");
+        server.settle().await;
+        assert_eq!(server.process(0).sent().len(), 1, "nothing more is sent on a dead sign-in");
+        let queued: Vec<String> = server.find(&stopped).queued.unwrap_or_default().into_iter().map(|message| message.text).collect();
+        assert_eq!(queued, ["and then this"]);
+        let other = server.create(json!({ "cwd": world.a(), "text": "hello", "account": "taf" })).await;
+        server.process(1).feed("simple-turn");
+        server.settle().await;
+        assert_eq!(server.processes(), 3);
+        let told = server.process(2).sent()[0].clone();
+        assert!(told.starts_with("Le compte est reconnecté") && told.ends_with("and then this"), "{told}");
+        assert!(!server.find(&stopped).signed_out && !server.find(&other).signed_out);
+        server.stop().await;
+    })
+    .await;
+}
+
+/// a session paused on a second account goes on on the first one as soon as that one resets, not at its own reset
+#[tokio::test(start_paused = true)]
+async fn goes_back_to_the_first_account_as_soon_as_it_resets() {
+    local(async {
+        let world = World::new();
+        let main_reset = RESET - 2.0 * HOUR;
+        stored_quota(&world, json!({ "fiveHour": 1, "resetsAt": main_reset, "windows": [] }));
+        let server = world.server(main_reset - 600_000.0, with(two(|_| {}), true)).await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+        let by_hand = server.create(json!({ "cwd": world.a(), "text": "go", "account": "" })).await;
+        assert_eq!(server.manager.set_account(&by_hand, "taf", false), Ok(true));
+        assert_eq!(account(&server, &id), taf(), "the first account is at its limit");
+        server.hit(0);
+        server.settle().await;
+        assert_eq!(server.find(&id).paused_until, Some(Num(RESET)), "both are: it waits");
+        server.deps.clock.set(main_reset);
+        wait(61_000).await;
+        assert_eq!(server.find(&id).paused_until, Some(Num(RESET)), "a minute is left after the reset");
+        server.deps.clock.set(main_reset + 60_000.0);
+        wait(61_000).await;
+        assert_eq!(account(&server, &id), None, "back on the first account");
+        assert_eq!(server.find(&id).paused_until, None);
+        let last = server.processes() - 1;
+        assert!(!configured(&server, last));
+        assert!(server.process(last).sent()[0].starts_with("La limite est repartie à zéro"));
+        assert_eq!(account(&server, &by_hand), taf(), "one chosen by hand is left alone");
         server.stop().await;
     })
     .await;

@@ -165,6 +165,24 @@ async fn thrown_away_it_goes_on_in_the_main_checkout() {
     .await;
 }
 
+/// back in the main checkout, none of its worktree's checkpoints can be brought back there
+#[tokio::test]
+async fn back_in_the_main_checkout_no_checkpoint_of_the_worktree_is_offered() {
+    local(async {
+        let Garden { world: _world, repo, server, id } = garden().await;
+        let worktree = server.worktree(&id);
+        write(Path::new(&worktree.root).join("app.ts"), "in the worktree\n");
+        server.turn(0, &id);
+        until("the checkpoint", || server.events(&id).iter().any(|ev| ev["k"] == "checkpoint" && ev["turn"] == 1)).await;
+        server.manager.discard_branch(&id).await.expect("thrown away");
+        let info = server.find(&id);
+        assert_eq!((info.checkpoint_from, info.rewound), (None, None));
+        assert_eq!(git(&repo, &["status", "--short"]), "");
+        server.stop().await;
+    })
+    .await;
+}
+
 /// switched off with work, its branch is kept (wip) and comes back with its conversation
 #[tokio::test]
 async fn switched_off_with_work_its_branch_is_kept() {
