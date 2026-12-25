@@ -144,7 +144,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 
 ## What main brought
 
-What changed on main while the window was written, up to 2.14.3, file by file. Paths of the window are from `native/`. Later commits of main are not merged yet.
+What changed on main while the window was written, up to 2.14.3, file by file. Paths of the window are from `native/`. What came after is below, commit by commit.
 
 | What | Files of main | Window | Carried over, with its test, or why not |
 | --- | --- | --- | --- |
@@ -187,6 +187,20 @@ What changed on main while the window was written, up to 2.14.3, file by file. P
 | The rail counts a pipeline run once (2.14.3) | src/command/Header.tsx, src/state/list-groups.ts, src/state/list-groups.test.ts | app/src/screens/rail/pages.rs, core/src/state/list/list_groups.rs | carried over: core/src/state/list/tests/list_groups.rs |
 | The simulators in the packages | .github/workflows/ci.yml, .github/workflows/mac.yml, CLAUDE.md, desktop/licenses/serve-sim.LICENSE, docs/ARCHITECTURE.md, docs/DESIGN.md, docs/design/reference.md, docs/guide/automations.fr.md, docs/guide/automations.md, docs/guide/machines.fr.md, docs/guide/machines.md, docs/guide/mcp.fr.md, docs/guide/mcp.md, docs/guide/secrets.fr.md, docs/guide/secrets.md, docs/guide/sessions.fr.md, docs/guide/sessions.md, electron-builder.yml, package-lock.json, package.json | native/package, the workflows, the guides | not yet: the packages do not carry the simulators |
 
+## What main brought after 2.14.3
+
+Merged up to 8d9a29d7. The words, messages, settings and shared rules of these commits are carried over (core/src/protocol/tests.rs, core/src/rules, tools/convert-words.test.ts); each line says which change brings what it draws.
+
+| What | Files of main | Window | Carried over, with its test, or why not |
+| --- | --- | --- | --- |
+| Every text reads on every theme, Stop whole with three sessions (fb125e6b) | src/design/themes.ts, src/design/components.css, src/design/git.css, src/design/onboarding.css | app/src/theme, kit, screens | `to do`: Main: every text reads on every theme |
+| One line per session, answers from the list, tag dots, a tag's colour (5b1d7f2c) | src/state/session-line.ts, src/command/SessionList.tsx, src/command/AskCard.tsx, src/command/SavedTags.tsx, src/design/tag-colors.ts | app/src/screens/sessions, settings/tags, theme | the chosen colour is carried over (app/src/theme/tests.rs); `to do`: Main: a session's one line and tag dots; Main: the colour of a saved tag; Main: the card of a session in the list |
+| The card of a session in the list (701a5eb6) | src/command/RowCard.tsx, src/state/last-said.ts, src/state/ask-card.ts | app/src/screens/sessions/card | `to do`: Main: the card of a session in the list |
+| 203 tool logos and the pencil (741f4c88) | public/tools, shared/tool-logos.ts, src/command/OwnToolLogo.tsx, src/command/ToolPanel.tsx, src/lib/mod-icon-search.ts | app/src/icons, assets, screens/tools | `to do`: Main: the tool logos and the pencil |
+| Settings page by page, updates, saved prompts, scripts, who takes over, awake (88e50307) | src/command/SettingsDialog.tsx, Checkup.tsx, Snippets.tsx, ProjectScripts.tsx, Roster.tsx, Accounts.tsx, Messengers.tsx, DevicesPanel.tsx, desktop/main.ts | app/src/screens/settings, accounts, composer, rail, palette, desktop | the first start saves main's defaults (app/src/screens/onboarding/tests.rs); `to do`: Main: the settings page by page; Main: checkup, saved prompts, scripts; Main: accounts in one list, who takes over; Main: messengers and connections; Main: what the new settings change; Main: saved prompts where one writes; Main: what the app answers the server |
+| Dictation on a local model (1080011b) | src/command/Dictation.tsx, useDictation.ts, src/state/dictation.ts, src/lib/microphone.ts, shared/dictation.ts, speech-engines, desktop/main.ts | app/src/screens/composer/dictation, package | `to do`: Main: dictation on a local model; Main: dictation in every field; Main: simulators and dictation in the packages; Main: what the app answers the server |
+| Escape cancels a dictation before it closes a card (8d9a29d7) | src/command/RowCard.tsx, src/i18n | app/src/screens/sessions/card | `to do`: Main: dictation in every field |
+
 | Not needed | Why |
 | --- | --- |
 | scripts/copy-desktop-assets.mjs | it copied files for Electron's build, which is gone; the licence goes to native/package |
@@ -194,6 +208,9 @@ What changed on main while the window was written, up to 2.14.3, file by file. P
 | src/command/usePresence.ts | presence `inBrowser` tells the server a page is in a web browser: the window never is |
 | src/design/cut-rules.test.ts | tests of the page's own style sheets: the window has none |
 | src/design/has-rules.test.ts | tests of the page's own style sheets: the window has none |
+| src/design/machine-row.test.ts | tests of the page's own style sheets: the window has none |
+| src/design/provider-tag.test.ts | tests of the page's own style sheets: the window has none |
+| vite.config.ts | the proxy of the page's own development server |
 | src/design/redesign-mobile.css | the page on a phone: the window is never that narrow |
 | src/state/picture-quality.test.ts | the choice between a sharp and a light picture is for a linked phone: on this computer main always shows the sharp one (App: the page keeps it) |
 | src/state/picture-quality.ts | the choice between a sharp and a light picture is for a linked phone: on this computer main always shows the sharp one (App: the page keeps it) |
