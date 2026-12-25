@@ -3,6 +3,7 @@
 //! and folds the list (`src/command/PendingStrip.tsx`).
 
 use atrium_core::protocol::{ClientMessage, Session, SessionState};
+use atrium_core::state::desk::PanelView;
 use atrium_core::state::list::pending::git_summary;
 use atrium_core::state::list::queue::is_working;
 use atrium_core::words::t;
@@ -51,7 +52,9 @@ pub(super) fn view(app: &Atrium, id: &str, window: f32) -> Option<El> {
     let folded = *app.blocks.folded.borrow_mut().entry(id.to_owned()).or_insert_with(|| starts_folded(app, session, window));
     let items = session.pending.as_deref().unwrap_or_default();
     let git = session.git.as_ref().and_then(git_summary);
-    if (items.is_empty() && git.is_none()) || session.state != SessionState::Wait || is_working(session) {
+    // what git alone says is in its panel, beside
+    let git_beside = items.is_empty() && app.state.desk.ui().panel(id) == PanelView::Changes;
+    if (items.is_empty() && git.is_none()) || git_beside || session.state != SessionState::Wait || is_working(session) {
         return None;
     }
     let theme = &app.look.theme;

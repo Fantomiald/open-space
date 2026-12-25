@@ -7,6 +7,7 @@ use std::sync::mpsc::Receiver;
 
 use atrium_core::net::link::{News, Outbox};
 use atrium_core::protocol;
+use atrium_core::state::desk::PanelView;
 use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime, col};
@@ -399,6 +400,20 @@ fn what_is_left_is_listed_once_the_turn_is_over() {
     assert!(desk.says("Do two"));
     desk.hears(json!({ "t": "session", "session": session(with(leftovers(&["one"]), json!({ "state": "work" }))) }));
     assert!(!desk.there("pending-a"), "not during a turn");
+}
+
+#[test]
+fn what_git_says_alone_leaves_while_its_panel_says_it() {
+    let shows = |more: Value, view: PanelView| {
+        let mut desk = Desk::new(more);
+        desk.rt.update(|app, tx| app.act(tx, |desk| desk.set_panel("a", view)));
+        desk.rt.frame(1.0 / 60.0);
+        desk.there("pending-a")
+    };
+    let git_only = || json!({ "git": { "dirty": 2, "unpushed": 0, "noUpstream": false } });
+    assert!(shows(git_only(), PanelView::Thread) && shows(git_only(), PanelView::Files));
+    assert!(!shows(git_only(), PanelView::Changes));
+    assert!(shows(leftovers(&["one"]), PanelView::Changes), "its own lines stay");
 }
 
 #[test]

@@ -1,9 +1,9 @@
 //! Going back in a conversation: the line that undoes it, the one that says which session it goes on from, the arrows
 //! between the versions of its last answer (`RewindDialog.tsx`, `TurnButtons`), and the place it is left at, found again
 //! when it is shown again (`src/state/thread-place.ts`, `ThreadScroller.tsx`).
-//!
-//! not carried: the entry at the top of a thread is the last that starts there or above, else the first
-//! because: the list of Rune gives the row at its top itself (`Tx::read_anchors`)
+
+// not carried: the entry at the top of a thread is the last that starts there or above, else the first
+// because: the list of Rune gives the row at its top itself (`Tx::read_anchors`)
 
 use atrium_core::protocol::{AnswerVersions, ClientMessage, ModelChoice};
 use atrium_core::rules::machines::machine_of;
