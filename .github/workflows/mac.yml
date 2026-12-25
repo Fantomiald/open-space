@@ -11,6 +11,9 @@ permissions:
 jobs:
   check:
     runs-on: macos-latest
+    env:
+      # the native window has a job of its own
+      ATRIUM_NATIVE: skip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,3 +25,57 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  # the app's dmg and zip, signed ad hoc: native/package/README.md
+  package:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock') }}
+          restore-keys: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-
+      - run: npm run app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ runner.os }}
+          path: |
+            release/native/*/*.zip
+            release/native/*/*.dmg
+            release/native/*/*.blockmap
+            release/native/*/latest*.yml
+
+  # the window in native/, with the version of Rust of ci.yml
+  native:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # the words of the window are compared with what Node makes of src/i18n
+      - run: npm ci --ignore-scripts
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock') }}
+          restore-keys: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-
+      - run: node scripts/native.ts lint
+      - run: node scripts/native.ts test

@@ -37,13 +37,13 @@ jobs:
           TMP: ${{ runner.temp }}
       - run: npm run build
 
-  # the app's installers, made as a release makes them but not signed (ad hoc on macOS): native/package/README.md
+  # the app's installers, made as a release makes them but not signed: native/package/README.md. The Mac's are in mac.yml
   package:
     strategy:
       fail-fast: false
       matrix:
         # an older Ubuntu: the program asks for the C library it was built with, or a newer one
-        os: [ubuntu-22.04, macos-latest, windows-latest]
+        os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -105,12 +105,13 @@ jobs:
             release/native/*/*.blockmap
             release/native/*/latest*.yml
 
-  # the window in native/: one version of Rust on the three systems, so that a new lint does not turn a run red by itself
+  # the window in native/: one version of Rust on the three systems (mac.yml for the Mac), so that a new lint does not turn
+  # a run red by itself
   native:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
