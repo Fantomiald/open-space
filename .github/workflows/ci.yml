@@ -44,6 +44,14 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
       - run: npm run build
+      # npm test leaves contract/ out on Windows (scripts/server.ts): run here, on the program its Rust tests built
+      - name: Contract tests (Windows)
+        if: runner.os == 'Windows'
+        run: node --test "contract/**/*.test.ts"
+        env:
+          ATRIUM_SERVER_CMD: ${{ github.workspace }}\server\target\debug\atrium-server.exe
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - name: Build Windows installers
         if: runner.os == 'Windows'
         run: npm run app:build && npx electron-builder --win --x64 --arm64 --publish never
