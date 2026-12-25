@@ -50,6 +50,20 @@ impl LeftOff {
         self.tools.insert(key.to_owned(), tools);
     }
 
+    /// The tool is open in the panel of a session, in a tab of its own: the last one shown.
+    pub fn open_tool(&mut self, key: &str, tool: &str) {
+        let tools = self.tools.entry(key.to_owned()).or_default();
+        tools.retain(|each| each != tool);
+        tools.push(tool.to_owned());
+    }
+
+    /// Its tab is closed.
+    pub fn close_tool(&mut self, key: &str, tool: &str) {
+        if let Some(tools) = self.tools.get_mut(key) {
+            tools.retain(|each| each != tool);
+        }
+    }
+
     pub fn answers(&self, session: &str) -> Option<&Begun> {
         self.answers.get(session)
     }
@@ -90,3 +104,6 @@ impl LeftOff {
         self.places.retain(|key, _| stays(key));
     }
 }
+
+#[cfg(test)]
+mod tests;
