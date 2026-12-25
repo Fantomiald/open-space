@@ -10,7 +10,7 @@ import net from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { COMMAND, type Page, type Server, start, until } from './harness.ts';
+import { type Page, type Server, start, until } from './harness.ts';
 import { noted } from './launches.ts';
 import { keysOf, session, SPY } from './requests.ts';
 
@@ -57,11 +57,6 @@ async function recorder(t: TestContext) {
   return { asked, env: { HTTP_PROXY: url, HTTPS_PROXY: url, http_proxy: url, https_proxy: url, NODE_USE_ENV_PROXY: '1' } };
 }
 
-/** The server's command, its error output kept in a file: the harness reads the other for the link. */
-function keptErrors(file: string) {
-  return `${COMMAND} 2>"${file}"`;
-}
-
 async function logs(page: Page) {
   const from = page.send({ t: 'getLogs' });
   return (await page.wait('logs', {}, from)).entries;
@@ -74,7 +69,7 @@ test('it reaches no address until a bot is added, then Telegram alone, and no ke
   const proxy = await recorder(t);
   const folder = mkdtempSync(path.join(tmpdir(), 'atrium-errors-'));
   const errors = path.join(folder, 'stderr.txt');
-  const server = await start(t, { env: { ...proxy.env, CLAUDE_BIN: SPY }, command: keptErrors(errors) });
+  const server = await start(t, { env: { ...proxy.env, CLAUDE_BIN: SPY }, errors });
   // after the server's own end, which holds the file: these run in order
   t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const page = await server.connect();

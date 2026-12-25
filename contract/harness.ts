@@ -2,7 +2,7 @@
 // same tests judge any server. ATRIUM_SERVER_CMD: the command to run instead of the program `npm run contract` builds.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
@@ -113,6 +113,11 @@ export interface Options {
   command?: string;
   /** more of its environment, over what it gets */
   env?: NodeJS.ProcessEnv;
+  /**
+   * A file that takes the server's error output, from its folder when not absolute. Not a redirect of `command`: Windows
+   * reads one with cmd, and a program started by cmd as these are started prints its link where nothing hears it.
+   */
+  errors?: string;
   /** writes what its folders must hold before it starts; OFFICE_DIR already has settings.json */
   prepare?: (folders: { office: string; roots: string; work: string; home: string }) => void;
 }
@@ -125,7 +130,7 @@ const SAVED_MS = 6000;
 export const beforeStop = (signal: NodeJS.Signals = 'SIGTERM') => (WINDOWS && signal !== 'SIGKILL' ? sleep(SAVED_MS) : undefined);
 
 /** A server on folders and ports of its own, stopped and removed when the test `t` ends. */
-export async function start(t: Pick<TestContext, 'after'>, { command = COMMAND, env = {}, prepare }: Options = {}) {
+export async function start(t: Pick<TestContext, 'after'>, { command = COMMAND, env = {}, errors, prepare }: Options = {}) {
   const root = mkdtempSync(path.join(here.root, 'server-'));
   const home = path.join(root, 'home'), tmp = path.join(root, 'tmp'), office = path.join(root, 'office'), roots = path.join(root, 'work');
   const work = path.join(roots, 'app');
@@ -166,13 +171,16 @@ export async function start(t: Pick<TestContext, 'after'>, { command = COMMAND, 
   async function launch() {
     printed = '';
     let ended: string | undefined;
-    const options = { cwd: PROJECT, env: environment, stdio: ['ignore', 'pipe', 'pipe'] } satisfies Parameters<typeof spawn>[2];
+    const to = errors === undefined ? 'pipe' : openSync(path.resolve(root, errors), 'a');
+    const options = { cwd: PROJECT, env: environment, stdio: ['ignore', 'pipe', to] } satisfies Parameters<typeof spawn>[2];
     // exec: the shell becomes the server, so that a signal reaches the server itself
     // Windows has no exec: a program named alone is started itself, so that it is the one signalled
     child = WINDOWS ? here.run(command, [], { ...options, shell: !existsSync(command) && !existsSync(`${command}.exe`) }) : here.run('/bin/sh', ['-c', `exec ${command}`], options);
+    // the program has its own handle on the file
+    if (typeof to === 'number') closeSync(to);
     const hear = (chunk: Buffer) => { printed = `${printed}${chunk.toString()}`.slice(-10_000); };
     child.stdout!.on('data', hear);
-    child.stderr!.on('data', hear);
+    child.stderr?.on('data', hear);
     child.once('close', (code, signal) => { ended = String(code ?? signal); });
     return until('the server to print its link', 60, () => {
       if (ended !== undefined) throw new Error(`the server ended (${ended})`);

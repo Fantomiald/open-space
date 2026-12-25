@@ -16,9 +16,8 @@ process.umask(0o022);
 const OLD = process.env.ATRIUM_OLD_SERVER_CMD ?? '';
 const NEW = COMMAND;
 // the harness starts one command: this one runs whichever server the file beside the data folder names
-// what it says goes to a file there too
 // Windows has no sh to read it with: the server under test is started, and nothing goes to another one there
-const EITHER = process.platform === 'win32' ? `"${COMMAND}" 2>>"%OFFICE_DIR%\\..\\said"` : `sh -c 'exec $(cat "$OFFICE_DIR/../server") 2>>"$OFFICE_DIR/../said"'`;
+const EITHER = process.platform === 'win32' ? COMMAND : `sh -c 'exec $(cat "$OFFICE_DIR/../server")'`;
 const NO_PROXY = NO_PROXY_SUPPORT && 'needs a Node that takes a proxy';
 const BOTH = { timeout: 300_000, skip: (process.platform === 'win32' && 'changes the command between two starts, which sh does') || (!OLD && 'needs ATRIUM_OLD_SERVER_CMD, the server to go to and come back from') || NO_PROXY };
 const ALONE = { timeout: 90_000, skip: NO_PROXY };
@@ -75,6 +74,8 @@ async function folder(t: TestContext, count = 0, damage: Record<string, string> 
   const proxy = await deadProxy(t);
   const server = await start(t, {
     command: EITHER,
+    // what either says, for the tests that look for what was told
+    errors: 'said',
     env: proxy.env,
     prepare: (folders) => {
       writeFileSync(path.join(folders.office, '..', 'server'), first);
