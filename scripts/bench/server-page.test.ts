@@ -25,6 +25,24 @@ test('the tables of the page are written from the result files alone', (t) => {
   writeFileSync(path.join(folder, 'server-linux-arm64.json'), JSON.stringify({ measured: '2026-01-02', machine: { cpu: 'A chip', cores: 8, system: 'linux 6', node: '24.0.0' }, sessions: 2300, steps: 10, base: { ...side('', 1), commit: undefined }, branch: side('bbbb2222', 500) }));
   assert.match(tables(folder), /\| \| Before \(Node\) \|/);
 
+  // a first run kept beside the latest: each cell gives the two medians, then what all their rounds ranged over
+  const machine = { cpu: 'A chip', cores: 8, system: 'linux 6', node: '24.0.0' };
+  const run = (base: number, branch: number, commit = 'bbbb2222') => JSON.stringify({ measured: '2026-01-02', machine, sessions: 2300, steps: 10, base: side('aaaa1111', base), branch: side(commit, branch) });
+  writeFileSync(path.join(folder, 'first-server-linux-arm64.json'), run(11_000, 500, 'cccc3333'));
+  writeFileSync(path.join(folder, 'server-linux-arm64.json'), run(12_000, 450));
+  const two = tables(folder);
+  assert.match(two, /load of the computer 0\.45 to 12\. Two runs of 1 round a side: each figure is the median of the first run, then of the second, with the lowest and highest round of both\. The first run was made at cccc3333\./);
+  assert.match(two, /\| start \| 11000 \/ 12000 ms \(11000 to 12000\) \| 500 \/ 450 ms \(450 to 500\) \|/);
+  assert.match(two, /\| processor while they write \| 4\.5 \/ 4\.5 % \(4\.5\) \|/);
+  assert.match(two, /\| server download \| 100\.0 MB \| 10\.0 MB \|/);
+
+  const speed = (start: number, verdict: string) => JSON.stringify({ base: 'aaaa1111ffff', rounds: [1, 2, 3], machine, medians: { base: { start }, branch: { start: start + 1 } }, verdicts: [{ name: 'start', verdict }] });
+  writeFileSync(path.join(folder, 'first-speed-linux-arm64.json'), speed(400, 'ok'));
+  writeFileSync(path.join(folder, 'speed-linux-arm64.json'), speed(410, 'slower'));
+  assert.match(tables(folder), /\| start \| 400 \/ 410 ms \| 401 \/ 411 ms \| ok \/ slower \|/);
+  writeFileSync(path.join(folder, 'first-speed-linux-arm64.json'), speed(400, 'slower'));
+  assert.match(tables(folder), /\| start \| 400 \/ 410 ms \| 401 \/ 411 ms \| slower \|/);
+
   const page = 'Before.\n\n<!-- figures -->\nold\n<!-- /figures -->\n\nAfter.\n';
   assert.equal(withTables(page, 'new\n'), 'Before.\n\n<!-- figures -->\n\nnew\n\n<!-- /figures -->\n\nAfter.\n');
   assert.throws(() => withTables('no marks', 'new'), /figures/);

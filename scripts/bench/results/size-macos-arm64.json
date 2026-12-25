@@ -1,11 +1,11 @@
 {
-  "measured": "2026-12-24",
+  "measured": "2026-12-25",
   "base": {
-    "app download": 132190246,
+    "app download": 132189906,
     "app installed": 314683095
   },
   "branch": {
-    "app download": 141810445,
-    "app installed": 334492476
+    "app download": 157853214,
+    "app installed": 384855421
   }
 }

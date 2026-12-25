@@ -1,5 +1,5 @@
 {
-  "measured": "2026-12-24",
+  "measured": "2026-12-25",
   "machine": {
     "cpu": "Apple M4 Pro",
     "cores": 14,
@@ -11,104 +11,104 @@
   "base": {
     "commit": "66f7d6e5",
     "median": {
-      "startMs": 2092,
-      "idleMB": 356,
-      "writingMB": 357,
-      "peakMB": 360,
-      "processorPercent": 5.6,
-      "delayP50": 2,
-      "delayP95": 6,
+      "startMs": 1597,
+      "idleMB": 355,
+      "writingMB": 356,
+      "peakMB": 362,
+      "processorPercent": 6.4,
+      "delayP50": 4,
+      "delayP95": 17,
       "delays": 255,
       "lines": 621
     },
     "rounds": [
       {
-        "startMs": 1864,
-        "idleMB": 353,
-        "writingMB": 355,
+        "startMs": 1626,
+        "idleMB": 355,
+        "writingMB": 356,
+        "peakMB": 362,
+        "processorPercent": 6.5,
+        "delayP50": 3,
+        "delayP95": 13,
+        "delays": 255,
+        "lines": 621,
+        "load": 1.5
+      },
+      {
+        "startMs": 1597,
+        "idleMB": 354,
+        "writingMB": 356,
         "peakMB": 358,
-        "processorPercent": 6.3,
+        "processorPercent": 6.2,
         "delayP50": 4,
-        "delayP95": 16,
+        "delayP95": 17,
         "delays": 255,
         "lines": 621,
-        "load": 3.2
+        "load": 1.2
       },
       {
-        "startMs": 2227,
-        "idleMB": 356,
-        "writingMB": 357,
-        "peakMB": 360,
-        "processorPercent": 5.6,
-        "delayP50": 2,
-        "delayP95": 6,
+        "startMs": 1566,
+        "idleMB": 360,
+        "writingMB": 361,
+        "peakMB": 364,
+        "processorPercent": 6.4,
+        "delayP50": 5,
+        "delayP95": 18,
         "delays": 255,
         "lines": 621,
-        "load": 10.2
-      },
-      {
-        "startMs": 2092,
-        "idleMB": 357,
-        "writingMB": 360,
-        "peakMB": 363,
-        "processorPercent": 4.8,
-        "delayP50": 2,
-        "delayP95": 5,
-        "delays": 255,
-        "lines": 621,
-        "load": 7.6
+        "load": 1.7
       }
     ]
   },
   "branch": {
-    "commit": "5d8cf9e1",
+    "commit": "bd362ab1",
     "median": {
-      "startMs": 440,
-      "idleMB": 104,
-      "writingMB": 107,
-      "peakMB": 107,
-      "processorPercent": 3.5,
-      "delayP50": 2,
-      "delayP95": 5,
+      "startMs": 358,
+      "idleMB": 106,
+      "writingMB": 111,
+      "peakMB": 111,
+      "processorPercent": 5.7,
+      "delayP50": 4,
+      "delayP95": 13,
       "delays": 255,
       "lines": 621
     },
     "rounds": [
       {
-        "startMs": 485,
+        "startMs": 722,
+        "idleMB": 108,
+        "writingMB": 111,
+        "peakMB": 112,
+        "processorPercent": 5.7,
+        "delayP50": 4,
+        "delayP95": 13,
+        "delays": 255,
+        "lines": 621,
+        "load": 1.1
+      },
+      {
+        "startMs": 358,
         "idleMB": 106,
+        "writingMB": 111,
+        "peakMB": 111,
+        "processorPercent": 5.6,
+        "delayP50": 4,
+        "delayP95": 16,
+        "delays": 255,
+        "lines": 621,
+        "load": 1.6
+      },
+      {
+        "startMs": 350,
+        "idleMB": 105,
         "writingMB": 108,
-        "peakMB": 108,
-        "processorPercent": 3.9,
-        "delayP50": 2,
-        "delayP95": 7,
+        "peakMB": 109,
+        "processorPercent": 5.7,
+        "delayP50": 4,
+        "delayP95": 13,
         "delays": 255,
         "lines": 621,
-        "load": 4.2
-      },
-      {
-        "startMs": 401,
-        "idleMB": 104,
-        "writingMB": 107,
-        "peakMB": 107,
-        "processorPercent": 3.5,
-        "delayP50": 2,
-        "delayP95": 5,
-        "delays": 255,
-        "lines": 621,
-        "load": 5
-      },
-      {
-        "startMs": 440,
-        "idleMB": 104,
-        "writingMB": 105,
-        "peakMB": 106,
-        "processorPercent": 3.4,
-        "delayP50": 2,
-        "delayP95": 5,
-        "delays": 255,
-        "lines": 621,
-        "load": 7.2
+        "load": 1.4
       }
     ]
   }

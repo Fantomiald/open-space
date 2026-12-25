@@ -34,35 +34,63 @@ const ROWS: [keyof Measured, string, string][] = [
 const table = (head: string[], rows: string[][]) => [head, head.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`.replaceAll('|  |', '| |')).join('\n');
 const megabytes = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`;
 
+/** The figures of each run, in order, said once when they are the same. */
+const each = (values: (number | string)[]) => new Set(values).size === 1 ? `${values[0]}` : values.join(' / ');
+
+/** One figure of one side: its median in each run, and with two runs what all their rounds ranged over. */
+function figure(sides: Side[], name: keyof Measured, unit: string) {
+  if (name === 'lines' || sides.length === 1) return `${each(sides.map((side) => side.median[name]))}${unit}`;
+  const all = sides.flatMap((side) => side.rounds.map((round) => round[name]));
+  const lowest = Math.min(...all), highest = Math.max(...all);
+  const range = lowest === highest ? `${lowest}` : `${lowest} to ${highest}`;
+  return `${sides.map((side) => side.median[name]).join(' / ')}${unit} (${range})`;
+}
+
+function speedPart(runs: Speed[]) {
+  const last = runs.at(-1)!;
+  const twice = runs.length > 1 ? ', run twice: the first run, then the second' : '';
+  return [
+    `With the page in front of it (\`npm run speed\`, ${last.rounds.length} rounds a side, against ${last.base.slice(0, 8)}${twice}). The figures without "server" in their name are the page's, in Chrome:`,
+    table(['', 'Before', 'After', 'Result'], FIGURES.map(({ name, label, unit }) => {
+      const suffix = unit === 'count' ? '' : ' ' + unit;
+      const amount = (side: 'base' | 'branch') => `${each(runs.map((speed) => speed.medians[side][name]!))}${suffix}`;
+      const verdicts = runs.map((speed) => {
+        const verdict = speed.verdicts.find((row) => row.name === name)?.verdict;
+        return verdict === 'shown' ? 'shown only' : verdict ?? '';
+      });
+      return [label, amount('base'), amount('branch'), each(verdicts)];
+    })),
+  ];
+}
+
 function system(folder: string, key: string) {
   const read = <T>(name: string) => {
     const file = path.join(folder, `${name}-${key}.json`);
     return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as T : undefined;
   };
-  const server = read<Server>('server'), size = read<Size>('size'), speed = read<Speed>('speed');
+  // `first-<name>`: an earlier whole run, kept to show that the two agree
+  const runs = <T>(name: string) => [read<T>(`first-${name}`), read<T>(name)].filter((run) => run !== undefined);
+  const server = read<Server>('server'), size = read<Size>('size');
   if (!server) throw new Error(`no server-${key}.json beside the other results of ${key}`);
-  const loads = [...server.base.rounds, ...server.branch.rounds].map((round) => round.load);
+  const servers = runs<Server>('server'), speeds = runs<Speed>('speed');
+  const loads = servers.flatMap((run) => [...run.base.rounds, ...run.branch.rounds]).map((round) => round.load);
   const { cpu, cores, system: os, node } = server.machine;
   const before = server.base.commit ? server.base.commit + ', Node' : 'Node';
+  const rounds = server.base.rounds.length;
+  const earlier = servers[0]!.branch.commit;
+  const twice = servers.length > 1
+    ? ` Two runs of ${rounds} round${rounds > 1 ? 's' : ''} a side: each figure is the median of the first run, then of the second, with the lowest and highest round of both.`
+      + (earlier === server.branch.commit ? '' : ` The first run was made at ${earlier}.`)
+    : '';
   const parts = [
     `### ${SYSTEMS[key] ?? key}`,
-    `${cpu}, ${cores} cores, ${os}, Node ${node}, ${server.measured}, load of the computer ${Math.min(...loads)} to ${Math.max(...loads)}.`,
+    `${cpu}, ${cores} cores, ${os}, Node ${node}, ${server.measured}, load of the computer ${Math.min(...loads)} to ${Math.max(...loads)}.${twice}`,
     table(['', `Before (${before})`, `After (${server.branch.commit}, Rust)`], [
       ...Object.keys(size?.base ?? {}).map((what) => [what, megabytes(size!.base[what]!), megabytes(size!.branch[what]!)]),
-      ...ROWS.map(([name, label, unit]) => [label, `${server.base.median[name]}${unit}`, `${server.branch.median[name]}${unit}`]),
+      ...ROWS.map(([name, label, unit]) => [label, figure(servers.map((run) => run.base), name, unit), figure(servers.map((run) => run.branch), name, unit)]),
     ]),
   ];
-  if (speed) {
-    parts.push(
-      `With the page in front of it (\`npm run speed\`, ${speed.rounds.length} rounds a side, against ${speed.base.slice(0, 8)}). The figures without "server" in their name are the page's, in Chrome:`,
-      table(['', 'Before', 'After', 'Result'], FIGURES.map(({ name, label, unit }) => {
-        const suffix = unit === 'count' ? '' : ' ' + unit;
-        const amount = (side: 'base' | 'branch') => `${speed.medians[side][name]}${suffix}`;
-        const verdict = speed.verdicts.find((row) => row.name === name)?.verdict;
-        return [label, amount('base'), amount('branch'), verdict === 'shown' ? 'shown only' : verdict ?? ''];
-      })),
-    );
-  }
+  if (speeds.length) parts.push(...speedPart(speeds));
   return parts.join('\n\n');
 }
 
