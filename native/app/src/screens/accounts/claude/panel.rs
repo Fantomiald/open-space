@@ -117,8 +117,7 @@ fn moved(account: &AccountInfo, key: &str, theme: &Theme) -> El {
         tell(app, &message, tx);
     });
     let note = row().w_full().px(12.0).py(8.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).fill(c.error.alpha(0.12)).role("alert");
-    let note = note.child(text(why).font(sizes::SMALL).color(c.error).wrap_anywhere().grow(1.0).min_w(0.0)).child(yes.build(theme));
-    note
+    note.child(text(why).font(sizes::SMALL).color(c.error).wrap_anywhere().grow(1.0).min_w(0.0)).child(yes.build(theme))
 }
 
 pub fn rename(app: &mut Atrium, id: &str, tx: &mut Tx) {
