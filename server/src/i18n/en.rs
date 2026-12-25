@@ -1356,7 +1356,6 @@ pub static EN: ServerDictionary = ServerDictionary {
     },
     server: Server {
         stopping_retry: "The server is stopping: try again once it’s back.",
-        not_yet: "Not available in this version yet.",
         name_taken: |asked, name| format!("{asked} wasn’t free: {name} is on it."),
     },
     console: Console {

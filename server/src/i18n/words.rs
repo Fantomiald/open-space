@@ -1443,8 +1443,6 @@ impl ComputerDriver {
 
 pub struct Server {
     pub stopping_retry: &'static str,
-    /// for what a page may ask and no part of the server answers yet
-    pub not_yet: &'static str,
     pub name_taken: fn(&str, &str) -> String,
 }
 

@@ -220,6 +220,7 @@ fn web_server(app: &Rc<App>) -> Rc<Server> {
     options.mcp = app.mcp.web();
     options.tools = app.tools.web();
     options.computer = app.computer.web();
+    options.simulators = app.simulator.web();
     options.browser = app.browser.web();
     Server::new(options)
 }

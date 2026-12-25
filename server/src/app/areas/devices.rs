@@ -381,6 +381,7 @@ impl Inner {
         self.answers.cut(&ids);
         if let Some(app) = self.hub.app() {
             app.computer.cut_off(&ids);
+            app.simulator.cut_off(&ids);
         }
         for page in self.hub.pages() {
             if page.device_id().is_some_and(|id| gone.iter().any(|device| device.id == id)) {

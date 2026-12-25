@@ -16,7 +16,7 @@ use tokio::task::{spawn_local, yield_now};
 
 use areas::{
     Area, Asker, accounts::Accounts, automation::Automation, branches::Branches, browser::Browser, computer::Computer, devices::Devices, files::Files, machines::Machines,
-    mcp::Mcp, messengers::Messengers, mods::Mods, sessions::Sessions, terminal::Terminal, usage::Usage,
+    mcp::Mcp, messengers::Messengers, mods::Mods, sessions::Sessions, simulators::Simulator, terminal::Terminal, usage::Usage,
 };
 use hub::{Hub, Page, Presence, Started};
 
@@ -44,18 +44,12 @@ pub struct App {
     pub devices: Devices,
     pub mods: Mods,
     pub files: Files,
+    pub simulator: Simulator,
     pub tools: Tools,
     /// the messages of the linked computers already applied
     once: Once,
     /// all that is kept was read
     ready: Cell<bool>,
-}
-
-/// What a page may already ask and no part of the server answers: the page is told rather than left waiting. Whoever
-/// answers one of these takes it out of the list.
-fn not_yet(message: &ClientMessage) -> bool {
-    use ClientMessage as M;
-    matches!(message, M::Simulator { .. } | M::SimulatorInput { .. } | M::SimulatorApp { .. } | M::SimulatorSettings { .. })
 }
 
 /// The same with every area, in the order they start: what the sessions need before them, what needs them after.
@@ -123,6 +117,10 @@ macro_rules! every_area {
             let $area = &app.files;
             $body;
         }
+        {
+            let $area = &app.simulator;
+            $body;
+        }
     }};
 }
 
@@ -145,6 +143,7 @@ impl App {
                 devices: Devices::new(&hub),
                 mods: Mods::new(&hub),
                 files: Files::new(&hub),
+                simulator: Simulator::new(&hub),
                 tools: Tools::new(&hub),
                 once: Once::default(),
                 ready: Cell::default(),
@@ -321,9 +320,6 @@ impl App {
 
     /// The first area that takes it answers it; one not plugged in yet leaves it unanswered.
     async fn handle(&self, message: ClientMessage, from: &Asker) -> Result<(), String> {
-        if not_yet(&message) {
-            return Err(st().server.not_yet.to_owned());
-        }
         let mut left = Some(message);
         every_area!(self, area => if let Some(message) = left.take() {
             left = area.handle(message, from).await?;
@@ -359,6 +355,8 @@ impl App {
         self.usage.shutdown().await;
         self.terminal.shutdown().await;
         self.computer.shutdown().await;
+        // its builds and Metros, then the devices Atrium turned on
+        self.simulator.shutdown().await;
         self.browser.shutdown().await;
         self.messengers.shutdown().await;
         self.mods.shutdown().await;

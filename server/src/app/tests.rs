@@ -126,23 +126,15 @@ async fn what_a_device_may_not_do_is_refused_whatever_its_page_shows() {
     .await;
 }
 
-/// Read and checked, but no part of the server does it yet: the page is told, nothing runs.
 #[tokio::test]
-async fn what_the_server_cannot_do_yet_is_refused_out_loud() {
+async fn a_new_page_is_told_of_the_simulators_and_their_apps_and_their_addresses_answer() {
     on_an_app(|app| async move {
         let (master, mut screen) = page(&app, Principal::Master, false).await;
-        let udid = "AAAAAAAA-0000-0000-0000-000000000001";
-        let messages = vec![
-            json!({ "t": "simulator", "sessionId": "s1", "action": { "kind": "start", "udid": udid } }),
-            json!({ "t": "simulatorInput", "sessionId": "s1", "input": { "kind": "text", "text": "a" } }),
-            json!({ "t": "simulatorApp", "sessionId": "s1", "action": { "kind": "launch" } }),
-            json!({ "t": "simulatorSettings", "sessionId": "s1", "action": { "kind": "erase" } }),
-        ];
-        for message in messages {
-            app.hear(&master, message.to_string());
-            let answer = screen.next().await;
-            assert_eq!((&answer["t"], &answer["kind"], answer["text"].as_str()), (&json!("toast"), &json!("error"), Some(crate::i18n::st().server.not_yet)), "{message}");
-        }
+        app.greet(&master);
+        let hello = screen.next().await;
+        assert_eq!((&hello["t"], &hello["simulators"], &hello["simulatorApps"], &hello["iosFolders"]), (&json!("hello"), &json!({}), &json!({}), &json!([])));
+        assert!(hello["simulatorSupport"].is_string());
+        assert!(app.simulator.web().is_some());
     })
     .await;
 }

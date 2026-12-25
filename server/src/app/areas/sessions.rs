@@ -380,10 +380,12 @@ impl ManagerDeps for Deps {
             OwnMessage::Session { session } => {
                 app.automation.session_changed(session);
                 app.computer.session_changed(session);
+                app.simulator.session_changed(session);
             }
             // what was its own goes with it, whatever forgot it (a merge, a failed first message)
             OwnMessage::Forgotten { session_id } => {
                 app.computer.session_forgotten(session_id);
+                app.simulator.session_forgotten(session_id);
                 app.automation.session_forgotten(session_id);
                 app.terminal.close_session(session_id);
                 app.accounts.session_forgotten(session_id);
@@ -433,6 +435,7 @@ impl ManagerDeps for Deps {
         if let Some(app) = self.app() {
             app.automation.turn_ended(session_id, how);
             app.computer.turn_ended(session_id);
+            app.simulator.turn_ended(session_id);
             app.accounts.turn_ended(session_id);
             app.branches.turn_ended(session_id, how);
         }
