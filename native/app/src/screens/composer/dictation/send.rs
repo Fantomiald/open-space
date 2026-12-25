@@ -106,6 +106,8 @@ fn call(link: &Link, method: &str, path: &str, sound: Option<(&str, &[u8])>, ans
     let request = ureq::http::Request::builder().method(method).uri(link.url(path)).header("Cookie", cookie).header("Origin", link.url(""));
     let mut response = match sound {
         Some((kind, sound)) => agent.run(request.header("Content-Type", kind).body(sound).ok()?),
+        // `()` would go as an empty body in chunks, which a server that answers at once may leave unread
+        None if method == "POST" => agent.run(request.body(&[] as &[u8]).ok()?),
         None => agent.run(request.body(()).ok()?),
     }
     .ok()?;
