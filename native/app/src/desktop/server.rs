@@ -32,7 +32,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 use rune::{Cx, El, Tx, Waker, col, text};
 use serde_json::{Value, json};
 
-use crate::desktop::{keys, notify, update};
+use crate::desktop::{awake, keys, notify, update};
 use crate::theme::sizes as type_;
 use crate::{Atrium, Place};
 
@@ -101,6 +101,24 @@ pub fn stop() {
 }
 
 impl Server {
+    /// A server of a test: it says `working` sessions work, its settings are those of `data`.
+    #[cfg(test)]
+    pub(crate) fn of_a_test(data: &Path, working: u64) -> Self {
+        let watch = Watch::new(data.join("server.log"));
+        watch.said().working = working;
+        Self { watch: Some(watch), ..Self::default() }
+    }
+
+    /// How many sessions work, as the server this app started says: none of one that was joined, which goes on.
+    pub fn working(&self) -> u64 {
+        self.watch.as_ref().map_or(0, |watch| watch.working())
+    }
+
+    /// The user's settings, as the server writes them.
+    pub fn settings_file(&self) -> Option<PathBuf> {
+        self.watch.as_ref().map(|watch| watch.log.with_file_name("settings.json"))
+    }
+
     /// The link of the server started or joined, once it listens.
     pub fn link(&self) -> Option<Link> {
         self.watch.as_ref().and_then(|watch| watch.said().link.clone())
@@ -161,6 +179,12 @@ impl Place for Server {
     }
 }
 
+/// What the app reads of the settings by itself, with or without a server: null where they cannot be read, and each
+/// then holds its default.
+pub fn read_settings(file: &Path) -> Value {
+    std::fs::read(file).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()
+}
+
 /// Seals and opens the values of the keys vault: `desktop::keys`, a stand-in in the tests.
 #[derive(Clone, Copy)]
 struct Cipher {
@@ -196,6 +220,8 @@ struct Plan {
     /// how long a joined server is watched: one that goes meanwhile was closing
     closing: Duration,
     cipher: Cipher,
+    /// what holds the computer awake: the system's own, a stand-in in the tests
+    take: awake::Take,
     /// an app opened from the Dock gets a bare PATH: the login shell is asked for its own
     login_path: bool,
 }
@@ -229,6 +255,7 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
         patience: PATIENCE,
         closing: CLOSING,
         cipher: if own { Cipher { seal: keys::seal, open: keys::open, storage: keys::storage } } else { NO_KEYS },
+        take: awake::system,
         login_path: own && cfg!(target_os = "macos"),
     };
     // a server of the repository, to try the app's way of running it: never on the everyday data
@@ -349,6 +376,10 @@ struct Said {
     /// it cannot start, or takes so long that it is said
     broken: bool,
     asks: Vec<Ask>,
+    /// how many sessions work, as the server that runs says
+    working: u64,
+    /// whether that keeps the computer awake
+    awake: bool,
     /// the last word of the updater, for a server that starts
     update: Option<String>,
     /// the server this app started, while it runs
@@ -400,6 +431,8 @@ impl Watch {
             self.note("the server that was joined has gone: one is started");
         }
         let path = if plan.login_path { login_path() } else { None };
+        // held on this thread, which lasts as long as the servers it watches
+        let mut awake = awake::Awake::new(plan.take);
         while !self.stopping.load(Ordering::SeqCst) {
             let started = Instant::now();
             let mut child = plan.command(path.as_deref()).spawn().map_err(|why| format!("the server could not be started: {why}"))?;
@@ -419,9 +452,11 @@ impl Watch {
                     }
                 });
             }
-            let status = self.wait(&mut child, started + plan.patience, &ready);
+            let status = self.wait(&mut child, started + plan.patience, &ready, &mut awake);
             lock(&self.stdin).take();
-            self.change(|said| said.pid = None);
+            // gone with all its sessions
+            self.change(|said| (said.pid, said.working, said.awake) = (None, 0, false));
+            awake.hold(false);
             if self.stopping.load(Ordering::SeqCst) {
                 break;
             }
@@ -458,12 +493,14 @@ impl Watch {
     }
 
     /// Until the server has gone. A stop that takes too long kills it.
-    fn wait(&self, child: &mut Child, patience: Instant, ready: &AtomicBool) -> std::io::Result<ExitStatus> {
+    fn wait(&self, child: &mut Child, patience: Instant, ready: &AtomicBool, awake: &mut awake::Awake) -> std::io::Result<ExitStatus> {
         let (mut stopped_at, mut told) = (None, false);
         loop {
             if let Some(status) = child.try_wait()? {
                 return Ok(status);
             }
+            let asked = self.said().awake;
+            awake.hold(asked);
             if self.stopping.load(Ordering::SeqCst) {
                 if stopped_at.get_or_insert_with(Instant::now).elapsed() > GRACE {
                     child.kill()?;
@@ -496,6 +533,15 @@ impl Watch {
             Some("notify") => {
                 let ask = Ask::Notify { title: words("title"), body: words("body"), session_id: words("sessionId") };
                 self.change(|said| said.asks.push(ask));
+            }
+            // what the server says once it has gone is not of the one that runs
+            Some("host") => {
+                let (working, awake) = (message["working"].as_u64().unwrap_or(0), message["awake"].as_bool().unwrap_or(false));
+                self.change(|said| {
+                    if said.pid == Some(pid) {
+                        (said.working, said.awake) = (working, awake);
+                    }
+                });
             }
             Some("restart") => self.change(|said| said.asks.push(Ask::Restart)),
             Some("check") => self.change(|said| said.asks.push(Ask::Check)),
@@ -542,6 +588,10 @@ impl Watch {
         }
     }
 
+    fn working(&self) -> u64 {
+        self.said().working
+    }
+
     fn said(&self) -> MutexGuard<'_, Said> {
         lock(&self.said)
     }
@@ -580,6 +630,8 @@ mod tests {
     use std::net::TcpListener;
     use std::process::Command;
     use std::sync::LazyLock;
+    #[cfg(unix)]
+    use std::sync::atomic::AtomicUsize;
 
     use atrium_core::net::link::{News, Outbox};
     use atrium_core::protocol::Message;
@@ -668,6 +720,7 @@ mod tests {
             patience: PATIENCE,
             closing: CLOSING,
             cipher: CIPHER,
+            take: || None,
             login_path: false,
         }
     }
@@ -996,6 +1049,58 @@ mod tests {
             until("the server gone", || child.0.try_wait().unwrap());
             assert!(!answers(plan.port));
         }
+    }
+
+    #[cfg(unix)]
+    static HELD: AtomicUsize = AtomicUsize::new(0);
+
+    #[cfg(unix)]
+    struct Held;
+
+    #[cfg(unix)]
+    impl Drop for Held {
+        fn drop(&mut self) {
+            HELD.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_computer_is_held_awake_while_the_server_says_so_and_let_go_with_it() {
+        let folder = Folder::new("awake");
+        // says back what the app tells it: the test speaks as the server through it
+        let obeys = "port.on('message', ({ data }) => { if (data.t === 'update') port.postMessage(data.update); else if (data.t === 'shutdown') process.exit(0); });
+            port.postMessage({ t: 'ready', link: 'http://127.0.0.1:9/pair?secret=made-up' });";
+        let take: awake::Take = || {
+            HELD.fetch_add(1, Ordering::SeqCst);
+            Some(Box::new(Held))
+        };
+        let (watch, give) = Watch::start(Plan { take, steady: Duration::from_millis(100), ..made_up(&folder, obeys) });
+        give.recv_timeout(Duration::from_secs(30)).expect("ready");
+        let host = |working: u64, awake: bool| watch.tell(&json!({ "t": "host", "working": working, "awake": awake }));
+        let now = |working: u64, held: usize| {
+            until(&format!("{working} working, {held} held"), || (watch.working() == working && HELD.load(Ordering::SeqCst) == held).then_some(()));
+        };
+        host(1, true);
+        now(1, 1);
+        host(2, true);
+        now(2, 1);
+        // the preference off: they work, and the computer may sleep
+        host(2, false);
+        now(2, 0);
+        host(1, true);
+        now(1, 1);
+        // said to the next server too, as any update: nothing for this one to hold
+        watch.tell(&json!({ "t": "nothing" }));
+        let first = watch.pid().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        kill(first);
+        now(0, 0);
+        until("the next server", || watch.pid().filter(|pid| *pid != first));
+        host(1, true);
+        now(1, 1);
+        watch.stop();
+        assert_eq!((watch.working(), HELD.load(Ordering::SeqCst)), (0, 0));
     }
 
     #[test]
