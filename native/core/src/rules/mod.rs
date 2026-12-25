@@ -52,7 +52,6 @@ pub mod simulator_settings;
 pub mod tag_rules;
 pub mod tags;
 pub mod teams;
-pub mod tool_logos;
 pub mod tools;
 pub mod triggers;
 pub mod usage;

@@ -1,114 +1,8 @@
 //! The mods as the window lists and shows them (shared/mods.ts). The server reads their manifests and the catalogue.
 
-use super::js::{self, alphabetical};
-use super::tool_logos::TOOL_LOGOS;
+use super::js::alphabetical;
 use crate::protocol::{CatalogMod, Mod, ModService, ModSort};
 
-/// The pictures a mod may wear in the panel and on its window.
-pub const MOD_ICONS: [&str; 102] = [
-    "puzzle",
-    "chart",
-    "bars",
-    "coins",
-    "timer",
-    "list",
-    "bell",
-    "calendar",
-    "star",
-    "heart",
-    "bolt",
-    "globe",
-    "note",
-    "terminal",
-    "trophy",
-    "shield",
-    "message",
-    "hourglass",
-    "pull-request",
-    "branch",
-    "merge",
-    "commit",
-    "code",
-    "bug",
-    "test",
-    "robot",
-    "workflow",
-    "webhook",
-    "server",
-    "database",
-    "cloud",
-    "cpu",
-    "package",
-    "rocket",
-    "plug",
-    "key",
-    "lock",
-    "wrench",
-    "activity",
-    "gauge",
-    "trend",
-    "pie",
-    "target",
-    "table",
-    "layers",
-    "board",
-    "dashboard",
-    "search",
-    "eye",
-    "alert",
-    "inbox",
-    "mail",
-    "send",
-    "tasks",
-    "ticket",
-    "flag",
-    "pin",
-    "tag",
-    "bookmark",
-    "clock",
-    "alarm",
-    "folder",
-    "file",
-    "book",
-    "link",
-    "briefcase",
-    "building",
-    "user",
-    "users",
-    "bulb",
-    "brain",
-    "sparkles",
-    "palette",
-    "image",
-    "camera",
-    "video",
-    "music",
-    "headphones",
-    "mic",
-    "game",
-    "phone",
-    "monitor",
-    "card",
-    "wallet",
-    "receipt",
-    "cart",
-    "store",
-    "gift",
-    "home",
-    "sun",
-    "moon",
-    "fire",
-    "leaf",
-    "paw",
-    "coffee",
-    "food",
-    "fitness",
-    "school",
-    "car",
-    "plane",
-    "map",
-    "compass",
-];
 /// What a mod's page may put in the launcher's field.
 pub const MAX_SESSION_DRAFT: usize = 4000;
 /// The outside services a mod may work with once the user connected it.
@@ -125,7 +19,6 @@ shape!(
     /// What names an operation of a service the server speaks to, or a call waiting for its answer.
     pub fn is_mod_call_name = r"^[A-Za-z0-9_-]{1,64}$"
 );
-shape!(pub fn is_logo_path = r"(?i)^(?:[a-z0-9_-][a-z0-9_.-]*/)*[a-z0-9_-][a-z0-9_.-]*\.png$");
 
 /// The name of the tool of the Tools page whose connection also reaches this service.
 pub fn tool_of_mod(service: &ModService) -> Option<&'static str> {
@@ -159,16 +52,6 @@ pub fn has_new_data(data_at: Option<f64>, seen_at: Option<f64>) -> bool {
     data_at.is_some_and(|data_at| seen_at.is_none_or(|seen_at| data_at > seen_at))
 }
 
-/// A logo the app ships.
-pub fn is_shipped_logo(value: &str) -> bool {
-    TOOL_LOGOS.iter().any(|(id, _)| *id == value)
-}
-
-/// A picture of the mod's own folder, which the server gives as a picture.
-pub fn is_logo_file(value: &str) -> bool {
-    js::len(value) <= 200 && is_logo_path(value)
-}
-
 /// The mod installed from an entry of the catalogue, if any.
 pub fn installed_from<'a>(mods: &'a [Mod], entry: &CatalogMod) -> Option<&'a Mod> {
     mods.iter().find(|one| one.catalog.as_ref().is_some_and(|catalog| catalog.id == entry.id))
@@ -200,23 +83,11 @@ mod tests {
 
     /// names each icon once, and the guide of the mods lists them all
     #[test]
-    fn names_each_icon_once() {
-        assert_eq!(crate::rules::once(MOD_ICONS.map(str::to_owned)).len(), MOD_ICONS.len());
-        assert!(MOD_ICONS.iter().all(|icon| !matches!(ModIcon::from(*icon), ModIcon::Other(_))));
+    fn knows_each_icon_of_the_guide() {
         let guide = crate::ahead::page("public/mod-kit/GUIDE.md");
-        let listed = guide.split("`icon` (un parmi `").nth(1).and_then(|rest| rest.split('`').next()).expect("the list");
-        assert_eq!(listed.split(' ').collect::<Vec<_>>(), MOD_ICONS);
-    }
-
-    /// takes as a logo a shipped one or a PNG of the mod’s folder
-    #[test]
-    fn takes_as_a_logo() {
-        for good in ["github", "logo.png", "icons/cv.png"] {
-            assert!(is_shipped_logo(good) || is_logo_file(good), "{good}");
-        }
-        for bad in ["rocket", "constructor", "../x.png", "/x.png", "icons/../../x.png", ".store/x.png", "x.svg", "https://x.y/z.png"] {
-            assert!(!is_shipped_logo(bad) && !is_logo_file(bad), "{bad}");
-        }
+        let listed: Vec<&str> = guide.split("`icon` (un parmi `").nth(1).and_then(|rest| rest.split('`').next()).expect("the list").split(' ').collect();
+        assert_eq!(crate::rules::once(listed.iter().map(|&icon| icon.to_owned())), listed);
+        assert!(listed.len() > 100 && listed.iter().all(|icon| !matches!(ModIcon::from(*icon), ModIcon::Other(_))));
     }
 
     /// remembers the mod of the catalogue it was installed from, and reads the catalogue’s own in every language
@@ -264,3 +135,5 @@ mod tests {
 // because: the window loads the address the server gives, on this computer
 // not carried: moves it to the phone mods port through Tailscale
 // because: a linked phone keeps the page
+// not carried: takes as a logo a shipped one or a PNG of the mod’s folder
+// because: the server reads mod.json and gives the window a logo's name or a picture
