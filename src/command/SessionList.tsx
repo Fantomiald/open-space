@@ -36,13 +36,14 @@ import { useMenuBelow } from './useMenuBelow.ts';
 import { SessionPin, StatusPin } from './SessionFace.tsx';
 import { peopleOf, runLabel } from './TeamSalon.tsx';
 import { ScrollingName } from './ScrollingName.tsx';
-import { AskCard, useAskCard } from './AskCard.tsx';
+import { RowCard, useRowCard } from './RowCard.tsx';
 import { SessionLine, TagDots } from './SessionLine.tsx';
 import { askerOf, sessionLine } from '../state/session-line.ts';
 import { MachineBadge, MachineOffline } from './MachineBadge.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 
 const AGENTS_SHOWN = 3;
+const SHORT_LINE = 36;
 const LIST_WIDTH = { min: 220, max: 480 };
 
 type Carried = { kind: 'session' | 'section'; id: string };
@@ -200,12 +201,14 @@ export function SessionList() {
   const draggable = edits && !touch;
 
   const keep = (id: string) => { const { tabs, sessions: all, keepTab } = useSessions.getState(); keepTab(tabFor(tabs, all, id)); };
-  const ask = useAskCard();
-  const asker = (session: SessionInfo) => {
-    if (!wide || touch) return undefined;
+  const card = useRowCard();
+  const cardOf = (session: SessionInfo): [string | undefined, boolean] => {
+    if (!wide || touch || openIds.includes(session.id)) return [undefined, false];
     const own = session.team ? Object.values(sessions).filter((each) => each.team?.runId === session.team?.runId) : [session];
     const found = askerOf(own);
-    return found && !openIds.includes(session.id) && !openIds.includes(found.id) ? found.id : undefined;
+    if (found) return openIds.includes(found.id) ? [undefined, false] : [found.id, true];
+    const more = session.team ? !!runs.find((run) => run.id === session.team?.runId)?.feed?.some((post) => post.text && (post.kind === 'say' || post.kind === 'message')) : session.lastMessage.length > SHORT_LINE || attentionKind(session, seen) !== null;
+    return [more && !session.permissions.length ? session.id : undefined, false];
   };
   const row = (session: SessionInfo) => {
     const status = sessionStatus(session, seen);
@@ -215,7 +218,7 @@ export function SessionList() {
     const carries = draggable && !session.trigger;
     const entry = {
       className: 'cp-list__entry', onDoubleClick: () => keep(session.id), draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
-      onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }), ...ask.over(asker(session)),
+      onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }), ...card.over(...cardOf(session)), 'data-card': card.card?.id && cardOf(session)[0] === card.card.id ? '' : undefined,
     };
     if (session.team) return <li key={session.id} {...entry}><TeamEntry front={session} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} pin={pin} /></li>;
     if (renaming === session.id) return <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>;
@@ -365,7 +368,7 @@ export function SessionList() {
         </ContextMenu>
       )}
       {dialog}
-      {ask.card && <AskCard key={ask.card.asker} card={ask.card} hold={ask.hold} leave={ask.leave} keep={ask.keep} drop={ask.drop} />}
+      {card.card && <RowCard key={card.card.id} card={card.card} hold={card.hold} leave={card.leave} keep={card.keep} drop={card.drop} onOpen={() => { if (card.card) open(card.card.id); card.drop(); }} />}
     </nav>
   );
 }
