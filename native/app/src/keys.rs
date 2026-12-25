@@ -154,6 +154,8 @@ fn run(app: &mut Atrium, action: ShortcutAction, tx: &mut Tx) -> bool {
                 });
             }
         }
+        // drawn with the tabs: until then the keys go on to what else takes them
+        ShortcutAction::NextWaiting | ShortcutAction::LastTab => return false,
         ShortcutAction::TagSession => {
             let Some(id) = selected(app, tx) else { return false };
             app.shortcuts.tag = Some(id);

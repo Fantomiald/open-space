@@ -50,6 +50,8 @@ fn label(action: ShortcutAction) -> &'static str {
         ShortcutAction::NewSession => words.new_session,
         ShortcutAction::QuickSession => words.quick_session,
         ShortcutAction::TagSession => words.tag_session,
+        ShortcutAction::NextWaiting => words.next_waiting,
+        ShortcutAction::LastTab => words.last_tab,
         ShortcutAction::WindowLeft => words.window_left,
         ShortcutAction::WindowRight => words.window_right,
         ShortcutAction::WindowZoom => words.window_zoom,

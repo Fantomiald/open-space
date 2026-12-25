@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::protocol::{FileAction, FileEntry, FileOutcome, SessionFile};
 use crate::state::workspace::Notice;
-use crate::state::workspace::testing::{THERE, asked, connected, hear, machines, notices, with_machine};
+use crate::state::workspace::testing::{MACHINE, THERE, asked, connected, hear, machines, notices, with_machine};
 use crate::state::{Effects, State};
 
 fn entry(name: &str, folder: bool) -> FileEntry {
@@ -226,4 +226,17 @@ fn closing_the_editor_forgets_the_file() {
     click(&mut state, |files, store, effects| files.open("here", "a.ts", store, effects));
     click(&mut state, |files, _, effects| files.close("here", effects));
     assert_eq!(file(&state, "here"), None);
+}
+
+/// What a linked computer does not take is refused here, by its name, and nothing is sent.
+#[test]
+fn what_a_machine_does_not_take_is_refused_with_its_reason() {
+    let mut state = with_machine();
+    let takes = json!({ "device": { "scope": { "messages": ["readFile"], "preferences": [], "full": false } } });
+    hear(&mut state, json!({ "t": "machine", "id": MACHINE, "sessions": [{ "id": THERE, "name": "there", "state": "wait", "cwd": "/w" }], "hello": takes }));
+    let effects = click(&mut state, |files, store, effects| files.open(THERE, "a.ts", store, effects));
+    assert_eq!((notices(&effects).len(), asked(&effects)), (0, vec!["readFile"]));
+    let effects = click(&mut state, |files, store, effects| files.refresh(THERE, store, effects));
+    assert!(notices(&effects).contains(&Notice::NotOnMachine("Studio".into())), "{:?}", notices(&effects));
+    assert!(!asked(&effects).contains(&"listFolder"));
 }

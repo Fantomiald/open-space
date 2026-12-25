@@ -6,8 +6,8 @@
 
 use std::sync::LazyLock;
 
-use fancy_regex::Regex;
 use crate::rules::js;
+use fancy_regex::Regex;
 pub use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 

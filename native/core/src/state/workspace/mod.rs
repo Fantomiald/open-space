@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use super::Effects;
 use super::store::{Connection, Store, scope};
-use crate::protocol::{ClientMessage, MachineState, Message};
+use crate::protocol::{ClientMessage, DeviceScope, MachineState, Message};
 use crate::rules::machines::{QUIET, named_machine};
 
 pub mod computer;
@@ -30,6 +30,8 @@ pub enum Notice {
     NotFromPhone,
     /// by the machine's name
     MachineOffline(String),
+    /// the machine of this name takes no such message from this computer
+    NotOnMachine(String),
     /// what waited for its terminals is dropped
     MachineDropped(String),
     /// the server's own words
@@ -90,6 +92,13 @@ pub(super) fn send(message: &ClientMessage, store: &Store, effects: &mut Effects
         let machine = store.machine(&named_machine(&message)?)?;
         (machine.listed.state != MachineState::Online).then(|| machine.listed.name.clone())
     };
+    // what that machine lets this computer do, on top of the window's own scope
+    let not_there = || {
+        let machine = store.machine(&named_machine(&message)?)?;
+        // one that said none is not held to the empty one it reads as
+        let held = machine.scope.as_ref().filter(|scope| **scope != DeviceScope::default());
+        (!scope::can(store.scope(), kind, held)).then(|| machine.listed.name.clone())
+    };
     let why = if !scope::can(store.scope(), kind, None) {
         Notice::NotFromPhone
     } else if store.connection() != Connection::Live {
@@ -99,6 +108,8 @@ pub(super) fn send(message: &ClientMessage, store: &Store, effects: &mut Effects
             return false;
         }
         Notice::MachineOffline(name)
+    } else if let Some(name) = not_there() {
+        Notice::NotOnMachine(name)
     } else {
         effects.send.push(message);
         return true;

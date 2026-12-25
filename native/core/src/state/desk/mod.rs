@@ -577,6 +577,7 @@ impl State {
                     Notice::NotConnected => words.not_connected.to_owned(),
                     Notice::NotFromPhone => words.not_from_phone.to_owned(),
                     Notice::MachineOffline(name) => (words.machine_offline)(name),
+                    Notice::NotOnMachine(name) => (words.not_on_machine)(name),
                     Notice::MachineDropped(name) => (t().focus.machine_dropped)(name),
                     Notice::Server(said) => said.clone(),
                 },
