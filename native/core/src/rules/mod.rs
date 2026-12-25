@@ -18,6 +18,7 @@ macro_rules! shape {
     };
 }
 
+pub mod app_preferences;
 pub mod cache;
 pub mod capabilities;
 pub mod cron;
@@ -27,6 +28,7 @@ pub mod cut_markdown;
 pub mod cuts;
 pub mod dashboard_grid;
 pub mod dashboards;
+pub mod dictation;
 pub mod file_mentions;
 pub mod folders;
 pub mod git;

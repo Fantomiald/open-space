@@ -109,15 +109,18 @@ pub fn room_tags(tags: &[String]) -> (&[String], usize) {
     (&tags[..tags.len().min(ROOM_TAGS)], tags.len().saturating_sub(ROOM_TAGS))
 }
 
-fn saved_tags<'a>(entries: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<SavedTag> {
+/// The colours a saved tag may be given.
+pub const TAG_HUES: u64 = 12;
+
+fn saved_tags<'a>(entries: impl Iterator<Item = (&'a str, &'a str, Option<u8>)>) -> Vec<SavedTag> {
     let mut kept: Vec<SavedTag> = Vec::new();
-    for (name, hint) in entries {
+    for (name, hint, hue) in entries {
         if kept.len() == MAX_SAVED_TAGS {
             break;
         }
         let name = js::head(js::trim(name), MAX_TAG);
         if !name.is_empty() && !kept.iter().any(|other| same_tag(&other.name, &name)) {
-            kept.push(SavedTag { name, hint: js::head(js::trim(hint), MAX_TAG_HINT) });
+            kept.push(SavedTag { name, hint: js::head(js::trim(hint), MAX_TAG_HINT), hue });
         }
     }
     kept
@@ -125,7 +128,8 @@ fn saved_tags<'a>(entries: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<Save
 
 pub fn parse_saved_tags(raw: &Value) -> Option<Vec<SavedTag>> {
     let entries = raw.as_array()?.iter();
-    Some(saved_tags(entries.map(|entry| (entry["name"].as_str().unwrap_or_default(), entry["hint"].as_str().unwrap_or_default()))))
+    let hue = |entry: &Value| entry["hue"].as_u64().filter(|hue| *hue < TAG_HUES).and_then(|hue| u8::try_from(hue).ok());
+    Some(saved_tags(entries.map(|entry| (entry["name"].as_str().unwrap_or_default(), entry["hint"].as_str().unwrap_or_default(), hue(entry)))))
 }
 
 pub fn renamed_tags_by_hand(held: &TagsByHand, from: &str, to: &str) -> Option<TagsByHand> {
@@ -172,7 +176,7 @@ pub fn renamed_tags(tags: &[String], from: &str, to: &str) -> Option<Vec<String>
 
 pub fn renamed_saved_tags(saved: &[SavedTag], from: &str, to: &str) -> Vec<SavedTag> {
     let wanted = fold_tag(from);
-    saved_tags(saved.iter().map(|tag| (if fold_tag(&tag.name) == wanted { to } else { &tag.name }, tag.hint.as_str())))
+    saved_tags(saved.iter().map(|tag| (if fold_tag(&tag.name) == wanted { to } else { &tag.name }, tag.hint.as_str(), tag.hue)))
 }
 
 #[cfg(test)]
@@ -186,7 +190,21 @@ mod tests {
     }
 
     fn saved(name: &str, hint: &str) -> SavedTag {
-        SavedTag { name: name.into(), hint: hint.into() }
+        SavedTag { name: name.into(), hint: hint.into(), hue: None }
+    }
+
+    /// is kept when it is one of the twelve, dropped otherwise
+    #[test]
+    fn keeps_a_colour_of_the_twelve() {
+        let found = parse_saved_tags(&json!([{ "name": "a", "hue": 11 }, { "name": "b", "hue": 12 }, { "name": "c", "hue": "3" }, { "name": "d", "hue": 1.5 }]));
+        assert_eq!(found, Some(vec![SavedTag { hue: Some(11), ..saved("a", "") }, saved("b", ""), saved("c", ""), saved("d", "")]));
+    }
+
+    /// follows a tag that is renamed
+    #[test]
+    fn a_colour_follows_a_rename() {
+        let chosen = SavedTag { hue: Some(0), ..saved("shop", "") };
+        assert_eq!(renamed_saved_tags(&[chosen], "shop", "store"), [SavedTag { hue: Some(0), ..saved("store", "") }]);
     }
 
     /// reads several tags separated by commas, trimmed, without doubles whatever their case

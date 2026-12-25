@@ -143,11 +143,14 @@ pub enum SettingsSection {
     General,
     Office,
     Sessions,
-    Tags,
-    Git,
     Claude,
-    Accounts,
+    Browser,
+    Snippets,
+    Tags,
     Folders,
+    Worktrees,
+    Git,
+    Accounts,
     Connections,
     /// the phones and the other computers
     Devices,
@@ -159,15 +162,18 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::General,
         Self::Office,
         Self::Sessions,
-        Self::Tags,
-        Self::Git,
         Self::Claude,
-        Self::Accounts,
+        Self::Browser,
+        Self::Snippets,
+        Self::Tags,
         Self::Folders,
+        Self::Worktrees,
+        Self::Git,
+        Self::Accounts,
         Self::Connections,
         Self::Devices,
         Self::Keys,

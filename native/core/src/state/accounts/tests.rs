@@ -823,6 +823,26 @@ fn keeps_what_the_server_says_of_the_accounts() {
 }
 
 #[test]
+fn keeps_the_programs_of_the_computer_and_where_each_update_is() {
+    let mut state = State::default();
+    assert_eq!(state.accounts.setup(), None);
+    let setup = json!({ "t": "setup", "git": null, "agents": { "codex": { "version": "1.2.0", "updates": true }, "gemini": { "updates": false } } });
+    assert_eq!(heard(&mut state, setup.clone()), news(Change::Claude));
+    assert!(heard(&mut state, setup).is_empty(), "said again, nothing to draw");
+    let found = state.accounts.setup().expect("said");
+    assert_eq!(found.git, None);
+    assert_eq!(found.agents["codex"], crate::protocol::AgentProgram { version: Some("1.2.0".into()), updates: true });
+    assert_eq!(heard(&mut state, json!({ "t": "agentUpdate", "cli": "codex", "update": { "state": "checking" } })), news(Change::Claude));
+    heard(&mut state, json!({ "t": "agentUpdate", "cli": "gemini", "update": { "state": "failed", "text": "no" } }));
+    assert_eq!(state.accounts.agent_update("codex"), Some(&crate::protocol::ClaudeUpdate::Checking));
+    assert_eq!(state.accounts.agent_update("gemini"), Some(&crate::protocol::ClaudeUpdate::Failed { text: "no".into() }));
+    assert_eq!(state.accounts.agent_update("kimi"), None);
+    // a server that says only git leaves the programs unsaid
+    heard(&mut state, json!({ "t": "setup", "git": "2.54.0" }));
+    assert_eq!(state.accounts.setup().map(|found| (found.git.as_deref(), found.agents.len())), Some((Some("2.54.0"), 0)));
+}
+
+#[test]
 fn takes_a_new_log_line_only_once_the_list_was_asked_for() {
     let mut state = State::default();
     assert!(heard(&mut state, json!({ "t": "logEntry", "entry": entry(1.0, "early") })).is_empty(), "the list it asks for will hold this line");

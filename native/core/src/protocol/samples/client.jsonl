@@ -47,6 +47,7 @@
 {"t":"directories"}
 {"t":"duplicate","sessionId":"sess-1"}
 {"t":"updateClaude"}
+{"t":"updateAgent","cli":"codex"}
 {"t":"claudeLogin"}
 {"t":"addAccount","name":"Work"}
 {"t":"renameAccount","id":"work","name":"Office"}

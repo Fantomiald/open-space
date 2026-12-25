@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::protocol::{DeviceScope, Preferences};
 
 /// What only the computer changes (`MASTER_ONLY_PREFERENCES`, shared/devices.ts).
-const MASTER_ONLY: [&str; 2] = ["devicePermissions", "agents"];
+const MASTER_ONLY: [&str; 5] = ["devicePermissions", "agents", "projectScripts", "worktreesFolder", "lidAwake"];
 
 /// Whether this window is a linked device's: what is about the device itself.
 pub fn is_device(scope: Option<&DeviceScope>) -> bool {
@@ -105,6 +105,9 @@ mod tests {
         assert!(can(Some(&full), "writeFile", None));
         assert!(can_set(Some(&full), "phoneAccess"));
         assert!(!can_set(Some(&full), "devicePermissions"));
+        for key in ["agents", "projectScripts", "worktreesFolder", "lidAwake"] {
+            assert!(!can_set(Some(&full), key), "{key}");
+        }
         assert!(is_device(Some(&full)));
         assert!(!is_limited(Some(&full)));
         assert!(is_limited(Some(&phone())));

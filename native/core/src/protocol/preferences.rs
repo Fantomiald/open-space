@@ -32,7 +32,11 @@ words!(TagFallback { Suggest = "suggest", None = "none" });
 words!(PushDetail { Discreet = "discreet", Name = "name", Full = "full" });
 words!(CacheTtlChoice { Auto = "auto", FiveMinutes = "5m", OneHour = "1h" });
 words!(CacheCostStyle { Usd = "usd", Times = "times" });
-words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Session = "session" });
+words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Snippet = "snippet", Session = "session" });
+words!(SendKey { Enter = "enter", Mod = "mod" });
+words!(ThreadSize { Small = "small", Medium = "medium", Large = "large", Larger = "larger" });
+words!(ThreadWidth { Narrow = "narrow", Medium = "medium", Full = "full" });
+words!(GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" });
 words!(WorkflowSize { Small = "small", Medium = "medium", Large = "large", Unrestricted = "unrestricted" });
 words!(InboundPolicy { Accept = "accept", Hold = "hold", Refuse = "refuse" });
 words!(GitStyle { Repo = "repo", Conventional = "conventional", Short = "short" });
@@ -69,6 +73,26 @@ pub struct SavedStyle {
 pub struct SavedTag {
     pub name: String,
     pub hint: String,
+    /// the colour chosen for it, one of the twelve; none: the one of its name
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hue: Option<u8>,
+}
+
+/// The commands of a repository, run when a worktree of it is made and before it goes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectScripts {
+    pub setup: String,
+    pub archive: String,
+}
+
+/// A prompt or a terminal command ("!…") kept under a name.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Snippet {
+    pub id: String,
+    pub name: String,
+    pub text: String,
 }
 
 partial!(
@@ -283,6 +307,26 @@ partial!(Preferences {
     tool_uses: BTreeMap<String, BTreeMap<String, String>>,
     /// the pictures chosen for the user's own servers
     tool_logos: BTreeMap<String, String>,
+    /// the accounts and agents that never take over, nor are offered at a limit
+    relays_off: Vec<String>,
+    // the settings of the app (shared/app-preferences.ts), read through rules::app_preferences
+    notify_asks: bool,
+    notify_done: bool,
+    notify_errors: bool,
+    keep_awake: bool,
+    lid_awake: bool,
+    confirm_quit: bool,
+    auto_update: bool,
+    send_key: SendKey,
+    thread_size: ThreadSize,
+    thread_width: ThreadWidth,
+    git_model: GitModel,
+    git_draft: bool,
+    branch_prefix: String,
+    worktrees_folder: String,
+    clean_worktrees_days: u64,
+    project_scripts: BTreeMap<String, ProjectScripts>,
+    snippets: Vec<Snippet>,
 });
 
 impl Preferences {

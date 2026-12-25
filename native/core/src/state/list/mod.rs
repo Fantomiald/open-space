@@ -2,8 +2,10 @@
 //! `status`, `list_groups`, ...), and the flat list the window draws for now ([`rows`]): the ones the browser page
 //! lists, what waits for the user first, then who works, then the others, the latest first; what rests is left out.
 
+pub mod ask_card;
 pub mod folders;
 pub mod labels;
+pub mod last_said;
 pub mod list_groups;
 pub mod machines;
 pub mod pending;
@@ -12,6 +14,7 @@ pub mod projects;
 pub mod queue;
 pub mod recap;
 pub mod search;
+pub mod session_line;
 pub mod settings_index;
 pub mod status;
 pub mod worktrees;

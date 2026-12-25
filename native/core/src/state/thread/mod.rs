@@ -14,6 +14,7 @@ pub mod questions;
 pub mod quotes;
 pub mod results;
 pub mod search;
+pub mod snippets;
 
 use std::collections::HashMap;
 

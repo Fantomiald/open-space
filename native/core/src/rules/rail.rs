@@ -13,7 +13,7 @@ pub fn parse_rail_hidden(raw: &Value) -> Option<Vec<RailPage>> {
     Some(RAIL_PAGES.into_iter().filter(|page| raw.iter().any(|one| one.as_str() == Some(page.as_str()))).collect())
 }
 
-pub const RAIL_SHORTCUT_KINDS: [ShortcutKind; 4] = [ShortcutKind::Pipeline, ShortcutKind::Trigger, ShortcutKind::Command, ShortcutKind::Session];
+pub const RAIL_SHORTCUT_KINDS: [ShortcutKind; 5] = [ShortcutKind::Pipeline, ShortcutKind::Trigger, ShortcutKind::Command, ShortcutKind::Snippet, ShortcutKind::Session];
 pub const MAX_RAIL_SHORTCUTS: usize = 6;
 
 pub fn parse_rail_shortcuts(raw: &Value) -> Option<Vec<RailShortcut>> {
@@ -46,6 +46,12 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(kept).expect("shortcuts"), json!([pipeline, command]));
         assert_eq!(parse_rail_shortcuts(&json!("x")), None);
+    }
+
+    #[test]
+    fn a_saved_prompt_can_be_a_shortcut() {
+        let prompt = json!({ "kind": "snippet", "id": "abcd" });
+        assert_eq!(serde_json::to_value(parse_rail_shortcuts(&json!([prompt]))).expect("shortcuts"), json!([prompt]));
     }
 
     /// hides only the pages that can be, once each

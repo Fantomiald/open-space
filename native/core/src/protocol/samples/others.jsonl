@@ -57,3 +57,6 @@
 {"t":"ev","sessionId":"sess-1","seq":4,"at":1,"ev":{"k":"forked","from":"sess-0","name":"Iris"}}
 {"t":"ev","sessionId":"sess-1","seq":5,"at":1,"ev":{"k":"files","who":"chef","files":[],"result":{"title":"Export button","labels":["After"],"checks":[{"command":"npm test","label":"Tests","status":"passed","output":{"lines":["ok"],"total":9,"end":["done"],"tests":{"passed":9,"failed":0}},"fixed":true}]}}}
 {"t":"toast","kind":"error","text":"not sent","machine":"abcd1234","back":[{"sessionId":"abcd1234_s","text":"hello"}]}
+{"t":"setup","git":null,"agents":{"codex":{"version":"1.2.0","updates":true},"gemini":{"updates":false}}}
+{"t":"agentUpdate","cli":"codex","update":{"state":"upToDate","version":"1.2.0"}}
+{"t":"preferences","preferences":{"savedTags":[{"name":"Pro","hint":"","hue":3}],"railShortcuts":[{"kind":"snippet","id":"abcd"}],"relaysOff":["codex"],"notifyAsks":true,"notifyDone":false,"notifyErrors":true,"keepAwake":true,"lidAwake":false,"confirmQuit":true,"autoUpdate":false,"sendKey":"mod","threadSize":"larger","threadWidth":"narrow","gitModel":"sonnet","gitDraft":true,"branchPrefix":"feat/","worktreesFolder":"/Users/me/trees","cleanWorktreesDays":14,"projectScripts":{"/code/a":{"setup":"npm ci","archive":""}},"snippets":[{"id":"abcd","name":"qa","text":"!npm test"}]},"roots":[],"onboarded":true,"claudeDefaults":{"current":{},"outputStyles":[]}}

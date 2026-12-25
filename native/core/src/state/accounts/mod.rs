@@ -16,11 +16,13 @@ pub mod windows;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
+
 use serde_json::json;
 
 use super::Effects;
 use crate::help::format::Locale;
-use crate::protocol::{AccountInfo, ClaudeAccount, ClaudeUpdate, CostReport, KeysState, LogEntry, LogLevel, Message};
+use crate::protocol::{AccountInfo, AgentProgram, ClaudeAccount, ClaudeUpdate, CostReport, KeysState, LogEntry, LogLevel, Message, WorkerCli};
 use crate::rules::js::alphabetical;
 use crate::words;
 
@@ -30,11 +32,18 @@ pub const MAX_SERVER_LOG: usize = 500;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {
     Accounts,
-    /// the account of this computer, and its `claude update`
+    /// the account of this computer, its `claude update`, its programs and their updates
     Claude,
     Keys,
     Costs,
     Logs,
+}
+
+/// What this computer has: git, and the agents' programs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Setup {
+    pub git: Option<String>,
+    pub agents: BTreeMap<WorkerCli, AgentProgram>,
 }
 
 #[derive(Default)]
@@ -42,6 +51,8 @@ pub struct Accounts {
     accounts: Vec<AccountInfo>,
     claude: Option<ClaudeAccount>,
     claude_update: Option<ClaudeUpdate>,
+    setup: Option<Setup>,
+    agent_updates: BTreeMap<WorkerCli, ClaudeUpdate>,
     keys: Option<KeysState>,
     costs: Option<CostReport>,
     /// the toasts this window raised itself: in memory only
@@ -64,6 +75,15 @@ impl Accounts {
             Message::Accounts { accounts } => keep(&mut self.accounts, accounts, Change::Accounts, effects),
             Message::ClaudeAccount { account } => keep(&mut self.claude, &Some(account.clone()), Change::Claude, effects),
             Message::ClaudeUpdate { update } => keep(&mut self.claude_update, &Some(update.clone()), Change::Claude, effects),
+            Message::Setup { git, agents } => {
+                let said = Setup { git: git.clone(), agents: agents.clone().unwrap_or_default() };
+                keep(&mut self.setup, &Some(said), Change::Claude, effects);
+            }
+            Message::AgentUpdate { cli, update } => {
+                if self.agent_updates.insert(cli.clone(), update.clone()).as_ref() != Some(update) {
+                    effects.changed(Change::Claude);
+                }
+            }
             Message::Keys { state } => keep(&mut self.keys, &Some(state.clone()), Change::Keys, effects),
             Message::Costs { report } => keep(&mut self.costs, &Some(report.clone()), Change::Costs, effects),
             Message::Logs { entries, cleared } => {
@@ -94,6 +114,15 @@ impl Accounts {
 
     pub fn claude_update(&self) -> Option<&ClaudeUpdate> {
         self.claude_update.as_ref()
+    }
+
+    /// none until the server was asked (`CheckSetup`)
+    pub fn setup(&self) -> Option<&Setup> {
+        self.setup.as_ref()
+    }
+
+    pub fn agent_update(&self, cli: &str) -> Option<&ClaudeUpdate> {
+        self.agent_updates.get(cli)
     }
 
     pub fn keys(&self) -> Option<&KeysState> {

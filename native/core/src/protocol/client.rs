@@ -233,6 +233,10 @@ pub enum ClientMessage {
         session_id: String,
     },
     UpdateClaude,
+    /// runs the agent's own update command; the answer comes as agentUpdate
+    UpdateAgent {
+        cli: WorkerCli,
+    },
     ClaudeLogin,
     AddAccount {
         name: String,

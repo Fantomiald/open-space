@@ -96,7 +96,16 @@ pub enum AppUpdate {
     Other,
 }
 
-/// Where `claude update` is.
+/// An agent's program: its version when it says it, and whether Atrium knows the command that updates it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentProgram {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub updates: bool,
+}
+
+/// Where `claude update`, or an agent's own update, is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum ClaudeUpdate {

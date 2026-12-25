@@ -11,11 +11,14 @@ pub enum SettingsSection {
     General,
     Office,
     Sessions,
-    Tags,
-    Git,
     Claude,
-    Accounts,
+    Browser,
+    Snippets,
+    Tags,
     Folders,
+    Worktrees,
+    Git,
+    Accounts,
     Connections,
     Devices,
     Keys,
@@ -26,15 +29,18 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::General,
         Self::Office,
         Self::Sessions,
-        Self::Tags,
-        Self::Git,
         Self::Claude,
-        Self::Accounts,
+        Self::Browser,
+        Self::Snippets,
+        Self::Tags,
         Self::Folders,
+        Self::Worktrees,
+        Self::Git,
+        Self::Accounts,
         Self::Connections,
         Self::Devices,
         Self::Keys,
@@ -53,6 +59,9 @@ impl SettingsSection {
             Self::Tags => "tags",
             Self::Git => "git",
             Self::Claude => "claude",
+            Self::Browser => "browser",
+            Self::Snippets => "snippets",
+            Self::Worktrees => "worktrees",
             Self::Accounts => "accounts",
             Self::Folders => "folders",
             Self::Connections => "connections",
@@ -67,7 +76,7 @@ impl SettingsSection {
 }
 
 /// The rows one system alone has.
-const MAC_ROWS: [&str; 2] = ["dockApp", "computerApps"];
+const MAC_ROWS: [&str; 1] = ["computerApps"];
 const WINDOWS_ROW: &str = "terminal";
 
 /// What a row changes: a setting, a message it sends, nothing of the server's (this window's own, or only shown), the
@@ -194,16 +203,13 @@ static ROWS: &[Row] = rows! {
     automata_paused "automataPaused" Connections Set("automataPaused"), hinted;
     run_permission_minutes "runPermissionMinutes" Connections Set("runPermissionMinutes"), hinted;
     hooks_address "hooksAddress" Connections Set("hooksAddress"), hinted;
-    phone_access "phoneAccess" Connections Send("deviceOffer"), hinted;
     tailscale_trust "tailscaleTrust" Connections Set("tailscaleTrust"), hinted;
     journal_folder "journalFolder" Folders Set("journalFolder"), hinted;
     automata_folder "automataFolder" Connections Set("automataFolder"), hinted;
     version "version" About Nothing, hinted;
     claude "claude" About Nothing;
-    account "account" About Nothing, hinted;
     links "links" About Nothing;
     star "star" About Nothing, hinted;
-    dock_app "dockApp" About Desktop, hinted;
 };
 
 /// The rows that are also in Claude Code's /config, by their name there: shown on the row, and found by it.

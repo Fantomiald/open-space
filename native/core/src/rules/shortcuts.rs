@@ -23,6 +23,7 @@ pub enum ShortcutAction {
     TagSession,
     NextWaiting,
     LastTab,
+    Dictate,
     WindowLeft,
     WindowRight,
     WindowZoom,
@@ -41,6 +42,7 @@ impl ShortcutAction {
             Self::TagSession => "tagSession",
             Self::NextWaiting => "nextWaiting",
             Self::LastTab => "lastTab",
+            Self::Dictate => "dictate",
             Self::WindowLeft => "windowLeft",
             Self::WindowRight => "windowRight",
             Self::WindowZoom => "windowZoom",
@@ -57,14 +59,28 @@ pub struct KeyNames {
     pub mac: bool,
 }
 
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 13] = {
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 14] = {
     use ShortcutAction::*;
-    [Search, Settings, Usage, Terminal, ThreadSearch, NewSession, QuickSession, TagSession, NextWaiting, LastTab, WindowLeft, WindowRight, WindowZoom]
+    [Search, Settings, Usage, Terminal, ThreadSearch, NewSession, QuickSession, TagSession, NextWaiting, LastTab, Dictate, WindowLeft, WindowRight, WindowZoom]
 };
 
 /// The combo of each action of SHORTCUT_ACTIONS, in its order, until the user changes it.
-const DEFAULTS: [&str; 13] =
-    ["Mod+k", "Mod+,", "Mod+Shift+u", "Mod+Alt+t", "Mod+f", "n", "Shift+n", "t", "Mod+j", "Mod+Alt+ArrowDown", "Mod+Alt+ArrowLeft", "Mod+Alt+ArrowRight", "Mod+Alt+ArrowUp"];
+const DEFAULTS: [&str; 14] = [
+    "Mod+k",
+    "Mod+,",
+    "Mod+Shift+u",
+    "Mod+Alt+t",
+    "Mod+f",
+    "n",
+    "Shift+n",
+    "t",
+    "Mod+j",
+    "Mod+Alt+ArrowDown",
+    "Mod+d",
+    "Mod+Alt+ArrowLeft",
+    "Mod+Alt+ArrowRight",
+    "Mod+Alt+ArrowUp",
+];
 
 pub fn default_shortcuts() -> BTreeMap<String, String> {
     SHORTCUT_ACTIONS.iter().zip(DEFAULTS).map(|(action, combo)| (action.as_str().to_owned(), combo.to_owned())).collect()
@@ -256,7 +272,7 @@ pub fn parse_shortcuts(raw: &Value) -> BTreeMap<String, String> {
 }
 
 /// These came after the others: a combo the user had already given elsewhere stays there, and they have none.
-const LATECOMERS: [ShortcutAction; 2] = [ShortcutAction::NextWaiting, ShortcutAction::LastTab];
+const LATECOMERS: [ShortcutAction; 3] = [ShortcutAction::NextWaiting, ShortcutAction::LastTab, ShortcutAction::Dictate];
 
 /// Every action's combo: the user's own, the default for the others.
 pub fn resolve_shortcuts(overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -330,6 +346,13 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+
+    #[test]
+    fn dictate_leaves_its_combo_to_the_action_that_had_it() {
+        let own = BTreeMap::from([("search".to_owned(), "Mod+d".to_owned())]);
+        assert_eq!(resolve_shortcuts(&own)["dictate"], "");
+        assert_eq!(resolve_shortcuts(&BTreeMap::new())["dictate"], "Mod+d");
+    }
 
     fn press(key: &str, code: &str, held: &str) -> Option<String> {
         let has = |name| held.split(' ').any(|each| each == name);
