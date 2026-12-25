@@ -87,6 +87,13 @@ pub fn run_statuses(runs: &[TeamRun], reason: impl Fn(&TeamRun) -> RunReason) ->
     runs.iter().filter(|run| run.ended != Some(true)).map(|run| (run.id.clone(), run_status(reason(run)))).collect()
 }
 
+const TOLD_TOGETHER: [Status; 6] = [Status::Permission, Status::Question, Status::Error, Status::Finished, Status::Working, Status::Compacting];
+
+/// What several sessions say together: what waits for the user first, then who works.
+pub fn most_telling(statuses: impl IntoIterator<Item = Option<Status>>) -> Option<Status> {
+    statuses.into_iter().flatten().filter_map(|status| TOLD_TOGETHER.iter().position(|told| *told == status)).min().map(|at| TOLD_TOGETHER[at])
+}
+
 /// What a status asks of the user, if anything.
 pub fn attention_of(status: Option<Status>) -> Option<AttentionKind> {
     match status? {

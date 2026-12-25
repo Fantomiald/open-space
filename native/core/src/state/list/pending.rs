@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use super::text_key;
 use crate::protocol::SessionState::Closed;
 use crate::protocol::{GitPending, PendingItem, Session};
+use crate::state::store::machines::place_of;
 use crate::words::t;
 
 /// A session with something pending: what it said, oldest first, and `git`, what git says of its folder in a few words.
@@ -37,7 +38,7 @@ pub fn pending_entries<'a>(sessions: impl IntoIterator<Item = &'a Session>) -> V
     let mut told = HashSet::new();
     open.into_iter()
         .filter_map(|session| {
-            let git = session.git.as_ref().filter(|_| told.insert(session.cwd.as_str())).and_then(git_summary);
+            let git = session.git.as_ref().filter(|_| told.insert(place_of(session.machine.as_deref(), &session.cwd))).and_then(git_summary);
             let mut items: Vec<&PendingItem> = items(session).iter().collect();
             items.sort_by(|a, b| a.since.total_cmp(&b.since));
             (!items.is_empty() || git.is_some()).then_some(PendingEntry { session, items, git })

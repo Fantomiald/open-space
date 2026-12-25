@@ -89,7 +89,7 @@ fn faces(runs: &[TeamRun]) -> HashMap<String, RunFace> {
 }
 
 /// The lines of the list, then the sessions that rest, the latest first.
-pub fn lines(app: &Atrium, statuses: &RunStatuses, folded: &[String], sort: ListSort, kept: Option<Kept>) -> (Vec<Line>, Vec<String>) {
+pub fn lines(app: &Atrium, statuses: &RunStatuses, folded: &[String], sort: ListSort, kept: &[Kept]) -> (Vec<Line>, Vec<String>) {
     let store = &app.state.store;
     let (all, seen) = (store.sessions(), store.seen());
     let runs = &app.state.teams.pipelines().runs;

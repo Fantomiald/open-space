@@ -50,6 +50,14 @@ fn says_what_git_says_of_a_folder_once() {
     assert_eq!(view(&all), [("margot", vec!["PR à ouvrir"], Some("Commiter 3 fichiers".to_owned()))]);
 }
 
+#[test]
+fn a_folder_on_a_machine_is_not_the_same_path_here() {
+    let shop = |id: &str, more: Value| session(id, with(json!({ "cwd": "/work/shop", "git": git(3, 0, false) }), more));
+    let all = [shop("a", json!({})), shop("b", json!({ "machine": "mac-1" })), shop("c", json!({ "machine": "mac-1" }))];
+    let said = || Some("Commiter 3 fichiers".to_owned());
+    assert_eq!(view(&all), [("a", vec![], said()), ("b", vec![], said())]);
+}
+
 /// leaves out closed sessions and those with nothing pending, and says one file in the singular
 #[test]
 fn leaves_out_closed_sessions_and_those_with_nothing_pending() {

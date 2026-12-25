@@ -118,7 +118,7 @@ impl Session {
     }
 
     fn attention(&self) -> Option<Attention> {
-        let unseen = self.quiet_from.unwrap_or(self.last_seq) > self.seen_seq.unwrap_or(0);
+        let unseen = self.unread || self.quiet_from.unwrap_or(self.last_seq) > self.seen_seq.unwrap_or(0);
         let asked = self.permissions.first();
         if self.state == Perm || asked.is_some() {
             let question = asked.is_some_and(|asked| asked.questions.is_some() || asked.secrets.is_some());

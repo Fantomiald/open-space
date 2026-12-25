@@ -29,7 +29,7 @@ pub fn attention_kind(session: &Session, seen: &Seen) -> Option<Attention> {
         let question = asked.is_some_and(|asked| asked.questions.is_some() || asked.secrets.is_some());
         return Some(if question { Attention::Question } else { Attention::Permission });
     }
-    let unseen = session.quiet_from.unwrap_or(session.last_seq) > seen.get(&session.id).copied().unwrap_or(0);
+    let unseen = session.unread || session.quiet_from.unwrap_or(session.last_seq) > seen.get(&session.id).copied().unwrap_or(0);
     let paused = session.state == SessionState::Wait && session.paused_until.is_some();
     match session.state {
         SessionState::Error => unseen.then_some(Attention::Error),

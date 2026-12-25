@@ -576,3 +576,66 @@ fn lines_that_change_while_the_list_glides_are_drawn() {
     }
     assert!(served.window.rt.state.sessions.seen.start > 5, "it did glide");
 }
+
+fn told(served: &mut Served, id: &str, since: u64, more: Value) {
+    served.told(&json!({ "t": "session", "session": session(id, since, more) }));
+}
+
+#[test]
+fn a_session_marked_as_unread_goes_up_with_its_state_and_back_once_opened() {
+    let start = super::now();
+    HELD.set(Some(start));
+    let mut served = Served::new(vec![session("a", 300, json!({})), session("b", 200, json!({})), session("c", 100, json!({}))], json!({}));
+    served.press(Key::Down);
+    served.pick(&[t().session.detail.mark_unread]);
+    assert_eq!(served.asked(), [json!({ "t": "unread", "sessionId": "b" })]);
+    assert_eq!(served.rows(), ["a", "b", "c"], "the server says it, not the window");
+    told(&mut served, "b", 200, json!({ "unread": true }));
+    assert_eq!(served.rows(), ["b", "a", "c"]);
+    let names = served.window.names("list-box-option");
+    assert!(names[0].ends_with(t().session.states.attention.finished), "{names:?}");
+
+    served.window.rt.click("b");
+    assert!(served.asked().contains(&json!({ "t": "seen", "sessionId": "b", "seq": 5 })));
+    told(&mut served, "b", 200, json!({}));
+    assert_eq!(served.rows(), ["b", "a", "c"], "it keeps its place while it is in front");
+    served.window.rt.click("a");
+    HELD.set(Some(start + 600.0));
+    served.settle();
+    assert_eq!(served.rows(), ["a", "b", "c"]);
+}
+
+#[test]
+fn the_row_just_left_keeps_its_place_for_the_time_of_a_double_click() {
+    let start = super::now();
+    HELD.set(Some(start));
+    let news = json!({ "lastSeq": 9 });
+    let mut served = Served::new(vec![session("a", 900, json!({})), session("b", 200, news.clone()), session("c", 100, news)], json!({}));
+    // the first is open: what waits is read by a click
+    let read = json!({ "lastSeq": 9, "seenSeq": 9 });
+    served.window.rt.click("c");
+    told(&mut served, "c", 100, read.clone());
+    served.window.rt.click("b");
+    told(&mut served, "b", 200, read);
+    let before = served.rows();
+    assert_eq!(before, ["b", "c", "a"]);
+    HELD.set(Some(start + 400.0));
+    served.settle();
+    assert_eq!(served.rows(), before, "both keep their place between the two clicks");
+    HELD.set(Some(start + 600.0));
+    served.settle();
+    assert_eq!(served.rows(), ["b", "a", "c"], "then only the one in front");
+}
+
+#[test]
+fn a_section_made_from_a_session_shows_the_list_its_name_is_written_in() {
+    let mut served = three();
+    served.window.rt.update(|app, tx| app.act(tx, |desk| desk.hide_list(true)));
+    served.window.rt.update(|app, tx| {
+        let menu = super::session_menu(app, "a");
+        let rows = menu.entries.into_iter().filter_map(|entry| if let crate::screens::menus::Entry::Item(item) = entry { item.children } else { None });
+        let new = rows.flatten().find(|item| item.key.as_deref() == Some("file-new")).and_then(|item| item.action).expect("the row that makes a section");
+        new(app, tx);
+    });
+    assert!(!served.window.rt.state.state.desk.ui().list_hidden);
+}

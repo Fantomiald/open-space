@@ -3,7 +3,7 @@ use std::rc::Rc;
 use atrium_core::net::link::News;
 use rune::{Env, Key, KeyEvent, Mods, NativeView, Runtime};
 
-use super::{Anchor, Item, MenuItems, Menus, context_menu, kit};
+use super::{Anchor, Beside, Item, MenuItems, Menus, context_menu, context_menu_beside, kit};
 use crate::Atrium;
 use crate::testing::nowhere;
 
@@ -246,4 +246,119 @@ fn a_row_is_read_out_by_its_name() {
     for name in ["Alpha", "Beta", "More"] {
         assert!(tree.contains(&format!("\"{name}\"")), "{name} is not in {tree}");
     }
+}
+
+thread_local! {
+    static PICKED: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(vec![]) };
+}
+
+fn several() -> Vec<Item> {
+    ["one", "two"]
+        .map(|name| {
+            let on = PICKED.with_borrow(|picked| picked.contains(&name));
+            Item::new(name).key(name).icon(crate::icons::unread()).many(on).on_select(move |_: &mut Atrium, _| {
+                PICKED.with_borrow_mut(|picked| if on { picked.retain(|each| *each != name) } else { picked.push(name) });
+            })
+        })
+        .into()
+}
+
+fn picked() -> Vec<&'static str> {
+    PICKED.with_borrow(Vec::clone)
+}
+
+#[test]
+fn a_choice_of_several_stays_open_until_escape() {
+    let mut rt = window((500.0, 350.0));
+    let rows = |_: &Atrium| several().into_iter().fold(MenuItems::new("Actions"), MenuItems::item);
+    rt.update(|app, tx| Menus::show(app, "actions".into(), Anchor::At(20.0, 20.0), Rc::new(rows), tx, false));
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Enter);
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Enter);
+    assert_eq!((picked(), rt.state.menus.is_open()), (vec!["one", "two"], true));
+    rt.click("one");
+    rt.frame(1.0 / 60.0);
+    assert_eq!((picked(), rt.state.menus.is_open()), (vec!["two"], true));
+    assert_eq!(role_count(&rt, "menu-item-check-box"), 2);
+    key(&mut rt, Key::Escape);
+    assert!(!rt.state.menus.is_open());
+}
+
+#[test]
+fn a_submenu_of_several_choices_takes_the_keyboard_and_stays_open() {
+    let mut rt = window((500.0, 350.0));
+    let rows = |_: &Atrium| MenuItems::new("Actions").item(Item::new("Pages").key("pages").submenu(several()));
+    rt.update(|app, tx| Menus::show(app, "actions".into(), Anchor::At(20.0, 20.0), Rc::new(rows), tx, false));
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Right);
+    assert_eq!(rt.presented_focus_key(), Some("one"));
+    key(&mut rt, Key::Enter);
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Enter);
+    assert_eq!(picked(), ["one", "two"]);
+    assert!(rt.state.menus.is_open() && rt.presented("pages-sub-menu").is_some());
+}
+
+/// Two buttons in an area with a menu of its own, as the rail has.
+fn beside_body(_: &Atrium, _: &mut rune::Cx<Atrium>) -> rune::El {
+    let button = |key: &str| rune::el().key(key.to_owned()).size(40.0, 40.0).focusable(true).role("button").label(key);
+    let own = context_menu_beside("first", button("first"), Beside::Always, |_| items());
+    let area = rune::col().w(60.0).h_full().pt(20.0).child(own).child(button("second"));
+    rune::row().w_full().h_full().child(context_menu_beside("rail", area, Beside::FromKeys, |_| items()))
+}
+
+fn beside_view(app: &Atrium, cx: &mut rune::Cx<Atrium>) -> rune::El {
+    crate::frame(beside_body, app, cx)
+}
+
+fn beside_window() -> Runtime<Atrium> {
+    let (outbox, news) = nowhere();
+    let mut rt = Runtime::new(Atrium::new(outbox, news, None, None), beside_view, (500.0, 400.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn menu_key(rt: &mut Runtime<Atrium>, on: &'static str) {
+    rt.update(move |_, tx| tx.focus(on, true));
+    rt.frame(1.0 / 60.0);
+    rt.key(KeyEvent { key: Key::Function(10), mods: Mods { shift: true, ..Mods::default() } });
+    for _ in 0..3 {
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+    }
+}
+
+fn is_beside(rt: &Runtime<Atrium>, menu: &str, button: &str) {
+    let ([left, top, ..], [x, y, w, _]) = (rt.presented(menu).expect("the menu").0, rt.presented(button).expect("the button").0);
+    assert!((left - (x + w + 8.0)).abs() < 1.0 && (top - y).abs() < 1.0, "the menu is at {left}, {top}, the button ends at {}, {y}", x + w);
+}
+
+#[test]
+fn a_menu_opens_beside_its_button_from_the_keyboard_and_the_pointer() {
+    let mut rt = beside_window();
+    menu_key(&mut rt, "first");
+    is_beside(&rt, "first-menu", "first");
+    key(&mut rt, Key::Escape);
+    assert_eq!(rt.presented_focus_key(), Some("first"));
+    let mut rt = beside_window();
+    open(&mut rt, 20.0, 45.0);
+    is_beside(&rt, "first-menu", "first");
+}
+
+#[test]
+fn the_menu_of_an_area_opens_beside_its_focused_button_or_at_the_pointer() {
+    let mut rt = beside_window();
+    menu_key(&mut rt, "second");
+    is_beside(&rt, "rail-menu", "second");
+    key(&mut rt, Key::Escape);
+    assert_eq!(rt.presented_focus_key(), Some("second"), "the button has the keyboard again");
+    let mut rt = beside_window();
+    open(&mut rt, 30.0, 200.0);
+    let [left, top, ..] = rt.presented("rail-menu").expect("the menu").0;
+    assert!((left - 30.0).abs() < 1.0 && (top - 200.0).abs() < 1.0, "{left}, {top}");
 }

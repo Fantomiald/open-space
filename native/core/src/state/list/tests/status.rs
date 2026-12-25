@@ -6,8 +6,24 @@ use serde_json::{Value, json};
 
 use super::{ids, read, session};
 use crate::protocol::{Session, TeamRun};
+use crate::state::list::labels::status_label;
 use crate::state::list::queue::{AttentionKind, Seen};
 use crate::state::list::status::*;
+
+/// several tabs say together the state of one of them, the most urgent, a question as a question
+#[test]
+fn several_sessions_say_together_the_most_urgent_state() {
+    use Status::*;
+    assert_eq!(most_telling([None, Some(Working), Some(Question), Some(Finished)]), Some(Question));
+    assert_eq!(most_telling([Some(Question), Some(Permission)]), Some(Permission));
+    assert_eq!(most_telling([Some(Compacting), Some(Finished), Some(Error)]), Some(Error));
+    assert_eq!(most_telling([None, Some(Compacting)]), Some(Compacting));
+    assert_eq!(most_telling([None, Some(Paused)]), None);
+    let words = &crate::words::t().session.states;
+    let said = [Permission, Question, Error, Finished, Working, Compacting, Paused].map(status_label);
+    let attention = &words.attention;
+    assert_eq!(said, [attention.permission, attention.question, attention.error, attention.finished, words.work, words.compacting.manual, words.paused]);
+}
 
 /// leaves out the sessions of a closed pipeline run and the hidden ones, as the list itself
 #[test]
@@ -60,4 +76,15 @@ fn the_count_of_who_waits_leaves_out_a_closed_run_and_a_finished_agent() {
     ]));
     let waiting = user_queue(&all, &runs, &Seen::new(), |_| RunReason::Working);
     assert_eq!(waiting.iter().map(|item| item.session.id.as_str()).collect::<Vec<_>>(), ["mine"]);
+}
+
+/// The pipelines read a session on their own: a mark counts there too.
+#[test]
+fn a_lead_marked_as_unread_makes_its_run_wait_to_be_read() {
+    use crate::state::teams::runs::{RunReason as Reason, run_progress};
+    let run: TeamRun = read(json!({ "id": "r", "leadSessionId": "lead", "members": [] }));
+    let seen = Seen::from([("lead".to_owned(), 5)]);
+    let reason = |more: Value| run_progress(&run, &[session("lead", "wait", more)], &seen).reason;
+    assert_ne!(reason(json!({})), Reason::Finished);
+    assert_eq!(reason(json!({ "unread": true })), Reason::Finished);
 }

@@ -29,6 +29,7 @@ pub struct Item {
     pub(crate) aria_disabled: bool,
     pub(crate) checked: Option<bool>,
     pub(crate) radio: bool,
+    pub(crate) many: bool,
     pub(crate) selected: bool,
     pub(crate) wrap: bool,
     pub(crate) close: bool,
@@ -53,6 +54,7 @@ impl Item {
             aria_disabled: false,
             checked: None,
             radio: false,
+            many: false,
             selected: false,
             wrap: false,
             close: true,
@@ -135,6 +137,12 @@ impl Item {
         self.checked = Some(checked);
         self.radio = true;
         self
+    }
+
+    /// One of several that can be on at once, ticked at its end: picking it leaves the menu open.
+    pub fn many(mut self, checked: bool) -> Self {
+        self.many = true;
+        self.checked(checked).close_on_select(false)
     }
 
     pub fn selected(mut self, selected: bool) -> Self {
@@ -323,8 +331,8 @@ impl Rows<'_> {
         end.extend(item.shortcut.as_ref().map(|keys| kbd(keys, false, self.theme)));
         end.extend(item.badge.clone().map(|badge| digits(text(badge).font(sizes::SMALL)).color(if item.waits { c.permission } else { c.text_muted })));
         end.extend(match item.checked {
-            Some(on) if !item.radio => Some(switch("switch", "", on).build(self.theme).inert()),
-            Some(true) if item.lead.is_none() => Some(small(icons::check())),
+            Some(on) if !item.radio && !item.many => Some(switch("switch", "", on).build(self.theme).inert()),
+            Some(true) if item.many || item.lead.is_none() => Some(small(icons::check())),
             _ => None,
         });
         if item.children.is_some() {

@@ -81,7 +81,7 @@ pub struct ListGroup<'a> {
     pub need: Option<Need>,
 }
 
-/// The session just opened, kept at the rank it had until another is opened: it would jump away under the pointer.
+/// A session just opened, or just left, kept at the rank it had: it would jump away under the pointer.
 #[derive(Debug, Clone, Copy)]
 pub struct Kept<'a> {
     pub id: &'a str,
@@ -107,7 +107,7 @@ pub struct RunFace {
 #[derive(Clone, Copy, Default)]
 pub struct ListOptions<'a> {
     pub sections: Option<&'a ListSections>,
-    pub kept: Option<Kept<'a>>,
+    pub kept: &'a [Kept<'a>],
     pub runs: Option<&'a RunStatuses>,
     pub by_tag: bool,
     pub sort: ListSort,
@@ -158,7 +158,7 @@ pub fn list_groups<'a>(all: impl IntoIterator<Item = &'a Session>, seen: &Seen, 
             .into_iter()
             .map(|session| {
                 let rank = list_rank(session, seen, options.runs);
-                let rank = options.kept.filter(|kept| rank == IDLE_RANK && kept.id == session.id).map_or(rank, |kept| kept.rank);
+                let rank = options.kept.iter().find(|kept| rank == IDLE_RANK && kept.id == session.id).map_or(rank, |kept| kept.rank);
                 let key = match options.sort {
                     ListSort::Tag => match tags_of(session, options).iter().find(|tag| fold_tag(tag) != own_name) {
                         Some(tag) => (tag_ranks.get(&fold_tag(tag)).copied().unwrap_or(options.saved_tags.len()), text_key(tag, true)),

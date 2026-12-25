@@ -45,6 +45,7 @@ use runs::face as face_of_run;
 pub const WIDTH: std::ops::RangeInclusive<f32> = 220.0..=480.0;
 /// The times of the lines are told again this often.
 const AGES: Duration = Duration::from_secs(15);
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 /// The line that shows or hides what rests, among those the arrows go through.
 const REST: &str = "list-rest";
 
@@ -80,8 +81,10 @@ pub struct Sessions {
     focused: bool,
     /// the keyboard was put on the list once, when it first had something in it
     offered: bool,
-    /// the session just opened and the rank it had: it does not jump away under the pointer
-    kept: Option<(String, u8)>,
+    /// the sessions just opened and the rank each had, the latest first: they do not jump away under the pointer
+    kept: Vec<(String, u8)>,
+    /// until then all of them keep their place, the one in front alone afterwards
+    settling: Option<f64>,
 
     pointed: Option<String>,
     carried: Option<Carried>,
@@ -274,10 +277,23 @@ fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// Those that keep their place: the one left too for the time of a double click, the list would move between the two.
+fn kept_now(app: &Atrium) -> Vec<(String, u8)> {
+    let (list, opened) = (&app.sessions, app.state.opened());
+    list.kept.iter().filter(|(id, _)| list.settling.is_some() || Some(id.as_str()) == opened).cloned().collect()
+}
+
 fn open(app: &mut Atrium, id: &str, alone: bool, tx: &mut Tx) {
     if app.state.opened() != Some(id) {
         let rank = session(app, id).map(|session| list_rank(session, app.state.store.seen(), Some(&app.sessions.statuses)));
-        app.sessions.kept = rank.map(|rank| (id.to_owned(), rank));
+        if let Some(rank) = rank {
+            let mut kept = kept_now(app);
+            kept.retain(|(each, _)| each != id);
+            kept.insert(0, (id.to_owned(), rank));
+            app.sessions.kept = kept;
+            app.sessions.settling = Some(now() + DOUBLE_CLICK.as_millis() as f64);
+            tx.wake_after(DOUBLE_CLICK);
+        }
     }
     if alone {
         app.act(tx, |desk| desk.show_alone(id));
@@ -385,7 +401,7 @@ fn new_session_in(app: &mut Atrium, group: &str, section: &str, tx: &mut Tx) {
 fn rest_all(app: &mut Atrium, group: &str, tx: &mut Tx) {
     // the lines of a folded section are not made: its sessions are asked for again
     let statuses = statuses(app);
-    let ids: Vec<String> = lines(app, &statuses, &[], sort(app), None)
+    let ids: Vec<String> = lines(app, &statuses, &[], sort(app), &[])
         .0
         .into_iter()
         .filter(|line| line.group == group)
@@ -421,9 +437,9 @@ fn make(app: &mut Atrium, tx: &mut Tx) {
     app.sessions.now = now();
     app.sessions.at = app.state.sessions().iter().enumerate().map(|(at, session)| (session.id.clone(), at)).collect();
     app.sessions.statuses = statuses(app);
-    let opened = app.state.opened();
-    let held = app.sessions.kept.as_ref().filter(|(id, _)| Some(id.as_str()) == opened).map(|(id, rank)| Kept { id, rank: *rank });
-    let (lines, resting) = lines(app, &app.sessions.statuses, &folded(app), sort(app), held);
+    let kept = kept_now(app);
+    let held: Vec<Kept> = kept.iter().map(|(id, rank)| Kept { id, rank: *rank }).collect();
+    let (lines, resting) = lines(app, &app.sessions.statuses, &folded(app), sort(app), &held);
     let rows: Vec<&str> = lines.iter().filter(|line| matches!(line.kind, Kind::Row { .. })).map(|line| line.key.as_str()).collect();
     let places = rows.iter().enumerate().map(|(at, key)| ((*key).to_owned(), (at + 1, rows.len()))).collect();
     // a run is one line, whichever of its agents is opened
@@ -512,6 +528,15 @@ impl Place for Sessions {
             return false;
         }
         let mut changed = std::mem::take(&mut app.sessions.stale);
+        if let Some(until) = app.sessions.settling {
+            let left = until - now();
+            if left <= 0.0 {
+                app.sessions.settling = None;
+                changed = true;
+            } else {
+                tx.wake_after(Duration::from_millis(left.ceil() as u64));
+            }
+        }
         if app.sessions.known && now() - app.sessions.now >= AGES.as_millis() as f64 {
             changed = true;
         }

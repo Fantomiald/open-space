@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::lines::sections;
 use super::{actions, agents_shown, keep, new_section, new_session, new_session_in, rest_all, send_sections, session, sort};
-use crate::screens::menus::{Item, MenuItems, session_menu_items};
+use crate::screens::menus::{Item, MenuItems, list_menu_items};
 use crate::screens::shared::marks::can_set;
 use crate::theme::sizes;
 use crate::{Atrium, icons};
@@ -16,7 +16,7 @@ use crate::{Atrium, icons};
 /// Everything a session can be asked; for a run, what its line can: where it is put.
 pub fn session_menu(app: &Atrium, id: &str) -> MenuItems {
     let alone = session(app, id).is_some_and(|session| session.team.is_none());
-    session_menu_items(app, id, &if alone { actions() } else { Default::default() })
+    list_menu_items(app, id, &if alone { actions() } else { Default::default() })
 }
 
 pub fn list_menu(app: &Atrium) -> MenuItems {

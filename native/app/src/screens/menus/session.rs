@@ -8,6 +8,7 @@ use atrium_core::rules::list_sections::{Listed, add_section, is_pinned, pin_sess
 use atrium_core::rules::providers::{Capability, provider_can};
 use atrium_core::rules::session_names::display_name;
 use atrium_core::state::desk::ToastKind;
+use atrium_core::state::list::queue::can_mark_unread;
 use atrium_core::state::store::scope;
 use atrium_core::words::t;
 use rune::{El, Tx};
@@ -157,7 +158,10 @@ fn new_section(app: &mut Atrium, tx: &mut Tx, session_id: &str) {
         return;
     }
     file_session_in(app, tx, session_id, Some(&id), next);
-    app.act(tx, |desk| desk.name_section(Some(&id)));
+    app.act(tx, |desk| {
+        desk.name_section(Some(&id));
+        desk.hide_list(false);
+    });
 }
 
 fn toggle_pin(app: &mut Atrium, tx: &mut Tx, session_id: &str) {
@@ -176,6 +180,15 @@ fn open_terminal(app: &mut Atrium, tx: &mut Tx, session_id: &str) {
 
 /// The localized rows for one session. The id is read again for every frame, so an open menu follows server news.
 pub fn menu_items(app: &Atrium, session_id: &str, actions: &SessionActions) -> MenuItems {
+    rows(app, session_id, actions, false)
+}
+
+/// The same from the list of sessions, where one that was read can be marked as unread.
+pub fn list_menu_items(app: &Atrium, session_id: &str, actions: &SessionActions) -> MenuItems {
+    rows(app, session_id, actions, true)
+}
+
+fn rows(app: &Atrium, session_id: &str, actions: &SessionActions, in_list: bool) -> MenuItems {
     let words = &t().session.detail;
     let Some(session) = find_session(app, session_id) else { return MenuItems::new(words.more) };
     let mut menu = MenuItems::new(display_name(&session.name, session.title.as_deref()));
@@ -195,6 +208,9 @@ pub fn menu_items(app: &Atrium, session_id: &str, actions: &SessionActions) -> M
 
     if asleep {
         menu = menu.item(message_row(words.wake, "wake", icons::wake(), ClientMessage::Wake { session_id: session.id.clone() }).help(words.wake_title));
+    }
+    if in_list && can(app, session, "unread") && can_mark_unread(session, app.state.store.seen()) {
+        menu = menu.item(message_row(words.mark_unread, "unread", icons::unread(), ClientMessage::Unread { session_id: session.id.clone() }));
     }
     if !asleep && files && session.trigger.is_none() {
         let id = session.id.clone();
@@ -337,7 +353,7 @@ mod tests {
     use rune::{Cx, El, Env, Runtime, el};
     use serde_json::{Value, json};
 
-    use super::{Leaving, SessionActions, menu_items, session_context_menu, session_menu_under};
+    use super::{Leaving, MenuItems, SessionActions, list_menu_items, menu_items, session_context_menu, session_menu_under};
     use crate::Atrium;
     use crate::screens::menus::{Action, Entry, Item};
 
@@ -485,6 +501,41 @@ mod tests {
         assert!(sent.iter().any(|message| message["t"] == "preferences" && message["preferences"]["listSections"]["pinned"] == json!(["a"])));
         assert_eq!(serde_json::to_value(Leaving::Rest.message("a")).unwrap(), json!({ "t": "rest", "sessionId": "a" }));
         assert_eq!(serde_json::to_value(Leaving::Off.message("a")).unwrap(), json!({ "t": "forget", "sessionId": "a" }));
+    }
+
+    fn labels(rt: &mut Runtime<Atrium>, rows: fn(&Atrium, &str, &SessionActions) -> MenuItems) -> Vec<String> {
+        let mut labels = vec![];
+        rt.update(|app, _| {
+            labels = rows(app, "a", &actions()).entries.into_iter().filter_map(|entry| if let Entry::Item(item) = entry { Some(item.label) } else { None }).collect();
+        });
+        labels
+    }
+
+    #[test]
+    fn unread_is_offered_from_the_list_alone_and_only_for_what_was_read() {
+        let (mut rt, sent) = window(context_view);
+        let words = &t().session.detail;
+        let read = json!({ "turns": 2, "lastSeq": 5, "seenSeq": 5 });
+        let with = |more: Value| {
+            let mut all = read.clone();
+            all.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            hello(session(all))
+        };
+        hears(&mut rt, with(json!({})));
+        assert_eq!(
+            labels(&mut rt, list_menu_items),
+            [words.mark_unread, words.pin, words.file_in, words.make_rule, words.rename, words.duplicate, t().focus.remote_on, words.open_in, words.rest, words.switch_off]
+        );
+        assert!(!labels(&mut rt, menu_items).iter().any(|label| label == words.mark_unread), "not from its own window");
+        for more in [json!({ "state": "work" }), json!({ "unread": true }), json!({ "turns": 0 }), json!({ "state": "closed" }), json!({ "pausedUntil": 9e15 })] {
+            hears(&mut rt, with(more.clone()));
+            assert!(!labels(&mut rt, list_menu_items).iter().any(|label| label == words.mark_unread), "{more}");
+        }
+        hears(&mut rt, with(json!({ "resting": true })));
+        assert_eq!(labels(&mut rt, list_menu_items)[..2], [words.wake, words.mark_unread]);
+        messages(&sent);
+        rt.update(|app, tx| find_action(&list_menu_items(app, "a", &actions()).entries, "unread").expect("the unread row")(app, tx));
+        assert!(messages(&sent).contains(&json!({ "t": "unread", "sessionId": "a" })));
     }
 
     #[test]

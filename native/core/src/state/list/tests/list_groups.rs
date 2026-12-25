@@ -130,7 +130,7 @@ fn keeps_the_session_just_opened_where_it_was() {
     let all = [session("a", json!({ "tags": ["shop"] })), session("w", json!({ "state": "work" }))];
     let rank = list_rank(&all[0], &Seen::new(), None);
     assert_eq!(keys(&list_groups(&all, &seen(&["a"]), &ListOptions::default())), [group("section:", &["w", "a"])]);
-    let kept = ListOptions { kept: Some(Kept { id: "a", rank }), ..ListOptions::default() };
+    let kept = ListOptions { kept: &[Kept { id: "a", rank }], ..ListOptions::default() };
     assert_eq!(keys(&list_groups(&all, &seen(&["a"]), &kept)), [group("section:", &["a", "w"])]);
 }
 

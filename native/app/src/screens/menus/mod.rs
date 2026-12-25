@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{Color, Cx, El, Key, KeyEvent, PointerKind, PointerPress, Tx, el};
+use rune::{Color, Cx, El, Key, KeyEvent, PointerEvent, PointerKind, PointerPress, Tx, el};
 use rune_kit::{Kit, MenuMetrics, MenuState, PopupRowMetrics, Radius};
 
 use crate::kit::over::over;
@@ -19,7 +19,9 @@ pub use pickers::{
     AUTO, FolderCallback, FolderEdit, FolderMenuProps, FolderPickerProps, PersonPickerProps, SessionFolderCallback, SessionWhoCallback, Who, WhoCallback, folder_menu,
     folder_picker, person_picker, who_picker,
 };
-pub use session::{LeaveCallback, Leaving, SessionActions, SessionCallback, SessionRows, menu_items as session_menu_items, send_leaving, session_context_menu, session_menu_under};
+pub use session::{
+    LeaveCallback, Leaving, SessionActions, SessionCallback, SessionRows, list_menu_items, menu_items as session_menu_items, send_leaving, session_context_menu, session_menu_under,
+};
 pub use tune::{AccountChoice, ProviderChoice, TuneChange, Tuned, Tuning, session_tune_menu, tune_menu};
 
 #[cfg(test)]
@@ -70,7 +72,6 @@ impl Menus {
     }
 
     fn show(app: &mut Atrium, key: String, anchor: Anchor, items: Items, tx: &mut Tx, toggle: bool) {
-        let focus = format!("{key}-menu");
         if toggle
             && let Some(Open::Menu(open)) = &mut app.menus.open
             && Self::same_window(open, &key, tx)
@@ -83,8 +84,15 @@ impl Menus {
             Anchor::At(_, _) => key.clone(),
             Anchor::Under => format!("{key}-trigger"),
         };
+        Self::set(app, key, anchor, return_to, items, tx);
+    }
+
+    fn set(app: &mut Atrium, key: String, anchor: Anchor, return_to: String, items: Items, tx: &mut Tx) {
+        let focus = format!("{key}-menu");
         app.menus.open = Some(Open::Menu(OpenMenu { key, window: tx.window_key().map(str::to_owned), anchor, return_to, items, state: MenuState::with_open(true) }));
-        tx.focus_when_shown(focus, false);
+        // from the keyboard Enter picks the first row at once; from the pointer no row is chosen yet
+        let keys = tx.by_keys();
+        tx.focus_when_shown(focus, keys);
     }
 }
 
@@ -97,10 +105,46 @@ pub fn context_menu(key: impl Into<String>, area: El, items: impl Fn(&Atrium) ->
         Menus::show(app, key.clone(), Anchor::At(point.x, point.y), items.clone(), tx, false);
     });
     let secondary = open.clone();
-    area.on_secondary_press(move |app: &mut Atrium, point, tx: &mut Tx| secondary(app, point, tx))
-        .on_long_press(move |app: &mut Atrium, point: rune::PointerEvent, tx: &mut Tx| open(app, point.window(), tx))
-        .long_press_delay(Duration::from_millis(450))
-        .long_press_pointer_kinds([PointerKind::Touch])
+    held(area.on_secondary_press(move |app: &mut Atrium, point, tx: &mut Tx| secondary(app, point, tx)), move |app, point, tx| open(app, point.window(), tx))
+}
+
+/// Where the menu of [`context_menu_beside`] opens.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Beside {
+    /// At the right of its area, whatever opens it.
+    Always,
+    /// At the right of the button that has the keyboard, for an area that holds several; at the pointer otherwise.
+    FromKeys,
+}
+
+const BESIDE_GAP: f32 = 8.0;
+
+/// A [`context_menu`] that opens beside a button instead of over it.
+pub fn context_menu_beside(key: impl Into<String>, area: El, beside: Beside, items: impl Fn(&Atrium) -> MenuItems + 'static) -> El {
+    let key = key.into();
+    let area = area.key(key.clone());
+    let items: Items = Rc::new(items);
+    let open = Rc::new(move |app: &mut Atrium, point: PointerEvent, tx: &mut Tx| {
+        let (key, items) = (key.clone(), items.clone());
+        if beside == Beside::Always {
+            let (right, top) = (point.window_x - point.x + point.w, point.window_y - point.y);
+            Menus::show(app, key, Anchor::At(right + BESIDE_GAP, top), items, tx, false);
+        } else if let Some(focused) = tx.focused().filter(|_| tx.by_keys()).map(str::to_owned) {
+            tx.read_layout(focused.clone(), move |app: &mut Atrium, rect, tx| {
+                let at = rect.map_or(Anchor::At(point.window_x, point.window_y), |[x, y, w, _]| Anchor::At(x + w + BESIDE_GAP, y));
+                Menus::set(app, key, at, focused, items, tx);
+            });
+        } else {
+            Menus::show(app, key, Anchor::At(point.window_x, point.window_y), items, tx, false);
+        }
+    });
+    let secondary = open.clone();
+    held(area.on_secondary_press_local(move |app: &mut Atrium, point, tx: &mut Tx| secondary(app, point, tx)), move |app, point, tx| open(app, point, tx))
+}
+
+/// What a touch held still does.
+fn held(area: El, open: impl Fn(&mut Atrium, PointerEvent, &mut Tx) + 'static) -> El {
+    area.on_long_press(open).long_press_delay(Duration::from_millis(450)).long_press_pointer_kinds([PointerKind::Touch])
 }
 
 /// A button that opens `items` below it. Its key is `<key>-trigger`; the overlay is drawn by `Menus` at the window root.

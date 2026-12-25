@@ -5,6 +5,7 @@ use jiff::civil::Date;
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 
 use super::queue::{AttentionKind, is_paused, is_working};
+use super::status::Status;
 use crate::help::format::{self, Locale, TimeWords};
 use crate::protocol::SessionState::{self, Closed, Done, Error, Perm, Starting, Wait, Work};
 use crate::protocol::{BackgroundKind, BackgroundTask, Compacting, ContextFill, PermissionMode, Session};
@@ -176,6 +177,20 @@ pub(super) fn state_words(session: &Session, kind: Option<AttentionKind>) -> Opt
     })
 }
 
+/// A state in the words of the session list, for what speaks for several sessions at once.
+pub fn status_label(status: Status) -> &'static str {
+    let words = &t().session.states;
+    match status {
+        Status::Permission => words.attention.permission,
+        Status::Question => words.attention.question,
+        Status::Finished => words.attention.finished,
+        Status::Error => words.attention.error,
+        Status::Working => words.work,
+        Status::Compacting => words.compacting.manual,
+        Status::Paused => words.paused,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContextLevel {
     Calm,
@@ -207,6 +222,8 @@ pub fn is_running(session: &Session) -> bool {
 const SWITCH_BROWSER_TOOL: &str = "mcp__open-space__switch_browser";
 const KEEP_SIGNED_IN_TOOL: &str = "mcp__open-space__keep_signed_in";
 const WITH_APPROVAL_TOOL: &str = "mcp__open-space__with_approval";
+const USE_MAC_APPS_TOOL: &str = "mcp__open-space__use_mac_apps";
+const CONNECT_TOOL_TOOL: &str = "mcp__open-space__connect_tool";
 
 /// A permission's title: the tool's name, in words for Atrium's own.
 pub fn permission_title(tool: &str) -> &str {
@@ -215,6 +232,8 @@ pub fn permission_title(tool: &str) -> &str {
         SWITCH_BROWSER_TOOL => words.switch_browser,
         KEEP_SIGNED_IN_TOOL => words.keep_signed_in,
         WITH_APPROVAL_TOOL => words.with_approval,
+        USE_MAC_APPS_TOOL => words.use_mac_apps,
+        CONNECT_TOOL_TOOL => words.connect_tool,
         _ => tool,
     }
 }

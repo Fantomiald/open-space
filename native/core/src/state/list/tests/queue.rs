@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{ids, read, session};
 use crate::protocol::{Preferences, Session};
-use crate::state::list::labels::{ContextLevel, Tone, background_label, background_work, context_level, pause_label, state_label, tone_of};
+use crate::state::list::labels::{ContextLevel, Tone, background_label, background_work, context_level, pause_label, permission_title, state_label, tone_of};
 use crate::state::list::queue::*;
 use crate::state::list::status::{Status, session_status};
 
@@ -174,6 +174,35 @@ fn detects_sessions_that_just_started_waiting() {
     let after = [waits("a", json!({})), waits("b", json!({})), session("c", "error", json!({})), session("d", "perm", json!({}))];
     let found: Vec<&str> = newly_waiting(&before, &after, &none()).iter().map(|item| item.session.id.as_str()).collect();
     assert_eq!(found, ["d", "a"]);
+}
+
+/// a session marked as unread waits for the user again, without ringing
+#[test]
+fn a_session_marked_as_unread_waits_for_the_user_again_without_ringing() {
+    let read = waits("a", json!({ "lastSeq": 7 }));
+    let marked = waits("a", json!({ "lastSeq": 7, "unread": true }));
+    let seen_a = seen(&[("a", 7)]);
+    assert!(can_mark_unread(&read, &seen_a));
+    assert_eq!(attention_kind(&marked, &seen_a), Some(AttentionKind::Finished));
+    assert!(newly_waiting(std::slice::from_ref(&read), [&marked], &seen_a).is_empty());
+    assert!(!can_mark_unread(&marked, &seen_a), "already unread");
+    assert!(!can_mark_unread(&session("w", "work", json!({})), &seen(&[("w", 9)])));
+    assert!(!can_mark_unread(&waits("n", json!({ "turns": 0 })), &seen(&[("n", 9)])), "nothing to read yet");
+}
+
+#[test]
+fn an_agent_of_a_run_is_not_marked_as_unread_its_lead_is() {
+    let member = |member: &str| waits("a", json!({ "team": { "runId": "r", "teamId": "t", "name": "Flow", "member": member } }));
+    assert!(!can_mark_unread(&member("m1"), &seen(&[("a", 9)])));
+    assert!(can_mark_unread(&member("lead"), &seen(&[("a", 9)])));
+}
+
+#[test]
+fn a_permission_for_an_added_tool_is_titled_in_words() {
+    let words = &crate::words::t().composer.permission;
+    assert_eq!(permission_title("mcp__open-space__use_mac_apps"), words.use_mac_apps);
+    assert_eq!(permission_title("mcp__open-space__connect_tool"), words.connect_tool);
+    assert_eq!(permission_title("Bash"), "Bash");
 }
 
 /// puts the count in the tab title

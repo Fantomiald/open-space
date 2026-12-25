@@ -53,12 +53,21 @@ pub fn attention_kind(session: &Session, seen: &Seen) -> Option<AttentionKind> {
         return Some(if question { AttentionKind::Question } else { AttentionKind::Permission });
     }
     // what came after `quiet_from` was Atrium compacting the conversation on its own: nothing new to read
-    let unseen = session.quiet_from.unwrap_or(session.last_seq) > seen.get(&session.id).copied().unwrap_or(0);
+    let unseen = session.unread || session.quiet_from.unwrap_or(session.last_seq) > seen.get(&session.id).copied().unwrap_or(0);
     match session.state {
         Error if unseen => Some(AttentionKind::Error),
         Wait if session.turns > 0 && !is_paused(session) && unseen => Some(if session.turn_failed { AttentionKind::Error } else { AttentionKind::Finished }),
         _ => None,
     }
+}
+
+/// Whether marking it as unread would make it wait for the user again.
+pub fn can_mark_unread(session: &Session, seen: &Seen) -> bool {
+    if is_working(session) || attention_kind(session, seen).is_some() {
+        return false;
+    }
+    let marked = Session { unread: true, ..session.clone() };
+    attention_kind(&marked, seen).is_some_and(|kind| concerns_user(&AttentionItem { session: &marked, kind }))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -113,11 +122,14 @@ pub fn concerns_user(item: &AttentionItem) -> bool {
     !(item.kind == AttentionKind::Finished && item.session.team.as_ref().is_some_and(|team| team.member != "lead"))
 }
 
-/// Sessions that just started needing the user (for notifications), errors left out.
+/// Sessions that just started needing the user (for notifications), errors and those marked as unread left out.
 pub fn newly_waiting<'a>(before: &[Session], after: impl IntoIterator<Item = &'a Session>, seen: &Seen) -> Vec<AttentionItem<'a>> {
     let before: HashMap<&str, &Session> = before.iter().map(|session| (session.id.as_str(), session)).collect();
     let mut waiting = attention_queue(after, seen);
-    waiting.retain(|item| item.kind != AttentionKind::Error && before.get(item.session.id.as_str()).is_none_or(|previous| attention_kind(previous, seen) != Some(item.kind)));
+    waiting.retain(|item| {
+        let marked = item.kind == AttentionKind::Finished && item.session.unread;
+        !marked && item.kind != AttentionKind::Error && before.get(item.session.id.as_str()).is_none_or(|previous| attention_kind(previous, seen) != Some(item.kind))
+    });
     waiting
 }
 
