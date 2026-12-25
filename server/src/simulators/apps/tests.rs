@@ -353,7 +353,7 @@ async fn an_app_is_built_installed_and_opened_on_the_sessions_device() {
     apps.launch("s1").await.unwrap();
     assert_eq!(state(&apps).phase, AppPhase::Running);
     assert!(world.started("build")[0].has(&format!("id={UDID}")));
-    assert!(world.ran.borrow().contains(&format!("xcrun simctl install {UDID} /b/Randos.app")));
+    assert!(world.ran.borrow().contains(&format!("xcrun simctl install {UDID} {}", Path::new("/b").join("Randos.app").display())));
     let state = state(&apps);
     assert_eq!((state.relaunch, state.configuration, state.metro, state.bundle_id.as_deref()), (false, AppConfiguration::Debug, None, Some("com.exemple.randos")));
 }
@@ -986,7 +986,7 @@ async fn an_android_app_is_built_installed_opened_and_followed_on_an_emulator() 
     assert_eq!((launched.phase, launched.bundle_id.as_deref(), launched.failure.as_deref()), (AppPhase::Running, Some("com.exemple.carnet"), None));
     let apk = root.path().join(APK).join("a.apk");
     let ran = world.ran.borrow().clone();
-    assert!(ran.contains(&format!("adb install -r -t -d {}", apk.display())));
+    assert!(ran.iter().any(|each| each.strip_prefix("adb install -r -t -d ").is_some_and(|sent| Path::new(sent) == apk)));
     assert!(ran.iter().any(|each| each.ends_with("am start -W -S -n 'com.exemple.carnet/.MainActivity'")));
     assert!(!ran.iter().any(|each| each.starts_with("xcrun")), "nothing of Apple's is asked");
     assert_eq!(world.running("logcat")[0].args, [ANDROID, "logcat", "-v", "tag", "--pid=4242"]);

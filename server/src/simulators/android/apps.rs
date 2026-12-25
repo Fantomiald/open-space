@@ -402,7 +402,7 @@ mod tests {
             format!("e: {file}:2:5 Unresolved reference 'ajouter'."),
             format!("{}:1: error: cannot find symbol", at("Main.java")),
             format!("{}:1: error: cannot find symbol", at("Main.java")),
-            format!("ERROR: {}:4: AAPT: error: attribute x not found.", at("res/a.xml")),
+            format!("ERROR: {}:4: AAPT: error: attribute x not found.", root.join("res").join("a.xml").display()),
             "w: file:///x.kt:1:1 unused".to_owned(),
             "/ailleurs/B.java:9: error: no".to_owned(),
         ]

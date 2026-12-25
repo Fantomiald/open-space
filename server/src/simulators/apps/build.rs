@@ -227,6 +227,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "Xcode's errors, whose addresses have no drive letter")]
     fn tells_each_error_once_with_its_line_its_code_and_a_path_from_the_folder() {
         let file = Path::new("/work/my randos/Randos/App.swift");
         let error = json!({ "message": "Cannot find 'manquant' in scope", "sourceURL": "file:///work/my%20randos/Randos/App.swift#StartingLineNumber=1&StartingColumnNumber=4" });

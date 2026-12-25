@@ -512,6 +512,7 @@ async fn shuts_down_what_it_booted_when_atrium_stops_and_nothing_else_and_leaves
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "no iOS simulator on Windows, where the computer's start is not read")]
 async fn shuts_down_at_start_what_a_crash_left_on_not_what_an_earlier_start_of_the_computer_did() {
     local(async {
         let folder = tempfile::tempdir().unwrap();

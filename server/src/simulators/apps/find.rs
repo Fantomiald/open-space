@@ -227,7 +227,7 @@ mod tests {
         ]);
         assert_eq!(names(root.path()), [("Admin".to_owned(), AppKind::Xcode), ("Carnet".to_owned(), AppKind::Expo)]);
         let apps = find_apps(root.path());
-        assert_eq!([apps[0].found.id.as_str(), apps[1].found.id.as_str()], ["admin:Admin", "apps/carnet:expo"]);
+        assert_eq!([apps[0].found.id.as_str(), apps[1].found.id.as_str()], ["admin:Admin", &format!("apps{}carnet:expo", std::path::MAIN_SEPARATOR)]);
         let unwritten = folder(&[("package.json", EXPO), ("app.config.ts", "")]);
         assert_eq!(find_apps(unwritten.path())[0].target, "");
         assert_eq!(find_apps(unwritten.path())[0].found.id, ".:expo");

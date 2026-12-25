@@ -107,6 +107,7 @@ fn the_process_gets_enough_for_xcrun_and_none_of_the_users_keys() {
 
 /// A stand-in of the process, run by the real Node.
 #[tokio::test]
+#[cfg_attr(windows, ignore = "no iOS simulator on Windows, and it asks `kill` who is alive")]
 async fn under_node_it_stopped_before_it_listens_tells_who_waits_and_leaves_no_process_behind() {
     LocalSet::new()
         .run_until(async {
