@@ -343,6 +343,6 @@ fn what_was_left_on_a_view_and_a_section_that_are_no_more_opens_on_the_conversat
     assert!(rt.find("s-a/feed").is_some() && rt.find("work-a").is_none());
     rt.update(|app, tx| app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Devices), None)));
     draw(&mut rt);
-    assert!(rt.find("links-machines").is_some(), "the other computers are among the devices");
+    assert!(rt.find("ghost-computer").is_some(), "the other computers are among the devices");
     let _ = std::fs::remove_dir_all(&folder);
 }
