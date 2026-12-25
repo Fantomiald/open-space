@@ -6,11 +6,16 @@ use std::path::Path;
 use std::rc::Rc;
 
 use futures_util::future::LocalBoxFuture;
+use sha2::Digest as _;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use super::*;
 use crate::files::guard::paths::resolve_inside;
 use crate::messengers::telegram::voice::VoiceError;
 use crate::web::http::sides::Mods;
+
+/// SHA-256 of "var bundle;"
+const BUNDLE_HASH: &str = "0226424c7e848f689cae38e05ecdffe0a8d8333a62533ee54698a0b3fdc952ce";
 
 fn attachment(letter: char, extension: &str) -> String {
     format!("{}.{extension}", letter.to_string().repeat(64))
@@ -57,10 +62,10 @@ fn filled(options: &mut Options, base: &Path, ports: [u16; 3]) {
     put(base.join("mods/ventes/index.html"), "<!doctype html><p>ventes</p>");
     put(base.join("mods/ventes/data/today.json"), "[]");
     let updates = base.join("mobile-updates");
-    put(updates.join("updates/u-1/manifest.json"), "{\"id\":\"u-1\"}");
-    put(updates.join("updates/u-1/signature.txt"), "c2ln");
+    put(updates.join("updates/u-1/manifest.json"), "{\"id\":\"u-1\",\"runtimeVersion\":\"rt-1\"}");
+    put(updates.join("updates/u-1/signature.txt"), &format!("{}==", "A".repeat(342)));
     put(updates.join("runtimes/rt-1/latest.json"), "{\"id\":\"u-1\"}");
-    put(updates.join("assets").join("f".repeat(64)), "var bundle;");
+    put(updates.join("assets").join(BUNDLE_HASH), "var bundle;");
     options.mobile_updates_dir = Some(updates);
     let dist = base.join("dist");
     options.session_file = Some(Box::new(move |session, relative, _| (session == "s1").then(|| resolve_inside(&dist, relative)).flatten()));
@@ -129,18 +134,67 @@ async fn serves_the_mobile_updates() {
         let manifest = site.get_with("/mobile-updates/manifest", &asked).await;
         assert_eq!(manifest.status, 200);
         assert!(manifest.header("content-type").starts_with("multipart/mixed; boundary="));
-        assert!(manifest.text().contains("expo-signature: sig=\"c2ln\", keyid=\"main\""));
+        assert!(manifest.text().contains(&format!("expo-signature: sig=\"{}==\", keyid=\"main\"", "A".repeat(342))));
         for (name, value) in [("expo-current-update-id", "u-1"), ("expo-runtime-version", "other"), ("expo-platform", "android")] {
             let mut headers: Vec<(&str, &str)> = asked.iter().copied().filter(|(key, _)| *key != name).collect();
             headers.push((name, value));
             assert_eq!(site.get_with("/mobile-updates/manifest", &headers).await.status, 204, "{name} {value}");
         }
-        let asset = site.get(&format!("/mobile-updates/assets/{}", "f".repeat(64))).await;
+        let asset = site.get(&format!("/mobile-updates/assets/{BUNDLE_HASH}")).await;
         assert_eq!((asset.status, asset.text().as_str(), asset.header("cache-control")), (200, "var bundle;", "public, max-age=31536000, immutable"));
+        let head = send(site.port, "HEAD", &format!("/mobile-updates/assets/{BUNDLE_HASH}"), &[], b"").await;
+        assert_eq!((head.status, head.header("content-length"), head.body.len()), (200, "11", 0));
         assert_eq!(site.get(&format!("/mobile-updates/assets/{}", "0".repeat(64))).await.status, 404);
         assert_eq!(site.get("/mobile-updates/other").await.status, 404);
         assert_eq!(site.post("/mobile-updates/manifest", &[], "").await.status, 404);
         assert_eq!(site.get_with("/mobile-updates/manifest", &[("Host", "rebind.attacker.example")]).await.status, 403);
+    })
+    .await;
+}
+
+/// gives no key through a link a session left in the updates folder, and cuts an asset rewritten while it is sent
+#[cfg(unix)]
+#[tokio::test]
+async fn serves_nothing_a_session_put_in_the_updates_folder() {
+    local(async {
+        let site = site(filled).await;
+        let base = site.folder.path();
+        let updates = base.join("mobile-updates");
+        let asked = [("expo-platform", "ios"), ("expo-runtime-version", "rt-1"), ("expo-expect-signature", "sig")];
+        let asset = |name: &str| format!("/mobile-updates/assets/{name}");
+        let secret = base.join("secret.txt");
+        fs::hard_link(&secret, updates.join("assets").join("b".repeat(64))).unwrap();
+        assert_eq!(site.get(&asset(&"b".repeat(64))).await.status, 404);
+        let signature = updates.join("updates/u-1/signature.txt");
+        fs::rename(&signature, base.join("signature.kept")).unwrap();
+        fs::hard_link(&secret, &signature).unwrap();
+        assert_eq!(site.get_with("/mobile-updates/manifest", &asked).await.status, 204);
+        fs::remove_file(&signature).unwrap();
+        fs::rename(base.join("signature.kept"), &signature).unwrap();
+
+        fs::rename(&updates, base.join("updates.kept")).unwrap();
+        std::os::unix::fs::symlink(base.join("updates.kept"), &updates).unwrap();
+        assert_eq!(site.get_with("/mobile-updates/manifest", &asked).await.status, 204);
+        assert_eq!(site.get(&asset(BUNDLE_HASH)).await.status, 404);
+        fs::remove_file(&updates).unwrap();
+        fs::rename(base.join("updates.kept"), &updates).unwrap();
+        assert_eq!(site.get_with("/mobile-updates/manifest", &asked).await.status, 200);
+
+        // far more than what the sockets hold, cut short once the head is read
+        let large = vec![b'l'; 40_000_000];
+        let name: String = sha2::Sha256::digest(&large).iter().map(|byte| format!("{byte:02x}")).collect();
+        let file = updates.join("assets").join(&name);
+        fs::write(&file, &large).unwrap();
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", site.port)).await.unwrap();
+        stream.write_all(&request(site.port, "GET", &asset(&name), &[("Connection", "close")], b"")).await.unwrap();
+        let mut data = vec![0; 4096];
+        let first = stream.read(&mut data).await.unwrap();
+        assert!(data[..first].starts_with(b"HTTP/1.1 200"));
+        fs::File::create(&file).unwrap();
+        data.truncate(first);
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(20), stream.read_to_end(&mut data)).await.expect("the connection is cut");
+        assert!(data.len() < large.len(), "half an asset is never taken for a whole one: {}", data.len());
+        assert_eq!(site.get(&asset(BUNDLE_HASH)).await.status, 200);
     })
     .await;
 }

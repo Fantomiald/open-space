@@ -2,13 +2,15 @@
 
 use std::path::Path;
 
-use hyper::header::{ALLOW, CACHE_CONTROL, CONTENT_SECURITY_POLICY, HeaderName, LOCATION, RANGE, REFERRER_POLICY, SET_COOKIE};
+use hyper::header::{
+    ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderName, LOCATION, RANGE, REFERRER_POLICY, SET_COOKIE, X_CONTENT_TYPE_OPTIONS,
+};
 use hyper::{Response, StatusCode};
 use serde_json::json;
 use shared::accounts::browser::{MANIFEST, SERVICE_WORKER};
 use shared::accounts::mods::PHONE_MODS_PORT;
 
-use super::mobile_updates::{asset_file, latest_update, manifest_answer};
+use super::mobile_updates::{latest_update, manifest_answer, open_asset};
 use super::served::{self, attachment_answer, page, page_csp, preview_answer, preview_type, upload_answer};
 use super::{Body, Call, Handled, Server, decode_uri_component, reply};
 use crate::files::guard::attachments::{is_attachment_name, read_bundle};
@@ -262,8 +264,15 @@ impl Server {
             }
             return Ok(response);
         }
-        let asset = path.strip_prefix("/mobile-updates/assets/").and_then(|hex| asset_file(folder, hex));
-        let Some(file) = asset else { return not_found() };
-        Ok(served::file(&file, vec![(CACHE_CONTROL, "public, max-age=31536000, immutable".to_owned())]).await?)
+        let Some(hex) = path.strip_prefix("/mobile-updates/assets/").map(str::to_owned) else { return not_found() };
+        // the whole file is read to check it: not on the server's one thread
+        let folder = folder.clone();
+        let asset = tokio::task::spawn_blocking(move || open_asset(&folder, &hex)).await.map_err(std::io::Error::other)?;
+        let Some(asset) = asset else { return not_found() };
+        let size = asset.size.to_string();
+        Ok(reply::headers(
+            reply::with_body(StatusCode::OK, reply::stream(asset.chunks())),
+            &[(CONTENT_TYPE, "application/octet-stream"), (X_CONTENT_TYPE_OPTIONS, "nosniff"), (CONTENT_LENGTH, &size), (CACHE_CONTROL, "public, max-age=31536000, immutable")],
+        ))
     }
 }
