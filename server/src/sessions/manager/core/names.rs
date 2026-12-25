@@ -10,6 +10,7 @@ use crate::base::text;
 use crate::i18n::st;
 use crate::sessions::manager::{PipelineRun, SessionManager};
 use crate::sessions::session::Session;
+use crate::tools::catalog::{agent_runner, tools_not_sessions};
 
 /// The longest name of a session, in UTF-16 units.
 pub(crate) const MAX_NAME: i64 = 40;
@@ -80,8 +81,22 @@ impl SessionManager {
         let mates: HashSet<String> = run_id.as_deref().map(|run| self.deps.team_names(run)).unwrap_or_default().iter().map(|name| name.to_lowercase()).collect();
         let runs: Vec<PipelineRun> = self.deps.pipelines().into_iter().filter(|run| Some(&run.id) != run_id.as_ref()).collect();
         let others: Vec<&(Rc<Session>, SessionInfo)> = all.iter().filter(|(_, info)| info.id != session_id).collect();
+        let own = all.iter().find(|(_, info)| info.id == session_id).map(|(_, info)| info);
+        let provider = own.and_then(|info| info.provider.as_deref());
+        // a session called as a tool keeps its name: "@Linear" is then that session
+        let sessions_named = others.iter().flat_map(|(_, info)| [Some(info.name.as_str()), info.title.as_deref()]).flatten();
+        let runner = provider.map_or_else(|| self.account_of(session_id), agent_runner);
+        let tools = tools_not_sessions(self.deps.named_tools(&runner, provider.is_none()), sessions_named.chain(runs.iter().map(|run| run.name.as_str())));
+        let tool_names: Vec<String> = tools.iter().map(|tool| tool.name.clone()).collect();
+        let written: HashSet<String> = Names::new(&tool_names).find(text).into_iter().map(|each| each.name).collect();
+        let tools_said = tools.iter().filter(|tool| written.contains(&tool.name)).map(|tool| match &tool.server {
+            Some(server) => (st().prompt.mention_tool)(&tool.name, server, provider.is_none()),
+            None => (st().prompt.mention_github)(&tool.name),
+        });
+        let tool_names: HashSet<String> = tool_names.iter().map(|name| name.to_lowercase()).collect();
         let names = mention_names(others.iter().map(|(_, info)| named(info)).chain(runs.iter().map(run_named)));
-        let mentions: Vec<Mention> = Names::new(&names).find(text).into_iter().filter(|each| !mates.contains(&each.name.to_lowercase())).collect();
+        let kept = |name: &str| !mates.contains(&name.to_lowercase()) && !tool_names.contains(&name.to_lowercase());
+        let mentions: Vec<Mention> = Names::new(&names).find(text).into_iter().filter(|each| kept(&each.name)).collect();
         let pipelines: Vec<(&PipelineRun, Rc<Session>, &str)> = runs
             .iter()
             .filter_map(|run| {
@@ -100,7 +115,7 @@ impl SessionManager {
             .collect();
         let home = self.deps.home().to_string_lossy().into_owned();
         let words = &st().prompt;
-        let runs = pipelines.iter().map(|(run, lead, mention)| {
+        let introduced = pipelines.iter().map(|(run, lead, mention)| {
             if lead.wake() {
                 (words.mention_pipeline)(mention, &run.name, &lead.shown_name(), &write_to(&lead.address_name()))
             } else {
@@ -115,7 +130,7 @@ impl SessionManager {
                 (words.mention_asleep)(mention, &session.shown_name())
             }
         });
-        runs.chain(sessions).collect::<Vec<_>>().join("\n")
+        tools_said.chain(introduced).chain(sessions).collect::<Vec<_>>().join("\n")
     }
 }
 

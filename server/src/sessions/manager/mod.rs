@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
+use crate::tools::catalog::NamedTool;
 use futures_util::future::{LocalBoxFuture, Shared};
 use shared::types::{
     AccountsBrowser, AddedAgent, AgentTurn, Aside, AttentionKind, ClaudeSettings, FolderCode, GitPending, LimitQuestion, ModelChoice, Quota, Record, Relay, SavedTag, SentFile,
@@ -213,6 +214,18 @@ pub trait ManagerDeps {
     fn on_account_quota(&self) {}
     fn open_space_mcp(&self, _session_id: &str, _untrusted: bool) -> Option<String> {
         None
+    }
+    /// the --mcp-config of the tools connected on the Tools page, for a session of this account or agent, without those `off`
+    fn tool_servers(&self, _session_id: &str, _runner: &str, _off: &[String]) -> Option<String> {
+        None
+    }
+    /// the MCP servers of Claude Code a session on this account starts without
+    fn hidden_servers(&self, _account: &str) -> Vec<String> {
+        Vec::new()
+    }
+    /// the tools "@" can name in a session of this account or agent
+    fn named_tools(&self, _runner: &str, _claude: bool) -> Vec<NamedTool> {
+        Vec::new()
     }
     /// None: no session may run on another agent
     fn spawn_acp_process(&self) -> Option<AcpFactory> {

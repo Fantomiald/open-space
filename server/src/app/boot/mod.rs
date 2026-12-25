@@ -216,6 +216,7 @@ fn web_server(app: &Rc<App>) -> Rc<Server> {
     options.secrets = app.mcp.web_secrets();
     options.hooks = app.automation.web();
     options.mcp = app.mcp.web();
+    options.tools = app.tools.web();
     options.computer = app.computer.web();
     options.browser = app.browser.web();
     Server::new(options)

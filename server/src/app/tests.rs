@@ -132,15 +132,8 @@ async fn what_the_server_cannot_do_yet_is_refused_out_loud() {
     on_an_app(|app| async move {
         let (master, mut screen) = page(&app, Principal::Master, false).await;
         let udid = "AAAAAAAA-0000-0000-0000-000000000001";
-        let id = "0123456789abcdef";
         let url = "https://github.com/acme/app/pull/12";
-        let mut messages = vec![
-            json!({ "t": "tools" }),
-            json!({ "t": "addTool", "tool": "linear" }),
-            json!({ "t": "addServer", "name": "mine", "url": "https://mcp.example.com" }),
-            json!({ "t": "connection", "id": id, "do": "login" }),
-            json!({ "t": "nameConnection", "id": id, "label": "Work" }),
-            json!({ "t": "removeServer", "name": "linear" }),
+        let messages = vec![
             json!({ "t": "unread", "sessionId": "s1" }),
             json!({ "t": "fork", "sessionId": "s1", "before": null }),
             json!({ "t": "previewRewind", "sessionId": "s1", "before": 2 }),
@@ -168,9 +161,6 @@ async fn what_the_server_cannot_do_yet_is_refused_out_loud() {
             // "always" is not "allow": the card stays, unanswered
             json!({ "t": "computerAnswer", "sessionId": "s1", "cardId": "c", "answer": "always" }),
         ];
-        for t in ["serverLogin", "serverLoginCancel", "serverLogout"] {
-            messages.push(json!({ "t": t, "name": "linear", "account": "" }));
-        }
         for message in messages {
             app.hear(&master, message.to_string());
             let answer = screen.next().await;

@@ -346,6 +346,8 @@ impl SessionManager {
         }
         let untrusted = self.untrusted(id);
         launch.open_space_mcp = self.deps.open_space_mcp(id, untrusted);
+        launch.tools_mcp = self.tools_mcp(id, &self.account_of(id), &launch);
+        launch.hidden_servers = self.deps.hidden_servers(&self.account_of(id));
         launch.workers = self.workers_of(id);
         if !launch.workers.is_empty() {
             launch.image_workers = self.image_workers_of(id);
@@ -355,6 +357,15 @@ impl SessionManager {
         launch.add_dirs = [uploads_folder(&data_dir), mods_folder(&data_dir)].map(|folder| folder.to_string_lossy().into_owned()).to_vec();
         (launch.mcp_config, launch.agents, launch.chrome) = (browsers.mcp_config, browsers.agents, browsers.chrome);
         Ok(factory(launch, handlers))
+    }
+
+    /// The tools connected, for a session of `runner`: like the open-space server, not for a folder that was not trusted;
+    /// without those its trigger or its role turns off.
+    pub(crate) fn tools_mcp(&self, id: &str, runner: &str, launch: &LaunchOptions) -> Option<String> {
+        if self.untrusted(id) {
+            return None;
+        }
+        self.deps.tool_servers(id, runner, launch.restrict.as_ref().map_or(&[], |restrict| &restrict.mcp_servers))
     }
 
     fn untrusted(&self, id: &str) -> bool {

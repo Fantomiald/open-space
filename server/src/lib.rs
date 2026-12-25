@@ -22,6 +22,7 @@ pub mod sessions;
 pub mod settings;
 pub mod simulators;
 pub mod terminal;
+pub mod tools;
 pub mod usage;
 pub mod web;
 

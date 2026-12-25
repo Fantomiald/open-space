@@ -24,6 +24,7 @@ use crate::base::once::Once;
 use crate::devices::linked::computer_scope::computer_may;
 use crate::devices::linked::device_scope::device_may;
 use crate::i18n::st;
+use crate::tools::area::Tools;
 use crate::web::http::Connection;
 use crate::web::messages::{parse_client_message, refusal};
 
@@ -43,6 +44,7 @@ pub struct App {
     pub devices: Devices,
     pub mods: Mods,
     pub files: Files,
+    pub tools: Tools,
     /// the messages of the linked computers already applied
     once: Once,
     /// all that is kept was read
@@ -55,16 +57,7 @@ fn not_yet(message: &ClientMessage) -> bool {
     use ClientMessage as M;
     matches!(
         message,
-        M::Tools { .. }
-            | M::AddTool { .. }
-            | M::AddServer { .. }
-            | M::Connection { .. }
-            | M::NameConnection { .. }
-            | M::RemoveServer { .. }
-            | M::ServerLogin { .. }
-            | M::ServerLoginCancel { .. }
-            | M::ServerLogout { .. }
-            | M::Unread { .. }
+        M::Unread { .. }
             | M::Fork { .. }
             | M::PreviewRewind { .. }
             | M::Rewind { .. }
@@ -114,6 +107,11 @@ macro_rules! every_area {
         }
         {
             let $area = &app.accounts;
+            $body;
+        }
+        {
+            // before the sessions, which are handed the tools connected
+            let $area = &app.tools;
             $body;
         }
         {
@@ -174,6 +172,7 @@ impl App {
                 devices: Devices::new(&hub),
                 mods: Mods::new(&hub),
                 files: Files::new(&hub),
+                tools: Tools::new(&hub),
                 once: Once::default(),
                 ready: Cell::default(),
                 hub,

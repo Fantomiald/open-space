@@ -22,6 +22,7 @@ use crate::keys::secrets::SecretStore;
 use crate::sessions::manager::{AcpFactory, ManagerDeps, PipelineRun, SessionManager, Started};
 use crate::sessions::session::core::tests::{Fake, FakeProcess};
 pub(super) use crate::sessions::session::core::tests::{init, local, result, wait};
+use crate::tools::catalog::NamedTool;
 
 pub(super) type Processes = Rc<RefCell<Vec<Rc<FakeProcess>>>>;
 
@@ -41,6 +42,9 @@ pub(super) struct Deps {
     pub agents: RefCell<Option<Vec<String>>>,
     /// how often the key store was asked for
     pub keys_asked: Cell<u32>,
+    /// the tools of the Tools page a session has: their names, and the runners asked about
+    pub tools: RefCell<Vec<String>>,
+    pub runners: RefCell<Vec<String>>,
 }
 
 impl ManagerDeps for Deps {
@@ -72,6 +76,17 @@ impl ManagerDeps for Deps {
     }
     fn open_space_mcp(&self, _session_id: &str, _untrusted: bool) -> Option<String> {
         self.open_space.get().then(|| r#"{"mcpServers":{}}"#.to_owned())
+    }
+    fn tool_servers(&self, session_id: &str, runner: &str, off: &[String]) -> Option<String> {
+        self.runners.borrow_mut().push(runner.to_owned());
+        let kept: Vec<String> = self.tools.borrow().iter().filter(|name| !off.contains(name)).cloned().collect();
+        (!kept.is_empty()).then(|| format!("{session_id}: {}", kept.join(",")))
+    }
+    fn hidden_servers(&self, _account: &str) -> Vec<String> {
+        self.tools.borrow().iter().map(|name| format!("own-{name}")).collect()
+    }
+    fn named_tools(&self, _runner: &str, _claude: bool) -> Vec<NamedTool> {
+        self.tools.borrow().iter().map(|name| NamedTool { name: name.clone(), tool: None, server: Some(name.clone()), logo: None }).collect()
     }
     fn team_names(&self, _run_id: &str) -> Vec<String> {
         self.team_names.borrow().clone()
@@ -164,6 +179,8 @@ impl World {
             rested: RefCell::default(),
             agents: RefCell::default(),
             keys_asked: Cell::new(0),
+            tools: RefCell::default(),
+            runners: RefCell::default(),
         });
         Server { manager: SessionManager::new(deps.clone()), deps }
     }

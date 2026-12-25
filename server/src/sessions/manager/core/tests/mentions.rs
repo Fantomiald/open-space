@@ -85,6 +85,46 @@ async fn tells_a_session_named_cannot_be_reached() {
     .await;
 }
 
+/// a launch is handed the tools of its account and starts without Claude Code's own they stand in for, but never in a folder not trusted
+#[tokio::test(start_paused = true)]
+async fn hands_a_launch_the_tools_connected() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.deps.tools.borrow_mut().push("linear".to_owned());
+        server.init().await;
+        let trusted = server.create(json!({ "cwd": world.a(), "name": "PL", "text": "hi" })).await;
+        let launch = server.process(0).launch.clone();
+        assert_eq!(launch.tools_mcp.as_deref(), Some(format!("{}: linear", trusted.id).as_str()));
+        assert_eq!(launch.hidden_servers, ["own-linear"]);
+        assert_eq!(*server.deps.runners.borrow(), [""]);
+        world.write("root/project-b/.claude/settings.json", r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"true"}]}]}}"#);
+        server.create(json!({ "cwd": world.text("root/project-b"), "name": "Bob", "text": "hi", "trust": "restricted" })).await;
+        assert_eq!(server.process(1).launch.tools_mcp, None, "a restricted folder reaches no tool");
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// says how to reach a tool named by "@", and takes its name from a session only tagged so
+#[tokio::test(start_paused = true)]
+async fn introduces_a_tool_named_by_its_name() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.deps.tools.borrow_mut().push("Linear".to_owned());
+        server.init().await;
+        server.create(json!({ "cwd": world.a(), "name": "Iris", "text": "regarde @Linear" })).await;
+        assert_eq!(server.process(0).last_sent(), format!("regarde @Linear\n\n{}", (st().prompt.mention_tool)("Linear", "Linear", true)));
+        server.create(json!({ "cwd": world.a(), "name": "linear", "text": "hi" })).await;
+        server.create(json!({ "cwd": world.a(), "name": "Bob", "text": "demande à @Linear" })).await;
+        let sent = server.told("demande à").sent()[0].clone();
+        assert!(!sent.contains("mcp__Linear__") && sent.contains("« linear »"), "the session called so keeps its name: {sent}");
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
 /// never introduces the agent of another pipeline to one that names its own teammate
 #[tokio::test(start_paused = true)]
 async fn never_introduces_a_teammate_of_another_pipeline() {

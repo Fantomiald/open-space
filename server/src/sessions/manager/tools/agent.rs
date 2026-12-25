@@ -13,6 +13,7 @@ use crate::claude::process::{AcpIdentity, LaunchOptions, ProcessHandle, ProcessH
 use crate::i18n::st;
 use crate::sessions::manager::{BrowserLaunch, SessionManager};
 use crate::settings::agent_roles::role_text;
+use crate::tools::catalog::agent_runner;
 
 /// Where the open-space MCP server of a --mcp-config answers over HTTP.
 fn open_space_url(config: &str) -> Option<String> {
@@ -44,6 +45,7 @@ impl SessionManager {
         let mcp_config = if untrusted == Some(false) { self.browser_launch(id).mcp_config } else { None };
         self.state.borrow_mut().launched_browsers.insert(id.to_owned(), BrowserLaunch { mcp_config: mcp_config.clone(), ..Default::default() });
         (launch.mcp_config, launch.agents, launch.chrome) = (mcp_config, None, false);
+        launch.tools_mcp = self.tools_mcp(id, &agent_runner(&acp.provider), &launch);
         let added = self.deps.added_agents();
         let system_prompt = acp_identity_prompt(&AcpIdentity {
             name: launch.run_of.as_deref().unwrap_or(&launch.name),

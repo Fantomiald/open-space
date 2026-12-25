@@ -34,6 +34,7 @@ use crate::keys::secrets::{KeyConsent, SecretStore};
 use crate::scripts::shell::{Shell, ShellRunner};
 use crate::sessions::manager::{AcpFactory, BrowserLaunch, ClaudeAccounts, ManagerDeps, PipelineRun, Refused, SessionManager, Started};
 use crate::sessions::session::TurnEnd;
+use crate::tools::catalog::NamedTool;
 
 const COMPACT_EVERY: Duration = Duration::from_secs(60);
 /// What a page starting a pipeline in the background lets its session use without asking.
@@ -508,6 +509,18 @@ impl ManagerDeps for Deps {
 
     fn open_space_mcp(&self, session_id: &str, untrusted: bool) -> Option<String> {
         self.app()?.mcp.open_space_config(session_id, untrusted)
+    }
+
+    fn tool_servers(&self, session_id: &str, runner: &str, off: &[String]) -> Option<String> {
+        self.app()?.tools.tool_servers(session_id, runner, off)
+    }
+
+    fn hidden_servers(&self, account: &str) -> Vec<String> {
+        self.app().map(|app| app.tools.hidden_servers(account)).unwrap_or_default()
+    }
+
+    fn named_tools(&self, runner: &str, claude: bool) -> Vec<NamedTool> {
+        self.app().map(|app| app.tools.named_tools(runner, claude)).unwrap_or_default()
     }
 
     fn spawn_acp_process(&self) -> Option<AcpFactory> {
