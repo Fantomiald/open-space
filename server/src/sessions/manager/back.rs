@@ -154,6 +154,10 @@ impl SessionManager {
         let info = session.snapshot();
         let turn = self.files_from(id, checkpoint).await?;
         let say = |restored: &Restored| {
+            // switched off while its files came back: nothing more is told of it
+            if !self.lists(&session) {
+                return;
+            }
             let Restored { before, files } = *restored;
             let ev = OfficeEvent::Checkpoint { n: Num(before.number as f64), turn: info.turns, files: Num(files as f64), undo: Some(turn) };
             session.record_checkpoint(ev, before.oldest);
@@ -229,8 +233,14 @@ impl SessionManager {
         }
     }
 
-    fn still_there(&self, session: &Rc<Session>) -> bool {
-        !self.stopping() && self.get(&session.id()).is_some_and(|other| Rc::ptr_eq(&other, session))
+    /// Whether the list still has it: not switched off meanwhile.
+    fn lists(&self, session: &Session) -> bool {
+        self.get(&session.id()).is_some_and(|other| std::ptr::eq(Rc::as_ptr(&other), session))
+    }
+
+    /// Whether what was asked of it goes on: still in the list, the server not stopping.
+    fn still_there(&self, session: &Session) -> bool {
+        !self.stopping() && self.lists(session)
     }
 
     pub async fn preview_rewind(&self, id: &str, before: f64) -> Result<RewindPreview, String> {

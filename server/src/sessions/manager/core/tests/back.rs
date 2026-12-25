@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use shared::lists::cuts::visible_events;
-use shared::types::{LoggedEvent, OfficeEvent};
+use shared::types::{LoggedEvent, OfficeEvent, OwnMessage};
 
 use super::{Server, World, init, result, wait};
 use crate::i18n::st;
@@ -516,6 +516,28 @@ async fn goes_on_relaunched_now_or_once_its_turn_is_over() {
         until(|| server.processes() == 3).await;
         assert!(server.process(2).last_sent().contains("Linear is connected"));
         server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// a session switched off while its files come back stays switched off: nothing more is told of it
+#[tokio::test(flavor = "current_thread")]
+async fn a_session_switched_off_during_a_rewind_stays_gone() {
+    crate::sessions::session::core::tests::local(async {
+        let talk = Talk::three_turns().await;
+        let (manager, id) = (talk.server.manager.clone(), talk.id.clone());
+        let before = talk.seq_of(&id, "two").await;
+        let (rewinding, asked) = (manager.clone(), id.clone());
+        let rewind = tokio::task::spawn_local(async move { rewinding.rewind(&asked, before, true).await });
+        wait(20).await;
+        manager.forget(&id, None).await.unwrap();
+        let told = talk.server.deps.messages.borrow().len();
+        let _ = rewind.await.unwrap();
+        wait(200).await;
+        let ghosts = talk.server.deps.messages.borrow()[told..].iter().filter(|message| matches!(&message.message, OwnMessage::Session { session } if session.id == id)).count();
+        assert_eq!(ghosts, 0);
+        assert!(manager.list().is_empty());
+        manager.shutdown().await;
     })
     .await;
 }
