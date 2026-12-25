@@ -14,6 +14,13 @@ const LIGHT_MBPS = 2;
 export const hostEnvironment = (source: NodeJS.ProcessEnv, light = false): NodeJS.ProcessEnv =>
   Object.fromEntries(['PATH', 'HOME', 'USER', 'TMPDIR', 'LANG', 'DEVELOPER_DIR'].flatMap((name) => (source[name] === undefined ? [] : [[name, source[name]]])).concat(light ? [['SERVE_SIM_MAX_BITRATE', String(LIGHT_MBPS)]] : []));
 
+const DICTATION_VARIABLES = ['PATH', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP', 'SystemRoot', 'LANG'];
+
+export const dictationEnvironment = (source: NodeJS.ProcessEnv, model: string): NodeJS.ProcessEnv => ({
+  ...Object.fromEntries(DICTATION_VARIABLES.flatMap((name) => (source[name] === undefined ? [] : [[name, source[name]]]))),
+  DICTATION_MODEL: model,
+});
+
 /** From the bridge to the app. */
 export type AppMessage =
   | { t: 'ready'; link: string }
@@ -25,7 +32,8 @@ export type AppMessage =
   | { t: 'seal'; id: number; text: string }
   | { t: 'open'; id: number; sealed: string[] }
   /** starts or stops the process that shows the iOS simulators (server/simulator-host.ts); `light`: the one of the light picture; `id`: which start, given back in what is told of it */
-  | { t: 'simulatorHost'; id: number; light: boolean; on: boolean };
+  | { t: 'simulatorHost'; id: number; light: boolean; on: boolean }
+  | { t: 'dictationHost'; id: number; model: string; on: boolean };
 
 /** From the app to the bridge: `sealed` in base64, null when sealing failed; `texts` null where a value could not be opened. */
 export type AppNews =
@@ -34,7 +42,8 @@ export type AppNews =
   | { t: 'sealed'; id: number; sealed: string | null }
   | { t: 'opened'; id: number; texts: (string | null)[] }
   /** where that process listens; null once it stopped on its own */
-  | { t: 'simulatorHost'; id: number; light: boolean; address: string | null };
+  | { t: 'simulatorHost'; id: number; light: boolean; address: string | null }
+  | { t: 'dictationHost'; id: number; address: string | null };
 
 interface ParentPort {
   postMessage(message: AppMessage): void;

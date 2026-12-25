@@ -836,7 +836,7 @@ function GroupComposer({ run, lead, people, sessions, attachments }: { run: Team
   const draftKey = runDraft(run.id);
   const draft = useDraft(draftKey, fieldId);
   const { text, setText } = draft;
-  const dictation = useDraftDictation(draft);
+  const dictation = useDraftDictation(draft, draftKey, fieldId);
   const namedTools = useNamedTools(lead.account ?? MAIN_ACCOUNT, lead.provider ?? null);
   const field = useRef<HTMLTextAreaElement>(null);
   const words = t.teams.salon;

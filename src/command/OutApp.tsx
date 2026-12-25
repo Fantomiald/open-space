@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { announceOut, tellSeen } from '../net/out.ts';
 import type { OutTarget } from '../state/out.ts';
 import { useSessions } from '../state/sessions.ts';
+import { actionOf, comboOf, resolveShortcuts } from '../../shared/shortcuts.ts';
+import { toggleDictation } from './useDictation.ts';
 import { keyForShell } from '../state/terminals.ts';
 import { OutBrowser } from './BrowserPip.tsx';
 import { CopyOnSelect } from './CopyOnSelect.tsx';
@@ -54,6 +56,9 @@ export function OutApp({ target }: { target: OutTarget }) {
   useEffect(() => {
     if (target.kind !== 'session') return;
     const onKey = (e: KeyboardEvent) => {
+      const combo = keyForShell(e) || document.querySelector('dialog[open]') ? null : comboOf(e);
+      const { preferences, aloneId: alone } = useSessions.getState();
+      if (combo && actionOf(combo, resolveShortcuts(preferences.shortcuts)) === 'dictate' && toggleDictation(alone ?? target.sessionId)) { e.preventDefault(); return; }
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || keyForShell(e) || document.querySelector('dialog[open]')) return;
       const state = useSessions.getState();
       const current = state.sessions[state.aloneId ?? target.sessionId];

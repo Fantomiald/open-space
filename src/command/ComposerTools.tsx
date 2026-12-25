@@ -1,15 +1,13 @@
 import type { ReactNode } from 'react';
-import { withDictated } from '../state/dictation.ts';
 import { AddMenu } from './Attachments.tsx';
-import { Dictation, type DictationState, useDictation } from './Dictation.tsx';
+import { Dictation } from './Dictation.tsx';
+import { type DictationState, keepInDraft, useDictation } from './useDictation.ts';
 import type { Attachments } from './useAttachments.ts';
 import type { useDraft } from './useDraft.ts';
 
 type Draft = ReturnType<typeof useDraft>;
 
-export function useDraftDictation({ setText, focus }: Draft) {
-  return useDictation((heard) => { setText((current) => withDictated(current, heard)); focus(); });
-}
+export const useDraftDictation = ({ text, setText }: Draft, draftKey: string, fieldId: string) => useDictation({ text, setText, fieldId, keep: keepInDraft(draftKey) });
 
 export function ComposerTools({ attachments, draft: { setText, focus }, dictation, onCommands, children }: { attachments: Attachments; draft: Draft; dictation: DictationState; onCommands: () => void; children?: ReactNode }) {
   const mention = () => {

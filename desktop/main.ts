@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron';
 import electronUpdater from 'electron-updater';
-import { hostEnvironment, type AppMessage, type AppNews } from '../server/app-port.ts';
+import { dictationEnvironment, hostEnvironment, type AppMessage, type AppNews } from '../server/app-port.ts';
 import type { AppUpdate, Preferences } from '../shared/protocol.ts';
 import { loadConfig } from '../server/config.ts';
 import { APP_PALETTE } from '../src/design/app-palette.ts';
@@ -153,6 +153,21 @@ function runSimulatorHost(child: UtilityProcess, id: number, light: boolean, on:
   host.once('exit', () => { if (simulatorHosts.get(light) === host) { simulatorHosts.delete(light); tellBridge(null); } });
 }
 
+let dictationHost: UtilityProcess | null = null;
+
+function runDictationHost(child: UtilityProcess, id: number, model: string, on: boolean) {
+  dictationHost?.kill();
+  dictationHost = null;
+  if (!on) return;
+  const host = utilityProcess.fork(path.join(OUT, 'server', 'dictation-host.js'), [], { env: dictationEnvironment(process.env, model), stdio: 'pipe', serviceName: 'Atrium Dictation' });
+  dictationHost = host;
+  const tellBridge = (address: string | null) => { if (bridge === child) child.postMessage({ t: 'dictationHost', id, address } satisfies AppNews); };
+  host.stdout?.on('data', () => {});
+  host.stderr?.on('data', (chunk: Buffer) => log(chunk.toString().trimEnd()));
+  host.once('message', (message: { address: string }) => { if (dictationHost === host) tellBridge(message.address); });
+  host.once('exit', () => { if (dictationHost === host) { dictationHost = null; tellBridge(null); } });
+}
+
 /** Starts the bridge; resolves with its /pair link once it listens. It is started again if it stops on its own. */
 function startBridge(environment: NodeJS.ProcessEnv): Promise<string> {
   const startedAt = Date.now();
@@ -169,11 +184,13 @@ function startBridge(environment: NodeJS.ProcessEnv): Promise<string> {
       else if (message.t === 'host') applyHost(message);
       else if (message.t === 'seal' || message.t === 'open') void answerVault(child, message);
       else if (message.t === 'simulatorHost') runSimulatorHost(child, message.id, message.light, message.on);
+      else if (message.t === 'dictationHost') runDictationHost(child, message.id, message.model, message.on);
     });
     child.once('exit', (code) => {
       bridge = null;
       applyHost({ ...host, working: 0, awake: false });
       for (const light of [...simulatorHosts.keys()]) runSimulatorHost(child, 0, light, false);
+      runDictationHost(child, 0, '', false);
       // the sessions are saved: Squirrel (Mac) or the silent NSIS installer (Windows) replaces the app and opens the new one
       if (installing) { electronUpdater.autoUpdater.quitAndInstall(true, true); return; }
       if (quitting) { app.quit(); return; }

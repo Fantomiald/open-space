@@ -424,6 +424,7 @@ export const settings = {
       tagSession: 'Taguer la session ouverte',
       nextWaiting: 'Aller à la prochaine session qui t’attend',
       lastTab: 'Revenir à l’onglet précédent',
+      dictate: 'Dicter, puis transcrire',
       windowLeft: 'Fenêtre vers la gauche',
       windowRight: 'Fenêtre vers la droite',
       windowZoom: 'Agrandir ou réduire la fenêtre',

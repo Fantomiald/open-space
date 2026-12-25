@@ -423,6 +423,7 @@ export const settings: Dictionary['settings'] = {
       tagSession: 'Tag the open session',
       nextWaiting: 'Go to the next session waiting for you',
       lastTab: 'Go back to the previous tab',
+      dictate: 'Dictate, then transcribe',
       windowLeft: 'Window to the left',
       windowRight: 'Window to the right',
       windowZoom: 'Enlarge or shrink the window',

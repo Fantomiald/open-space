@@ -86,6 +86,8 @@ import { prepareSounds, soundsFolder } from './sounds.ts';
 import { attachmentsFolder, keptImage, saveAttachment, SHOWN_EXTENSIONS } from './attachments.ts';
 import { saveUpload, uploadPath, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
+import { Dictation, dictationHost } from './dictation.ts';
+import { ModelStore } from './dictation-model.ts';
 import { createTranscriber } from './voice.ts';
 import { commitFiles, commitsSince, dropCommits, headOf, inTurn, pushBranch, runGit } from './git.ts';
 import { GitPanel } from './git-panel.ts';
@@ -951,6 +953,8 @@ function asAgent({ agent: id, ...options }: SessionOptions): SessionOptions {
 
 /** The user's chat bots (server/messengers.ts): Open Space's only outgoing connection, to Telegram, once one is added. */
 const transcribe = createTranscriber();
+const dictationStore = new ModelStore(path.join(config.dataDir, 'dictation', 'parakeet-ultra'));
+const dictation = new Dictation({ store: dictationStore, host: dictationHost(path.join(import.meta.dirname, 'dictation-host.ts'), dictationStore.folder), log });
 /** The agent answering the bots' plain words: its `claude -p` still running are stopped with Atrium. */
 const messengerAgent = claude
   ? createMessengerAgent(claude, buildClaudeEnvironment(process.env, config.passthrough), {
@@ -2032,7 +2036,7 @@ function browserOf(sessionId: string, shared: boolean) {
   if (shared && !sessions.hasSharedBrowser(sessionId)) throw new Error('this session has no shared browser');
 }
 
-const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), mobileUpdatesDir: mobileUpdatesFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection, transcribe,
+const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), mobileUpdatesDir: mobileUpdatesFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection, transcribe, dictation,
   devices: {
     authenticate: (cookie, via) => devices.authenticate(cookie, via)?.id ?? null,
     challenge: (deviceId) => devices.challenge(deviceId),
@@ -3085,6 +3089,7 @@ async function shutdown() {
   simulatorApps.shutdown();
   droppedApps.shutdown();
   simulators.shutdown();
+  dictation.stop();
   automata.stop();
   triggers.stop();
   messengers.stop();

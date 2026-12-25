@@ -3,7 +3,7 @@
 // `xcrun simctl` lists, boots and shuts down the devices; the pictures and the touches go through a process apart
 // (server/simulator-host.ts, serve-sim inside), started with the first device and stopped with the last one. A device
 // belongs to one session at a time. Open Space shuts down only the devices it booted: one that was already on is left on.
-import { execFile, fork, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -16,7 +16,8 @@ import { screenElements, toldChange, toldElements, toldTarget } from './simulato
 import { lateness, LightHost } from './simulator-light.ts';
 import type { PictureQuality, ScreenElement, SimulatorAct, SimulatorAction, SimulatorButton, SimulatorDevice, SimulatorFailure, SimulatorFold, SimulatorInput, SimulatorOrientation, SimulatorState, SimulatorSupport } from '../shared/simulator.ts';
 import { foldAt, MAX_FILM_MS, MAX_SIMULATORS, placeOfSimulator, sessionOfSimulator, simulatorId, simulatorsOf, SIMULATOR_UDID, TOO_LATE_CODE, uprightDelta, uprightPoint } from '../shared/simulator.ts';
-import { appPort, hostEnvironment } from './app-port.ts';
+import { hostEnvironment } from './app-port.ts';
+import { type HelperHost, helperHost } from './helper-host.ts';
 import { asArray, asJson, asString } from './json.ts';
 
 type Json = Record<string, unknown>;
@@ -89,41 +90,14 @@ export function runDetached(program: string, args: readonly string[]) {
 }
 
 /** The process that shows the devices: its address once it listens; `onGone` when it stops on its own. */
-export interface SimulatorHost {
-  start(onGone: () => void): Promise<string>;
-  stop(): void;
-}
+export type SimulatorHost = HelperHost;
 
 /** The host run by Node (`light`: its video capped), or by the app's main process when Open Space runs in the app. */
-export function simulatorHost(script: string, light = false): SimulatorHost {
-  let stopHost = () => {};
-  let last = 0;
-  let heard: ((id: number, address: string | null) => void) | undefined;
-  const stopped = () => new Error('the simulator host stopped');
-  return {
-    start: (onGone) => new Promise((resolve, reject) => {
-      let current = true;
-      const over = (error: Error) => { current = false; clearTimeout(timer); reject(error); };
-      const gone = () => { if (!current) return; over(stopped()); onGone(); };
-      const listening = (address: string) => { if (!current) return; clearTimeout(timer); resolve(address); };
-      const timer = setTimeout(() => { stopHost(); reject(new Error('the simulator host did not start')); }, HOST_MS);
-      if (appPort) {
-        const port = appPort, id = ++last;
-        if (!heard) port.on('message', ({ data }) => { if (data.t === 'simulatorHost' && data.light === light) heard?.(data.id, data.address); });
-        heard = (from, address) => { if (from !== id) return; if (address) listening(address); else gone(); };
-        stopHost = () => { if (!current) return; over(stopped()); port.postMessage({ t: 'simulatorHost', id, light, on: false }); };
-        port.postMessage({ t: 'simulatorHost', id, light, on: true });
-        return;
-      }
-      const child = fork(script, [], { env: hostEnvironment(process.env, light), stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
-      child.once('message', (message) => listening(asString(asJson(message).address)));
-      child.once('error', gone);
-      child.once('exit', gone);
-      stopHost = () => { if (!current) return; over(stopped()); child.kill(); };
-    }),
-    stop: () => stopHost(),
-  };
-}
+export const simulatorHost = (script: string, light = false): SimulatorHost => helperHost({
+  name: 'simulator host', script, timeoutMs: HOST_MS, environment: () => hostEnvironment(process.env, light),
+  ask: (id, on) => ({ t: 'simulatorHost', id, light, on }),
+  hears: (news) => (news.t === 'simulatorHost' && news.light === light ? news : null),
+});
 
 type Listed = Omit<SimulatorDevice, 'sessionId' | 'last'> & { type: string; runtime: string; bootedAt: string };
 

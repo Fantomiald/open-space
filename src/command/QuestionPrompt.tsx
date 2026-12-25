@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { PermissionPrompt, Question, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { answersBegun } from '../state/left-off.ts';
@@ -7,6 +7,8 @@ import { useSessions } from '../state/sessions.ts';
 import { SessionPin } from './SessionFace.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
 import { displayName } from '../state/queue.ts';
+import { Dictation, DictationNote } from './Dictation.tsx';
+import { type DictationField, keepInDraft, useDictation } from './useDictation.ts';
 
 /** How long a picked choice stays in view before the next question comes. */
 const ADVANCE_MS = 220;
@@ -56,8 +58,20 @@ export function QuestionPrompt({ sessionId, prompt, session, inCard = false }: {
     }
   };
   const write = ({ question, multiSelect }: Question, text: string) => {
-    setOther({ ...other, [question]: text });
-    if (!multiSelect && text.trim()) setChosen({ ...chosen, [question]: [] });
+    setOther((written) => ({ ...written, [question]: text }));
+    if (!multiSelect && text.trim()) setChosen((picked) => ({ ...picked, [question]: [] }));
+  };
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const latest = useRef(other);
+  latest.current = other;
+  const keepSaid = (item: Question): DictationField['keep'] => (compose) => {
+    if (mounted.current) { write(item, compose(latest.current[item.question] ?? '')); return; }
+    const begun = answersBegun.get(sessionId);
+    const asked = useSessions.getState().sessions[sessionId]?.permissions.some(({ requestId }) => requestId === prompt.requestId);
+    if (!asked || begun?.requestId !== prompt.requestId) { keepInDraft(sessionId)(compose); return; }
+    const said = compose(begun.other[item.question] ?? '');
+    answersBegun.set(sessionId, { ...begun, other: { ...begun.other, [item.question]: said }, chosen: item.multiSelect || !said.trim() ? begun.chosen : { ...begun.chosen, [item.question]: [] } });
   };
 
   // the arrows move between questions, except while a free answer is being typed
@@ -98,7 +112,7 @@ export function QuestionPrompt({ sessionId, prompt, session, inCard = false }: {
       {current ? (
         <QuestionStep
           key={current.question} item={current} picked={chosen[current.question] ?? []} written={other[current.question] ?? ''}
-          onPick={(label) => pick(step, current, label)} onWrite={(text) => write(current, text)}
+          onPick={(label) => pick(step, current, label)} onWrite={(text) => write(current, text)} keep={keepSaid(current)}
         />
       ) : (
         <div className="cp-question__summary" role="tabpanel" aria-label={words.summary}>
@@ -131,10 +145,19 @@ export function QuestionPrompt({ sessionId, prompt, session, inCard = false }: {
 }
 
 /** One question: its text, its choices (one, or several), and a free answer at the end of the list. */
-function QuestionStep({ item, picked, written, onPick, onWrite }: {
-  item: Question; picked: string[]; written: string; onPick: (label: string) => void; onWrite: (text: string) => void;
+function QuestionStep({ item, picked, written, onPick, onWrite, keep }: {
+  item: Question; picked: string[]; written: string; onPick: (label: string) => void; onWrite: (text: string) => void; keep: DictationField['keep'];
 }) {
   const words = t.composer.question;
+  const fieldId = useId();
+  const dictation = useDictation({ fieldId, text: written, setText: onWrite, keep });
+  const { stop } = dictation;
+  const choice = item.multiSelect ? '' : picked.join();
+  const seenChoice = useRef(choice);
+  useEffect(() => {
+    if (choice && choice !== seenChoice.current) queueMicrotask(() => stop('cancel'));
+    seenChoice.current = choice;
+  });
   return (
     <fieldset className="cp-question__item" role="tabpanel">
       <legend className="cp-sr-only">{item.header || words.question}</legend>
@@ -150,12 +173,14 @@ function QuestionStep({ item, picked, written, onPick, onWrite }: {
             {option.description && <span className="cp-question__description">{option.description}</span>}
           </button>
         ))}
-        <label className="cp-question__other" data-filled={written.trim() !== ''}>
+        <label className="cp-question__other" data-filled={written.trim() !== ''} data-dictating={dictation.phase !== 'idle' || undefined}>
           <span className="cp-question__mark" aria-hidden="true" />
           <span className="cp-kbd cp-question__key" aria-hidden="true">{item.options.length + 1}</span>
           <span className="cp-sr-only">{words.other}</span>
-          <input value={written} onChange={(e) => onWrite(e.target.value)} placeholder={words.otherPlaceholder} />
+          <input id={fieldId} value={written} onChange={(e) => onWrite(e.target.value)} placeholder={words.otherPlaceholder} />
+          <Dictation dictation={dictation} />
         </label>
+        <DictationNote dictation={dictation} />
       </div>
     </fieldset>
   );
