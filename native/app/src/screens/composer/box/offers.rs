@@ -1,5 +1,6 @@
-//! What the field offers as it is typed in (`src/command/CommandField.tsx`): the saved prompts and the commands after a "/", and after an "@" the
-//! sessions, the tools (`useNamedTools.ts`), then the files and folders of the session (`usePathMentions.ts`).
+//! What the field offers as it is typed in (`src/command/CommandField.tsx`): the saved prompts and the commands after a
+//! "/", and after an "@" the sessions, the tools (`useNamedTools.ts`), then the files and folders of the session
+//! (`usePathMentions.ts`).
 
 use std::collections::BTreeMap;
 use std::ops::Range;
