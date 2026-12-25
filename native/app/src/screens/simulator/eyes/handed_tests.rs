@@ -91,8 +91,11 @@ fn filmed() -> Value {
 fn a_film_goes_whole_to_the_message_box_even_once_it_is_thrown_away() {
     let server = Server::start(&[("/simulator/a/film?v=v1", b"the film")]);
     let mut rt = window(Some(server.link()), &filmed());
+    // the server answers nothing meanwhile
+    let held = server.heard.lock().unwrap();
     tap(&mut rt, "simulator-film-attach");
     tap(&mut rt, "simulator-film-attach");
+    drop(held);
     hears(&mut rt, &json!({ "t": "simulator", "sessionId": "a", "simulator": device(json!({})) }));
     until(&mut rt, "handed", |rt| rt.state.simulator_eyes.attaching.is_empty());
     assert_eq!(handed(), [("room".to_owned(), format!("{}.mp4 the film", t().session.simulator.film.name))], "once, whole");

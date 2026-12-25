@@ -1,6 +1,6 @@
 //! What the tests of this folder share: a window on one view, and a server with a few files.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -114,9 +114,14 @@ impl Server {
         let said = heard.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().map_while(Result::ok) {
-                let mut lines = BufReader::new(&stream).lines().map_while(Result::ok).take_while(|line| !line.is_empty());
-                let first = lines.next().unwrap_or_default();
-                let paired = lines.any(|line| line.to_lowercase().starts_with("cookie:") && line.contains("poste_session=k"));
+                let mut read = BufReader::new(&stream);
+                let head: Vec<String> = read.by_ref().lines().map_while(Result::ok).take_while(|line| !line.is_empty()).collect();
+                let first = head.first().cloned().unwrap_or_default();
+                let of = |name: &str| head.iter().find_map(|line| line.split_once(':').filter(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.trim()));
+                let paired = of("cookie").is_some_and(|cookie| cookie.contains("poste_session=k"));
+                // an upload answered before it is read is cut
+                let body = of("content-length").and_then(|length| length.parse().ok()).unwrap_or(0);
+                let _ = std::io::copy(&mut read.take(body), &mut std::io::sink());
                 let path = first.split(' ').nth(1).unwrap_or_default().to_owned();
                 said.lock().unwrap().push(path.clone());
                 let file = files.iter().find(|(name, _)| *name == path).filter(|_| paired);
