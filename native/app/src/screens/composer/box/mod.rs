@@ -19,7 +19,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atrium_core::protocol::{ImageUpload, SendKey, Session, TeamRun};
 use atrium_core::state::store::drafts::{LAUNCHER_DRAFT, run_draft};
-use atrium_core::state::thread::dictation::with_dictated;
 use atrium_core::state::{Change, desk, rewind, store, teams};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col};
 
@@ -183,7 +182,7 @@ impl MessageBox {
 }
 
 /// The field "@" and "/" are typed in for `id`: the launcher keeps its own.
-fn edit_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a TextEdit> {
+pub(super) fn edit_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a TextEdit> {
     match id {
         LAUNCHER_DRAFT => Some(new_session::field(app)),
         _ => app.message_box.drafts.get(id).map(|draft| &draft.edit),
@@ -228,6 +227,17 @@ fn write(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
         edit.insert(words);
     }
     keep(app, id, tx);
+}
+
+/// Writes dictated words in the box of `id`, its caret at `caret`.
+pub(super) fn dictated(app: &mut Atrium, id: &str, words: &str, caret: usize, tx: &mut Tx) {
+    write(app, id, words, tx);
+    app.message_box.draft(id).edit.set_caret(caret);
+}
+
+/// Sends what the box of `id` holds, as Enter does in it.
+pub(super) fn submit(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    send::submit(app, id, tx);
 }
 
 /// Keeps what is typed for the next start.
@@ -285,12 +295,12 @@ pub fn run_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a TeamRun> {
     app.state.teams.pipelines().runs.iter().find(|run| run_draft(&run.id) == id)
 }
 
-fn is_run(app: &Atrium, id: &str) -> bool {
+pub(super) fn is_run(app: &Atrium, id: &str) -> bool {
     run_of(app, id).is_some()
 }
 
 /// Gives the keyboard to the field of `id`, in this window.
-fn focus(app: &Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn focus(app: &Atrium, id: &str, tx: &mut Tx) {
     if id == LAUNCHER_DRAFT {
         return tx.focus(new_session::FIELD, false);
     }
@@ -336,12 +346,14 @@ impl Place for MessageBox {
     }
 
     fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
-        for (id, words) in dictation::heard(app) {
-            let next = with_dictated(app.message_box.text(&id), &words);
-            write(app, &id, &next, tx);
-        }
         let mut changed = send::poll(app, tx) | files::poll(app, tx) | offers::poll(app, now, tx);
-        for draft in app.message_box.drafts.values_mut() {
+        let dictated: Vec<String> = app.message_box.drafts.keys().filter(|id| dictation::busy(app, id)).cloned().collect();
+        for (id, draft) in &mut app.message_box.drafts {
+            // folded, it would take the microphone away from the one who speaks
+            if let Some((_, due)) = draft.fold.due.as_mut().filter(|_| dictated.contains(id)) {
+                *due = now + LET_GO;
+                tx.wake_after(Duration::from_secs_f64(LET_GO));
+            }
             changed |= draft.fold.poll(now, tx);
             if draft.said.is_some_and(|(_, until)| now >= until) {
                 draft.said = None;

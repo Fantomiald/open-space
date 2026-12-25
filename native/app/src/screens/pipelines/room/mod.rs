@@ -387,7 +387,7 @@ fn ready(app: &Atrium, draft: &str) -> bool {
 }
 
 /// Sends what is written to the group, with what it quotes and its files.
-fn say(app: &mut Atrium, draft: &str, tx: &mut Tx) {
+pub fn say(app: &mut Atrium, draft: &str, tx: &mut Tx) {
     let Some(run) = message_box::run_of(app, draft).filter(|_| ready(app, draft)).map(|run| run.id.clone()) else { return };
     let words = with_quotes(js::trim(app.message_box.text(draft)), app.state.thread.quotes.of(draft), false);
     if js::len(&words) > MAX_WORDS {
