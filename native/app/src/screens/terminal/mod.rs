@@ -296,7 +296,7 @@ impl Place for Terminal {
             edit(app, tx, |tabs, store, effects| tabs.show(&session, true, store, effects));
         }
         let_go(app);
-        let drawn = match out::session_of(tx.window_key()) {
+        let drawn = match out::shown_in(app, tx.window_key()) {
             Some(session) => vec![session.to_owned()],
             None => app.state.desk.shown().to_vec(),
         };

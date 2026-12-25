@@ -34,6 +34,7 @@ use crate::kit::autosave::Status;
 use crate::kit::{Button, icon_button, over};
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::shared::marks::can;
+use crate::screens::window::out;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, Place, icons};
 
@@ -516,7 +517,7 @@ pub fn run(app: &Atrium, run: &str, cx: &mut Cx<Atrium>) -> El {
         let own = if step == LEAD { Some(lead.clone()) } else { run.and_then(|run| run.members.iter().find(|member| member.member_id == step)?.session_id.clone()) };
         if let Some(own) = own.filter(|own| app.state.sessions().iter().any(|session| session.id == *own)) {
             let from = app.state.opened().unwrap_or(&lead).to_owned();
-            app.act(tx, |desk| desk.team_tab(&open, &from, Some(&own), &lead));
+            out::team_tab(app, &open, &from, Some(&own), &lead, tx);
         }
     });
     let go: Go = Rc::new(move |app: &mut Atrium, step: &str, tx: &mut Tx| {

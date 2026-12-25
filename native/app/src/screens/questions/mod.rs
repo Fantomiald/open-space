@@ -132,7 +132,7 @@ fn now() -> f64 {
 }
 
 /// Everything of a card is keyed under this.
-fn key(id: &str) -> String {
+pub fn key(id: &str) -> String {
     format!("ask-{id}")
 }
 

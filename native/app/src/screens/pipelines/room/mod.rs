@@ -192,7 +192,7 @@ fn open_person(run: &str, person: &str) -> impl Fn(&mut Atrium, &mut Tx) + Clone
         let Some(own) = found.session.clone().filter(|own| find_session(app, own).is_some()) else { return };
         let Some(from) = find_run(app, &run).and_then(|run| seat(app, run, tx.window_key())).map(str::to_owned) else { return };
         let lead = find_run(app, &run).and_then(|run| run.lead_session_id.clone()).unwrap_or_else(|| from.clone());
-        app.act(tx, |desk| desk.team_tab(&run, &from, Some(&own), &lead));
+        out::team_tab(app, &run, &from, Some(&own), &lead, tx);
     }
 }
 
@@ -210,7 +210,7 @@ pub fn mentionable(app: &Atrium, run: &str) -> Vec<(String, String, String)> {
 fn seat<'a>(app: &'a Atrium, run: &'a TeamRun, window: Option<&str>) -> Option<&'a str> {
     let of_run = |id: &&str| find_session(app, id).is_some_and(|session| is_of(session, &run.id));
     let lead = run.lead_session_id.as_deref();
-    if let Some(out) = out::session_of(window).and_then(|out| find_session(app, out)).filter(|session| is_of(session, &run.id)) {
+    if let Some(out) = out::shown_in(app, window).and_then(|out| find_session(app, out)).filter(|session| is_of(session, &run.id)) {
         return Some(&out.id);
     }
     let shown = || app.state.desk.shown().iter().map(String::as_str).filter(of_run);
@@ -222,7 +222,7 @@ fn shown<'a>(app: &'a Atrium, id: &str, window: Option<&str>) -> Option<Shown<'a
     let view = app.room.views.get(id)?;
     let from = seat(app, run, window)?;
     let lead = run.lead_session_id.as_deref().and_then(|lead| find_session(app, lead)).or_else(|| find_session(app, from))?;
-    let detached = out::session_of(window) == Some(from);
+    let detached = out::shown_in(app, window) == Some(from);
     let asked = app.state.desk.ui().panel(from);
     let beside = matches!(asked, PanelView::Changes | PanelView::Browser | PanelView::Pages);
     Some(Shown {
@@ -243,7 +243,7 @@ fn shown<'a>(app: &'a Atrium, id: &str, window: Option<&str>) -> Option<Shown<'a
 
 /// Closes the window a room is in.
 fn hide(app: &mut Atrium, from: &str, tx: &mut Tx) {
-    if out::session_of(tx.window_key()) == Some(from) { tx.close_window() } else { app.close(from, tx) }
+    if out::shown_in(app, tx.window_key()) == Some(from) { tx.close_window() } else { app.close(from, tx) }
 }
 
 /// Shows something over the window of `tx`, for a run.
@@ -327,7 +327,7 @@ fn count_pages(app: &mut Atrium, session: Option<&str>) {
 
 /// The room that has the keyboard, with the session whose window it is in.
 fn with_keyboard(app: &Atrium, window: Option<&str>) -> Option<(String, String)> {
-    let session = find_session(app, out::session_of(window).or(app.state.opened())?)?;
+    let session = find_session(app, out::shown_in(app, window).or(app.state.opened())?)?;
     let run = &session.team.as_ref()?.run_id;
     let in_group = app.state.desk.ui().team_view(run) == desk::TeamView::Salon;
     (in_group && app.room.views.contains_key(run)).then(|| (run.clone(), session.id.clone()))

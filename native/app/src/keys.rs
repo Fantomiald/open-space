@@ -3,16 +3,17 @@
 use atrium_core::protocol::{ClientMessage, SessionExtras, SessionOptions, SessionState};
 use atrium_core::rules::folders::default_folder;
 use atrium_core::rules::shortcuts::{KeyPress, ShortcutAction, action_of, combo_of, resolve_shortcuts};
-use atrium_core::state::desk::{NewSessionDraft, PanelView, TeamView, View};
+use atrium_core::state::desk::{NewSessionDraft, PanelView, TeamView, ToastKind, View};
 use atrium_core::state::layout::docking::shift_slot;
 use atrium_core::state::layout::stack::Beside;
 use atrium_core::state::list::projects::{Project, active_project, projects_of};
 use atrium_core::state::store::scope;
 use atrium_core::state::thread::feed::{running_drawings, running_shells};
+use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, Mods, Tx, el};
 
 use crate::screens::conversation::thread::Thread;
-use crate::screens::window::out;
+use crate::screens::window::{out, tabs};
 use crate::{Atrium, Place};
 
 #[derive(Default)]
@@ -68,7 +69,13 @@ fn dialog(app: &Atrium) -> bool {
 }
 
 fn selected(app: &Atrium, tx: &Tx) -> Option<String> {
-    out::session_of(tx.window_key()).map(str::to_owned).or_else(|| app.state.opened().map(str::to_owned))
+    out::shown_in(app, tx.window_key()).map(str::to_owned).or_else(|| app.state.opened().map(str::to_owned))
+}
+
+fn focus_opened(app: &Atrium, tx: &mut Tx) {
+    if let Some(id) = app.state.opened() {
+        tabs::focus_session(app, id, tx);
+    }
 }
 
 fn projects(app: &Atrium) -> Vec<Project> {
@@ -154,8 +161,24 @@ fn run(app: &mut Atrium, action: ShortcutAction, tx: &mut Tx) -> bool {
                 });
             }
         }
-        // drawn with the tabs: until then the keys go on to what else takes them
-        ShortcutAction::NextWaiting | ShortcutAction::LastTab => return false,
+        ShortcutAction::NextWaiting => {
+            if dialog(app) {
+                return false;
+            }
+            let (found, effects) = app.state.show_next_waiting(true);
+            app.apply(effects, tx);
+            if found {
+                focus_opened(app, tx);
+            } else {
+                app.act(tx, |desk| desk.toast(ToastKind::Info, t().focus.open_tabs.none_waiting));
+            }
+        }
+        ShortcutAction::LastTab => {
+            if dialog(app) || !app.act(tx, |desk| desk.show_last_tab()) {
+                return false;
+            }
+            focus_opened(app, tx);
+        }
         ShortcutAction::TagSession => {
             let Some(id) = selected(app, tx) else { return false };
             app.shortcuts.tag = Some(id);
@@ -185,7 +208,6 @@ fn run(app: &mut Atrium, action: ShortcutAction, tx: &mut Tx) -> bool {
     true
 }
 
-#[allow(clippy::too_many_lines)]
 fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
     if app.shortcuts.tag.take().is_some() {
         return true;
@@ -206,6 +228,26 @@ fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
         return true;
     }
     let Some(id) = selected(app, tx) else { return false };
+    if stop(app, &id, tx) {
+        return true;
+    }
+    if app.state.desk.ui().zoomed.is_some() {
+        app.act(tx, |desk| desk.zoom(None));
+        return true;
+    }
+    // a tab stays: it is closed by its cross
+    if !tx.text_focused() && !app.state.desk.tabbed() {
+        app.close(&id, tx);
+        return true;
+    }
+    false
+}
+
+/// What Escape does in a session, in the main window or in one of its own (`src/command/stopOnEscape.ts`): closes the
+/// side question, then a panel, then stops what is under way.
+#[allow(clippy::too_many_lines)]
+pub fn stop(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
+    let id = id.to_owned();
     if app.state.store.aside(&id).is_some() {
         app.act(tx, |desk| {
             desk.send(&ClientMessage::AsideClose { session_id: id.clone() });
@@ -214,7 +256,7 @@ fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
     }
     let in_files = tx.focused_path().is_some_and(|path| path.contains("files"));
     if app.state.desk.ui().panel(&id) != PanelView::Thread && !in_files {
-        app.act(tx, |desk| desk.show_panel(PanelView::Thread));
+        app.act(tx, |desk| desk.set_panel(&id, PanelView::Thread));
         return true;
     }
     let Some(session) = app.state.store.sessions().iter().find(|session| session.id == id).cloned() else { return false };
@@ -265,15 +307,19 @@ fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
         });
         return true;
     }
-    if app.state.desk.ui().zoomed.is_some() {
-        app.act(tx, |desk| desk.zoom(None));
-        return true;
-    }
-    if !tx.text_focused() {
-        app.close(&id, tx);
-        return true;
-    }
     false
+}
+
+/// The arrows of a shortcut while a field has the keyboard: it would keep them to move in what is typed.
+pub fn over_field(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if !matches!(event.key, Key::Left | Key::Right | Key::Up | Key::Down) || !event.mods.cmd || !tx.text_focused() {
+        return false;
+    }
+    // a window of its own has none of them
+    if out::session_of(tx.window_key()).is_some() {
+        return false;
+    }
+    resolved(app, event, tx).is_some_and(|(action, plain)| !plain && run(app, action, tx))
 }
 
 fn project_digit(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {

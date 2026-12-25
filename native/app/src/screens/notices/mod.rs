@@ -220,7 +220,7 @@ fn attention_announcer(app: &Atrium) -> Option<El> {
     Some(el().key("attention-announcer").size(1.0, 1.0).role("status").label(app.notices.announcement.clone()).live_region(LiveRegion::Polite))
 }
 
-fn wall_now() -> f64 {
+pub fn wall_now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0
 }
 
@@ -377,6 +377,9 @@ fn connection_words(app: &Atrium) -> Option<(String, Color)> {
     })
 }
 
+/// How far down the messages are while the sessions show as tabs.
+const UNDER_TABS: f32 = 64.0;
+
 /// One message at the top, as wide as its words.
 fn notice(key: &str, said: &str, dot: Color, theme: &Theme) -> El {
     let colors = &theme.colors;
@@ -428,7 +431,9 @@ fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         builder.label(said).content(content).on_hover_change(move |app: &mut Atrium, over: bool, tx: &mut Tx| hover(app, id, over, tx)).build()
     });
     let stack = col().w(width).gap(sizes::SPACE_2).items_center().children(standing).children(toasts);
-    Some(row().absolute(0.0, sizes::SPACE_2).w_full().justify_center().child(stack))
+    // in tabs, under them
+    let top = if app.state.desk.tabbed() { UNDER_TABS } else { sizes::SPACE_2 };
+    Some(row().absolute(0.0, top).w_full().justify_center().child(stack))
 }
 
 fn star_prompt(app: &Atrium) -> StarPrompt {

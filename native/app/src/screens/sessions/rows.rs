@@ -74,7 +74,8 @@ fn name_ink(idle: bool, lit: bool, theme: &Theme) -> Color {
 }
 
 fn active(app: &Atrium, id: &str) -> bool {
-    app.state.opened() == Some(id)
+    // in tabs, a new session being asked for is what shows
+    app.state.opened() == Some(id) && !(app.state.desk.ui().launcher_open && app.state.desk.tabbed())
 }
 
 fn shown(app: &Atrium, id: &str) -> bool {
@@ -329,8 +330,9 @@ fn ground(area: El, app: &Atrium, key: &str, on: bool) -> El {
 fn alive(area: El, key: &str, id: &str, press: impl Fn(&mut Atrium, bool, &mut Tx) + Clone + 'static) -> El {
     let (pressed, shifted) = (key.to_owned(), key.to_owned());
     let alone = press.clone();
-    let pointed = key.to_owned();
+    let (pointed, kept) = (key.to_owned(), id.to_owned());
     let area = area
+        .on_double_press(move |app: &mut Atrium, tx: &mut Tx| super::keep_tab(app, &kept, tx))
         .cursor(Cursor::Pointer)
         .hover_group()
         .on_press(move |app: &mut Atrium, tx: &mut Tx| {
@@ -443,7 +445,7 @@ fn session_row(app: &Atrium, line: &Line, session: &Session, pinned: bool, fitte
     }
     let card = ringed(ground(col().w_full().radius(sizes::RADIUS_MD).child(item).children(below), app, key, active(app, &session.id)), app, key, 0, 2.0);
     let id = session.id.clone();
-    let area = alive(col().px(8.0).child(card), key, &session.id, move |app, alone, tx| open(app, &id, alone, tx));
+    let area = alive(col().px(8.0).child(card), key, &session.id, move |app, alone, tx| super::pressed(app, &id, alone, tx));
     let area = if session.trigger.is_none() { carried(area, app, key, Carried::Session(session.id.clone())) } else { area };
     let other = if name == session.name { "" } else { &session.name };
     let label = [name, other, state].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ");

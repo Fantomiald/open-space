@@ -12,6 +12,8 @@ mod rows;
 mod runs;
 mod view;
 
+pub(crate) use runs::face as run_face;
+
 #[cfg(test)]
 mod tests;
 
@@ -302,6 +304,21 @@ fn open(app: &mut Atrium, id: &str, alone: bool, tx: &mut Tx) {
     } else {
         app.show(id, tx);
     }
+}
+
+/// A press on a session: held with Cmd or Ctrl in tabs, it goes to a window of its own.
+fn pressed(app: &mut Atrium, id: &str, alone: bool, tx: &mut Tx) {
+    if app.state.desk.tabbed() && (tx.mods().cmd || tx.mods().ctrl) {
+        app.act(tx, |desk| desk.toggle_open(id));
+    } else {
+        open(app, id, alone, tx);
+    }
+}
+
+/// A double press keeps the tab the first one opened.
+fn keep_tab(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let tab = app.state.desk.tabs().tab_for(app.state.sessions(), id);
+    app.act(tx, |desk| desk.keep_tab(&tab));
 }
 
 fn open_run(app: &mut Atrium, run: &str, target: &str, tx: &mut Tx) {

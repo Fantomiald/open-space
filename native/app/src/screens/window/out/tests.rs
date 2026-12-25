@@ -349,3 +349,43 @@ fn the_menu_of_a_session_has_what_its_head_has_no_room_for() {
     press(&mut window, "session:a", "out-pin");
     assert_eq!(labels(&window), [words.pin, words.put_back]);
 }
+
+/// A run with its lead and one agent, the lead's window taken out.
+fn run_out() -> (Window, Receiver<String>) {
+    let (mut window, sent) = start();
+    let of = |id: &str, member: &str| {
+        let mut own = session(id, "wait");
+        own["team"] = json!({ "runId": "run1", "teamId": "team1", "name": "Flow", "member": member });
+        own
+    };
+    let mut hello = hello();
+    hello["sessions"] = json!([of("lead", "chef"), of("dev", "build"), session("b", "wait")]);
+    let run = json!({ "id": "run1", "teamId": "team1", "teamName": "Flow", "at": 1, "task": "", "leadSessionId": "lead", "feed": [], "members": [{ "memberId": "build", "sessionId": "dev", "step": "started" }] });
+    hears(&mut window, &hello);
+    hears(&mut window, &json!({ "t": "teams", "state": { "teams": [], "runs": [run] } }));
+    pop_out(&mut window, &a_session("lead"));
+    (window, sent)
+}
+
+#[test]
+fn an_agent_opened_in_a_window_taken_out_stays_in_it_and_goes_back_to_its_group() {
+    let (mut window, _sent) = run_out();
+    let main = shown(&window);
+    there(&mut window, "session:lead", |other| other.update(|app, tx| super::team_tab(app, "run1", "lead", Some("dev"), "lead", tx)));
+    assert!(there(&mut window, "session:lead", |other| other.find("s-dev").is_some()), "the window shows the agent");
+    assert_eq!((keys(&window), shown(&window)), (vec!["session:lead".into()], main.clone()), "the main window is left as it is");
+    press(&mut window, "session:lead", "bar-back-run1");
+    assert!(there(&mut window, "session:lead", |other| other.find("s-dev").is_none() && other.find("s-run1").is_some()));
+    assert_eq!(shown(&window), main);
+}
+
+#[test]
+fn escape_stops_the_commands_of_the_session_of_the_window_too() {
+    let (mut window, messages) = start();
+    pop_out(&mut window, &a_session("a"));
+    let shell = json!({ "k": "shell", "id": "sh1", "command": "sleep 60" });
+    hears(&mut window, &json!({ "t": "log", "sessionId": "a", "events": [{ "seq": 1, "at": 1, "ev": shell }] }));
+    messages.try_iter().for_each(drop);
+    types(&mut window, "session:a", Key::Escape, Mods::NONE);
+    assert_eq!(sent(&messages, "stopShell"), [json!({ "t": "stopShell", "sessionId": "a", "shellId": "sh1" })]);
+}

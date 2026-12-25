@@ -19,14 +19,15 @@ use atrium_core::state::layout::stack::{FOCUS_TILING as TILING, max_columns};
 use atrium_core::state::layout::windows::{Axis, Edge, Guide, clamp_box, resize_box, snap_resize};
 use atrium_core::state::layout::{Point, Rect, starts_drag};
 use atrium_core::state::{Change, layout};
-use rune::{Anim, Cursor, Curve, Cx, Drag, Easing, El, Phase, PointerButton, PointerEvent, Shadow, Tx, col, el};
+use rune::{Anim, Cursor, Curve, Cx, Drag, Easing, El, Phase, PointerButton, PointerEvent, Shadow, Tx, col, el, row};
 use serde_json::{Value, json};
 
 pub use self::handles::handles;
 pub use self::scene::movable;
-use self::scene::{Carry, LAUNCHER, Scene, is_docked, to_fractions, wide};
+use self::scene::{Carry, LAUNCHER, Scene, asking, is_docked, to_fractions, wide};
 use crate::screens::new_session::NewSession;
 use crate::screens::window::session::SessionWindow;
+use crate::screens::window::tabs;
 use crate::theme::sizes;
 use crate::{Atrium, Panel, Place};
 
@@ -407,6 +408,20 @@ impl Stack {
     }
 }
 
+impl Stack {
+    /// In tabs, a new session is asked for in the window in use, in a tab of its own: over that window, with its bar.
+    fn asked_in(app: &Atrium, scene: &Scene, id: &str, cx: &mut Cx<Atrium>) -> El {
+        let c = &app.look.theme.colors;
+        let bar = row().w_full().h(48.0).pl(8.0).pr(10.0).items_center().child(tabs::bar(app, id, true, cx));
+        let bar = col().key("asked-in-bar").w_full().h(49.0).fill(c.work).child(bar).child(el().w_full().h(1.0).fill(c.tint_2));
+        // the launcher is a card of its own: its top corners and its edge are under the bar
+        let launcher = el().pin(Some(-1.0), Some(32.0), Some(-1.0), Some(-1.0)).child(NewSession::view(app, cx));
+        let page = el().w_full().h_full().child(launcher).child(bar);
+        let window = page.radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(sizes::BORDER, c.border);
+        placed(el(), scene.rect(id).unwrap_or(Rect { left: 0.0, top: 0.0, ..scene.area })).key(format!("asked-in-{id}")).paint_order(ZOOMED).child(window)
+    }
+}
+
 impl Place for Stack {
     fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         let me = &app.stack;
@@ -439,7 +454,10 @@ impl Place for Stack {
             // the others stay as they were left, out of sight
             // (so is what needs a place until the stack has one, at the very first frame)
             let hidden = !alone && (front.is_some() || !wide || me.area.is_none());
-            stack = stack.child(Self::slot(app, &scene, id, alone, cx).hidden(hidden));
+            stack = stack.child(Self::slot(app, &scene, id, alone, cx).hidden(hidden || asking(app) == Some(id)));
+        }
+        if let Some(id) = asking(app) {
+            stack = stack.child(Self::asked_in(app, &scene, id, cx));
         }
         let carried = me.carried();
         if carried.is_none() && movable(app) {

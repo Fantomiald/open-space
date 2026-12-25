@@ -39,6 +39,7 @@ use crate::screens::settings::main::Settings;
 use crate::screens::terminal::Terminal;
 use crate::screens::tools::ToolsPage;
 use crate::screens::window::stack::Stack;
+use crate::screens::window::tabs;
 use crate::theme::sizes;
 use crate::{
     Atrium, MAIN, Panel, Place,
@@ -292,10 +293,16 @@ fn sessions(app: &Atrium, width: f32, cx: &mut Cx<Atrium>) -> El {
             app.root.launching.set(true);
             side = side.child(folded_bar(app));
         }
-        let shown = if docked && !small { Stack::view(app, cx) } else { NewSession::view(app, cx) };
+        let shown = if docked && !small { Stack::view(app, cx) } else { none_open(app, cx) };
         room = room.child(side.child(col().w_full().grow(1.0).min_h(0.0).child(shown)));
     }
     room
+}
+
+/// The launcher, when no session is open, and the tabs closed lately in its corner.
+fn none_open(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    let closed = tabs::closed(app, cx).map(|closed| row().pin(None, Some(12.0), Some(16.0), None).child(closed));
+    el().w_full().h_full().child(NewSession::view(app, cx)).children(closed)
 }
 
 /// Over the launcher in a small window: back to the list.

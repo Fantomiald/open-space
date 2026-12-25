@@ -5,15 +5,13 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use atrium_core::protocol::{ClientMessage, Mod, Session, SessionState};
+use atrium_core::protocol::{Mod, Session};
 use atrium_core::rules::machines::machine_of;
 use atrium_core::rules::session_names::display_name;
-use atrium_core::state::desk::{self, PanelView};
+use atrium_core::state::desk;
 use atrium_core::state::layout::Size;
 use atrium_core::state::layout::out::{MOD_HEAD, OutTarget, out_key, out_size, parse_out};
-use atrium_core::state::list::labels::is_running;
 use atrium_core::state::store::Connection;
-use atrium_core::state::thread::feed::running_drawings;
 use atrium_core::state::{Change, State};
 use atrium_core::words::t;
 use rune::{CloseResponse, Cx, El, Key, KeyEvent, SharedWindowSpec, Tx, WindowHandle, col, row, text};
@@ -61,7 +59,7 @@ impl Place for Out {
         let Some(target) = cx.window_key().and_then(parse_out) else { return col() };
         app.out.headed.set(false);
         let body = match &target {
-            OutTarget::Session { session_id } => SessionWindow::of(app, session_id, cx),
+            OutTarget::Session { session_id } => SessionWindow::of(app, app.state.desk.ui().alone(session_id), cx),
             OutTarget::Mod { mod_id } => mods::window(app, mod_id, cx),
             OutTarget::Browser { session_id, .. } => Browser::of(app, session_id, cx),
         };
@@ -97,6 +95,20 @@ impl Place for Out {
 /// The session a window is of, from its key.
 pub fn session_of(window: Option<&str>) -> Option<&str> {
     window?.strip_prefix("session:")
+}
+
+/// The session a window of its own shows: the one it is of, or the agent of its run it went to.
+pub fn shown_in<'a>(app: &'a Atrium, window: Option<&'a str>) -> Option<&'a str> {
+    session_of(window).map(|id| app.state.desk.ui().alone(id))
+}
+
+/// A pipeline's window goes to one of its sessions, or back to what they say together (`to` none): the window `tx` is in.
+pub fn team_tab(app: &mut Atrium, run: &str, from: &str, to: Option<&str>, lead: &str, tx: &mut Tx) {
+    let window = session_of(tx.window_key()).map(str::to_owned);
+    app.act(tx, |desk| match window {
+        Some(window) => desk.team_tab_alone(run, &window, to, lead),
+        None => desk.team_tab(run, from, to, lead),
+    });
 }
 
 /// Opens a window for a session that is shown, the main one left as it is. `Click::pop_out` takes it out of there.
@@ -251,6 +263,7 @@ fn follow(app: &mut Atrium, key: &str, tx: &mut Tx) -> bool {
         opened.title = title;
     }
     let OutTarget::Session { session_id } = &target else { return false };
+    let session_id = &app.state.desk.ui().alone(session_id).to_owned();
     let last = session(&app.state, session_id).map_or(0, |session| session.last_seq);
     if app.out.front.as_deref() != Some(key) || app.state.store.connection() != Connection::Live || app.state.store.seen().get(session_id).copied().unwrap_or(0) >= last {
         return false;
@@ -316,30 +329,10 @@ fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     taken || (event.key == Key::Escape && escape(app, tx))
 }
 
-/// As in the main window: back to the conversation from another view, then the session at work is interrupted.
+/// What Escape does to the session shown, as in the main window.
 fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
-    let Some(session) = session_of(tx.window_key()).and_then(|id| session(&app.state, id)) else { return false };
-    let id = session.id.clone();
-    let in_files = tx.focused_path().is_some_and(|path| path.contains("files"));
-    let drawings = running_drawings(session);
-    let messages: Vec<ClientMessage> = if app.state.store.aside(&id).is_some() {
-        vec![ClientMessage::AsideClose { session_id: id }]
-    } else if app.state.desk.ui().panel(&id) != PanelView::Thread && !in_files {
-        app.act(tx, |desk| desk.set_panel(&id, PanelView::Thread));
-        return true;
-    } else if !drawings.is_empty() {
-        drawings.into_iter().map(|worker_id| ClientMessage::StopWorker { session_id: id.clone(), worker_id }).collect()
-    } else if is_running(session) && session.state != SessionState::Starting {
-        vec![ClientMessage::Interrupt { session_id: id }]
-    } else {
-        return false;
-    };
-    app.act(tx, |desk| {
-        for message in &messages {
-            desk.send(message);
-        }
-    });
-    true
+    let Some(id) = shown_in(app, tx.window_key()).map(str::to_owned) else { return false };
+    crate::keys::stop(app, &id, tx)
 }
 
 /// What a window of its own has in its corner. The head of a session, a mod or a browser calls it when it is drawn in

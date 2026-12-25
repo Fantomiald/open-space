@@ -1,22 +1,650 @@
 //! The sessions open as tabs (`src/command/OpenTabs.tsx`): the bar of a window, and those closed lately.
+//!
+//! What it shows is worked out in `plan`; the rules of the tabs are `atrium_core::state::tabs`.
 
-use rune::{Cx, El, el};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::Duration;
 
-use crate::{Atrium, Place};
+use atrium_core::protocol::ClientMessage;
+use atrium_core::rules::js;
+use atrium_core::rules::session_names::display_name;
+use atrium_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
+use atrium_core::state::desk::{self, NewSessionDraft, TeamView, ToastKind};
+use atrium_core::state::list::labels::status_label;
+use atrium_core::state::list::queue::is_working;
+use atrium_core::state::list::status::most_telling;
+use atrium_core::state::{Change, tabs as rules};
+use atrium_core::words::t;
+use rune::{Cursor, Cx, DragPayload, El, Key, KeyEvent, PayloadDragOutcome, PayloadHover, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune_kit::headless;
+use serde_json::json;
 
-/// What the bars keep: the menu open, the tab dragged, the room each has.
+use self::plan::{Face, Plan, Section, face, find};
+use crate::kit::buttons::icon_button;
+use crate::kit::digits;
+use crate::kit::fields::Field;
+use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
+use crate::screens::shared::marks::status_mark;
+use crate::screens::window::session::{last_there, machine_words};
+use crate::screens::{notices, questions};
+use crate::theme::{Theme, sizes};
+use crate::{Atrium, MAIN, Place, icons};
+
+mod menu;
+mod plan;
+#[cfg(test)]
+mod tests;
+
+/// How high the bar is, and a tab in it.
+pub const HEIGHT: f32 = 32.0;
+const TAB: f32 = 26.0;
+const RADIUS: f32 = 7.0;
+/// How wide the list of the tabs is.
+const LIST: f32 = 300.0;
+/// The most letters of a name.
+const NAME_MAX: usize = 40;
+
+/// What the bars keep.
 #[derive(Default)]
-pub struct TabBar {}
+pub struct TabBar {
+    /// how wide each bar is, by the session its window shows
+    rooms: HashMap<String, f64>,
+    /// how wide one was last: another tab shown has a bar of its own, which starts from there
+    last: f64,
+    /// where each tab was last laid out, in its window: left and right
+    places: RefCell<HashMap<String, (f32, f32)>>,
+    /// the tab carried by hand
+    carried: Option<String>,
+    over: Option<Spot>,
+    /// the tab being renamed, and what is typed
+    rename: Option<Box<(String, TextEdit)>>,
+    /// the text of a name field that is closing: Rune asks for it once more
+    blank: Box<TextEdit>,
+}
 
-impl Place for TabBar {}
+/// Where the tab carried would land.
+#[derive(Clone, PartialEq)]
+struct Spot {
+    /// the session of the bar under the pointer
+    bar: String,
+    /// beside this tab; none: after them all
+    tab: Option<String>,
+    after: bool,
+}
+
+/// A tab carried: its session.
+struct Carried(String);
+
+impl TabBar {
+    fn room(&self, session: &str) -> f64 {
+        self.rooms.get(session).copied().unwrap_or(self.last)
+    }
+}
+
+impl Place for TabBar {
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        match change {
+            Change::Desk(desk::Change::WentOn(id)) => {
+                focus_session(app, id, tx);
+                notices::went_on(app, id);
+            }
+            Change::Desk(desk::Change::Shown) => {
+                let shown = app.state.desk.shown();
+                app.tab_bar.rooms.retain(|id, _| shown.contains(id));
+            }
+            Change::Desk(desk::Change::Tabs) => {
+                // a tab gone is no longer renamed, nor a place to land
+                let tabs = app.state.desk.tabs();
+                app.tab_bar.places.borrow_mut().retain(|id, _| tabs.group_of(id).is_some());
+                app.tab_bar.rename = app.tab_bar.rename.take().filter(|named| tabs.group_of(&named.0).is_some());
+            }
+            _ => {}
+        }
+    }
+
+    /// The next session waiting comes a moment after an answer, when the settings say so.
+    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+        if tx.window_key().is_some_and(|key| key != MAIN) {
+            return false;
+        }
+        let Some(at) = app.state.desk.go_on_at() else { return false };
+        let now = notices::wall_now();
+        if now < at {
+            tx.wake_after(Duration::from_secs_f64((at - now) / 1000.0));
+            return false;
+        }
+        let effects = app.state.go_on(now, tx.text_focused());
+        app.apply(effects, tx);
+        true
+    }
+}
+
+/// The keyboard goes to a session just shown: to the question it asks, else to its message box.
+pub fn focus_session(app: &Atrium, id: &str, tx: &mut Tx) {
+    let Some(session) = find(app, id) else { return };
+    let asks = |session: &&atrium_core::protocol::Session| session.permissions.first().is_some_and(|prompt| prompt.questions.is_some());
+    let runs = &app.state.teams.pipelines().runs;
+    let room = session.team.as_ref().filter(|team| app.state.desk.ui().team_view(&team.run_id) == TeamView::Salon && runs.iter().any(|run| run.id == team.run_id));
+    let of_room = |each: &&atrium_core::protocol::Session| match room {
+        Some(room) => each.team.as_ref().is_some_and(|team| team.run_id == room.run_id),
+        None => each.id == id,
+    };
+    let scope = format!("s-{}", room.map_or(id, |room| &room.run_id));
+    let field = app.state.sessions().iter().filter(of_room).find(asks).map_or_else(|| "message".to_owned(), |session| questions::key(&session.id));
+    tx.focus_when_shown_in(scope, field, false);
+}
+
+/// The key of the button of a tab.
+fn key_of(id: &str) -> String {
+    format!("open-tab-{id}-name")
+}
+
+/// The keyboard goes on from a tab, the one shown by default: the bar is another one once another session shows.
+fn focus_tab(app: &Atrium, id: Option<&str>, tx: &mut Tx) {
+    if let Some(id) = id.or(app.state.opened()) {
+        tx.focus_when_shown(key_of(id), tx.by_keys());
+    }
+}
+
+/// The first time a tab of a session at work closes, the user learns that it goes on.
+fn close_tabs(app: &mut Atrium, ids: &[String], tx: &mut Tx) {
+    let running = ids.iter().filter_map(|id| find(app, id)).find(|session| is_working(session));
+    let told = running.map(|session| (t().focus.open_tabs.goes_on)(display_name(&session.name, session.title.as_deref())));
+    let told = told.filter(|_| app.state.desk.kept("tab-close-told").and_then(serde_json::Value::as_bool) != Some(true));
+    app.act(tx, |desk| {
+        desk.close_tabs(ids);
+        if let Some(told) = told {
+            desk.keep("tab-close-told", json!(true));
+            desk.toast(ToastKind::Info, &told);
+        }
+    });
+}
+
+/// Closes a tab, and the keyboard goes on from the one beside it.
+fn close_one(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let order = bar_of(app, id).map(|session| Plan::of(app, &session, false, app.tab_bar.room(&session)).order).unwrap_or_default();
+    let next = rules::neighbour(&order, id).filter(|_| !app.state.desk.shown().iter().any(|shown| shown == id));
+    close_tabs(app, &[id.to_owned()], tx);
+    focus_tab(app, next.as_deref(), tx);
+}
+
+/// The session shown by the window a tab is in.
+fn bar_of(app: &Atrium, id: &str) -> Option<String> {
+    let group = app.state.desk.tabs().group_of(id)?;
+    group.iter().find(|tab| app.state.desk.shown().contains(tab)).cloned()
+}
+
+/// Goes to a tab. Pressed with the pointer, it hands the keyboard to its session; with the keys, it keeps it.
+fn show(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    app.show(id, tx);
+    follow_press(app, id, tx);
+}
+
+fn follow_press(app: &Atrium, id: &str, tx: &mut Tx) {
+    if tx.by_keys() { focus_tab(app, Some(id), tx) } else { focus_session(app, id, tx) }
+}
+
+/// Its name in a field, in its place; a tab with no room in the bar is shown first.
+fn rename(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let Some(session) = find(app, id) else { return };
+    let mut edit = TextEdit::new(js::head(display_name(&session.name, session.title.as_deref()), NAME_MAX));
+    let end = edit.text.len();
+    edit.set_selection(0, end);
+    let shown = bar_of(app, id);
+    if shown.is_none_or(|bar| !Plan::of(app, &bar, false, app.tab_bar.room(&bar)).order.iter().any(|tab| tab == id)) {
+        app.act(tx, |desk| desk.open_tab(id, true));
+    }
+    app.tab_bar.rename = Some(Box::new((id.to_owned(), edit)));
+    tx.focus_when_shown(format!("open-tab-{id}-rename"), false);
+}
+
+/// Sends the name typed; not sent, it is said, and what was typed stays.
+fn send_name(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
+    let Some(typed) = app.tab_bar.rename.as_ref().filter(|named| named.0 == id).map(|named| js::head(js::trim(&named.1.text), NAME_MAX)) else { return false };
+    let same = typed.is_empty() || find(app, id).is_none_or(|session| js::head(display_name(&session.name, session.title.as_deref()), NAME_MAX) == typed);
+    let done = same || app.act(tx, |desk| desk.send(&ClientMessage::Rename { session_id: id.to_owned(), name: typed }));
+    if done {
+        app.tab_bar.rename = None;
+    }
+    done
+}
+
+fn name_field(id: &str, edit: &TextEdit, theme: &Theme) -> El {
+    let [edited, sent, left, keys] = [(); 4].map(|()| id.to_owned());
+    let field = Field::new(format!("open-tab-{id}-rename"), t().session.detail.new_name, edit)
+        .on_edit(move |app: &mut Atrium| {
+            let me = &mut app.tab_bar;
+            me.rename.as_mut().filter(|named| named.0 == edited).map_or(&mut *me.blank, |named| &mut named.1)
+        })
+        .on_submit(move |app: &mut Atrium, tx: &mut Tx| {
+            if send_name(app, &sent, tx) {
+                focus_tab(app, Some(&sent), tx);
+            }
+        })
+        .on_blur(move |app: &mut Atrium, tx: &mut Tx| {
+            send_name(app, &left, tx);
+        })
+        .on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+            // during a composition, Escape is its own
+            let composing = app.tab_bar.rename.as_ref().is_some_and(|named| named.1.preedit().is_some());
+            let leaves = event.key == Key::Escape && !composing;
+            if leaves {
+                app.tab_bar.rename = None;
+                focus_tab(app, Some(&keys), tx);
+            }
+            leaves
+        });
+    col().w_full().h(TAB).justify_center().child(field.build(theme))
+}
+
+/// Whether the tab carried can land beside this one: in its own window it keeps to its section, as the list has it.
+fn lands(app: &Atrium, bar: &str, carried: &str, on: Option<&str>) -> bool {
+    let Some(on) = on else { return true };
+    let group = app.state.desk.tabs().group_of(bar).unwrap_or_default();
+    let of = |id: &str| app.state.tab_sections(group).into_iter().position(|section| section.ids.iter().any(|each| each == id));
+    !group.iter().any(|id| id == carried) || of(carried) == of(on)
+}
+
+/// Where a tab carried over a bar would land: beside the tab under the pointer, or the nearest one from a gap; last past
+/// them all.
+fn spot_at(app: &Atrium, bar: &str, x: f32) -> Spot {
+    let places = app.tab_bar.places.borrow();
+    let order = Plan::of(app, bar, false, app.tab_bar.room(bar)).order;
+    let tabs: Vec<_> = order.iter().filter_map(|id| Some((id, *places.get(id)?))).collect();
+    let away = |(left, right): (f32, f32)| (left - x).max(x - right).max(0.0);
+    let nearest = tabs.iter().filter(|_| tabs.iter().any(|(_, (_, right))| x <= *right)).min_by(|(_, a), (_, b)| away(*a).total_cmp(&away(*b)));
+    let (tab, after) = nearest.map_or((None, false), |(id, (left, right))| (Some((*id).clone()), x > f32::midpoint(*left, *right)));
+    Spot { bar: bar.to_owned(), tab, after }
+}
+
+fn carry_over(app: &mut Atrium, bar: &str, hover: &PayloadHover) {
+    let spot = hover.point().map(|at| spot_at(app, bar, at.window_x));
+    let spot = spot.filter(|spot| hover.downcast_ref::<Carried>().is_some_and(|Carried(id)| lands(app, bar, id, spot.tab.as_deref())));
+    if spot.is_some() || app.tab_bar.over.as_ref().is_some_and(|over| over.bar == bar) {
+        app.tab_bar.over = spot;
+    }
+}
+
+fn let_go(app: &mut Atrium, bar: &str, carried: &str, x: f32, tx: &mut Tx) {
+    let Spot { tab, after, .. } = spot_at(app, bar, x);
+    if !lands(app, bar, carried, tab.as_deref()) {
+        return;
+    }
+    let group = app.state.desk.tabs().group_of(bar).unwrap_or_default();
+    let before = match &tab {
+        Some(tab) if after => group.iter().skip_while(|id| *id != tab).nth(1).cloned(),
+        _ => tab,
+    };
+    app.act(tx, |desk| desk.move_tab(carried, bar, before.as_deref()));
+}
 
 /// The bar of the window that shows `session`, in the place of its title. `adding`: a new session is being asked for in
 /// that window, and has a tab of its own. Drawn only while the sessions are in tabs.
-pub fn bar(_: &Atrium, _session: &str, _adding: bool, _: &mut Cx<Atrium>) -> El {
-    el()
+pub fn bar(app: &Atrium, session: &str, adding: bool, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let words = &t().focus.open_tabs;
+    let plan = Plan::of(app, session, adding, app.tab_bar.room(session));
+    let sized = session.to_owned();
+    let stop = plan.current.as_ref().or(plan.order.first()).map(|id| key_of(id)).unwrap_or_default();
+    let mut bar = row()
+        .key(format!("open-tabs-{session}"))
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .h(HEIGHT)
+        .gap(6.0)
+        .items_center()
+        .focus_group()
+        // showing a tab reads it, which would take it out of what waits: Enter does
+        .no_focus_follows()
+        .focus_group_active(stop)
+        .on_layout(move |app: &mut Atrium, [_, _, width, _]: [f32; 4]| {
+            // a width of 0 is a window out of sight
+            if width > 0.0 {
+                app.tab_bar.last = f64::from(width);
+                app.tab_bar.rooms.insert(sized.clone(), f64::from(width));
+            }
+        });
+    let mut gap: f32 = 0.0;
+    for section in &plan.sections {
+        let Some(tray) = tray(app, &plan, section, cx) else { continue };
+        bar = bar.child(tray.ml(gap));
+        gap = 2.0;
+    }
+    if !plan.hidden.is_empty() {
+        bar = bar.child(more(session, &plan, theme));
+    }
+    if app.tab_bar.over.as_ref().is_some_and(|over| over.bar == session && over.tab.is_none()) {
+        bar = bar.child(drop_line(theme));
+    }
+    if adding {
+        bar = bar.child(new_tab(theme));
+    } else {
+        let plus =
+            icon_button(format!("open-tabs-add-{session}"), t().focus.new_session, muted(icons::plus(), theme)).help((words.add)(&shortcut(app, ShortcutAction::NewSession)));
+        let plus = plus.on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default()))));
+        bar = bar.child(plus.build(theme).size(28.0, 28.0).focus_group_item(false));
+    }
+    bar.children(closed_button(app, session))
+}
+
+/// Over a window while a tab is carried: where its bar takes it. It is drawn last, over what takes the files dropped
+/// anywhere in the window.
+pub fn landing(app: &Atrium, session: &str) -> Option<El> {
+    app.tab_bar.carried.as_ref().filter(|_| app.state.desk.tabbed())?;
+    let (hovered, dropped) = (session.to_owned(), session.to_owned());
+    let place = el().key(format!("tab-landing-{session}")).absolute(0.0, 0.0).w(app.tab_bar.room(session) as f32 + 8.0).h(HEIGHT + 20.0).a11y_hidden();
+    let place = place.accepts_payload(|_: &Atrium, payload: &DragPayload| payload.downcast_ref::<Carried>().is_some());
+    let place = place.on_payload_hover(move |app: &mut Atrium, hover: &PayloadHover, _: &mut Tx| carry_over(app, &hovered, hover));
+    Some(place.on_payload_drop(move |app: &mut Atrium, payload: &DragPayload, at, tx: &mut Tx| {
+        if let Some(Carried(id)) = payload.downcast_ref::<Carried>() {
+            let_go(app, &dropped, id, at.window_x, tx);
+        }
+    }))
 }
 
 /// The tabs closed lately, under the new session when none is open; none while the sessions are in windows.
-pub fn closed(_: &Atrium, _: &mut Cx<Atrium>) -> Option<El> {
-    None
+pub fn closed(app: &Atrium, _: &mut Cx<Atrium>) -> Option<El> {
+    closed_button(app, "none").filter(|_| app.state.desk.tabbed())
+}
+
+/// The keys of an action, as the user set them.
+fn shortcut(app: &Atrium, action: ShortcutAction) -> String {
+    let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
+    let mac = cfg!(target_os = "macos");
+    let platform = atrium_core::help::platform::modifier;
+    let names = KeyNames { r#mod: platform(mac).into(), alt: atrium_core::help::platform::option(mac).into(), shift: atrium_core::help::platform::shift(mac).into(), mac };
+    let keys = resolve_shortcuts(&own).get(action.as_str()).map(|combo| combo_keys(combo, &names)).unwrap_or_default();
+    keys.join(if mac { "" } else { "+" })
+}
+
+fn muted(icon: El, theme: &Theme) -> El {
+    row().center().child(icons::sized(icon, sizes::ICON_SM).color(theme.colors.text_muted).group_color(theme.colors.text))
+}
+
+/// The state of several tabs that says the most.
+fn together(key: &str, tabs: &[&Face], theme: &Theme) -> Option<El> {
+    let status = most_telling(tabs.iter().map(|tab| tab.status))?;
+    Some(status_mark(key, status, status_label(status), theme))
+}
+
+fn drop_line(theme: &Theme) -> El {
+    el().w(2.0).h(20.0).radius(1.0).fill(theme.colors.text).inert().a11y_hidden()
+}
+
+fn tray_ground(theme: &Theme) -> El {
+    let c = &theme.colors;
+    let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_1, inset: true };
+    row().h(HEIGHT).padding(3.0).gap(2.0).items_center().radius(10.0).fill(c.shade_2).box_shadow(edge)
+}
+
+fn tab_ground(theme: &Theme, shown: bool) -> El {
+    let c = &theme.colors;
+    let ground = row().h(TAB).items_center().radius(RADIUS).hover_group();
+    if !shown {
+        return ground.hover_fill(c.tint_1);
+    }
+    let edge = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: c.tint_2, inset: true };
+    ground.fill(c.tab_raised).box_shadow(edge).box_shadow(Shadow { y: 1.0, blur: 3.0, color: c.shade_3, inset: false, ..edge })
+}
+
+fn name(words: &str, shown: bool, slanted: bool, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let font = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM);
+    let words = text(words.to_owned()).font(if slanted { font.italic() } else { font }).color(if shown { c.text } else { c.text_muted });
+    let words = if shown { words } else { words.group_color(c.text_secondary) };
+    words.truncate().grow(1.0).shrink().min_w(0.0)
+}
+
+/// The tabs of a section, and its name, which folds them.
+fn tray(app: &Atrium, plan: &Plan, section: &Section, cx: &mut Cx<Atrium>) -> Option<El> {
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let words = &t().focus.open_tabs;
+    let inside = plan.in_bar(section);
+    if inside.is_empty() && !section.folded {
+        return None;
+    }
+    let mut tray = tray_ground(theme).key(format!("tab-tray-{}", section.key)).shrink().min_w(plan.least(section) as f32);
+    if let Some(called) = &section.name {
+        let away: Vec<&Face> = section.tabs.iter().filter(|tab| !plan.order.contains(&tab.id)).collect();
+        let chevron = if section.folded { icons::chevron_right() } else { icons::chevron_down() };
+        let small = |size: f32, words: String| text(words).font(TextStyle::new(size, sizes::MEDIUM)).color(c.text_muted).group_color(c.text);
+        let mut face = row()
+            .key(format!("tab-section-{}", section.key))
+            .h(TAB)
+            .min_w(40.0)
+            .shrink()
+            .px(6.0)
+            .gap(4.0)
+            .items_center()
+            .radius(RADIUS)
+            .hover_group()
+            .hover_fill(c.tint_1)
+            .cursor(Cursor::Pointer)
+            .focus_ring(2.0, -2.0, c.focus)
+            .help(if section.folded { (words.unfold)(called) } else { (words.fold)(called) })
+            .child(icons::sized(chevron, sizes::ICON_XS).color(c.text_muted).group_color(c.text))
+            .child(small(sizes::TEXT_XS, called.clone()).truncate().shrink().min_w(0.0).max_w(140.0));
+        let mut said = called.clone();
+        if section.folded && !away.is_empty() {
+            face = face.child(digits(small(sizes::TEXT_2XS, away.len().to_string()))).children(together(&format!("tab-section-{}-state", section.key), &away, theme));
+            said = format!("{said}, {}", away.len());
+        }
+        let folded = section.key.clone();
+        let button = headless::Button::new(face).label(said).on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.fold_tabs(&folded)));
+        tray = tray.child(button.build().expanded(!section.folded).focus_group_item(false).on_double_press(|_: &mut Atrium, _: &mut Tx| {}));
+    }
+    if inside.is_empty() {
+        return Some(tray);
+    }
+    let mut list = row()
+        .role("tablist")
+        .label(section.name.clone().unwrap_or_else(|| words.label.to_owned()))
+        .shrink_by(40_000.0)
+        .min_w(plan.least_tabs(section) as f32)
+        .gap(2.0)
+        .items_center();
+    let mut before = true;
+    for face in inside {
+        let shown = plan.current.as_ref() == Some(&face.id);
+        list = list.child(tab(app, plan, face, !(before || shown), cx));
+        before = shown;
+    }
+    Some(tray.child(list))
+}
+
+/// What a tab says to who does not see it, or points at it: its name, its state, its computer, what is left in it.
+fn said(app: &Atrium, face: &Face, now: i64) -> (Vec<String>, Option<String>) {
+    let words = &t().focus.open_tabs;
+    let session = find(app, &face.id);
+    let format = app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref());
+    let machine =
+        session.and_then(|session| app.state.store.machine(session.machine.as_deref()?)).map(|machine| machine_words(&machine.listed, last_there(&machine.listed, now, format)));
+    let parts = [Some(face.name.clone()), face.status.map(|_| face.state.clone()), machine, face.draft.then(|| words.draft.to_owned())];
+    (parts.into_iter().flatten().collect(), face.preview.then(|| words.preview.to_owned()))
+}
+
+/// `apart`: a line tells it from the one before.
+fn tab(app: &Atrium, plan: &Plan, face: &Face, apart: bool, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let words = &t().focus.open_tabs;
+    let id = &face.id;
+    let shown = plan.current.as_ref() == Some(id);
+    let laid = id.clone();
+    let mut ground = tab_ground(theme, shown)
+        .min_w(plan.needed(face) as f32)
+        .max_w(plan::MAX_TAB as f32)
+        // the one shown gives way last, and the names of the sections after every tab
+        .shrink_by(if shown { 1000.0 } else { 40_000.0 })
+        .on_layout_tx(move |app: &mut Atrium, [left, _, width, _]: [f32; 4], tx: &mut Tx| {
+            app.tab_bar.places.borrow_mut().insert(laid.clone(), (left, left + width));
+            tx.live_only();
+        });
+    if apart {
+        ground = ground.child(el().absolute(-1.5, 7.0).w(1.0).h(12.0).fill(c.tint_3).inert().a11y_hidden());
+    }
+    if let Some(named) = app.tab_bar.rename.as_ref().filter(|named| named.0 == *id) {
+        return ground.key(format!("open-tab-{id}")).child(name_field(id, &named.1, theme));
+    }
+    if app.tab_bar.carried.as_ref() == Some(id) {
+        ground = ground.opacity(0.35);
+    }
+
+    let (parts, preview) = said(app, face, cx.unix_ms());
+    let hint: Vec<String> = parts.iter().cloned().chain(preview.as_ref().map(|_| words.preview_hint.to_owned())).collect();
+    let label: Vec<String> = parts.into_iter().chain(preview).collect();
+    let mut body = row().key(key_of(id)).w_full().h_full().min_w(0.0).pl(10.0).pr(if shown { 26.0 } else { 10.0 }).gap(6.0).items_center().radius(RADIUS);
+    body = body.cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).help(hint.join(" · "));
+    body = body.children(face.status.map(|status| status_mark(&format!("open-tab-{id}-state"), status, &face.state, theme)));
+    body = body.child(name(&face.name, shown, face.preview, theme));
+    if face.draft {
+        let pencil = icons::sized(icons::pencil(), sizes::ICON_XS).color(c.text_muted);
+        body = body.child(el().key(format!("open-tab-{id}-draft")).ml(4.0).role("img").label(words.draft).child(pencil));
+    }
+    let [pressed, kept, keys, start] = [(); 4].map(|()| id.clone());
+    let button = headless::Button::new(body).label(label.join(", ")).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        if tx.mods().cmd || tx.mods().ctrl {
+            app.act(tx, |desk| desk.toggle_open(&pressed));
+        } else {
+            show(app, &pressed, tx);
+        }
+    });
+    let button = button
+        .build()
+        .role("tab")
+        .a11y_selected(shown)
+        .shortcut_hint("Delete")
+        .on_double_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.keep_tab(&kept)))
+        .chain_on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+            let closes = event.key == Key::Delete && event.mods == rune::Mods::default();
+            if closes {
+                close_one(app, &keys, tx);
+            }
+            closes
+        })
+        .drag_payload(Carried(id.clone()))
+        .on_payload_drag_start(move |app: &mut Atrium, _, _: &mut Tx| app.tab_bar.carried = Some(start.clone()))
+        .on_payload_drag_end(|app: &mut Atrium, _: PayloadDragOutcome, _: &mut Tx| (app.tab_bar.carried, app.tab_bar.over) = (None, None));
+
+    let wheel = id.clone();
+    let mut whole =
+        ground.child(button).child(cross(id, &face.name, shown, theme)).on_middle_press(move |app: &mut Atrium, tx: &mut Tx| close_tabs(app, std::slice::from_ref(&wheel), tx));
+    if let Some(over) = app.tab_bar.over.as_ref().filter(|over| over.tab.as_ref() == Some(id)) {
+        let line = drop_line(theme);
+        whole = whole.child(if over.after { line.pin(None, Some(3.0), Some(-2.0), None) } else { line.pin(Some(-2.0), Some(3.0), None, None) });
+    }
+    let menu = id.clone();
+    context_menu(format!("open-tab-{id}"), whole, move |app| menu::of(app, &menu))
+}
+
+fn cross(id: &str, called: &str, shown: bool, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let words = &t().focus.open_tabs;
+    let icon = icons::sized(icons::close(), sizes::ICON_XS).color(c.text_muted);
+    let mut body = row().key(format!("open-tab-{id}-close")).size(18.0, 18.0).center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).help(words.close);
+    body = if shown { body.hover_fill(c.tint_4) } else { body.fill(c.work.mix(c.text, 0.12)).hover_fill(c.work.mix(c.text, 0.2)).group_opacity(0.0, 1.0) };
+    let closed = id.to_owned();
+    let cross = headless::Button::new(body.child(icon)).label((words.close_one)(called)).on_press(move |app: &mut Atrium, tx: &mut Tx| close_one(app, &closed, tx));
+    // Delete does it from the keyboard
+    cross.build().focusable(false).pin(None, Some(4.0), Some(4.0), None)
+}
+
+/// The tab of the session being asked for.
+fn new_tab(theme: &Theme) -> El {
+    let words = &t().focus.open_tabs;
+    let called = t().focus.new_session;
+    let icon = icons::sized(icons::close(), sizes::ICON_XS).color(theme.colors.text_muted);
+    let cross = row().key("open-tab-new-close").size(18.0, 18.0).center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).hover_fill(theme.colors.tint_4);
+    let cross = cross.focus_ring(2.0, 0.0, theme.colors.focus).help(words.close).child(icon);
+    let cross = headless::Button::new(cross).label((words.close_one)(called)).on_press(|app: &mut Atrium, tx: &mut Tx| {
+        app.act(tx, |desk| desk.close_launcher());
+        focus_tab(app, None, tx);
+    });
+    let tab = tab_ground(theme, true).key("open-tab-new").pl(10.0).pr(4.0).gap(6.0).child(name(called, true, false, theme)).child(cross.build().focus_group_item(false));
+    tray_ground(theme).shrink_by(0.0).child(tab)
+}
+
+/// A tab in a list: its state, its name, its computer and its folder. Its own menu opens over it.
+fn listed(app: &Atrium, face: &Face, key: String, return_to: &str) -> Item {
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let session = find(app, &face.id);
+    let machine = session.and_then(|session| app.state.store.machine(session.machine.as_deref()?)).map(|machine| &machine.listed);
+    let away = machine.is_some_and(|machine| machine.state == atrium_core::protocol::MachineState::Offline);
+    let folder = session.filter(|_| !away).and_then(|session| session.cwd.split(['/', '\\']).rfind(|part| !part.is_empty()));
+    let beside: Vec<&str> = machine.map(|machine| machine.name.as_str()).into_iter().chain(folder).collect();
+    let mark = match face.status {
+        Some(status) => status_mark(&format!("{key}-state"), status, &face.state, theme),
+        None => el().size(sizes::ICON_SM, sizes::ICON_SM).center().child(el().size(7.0, 7.0).radius(3.5).border(1.5, c.text_muted)),
+    };
+    let menu = face.id.clone();
+    let state = face.status.map(|_| face.state.clone());
+    let said: Vec<String> = [Some(face.name.clone()), state].into_iter().flatten().chain(beside.iter().map(|part| (*part).to_owned())).collect();
+    Item::new(face.name.clone()).key(key).mark(mark).said(said.join(", ")).badge(beside.join(" · ")).context(return_to.to_owned(), move |app| menu::of(app, &menu))
+}
+
+/// What there is no room for in the bar, behind how many they are.
+fn more(session: &str, plan: &Plan, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let words = &t().focus.open_tabs;
+    let hidden: Vec<&Face> = plan.sections.iter().flat_map(|section| &section.tabs).filter(|tab| plan.hidden.contains(&tab.id)).collect();
+    let count = hidden.len();
+    let label = (words.more)(count as f64);
+    let count = digits(text(format!("+{count}")).font(TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM))).color(c.text_muted).group_color(c.text);
+    let face = row().h(28.0).px(8.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).hover_group().hover_fill(c.tint_1).cursor(Cursor::Pointer);
+    let face = face.focus_ring(2.0, 0.0, c.focus).help(label.clone()).child(count).children(together(&format!("more-tabs-{session}-state"), &hidden, theme));
+    let (key, of) = (format!("more-tabs-{session}"), session.to_owned());
+    let adding = plan.current.is_none();
+    menu_under(key.clone(), headless::Button::new(face).label(label).build().focus_group_item(false), move |app| {
+        let words = &t().focus.open_tabs;
+        let plan = Plan::of(app, &of, adding, app.tab_bar.room(&of));
+        let mut menu = MenuItems::new((words.more)(plan.hidden.len() as f64)).min_width(LIST).max_width(LIST);
+        if plan.hidden.is_empty() {
+            return menu;
+        }
+        menu = menu.group_label(words.no_room);
+        for section in &plan.sections {
+            let tabs: Vec<&Face> = section.tabs.iter().filter(|tab| plan.hidden.contains(&tab.id)).collect();
+            if let Some(name) = section.name.as_ref().filter(|_| !tabs.is_empty()) {
+                menu = menu.group_label(name.clone());
+            }
+            for tab in tabs {
+                let id = tab.id.clone();
+                menu = menu.item(listed(app, tab, format!("more-{id}"), &format!("{key}-trigger")).on_select(move |app: &mut Atrium, tx| show(app, &id, tx)));
+            }
+        }
+        let quiet = menu::calm(app, &of, &of);
+        if quiet.is_empty() {
+            return menu;
+        }
+        menu.item(Item::new(words.close_all_calm).key("more-close-calm").icon(icons::close()).apart(true).on_select(move |app: &mut Atrium, tx| close_tabs(app, &quiet, tx)))
+    })
+}
+
+fn closed_button(app: &Atrium, session: &str) -> Option<El> {
+    if plan::closed(app).is_empty() {
+        return None;
+    }
+    let key = format!("closed-tabs-{session}");
+    let button = icon_button(key.clone(), t().focus.open_tabs.closed, muted(icons::history(), &app.look.theme)).build(&app.look.theme).size(28.0, 28.0);
+    let list = move |app: &Atrium| {
+        let words = &t().focus.open_tabs;
+        let menu = MenuItems::new(words.closed).min_width(LIST).max_width(LIST);
+        let ids = plan::closed(app);
+        if ids.is_empty() {
+            return menu;
+        }
+        ids.into_iter().fold(menu.group_label(words.closed), |menu, id| {
+            let Some(session) = find(app, &id) else { return menu };
+            let row = listed(app, &face(app, session, None), format!("closed-{id}"), &format!("{key}-trigger"));
+            menu.item(row.on_select(move |app: &mut Atrium, tx| {
+                app.act(tx, |desk| desk.open_tab(&id, true));
+                follow_press(app, &id, tx);
+            }))
+        })
+    };
+    Some(menu_under(format!("closed-tabs-{session}"), button.focus_group_item(false), list))
 }

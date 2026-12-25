@@ -57,8 +57,14 @@ fn area_size(area: Rect) -> Size {
     Size { width: area.width, height: area.height }
 }
 
-fn with_launcher(ui: &Ui, columns: &Columns, max: usize) -> Option<Columns> {
-    ui.launcher_open.then(|| add_to(columns, LAUNCHER, max, TILING)).flatten()
+/// In tabs it has none: it is asked for in the window in use, `asking`.
+fn with_launcher(ui: &Ui, tabbed: bool, columns: &Columns, max: usize) -> Option<Columns> {
+    (ui.launcher_open && !tabbed).then(|| add_to(columns, LAUNCHER, max, TILING)).flatten()
+}
+
+/// In tabs, the session in whose window a new one is being asked for.
+pub fn asking(app: &Atrium) -> Option<&str> {
+    app.state.opened().filter(|_| app.state.desk.ui().launcher_open && app.state.desk.tabbed())
 }
 
 pub fn is_docked(ui: &Ui, id: &str) -> bool {
@@ -73,12 +79,12 @@ pub fn wide(app: &Atrium) -> bool {
 /// Whether windows can be carried and resized: on a wide window, with none shown alone.
 pub fn movable(app: &Atrium) -> bool {
     let ui = app.state.desk.ui();
-    wide(app) && ui.zoomed.is_none() && (!ui.launcher_open || with_launcher(ui, &ui.columns, max_columns(app.stack.width(), TILING)).is_some())
+    wide(app) && ui.zoomed.is_none() && (!ui.launcher_open || app.state.desk.tabbed() || with_launcher(ui, false, &ui.columns, max_columns(app.stack.width(), TILING)).is_some())
 }
 
 impl Scene {
     pub fn of(app: &Atrium) -> Self {
-        let (ui, area) = (app.state.desk.ui(), app.stack.area());
+        let (ui, area, tabbed) = (app.state.desk.ui(), app.stack.area(), app.state.desk.tabbed());
         let max = max_columns(app.stack.width(), TILING);
         let size = area_size(area);
         let boxes = |columns: &Columns| grid_boxes(columns, ui.grid_sizes.as_ref(), size, TILING, FOCUS_GAP);
@@ -87,7 +93,7 @@ impl Scene {
 
         let carry = app.stack.carry.as_ref().and_then(|carry| Some((carry, carry.pointer?)));
         let docking = carry.and_then(|(_, pointer)| {
-            let grid = boxes(&with_launcher(ui, &ui.columns, max).unwrap_or_else(|| ui.columns.clone()));
+            let grid = boxes(&with_launcher(ui, tabbed, &ui.columns, max).unwrap_or_else(|| ui.columns.clone()));
             let places = ui.columns.iter().enumerate().flat_map(|(column, ids)| ids.iter().enumerate().map(move |(row, id)| (id, column, row)));
             let slots: Vec<Placed> = places.filter_map(|(id, column, row)| Some(Placed { id, column, row, rect: *grid.get(id)? })).collect();
             let inside = Point { x: pointer.x.max(1.0).min(size.width - 1.0), y: pointer.y.max(1.0).min(size.height - 1.0) };
@@ -99,8 +105,8 @@ impl Scene {
             _ => None,
         };
         let shown = preview.unwrap_or_else(|| ui.columns.clone());
-        let launched = with_launcher(ui, &shown, max);
-        let zoomed = if ui.launcher_open && launched.is_none() { Some(LAUNCHER.to_owned()) } else { ui.zoomed.clone() };
+        let launched = with_launcher(ui, tabbed, &shown, max);
+        let zoomed = if ui.launcher_open && !tabbed && launched.is_none() { Some(LAUNCHER.to_owned()) } else { ui.zoomed.clone() };
         let columns = launched.unwrap_or(shown);
         let grid = boxes(&columns);
 

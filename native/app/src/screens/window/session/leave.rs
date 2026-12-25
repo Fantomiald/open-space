@@ -22,7 +22,7 @@ pub struct Asked {
     leaving: Leaving,
 }
 
-pub(super) fn leave(app: &mut Atrium, id: &str, leaving: Leaving, tx: &mut Tx) {
+pub fn leave(app: &mut Atrium, id: &str, leaving: Leaving, tx: &mut Tx) {
     let Some(session) = super::find(app, id) else { return };
     if leaving == Leaving::Rest && background_work(session).is_empty() {
         send(app, id, &leaving.message(id), tx);

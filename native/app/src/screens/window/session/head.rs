@@ -25,6 +25,7 @@ use crate::screens::conversation::thread::Thread;
 use crate::screens::menus::{Item, SessionActions, session_context_menu, session_menu_under};
 use crate::screens::rail;
 use crate::screens::shared::marks::{can, machine_badge, session_pin, session_title};
+use crate::screens::window::tabs;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, Place, icons};
 
@@ -45,8 +46,16 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     // drawn without its menus: those are over the whole window
     let mut layer = vec![];
     let line = chips::line(app, shown, cx, &mut layer);
+    let in_tabs = app.state.desk.tabbed() && !shown.detached;
+    let mut under = false;
 
-    let mut first = row().w_full().h(sizes::HEIGHT).gap(sizes::SPACE_2).items_center().child(title(app, shown, cx));
+    let mut first = row()
+        .w_full()
+        .h(sizes::HEIGHT)
+        .gap(sizes::SPACE_2)
+        .items_center()
+        .children((!in_tabs).then(|| title(app, shown, cx)))
+        .children(in_tabs.then(|| untrusted(shown, theme)).flatten());
     first = first.children(machine_badge(&format!("machine-{id}"), shown.session, &app.state.store, false, theme, |machine| {
         last_there(machine, cx.unix_ms(), app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()))
     }));
@@ -60,24 +69,46 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let looks = tools::Looks { tight: narrow, under: low };
     let agents = if shown.run.is_none() { tools::agents(app, shown, looks, &mut layer) } else { None };
     let status = row().items_center().gap(if narrow { 0.0 } else { 2.0 }).children(agents).children(tools::git(app, id, looks));
-    if narrow {
+    if narrow && !in_tabs {
         // no room for the tags
         first = first.child(row().grow(1.0));
     } else {
         first = first.child(row().grow(1.0).min_w(0.0).child(rail::session_tags(app, id, cx)));
     }
     let mut rows = col().w_full().px(sizes::SPACE_3 + 2.0);
-    if two {
+    if in_tabs {
+        // what a session says of itself goes under the bar, only when it says something
+        let session = shown.session;
+        let tagged = session.tags.as_ref().is_some_and(|tags| !tags.is_empty()) || session.suggested_tag.is_some();
+        let said = shown.several && buttons > 0 || tagged || session.untrusted || session.machine.is_some() || line.is_some();
+        let named = shown.window.rename.as_ref().map(|edit| row().grow(1.0).child(row().w(320.0).max_w_full().child(name_field(id, edit).build(theme))));
+        let bar = row().w_full().h(tabs::HEIGHT).gap(sizes::SPACE_2).items_center().child(named.unwrap_or_else(|| tabs::bar(app, id, false, cx)));
+        let (beside, quick) = if shown.several { (None, Some(status)) } else { (Some(status), None) };
+        // the tab shown says its name to who sees it
+        let heading = el().absolute(0.0, 0.0).size(1.0, 1.0).role("heading").label(display_name(&session.name, session.title.as_deref()));
+        rows = col().w_full().pl(8.0).pr(4.0).child(heading).child(bar.children(beside).child(controls(app, shown)));
+        under = said;
+        if said {
+            let first = first.mt(4.0).pl(4.0).pr(6.0).children(line.map(|line| line.shrink())).children(quick);
+            rows = rows.child(if behind { first.opacity(BEHIND) } else { first });
+        }
+    } else if two {
         let second = row().w_full().h(sizes::HEIGHT).pl(20.0).gap(sizes::SPACE_1 + 2.0).items_center().children(line.map(|line| line.shrink())).child(status);
         rows = rows.child(first.child(controls(app, shown))).child(second);
     } else {
         rows = rows.child(first.children(line).child(status).child(controls(app, shown)));
     }
-    if behind {
+    // the tabs are as clear in every window
+    if behind && !in_tabs {
         rows = rows.opacity(BEHIND);
     }
 
-    let mut head = col().w_full().py(10.0).fill(if shown.several && shown.active { c.head_active } else { c.head }).child(rows);
+    let mut head = col()
+        .w_full()
+        .pt(if in_tabs { 8.0 } else { 10.0 })
+        .pb(if in_tabs && !under { 8.0 } else { 10.0 })
+        .fill(if shown.several && shown.active { c.head_active } else { c.head })
+        .child(rows);
     if let Some(why) = &shown.session.error {
         let ink = c.error;
         let words = text(why.clone()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(ink).wrap().shrink().min_w(0.0);
@@ -116,7 +147,7 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
 
 /// Since when a machine out of reach was last there: `state::list::machines::away_since` on the system's clock, whose time
 /// zone only the core's own library reads.
-fn last_there(machine: &Machine, now: i64, format: Option<&TimeFormat>) -> Option<String> {
+pub fn last_there(machine: &Machine, now: i64, format: Option<&TimeFormat>) -> Option<String> {
     if machine.state != MachineState::Offline {
         return None;
     }
@@ -130,6 +161,17 @@ fn last_there(machine: &Machine, now: i64, format: Option<&TimeFormat>) -> Optio
     }
     let (first, second) = if locale() == Locale::Fr { (at.day, at.month) } else { (at.month, at.day) };
     Some(format!("{first:02}/{second:02} {time}"))
+}
+
+/// A machine in words, with since when it is out of reach (`last_there`): "On Studio, offline since 14:02".
+pub fn machine_words(machine: &Machine, last_there: Option<String>) -> String {
+    let words = &t().session.machine;
+    let on = (words.on)(&machine.name);
+    match last_there {
+        Some(since) if since.is_empty() => format!("{on}, {}", words.offline),
+        Some(since) => format!("{on}, {}", (words.offline_since)(&since)),
+        None => on,
+    }
 }
 
 /// Its state, then its name, which a double click writes over.
@@ -169,11 +211,16 @@ fn title(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     if shown.window.width > NARROW {
         title = title.max_w_frac(0.45);
     }
-    if session.untrusted {
-        let shield = icons::sized(icons::shield_off(), sizes::ICON_SM).color(c.permission).opacity(0.85);
-        title = title.child(row().key(format!("untrusted-{id}")).ml(2.0).role("img").label(words.untrusted).help(words.untrusted_title).child(shield));
-    }
+    title = title.children(untrusted(shown, theme));
     title
+}
+
+/// The session runs without the settings of its folder.
+fn untrusted(shown: &Shown, theme: &Theme) -> Option<El> {
+    let words = &t().session.detail;
+    let shield = icons::sized(icons::shield_off(), sizes::ICON_SM).color(theme.colors.permission).opacity(0.85);
+    let mark = row().key(format!("untrusted-{}", shown.id)).ml(2.0).role("img").label(words.untrusted).help(words.untrusted_title).child(shield);
+    shown.session.untrusted.then_some(mark)
 }
 
 fn name_field(id: &str, edit: &TextEdit) -> Field {
@@ -233,9 +280,13 @@ fn controls(app: &Atrium, shown: &Shown) -> El {
     let tools = tools::list(app, id, &mut vec![]);
     let more = icon_button(format!("more-{id}"), words.more, large(icons::more(), theme)).build(theme);
     let closed = id.to_owned();
-    let close = icon_button(format!("close-{id}"), if shown.detached { t().common.out.close } else { words.hide }, large(icons::close(), theme));
-    let close = close.on_press(move |app: &mut Atrium, tx: &mut Tx| super::hide(app, &closed, tx));
-    controls.child(tools).child(session_menu_under(format!("more-{id}"), more, id, actions(shown))).child(close.build(theme))
+    let in_tabs = app.state.desk.tabbed() && !shown.detached;
+    let hides = if in_tabs { t().focus.open_tabs.close_window } else { words.hide };
+    let close = icon_button(format!("close-{id}"), if shown.detached { t().common.out.close } else { hides }, large(icons::close(), theme));
+    let close = close.on_press(move |app: &mut Atrium, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
+    let controls = controls.child(tools).child(session_menu_under(format!("more-{id}"), more, id, actions(shown)));
+    // alone in tabs, a window has no cross: each tab has its own
+    controls.children((!in_tabs || shown.several).then(|| close.build(theme)))
 }
 
 /// The icon of a control alone, a size above the ones beside words.

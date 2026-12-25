@@ -74,7 +74,8 @@ pub fn launcher(app: &Atrium, replacing: Option<&str>, cx: &mut Cx<Atrium>) -> E
     let body = col().key("launcher-scroll").w_full().h_full().items_center().scroll(ScrollSpec::default()).child(page);
     let mut card = el().key("launcher").role("complementary").label(words.label).w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
     card = card.on_key_preview(escape).linear_gradient(std::f32::consts::PI, theme.work_fill()).border(sizes::BORDER, c.border).child(body);
-    if app.state.desk.ui().launcher_open {
+    // in tabs, its tab has the cross
+    if app.state.desk.ui().launcher_open && !app.state.desk.tabbed() {
         let close = icon_button("launcher-close", words.close, icons::close()).on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.close_launcher()));
         card = card.child(row().key("launcher-corner").pin(None, Some(if frame.compact { 9.0 } else { 12.0 }), Some(12.0), None).child(close.build(theme)));
     }

@@ -17,7 +17,7 @@ use rune::{Cx, El, TextStyle, Tx, col, el, text};
 use crate::kit::frames::PanelFrame;
 use crate::kit::over;
 use crate::screens::shared::marks::can;
-use crate::screens::window::out::session_of;
+use crate::screens::window::out::shown_in;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, Panel, Place};
 
@@ -191,7 +191,7 @@ fn has_meter(app: &Atrium, session: &Session) -> bool {
 
 /// Whether this window is the one that draws the session.
 fn here(app: &Atrium, window: Option<&str>, id: &str) -> bool {
-    match session_of(window) {
+    match shown_in(app, window) {
         Some(own) => own == id,
         None => app.state.desk.shown().iter().any(|shown| shown == id),
     }

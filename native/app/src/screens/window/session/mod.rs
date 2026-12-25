@@ -26,7 +26,7 @@ use crate::screens::conversation::{blocks, thread as conversation};
 use crate::screens::pipelines::{graph, room};
 use crate::screens::shared::marks::{can, machine_away_line};
 use crate::screens::simulator::view::Simulator;
-use crate::screens::window::out;
+use crate::screens::window::{out, tabs as tabs_open};
 use crate::screens::{browser, claude_views, computer, files, git, pages, questions, terminal};
 use crate::theme::sizes;
 use crate::{Atrium, Panel, Place, icons};
@@ -38,6 +38,8 @@ mod tabs;
 mod tools;
 
 pub use chips::chips;
+pub use head::{last_there, machine_words};
+pub use leave::leave;
 
 #[cfg(test)]
 mod tests;
@@ -221,7 +223,7 @@ fn shown<'a>(app: &'a Atrium, id: &'a str, window_key: Option<&str>) -> Option<S
     });
     let (mut agents, others): (Vec<_>, Vec<_>) = all.partition(|agent| agent.status == SubagentStatus::Working);
     agents.extend(others.into_iter().rev());
-    let detached = out::session_of(window_key) == Some(id);
+    let detached = out::shown_in(app, window_key) == Some(id);
     Some(Shown {
         id,
         session,
@@ -393,14 +395,14 @@ fn show(app: &mut Atrium, id: &str, view: PanelView, tx: &mut Tx) {
 
 /// What the cross does: closes the window. An agent of a pipeline under way gives its place back to its group.
 fn hide(app: &mut Atrium, id: &str, tx: &mut Tx) {
-    if out::session_of(tx.window_key()) == Some(id) {
+    if out::shown_in(app, tx.window_key()) == Some(id) {
         tx.close_window();
         return;
     }
     let agent = find(app, id).filter(|session| session.team.as_ref().is_some_and(|team| team.member != LEAD));
     let run = agent.and_then(|session| run_of(app, session)).map(|run| (run.id.clone(), run.lead_session_id.clone()));
     match run {
-        Some((run, lead)) => app.act(tx, |desk| desk.team_tab(&run, id, None, lead.as_deref().unwrap_or(id))),
+        Some((run, lead)) => out::team_tab(app, &run, id, None, lead.as_deref().unwrap_or(id), tx),
         None => app.close(id, tx),
     }
 }
@@ -420,6 +422,7 @@ impl Panel for SessionWindow {
             .w_full()
             .h_full()
             .fill(c.work)
+            .on_key_preview(crate::keys::over_field)
             // a press anywhere in the window is told to every column: only the one it fell in answers
             .on_any_press(move |app: &mut Atrium, _: PointerButton, at: PointerEvent, tx: &mut Tx| {
                 if at.x >= 0.0 && at.y >= 0.0 && at.x < at.w && at.y < at.h {
@@ -456,15 +459,20 @@ impl Panel for SessionWindow {
             return window.child(col().w_full().grow(1.0).min_h(0.0).child(conversation::Thread::of(app, id, cx))).child(MessageBox::of(app, id, cx));
         };
         if let Some(run) = shown.run.filter(|run| app.state.desk.ui().team_view(&run.id) == TeamView::Salon) {
-            return window.child(col().key(format!("room-{id}")).w_full().grow(1.0).min_h(0.0).child(room::Room::of(app, &run.id, cx)));
+            return takes_tabs(app, &shown, window.child(col().key(format!("room-{id}")).w_full().grow(1.0).min_h(0.0).child(room::Room::of(app, &run.id, cx))));
         }
         let team = shown.session.team.as_ref().map(|_| room::bar(app, id, cx));
         window = window.child(head::head(app, &shown, cx)).child(col().w_full().children(team)).child(body(app, &shown, cx));
         if let Some(height) = terminal_height(app, &shown, cx) {
             window = window.child(col().key(format!("terminal-{id}")).w_full().h(height).child(terminal::Terminal::of(app, id, cx)));
         }
-        window.child(message_box::drop_overlay(app, id, cx))
+        takes_tabs(app, &shown, window.child(message_box::drop_overlay(app, id, cx)))
     }
+}
+
+/// The bar of a window takes the tabs carried over it.
+fn takes_tabs(app: &Atrium, shown: &Shown, window: El) -> El {
+    if shown.detached { window } else { window.children(tabs_open::landing(app, shown.id)) }
 }
 
 /// How high the terminal of this session is, while its panel is open and its computer has one.

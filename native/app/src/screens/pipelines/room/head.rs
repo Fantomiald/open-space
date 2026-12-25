@@ -26,6 +26,7 @@ use crate::kit::{Dialog, Field, Tone, digits, icon_button};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::rail;
 use crate::screens::shared::marks::pull_request_pill;
+use crate::screens::window::{out, tabs};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
@@ -52,18 +53,33 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     // drawn without what they open: that is over the whole window
     let mut layer = vec![];
     let crew = crew_row(app, shown, cx, &mut layer);
-    let mut first = row().key("first").w_full().h(sizes::HEIGHT).gap(8.0).items_center().child(title(app, shown));
+    let in_tabs = in_tabs(app, shown);
+    let mut first = row().key("first").w_full().h(sizes::HEIGHT).gap(8.0).items_center().children((!in_tabs).then(|| title(app, shown)));
     first = first.child(row().key("tags").grow(1.0).min_w(0.0).child(rail::session_tags(app, &shown.run.id, cx)));
     let mut rows = col().w_full().px(14.0).gap(3.0);
-    if two {
+    if in_tabs {
+        let named = shown.view.rename.as_ref().map(|edit| row().grow(1.0).child(row().w(320.0).max_w_full().child(name_field(&shown.run.id, edit).build(theme))));
+        let bar = row().w_full().h(tabs::HEIGHT).gap(8.0).items_center().child(named.unwrap_or_else(|| tabs::bar(app, shown.from, false, cx))).child(controls(app, shown));
+        let said = if two { col().gap(3.0).child(first).child(crew.w_full().justify_between()) } else { col().child(first.child(crew)) };
+        let said = said.w_full().pl(4.0).pr(6.0);
+        let heading = el().absolute(0.0, 0.0).size(1.0, 1.0).role("heading").label(name_of(shown.run));
+        rows = col().w_full().pl(8.0).pr(4.0).gap(4.0).child(heading).child(bar).child(if behind { said.opacity(BEHIND) } else { said });
+    } else if two {
         rows = rows.child(first.child(controls(app, shown))).child(crew.w_full().justify_between());
     } else {
         rows = rows.child(first.child(crew).child(controls(app, shown)));
     }
-    if behind {
+    // the tabs are as clear in every window
+    if behind && !in_tabs {
         rows = rows.opacity(BEHIND);
     }
-    let mut head = col().key(format!("room-head-{}", shown.run.id)).w_full().py(10.0).fill(if shown.several && shown.active { c.head_active } else { c.head }).child(rows);
+    let mut head = col()
+        .key(format!("room-head-{}", shown.run.id))
+        .w_full()
+        .pt(if in_tabs { 8.0 } else { 10.0 })
+        .pb(10.0)
+        .fill(if shown.several && shown.active { c.head_active } else { c.head })
+        .child(rows);
     if shown.detached {
         // alone in its window, its head is the title bar
         head = head.window_drag();
@@ -72,6 +88,11 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         head = head.on_double_press(move |app: &mut Atrium, tx: &mut Tx| zoom(app, &zoomed, tx));
     }
     col().key("head").w_full().child(head).child(el().w_full().h(1.0).fill(c.tint_2))
+}
+
+/// The bar of the tabs is in the place of its title.
+fn in_tabs(app: &Atrium, shown: &Shown) -> bool {
+    app.state.desk.tabbed() && !shown.detached
 }
 
 fn tone_and_words(app: &Atrium, shown: &Shown) -> (Color, String) {
@@ -471,9 +492,11 @@ fn controls(app: &Atrium, shown: &Shown) -> El {
     let more = icon_button(format!("room-more-{id}"), words.more, large(icons::more(), c.text_muted, c.text)).build(theme);
     let items = Rc::new(MenuOf { run: id.clone(), from: shown.from.to_owned(), several: shown.several, detached: shown.detached });
     let closed = shown.from.to_owned();
-    let close = icon_button(format!("room-close-{id}"), if shown.detached { t().common.out.close } else { words.hide }, large(icons::close(), c.text_muted, c.text));
-    let close = close.on_press(move |app: &mut Atrium, tx: &mut Tx| super::hide(app, &closed, tx));
-    controls.child(menu_under(format!("room-more-{id}"), more, move |app| menu(app, &items))).child(close.build(theme))
+    let in_tabs = in_tabs(app, shown);
+    let hides = if in_tabs { t().focus.open_tabs.close_window } else { words.hide };
+    let close = icon_button(format!("room-close-{id}"), if shown.detached { t().common.out.close } else { hides }, large(icons::close(), c.text_muted, c.text));
+    let close = close.on_press(move |app: &mut Atrium, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
+    controls.child(menu_under(format!("room-more-{id}"), more, move |app| menu(app, &items))).children((!in_tabs || shown.several).then(|| close.build(theme)))
 }
 
 /// Stops a run, or lets it go on.
@@ -590,7 +613,7 @@ pub(super) fn bar(app: &Atrium, run: &TeamRun, session: &Session, halt: El) -> E
     let back = back.hover_fill(c.panel_active).cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus);
     let back = back.child(icons::sized(icons::chevron_left(), sizes::ICON_SM).color(c.text_secondary).group_color(c.text));
     let label = text(said.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(19.5)).color(c.text_secondary).group_color(c.text).truncate().shrink().min_w(0.0);
-    let back = headless::Button::new(back.child(label)).label(said).on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.team_tab(&run_id, &from, None, &lead)));
+    let back = headless::Button::new(back.child(label)).label(said).on_press(move |app: &mut Atrium, tx: &mut Tx| out::team_tab(app, &run_id, &from, None, &lead, tx));
     let note = text(if halted { words.states.halted } else { words.bar.private }).font(sizes::SMALL).color(if halted { c.error } else { c.text_faint });
     let line = row().role("navigation").label(name).w_full().px(12.0).py(4.0).gap(10.0).items_center().child(back.build()).child(el().grow(1.0)).child(note).child(halt);
     col().w_full().child(line).child(el().w_full().h(1.0).fill(c.panel_divider))

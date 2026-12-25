@@ -26,6 +26,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Provider, agent, machine, cache, pull request, branch marks | src/command/ProviderChip.tsx, AgentBadge.tsx, AgentMark.tsx, MachineBadge.tsx, CacheDot.tsx, PullRequestBadge.tsx, BranchCard.tsx | screens/shared/marks, icons/marks.rs | same |
 | Session pane: head, chips, views, split, zoom | src/command/Detail.tsx, SessionTabs.tsx | screens/window/session/ | same (the back button is the phone page's only) |
 | Sessions side by side, handles | src/command/Stack.tsx, GridHandles.tsx, FreeHandles.tsx, ResizeHandle.tsx | screens/window/stack/ | same |
+| Sessions as tabs: the bar, its menus, the closed tabs | src/command/OpenTabs.tsx | screens/window/tabs/ | same |
 | Pipeline bar of an agent's session | src/command/TeamBar.tsx | screens/pipelines/room | same |
 | Conversation | src/command/Feed.tsx | screens/conversation/thread/ | same |
 | Search in a conversation | src/command/FeedSearch.tsx | screens/conversation/thread/find.rs | same |

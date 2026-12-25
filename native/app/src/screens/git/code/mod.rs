@@ -182,7 +182,7 @@ impl Place for GitCode {
         if gone {
             comments::close_field(app, tx);
         }
-        let here = match out::session_of(tx.window_key()) {
+        let here = match out::shown_in(app, tx.window_key()) {
             Some(session) => vec![session.to_owned()],
             None => app.state.desk.shown().to_vec(),
         };
@@ -200,7 +200,7 @@ impl Place for GitCode {
         if mods.cmd || mods.ctrl || mods.alt || tx.text_focused() || dialog(app) {
             return false;
         }
-        let Some(id) = out::session_of(tx.window_key()).or(app.state.opened()).filter(|id| is_drawn(app, id)).map(str::to_owned) else { return false };
+        let Some(id) = out::shown_in(app, tx.window_key()).or(app.state.opened()).filter(|id| is_drawn(app, id)).map(str::to_owned) else { return false };
         match &event.key {
             Key::Text(letter) if letter == "j" => go(app, &id, 1),
             Key::Text(letter) if letter == "k" => go(app, &id, -1),
