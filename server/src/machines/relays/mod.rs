@@ -19,17 +19,22 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use shared::accounts::machines::{QUIET, named_machine};
-use shared::types::{AttentionKind, ClientMessage, MachineInfo, MachineKnown, MachineLinking, MachineState, Num, OwnMessage, ServerMessage, SessionInfo};
+use shared::types::{AttentionKind, ClientMessage, MachineInfo, MachineKnown, MachineLinking, MachineState, Num, OwnMessage, ServerMessage, SessionInfo, SessionOptions};
+use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, spawn_local};
+use tokio::time::timeout;
 
 pub use files::{Find, Linked, MachineFilesOptions, machine_files};
 use notices::{MachineNotices, as_notified};
 
+use crate::agents::specs::limit_question::random_id;
 use crate::devices::linked::device_scope::{device_may_switch, device_session};
 use crate::i18n::st;
 use crate::machines::link::{Dial, LinkOptions, Machine, MachineLink, Machines, PairOptions, Timing};
-use crate::web::messages::refusal;
+use crate::web::messages::{refusal, typed_in};
 
+/// How long a machine has to start a session.
+pub const START: Duration = Duration::from_secs(60);
 /// How often a machine being linked is asked whether its user answered.
 pub const POLL: Duration = Duration::from_millis(1500);
 
@@ -56,6 +61,8 @@ pub struct RelayOptions {
 struct Known {
     sessions: Vec<SessionInfo>,
     claude: bool,
+    /// the sessions asked of the machine by `start`, by their ref, until it says they started or why not
+    starting: HashMap<String, oneshot::Sender<Result<SessionInfo, String>>>,
 }
 
 impl Known {
@@ -63,8 +70,17 @@ impl Known {
         self.sessions.iter().find(|session| session.id == id)
     }
 
+    fn started(&mut self, reference: &str, outcome: Result<SessionInfo, String>) {
+        if let Some(starting) = self.starting.remove(reference) {
+            let _ = starting.send(outcome);
+        }
+    }
+
     /// Under its id, at the place it already had.
     fn keep(&mut self, session: &SessionInfo) {
+        if let Some(reference) = &session.r#ref {
+            self.started(reference, Ok(session.clone()));
+        }
         match self.sessions.iter_mut().find(|known| known.id == session.id) {
             Some(known) => known.clone_from(session),
             None => self.sessions.push(session.clone()),
@@ -83,6 +99,12 @@ impl Known {
             OwnMessage::Session { session } => self.keep(session),
             OwnMessage::Forgotten { session_id } => self.sessions.retain(|session| session.id != *session_id),
             OwnMessage::Claude { claude } => self.claude = claude.found,
+            OwnMessage::Toast { r#ref: Some(reference), text, .. } => self.started(reference, Err(text.clone())),
+            OwnMessage::TrustNeeded { cwd, .. } => {
+                for (_, starting) in self.starting.drain() {
+                    let _ = starting.send(Err((st().machines.trust_there)(cwd)));
+                }
+            }
             _ => {}
         }
     }
@@ -133,10 +155,15 @@ impl Inner {
         })
     }
 
-    /// A page's own link to a machine.
+    /// A page's own link to a machine; the page is told when it drops, as `message()` tells of the standing one.
     fn open_for(&self, id: &str, send: &ToPage) -> MachineLink {
-        let send = send.clone();
-        self.open(id, move |message| send(message), |_| {})
+        let (send, cut, machine) = (send.clone(), send.clone(), id.to_owned());
+        let on_state = move |state| {
+            if state != MachineState::Online {
+                cut(ServerMessage { message: OwnMessage::MachineCut { id: machine.clone() }, machine: None });
+            }
+        };
+        self.open(id, move |message| send(message), on_state)
     }
 
     fn follow(self: &Rc<Self>, id: &str) -> Standing {
@@ -223,7 +250,7 @@ impl Inner {
 
     /// Passes on to the machine `id` what a page sent; what the page is told when it does not go.
     fn pass(&self, page: u64, id: &str, message: &ClientMessage, kind: &str, phone: bool) -> Option<ServerMessage> {
-        let Some(machine) = self.options.machines.get(id) else { return Some(refusal(message, st().machines.gone)) };
+        let Some(machine) = self.options.machines.get(id) else { return Some(refused(message, st().machines.gone)) };
         let (standing, pages) = (self.standing.borrow(), self.pages.borrow());
         let link = pages.get(&page).and_then(|page| page.links.get(id)).filter(|link| link.state() == MachineState::Online);
         let (Some(standing), Some(link)) = (standing.get(id), link) else {
@@ -233,12 +260,21 @@ impl Inner {
                 let opened = OwnMessage::TerminalOpened { request_id: request_id.clone(), terminal_id: None, error: Some(text) };
                 return Some(ServerMessage { message: opened, machine: Some(id.to_owned()) });
             }
-            return (!QUIET.contains(&kind)).then(|| refusal(message, &text));
+            return (!QUIET.contains(&kind)).then(|| refused(message, &text));
         };
         let sent = if phone { of_phone(message, &standing.known.borrow()) } else { Some(Cow::Borrowed(message)) };
-        let Some(sent) = sent else { return Some(refusal(message, st().devices.forbidden)) };
-        (!link.send(&sent)).then(|| refusal(message, &(st().machines.not_there)(&machine.name)))
+        let Some(sent) = sent else { return Some(refused(message, st().devices.forbidden)) };
+        (!link.send(&sent)).then(|| refused(message, &(st().machines.not_there)(&machine.name)))
     }
+}
+
+/// The answer to a message that did not go, with what was typed in it, for the page to put back.
+fn refused(message: &ClientMessage, text: &str) -> ServerMessage {
+    let mut answer = refusal(message, text);
+    if let OwnMessage::Toast { back, .. } = &mut answer.message {
+        *back = typed_in(message).map(|typed| vec![typed]);
+    }
+    answer
 }
 
 /// A message as a phone's scope lets it go to a machine, held to what it may start or move here (device_scope.rs); None
@@ -282,6 +318,15 @@ impl Drop for PageRelay {
     fn drop(&mut self) {
         if let Some(relays) = self.relays.upgrade() {
             let closed = relays.pages.borrow_mut().remove(&self.page);
+            // what this page sent and the machine has not taken yet still goes, with the page closed or reloaded
+            if let Some(page) = &closed {
+                let standing = relays.standing.borrow();
+                for (id, link) in &page.links {
+                    if let Some(standing) = standing.get(id) {
+                        standing.link.adopt(link);
+                    }
+                }
+            }
             drop(closed);
         }
     }
@@ -329,6 +374,38 @@ impl MachineRelays {
         let standing = self.inner.standing.borrow();
         let (id, session) = standing.iter().find_map(|(id, standing)| Some((id, standing.known.borrow().session(session_id)?.clone())))?;
         Some(self.inner.named(id, session))
+    }
+
+    /// Starts a session on a machine for an agent of this computer, or says why not; `wait`: [`START`], but for the tests.
+    /// It is asked at once, whether or not what is returned is waited for yet.
+    pub fn start(&self, id: &str, options: SessionOptions, wait: Duration) -> impl Future<Output = Result<SessionInfo, String>> + use<> {
+        let name = self.inner.options.machines.get(id).map(|machine| machine.name).unwrap_or_default();
+        let reference = random_id();
+        let asked = match self.inner.standing.borrow().get(id) {
+            Some(standing) if standing.link.state() == MachineState::Online => {
+                let (starting, started) = oneshot::channel();
+                standing.known.borrow_mut().starting.insert(reference.clone(), starting);
+                let options = SessionOptions { r#ref: Some(reference.clone()), ..options };
+                if standing.link.send(&ClientMessage::Create { options: Box::new(options), machine: None }) {
+                    Ok((started, standing.known.clone()))
+                } else {
+                    standing.known.borrow_mut().starting.remove(&reference);
+                    Err((st().machines.not_there)(&name))
+                }
+            }
+            _ => Err((st().machines.offline)(&name)),
+        };
+        async move {
+            let (started, known) = asked?;
+            let outcome = timeout(wait, started).await;
+            known.borrow_mut().starting.remove(&reference);
+            match outcome {
+                Ok(Ok(outcome)) => outcome,
+                // the machine was removed meanwhile
+                Ok(Err(_)) => Err((st().machines.not_there)(&name)),
+                Err(_) => Err((st().machines.start_unknown)(&name)),
+            }
+        }
     }
 
     pub fn message(&self) -> ServerMessage {

@@ -202,6 +202,20 @@ async fn gives_the_phones_a_notice_with_no_answer_button() {
     .await;
 }
 
+/// raises a bounded number at once, however many sessions a machine makes up
+#[tokio::test]
+async fn raises_a_bounded_number_of_notices_at_once() {
+    watched(async |world, relays| {
+        for index in 0..60 {
+            let waiting = session(&format!("n{index}"), json!({ "state": "perm", "permissions": [prompt(&format!("r{index}"), json!({}))] }));
+            world.machine.raw(&json!({ "t": "session", "session": waiting }).to_string());
+        }
+        until("all heard", || relays.session(&world.own("n59")).is_some()).await;
+        assert_eq!(world.told.borrow().len(), 20);
+    })
+    .await;
+}
+
 /// forgets a machine that is removed
 #[tokio::test]
 async fn forgets_a_machine_that_is_removed() {

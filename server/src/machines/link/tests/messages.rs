@@ -446,6 +446,93 @@ fn keeps_every_event_of_the_recorded_runs() {
     assert!(seen > 100, "{seen} events");
 }
 
+/// keeps a result card and what its checks wrote, and nothing it was not told of
+#[test]
+fn keeps_a_result_card_and_what_its_checks_wrote() {
+    let output = json!({ "lines": ["a"], "total": 90, "end": ["z"], "tests": { "passed": 2, "failed": 0 } });
+    let checks = json!([{ "command": "npm test", "label": "Tests", "status": "passed", "output": output, "fixed": true }, { "command": "x", "status": "unseen" }]);
+    let card = json!({ "k": "files", "who": "chef", "caption": "c", "files": [], "result": { "title": "c", "labels": [], "checks": checks } });
+    let done = json!({ "k": "act_done", "who": "chef", "id": "i", "ok": true, "output": output });
+    assert_eq!(events(&[card.clone(), done.clone()]), [card.clone(), done]);
+    let spoiled = with(&card, json!({ "result": { "title": "c", "labels": [], "checks": [{ "command": "x", "status": "toString" }] } }));
+    assert_eq!(events(&[spoiled]), [json!({ "k": "files", "who": "chef", "caption": "c", "files": [] })]);
+}
+
+/// keeps what going back in a session and forking it leave in its thread
+#[test]
+fn keeps_the_events_of_going_back_and_of_a_fork() {
+    let all = [
+        json!({ "k": "checkpoint", "n": 1, "turn": 2, "files": 3, "undo": 1 }),
+        json!({ "k": "cut", "why": "rewind", "from": 1, "to": 4, "exchanges": 2, "files": 1 }),
+        json!({ "k": "uncut", "of": 4 }),
+        json!({ "k": "forked", "from": "c0", "name": "Lina" }),
+    ];
+    assert_eq!(events(&all), all);
+    let preview = json!({ "t": "rewindPreview", "sessionId": "s1", "before": 1, "exchanges": 2, "files": ["a"], "why": "w" });
+    assert_eq!(through(&preview), Some(with(&preview, json!({ "sessionId": prefixed("s1") }))));
+}
+
+/// tells the Git and pull request panels whole, their links to the web only
+#[test]
+fn tells_the_git_panel_whole_its_links_to_the_web_only() {
+    let file = json!({ "path": "a.ts", "status": "modified", "added": 1, "removed": 0, "patch": "@@", "mine": true, "by": "Ada", "truncated": true });
+    let repo = json!({
+        "root": "/r", "name": "r", "branch": "x", "base": "main", "onBase": false, "behind": 1, "unpushed": 2, "published": true,
+        "remote": { "host": "github.com", "repo": "a/b" }, "operation": "merge", "files": [file], "more": 0,
+        "commits": [{ "sha": "abc1234", "subject": "s", "author": "a", "at": 1, "pushed": false }],
+    });
+    let url = "https://github.com/a/b/pull/1";
+    let detail = json!({
+        "url": url, "number": 1, "host": "github.com", "repo": "a/b", "title": "t", "body": "b", "state": "open", "author": "a", "viewer": "v", "mine": true, "canWrite": true,
+        "base": "main", "head": "x", "headSha": "abc1234", "conflicts": false, "computing": false, "held": false, "needsReview": true,
+        "checks": [{ "name": "ci", "state": "failure", "url": url, "job": "1", "run": "2", "redOnBase": true }],
+        "threads": [{ "id": "T", "path": "a.ts", "line": 3, "side": "new", "resolved": false, "outdated": true, "trusted": true, "url": url,
+            "comments": [{ "id": 1, "author": "n", "bot": true, "body": "x", "at": 1 }] }],
+        "reviewers": [{ "login": "n", "state": "approved" }], "methods": ["squash"], "added": 1, "removed": 0, "files": 1, "root": "/r", "readAt": 1,
+    });
+    let pilot = json!({
+        "mode": "manual", "options": { "review": true, "checks": true, "comments": true, "conflicts": true, "merge": false }, "attempts": 0, "costUsd": 0,
+        "verdicts": { "T": { "verdict": "fix", "title": "x", "heard": 1 } }, "choices": { "T": "a" },
+        "fix": { "status": "ready", "items": ["T"], "from": "abc", "at": 1, "replies": { "T": "ok" }, "commits": ["d"], "files": 1, "auto": true },
+        "points": [{ "id": "p", "path": "", "line": null, "text": "t" }], "heads": ["abc"], "method": "squash",
+    });
+    let at = |more: Value| with(&json!({ "t": "pr", "sessionId": "s1", "url": url, "pilot": pilot }), more);
+    let points = json!([{ "id": "p", "path": "a.ts", "line": 1, "text": "t", "root": "/r" }]);
+    for message in [
+        json!({ "t": "git", "sessionId": "s1", "state": { "repos": [repo], "outside": ["/x"], "points": points, "reviewing": false } }),
+        json!({ "t": "gitStale", "sessionId": "s1" }),
+        json!({ "t": "gitFiles", "sessionId": "s1", "root": "/r", "range": { "kind": "commit", "sha": "abc1234" }, "files": [file] }),
+        at(json!({ "detail": detail })),
+        at(json!({ "error": "no" })),
+        json!({ "t": "prFiles", "sessionId": "s1", "url": url, "files": [file] }),
+    ] {
+        assert_eq!(through(&message), Some(with(&message, json!({ "sessionId": prefixed("s1") }))), "{message}");
+    }
+    for outcome in [json!({ "ok": true, "url": url }), json!({ "ok": false, "why": "no", "refused": "push", "conflict": ["a"] })] {
+        let done = json!({ "t": "gitDone", "id": "g1", "outcome": outcome });
+        assert_eq!(through(&done), Some(with(&done, json!({ "machine": M }))));
+    }
+    assert_eq!(through(&at(json!({ "url": "javascript:alert(1)" }))), None);
+    let planted = with(&detail, json!({ "checks": [{ "name": "ci", "state": "failure", "url": "javascript:alert(1)" }] }));
+    assert_eq!(through(&at(json!({ "detail": planted }))).unwrap()["detail"]["checks"], json!([{ "name": "ci", "state": "failure" }]));
+    assert_eq!(sent(json!({ "t": "git", "sessionId": prefixed("s1") })), Some(json!({ "t": "git", "sessionId": "s1" })));
+}
+
+/// never tells of the apps of that Mac, nor turns them on there
+#[test]
+fn never_tells_of_the_apps_of_that_mac() {
+    for message in [
+        json!({ "t": "computer", "sessionId": "s1", "computer": null }),
+        json!({ "t": "computerApps", "apps": [] }),
+        json!({ "t": "tools", "state": { "servers": [], "connected": [], "working": [] } }),
+    ] {
+        assert_eq!(through(&message), None, "{message}");
+    }
+    for message in [json!({ "t": "computer", "sessionId": prefixed("s1"), "action": "on" }), json!({ "t": "computerAnswer", "sessionId": prefixed("s1"), "cardId": "c", "answer": "allow" })] {
+        assert_eq!(sent(message.clone()), None, "{message}");
+    }
+}
+
 /// keeps each other kind of event whole
 #[test]
 fn keeps_each_other_kind_of_event_whole() {

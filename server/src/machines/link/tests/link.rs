@@ -15,10 +15,10 @@ use super::{Plain, StandIn, local, session, until};
 use crate::base::json as js;
 use crate::devices::push::Pipe;
 use crate::i18n::st;
-use crate::machines::link::{Dial, LinkOptions, MachineLink, Machines, PairOptions, Timing};
+use crate::machines::link::{Dial, LinkOptions, MAX_SESSIONS, MachineLink, Machines, PairOptions, Timing};
 
 /// a silent link is dead after 120 ms here, 20 s for real
-const TIMING: Timing = Timing { ping: Duration::from_millis(30), dead: Duration::from_millis(120), min_retry: Duration::from_millis(5), max_retry: Duration::from_millis(40) };
+const TIMING: Timing = Timing { ping: Duration::from_millis(30), dead: Duration::from_millis(120), min_retry: Duration::from_millis(5), max_retry: Duration::from_millis(40), stale: Duration::from_secs(300) };
 
 struct World {
     machine: StandIn,
@@ -254,6 +254,18 @@ async fn gives_a_mid_to_what_acts_only() {
         link.send(&world.message(json!({ "t": "terminalInput", "terminalId": world.own("t1"), "data": "ls" })));
         link.send(&world.message(json!({ "t": "interrupt", "sessionId": world.own("s1") })));
         until("three", || world.machine.held.arrived.borrow().len() == 3).await;
+        for read in [
+            json!({ "t": "previewRewind", "sessionId": world.own("s1"), "before": 1 }),
+            json!({ "t": "git", "sessionId": world.own("s1") }),
+            json!({ "t": "gitFiles", "sessionId": world.own("s1"), "root": "/w", "range": { "kind": "branch" } }),
+            json!({ "t": "pr", "sessionId": world.own("s1"), "url": "https://github.com/a/b/pull/1" }),
+            json!({ "t": "prFiles", "sessionId": world.own("s1"), "url": "https://github.com/a/b/pull/1" }),
+        ] {
+            assert!(link.send(&world.message(read)));
+        }
+        until("the reads", || world.machine.held.arrived.borrow().len() == 8).await;
+        assert!(world.machine.held.arrived.borrow().iter().skip(3).all(|each| each["mid"].is_null()));
+        world.machine.held.arrived.borrow_mut().truncate(3);
         let arrived: Vec<(String, bool)> = world.machine.held.arrived.borrow().iter().map(|each| (each["t"].as_str().unwrap().to_owned(), each["mid"].is_string())).collect();
         assert_eq!(arrived, [("log".to_owned(), false), ("terminalInput".to_owned(), false), ("interrupt".to_owned(), true)]);
         world.close();
@@ -261,11 +273,12 @@ async fn gives_a_mid_to_what_acts_only() {
     .await;
 }
 
-fn lost(world: &World, reference: Option<&str>) -> Value {
+fn lost(world: &World, reference: Option<&str>, typed: &str) -> Value {
     let mut toast = json!({ "t": "toast", "kind": "error", "text": (st().machines.not_arrived)("box"), "machine": world.id });
     if let Some(reference) = reference {
         toast["ref"] = reference.into();
     }
+    toast["back"] = json!([{ "sessionId": world.own("s1"), "text": typed }]);
     toast
 }
 
@@ -285,7 +298,7 @@ async fn the_machine_restarted_meanwhile_and_it_is_said() {
         world.send(&link, "next");
         until("next", || world.applied().len() == 1).await;
         assert_eq!(world.applied(), ["next"]);
-        assert_eq!(world.of("toast"), [lost(&world, None)]);
+        assert_eq!(world.of("toast"), [lost(&world, None, "lost")]);
         world.close();
     })
     .await;
@@ -305,7 +318,55 @@ async fn a_session_asked_for_and_lost_is_named() {
         world.machine.swallow(false, false);
         world.back(&link, before).await;
         until("said", || !world.of("toast").is_empty()).await;
-        assert_eq!(world.of("toast"), [lost(&world, Some("asked-1"))]);
+        assert_eq!(world.of("toast"), [lost(&world, Some("asked-1"), "lost too")]);
+        world.close();
+    })
+    .await;
+}
+
+/// back too long after, does not act on what was asked before, and says so
+#[tokio::test]
+async fn back_too_long_after_does_not_act_on_what_was_asked_before() {
+    local(async {
+        let world = world().await;
+        let link = world.link_with(Rc::new(world.machine.dial()), Timing { stale: Duration::from_millis(1), ..TIMING });
+        until("online", || link.state() == MachineState::Online).await;
+        let before = world.connections();
+        world.machine.swallow(true, true);
+        assert!(world.send(&link, "of last night"));
+        until("found dead", || link.state() == MachineState::Offline).await;
+        world.machine.swallow(false, false);
+        world.back(&link, before).await;
+        until("said", || !world.of("toast").is_empty()).await;
+        assert!(world.send(&link, "of this morning"));
+        until("applied", || !world.applied().is_empty()).await;
+        assert_eq!(world.applied(), ["of this morning"]);
+        assert_eq!(world.of("toast"), [lost(&world, None, "of last night")]);
+        world.close();
+    })
+    .await;
+}
+
+/// hears of a bounded number of sessions, those known still kept up to date
+#[tokio::test]
+async fn hears_of_a_bounded_number_of_sessions() {
+    local(async {
+        let world = world().await;
+        let patient = Timing { ping: Duration::from_secs(1), dead: Duration::from_secs(30), ..TIMING };
+        let link = world.link_with(Rc::new(world.machine.dial()), patient);
+        until("online", || link.state() == MachineState::Online).await;
+        let last_title = || world.got.borrow().iter().rev().find(|message| message["t"] == "session").map(|message| message["session"]["title"].clone());
+        for from in (0..MAX_SESSIONS + 50).step_by(150) {
+            for index in from..from + 150 {
+                world.machine.raw(&json!({ "t": "session", "session": session(&format!("n{index}"), json!({})) }).to_string());
+            }
+            let title = format!("after {from}");
+            world.machine.raw(&json!({ "t": "session", "session": session("s1", json!({ "title": title })) }).to_string());
+            until("the batch", || last_title() == Some(json!(title))).await;
+        }
+        let ids: std::collections::HashSet<String> = world.of("session").iter().map(|message| message["session"]["id"].as_str().unwrap().to_owned()).collect();
+        // s1 was in the snapshot
+        assert_eq!(ids.len(), MAX_SESSIONS);
         world.close();
     })
     .await;

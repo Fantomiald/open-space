@@ -2,9 +2,10 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use serde_json::{Value, json};
-use shared::types::{ClientMessage, MachineState, ServerMessage};
+use shared::types::{ClientMessage, MachineState, ServerMessage, SessionOptions};
 
 use super::{POLL, TIMING, World, online, pause, state};
 use crate::base::json as js;
@@ -69,6 +70,121 @@ fn arrived(world: &World, kind: &str) -> Vec<Value> {
 
 fn ids(relays: &MachineRelays) -> Vec<String> {
     relays.list()[0].sessions.iter().map(|session| session.id.clone()).collect()
+}
+
+/// The options of the session an agent asked the machine for, once they arrived.
+async fn asked(world: &World) -> Value {
+    until("create", || !arrived(world, "create").is_empty()).await;
+    arrived(world, "create")[0]["options"].clone()
+}
+
+fn go() -> SessionOptions {
+    serde_json::from_value(json!({ "cwd": "/srv/app", "text": "Go" })).unwrap()
+}
+
+/// a session an agent of this computer starts on a machine is told once the machine says it started, among the others
+#[tokio::test]
+async fn a_session_an_agent_starts_on_a_machine_is_told_once_it_started() {
+    local(async {
+        let world = world().await;
+        let relays = world.open();
+        online(&relays).await;
+        let started = relays.start(&world.id, go(), Duration::from_secs(5));
+        let machine = async {
+            let options = asked(&world).await;
+            assert_eq!(options["text"], "Go");
+            for info in [session("other", json!({})), session("mine", json!({ "ref": options["ref"] }))] {
+                world.machine.raw(&json!({ "t": "session", "session": info }).to_string());
+            }
+        };
+        let (started, ()) = tokio::join!(started, machine);
+        assert_eq!(started.unwrap().id, world.own("mine"));
+    })
+    .await;
+}
+
+/// gives back why the machine refused it, a folder not approved there included
+#[tokio::test]
+async fn gives_back_why_the_machine_refused_a_session() {
+    local(async {
+        let world = world().await;
+        let relays = world.open();
+        online(&relays).await;
+        let refused = relays.start(&world.id, go(), Duration::from_secs(5));
+        let machine = async {
+            let options = asked(&world).await;
+            world.machine.raw(&json!({ "t": "toast", "kind": "error", "text": "Not in there", "ref": options["ref"] }).to_string());
+        };
+        let (refused, ()) = tokio::join!(refused, machine);
+        assert_eq!(refused.unwrap_err(), "Not in there");
+        let trust = relays.start(&world.id, go(), Duration::from_secs(5));
+        let machine = async {
+            until("create", || arrived(&world, "create").len() == 2).await;
+            let code = json!({ "hooks": [], "mcpServers": [], "settings": [], "instructions": true });
+            world.machine.raw(&json!({ "t": "trustNeeded", "cwd": "/srv/app", "code": code }).to_string());
+        };
+        let (trust, ()) = tokio::join!(trust, machine);
+        assert_eq!(trust.unwrap_err(), (st().machines.trust_there)("/srv/app"));
+    })
+    .await;
+}
+
+/// says why no session started: no answer, or a machine that is not there
+#[tokio::test]
+async fn says_why_no_session_started_on_a_machine() {
+    local(async {
+        let world = world().await;
+        let relays = world.open();
+        online(&relays).await;
+        assert_eq!(relays.start(&world.id, go(), Duration::from_millis(20)).await.unwrap_err(), (st().machines.start_unknown)("box"));
+        assert_eq!(relays.start("gone", go(), Duration::from_secs(5)).await.unwrap_err(), (st().machines.offline)(""));
+        world.machine.close();
+        until("offline", || state(&relays) == Some(MachineState::Offline)).await;
+        assert_eq!(relays.start(&world.id, go(), Duration::from_secs(5)).await.unwrap_err(), (st().machines.offline)("box"));
+    })
+    .await;
+}
+
+/// tells a page that its own link dropped, and gives back what was typed and could not leave
+#[tokio::test]
+async fn tells_a_page_its_link_dropped_and_gives_back_what_was_typed() {
+    local(async {
+        let world = world().await;
+        let relays = world.open();
+        let one = Page::new(&relays);
+        linked(&[&one]).await;
+        world.machine.close();
+        until("the cut told to the page", || !one.of("machineCut").is_empty()).await;
+        assert_eq!(one.of("machineCut")[0]["id"], world.id.as_str());
+        assert!(one.route(json!({ "t": "send", "sessionId": world.own("s1"), "text": "kept" })));
+        assert!(one.route(json!({ "t": "aside", "sessionId": world.own("s1"), "question": "why?" })));
+        let back: Vec<Value> = one.of("toast").iter().map(|toast| toast["back"].clone()).collect();
+        let typed = |text: &str| json!([{ "sessionId": world.own("s1"), "text": text }]);
+        assert_eq!(back, [typed("kept"), typed("/btw why?")]);
+    })
+    .await;
+}
+
+/// a page closed right after a message on a link that no longer answers does not lose it, nor sends it twice
+#[tokio::test]
+async fn a_page_closed_on_a_silent_link_loses_nothing() {
+    local(async {
+        let world = world().await;
+        let relays = world.open();
+        let one = Page::new(&relays);
+        linked(&[&one]).await;
+        online(&relays).await;
+        world.machine.swallow(true, true);
+        assert!(one.route(json!({ "t": "send", "sessionId": world.own("s1"), "text": "as the page closes" })));
+        drop(one);
+        until("offline", || state(&relays) == Some(MachineState::Offline)).await;
+        world.machine.swallow(false, false);
+        online(&relays).await;
+        until("applied", || !world.machine.held.applied.borrow().is_empty()).await;
+        pause(50).await;
+        assert_eq!(*world.machine.held.applied.borrow(), ["as the page closes"]);
+    })
+    .await;
 }
 
 /// gives each page its own link: the events go to both, a terminal to the page that shows it

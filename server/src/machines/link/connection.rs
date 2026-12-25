@@ -1,11 +1,12 @@
 //! One WebSocket to a machine (machines.rs), from challenge to close, that comes back by itself.
 //! The nonce the machine gives is signed with the key made at pairing, then the socket is watched: a silent one (the other
 //! computer asleep) is dropped. What acts carries a `mid` the machine applies once (base/once.rs), and is kept until it
-//! says it took it: sent again, in order, to the same run of the machine only, else said not to have arrived. Everything
-//! that comes in goes through `from_machine`, everything that leaves through `to_machine` (messages.rs).
+//! says it took it: sent again, in order, to the same run of the machine only and not long after, else said not to have
+//! arrived, what was typed given back. Everything that comes in goes through `from_machine`, everything that leaves through `to_machine` (messages.rs).
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::io;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -18,7 +19,7 @@ use futures_util::{SinkExt, StreamExt};
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
 use serde_json::Value;
-use shared::types::{ClientMessage, MachineState, OwnMessage, ServerMessage, ToastKind};
+use shared::types::{ClientMessage, MachineState, OwnMessage, ServerMessage, ToastKind, TypedText};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::{Notify, mpsc};
 use tokio::task::{AbortHandle, spawn_local};
@@ -35,18 +36,24 @@ use crate::agents::specs::limit_question::random_id;
 use crate::base::{json as js, now_ms, order};
 use crate::devices::push::Pipe;
 use crate::i18n::st;
+use crate::web::messages::typed_in;
 use crate::web::security::DEVICE_COOKIE;
 
 /// what a machine must speak (shared/capabilities.ts)
 const NEEDED: [&str; 2] = ["protocol-1", "computer-1"];
 /// reads, and what is of the moment only: never kept, never sent again
-const NOT_KEPT: [&str; 16] = [
+const NOT_KEPT: [&str; 21] = [
     "log",
     "presence",
     "directories",
     "folderInfo",
     "conversations",
     "changes",
+    "previewRewind",
+    "git",
+    "gitFiles",
+    "pr",
+    "prFiles",
     "branches",
     "listFolder",
     "readFile",
@@ -60,6 +67,8 @@ const NOT_KEPT: [&str; 16] = [
 ];
 /// messages sent and not taken yet: past this, the machine is not taking them and no more are
 const MAX_KEPT: usize = 500;
+/// the sessions of a machine followed at once: a new one past this is not heard of
+pub const MAX_SESSIONS: usize = 1000;
 /// the largest message read from a machine: a larger one ends the connection
 const MAX_FRAME: usize = 32_000_000;
 
@@ -70,11 +79,13 @@ pub struct Timing {
     pub dead: Duration,
     pub min_retry: Duration,
     pub max_retry: Duration,
+    /// what was not taken is no longer sent to a machine back later than this
+    pub stale: Duration,
 }
 
 impl Default for Timing {
     fn default() -> Self {
-        Self { ping: Duration::from_secs(10), dead: Duration::from_secs(20), min_retry: Duration::from_millis(500), max_retry: Duration::from_secs(15) }
+        Self { ping: Duration::from_secs(10), dead: Duration::from_secs(20), min_retry: Duration::from_millis(500), max_retry: Duration::from_secs(15), stale: Duration::from_secs(5 * 60) }
     }
 }
 
@@ -106,8 +117,19 @@ struct Inner {
     tries: Cell<u32>,
     /// the run of the machine what is kept was sent to
     boot: RefCell<Option<String>>,
-    /// what acts and was not taken yet, its mid and its text, in the order sent
-    kept: RefCell<Vec<(String, String)>>,
+    /// what acts and was not taken yet, in the order sent
+    kept: RefCell<Vec<Kept>>,
+    /// the sessions of the machine passed on
+    sessions: RefCell<HashSet<String>>,
+}
+
+/// A message that acts, until the machine says it took it.
+#[derive(Clone)]
+struct Kept {
+    mid: String,
+    payload: String,
+    /// by the wall clock, which goes on while this computer sleeps
+    at: i64,
 }
 
 /// The link, in a task of its own: called in a `LocalSet`. Dropping it closes it.
@@ -136,6 +158,7 @@ impl MachineLink {
             tries: Cell::default(),
             boot: RefCell::default(),
             kept: RefCell::default(),
+            sessions: RefCell::default(),
         });
         let task = spawn_local(inner.clone().run()).abort_handle();
         Self { inner, task: RefCell::new(Some(task)) }
@@ -159,6 +182,22 @@ impl MachineLink {
     /// the message is not one for it, or too many wait to be taken.
     pub fn send(&self, message: &ClientMessage) -> bool {
         self.inner.send(message)
+    }
+
+    /// Takes over what another link to the same run of the machine sent and does not know taken: applied once all the same
+    /// (base/once.rs).
+    pub(crate) fn adopt(&self, other: &MachineLink) {
+        let boot = self.inner.boot.borrow().clone();
+        if boot.is_none() || *other.inner.boot.borrow() != boot {
+            return;
+        }
+        let socket = self.inner.socket.borrow().clone().filter(|_| self.state() == MachineState::Online);
+        for kept in other.inner.kept.borrow().iter() {
+            self.inner.kept.borrow_mut().push(kept.clone());
+            if let Some(socket) = &socket {
+                let _ = socket.send(Message::text(kept.payload.clone()));
+            }
+        }
     }
 
     /// Tries at once instead of waiting out the back off.
@@ -216,11 +255,6 @@ impl AsyncWrite for Heard {
     fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.pipe).poll_shutdown(context)
     }
-}
-
-/// The id of the last session asked for among these (SessionOptions.ref): the page that waits for it is told.
-fn asked_for(kept: &[(String, String)]) -> Option<String> {
-    kept.iter().rev().find_map(|(_, payload)| Some(js::parse(payload)?["options"]["ref"].as_str()?.to_owned()))
 }
 
 impl Inner {
@@ -326,11 +360,13 @@ impl Inner {
             _ if since.is_none() => {}
             Some("took") => {
                 if let Some(mid) = raw["mid"].as_str() {
-                    self.kept.borrow_mut().retain(|(kept, _)| kept != mid);
+                    self.kept.borrow_mut().retain(|kept| kept.mid != mid);
                 }
             }
             _ => {
-                if let Some(message) = from_machine(&self.options.id, &raw, &self.options.home) {
+                if let Some(mut message) = from_machine(&self.options.id, &raw, &self.options.home)
+                    && self.follows(&mut message)
+                {
                     (self.options.on_message)(message);
                 }
             }
@@ -351,23 +387,57 @@ impl Inner {
             let _ = socket.send(Message::Close(None));
             return Some(false);
         }
-        let snapshot = from_machine(&self.options.id, hello, &self.options.home)?;
+        let mut snapshot = from_machine(&self.options.id, hello, &self.options.home)?;
         let boot = hello["boot"].as_str()?.to_owned();
         let restarted = self.boot.borrow_mut().replace(boot.clone()).is_some_and(|before| before != boot);
-        let lost = restarted && !self.kept.borrow().is_empty();
-        let asked = asked_for(&self.kept.borrow()).filter(|_| lost);
-        if restarted {
-            self.kept.borrow_mut().clear();
-        }
-        for (_, payload) in self.kept.borrow().iter() {
-            let _ = socket.send(Message::text(payload.clone()));
+        // hours later, a permission given or a message sent may no longer be what the user wants
+        let now = now_ms();
+        let stale = i64::try_from(self.options.timing.stale.as_millis()).unwrap_or(i64::MAX);
+        let lost = self.drop_kept(|kept| restarted || now.saturating_sub(kept.at) > stale);
+        for kept in self.kept.borrow().iter() {
+            let _ = socket.send(Message::text(kept.payload.clone()));
         }
         self.become_state(MachineState::Online);
-        (self.options.on_message)(snapshot);
-        if lost {
-            self.not_arrived(asked);
+        if self.follows(&mut snapshot) {
+            (self.options.on_message)(snapshot);
         }
+        self.not_arrived(&lost);
         Some(true)
+    }
+
+    /// Whether what a machine says is passed on; the sessions it can make this computer hold are bounded.
+    fn follows(&self, message: &mut ServerMessage) -> bool {
+        let mut sessions = self.sessions.borrow_mut();
+        match &mut message.message {
+            OwnMessage::Machine(snapshot) => {
+                snapshot.sessions.truncate(MAX_SESSIONS);
+                *sessions = snapshot.sessions.iter().map(|session| session.id.clone()).collect();
+            }
+            OwnMessage::Session { session } => {
+                if !sessions.contains(&session.id) && sessions.len() >= MAX_SESSIONS {
+                    return false;
+                }
+                sessions.insert(session.id.clone());
+            }
+            OwnMessage::Forgotten { session_id } => {
+                sessions.remove(session_id);
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// Stops keeping what `which` picks; what it was.
+    fn drop_kept(&self, which: impl Fn(&Kept) -> bool) -> Vec<String> {
+        let mut dropped = Vec::new();
+        self.kept.borrow_mut().retain(|kept| {
+            let drop = which(kept);
+            if drop {
+                dropped.push(kept.payload.clone());
+            }
+            !drop
+        });
+        dropped
     }
 
     fn send(&self, message: &ClientMessage) -> bool {
@@ -386,28 +456,33 @@ impl Inner {
         let mid = random_id();
         out["mid"] = mid.as_str().into();
         let payload = js::stringify(&out);
-        self.kept.borrow_mut().push((mid, payload.clone()));
+        self.kept.borrow_mut().push(Kept { mid, payload: payload.clone(), at: now_ms() });
         // kept, so that a connection that is just ending loses nothing
         let _ = socket.send(Message::text(payload));
         true
     }
 
-    fn not_arrived(&self, reference: Option<String>) {
-        let name = self.options.machines.get(&self.options.id).map(|machine| machine.name).unwrap_or_default();
-        let toast = OwnMessage::Toast { kind: ToastKind::Error, text: (st().machines.not_arrived)(&name), r#ref: reference, back: None };
-        (self.options.on_message)(ServerMessage { message: toast, machine: Some(self.options.id.clone()) });
+    /// Says what did not arrive, with what was typed in it; a page waiting for a session among them (SessionOptions.ref)
+    /// is told by the last one's id.
+    fn not_arrived(&self, lost: &[String]) {
+        if lost.is_empty() {
+            return;
+        }
+        let id = &self.options.id;
+        let reference = lost.iter().rev().find_map(|payload| Some(js::parse(payload)?["options"]["ref"].as_str()?.to_owned()));
+        let typed: Vec<TypedText> = lost
+            .iter()
+            .filter_map(|payload| typed_in(&serde_json::from_str(payload).ok()?))
+            .map(|typed| TypedText { session_id: format!("{id}_{}", typed.session_id), text: typed.text })
+            .collect();
+        let name = self.options.machines.get(id).map(|machine| machine.name).unwrap_or_default();
+        let back = (!typed.is_empty()).then_some(typed);
+        let toast = OwnMessage::Toast { kind: ToastKind::Error, text: (st().machines.not_arrived)(&name), r#ref: reference, back };
+        (self.options.on_message)(ServerMessage { message: toast, machine: Some(id.clone()) });
     }
 
     fn revoked(&self) {
-        let (lost, asked) = {
-            let mut kept = self.kept.borrow_mut();
-            let found = (!kept.is_empty(), asked_for(&kept));
-            kept.clear();
-            found
-        };
-        if lost {
-            self.not_arrived(asked);
-        }
+        self.not_arrived(&self.drop_kept(|_| true));
         self.become_state(MachineState::Revoked);
     }
 

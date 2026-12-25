@@ -268,7 +268,11 @@ const FAILURE: Shape = Object(&[("by", Must, CLI), ("cause", Must, Word(&["limit
 const NO_STORED: fn(&mut Reading) -> Value = |_| Value::Null;
 const SENT_FILE: Shape =
     Object(&[("title", Must, Str), ("stored", Or(NO_STORED), Nullable(&STORED)), ("image", Must, Bool), ("page", May, Yes), ("video", May, Yes), ("size", Must, Num)]);
-const OUTPUT: Shape = Object(&[("lines", Must, STRS), ("total", Must, Num), ("read", May, Yes), ("image", May, STORED)]);
+const TEST_COUNT: Shape = Object(&[("passed", Must, Num), ("failed", Must, Num)]);
+const OUTPUT: Shape = Object(&[("lines", Must, STRS), ("total", Must, Num), ("read", May, Yes), ("image", May, STORED), ("end", May, STRS), ("tests", May, TEST_COUNT)]);
+const RESULT_CHECK: Shape =
+    Object(&[("command", Must, Str), ("label", May, Str), ("status", Must, Word(&["passed", "failed", "stale", "unseen"])), ("output", May, OUTPUT), ("fixed", May, Yes)]);
+const RESULT_CARD: Shape = Object(&[("title", Must, Str), ("labels", Must, STRS), ("checks", Must, All(&RESULT_CHECK))]);
 const PLAN_ITEM: Shape = Object(&[("text", Must, Str), ("status", Must, Word(&["pending", "in_progress", "completed"]))]);
 const RELAY: Shape = Object(&[("to", Must, CLI), ("failure", Must, FAILURE)]);
 const GENERATED: Shape = Object(&[("by", Must, CLI), ("prompt", Must, Str), ("width", May, Num), ("height", May, Num), ("run", May, Str)]);
@@ -300,7 +304,11 @@ fn event(reading: &mut Reading, raw: &Value) -> Option<Value> {
     const PEER: Shape = event!(("from", Must, Str), ("text", Must, Str), ("subagent", May, Str));
     const SHELL: Shape = event!(("id", Must, Str), ("command", Must, Str));
     const SHELL_DONE: Shape = event!(("id", Must, Str), ("code", Must, Nullable(&Num)), ("output", Must, Str), ("ms", Must, Num), ("byUser", May, Yes));
-    const FILES: Shape = event!(("who", Must, Str), ("caption", May, Str), ("files", Must, Each(&SENT_FILE)), ("generated", May, GENERATED));
+    const FILES: Shape = event!(("who", Must, Str), ("caption", May, Str), ("files", Must, Each(&SENT_FILE)), ("generated", May, GENERATED), ("result", May, RESULT_CARD));
+    const CHECKPOINT: Shape = event!(("n", Must, Num), ("turn", Must, Num), ("files", Must, Num), ("undo", May, Num));
+    const CUT: Shape = event!(("why", Must, Word(&["rewind", "retry", "version"])), ("from", Must, Num), ("to", Must, Num), ("exchanges", May, Num), ("files", May, Num));
+    const UNCUT: Shape = event!(("of", Must, Num));
+    const FORKED: Shape = event!(("from", Must, Str), ("name", Must, Str));
     // `bundle` is left out: a page of a machine is the single one kept in /attachments/
     const ARTIFACT: Shape = event!(("who", Must, Str), ("title", Must, Str), ("url", Must, URL), ("stored", Or(NO_STORED), Nullable(&STORED)));
     const COMPACT: Shape = event!(("auto", Must, Bool), ("before", Must, Num), ("after", Must, Num), ("idle", May, Yes));
@@ -334,6 +342,10 @@ fn event(reading: &mut Reading, raw: &Value) -> Option<Value> {
         "note" => &NOTE,
         "branch" => &BRANCH,
         "state" => &STATE_NEWS,
+        "checkpoint" => &CHECKPOINT,
+        "cut" => &CUT,
+        "uncut" => &UNCUT,
+        "forked" => &FORKED,
         _ => return None,
     };
     reading.read(shape, raw)
@@ -436,6 +448,145 @@ const WORKTREE: Shape = Object(&[
     ("merge", May, MERGE),
 ]);
 const RESTRICT: Shape = Object(&[("plugins", Must, STRS), ("mcpServers", Must, STRS), ("claudeMd", Must, STRS), ("skills", Must, STRS), ("autoMemoryOff", Must, Bool)]);
+
+/// What git and GitHub say there (shared/git.ts): the links lead to the web only.
+const REVIEW_POINT: Shape = Object(&[("id", Must, Str), ("path", Must, Str), ("line", Must, Nullable(&Num)), ("text", Must, Str), ("root", May, Str)]);
+const GIT_FILE: Shape = Object(&[
+    ("path", Must, Str),
+    ("status", Must, Word(&["modified", "added", "deleted", "conflict"])),
+    ("added", Must, Num),
+    ("removed", Must, Num),
+    ("patch", Must, Str),
+    ("binary", May, Yes),
+    ("truncated", May, Yes),
+    ("mine", Must, Bool),
+    ("by", May, Str),
+]);
+const GIT_COMMIT: Shape = Object(&[("sha", Must, Str), ("subject", Must, Str), ("author", Must, Str), ("at", Must, Num), ("pushed", Must, Bool)]);
+const GIT_REMOTE: Shape = Object(&[("host", Must, Str), ("repo", Must, Str)]);
+const PILOT_OPTIONS: Shape =
+    Object(&[("review", Or(|_| Value::Bool(true)), Bool), ("checks", Must, Bool), ("comments", Must, Bool), ("conflicts", Must, Bool), ("merge", Must, Bool)]);
+const PILOT_STOP: Shape = Word(&["attempts", "budget", "moved", "empty", "failed"]);
+const MERGE_METHOD: Shape = Word(&["squash", "merge", "rebase"]);
+const GIT_FLIGHT: Shape = Object(&[
+    ("options", Must, PILOT_OPTIONS),
+    ("step", May, Word(&["commit", "repair", "review", "fix", "open"])),
+    ("attempts", Must, Num),
+    ("costUsd", Must, Num),
+    ("stopped", May, PILOT_STOP),
+    ("problem", May, Str),
+]);
+const GIT_REPO: Shape = Object(&[
+    ("root", Must, Str),
+    ("name", Must, Str),
+    ("branch", Must, Nullable(&Str)),
+    ("base", Must, Nullable(&Str)),
+    ("onBase", Must, Bool),
+    ("behind", Must, Num),
+    ("unpushed", Must, Num),
+    ("published", Must, Bool),
+    ("remote", May, GIT_REMOTE),
+    ("operation", May, Word(&["merge", "rebase", "cherry-pick", "revert"])),
+    ("files", Must, Each(&GIT_FILE)),
+    ("more", Must, Num),
+    ("commits", Must, Each(&GIT_COMMIT)),
+    ("reviewed", May, Word(&["clean", "fixed", "skipped"])),
+    ("options", May, PILOT_OPTIONS),
+    ("flight", May, GIT_FLIGHT),
+]);
+const GIT_STATE: Shape =
+    Object(&[("repos", Must, Each(&GIT_REPO)), ("outside", Must, STRS), ("points", Must, Each(&REVIEW_POINT)), ("reviewing", Must, Bool), ("fixing", May, Yes)]);
+const GIT_RANGE: Shape = Any(&[Object(&[("kind", Must, Word(&["branch"]))]), Object(&[("kind", Must, Word(&["commit", "since"])), ("sha", Must, Str)])]);
+const NO: Shape = Custom(|_, raw| (*raw == Value::Bool(false)).then(|| raw.clone()));
+const GIT_OUTCOME: Shape = Any(&[
+    Object(&[("ok", Must, Yes), ("undo", May, Str), ("text", May, Str), ("title", May, Str), ("url", May, URL)]),
+    Object(&[("ok", Must, NO), ("why", Must, Str), ("refused", May, Word(&["commit", "push"])), ("conflict", May, STRS)]),
+]);
+const PR_COMMENT: Shape = Object(&[("id", Must, Num), ("author", Must, Str), ("bot", May, Yes), ("body", Must, Str), ("at", Must, Num)]);
+const PR_THREAD: Shape = Object(&[
+    ("id", Must, Str),
+    ("path", Must, Str),
+    ("line", Must, Nullable(&Num)),
+    ("side", Must, Word(&["old", "new"])),
+    ("resolved", Must, Bool),
+    ("outdated", May, Yes),
+    ("trusted", Must, Bool),
+    ("url", May, URL),
+    ("comments", Must, Each(&PR_COMMENT)),
+]);
+const PR_CHECK: Shape = Object(&[
+    ("name", Must, Str),
+    ("state", Must, Word(&["success", "failure", "pending", "skipped"])),
+    ("url", May, URL),
+    ("job", May, Str),
+    ("run", May, Str),
+    ("redOnBase", May, Yes),
+]);
+const PR_REVIEWER: Shape = Object(&[("login", Must, Str), ("state", Must, Word(&["approved", "changes_requested", "commented", "pending"]))]);
+const PR_DETAIL: Shape = Object(&[
+    ("url", Must, URL),
+    ("number", Must, Num),
+    ("host", Must, Str),
+    ("repo", Must, Str),
+    ("title", Must, Str),
+    ("body", Must, Str),
+    ("state", Must, Word(&["open", "draft", "merged", "closed"])),
+    ("author", Must, Str),
+    ("viewer", Must, Str),
+    ("mine", Must, Bool),
+    ("canWrite", Must, Bool),
+    ("base", Must, Str),
+    ("head", Must, Str),
+    ("headSha", Must, Str),
+    ("conflicts", Must, Bool),
+    ("moved", May, Yes),
+    ("computing", Must, Bool),
+    ("held", Must, Bool),
+    ("needsReview", Must, Bool),
+    ("checks", Must, Each(&PR_CHECK)),
+    ("threads", Must, Each(&PR_THREAD)),
+    ("reviewers", Must, Each(&PR_REVIEWER)),
+    ("methods", Must, Each(&MERGE_METHOD)),
+    ("added", Must, Num),
+    ("removed", Must, Num),
+    ("files", Must, Num),
+    ("root", Must, Nullable(&Str)),
+    ("readAt", Must, Num),
+]);
+const PR_VERDICT: Shape = Object(&[
+    ("verdict", Must, Word(&["fix", "ask", "leave"])),
+    ("title", May, Str),
+    ("reason", May, Str),
+    ("reply", May, Str),
+    ("options", May, STRS),
+    ("heard", Must, Num),
+]);
+const PR_FIX: Shape = Object(&[
+    ("status", Must, Word(&["working", "ready", "pushing"])),
+    ("items", Must, STRS),
+    ("from", Must, Str),
+    ("at", Must, Num),
+    ("replies", Must, Entries(&Str, &Str)),
+    ("commits", May, STRS),
+    ("files", May, Num),
+    ("auto", May, Yes),
+]);
+const PR_PILOT: Shape = Object(&[
+    ("mode", Must, Word(&["manual", "auto"])),
+    ("options", Must, PILOT_OPTIONS),
+    ("attempts", Must, Num),
+    ("costUsd", Must, Num),
+    ("stopped", May, PILOT_STOP),
+    ("problem", May, Str),
+    ("verdicts", Must, Entries(&Str, &PR_VERDICT)),
+    ("choices", Must, Entries(&Str, &Str)),
+    ("busy", May, Word(&["triage", "review"])),
+    ("fix", May, PR_FIX),
+    ("points", May, Each(&REVIEW_POINT)),
+    ("heads", Must, STRS),
+    ("method", May, MERGE_METHOD),
+    ("toldReady", May, Str),
+]);
 
 /// team, trigger, hidden and spawnedBy are left out: they name things this computer does not have
 const SESSION_FIELDS: Shape = Object(&[
@@ -689,6 +840,14 @@ pub fn message(kind: &str) -> Option<(&'static Shape, bool)> {
         "partial" => by_id(of!(BY_SESSION, ("who", Must, Str), ("text", Must, Str))),
         "log" => by_id(of!(BY_SESSION, ("events", Must, Each(&LOGGED)), ("truncated", Must, Bool))),
         "changes" => by_id(of!(BY_SESSION, ("changes", Must, CHANGES))),
+        "rewindPreview" => by_id(of!(BY_SESSION, ("before", Must, Num), ("exchanges", Must, Num), ("files", Must, Nullable(&STRS)), ("why", May, Str))),
+        "git" => by_id(of!(BY_SESSION, ("state", Must, GIT_STATE))),
+        "gitStale" => by_id(of!(BY_SESSION)),
+        "gitFiles" => by_id(of!(BY_SESSION, ("root", Must, Str), ("range", Must, GIT_RANGE), ("files", Must, Each(&GIT_FILE)))),
+        // the page's own request id, given back as it was
+        "gitDone" => here(of!(("id", Must, Str), ("outcome", Must, GIT_OUTCOME))),
+        "pr" => by_id(of!(BY_SESSION, ("url", Must, URL), ("detail", May, PR_DETAIL), ("pilot", Must, PR_PILOT), ("error", May, Str))),
+        "prFiles" => by_id(of!(BY_SESSION, ("url", Must, URL), ("files", Must, Each(&GIT_FILE)), ("error", May, Str))),
         "folder" => by_id(of!(BY_SESSION, ("folder", Must, Str), ("entries", Must, Nullable(&Each(&ENTRY))))),
         "file" => by_id(of!(BY_SESSION, ("outcome", Must, Word(&["read", "saved", "conflict"])), ("file", Must, SESSION_FILE))),
         "inspection" => by_id(of!(BY_SESSION, ("inspection", Must, INSPECTION))),

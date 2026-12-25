@@ -7,6 +7,11 @@ use std::collections::{HashMap, HashSet};
 use shared::lists::activity::cut;
 use shared::types::{AttentionKind, OfficeEvent, OwnMessage, SessionInfo, SessionState};
 
+use crate::base::now_ms;
+
+/// the notifications one machine may raise in a minute: the rest only show in the list
+const MAX_PER_MINUTE: usize = 20;
+
 /// What was last seen of a session: the requests that waited, the turns ended, whether it had failed.
 struct Seen {
     asked: HashSet<String>,
@@ -66,16 +71,32 @@ fn see(sessions: &mut HashMap<String, Seen>, session: &SessionInfo, before: Opti
     kind.map(|kind| (kind, session.clone()))
 }
 
-/// By machine, then by session; a machine not in it has said nothing yet since this computer started.
 #[derive(Default)]
-pub(super) struct MachineNotices(HashMap<String, HashMap<String, Seen>>);
+pub(super) struct MachineNotices {
+    /// by machine, then by session; a machine not in it has said nothing yet since this computer started
+    seen: HashMap<String, HashMap<String, Seen>>,
+    /// when each machine last raised one, over the last minute
+    told: HashMap<String, Vec<i64>>,
+}
 
 impl MachineNotices {
     /// What the standing link of `machine` hears: the sessions to tell the user of, and why.
     pub(super) fn hear(&mut self, machine: &str, message: &OwnMessage) -> Vec<(AttentionKind, SessionInfo)> {
+        let mut told = self.started_to_wait(machine, message);
+        if !told.is_empty() {
+            let now = now_ms();
+            let recent = self.told.entry(machine.to_owned()).or_default();
+            recent.retain(|at| now - at < 60_000);
+            told.truncate(MAX_PER_MINUTE.saturating_sub(recent.len()));
+            recent.extend(told.iter().map(|_| now));
+        }
+        told
+    }
+
+    fn started_to_wait(&mut self, machine: &str, message: &OwnMessage) -> Vec<(AttentionKind, SessionInfo)> {
         if let OwnMessage::Machine(snapshot) = message {
-            let before = self.0.remove(machine);
-            let now = self.0.entry(machine.to_owned()).or_default();
+            let before = self.seen.remove(machine);
+            let now = self.seen.entry(machine.to_owned()).or_default();
             let mut told = Vec::new();
             for session in &snapshot.sessions {
                 match &before {
@@ -89,7 +110,7 @@ impl MachineNotices {
             }
             return told;
         }
-        let Some(sessions) = self.0.get_mut(machine) else { return Vec::new() };
+        let Some(sessions) = self.seen.get_mut(machine) else { return Vec::new() };
         match message {
             OwnMessage::Session { session } => {
                 let before = sessions.remove(&session.id);
@@ -109,6 +130,7 @@ impl MachineNotices {
     }
 
     pub(super) fn forget(&mut self, machine: &str) {
-        self.0.remove(machine);
+        self.told.remove(machine);
+        self.seen.remove(machine);
     }
 }
