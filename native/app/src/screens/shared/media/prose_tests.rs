@@ -6,7 +6,7 @@ use rune::{Cx, El, Key, KeyEvent, Mods, Runtime, col};
 
 use atrium_core::rules::mentions::Names;
 
-use super::{Mark, Prose, Segment, hex_color, named, segments, texts};
+use super::{Mark, Mentioned, Prose, Segment, hex_color, segments, texts};
 use crate::Atrium;
 use crate::screens::shared::media::Paste;
 use crate::screens::shared::media::testing::{click, draw, window};
@@ -129,10 +129,70 @@ fn two_thousand_nested_quotes_do_not_end_the_program() {
     std::thread::Builder::new().stack_size(8 << 20).spawn(run).unwrap().join().expect("no crash");
 }
 
+fn mentioned(sessions: &[&str], tools: &[(&str, &str)], paths: bool) -> Mentioned {
+    let names: Vec<String> = sessions.iter().chain(tools.iter().map(|(name, _)| name)).map(|name| (*name).to_owned()).collect();
+    Mentioned { names: Names::new(&names), tools: tools.iter().map(|(name, logo)| ((*name).to_owned(), (*logo).to_owned())).collect(), paths }
+}
+
+#[test]
+fn a_tool_and_a_file_are_named_with_their_logo() {
+    let text = "ask @Linear about @src/, @\"my notes.txt\" and @Alpha/plan.md, not ana@linear";
+    let found = |names: &Mentioned| names.find(text).into_iter().map(|mention| (text[mention.range].to_owned(), mention.logo)).collect::<Vec<_>>();
+    let logo = |logo: &str| Some(logo.to_owned());
+    let linear = ("@Linear".to_owned(), logo("linear"));
+    assert_eq!(
+        found(&mentioned(&["Alpha"], &[("linear", "linear")], true)),
+        [linear.clone(), ("@src/".into(), logo("folder")), ("@\"my notes.txt\"".into(), logo("file")), ("@Alpha/plan.md".into(), logo("file"))]
+    );
+    // the files are those of a message the user wrote
+    assert_eq!(found(&mentioned(&["Alpha"], &[("linear", "linear")], false)), [linear]);
+}
+
+/// Draws `source` once the server told its sessions, its tools and the preferences.
+fn told(source: &str, sessions: serde_json::Value) -> Runtime<Atrium> {
+    let mut rt = shown(source);
+    let tools = serde_json::json!({ "t": "tools", "state": { "servers": [{ "name": "linear", "kind": "remote", "tool": "linear" }, { "name": "notes", "kind": "local" }] } });
+    let hello = serde_json::json!({ "t": "hello", "sessions": sessions, "preferences": { "forges": { "github": true } } });
+    for message in [hello, tools] {
+        let message = atrium_core::protocol::parse(&message.to_string()).expect("a message");
+        rt.update(|app, tx| app.hear(atrium_core::net::link::News::Message(Box::new(message)), tx));
+    }
+    draw(&mut rt);
+    rt
+}
+
+#[test]
+fn the_tools_of_the_server_have_their_mark_unless_a_session_has_the_name() {
+    let source = "ask @Linear, @GitHub, @notes and @sentry";
+    let logos = |rt: &Runtime<Atrium>| super::tools_of(&rt.state, source);
+    let pair = |name: &str, logo: &str| (name.to_owned(), logo.to_owned());
+    let rt = told(source, serde_json::json!([]));
+    assert_eq!(logos(&rt), [pair("github", "github"), pair("linear", "linear"), pair("notes", "server")]);
+    // the logo stands for the "@", which is still read
+    assert!(tree(&rt).contains(source), "{}", tree(&rt));
+    let rt = told(source, serde_json::json!([{ "id": "s1", "name": "LINEAR", "state": "idle" }]));
+    assert_eq!(logos(&rt), [pair("github", "github"), pair("notes", "server")]);
+}
+
+#[test]
+fn a_name_with_its_logo_is_copied_as_it_was_written() {
+    let mut rt = told("ask @Linear now", serde_json::json!([]));
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    let (x, y) = rt.find("m-prose").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for key in ['a', 'c'] {
+        rt.key(KeyEvent { key: Key::Command(key), mods: Mods { cmd: true, ..Mods::default() } });
+        draw(&mut rt);
+    }
+    assert_eq!(clipboard.text().as_deref().map(|text| &**text), Some("ask @Linear now"));
+}
+
 #[test]
 fn a_session_is_named_by_its_whole_name() {
-    let names = Names::new(&["Alpha".to_owned(), "Été 2".to_owned()]);
-    let found = |text: &str| named(text, &names).into_iter().map(|range| text[range].to_owned()).collect::<Vec<_>>();
+    let names = mentioned(&["Alpha", "Été 2"], &[], false);
+    let found = |text: &str| names.find(text).into_iter().map(|mention| text[mention.range].to_owned()).collect::<Vec<_>>();
     assert_eq!(found("é ask @Alpha, then @Été 2."), ["@Alpha", "@Été 2"]);
     assert!(found("mail me@Alpha.example").is_empty());
 }
@@ -287,6 +347,5 @@ fn a_bare_address_is_a_link_and_an_email_names_no_session() {
     let mut rt = shown("*ok* voit https://a.example/x?y=1");
     click_text(&mut rt, "https://a.example/x?y=1");
     assert_eq!(rt.take_url_requests().iter().map(|url| url.as_str().to_owned()).collect::<Vec<_>>(), ["https://a.example/x?y=1"]);
-    let names = Names::new(&["Alpha".to_owned()]);
-    assert_eq!(named("@Alpha, ana@Alpha.example", &names).len(), 1);
+    assert_eq!(mentioned(&["Alpha"], &[], false).find("@Alpha, ana@Alpha.example").len(), 1);
 }

@@ -1,21 +1,24 @@
 //! Markdown as the page draws it, without trusting its HTML or its links (`src/lib/markdown.ts`).
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use atrium_core::help::links::{Link, is_safe_url, with_links};
 use atrium_core::help::markdown::{self, Callout, callout};
 use atrium_core::help::shell_code::{command_of, is_shell_language};
+use atrium_core::rules::file_mentions::find_path_mentions;
 use atrium_core::rules::js;
-use atrium_core::rules::mentions::{Named, Names, mention_names};
+use atrium_core::rules::mentions::{Named as Session, Names, mention_names};
+use atrium_core::rules::tools::{Served, named_tools, tools_not_sessions};
 use atrium_core::words::t;
-use rune::{Color, Cursor, El, InlineAlign, InlineBox, LiveRegion, Shadow, Span, TextSelection, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cursor, El, InlineAlign, InlineBox, LiveRegion, Shadow, Span, TextHighlight, TextSelection, TextStyle, Tx, col, el, row, text};
 use rune_kit::markdown::{Block, Dialect, Highlight, Inline, InlineTextCtx, MissingImage, Rendered, Style, parse_cached_with};
 use rune_kit::syntax::Syntax;
 use rune_kit::{InlineBoxItem, InlineDecorations, Kit, Markdown, MarkdownStyle};
 
 use super::Paste;
 use crate::Atrium;
-use crate::icons;
+use crate::icons::{self, tools};
 use crate::screens::pages;
 use crate::theme::{Colors, sizes};
 
@@ -46,11 +49,12 @@ pub struct Prose<'a> {
     run_in: Option<&'a str>,
     marks: Vec<Mark>,
     note: bool,
+    paths: bool,
 }
 
 impl<'a> Prose<'a> {
     pub fn new(key: &'a str, source: &'a str) -> Self {
-        Self { key, source, names: &[], writing: false, run_in: None, marks: vec![], note: false }
+        Self { key, source, names: &[], writing: false, run_in: None, marks: vec![], note: false, paths: false }
     }
 
     /// What "@" can name here besides the sessions.
@@ -83,26 +87,63 @@ impl<'a> Prose<'a> {
         self
     }
 
+    /// The files written after an "@" show as such: a message the user wrote.
+    pub fn paths(mut self, paths: bool) -> Self {
+        self.paths = paths;
+        self
+    }
+
     pub fn build(self, app: &Atrium) -> El {
         // a message without "@" names no one
-        let names = if self.source.contains('@') {
-            let all: Vec<String> = mention_names(app.state.sessions().iter().map(|session| Named {
-                name: &session.name,
-                title: session.title.as_deref(),
-                tags: session.tags.as_deref().unwrap_or_default(),
-            }))
-            .into_iter()
-            .chain(self.names.iter().cloned())
-            .collect();
-            Names::new(&all).written(self.source)
+        let (names, tools) = if self.source.contains('@') {
+            let sessions = app.state.sessions();
+            let tools = tools_of(app, self.source);
+            let all: Vec<String> =
+                mention_names(sessions.iter().map(|session| Session { name: &session.name, title: session.title.as_deref(), tags: session.tags.as_deref().unwrap_or_default() }))
+                    .into_iter()
+                    .chain(self.names.iter().cloned())
+                    .chain(tools.iter().map(|(name, _)| name.clone()))
+                    .collect();
+            (Names::new(&all).written(self.source), tools)
         } else {
-            vec![]
+            (vec![], vec![])
         };
-        let mut draw = Draw { app, prose: &self, names, segments: 0, sections: 0, texts: 0 };
+        let mut draw = Draw { app, prose: &self, names, tools, segments: 0, sections: 0, texts: 0 };
         let body = draw.blocks(&markdown::blocks(self.source));
         let source = self.source.to_owned();
         body.key(format!("{}-prose", self.key)).selection_copy(move |selection| copied(selection, &source))
     }
+}
+
+/// The tools this text names by an "@", in lowercase, each with its logo: those whose name no session has.
+fn tools_of(app: &Atrium, source: &str) -> Vec<(String, String)> {
+    let preferences = app.state.store.preferences();
+    let served: Vec<Served> = app
+        .state
+        .tools
+        .state()
+        .map(|state| {
+            let connected = state.connected.iter().map(|one| Served { name: one.name.clone(), tool: one.tool.clone(), logo: one.logo.clone() });
+            connected.chain(state.servers.iter().map(|one| Served { name: one.name.clone(), tool: one.tool.clone(), logo: one.logo.clone() })).collect()
+        })
+        .unwrap_or_default();
+    let github = preferences.and_then(|all| all.forges.as_ref()).and_then(|forges| forges.get("github")) == Some(&true);
+    let written = source.to_lowercase();
+    let mut named = named_tools(&served, github);
+    named.retain(|tool| written.contains(&format!("@{}", tool.name.to_lowercase())));
+    if named.is_empty() {
+        return vec![];
+    }
+    let none = BTreeMap::new();
+    let chosen = preferences.and_then(|all| all.tool_logos.as_ref()).unwrap_or(&none);
+    let sessions = app.state.sessions();
+    tools_not_sessions(&named, sessions.iter().map(|session| (session.name.as_str(), session.title.as_deref())))
+        .into_iter()
+        .map(|tool| {
+            let logo = tools::logo_of(tool.server.as_deref().unwrap_or(&tool.name), tool.tool.as_deref(), tool.logo.as_deref(), chosen).unwrap_or("server");
+            (tool.name.to_lowercase(), logo.to_owned())
+        })
+        .collect()
 }
 
 /// The texts a message shows, in the order they are read: what is searched. One that is not on screen (a diagram, what
@@ -342,17 +383,69 @@ fn hex_color(code: &str) -> Option<Color> {
     Some(Color::srgba_u8(pairs[0], pairs[1], pairs[2], pairs.get(3).copied().unwrap_or(255)))
 }
 
-/// Where sessions are named in words.
-fn named(plain: &str, names: &Names) -> Vec<Range<usize>> {
-    names.find(plain).iter().map(|mention| js::byte_at(plain, mention.start)..js::byte_at(plain, mention.end)).collect()
+/// Something named by an "@" in words.
+#[derive(Debug, PartialEq)]
+struct Mention {
+    range: Range<usize>,
+    /// of a tool or a file; none for a session
+    logo: Option<String>,
 }
 
-/// The sessions named in the words around code, in their colour, and a square of the colour a code span names.
-fn decorations(ctx: &InlineTextCtx, content: &str, names: &Names, colors: &Colors) -> InlineDecorations {
+/// What an "@" can name in a message.
+struct Mentioned {
+    names: Names,
+    tools: Vec<(String, String)>,
+    paths: bool,
+}
+
+impl Mentioned {
+    fn find(&self, plain: &str) -> Vec<Mention> {
+        let bytes = |start, end| js::byte_at(plain, start)..js::byte_at(plain, end);
+        let mut found: Vec<Mention> = (self.names.find(plain).into_iter())
+            .map(|mention| {
+                let name = mention.name.to_lowercase();
+                Mention { range: bytes(mention.start, mention.end), logo: self.tools.iter().find(|(tool, _)| *tool == name).map(|(_, logo)| logo.clone()) }
+            })
+            .collect();
+        if self.paths {
+            let paths = find_path_mentions(plain).into_iter();
+            found.extend(paths.map(|path| Mention { range: bytes(path.start, path.end), logo: Some(if path.folder { "folder" } else { "file" }.to_owned()) }));
+        }
+        // a name wins over a path that starts with it
+        found.sort_by_key(|mention| mention.range.start);
+        let mut end = 0;
+        found.retain(|mention| {
+            let free = mention.range.start >= end;
+            end = if free { mention.range.end } else { end };
+            free
+        });
+        found
+    }
+}
+
+/// What is named in the words around code, on its colour and with its logo, and a square of the colour a code span names.
+fn decorations(ctx: &InlineTextCtx, content: &str, mentioned: &Mentioned, size: f32, colors: &Colors) -> InlineDecorations {
     let mut out = InlineDecorations::new();
     for run in ctx.plain_runs() {
-        for named in named(&content[run.clone()], names) {
-            out.push_span(Span::new(run.start + named.start, run.start + named.end).color(colors.peer));
+        for Mention { range, logo } in mentioned.find(&content[run.clone()]) {
+            let (start, end) = (run.start + range.start, run.start + range.end);
+            let tint = logo.as_deref().map_or(colors.peer, |logo| tools::tint(logo).unwrap_or(colors.text_muted));
+            let ink = tint.mix(colors.text, 0.4);
+            out.push_span(Span::new(start, end).color(ink).weight(sizes::MEDIUM));
+            out.push_highlight(TextHighlight::new(start..end, tint.alpha(0.17)).color(ink).radius(sizes::RADIUS_SM).pad(4.0));
+            if let Some(logo) = logo {
+                // the logo stands for the "@", and for the quotes of a path with a space: they are still read and copied
+                let quoted = content[start..].starts_with("@\"");
+                let mark = row().w(size).h(size * 0.8).items_center().child(tools::tool_mark(&logo, size * 0.8, true, ink));
+                out.push_inline_box(InlineBoxItem::replace(
+                    start..start + 1 + usize::from(quoted),
+                    InlineBox::new(size, size * 0.8).align(InlineAlign::TextCenter).keep_with_next(true),
+                    mark,
+                ));
+                if quoted {
+                    out.push_inline_box(InlineBoxItem::replace(end - 1..end, InlineBox::new(0.0, 0.0).keep_with_prev(true), el()));
+                }
+            }
         }
     }
     for &(start, end, style) in ctx.spans() {
@@ -436,6 +529,8 @@ struct Draw<'a> {
     app: &'a Atrium,
     prose: &'a Prose<'a>,
     names: Vec<String>,
+    /// the tools "@" can name, in lowercase, each with its logo
+    tools: Vec<(String, String)>,
     segments: usize,
     sections: usize,
     /// how many texts were drawn: where the marks of the next are
@@ -586,7 +681,8 @@ impl Draw<'_> {
             colors: c,
         });
         let (diagram, diff) = (corner.clone(), corner.clone());
-        let names = Names::new(&self.names);
+        let mentioned = Mentioned { names: Names::new(&self.names), tools: self.tools.clone(), paths: self.prose.paths };
+        let size = font.size;
         let session = self.prose.run_in.map(str::to_owned);
         let view = Markdown::new(source)
             .key(key.to_owned())
@@ -609,8 +705,8 @@ impl Draw<'_> {
                     let _ = tx.open_url(url);
                 }
             })
-            .on_inline_text_key((&self.names, format!("{:?}", (c.peer, c.tint_4))))
-            .on_inline_text(move |ctx, content| decorations(ctx, content, &names, &c))
+            .on_inline_text_key((&self.names, &self.tools, self.prose.paths, format!("{:?}", (c.peer, c.text, c.text_muted, c.tint_4, size))))
+            .on_inline_text(move |ctx, content| decorations(ctx, content, &mentioned, size, &c))
             .code_frame(move |card, code| corner.over(card, "code", code.index, code.source, code.language))
             .diagram_frame(move |card, drawn| diagram.over(card, "diagram", drawn.index, drawn.source, None))
             .diff_frame(move |card, code| diff.over(card, "diff", code.index, code.source, None))

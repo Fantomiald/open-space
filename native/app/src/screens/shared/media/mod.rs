@@ -1,12 +1,12 @@
 //! Markdown, pictures, sounds and the file viewer.
 //!
 //! What a conversation draws of the words and files it holds: [`Prose`], [`gallery`], [`sent_pictures`],
-//! [`user_pictures`], [`picture`], [`audio_player`], and [`open`], which shows one of them large over the window.
+//! [`user_pictures`], [`picture`], [`audio_player`], and [`open`], which shows one of them large over the window ([`open_among`]: with others).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use rune::{Cx, El, Tx};
+use rune::{Cx, El, KeyEvent, Tx};
 use rune_kit::CopyButtonState;
 
 use crate::{Atrium, Place};
@@ -25,9 +25,9 @@ pub(in crate::screens) use shelf::{Holds, Shelf, What};
 pub(in crate::screens) use web::Web;
 
 pub use audio::audio_player;
-pub use pictures::{gallery, picture, sent_pictures, user_pictures};
+pub use pictures::{gallery, picture, sent_pictures, size_of, user_pictures};
 pub use prose::{Mark, Prose, copied, texts};
-pub use viewer::{Kind, Original, Source, Viewed, open};
+pub use viewer::{Kind, Original, Source, Viewed, open, open_among};
 
 /// A shell block to paste into the terminal of its session, and to run there too when `run`.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +55,10 @@ pub struct Media {
 impl Place for Media {
     fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         viewer::overlay(app, cx)
+    }
+
+    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+        viewer::key(app, event, tx)
     }
 
     fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {

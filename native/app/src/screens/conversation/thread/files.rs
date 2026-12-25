@@ -96,12 +96,6 @@ fn pressed(body: El, theme: &Theme, name: String, help: &str) -> El {
     ring(body.role("button").label(name).help(help.to_owned()).focusable(true).cursor(Cursor::Pointer).fill(theme.colors.node).hover_fill(theme.colors.head_active), theme)
 }
 
-/// How large a picture is, from the element that shows it: the shared pictures do not say it otherwise.
-fn size_of(shown: &El) -> Option<(f32, f32)> {
-    let (wide, tall) = shown.vis.cold.pixels.as_ref()?.size();
-    (wide > 0 && tall > 0).then_some((wide as f32, tall as f32))
-}
-
 /// A picture in the thread, opened in large.
 fn image(app: &Atrium, key: &str, path: &str, name: &str, caption: &str, among: bool) -> El {
     let c = &app.look.theme.colors;
@@ -115,7 +109,7 @@ fn image(app: &Atrium, key: &str, path: &str, name: &str, caption: &str, among: 
     };
     let shown = media::picture(app, path, name, if among { SurfaceFit::Fill } else { SurfaceFit::Fit });
     // the frame of a picture not here yet is the one of a screen
-    let (wide, tall) = shown.as_ref().and_then(size_of).unwrap_or((sizes::MEDIA_WIDTH, sizes::MEDIA_WIDTH / 1.6));
+    let (wide, tall) = shown.as_ref().and_then(media::size_of).unwrap_or((sizes::MEDIA_WIDTH, sizes::MEDIA_WIDTH / 1.6));
     let scale = if among { 144.0 / tall } else { (320.0 / tall).min(1.0) };
     let width = (wide * scale).min(sizes::MEDIA_WIDTH);
     let frame = el()

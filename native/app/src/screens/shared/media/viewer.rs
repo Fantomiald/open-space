@@ -6,17 +6,20 @@ use std::sync::Arc;
 use atrium_core::help::links::is_safe_url;
 use atrium_core::net::link::Link;
 use atrium_core::words::t;
-use rune::{Cursor, Cx, Drag, El, ImageCache, ImageMenu, MagnifyEvent, NativeView, Phase, PresentedOutcome, ScrollSpec, Tx, WheelEvent, col, el, row, text};
+use rune::{
+    Cursor, Cx, Drag, El, Image, ImageCache, ImageMenu, Key, KeyEvent, MagnifyEvent, NativeView, Phase, PresentedOutcome, ScrollSpec, Shadow, SurfaceFit, Tx, WheelEvent, col, el,
+    row, text,
+};
 use rune_kit::headless;
 use serde_json::Value;
 
-use super::load::{Decoding, Fetch};
+use super::load::{Decoding, Fetch, Shown};
 use super::prose::Prose;
 use super::shelf::{Holds, Shelf, What};
 use super::web::Web;
 use crate::desktop::files::{open_file, save_as};
 use crate::desktop::webview::{Heard, why_not};
-use crate::kit::{Button, Tone, icon_button};
+use crate::kit::{Button, Tone, digits, icon_button};
 use crate::screens::window::out;
 use crate::theme::sizes;
 use crate::{Atrium, MAIN, icons};
@@ -27,6 +30,8 @@ const CLICK_SCALE: f32 = 2.5;
 const CLICK_SLOP: f32 = 4.0;
 /// the room kept on each side, where the cross is
 const SIDE: f32 = 56.0;
+/// how far the proportions of two pictures may be from each other for them to be laid over
+const SAME_RATIO: f32 = 0.02;
 /// what a page says when Escape was pressed in it (ESCAPE_RELAY, server/http.ts), as `modview::bridge` hands it on
 const ESCAPE: &str = "\"open-space:escape\"";
 
@@ -111,6 +116,13 @@ struct Page {
 
 pub(super) struct Viewer {
     pub viewed: Viewed,
+    /// what it is shown with, itself included: the arrows go through them
+    gallery: Vec<Viewed>,
+    at: usize,
+    /// how far from the left the first of two pictures shows, out of 100, once the second is laid over it
+    overlaid: Option<f32>,
+    /// the key of what opened the first one shown
+    back: String,
     /// the window it is over
     window: String,
     fetch: Fetch,
@@ -128,17 +140,65 @@ fn window_of(key: Option<&str>) -> &str {
 
 /// Shows it over the window of `tx`, in place of what was shown.
 pub fn open(app: &mut Atrium, viewed: Viewed, tx: &mut Tx) {
-    let fetch = match &viewed.source {
-        // its files come as the web view asks for them
-        Source::Server(_) if bundle(&viewed).is_some() => match &app.link {
-            Some(_) => Fetch::Here(Arc::from(&[][..])),
-            None => Fetch::Failed,
-        },
-        Source::Server(path) => Fetch::start(app, path),
-        Source::Here(bytes) => Fetch::Here(bytes.clone()),
-    };
+    open_among(app, vec![viewed], 0, tx);
+}
+
+/// The same, for the `at`th of a `gallery`: the arrows go through it, and two pictures of the same shape can be laid one
+/// over the other.
+pub fn open_among(app: &mut Atrium, gallery: Vec<Viewed>, at: usize, tx: &mut Tx) {
+    let Some(back) = gallery.get(at).map(|viewed| viewed.back.clone()) else { return };
     let window = window_of(tx.window_key()).to_owned();
-    app.media.viewer = Some(Viewer { viewed, window, fetch, image: None, text: None, view: FITTED, grabbed: None, page: Page::default() });
+    show(app, gallery, at, window, back);
+}
+
+fn show(app: &mut Atrium, gallery: Vec<Viewed>, at: usize, window: String, back: String) {
+    let viewed = gallery[at].clone();
+    // one of a gallery was drawn small before: it is shown at once
+    let drawn = match (&viewed.source, viewed.kind) {
+        (Source::Server(path), Kind::Picture) if gallery.len() > 1 => match app.media.pictures.borrow_mut().get(app, path) {
+            Shown::Here(image, bytes) => Some((image, bytes)),
+            _ => None,
+        },
+        _ => None,
+    };
+    let (image, fetch) = match (drawn, &viewed.source) {
+        (Some((image, bytes)), _) => (Some(Decoding::new(image)), Fetch::Here(bytes)),
+        // its files come as the web view asks for them
+        (None, Source::Server(_)) if bundle(&viewed).is_some() => match &app.link {
+            Some(_) => (None, Fetch::Here(Arc::from(&[][..]))),
+            None => (None, Fetch::Failed),
+        },
+        (None, Source::Server(path)) => (None, Fetch::start(app, path)),
+        (None, Source::Here(bytes)) => (None, Fetch::Here(bytes.clone())),
+    };
+    app.media.viewer = Some(Viewer { viewed, gallery, at, overlaid: None, back, window, fetch, image, text: None, view: FITTED, grabbed: None, page: Page::default() });
+}
+
+/// Shows the one before or after, when there is one.
+fn step(app: &mut Atrium, on: bool) {
+    let Some(viewer) = &app.media.viewer else { return };
+    let to = if on { viewer.at + 1 } else { viewer.at.wrapping_sub(1) };
+    if viewer.overlaid.is_some() || to >= viewer.gallery.len() {
+        return;
+    }
+    if let Some(Viewer { gallery, window, back, .. }) = app.media.viewer.take() {
+        show(app, gallery, to, window, back);
+    }
+}
+
+/// The arrows of the keyboard go through a gallery, but those of a video or of two pictures laid over are its own.
+pub(super) fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let on = match event.key {
+        Key::Left => false,
+        Key::Right => true,
+        _ => return false,
+    };
+    let theirs = |viewer: &Viewer| viewer.window == window_of(tx.window_key()) && viewer.gallery.len() > 1 && viewer.overlaid.is_none() && viewer.viewed.kind != Kind::Video;
+    if !app.media.viewer.as_ref().is_some_and(theirs) {
+        return false;
+    }
+    step(app, on);
+    true
 }
 
 fn close(app: &mut Atrium) {
@@ -296,7 +356,10 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let window = cx.window_size();
     // the bar, and the room above and under
     let (wide, high) = ((window.0 * 0.92).min(window.0 - 2.0 * SIDE).max(80.0), (window.1 - 144.0).max(80.0));
+    let pair = pair(app, viewer);
+    let laid = pair.as_ref().zip(viewer.overlaid);
     let stage = match viewer.viewed.kind {
+        _ if let Some((pair, at)) = laid => overlay_of(app, viewer, pair, at, wide, high),
         Kind::Picture => picture(app, viewer, wide, high),
         Kind::Page | Kind::Pdf => web(app, viewer, wide.min(1280.0), high + 40.0),
         Kind::Video => {
@@ -306,25 +369,92 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         }
         Kind::Markdown | Kind::Text => sheet(app, viewer, wide.min(832.0), high + 40.0),
     };
+    let shown_with = if laid.is_some() { 1 } else { viewer.gallery.len() };
+    let arrow = |on: bool| {
+        let (name, icon, key) = if on { (words.next, icons::chevron_right(), "viewer-next") } else { (words.previous, icons::chevron_left(), "viewer-previous") };
+        let last = if on { viewer.at + 2 == shown_with } else { viewer.at == 1 };
+        let button = icon_button(key, name, icon).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            step(app, on);
+            // this arrow goes away with the last one: the keyboard does not
+            if last {
+                tx.focus(if on { "viewer-previous" } else { "viewer-next" }, false);
+            }
+        });
+        row().radius(sizes::RADIUS_MD).fill(c.overlay_strong).child(button.build(theme))
+    };
+    let before = (shown_with > 1 && viewer.at > 0).then(|| arrow(false));
+    let after = (viewer.at + 1 < shown_with).then(|| arrow(true));
     let cross = icon_button("viewer-close", words.close, icons::close()).on_press(|app: &mut Atrium, _: &mut Tx| close(app)).build(theme).autofocus();
     let cross = row().radius(sizes::RADIUS_MD).fill(c.overlay_strong).child(cross);
     // the same room on both sides: what is shown is in the middle
-    let line = row().items_start().gap(sizes::SPACE_2).child(el().w(sizes::HEIGHT).h(1.0)).child(stage).child(cross);
-    let figure = col().key("viewer-figure").items_center().gap(sizes::SPACE_2).child(line).child(bar(app, viewed, wide.min(960.0)));
+    let side = || col().w(sizes::HEIGHT).justify_center();
+    // the arrow is at half the height, whatever is over it
+    let right = side().child(cross).child(col().grow(1.0).justify_center().children(after)).child(el().h(sizes::HEIGHT));
+    let line = row().gap(sizes::SPACE_2).child(side().children(before)).child(stage).child(right);
+    let bar = bar(app, viewer, pair.is_some(), wide.min(960.0));
+    let figure = col().key("viewer-figure").items_center().gap(sizes::SPACE_2).child(line).child(bar);
     let mut layer = vec![];
     let name = if viewed.caption.is_empty() { &viewed.name } else { &viewed.caption };
     headless::Dialog::new("viewer")
         .open(true)
         .label(name.clone())
-        .content(figure.focus_return(viewed.back.clone()))
+        .content(figure.focus_return(viewer.back.clone()))
         .scrim(el().fill(c.overlay_strong))
         .on_close_handler(rune::TxHandler::new(|app: &mut Atrium, _: &mut Tx| close(app)))
         .build(&mut layer);
     Some(el().key("viewer-layer").absolute(0.0, 0.0).w_full().h_full().children(layer))
 }
 
-/// Under what is shown: its caption, and what can be done with the original.
-fn bar(app: &Atrium, viewed: &Viewed, width: f32) -> El {
+/// The two pictures of a gallery when they are of the same proportions, and can be laid one over the other.
+fn pair(app: &Atrium, viewer: &Viewer) -> Option<[Image; 2]> {
+    let [Viewed { source: Source::Server(first), kind: Kind::Picture, .. }, Viewed { source: Source::Server(second), kind: Kind::Picture, .. }] = &viewer.gallery[..] else {
+        return None;
+    };
+    let mut pictures = app.media.pictures.borrow_mut();
+    let mut here = |path| match pictures.get(app, path) {
+        Shown::Here(image, _) => Some(image),
+        _ => None,
+    };
+    // both are asked for at once
+    let (first, second) = (here(first), here(second));
+    let pair = [first?, second?];
+    let ratios = pair.each_ref().map(|image| image.size().map(|[width, height]| width as f32 / height.max(1) as f32));
+    let [Some(first), Some(second)] = ratios else { return None };
+    ((first / second - 1.0).abs() < SAME_RATIO).then_some(pair)
+}
+
+fn laid(viewer: &Viewer) -> String {
+    let caption = |at: usize| viewer.gallery.get(at).map_or("", |viewed| &viewed.caption);
+    (t().session.feed.viewer.overlay_slide)(caption(0), caption(1))
+}
+
+/// The second picture over the first, from `at` to the right: the line between them is dragged, or moved by the arrows.
+fn overlay_of(app: &Atrium, viewer: &Viewer, [under, over]: &[Image; 2], at: f32, wide: f32, high: f32) -> El {
+    let c = &app.look.theme.colors;
+    let size = under.size().unwrap_or([1, 1]).map(|side| side.max(1) as f32);
+    let fit = (wide / size[0]).min(high / size[1]).min(1.0);
+    let (width, height) = (size[0] * fit, size[1] * fit);
+    let left = width * at / 100.0;
+    let whole = |image: &Image, left: f32| el().absolute(left, 0.0).size(width, height).pixels_fit(image.pixels(), SurfaceFit::Stretch);
+    let over = el().absolute(left, 0.0).size(width - left, height).clip_x().child(whole(over, -left));
+    let ring = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.overlay_strong, inset: false };
+    let line = el().absolute(left - 1.0, 0.0).size(2.0, height).fill(c.working).box_shadow(ring);
+    let pictures = floating(app).size(width, height).cursor(Cursor::ResizeEw).focus_ring(2.0, 2.0, c.focus).child(whole(under, 0.0)).child(over).child(line);
+    let slider = headless::slider::Slider::new("viewer-overlaid", at).range(0.0..=100.0).step(1.0).knob_size(0.0).label(laid(viewer));
+    slider
+        .on_change(|app: &mut Atrium, at, _| {
+            if let Some(shown) = self::viewer(app) {
+                shown.overlaid = Some(at);
+            }
+        })
+        .content(pictures)
+        .build()
+}
+
+/// Under what is shown: its caption, and what can be done with the original. `pair`: its two pictures can be laid over.
+fn bar(app: &Atrium, viewer: &Viewer, pair: bool, width: f32) -> El {
+    let viewed = &viewer.viewed;
+    let overlaid = pair && viewer.overlaid.is_some();
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.feed;
@@ -338,7 +468,21 @@ fn bar(app: &Atrium, viewed: &Viewed, width: f32) -> El {
         .py(sizes::SPACE_1)
         .radius(sizes::RADIUS_MD)
         .fill(c.overlay_strong);
-    let caption = text(viewed.caption.clone()).font(sizes::BODY).color(c.text).wrap().wrap_anywhere();
+    let said = if overlaid { laid(viewer) } else { viewed.caption.clone() };
+    let caption = (!said.is_empty()).then(|| text(said).font(sizes::BODY).color(c.text).wrap().wrap_anywhere().shrink().min_w(0.0));
+    let over = pair.then(|| {
+        let button = Button::new("viewer-overlay", words.viewer.overlay).pressed(overlaid);
+        button
+            .on_press(|app: &mut Atrium, _: &mut Tx| {
+                if let Some(shown) = self::viewer(app) {
+                    shown.overlaid = if shown.overlaid.is_some() { None } else { Some(50.0) };
+                    shown.view = FITTED;
+                }
+            })
+            .build(theme)
+    });
+    let count = format!("{} / {}", viewer.at + 1, viewer.gallery.len());
+    let count = (!overlaid && viewer.gallery.len() > 1).then(|| digits(text(count).key("viewer-count").font(sizes::BODY).color(c.text_muted)));
     let kept = match (&viewed.source, viewed.kind) {
         (Source::Server(path), Kind::Picture | Kind::Video) => {
             let (path, title) = (path.clone(), saved_name(viewed, path));
@@ -366,7 +510,7 @@ fn bar(app: &Atrium, viewed: &Viewed, width: f32) -> El {
     };
     // a file not sent yet has no address: only a picture can be handed over
     let nowhere = viewed.original == Original::Itself && matches!(&viewed.source, Source::Here(bytes) if picture_end(bytes).is_none());
-    line.children((!viewed.caption.is_empty()).then(|| caption.shrink().min_w(0.0))).children(kept).children((!nowhere).then(|| original.build(theme)))
+    line.children(caption).children(over).children(count).children(kept).children((!nowhere).then(|| original.build(theme)))
 }
 
 /// The name of a file when it has an extension ("cover.png"), else the one it is stored under (a pasted picture is just

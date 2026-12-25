@@ -4,9 +4,9 @@ use atrium_core::net::files::attachment;
 use atrium_core::words::t;
 use rune::{Key, KeyEvent, Mods, Runtime, WheelEvent, el};
 
-use super::{FITTED, Kind, Original, Source, View, Viewed, open, video_type};
+use super::{FITTED, Kind, Original, Source, View, Viewed, open, open_among, video_type};
 use crate::Atrium;
-use crate::screens::shared::media::testing::{Server, click, draw, until, window};
+use crate::screens::shared::media::testing::{Server, TALL, click, draw, pictures_here, until, window};
 
 /// 200 by 100 pixels.
 pub const PNG: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\xc8\x00\x00\x00\x64\x08\x02\x00\x00\x00\x4c\xe4\xe8\x5c\x00\x00\x00\xcc\x49\x44\x41\x54\x78\xda\xed\xd2\x31\x0d\x00\x00\x08\x04\xb1\x97\x84\x54\xa4\x21\x09\x13\x0c\x0c\x4d\xaa\xe0\x72\xa9\x1e\x38\x17\x09\x30\x16\xc6\xc2\x58\x60\x2c\x8c\x85\xb1\xc0\x58\x18\x0b\x63\x81\xb1\x30\x16\xc6\x02\x63\x61\x2c\x8c\x05\xc6\xc2\x58\x18\x0b\x8c\x85\xb1\x30\x16\x18\x0b\x63\x61\x2c\x30\x16\xc6\xc2\x58\x60\x2c\x8c\x85\xb1\xc0\x58\x18\x0b\x63\x81\xb1\x30\x16\xc6\x02\x63\x61\x2c\x8c\x05\xc6\xc2\x58\x18\x0b\x8c\x85\xb1\x30\x16\x18\x0b\x63\x61\x2c\x30\x16\xc6\xc2\x58\x60\x2c\x8c\x85\xb1\xc0\x58\x18\x0b\x63\x81\xb1\x30\x16\xc6\x02\x63\x61\x2c\x8c\x05\xc6\xc2\x58\x18\x0b\x8c\x85\xb1\x30\x16\x18\x0b\x63\x61\x2c\x30\x16\xc6\xc2\x58\x60\x2c\x8c\x85\xb1\xc0\x58\x18\x0b\x63\x81\xb1\x30\x16\xc6\x02\x63\x61\x2c\x8c\x85\xb1\x54\xc0\x58\x18\x0b\x63\x81\xb1\x30\x16\xc6\x02\x63\x61\x2c\x8c\x05\xc6\xe2\xb7\x05\xbf\x78\x19\x27\xf0\xc7\xda\x8d\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
@@ -214,4 +214,130 @@ fn a_file_with_nothing_to_open_offers_nothing_and_a_page_has_a_name() {
     assert!(show(None, here(b"words", Kind::Text)).find("viewer-original").is_none());
     assert!(show(None, here(PNG, Kind::Picture)).find("viewer-original").is_some());
     assert_eq!(super::saved_name(&viewed("My page", Kind::Page), "/pages/abc/"), "page.html");
+}
+
+fn show_among(server: &Server, gallery: Vec<Viewed>, at: usize) -> Runtime<Atrium> {
+    let mut rt = window(Some(server.link()), |_, _| el().key("opener").role("button").label("opener").focusable(true).size(10.0, 10.0));
+    rt.update(|app, tx| open_among(app, gallery, at, tx));
+    draw(&mut rt);
+    rt
+}
+
+fn press(rt: &mut Runtime<Atrium>, key: Key) {
+    rt.key(KeyEvent { key, mods: Mods::default() });
+    draw(rt);
+}
+
+fn named(name: &str, kind: Kind) -> Viewed {
+    Viewed { caption: format!("Caption of {name}"), ..viewed(name, kind) }
+}
+
+#[test]
+fn the_arrows_go_through_five_pictures_and_stop_at_both_ends() {
+    let names = ["1.png", "2.png", "3.png", "4.png", "5.png"];
+    let paths = names.map(|name| format!("/attachments/{name}"));
+    let server = Server::start(&paths.each_ref().map(|path| (path.as_str(), PNG)));
+    let mut rt = show_among(&server, names.map(|name| named(name, Kind::Picture)).to_vec(), 3);
+    let is_at = |rt: &Runtime<Atrium>, at: usize| {
+        let seen = tree(rt);
+        assert!(seen.contains(&format!("{at} / 5")) && seen.contains(&format!("Caption of {at}.png")), "{at}: {seen}");
+        assert_eq!((rt.find("viewer-previous").is_some(), rt.find("viewer-next").is_some()), (at > 1, at < 5), "{at}");
+        assert!(rt.find("viewer-overlay").is_none(), "only two are laid over one another");
+    };
+    is_at(&rt, 4);
+    for at in [5, 5] {
+        press(&mut rt, Key::Right);
+        is_at(&rt, at);
+    }
+    for at in [4, 3, 2, 1, 1] {
+        press(&mut rt, Key::Left);
+        is_at(&rt, at);
+    }
+    // the button that goes away leaves the keyboard to the other one
+    for at in 2..=5 {
+        click(&mut rt, "viewer-next");
+        is_at(&rt, at);
+    }
+    press(&mut rt, Key::Enter);
+    is_at(&rt, 4);
+    press(&mut rt, Key::Escape);
+    assert!(!is_open(&rt));
+}
+
+#[test]
+fn a_picture_alone_has_no_arrow_and_no_count() {
+    let server = Server::start(&[("/attachments/p.png", PNG)]);
+    let mut rt = show(Some(&server), viewed("p.png", Kind::Picture));
+    press(&mut rt, Key::Right);
+    assert!(is_open(&rt) && rt.find("viewer-next").is_none() && !tree(&rt).contains("1 / 1"));
+}
+
+#[test]
+fn the_arrows_of_a_video_are_its_own() {
+    let server = Server::start(&[("/attachments/p.png", PNG)]);
+    let mut rt = show_among(&server, vec![named("a.mp4", Kind::Video), named("p.png", Kind::Picture)], 0);
+    press(&mut rt, Key::Right);
+    assert!(tree(&rt).contains("1 / 2"));
+    click(&mut rt, "viewer-next");
+    assert!(tree(&rt).contains("2 / 2") && rt.find("viewer-overlay").is_none());
+}
+
+#[test]
+fn a_picture_that_cannot_be_read_does_not_stop_the_arrows() {
+    let server = Server::start(&[("/attachments/p.png", PNG)]);
+    let mut rt = show_among(&server, vec![named("gone.png", Kind::Picture), named("p.png", Kind::Picture)], 0);
+    until(&mut rt, "the refusal", |app| app.media.viewer.as_ref().is_some_and(super::Viewer::failed));
+    press(&mut rt, Key::Right);
+    until(&mut rt, "the picture", |app| app.media.viewer.as_ref().is_some_and(|viewer| viewer.image.is_some()));
+    assert!(rt.find("viewer-picture").is_some() && rt.find("viewer-overlay").is_none());
+}
+
+#[test]
+fn two_pictures_of_the_same_shape_are_laid_over_one_another() {
+    let server = Server::start(&[("/attachments/a.png", PNG), ("/attachments/b.png", PNG)]);
+    let mut rt = show_among(&server, vec![named("a.png", Kind::Picture), named("b.png", Kind::Picture)], 1);
+    until(&mut rt, "both", |app| pictures_here(app) == 2);
+    click(&mut rt, "viewer-overlay");
+    let seen = tree(&rt);
+    let both = (t().session.feed.viewer.overlay_slide)("Caption of a.png", "Caption of b.png");
+    assert!(seen.contains("\"slider\"") && seen.contains(&both) && !seen.contains("2 / 2") && rt.find("viewer-previous").is_none(), "{seen}");
+    let at = |rt: &Runtime<Atrium>| rt.state.media.viewer.as_ref().unwrap().overlaid;
+    assert_eq!(at(&rt), Some(50.0));
+    // the arrows move the line, not the gallery
+    rt.update(|_, tx| tx.focus("viewer-overlaid", true));
+    draw(&mut rt);
+    press(&mut rt, Key::Left);
+    assert_eq!(at(&rt), Some(49.0));
+    let (x, y) = rt.find("viewer-overlaid").unwrap();
+    rt.pointer_down(x + 50.0, y);
+    rt.pointer_up(x + 50.0, y);
+    draw(&mut rt);
+    assert!(at(&rt).is_some_and(|at| (at - 75.0).abs() < 1.5), "{:?}", at(&rt));
+    click(&mut rt, "viewer-overlay");
+    assert!(at(&rt).is_none() && tree(&rt).contains("2 / 2"));
+}
+
+#[test]
+fn two_pictures_of_other_shapes_are_not_laid_over() {
+    let server = Server::start(&[("/attachments/a.png", PNG), ("/attachments/b.png", TALL)]);
+    let mut rt = show_among(&server, vec![named("a.png", Kind::Picture), named("b.png", Kind::Picture)], 0);
+    until(&mut rt, "both", |app| pictures_here(app) == 2);
+    assert!(rt.find("viewer-overlay").is_none() && tree(&rt).contains("1 / 2"));
+}
+
+#[test]
+fn a_selection_of_a_text_is_copied_with_its_links() {
+    let server = Server::start(&[("/attachments/a.md", b"see [the page](https://example.com/x) now")]);
+    let mut rt = show(Some(&server), viewed("a.md", Kind::Markdown));
+    until(&mut rt, "the Markdown", |app| app.media.viewer.as_ref().is_some_and(|viewer| viewer.text.is_some()));
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    let (x, y) = rt.find("viewer-text-prose").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for key in ['a', 'c'] {
+        rt.key(KeyEvent { key: Key::Command(key), mods: Mods { cmd: true, ..Mods::default() } });
+        draw(&mut rt);
+    }
+    assert_eq!(clipboard.text().as_deref().map(|text| &**text), Some("see [the page](https://example.com/x) now"));
 }

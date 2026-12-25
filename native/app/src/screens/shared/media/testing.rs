@@ -13,6 +13,16 @@ use super::Media;
 use crate::theme::sizes;
 use crate::{Atrium, Place};
 
+pub use super::viewer::tests::PNG;
+
+/// 20 by 40 pixels.
+pub const TALL: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x14\x00\x00\x00\x28\x08\x02\x00\x00\x00\x71\x53\x4d\x8c\x00\x00\x00\x24\x49\x44\x41\x54\x78\xda\x63\x88\xd2\xd0\x20\x1b\x31\x8c\x6a\x1e\xd5\x3c\xaa\x79\x54\xf3\xa8\xe6\x51\xcd\xa3\x9a\x47\x35\x8f\x6a\x26\x17\x01\x00\xf7\x24\x13\x5f\x5f\x8a\xaf\xf1\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+
+/// How many pictures are ready to be drawn.
+pub fn pictures_here(app: &Atrium) -> usize {
+    app.media.pictures.borrow().here()
+}
+
 type View = fn(&Atrium, &mut Cx<Atrium>) -> El;
 
 std::thread_local!(static VIEW: std::cell::Cell<Option<View>> = const { std::cell::Cell::new(None) });
@@ -31,6 +41,7 @@ pub fn window(link: Option<Link>, view: View) -> Runtime<Atrium> {
     spec.fonts = sizes::FONTS;
     spec.families = sizes::FAMILIES;
     spec.poll = Some(Media::poll);
+    spec.on_key = Some(Media::key);
     let mut rt = spec.with_state(Atrium::new(outbox, news, link, None)).headless_runtime((1000., 800.), Env { system_dark: true, scale: 1.0 });
     draw(&mut rt);
     rt

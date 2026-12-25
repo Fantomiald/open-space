@@ -47,6 +47,12 @@ pub fn picture(app: &Atrium, path: &str, name: &str, fit: SurfaceFit) -> Option<
     }
 }
 
+/// How large a picture is, from the element that shows it: [`picture`] does not say it otherwise.
+pub fn size_of(shown: &El) -> Option<(f32, f32)> {
+    let (wide, tall) = shown.vis.cold.pixels.as_ref()?.size();
+    (wide > 0 && tall > 0).then_some((wide as f32, tall as f32))
+}
+
 fn lost(app: &Atrium) -> El {
     let words = text(t().session.feed.image.lost).font(sizes::SMALL).color(app.look.theme.colors.text_muted).wrap();
     row().role("note").label(t().session.feed.image.lost).w_full().h_full().items_center().justify_center().padding(sizes::SPACE_3).child(words.a11y_hidden())
