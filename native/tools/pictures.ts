@@ -58,12 +58,14 @@ const session = (n: number) => {
 const tap = (key: string, t = 1) => ({ t, type: 'tap', key });
 /** The groups of the settings' menu, in the order of the page (`NAV` of SettingsDialog). */
 const SETTINGS = [['general', 'office', 'shortcuts'], ['sessions', 'claude', 'browser', 'snippets', 'tags'], ['folders', 'worktrees', 'git'], ['accounts', 'keys', 'devices', 'connections'], ['usage', 'logs', 'about']];
-SETTINGS.forEach((sections, group) => sections.forEach((section, at) => {
-  PLACES[`settings-${section}`] = {
-    page: ['.cp-header__settings', `.cp-settings__nav-group:nth-of-type(${group + 1}) button:nth-of-type(${at + 1})`], shows: '.cp-settings__nav [aria-current]',
-    script: [tap('header-settings'), tap(`settings-to-${section}`, 1.5)],
-  };
-}));
+for (const [group, sections] of SETTINGS.entries()) {
+  for (const [at, section] of sections.entries()) {
+    PLACES[`settings-${section}`] = {
+      page: ['.cp-header__settings', `.cp-settings__nav-group:nth-of-type(${group + 1}) button:nth-of-type(${at + 1})`], shows: '.cp-settings__nav [aria-current]',
+      script: [tap('header-settings'), tap(`settings-to-${section}`, 1.5)],
+    };
+  }
+}
 
 const question = (prompt: object) => ({ state: 'perm', permissions: [{ requestId: 'r1', who: 'chef', tool: 'Bash', detail: '', canAlways: true, ...prompt }] });
 const ASKING = {
@@ -108,15 +110,17 @@ export const namesOf = (place: string) => WIDTHS.flatMap((width) => LANGUAGES.ma
 /** What a picture never lets through to the server: it would list or start a phone of this computer. */
 export const drivesAPhone = (type: string) => /^(?:simulator|android)/.test(type);
 
+type Told = { t: string; sessions?: { id: string }[]; session?: { id: string } };
+
 /** A message of the server with its sessions made to say what the place needs, by their rank in `ids`. */
-export function worn(message: Record<string, any>, ids: string[], says: Record<number, object>) {
+export function worn(message: Told, ids: string[], says: Record<number, object>): Told {
   const dressed = (each: { id: string }) => ({ ...each, ...says[ids.indexOf(each.id)] });
-  if (message.t === 'hello') return { ...message, sessions: message.sessions.map(dressed) };
-  return message.t === 'session' ? { ...message, session: dressed(message.session) } : message;
+  if (message.t === 'hello') return { ...message, sessions: message.sessions!.map(dressed) };
+  return message.t === 'session' ? { ...message, session: dressed(message.session!) } : message;
 }
 
 /** The server as the place asked needs it: both the page and the window reach it through here. */
-async function between(here: Throwaway, server: Server, place: () => Place) {
+async function between(server: Server, place: () => Place) {
   const { port: real, ids, sessions } = server;
   const heads = (from: http.IncomingHttpHeaders) => ({ ...from, host: `127.0.0.1:${real}`, ...(from.origin && { origin: `http://127.0.0.1:${real}` }) });
   const proxy = http.createServer((asked, answer) => {
@@ -130,7 +134,9 @@ async function between(here: Throwaway, server: Server, place: () => Place) {
   new WebSocketServer({ server: proxy }).on('connection', (near, asked) => {
     const far = new WebSocket(`ws://127.0.0.1:${real}${asked.url}`, { headers: { cookie: asked.headers.cookie ?? '', origin: `http://127.0.0.1:${real}` } });
     const early: string[] = [];
-    far.on('open', () => early.forEach((each) => far.send(each)));
+    far.on('open', () => {
+      for (const each of early) far.send(each);
+    });
     near.on('message', (data) => {
       const text = String(data);
       if (drivesAPhone((JSON.parse(text) as { t: string }).t)) return;
@@ -299,7 +305,7 @@ async function take(here: Throwaway, name: string, out: string) {
   await build(here, project);
   console.error('starting the server and Chrome');
   const served = await serve(here);
-  const port = await between(here, served, () => place);
+  const port = await between(served, () => place);
   const server = { ...served, port, pair: served.pair.replace(`:${served.port}/`, `:${port}/`) };
   const page = await openPage(here, server);
   const [left, right] = ['page.png', 'window.png'].map((each) => path.join(here.root, each));
