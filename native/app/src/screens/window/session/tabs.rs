@@ -318,7 +318,7 @@ fn tab(shown: &Shown, tool: &Tool, current: bool, theme: &Theme) -> El {
     }
     face = face.child(text(tool.label.clone()).font(sizes::LABEL).color(ink).group_color(c.text).nowrap());
     if tool.count > 0 && tool.view == PanelView::Changes {
-        face = face.child(digits(text(tool.count.to_string()).font(TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR))).color(c.text_faint));
+        face = face.child(digits(text(tool.count.to_string()).font(TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR))).color(c.text_muted));
     }
     let (id, view, lane) = (shown.id.to_owned(), tool.view.clone(), tool.lane);
     let face = headless::Button::new(face).label(tool.said()).on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, &id, view.clone(), lane, tx));

@@ -31,8 +31,6 @@ use crate::{Atrium, Place, icons};
 
 /// The name of a session in its head, smaller than a page's title.
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0);
-/// What is not the session with the keyboard is dimmed.
-const BEHIND: f32 = 0.6;
 /// In a head this narrow the tags are not shown, and what is quick to know goes under the name.
 const NARROW: f32 = 512.0;
 /// In one narrower still the agents and Git go there too, when both are there; and in the narrowest, either of them.
@@ -42,7 +40,6 @@ const CROWDED_BY_ONE: f32 = 352.0;
 pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
     let c = &theme.colors;
-    let behind = shown.several && !shown.active;
     // drawn without its menus: those are over the whole window
     let mut layer = vec![];
     let line = chips::line(app, shown, cx, &mut layer);
@@ -90,17 +87,13 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         under = said;
         if said {
             let first = first.mt(4.0).pl(4.0).pr(6.0).children(line.map(|line| line.shrink())).children(quick);
-            rows = rows.child(if behind { first.opacity(BEHIND) } else { first });
+            rows = rows.child(first);
         }
     } else if two {
         let second = row().w_full().h(sizes::HEIGHT).pl(20.0).gap(sizes::SPACE_1 + 2.0).items_center().children(line.map(|line| line.shrink())).child(status);
         rows = rows.child(first.child(controls(app, shown))).child(second);
     } else {
         rows = rows.child(first.children(line).child(status).child(controls(app, shown)));
-    }
-    // the tabs are as clear in every window
-    if behind && !in_tabs {
-        rows = rows.opacity(BEHIND);
     }
 
     let mut head = col()
@@ -183,9 +176,12 @@ fn title(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     }
     let c = &theme.colors;
     let seen = app.state.store.seen();
-    let label = state_label(session, attention_kind(session, seen));
+    let attention = attention_kind(session, seen);
+    let label = state_label(session, attention);
+    // without the keyboard its title steps back, unless it waits for the user
+    let ink = if shown.several && !shown.active && attention.is_none() { c.text_muted } else { c.text };
     let (renamed, pointed) = (id.to_owned(), id.to_owned());
-    let mut name = row()
+    let name = row()
         .key(format!("name-{id}"))
         .shrink()
         .min_w(0.0)
@@ -195,10 +191,7 @@ fn title(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
             }
         })
         .on_double_press(move |app: &mut Atrium, tx: &mut Tx| write_name(app, &renamed, tx))
-        .child(session_title(&format!("title-{id}"), session, NAME, c.text, shown.window.pointed, cx).help(words.rename_hint));
-    if shown.several && !shown.active {
-        name = name.opacity(BEHIND);
-    }
+        .child(session_title(&format!("title-{id}"), session, NAME, ink, shown.window.pointed, cx).help(words.rename_hint));
     let mut title = row()
         .role("heading")
         .label(display_name(&session.name, session.title.as_deref()))

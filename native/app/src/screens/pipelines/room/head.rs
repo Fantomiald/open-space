@@ -30,8 +30,6 @@ use crate::{Atrium, icons};
 /// The most letters of a name.
 const NAME_MAX: usize = 60;
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0);
-/// What is not the window with the keyboard is dimmed.
-const BEHIND: f32 = 0.6;
 /// In a head narrower than each, in turn: the crew has a line of its own; with several groups only the pull requests are
 /// said beside it; the first group alone has names; none has.
 const TWO_LINES: f32 = 832.0;
@@ -45,7 +43,6 @@ const CODE: TextStyle = TextStyle::new(11.5, sizes::MEDIUM).mono();
 pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
-    let behind = shown.several && !shown.active;
     let two = shown.width <= TWO_LINES;
     // drawn without what they open: that is over the whole window
     let mut layer = vec![];
@@ -60,15 +57,11 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         let said = if two { col().gap(3.0).child(first).child(crew.w_full().justify_between()) } else { col().child(first.child(crew)) };
         let said = said.w_full().pl(4.0).pr(6.0);
         let heading = el().absolute(0.0, 0.0).size(1.0, 1.0).role("heading").label(name_of(shown.run));
-        rows = col().w_full().pl(8.0).pr(4.0).gap(4.0).child(heading).child(bar).child(if behind { said.opacity(BEHIND) } else { said });
+        rows = col().w_full().pl(8.0).pr(4.0).gap(4.0).child(heading).child(bar).child(said);
     } else if two {
         rows = rows.child(first.child(controls(app, shown, cx))).child(crew.w_full().justify_between());
     } else {
         rows = rows.child(first.child(crew).child(controls(app, shown, cx)));
-    }
-    // the tabs are as clear in every window
-    if behind && !in_tabs {
-        rows = rows.opacity(BEHIND);
     }
     let mut head = col()
         .key(format!("room-head-{}", shown.run.id))
@@ -156,7 +149,9 @@ fn title(app: &Atrium, shown: &Shown) -> El {
     let dot = el().key(format!("room-state-{id}")).role("img").label(said.clone()).help(said).size(14.0, 14.0).center().child(dot);
     let renamed = id.clone();
     let name = name_of(shown.run);
-    let words = text(name.clone()).font(NAME).color(c.text).truncate().shrink().min_w(0.0);
+    // without the keyboard it steps back
+    let ink = if shown.several && !shown.active { c.text_muted } else { c.text };
+    let words = text(name.clone()).font(NAME).color(ink).truncate().shrink().min_w(0.0);
     let name = row().key(format!("room-name-{id}")).role("heading").label(name).shrink().min_w(0.0).child(words).help(t().session.detail.rename_hint);
     row()
         .key("title")

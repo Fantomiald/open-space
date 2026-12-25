@@ -887,3 +887,42 @@ fn the_repositories_are_asked_for_while_there_is_room_for_a_panel() {
     narrow.tool("a", "changes");
     assert_eq!(narrow.sent("git").len(), 1, "its panel is open");
 }
+
+/// Three side by side on a laptop's window: the one with the keyboard, one that works, one that waits for an answer.
+fn three_beside() -> Desk {
+    let ask = json!({ "requestId": "r1", "tool": "Bash", "input": { "command": "npm test" }, "title": "Bash" });
+    let sessions = [
+        session("a", json!({ "title": "Export the invoices", "state": "work" })),
+        session("b", json!({ "title": "Tidy the settings", "state": "work" })),
+        session("c", json!({ "title": "Move the pictures", "state": "perm", "permissions": [ask] })),
+    ];
+    Desk::with(1440.0, &sessions)
+}
+
+#[test]
+fn beside_others_a_session_that_waits_keeps_its_title_and_one_behind_steps_back() {
+    let desk = three_beside();
+    let c = desk.rt.state.look.theme.colors;
+    let titled = |id: &str| {
+        let all = desk.rt.elements();
+        let prefix = format!("title-{id}");
+        let name = all.iter().find(|one| one.text.is_some() && one.path.contains(&prefix)).unwrap_or_else(|| panic!("no title of {id}"));
+        (name.text_color.expect("a colour"), name.opacity)
+    };
+    assert_eq!(titled("a"), (c.text, 1.0), "it has the keyboard");
+    assert_eq!(titled("b"), (c.text_muted, 1.0));
+    assert_eq!(titled("c"), (c.text, 1.0), "it waits for an answer");
+}
+
+#[test]
+fn with_three_sessions_open_stop_is_whole() {
+    let desk = three_beside();
+    let all = desk.rt.elements();
+    let stops: Vec<_> = all.iter().filter(|one| one.role == "button" && one.accessible_name.as_deref() == Some(t().session.detail.interrupt)).collect();
+    assert!(stops.len() >= 2, "{:?}", all.iter().filter(|one| one.role == "button").map(|one| &one.accessible_name).collect::<Vec<_>>());
+    for stop in stops {
+        for (seen, whole) in stop.visible.iter().zip(stop.rect) {
+            assert!((seen - whole).abs() < 0.5, "cut: {:?} of {:?}", stop.visible, stop.rect);
+        }
+    }
+}
