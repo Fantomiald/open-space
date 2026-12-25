@@ -14,7 +14,9 @@ mod theirs;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use atrium_core::protocol::{ClientMessage, Forge, ForgeStatus, GitOutcome, Message, PrAction, PrCheck, PrDetail, PrPilot, PullRequestLink, PullRequestState, Session, SessionState};
+use atrium_core::protocol::{
+    ClientMessage, Forge, ForgeStatus, GitOutcome, Message, PrAction, PrCheck, PrDetail, PrPilot, PullRequestLink, PullRequestState, Session, SessionState,
+};
 use atrium_core::rules::js;
 use atrium_core::state::{Change, git};
 use atrium_core::words::t;
@@ -271,7 +273,8 @@ pub fn step(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
     let Some(link) = link_of(app, id, url) else { return col() };
     let detail = app.state.git.pull_request(id, url).and_then(|entry| entry.detail.as_ref());
     let title = detail.map_or(&link.title, |detail| &detail.title);
-    let title = text(title.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING)).color(theme.colors.text).wrap().wrap_anywhere().w_full();
+    let title =
+        text(title.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING)).color(theme.colors.text).wrap().wrap_anywhere().w_full();
     let mut all = col().w_full().gap(sizes::SPACE_2).items_start().child(title);
     if link.forge != Forge::Github {
         all = all.child(quiet(words.pr.no_gitea, theme).wrap().w_full());
@@ -281,7 +284,7 @@ pub fn step(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
 }
 
 fn description(app: &Atrium, id: &str, detail: &PrDetail) -> El {
-    col().w_full().py(sizes::SPACE_3).child(Prose::new(&format!("pr-body-{id}-{}", detail.url), &detail.body).build(app))
+    col().w_full().py(sizes::SPACE_3).child(Prose::new(&format!("pr-body-{id}-{}", detail.url), &detail.body).note().build(app))
 }
 
 /// What is said of one merged or closed.

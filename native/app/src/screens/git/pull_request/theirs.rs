@@ -83,7 +83,7 @@ fn point(app: &Atrium, id: &str, url: &str, point: &ReviewPoint) -> El {
     let words = field(app, format!("pr-note-{}", point.id), t().git.pr.reply_placeholder, &draft, &point.text, usize::MAX).rows(2, 12).build(theme);
     let tick = tick(format!("pr-tick-{}", point.id), on, said, false, theme, move |app, on, _| set(app, &ticked, on));
     let inside = col().grow(1.0).min_w(0.0).gap(3.0).children(place).child(words);
-    row().w_full().py(sizes::SPACE_2).gap(10.0).items_start().role("listitem").child(row().pt(2.0).child(tick)).child(if on { inside } else { inside.opacity(0.55) })
+    row().w_full().py(sizes::SPACE_2).gap(10.0).items_start().role("listitem").child(row().pt(2.0).child(tick)).child(inside)
 }
 
 /// Someone else's, in the place of the steps: its review.
@@ -99,7 +99,8 @@ pub fn other(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
         PullRequestState::Closed => t().git.status.closed[0],
         _ => words.lead,
     };
-    let title = text(detail.title.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(sizes::TEXT_MD * 1.35)).color(c.text).wrap().wrap_anywhere().w_full().role("heading");
+    let title =
+        text(detail.title.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(sizes::TEXT_MD * 1.35)).color(c.text).wrap().wrap_anywhere().w_full().role("heading");
     let said = text(format!("{}. {lead}", (words.by)(&detail.author))).font(sizes::BODY).color(c.text_muted).wrap().w_full();
     let open = icon_button("pr-open-url", t().git.open, icons::external_link()).on_press(opens(url)).build(theme).role("link");
     let head = row().w_full().gap(sizes::SPACE_3).items_start().child(col().grow(1.0).min_w(0.0).gap(2.0).child(title).child(said)).child(open);

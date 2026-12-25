@@ -86,7 +86,7 @@ fn own(app: &Atrium, on: &On) -> El {
     let answers = board.leave.iter().filter(|point| point.verdict.as_ref().and_then(|verdict| verdict.reply.as_ref()).is_some_and(|reply| !reply.is_empty())).count();
 
     let problem = pilot.problem.as_ref().filter(|problem| pilot.stopped.is_none() && !problem.is_empty());
-    let mut body = col().w_full().gap(sizes::SPACE_1).children(problem.map(|problem| notice(Tone::Warn, problem, None, None, vec![], theme)));
+    let mut body = col().w_full().gap(sizes::SPACE_2).children(problem.map(|problem| notice(Tone::Warn, problem, None, None, vec![], theme)));
     let is_fixed = pilot.fix.as_ref().is_some_and(|fix| fix.status != FixStatus::Working && !(pilot.mode == PilotMode::Auto && fix.auto));
     if let Some(root) = detail.root.as_deref().filter(|_| is_fixed) {
         body = body.child(fix_card(app, on, root));
@@ -178,7 +178,8 @@ fn footer(app: &Atrium, on: &On, stage: PrStage, points: &[&PrPoint], chosen: Ve
             confirm_button(app, "pr-undo-fix".to_owned(), words.undo, words.undo_again, None, runs(id, url, PrAction::CancelFix))
         };
         let (whose, of) = (id.clone(), url.clone());
-        let main = MainAction::new(label, move |app: &mut Atrium, tx: &mut Tx| push(app, &whose, &of, tx)).note(Some((words.summary)(commits as f64, replies as f64, &detail.viewer)));
+        let main =
+            MainAction::new(label, move |app: &mut Atrium, tx: &mut Tx| push(app, &whose, &of, tx)).note(Some((words.summary)(commits as f64, replies as f64, &detail.viewer)));
         return vec![main.end(undo).busy(is_busy(app, id, url, "push") || fix.status == FixStatus::Pushing).disabled(waits && !is_busy(app, id, url, "push")).build(app)];
     }
     if !points.is_empty() && pilot.mode == PilotMode::Manual {
@@ -335,7 +336,7 @@ pub(super) fn checks(app: &Atrium, id: &str, detail: &PrDetail, acts: bool, fail
         let icon = icons::sized(icon, sizes::ICON_SM).color(tone_color(tone, theme));
         row().w_full().min_h(36.0).gap(10.0).items_center().role("listitem").child(icon).child(name).child(quiet(state, theme)).children(again)
     });
-    let inside = col().w_full().children(failing.flatten()).child(list(lines.collect()));
+    let inside = col().w_full().pl(24.0).children(failing.flatten()).child(list(lines.collect()));
     StateRow::new(icon, words.checks).tone(Some(tone)).note(note).inside(format!("{} checks", detail.url), count.state != ChecksState::Success, inside).build(app)
 }
 
@@ -372,7 +373,7 @@ pub(super) fn reviewers(app: &Atrium, id: &str, detail: &PrDetail, acts: bool) -
         };
         StateRow::new(icon, (words.review_of)(&reviewer.login)).tone(tone).note(words.review_states.get(reviewer.state.as_str()).unwrap_or_default()).build(app)
     });
-    let all = col().w_full().children(rows.collect::<Vec<_>>());
+    let all = col().w_full().gap(if acts { sizes::SPACE_2 } else { 0.0 }).children(rows.collect::<Vec<_>>());
     let adding = format!("reviewer {id} {url}");
     if !acts {
         return Some(all);

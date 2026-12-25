@@ -40,11 +40,8 @@ fn from(app: &Atrium, thread: &PrThread) -> Option<El> {
     let c = &theme.colors;
     let words = &t().git.pr;
     let first = thread.comments.first()?;
-    let place = if thread.path.is_empty() {
-        words.general.to_owned()
-    } else {
-        (words.line)(thread.path.rsplit('/').next().unwrap_or_default(), thread.line.map(|line| line as f64))
-    };
+    let place =
+        if thread.path.is_empty() { words.general.to_owned() } else { (words.line)(thread.path.rsplit('/').next().unwrap_or_default(), thread.line.map(|line| line as f64)) };
     let outdated = if thread.outdated { format!(" ({})", words.outdated) } else { String::new() };
     let who = if first.bot { icons::sized(icons::agent(), sizes::ICON_SM).color(c.text_muted) } else { face(&first.author, theme) };
     let small = |words: String, ink: Color| text(words).font(sizes::SMALL).color(ink);
@@ -125,7 +122,8 @@ pub(super) fn point(app: &Atrium, on: &On, point: &PrPoint, alone: bool, ticked:
         inside = inside.children((open && more).then(|| said(app, id, thread)));
     }
     let line = |words: String, font: TextStyle, ink: Color| text(words).font(font).color(ink).wrap().w_full();
-    inside = inside.children(verdict.as_ref().and_then(|verdict| verdict.reason.clone()).filter(|reason| !reason.is_empty()).map(|reason| line(reason, sizes::SMALL, c.text_secondary)));
+    inside =
+        inside.children(verdict.as_ref().and_then(|verdict| verdict.reason.clone()).filter(|reason| !reason.is_empty()).map(|reason| line(reason, sizes::SMALL, c.text_secondary)));
     inside = inside.children(point.choice.as_ref().map(|choice| line((words.chosen)(choice), sizes::LABEL, c.text)));
     if asks && acts && !alone {
         inside = inside.child(choose(app, on, point, false));
@@ -208,8 +206,8 @@ pub(super) fn choose(app: &Atrium, on: &On, point: &PrPoint, wide: bool) -> El {
             return Button::new(key, option.clone()).small().disabled(busy).on_press(chosen(option.clone())).build(theme);
         }
         // as long as it is: read whole
-        let said = text(option.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING)).color(c.text).align(Align::Start).wrap().wrap_anywhere().w_full().a11y_hidden();
-        let look = row().key(key).w_full().min_h(sizes::HEIGHT_LARGE).px(10.0).py(6.0).items_center().radius(sizes::RADIUS_MD).border(1.0, c.line).fill(c.tint_1);
+        let said = text(option.clone()).font(sizes::LABEL.lh(sizes::TEXT_SM * sizes::LEADING)).color(c.text).align(Align::Start).wrap().wrap_anywhere().w_full().a11y_hidden();
+        let look = row().key(key).w_full().min_h(sizes::HEIGHT).px(10.0).py(4.0).items_center().radius(sizes::RADIUS_MD).border(1.0, c.line).fill(c.tint_1);
         let look = look.hover_fill(c.tint_2).cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).child(said);
         headless::Button::new(look).label(option.clone()).disabled(busy).on_press(chosen(option.clone())).build()
     });

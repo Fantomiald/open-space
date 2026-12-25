@@ -327,7 +327,12 @@ fn it_is_being_read_then_cannot_be_and_is_asked_again() {
 
 #[test]
 fn red_checks_run_again_or_are_fixed_then_are_green() {
-    let checks = json!([check("tests", "failure", json!({})), check("e2e", "failure", json!({ "redOnBase": true })), check("lint", "success", json!({})), check("docs", "skipped", json!({}))]);
+    let checks = json!([
+        check("tests", "failure", json!({})),
+        check("e2e", "failure", json!({ "redOnBase": true })),
+        check("lint", "success", json!({})),
+        check("docs", "skipped", json!({}))
+    ]);
     let mut bench = Bench::on(json!({ "checks": checks }), json!({}));
     let words = &t().git.pr;
     bench.shows(&(words.red_of)(2.0, 3.0));
@@ -392,7 +397,10 @@ fn comments_are_ticked_but_those_of_a_stranger_and_open_at_their_line() {
 
 #[test]
 fn an_answer_is_sent_or_settles_and_stays_when_it_failed() {
-    let mut bench = Bench::on(json!({ "threads": [thread("T1", json!({}))] }), json!({ "verdicts": { "T1": verdict("leave", json!({ "reply": "It is meant.", "reason": "A matter of taste" })) } }));
+    let mut bench = Bench::on(
+        json!({ "threads": [thread("T1", json!({}))] }),
+        json!({ "verdicts": { "T1": verdict("leave", json!({ "reply": "It is meant.", "reason": "A matter of taste" })) } }),
+    );
     bench.click("git-step-feedback");
     bench.shows(&(t().git.pr.ready)(1.0));
     bench.click(&format!("pr-fold-leave {URL}"));
@@ -709,4 +717,21 @@ fn nothing_acts_while_the_session_works() {
     bench.shows(t().git.commit.busy);
     bench.press(Key::Enter, Mods { cmd: true, ..Mods::default() });
     assert!(bench.acted().is_empty());
+}
+
+#[test]
+fn news_that_comes_while_an_answer_is_typed_leaves_it_the_keyboard() {
+    let mut bench = Bench::on(json!({ "threads": [thread("T1", json!({}))] }), json!({}));
+    bench.click("pr-point-T1");
+    bench.rt.update(|app, _| app.state.git.open_file("a", None));
+    bench.draw();
+    bench.click("pr-reply-T1");
+    bench.rt.ime(Ime::Commit("It is".into()));
+    bench.draw();
+    let more = json!({ "checks": [check("tests", "failure", json!({}))], "conflicts": true, "reviewers": [{ "login": "sam", "state": "pending" }], "threads": [thread("T0", json!({})), thread("T1", json!({}))] });
+    bench.reads_pr(more, json!({ "problem": "The last fix changed nothing", "verdicts": { "T0": verdict("fix", json!({})) } }));
+    bench.rt.ime(Ime::Commit(" meant".into()));
+    bench.draw();
+    assert_eq!(bench.drafted(&format!("reply {URL} T1")), Some("It is meant"));
+    bench.shows("The last fix changed nothing");
 }

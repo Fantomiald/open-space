@@ -148,7 +148,13 @@ pub fn create(app: &Atrium, id: &str, root: &str, _: &mut Cx<Atrium>) -> El {
     let body = field(app, "pr-body", words.body, &of_body, "", usize::MAX).placeholder(words.body_placeholder).rows(4, 12).build(theme);
     let draft = format!("create {root} draft");
     let as_draft = switch("pr-draft", words.draft, is_set(app, &draft, false)).on_change(move |app: &mut Atrium, on, _: &mut Tx| set(app, &draft, on));
-    let as_draft = row().w_full().min_h(sizes::HEIGHT_LARGE).gap(sizes::SPACE_3).items_center().child(text(words.draft).font(sizes::BODY).color(c.text_secondary).grow(1.0).a11y_hidden()).child(as_draft.build(theme));
+    let as_draft = row()
+        .w_full()
+        .min_h(sizes::HEIGHT_LARGE)
+        .gap(sizes::SPACE_3)
+        .items_center()
+        .child(text(words.draft).font(sizes::BODY).color(c.text_secondary).grow(1.0).a11y_hidden())
+        .child(as_draft.build(theme));
     let left = repo.files.iter().filter(|file| file.mine).count();
     if can(store, "gitAct", machine) {
         let refused = app.pull_request.failures.get(&(id.to_owned(), root.to_owned()));

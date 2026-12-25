@@ -189,7 +189,7 @@ impl StateRow {
                 let open = is_open(app, &key, opened);
                 let look = line.key(format!("git-row-{key}")).cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus);
                 let head = headless::Button::new(look).label(said).expanded(open).on_press(toggle(&key, open)).build();
-                (head, open.then(|| col().w_full().pl(24.0).child(inside)))
+                (head, open.then_some(inside))
             }
         };
         let head = row().w_full().gap(sizes::SPACE_2).items_center().child(line).children(self.end);
