@@ -1,34 +1,42 @@
 //! What the field offers as it is typed in (`src/command/CommandField.tsx`): the commands after a "/", and after an "@" the
-//! sessions, then the files and folders of the session (`usePathMentions.ts`).
+//! sessions, the tools (`useNamedTools.ts`), then the files and folders of the session (`usePathMentions.ts`).
 
+use std::collections::BTreeMap;
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
 use atrium_core::help::format::folder_name;
 use atrium_core::help::platform::{modifier, option};
-use atrium_core::protocol::SlashCommand;
-use atrium_core::rules::file_mentions::{folder_of_path, path_mention, rank_paths};
+use atrium_core::protocol::{ClientMessage, SlashCommand, ToolKind, ToolStatus};
+use atrium_core::rules::file_mentions::{find_path_mentions, folder_of_path, path_mention, rank_paths};
 use atrium_core::rules::js;
 use atrium_core::rules::mentions::{Named, Names, mention_at, mention_names};
 use atrium_core::rules::providers::{Capability, provider_can};
 use atrium_core::rules::search::{fold, fold_query};
 use atrium_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
+use atrium_core::rules::tools::{TOOLS, agent_runner, connection_for, named_tools, servers_of, tools_not_sessions};
 use atrium_core::state::list::machines::on_computer;
+use atrium_core::state::store::Connection;
 use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::state::teams::agents::agent_name;
 use atrium_core::state::thread::commands::{command_at, command_suggestions, session_commands, typed_name, with_own_commands};
 use atrium_core::state::thread::path_mentions::{PathScope, scope_key};
+use atrium_core::state::tools::in_language;
 use atrium_core::words::t;
-use rune::{Align, Cursor, Cx, El, ScrollSpec, Shadow, Side, Span, TextStyle, Tx, col, el, row, text};
+use rune::{Align, Cursor, Cx, El, ScrollSpec, Shadow, Side, TextStyle, Tx, col, el, row, text};
 
 use super::{edit_of, field, keep, send, session};
+use crate::icons::tools;
 use crate::screens::new_session;
 use crate::screens::pipelines::room;
 use crate::screens::shared::marks::{can, session_pin};
-use crate::theme::sizes;
+use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
 const MOST: usize = 8;
+/// How many sessions, then tools, an "@" alone shows before the others.
+const AT_FIRST: (usize, usize) = (3, 3);
 /// How long the field waits after a key before it asks for paths: one question for a word typed quickly.
 const ASK_DELAY: f64 = 0.12;
 
@@ -53,16 +61,92 @@ struct Person {
     session: String,
 }
 
+/// A tool "@" can name.
+struct Tool {
+    name: String,
+    folded: String,
+    detail: String,
+    logo: String,
+}
+
+/// All that "@" can name but the files.
 pub(super) struct People {
     all: Vec<Person>,
+    tools: Vec<Tool>,
     names: Vec<String>,
     index: Names,
 }
 
 impl People {
-    fn new(all: Vec<Person>) -> Self {
-        let names = mention_names(all.iter().map(|person| Named { name: &person.name, title: person.title.as_deref(), tags: &person.tags }));
-        Self { index: Names::new(&names), names, all }
+    /// The name of a session hides the tool that has the same.
+    fn new(all: Vec<Person>, tools: impl FnOnce(&[Person]) -> Vec<Tool>) -> Self {
+        let tools = tools(&all);
+        let mut names = mention_names(all.iter().map(|person| Named { name: &person.name, title: person.title.as_deref(), tags: &person.tags }));
+        names.extend(tools.iter().map(|tool| tool.name.clone()));
+        Self { index: Names::new(&names), names, all, tools }
+    }
+}
+
+/// Who answers in the box of `id`: the account and the agent, whose tools it is offered.
+#[derive(Default)]
+struct Runner {
+    account: String,
+    /// none: Claude
+    agent: Option<String>,
+}
+
+fn runner(app: &Atrium, id: &str) -> Runner {
+    if id == LAUNCHER_DRAFT {
+        let (_, _, provider) = new_session::offering(app);
+        return Runner { account: new_session::account(app), agent: Some(provider).filter(|provider| provider != "claude") };
+    }
+    let run = app.state.teams.pipelines().runs.iter().find(|run| run.id == id);
+    let speaks = run.map_or(Some(id), |run| run.lead_session_id.as_deref()).and_then(|id| session(app, id));
+    speaks.map(|session| Runner { account: session.account.clone().unwrap_or_default(), agent: session.provider.clone() }).unwrap_or_default()
+}
+
+/// The tools a session of this computer can be told of, but those `people` have the name of.
+fn tools_of(app: &Atrium, runner: &Runner, people: &[Person]) -> Vec<Tool> {
+    let preferences = app.state.store.preferences();
+    let (uses, hidden) = (preferences.and_then(|all| all.tool_uses.as_ref()), preferences.and_then(|all| all.hidden_servers.as_ref()));
+    let github = preferences.and_then(|all| all.forges.as_ref()).and_then(|forges| forges.get("github")) == Some(&true);
+    let state = app.state.tools.state();
+    let who = runner.agent.as_deref().map_or_else(|| runner.account.clone(), agent_runner);
+    let served = state.map(|state| servers_of(state, &who, runner.agent.is_none(), uses, hidden)).unwrap_or_default();
+    let none = BTreeMap::new();
+    let chosen = preferences.and_then(|all| all.tool_logos.as_ref()).unwrap_or(&none);
+    let words = &t().addons.tools;
+    let named = tools_not_sessions(&named_tools(&served, github), people.iter().map(|person| (person.name.as_str(), person.title.as_deref())));
+    let shown = named.into_iter().map(|named| {
+        let is = |name: &str| Some(name) == named.server.as_deref();
+        let connected = state.and_then(|state| state.connected.iter().find(|one| is(&one.name)));
+        let server = state.filter(|_| connected.is_none()).and_then(|state| state.servers.iter().find(|one| is(&one.name)));
+        let status = match connected {
+            Some(tool) => connection_for(tool, uses, &who).map(|one| &one.status),
+            None => server.and_then(|server| server.accounts.get(&runner.account)).and_then(|one| one.status.as_ref()),
+        };
+        let tool = TOOLS.iter().find(|tool| Some(tool.id) == named.tool.as_deref());
+        let line = tool.map(|tool| in_language(tool.mentions.iter().find(|mention| mention.name == named.name).map_or(&tool.line, |mention| &mention.line)));
+        let line = line.unwrap_or(if server.is_some_and(|server| server.kind == ToolKind::Local) { words.own_local } else { words.own_remote });
+        let logo = tools::logo_of(named.server.as_deref().unwrap_or(&named.name), named.tool.as_deref(), named.logo.as_deref(), chosen).unwrap_or("server");
+        Tool {
+            folded: fold_query(&named.name),
+            detail: if status == Some(&ToolStatus::SignedOut) { format!("{line} · {}", words.states.signed_out) } else { line.to_owned() },
+            logo: logo.to_owned(),
+            name: named.name,
+        }
+    });
+    shown.collect()
+}
+
+/// Asks which tools there are, once for a connection, until the server told them.
+pub(super) fn ask_tools(app: &mut Atrium, tx: &mut Tx) {
+    let live = app.state.store.connection() == Connection::Live;
+    let asks = live && app.state.tools.state().is_none() && can(&app.state.store, "tools", None);
+    let asked = app.message_box.tools_asked;
+    app.message_box.tools_asked = live && (asks || asked);
+    if asks && !asked {
+        app.act(tx, |desk| desk.send(&ClientMessage::Tools { again: false, list: true }));
     }
 }
 
@@ -104,11 +188,15 @@ fn field_of(app: &Atrium, id: &str) -> Option<Field> {
     }
     let run = app.state.teams.pipelines().runs.iter().find(|run| run.id == id)?;
     let cwd = run.crew.as_ref().map(|crew| crew.cwd.clone()).unwrap_or_default();
+    let lead = run.lead_session_id.as_deref().and_then(|lead| session(app, lead));
+    let provider = lead.and_then(|lead| lead.provider.clone());
+    let theirs = provider.as_ref().and(lead.and_then(|lead| lead.commands.clone())).unwrap_or_default();
     let paths = run.lead_session_id.clone().map(PathScope::Session);
-    Some(Field { machine: None, cwd, provider: None, theirs: vec![], own: false, paths })
+    Some(Field { machine: None, cwd, provider, theirs, own: false, paths })
 }
 
-/// The pipelines at work and the sessions of the same computer, but this one; in a group's box, its agents.
+/// The pipelines at work and the sessions of the same computer, but this one; in a group's box, its agents. With them the
+/// tools, but on a machine: this computer does not know its own.
 fn people(app: &Atrium, id: &str) -> Rc<People> {
     let here = session(app, id);
     let machine = match id {
@@ -116,14 +204,16 @@ fn people(app: &Atrium, id: &str) -> Rc<People> {
         _ => here.and_then(|session| session.machine.clone()),
     };
     let machine = machine.as_deref();
-    // the launcher's computer is picked there: each has its own
-    let key = format!("{id}@{}", machine.unwrap_or_default());
+    let runner = runner(app, id);
+    // the launcher's computer is picked there, and what it runs on: each has its own
+    let key = format!("{id}@{}@{}@{}", machine.unwrap_or_default(), runner.account, runner.agent.as_deref().unwrap_or_default());
     if let Some(people) = app.message_box.people.borrow().get(&key) {
         return people.clone();
     }
+    let tools = |people: &[Person]| if machine.is_none() { tools_of(app, &runner, people) } else { vec![] };
     if app.state.teams.pipelines().runs.iter().any(|run| run.id == id) {
         let members = room::mentionable(app, id).into_iter();
-        let people = Rc::new(People::new(members.map(|(name, job, session)| person(&name, Some(&name), &[], job, &session)).collect()));
+        let people = Rc::new(People::new(members.map(|(name, job, session)| person(&name, Some(&name), &[], job, &session)).collect(), tools));
         app.message_box.people.borrow_mut().insert(key, people.clone());
         return people;
     }
@@ -143,18 +233,40 @@ fn people(app: &Atrium, id: &str) -> Rc<People> {
         let detail: Vec<&str> = [folder, if other.resting { words.resting } else { "" }].into_iter().filter(|word| !word.is_empty()).collect();
         person(&other.name, other.title.as_deref(), other.tags.as_deref().unwrap_or_default(), detail.join(" · "), &other.id)
     }));
-    let people = Rc::new(People::new(all));
+    let people = Rc::new(People::new(all, tools));
     app.message_box.people.borrow_mut().insert(key, people.clone());
     people
 }
 
-/// The sessions named in the text, to be coloured.
-pub(super) fn marks(app: &Atrium, id: &str, words: &str) -> Vec<Span> {
+/// Something named in the text, its place in bytes.
+pub(super) struct Mark {
+    pub range: Range<usize>,
+    /// of a tool or a file; none for a session
+    pub logo: Option<String>,
+}
+
+/// The sessions, the tools and the files named in the text, in the order they are written.
+pub(super) fn marks(app: &Atrium, id: &str, words: &str) -> Vec<Mark> {
     if !words.contains('@') || field_of(app, id).is_none() {
         return vec![];
     }
-    let found = people(app, id).index.find(words);
-    found.iter().map(|mention| Span::new(js::byte_at(words, mention.start), js::byte_at(words, mention.end)).color(app.look.theme.colors.peer)).collect()
+    let bytes = |start, end| js::byte_at(words, start)..js::byte_at(words, end);
+    let people = people(app, id);
+    let named = people.index.find(words).into_iter().map(|mention| {
+        let name = mention.name.to_lowercase();
+        let tool = people.tools.iter().find(|tool| tool.name.to_lowercase() == name);
+        Mark { range: bytes(mention.start, mention.end), logo: tool.map(|tool| tool.logo.clone()) }
+    });
+    let mut marks: Vec<Mark> = named.collect();
+    for path in find_path_mentions(words) {
+        let range = bytes(path.start, path.end);
+        // a name wins over a path that starts with it
+        if !marks.iter().any(|mark| mark.range.start < range.end && range.start < mark.range.end) {
+            marks.push(Mark { range, logo: Some(if path.folder { "folder" } else { "file" }.to_owned()) });
+        }
+    }
+    marks.sort_by_key(|mark| mark.range.start);
+    marks
 }
 
 /// A line of the list. `insert` replaces what is typed, the caret going `caret` units into it; typed as `whole`, Enter sends.
@@ -172,6 +284,7 @@ struct Line {
 enum Picture {
     None,
     Session(String),
+    Tool(String),
     File,
     Folder,
 }
@@ -227,7 +340,8 @@ fn offer(app: &Atrium, id: &str) -> Option<Offer> {
     (!lines.is_empty()).then_some(Offer { start, end, typed, lines })
 }
 
-/// Those whose name or a tag starts with what is typed, then those that hold it. The one that fits is written.
+/// Those whose name or a tag starts with what is typed, then those that hold it, each time the sessions then the tools;
+/// after an "@" alone a few of both, then the others. The one that fits is written.
 fn named(people: &People, typed: &str) -> Vec<Line> {
     let word = fold(typed).folded;
     let written = |person: &Person, fits: &dyn Fn(&str) -> bool| {
@@ -258,8 +372,24 @@ fn named(people: &People, typed: &str) -> Vec<Line> {
             break;
         }
     }
-    starting.extend(holding);
-    starting
+    let tool = |tool: &Tool| Line {
+        label: format!("@{}", tool.name),
+        aside: None,
+        hint: None,
+        description: Some(tool.detail.clone()),
+        caret: js::len(&tool.name) + 2,
+        insert: format!("@{} ", tool.name),
+        whole: format!("@{}", tool.name),
+        picture: Picture::Tool(tool.logo.clone()),
+    };
+    let tools = |fits: &dyn Fn(usize) -> bool| people.tools.iter().filter(|tool| tool.folded.find(&word).is_some_and(fits)).map(tool).collect::<Vec<_>>();
+    let mut first_tools = tools(&|at| at == 0);
+    if word.is_empty() {
+        let others = starting.split_off(starting.len().min(AT_FIRST.0));
+        let other_tools = first_tools.split_off(first_tools.len().min(AT_FIRST.1));
+        return starting.into_iter().chain(first_tools).chain(others).chain(other_tools).collect();
+    }
+    starting.into_iter().chain(first_tools).chain(holding).chain(tools(&|at| at > 0)).collect()
 }
 
 fn paths(app: &Atrium, field: &Field, typed: &str, room: usize) -> Vec<Line> {
@@ -436,6 +566,15 @@ fn focused(app: &Atrium) -> Option<String> {
     app.message_box.drafts.iter().find(|(_, draft)| draft.edit.focused).map(|(id, _)| id.clone())
 }
 
+/// A tool's logo, as large as a session's face.
+fn tool_tile(logo: &str, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let ground = [(0.0, c.node.mix(c.text, 0.04)), (1.0, c.node)];
+    let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
+    let tile = el().size(32.0, 32.0).center().radius(sizes::RADIUS_MD).linear_gradient(std::f32::consts::PI, ground).box_shadow(edge);
+    tile.child(tools::tool_mark(logo, 16.0, true, c.text))
+}
+
 /// The list over the field that has the keyboard in this window, as wide as it.
 pub(super) fn list(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let id = &focused(app)?;
@@ -460,10 +599,11 @@ pub(super) fn list(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             Picture::Session(id) => {
                 session(app, id).map(|session| session_pin(&format!("offer-pin-{at}"), session, app.state.store.seen(), session.resting, None, true, theme).size(32.0, 32.0))
             }
+            Picture::Tool(logo) => Some(tool_tile(logo, theme)),
             Picture::File => Some(icons::sized(icons::file(), sizes::ICON_SM).color(c.text_muted)),
             Picture::Folder => Some(icons::sized(icons::folder(), sizes::ICON_SM).color(c.text_muted)),
         };
-        let gap = if matches!(line.picture, Picture::Session(_)) { 12.0 } else { 8.0 };
+        let gap = if matches!(line.picture, Picture::Session(_) | Picture::Tool(_)) { 12.0 } else { 8.0 };
         let mut said = vec![line.label.as_str()];
         said.extend([&line.aside, &line.hint, &line.description].into_iter().flatten().map(String::as_str));
         let mut shown = row().w_full().min_h(sizes::HEIGHT).items_center().gap(gap).px(8.0).py(6.0).radius(sizes::RADIUS_SM).cursor(Cursor::Pointer);

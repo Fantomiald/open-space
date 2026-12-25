@@ -166,6 +166,11 @@ pub fn offering(app: &Atrium) -> (String, Option<String>, String) {
     (now.cwd.to_owned(), now.machine.map(str::to_owned), now.provider)
 }
 
+/// The account a session would start on.
+pub fn account(app: &Atrium) -> String {
+    Choice::of(app).account()
+}
+
 fn choose_machine(app: &mut Atrium, machine: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.keep(MACHINE, json!(machine)));
     let kept = std::mem::take(&mut app.new_session.chosen);
@@ -255,9 +260,16 @@ fn insert(app: &mut Atrium, mark: char, tx: &mut Tx) {
     tx.focus(FIELD, false);
 }
 
+/// The quotes left with the message.
+fn clear_quotes(app: &mut Atrium, tx: &mut Tx) {
+    let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.clear(LAUNCHER_DRAFT, effects));
+    app.apply(effects, tx);
+}
+
 /// It left: the launcher is as new.
 fn done(app: &mut Atrium, tx: &mut Tx) {
     write(app, "", tx);
+    clear_quotes(app, tx);
     (app.new_session.chosen.resume, app.new_session.chosen.who) = (None, AUTO);
 }
 
@@ -273,10 +285,11 @@ fn start(app: &mut Atrium, tx: &mut Tx) {
     if now.cwd.is_empty() {
         return;
     }
-    let text = app.new_session.edit.text.clone();
+    // both as they are sent: a start refused gives the quotes back in the words
+    let (text, message) = (app.new_session.edit.text.clone(), now.message());
     if let Some(team) = now.team.map(|team| team.id.clone()) {
         if app.state.store.connection() == Connection::Live {
-            let (sent, effects) = app.state.launch_team(&team, text.trim(), None);
+            let (sent, effects) = app.state.launch_team(&team, &message, None);
             app.apply(effects, tx);
             if sent {
                 done(app, tx);
@@ -297,7 +310,7 @@ fn start(app: &mut Atrium, tx: &mut Tx) {
     }
     let files = app.message_box.detach(LAUNCHER_DRAFT);
     let known = app.state.sessions().iter().map(|session| session.id.clone()).collect();
-    app.new_session.sent = Some(Sent { text, resume: app.new_session.chosen.resume.clone(), who: app.new_session.chosen.who.clone(), known, files });
+    app.new_session.sent = Some(Sent { text: message, resume: app.new_session.chosen.resume.clone(), who: app.new_session.chosen.who.clone(), known, files });
     done(app, tx);
 }
 
@@ -332,8 +345,11 @@ fn give_back(app: &mut Atrium, tx: &mut Tx) {
 /// A request for a new session (its shortcut, the palette, the list) lands here.
 fn take_request(app: &mut Atrium, draft: NewSessionDraft, tx: &mut Tx) {
     let path = [draft.resume_in, draft.folder].into_iter().flatten().find(|path| !path.is_empty());
-    if let Some(path) = path {
+    // the one already picked keeps what was chosen on it
+    if (path.is_some() || draft.machine.is_some()) && draft.machine != computer(app) {
         choose_machine(app, draft.machine.as_deref().unwrap_or_default(), tx);
+    }
+    if let Some(path) = path {
         app.new_session.chosen.folder = (draft.machine, path);
     }
     if let Some(command) = draft.command.filter(|command| !command.is_empty()) {
@@ -424,6 +440,7 @@ impl Place for NewSession {
             // what left with it, and nothing written since
             if let Some((asked, files)) = app.new_session.asked.take() {
                 app.message_box.remove_files(LAUNCHER_DRAFT, &files);
+                clear_quotes(app, tx);
                 if asked == app.new_session.edit.text {
                     write(app, "", tx);
                 }

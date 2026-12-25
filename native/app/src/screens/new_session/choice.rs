@@ -13,6 +13,7 @@ use atrium_core::state::list::queue::agent_on;
 use atrium_core::state::list::worktrees::{Isolation as Offer, isolation_offer, occupants};
 use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::state::store::machines::{Home, Machine, place_of};
+use atrium_core::state::thread::quotes::with_quotes;
 use atrium_core::words::t;
 use rune::time::LocalTime;
 
@@ -153,6 +154,11 @@ impl<'a> Choice<'a> {
         &self.own.edit.text
     }
 
+    /// What is typed then what it quotes, as it is sent: a session is named after its first words.
+    pub fn message(&self) -> String {
+        with_quotes(self.own.edit.text.trim(), self.app.state.thread.quotes.of(LAUNCHER_DRAFT), true)
+    }
+
     pub fn resuming(&self) -> bool {
         self.own.chosen.resume.is_some()
     }
@@ -163,7 +169,7 @@ impl<'a> Choice<'a> {
     }
 
     pub fn ready(&self) -> bool {
-        let words = !self.own.edit.text.trim().is_empty();
+        let words = !self.message().is_empty();
         let boxes = &self.app.message_box;
         // a pipeline is told its task in words; a session takes files alone too, once they are all there
         let session = || !boxes.preparing(LAUNCHER_DRAFT) && (words || boxes.has_files(LAUNCHER_DRAFT) || self.resuming());
@@ -203,7 +209,7 @@ impl<'a> Choice<'a> {
         picked.map_or(repo.branch.as_str(), |(_, branch)| branch.as_str())
     }
 
-    fn account(&self) -> String {
+    pub fn account(&self) -> String {
         let default = self.app.state.store.preferences().and_then(|preferences| preferences.default_account.clone()).unwrap_or_default();
         // "" is the main one
         let default = if self.app.state.accounts.accounts().iter().any(|account| account.id == default) { default } else { String::new() };
@@ -239,7 +245,7 @@ impl<'a> Choice<'a> {
     /// What the server is asked, as the page asks it.
     pub fn options(&self) -> SessionOptions {
         let chosen = &self.own.chosen;
-        let text = self.own.edit.text.trim();
+        let text = self.message();
         let base = self.base();
         let branch = self.repo.map_or("", |repo| repo.branch.as_str());
         let isolate = self.isolated.then(|| Isolation { base: (!base.is_empty() && base != branch).then(|| base.to_owned()) });
@@ -250,7 +256,7 @@ impl<'a> Choice<'a> {
             fast_mode: (chosen.fast && self.can(Capability::FastMode)).then_some(true),
             permission_mode: Some(chosen.settings.mode.clone()),
             agent: self.agent.map(|agent| agent.agent.id.clone()),
-            text: (!text.is_empty()).then(|| text.to_owned()),
+            text: (!text.is_empty()).then_some(text),
             resume_id: chosen.resume.clone(),
             isolate,
             account: self.machine.is_none().then(|| self.account()),

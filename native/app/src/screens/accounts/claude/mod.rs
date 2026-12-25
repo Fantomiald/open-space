@@ -145,10 +145,9 @@ pub fn picker(app: &Atrium, picked: &str, pick: fn(&mut Atrium, &str, &mut Tx), 
     account_field(app, AccountField { key: "account-picker".into(), value: picked.to_owned(), inherit: None, heading }, pick, cx)
 }
 
-/// The button that signs an account in again, wherever that account cannot answer: `key`, of its element; `primary`: it is
-/// what is to be done there. While the browser waits it opens its page again.
-pub fn sign_in_button(app: &Atrium, account: &str, key: &str, primary: bool, _: &mut Cx<Atrium>) -> El {
-    let Some(account) = read::find(app, account) else { return el() };
+/// What signs an account in again: the name of its button, its help, and what is asked. While the browser waits it opens
+/// its page again.
+pub fn sign_in(app: &Atrium, account: &AccountInfo) -> (&'static str, &'static str, ClientMessage) {
     let words = &t().common.accounts;
     let main = account.id.is_empty();
     let busy = if main { app.state.accounts.claude().and_then(|claude| claude.busy.as_ref()) } else { account.claude.busy.as_ref() };
@@ -156,7 +155,14 @@ pub fn sign_in_button(app: &Atrium, account: &str, key: &str, primary: bool, _: 
         Some(LoginStep::Login) => (words.reopen_sign_in, words.signing_in),
         _ => (if account.expired { words.sign_in_again } else { words.login }, words.add_hint),
     };
-    let message = if main { ClientMessage::ClaudeLogin } else { ClientMessage::AccountLogin { id: account.id.clone() } };
+    (name, help, if main { ClientMessage::ClaudeLogin } else { ClientMessage::AccountLogin { id: account.id.clone() } })
+}
+
+/// The button that signs an account in again, wherever that account cannot answer: `key`, of its element; `primary`: it is
+/// what is to be done there.
+pub fn sign_in_button(app: &Atrium, account: &str, key: &str, primary: bool, _: &mut Cx<Atrium>) -> El {
+    let Some(account) = read::find(app, account) else { return el() };
+    let (name, help, message) = sign_in(app, account);
     let button = Button::new(key, name).icon(icons::login()).help(help).on_press(move |app: &mut Atrium, tx: &mut Tx| {
         tell(app, &message, tx);
     });

@@ -10,7 +10,7 @@ use atrium_core::state::desk::NewSessionDraft;
 use atrium_core::state::list::labels::Words;
 use atrium_core::state::list::machines::on_computer;
 use atrium_core::words::t;
-use rune::{Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Shadow, TextDecoration, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
+use rune::{Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Shadow, TextDecoration, TextStyle, Tx, col, el, row, text, text_input};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 
@@ -23,6 +23,7 @@ use crate::icons::marks::atrium;
 use crate::kit::shown::{kbd, skeleton_rows};
 use crate::kit::{Button, Tone, digits, icon_button, ring, switch};
 use crate::screens::composer::r#box::{self as message_box, drop_overlay};
+use crate::screens::conversation::message::quotes;
 use crate::screens::menus::{FolderMenuProps, Item, MenuItems, PersonPickerProps, folder_menu, menu_under, tune_menu, who_picker};
 use crate::screens::shared::marks::{snippet, tag_chips};
 use crate::screens::window::stack;
@@ -152,7 +153,14 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
         })
         .on_submit(start);
     let input = message_box::assisted(app, LAUNCHER_DRAFT, input);
-    let field = col().w_full().min_h(least).pt(if frame.compact { 14.0 } else { 16.0 }).px(room).pb(4.0).child(auto_grow(input, 1, most));
+    let field = col().w_full().min_h(least).pt(if frame.compact { 14.0 } else { 16.0 }).px(room).pb(4.0).child(message_box::grown(
+        app,
+        LAUNCHER_DRAFT,
+        input,
+        sizes::TEXT_MD,
+        (most, f32::INFINITY),
+        cx,
+    ));
     // under the words too, a press is for the field
     let field = field.cursor(Cursor::Text).on_press(|_: &mut Atrium, tx: &mut Tx| tx.focus(FIELD, false)).focusable(false).role("presentation");
 
@@ -185,6 +193,7 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
         .box_shadow(shade)
         .box_shadow(line(1.0, c.tint_3, true))
         .focus_within_ring(4.0, 0.0, c.tint_1)
+        .children(quotes(app, LAUNCHER_DRAFT, cx))
         .children(message_box::strip(app, LAUNCHER_DRAFT))
         .child(message_box::assisted_box(LAUNCHER_DRAFT, field))
         .child(options)
@@ -246,7 +255,8 @@ fn machine_menu(app: &Atrium, now: &Choice) -> Option<El> {
             menu.item(item.on_select(move |app: &mut Atrium, tx| choose_machine(app, &id, tx)))
         })
     };
-    Some(menu_under("launcher-machine", trigger, items))
+    // its whole name: the folder beside it is cut first
+    Some(menu_under("launcher-machine", trigger, items).shrink_by(0.0))
 }
 
 fn quick_keys(app: &Atrium) -> String {

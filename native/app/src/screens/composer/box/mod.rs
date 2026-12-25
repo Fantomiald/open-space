@@ -28,14 +28,16 @@ use crate::{Atrium, Panel, Place};
 use files::Files;
 use offers::People;
 
-pub use above::add_menu;
-pub use field::field;
+pub use above::{add_menu, over, tools};
+pub use field::{field, grown};
 pub use files::{attach, choose as choose_files, drop_overlay, follow_computer, strip};
 pub use offers::{chosen as suggesting, typed};
 
 const REMOVED: &str = "That session was removed, with the text not sent.";
 /// How long a word of a command ("copied") stays in the field.
 const SAID: f64 = 2.0;
+/// Longer than a click is held, in seconds.
+const LET_GO: f64 = 0.4;
 
 #[derive(Default)]
 pub struct MessageBox {
@@ -49,6 +51,8 @@ pub struct MessageBox {
     waiting: Option<Vec<serde_json::Value>>,
     /// whom "@" can name from each box, until the sessions change
     people: RefCell<HashMap<String, Rc<People>>>,
+    /// the tools "@" names were asked for on this connection
+    tools_asked: bool,
     /// the time of the lines above the box, in milliseconds
     now: f64,
 }
@@ -69,6 +73,34 @@ struct Draft {
     offers: offers::State,
     /// the details of the cache are open
     cache_open: bool,
+    /// the steps of the plan are shown
+    plan_open: bool,
+    fold: Fold,
+}
+
+/// Under a panel, a field without the keyboard is one line. It opens at once, and folds a moment after it lost the
+/// keyboard: what was pressed for it must not move away before the pointer is let go.
+// ponytail: a moment, where the page waits for the release: Rune does not tell a window of one that ended elsewhere
+#[derive(Default)]
+struct Fold {
+    open: bool,
+    /// when it folds, on the clock of the window it is in
+    due: Option<(Option<String>, f64)>,
+}
+
+impl Fold {
+    fn focused(&mut self, within: bool, tx: &mut Tx) {
+        self.open |= within;
+        self.due = (!within).then(|| (tx.window_key().map(str::to_owned), tx.clock() + LET_GO));
+        tx.wake_after(Duration::from_secs_f64(LET_GO));
+    }
+
+    /// True when it folded.
+    fn poll(&mut self, now: f64, tx: &Tx) -> bool {
+        let folds = self.due.take_if(|(window, due)| window.as_deref() == tx.window_key() && now >= *due).is_some();
+        self.open &= !folds;
+        folds
+    }
 }
 
 impl MessageBox {
@@ -157,12 +189,11 @@ fn edit_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a TextEdit> {
     }
 }
 
-/// A field that is not a box's own, given the lists, the colours and the paste of one; `id` is the draft its files
-/// go in. Its own `on_input_change` calls [`typed`].
+/// A field that is not a box's own, given the lists and the paste of one; `id` is the draft its files go in. Its own
+/// `on_input_change` calls [`typed`], and [`grown`] draws what it names.
 pub fn assisted(app: &Atrium, id: &str, input: El) -> El {
-    let words = edit_of(app, id).map_or("", |edit| &edit.text);
     let pasted = id.to_owned();
-    let input = input.spans(offers::marks(app, id, words)).on_input_paste(move |app: &mut Atrium, content, tx| files::paste(app, &pasted, content, tx));
+    let input = input.on_input_paste(move |app: &mut Atrium, content, tx| files::paste(app, &pasted, content, tx));
     match offers::chosen(app, id) {
         Some(line) => input.expanded(true).controls(offers::list_key(id)).active_descendant(line),
         None => input.expanded(false),
@@ -218,6 +249,15 @@ fn read_again(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
+/// Words from elsewhere in the window go in the box of `id`, after those typed, and it takes the keyboard.
+pub fn fill(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
+    open(app, id);
+    let typed = app.message_box.text(id).trim_end();
+    let next = if typed.is_empty() || words.is_empty() { format!("{typed}{words}") } else { format!("{typed}\n\n{words}") };
+    write(app, id, &next, tx);
+    focus(app, id, tx);
+}
+
 fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
@@ -254,13 +294,18 @@ impl Place for MessageBox {
     }
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        offers::ask_tools(app, tx);
         match change {
-            Change::Store(store::Change::Sessions | store::Change::Session(_) | store::Change::Machines) | Change::Teams(teams::Change::Pipelines) => {
+            Change::Store(store::Change::Sessions | store::Change::Session(_) | store::Change::Machines | store::Change::Preferences)
+            | Change::Teams(teams::Change::Pipelines)
+            | Change::Tools(_) => {
                 app.message_box.people.get_mut().clear();
                 if *change == Change::Store(store::Change::Sessions) {
                     send::restore(app, tx);
+                    send::take_back(app, tx);
                 }
             }
+            Change::Desk(desk::Change::Returned(_)) => send::take_back(app, tx),
             Change::Store(store::Change::Server) if app.state.gone() => send::give_back(app, None, tx),
             Change::Store(store::Change::Server) => send::again(app),
             Change::Desk(desk::Change::Shown) => follow(app, tx),
@@ -274,14 +319,13 @@ impl Place for MessageBox {
     }
 
     fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
-        for id in app.message_box.shown.clone() {
-            if let Some(words) = dictation::heard(app, &id) {
-                let next = with_dictated(app.message_box.text(&id), &words);
-                write(app, &id, &next, tx);
-            }
+        for (id, words) in dictation::heard(app) {
+            let next = with_dictated(app.message_box.text(&id), &words);
+            write(app, &id, &next, tx);
         }
         let mut changed = send::poll(app, tx) | files::poll(app, tx) | offers::poll(app, now, tx);
         for draft in app.message_box.drafts.values_mut() {
+            changed |= draft.fold.poll(now, tx);
             if draft.said.is_some_and(|(_, until)| now >= until) {
                 draft.said = None;
                 changed = true;
@@ -320,9 +364,9 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
             continue;
         }
         if app.state.sessions().iter().any(|session| session.id == left) {
-            // left for another: it comes back without what was said above it
+            // left for another: it comes back without what was said above it, nor the plan open
             if let Some(draft) = boxes.drafts.get_mut(&left) {
-                draft.note = None;
+                (draft.note, draft.plan_open) = (None, false);
             }
         } else {
             lost |= boxes.drafts.remove(&left).is_some_and(|draft| !draft.edit.text.trim().is_empty() || !draft.files.is_empty());

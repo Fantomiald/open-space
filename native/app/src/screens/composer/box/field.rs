@@ -5,10 +5,11 @@ use atrium_core::rules::js;
 use atrium_core::rules::providers::{Capability, provider_can};
 use atrium_core::rules::session_names::display_name;
 use atrium_core::words::t;
-use rune::{Cursor, Cx, El, Family, Span, TextEdit, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
+use rune::{Color, Cursor, Cx, El, Family, Span, TextEdit, TextHighlight, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
 
-use super::{above, files, is_run, keep, offers, send, session};
+use super::{above, edit_of, files, is_run, keep, offers, send, session};
 use crate::Atrium;
+use crate::icons::tools;
 use crate::screens::conversation::thread::copy_selected;
 use crate::theme::sizes;
 
@@ -71,7 +72,6 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
         (_, true) => c.accent,
         _ => c.text,
     };
-    let spans = if shell { vec![Span::new(0, 1).weight(sizes::SEMIBOLD)] } else { offers::marks(app, id, words) };
     let name = here.map_or_else(|| "Message".to_owned(), |session| (t().composer.composer.field_label)(display_name(&session.name, session.title.as_deref())));
     let list = offers::chosen(app, id);
     let [edited, changed, sent, pasted, keyed, pressed, chosen] = [(); 7].map(|()| id.to_owned());
@@ -81,7 +81,7 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
         .placeholder(hint(app, id, shell, cx), c.text_muted)
         .color(ink)
         .caret_color(c.text)
-        .spans(spans)
+        .spans(if shell { vec![Span::new(0, 1).weight(sizes::SEMIBOLD)] } else { vec![] })
         // the system's checker, in the system's language; the field's menu offers its words
         .spellcheck(!shell)
         .no_focus_ring()
@@ -106,18 +106,57 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
     if let Some(line) = list {
         input = input.controls(offers::list_key(id)).active_descendant(line);
     }
+    let folded = above::folded(app, id, cx);
     // in a small window the conversation keeps its height
     let most = if above::compact(app, id, cx) { 56.0 } else { 128.0 };
-    let prompt = (choice.terminal_thread && !shell).then(|| text("❯").font(font).color(c.text_muted).a11y_hidden().pt(12.0).pl(14.0));
-    let left = if prompt.is_some() { 8.0 } else { 14.0 };
+    let prompt =
+        (choice.terminal_thread && !shell).then(|| text("❯").font(font).color(c.text_muted).a11y_hidden().pt(if folded { 3.0 } else { 12.0 }).pl(if folded { 10.0 } else { 14.0 }));
+    let (top, bottom, side) = if folded { (3.0, 3.0, 10.0) } else { (12.0, 4.0, 14.0) };
+    let left = if prompt.is_some() { 8.0 } else { side };
     // under the words too, a press is for the field
-    let body = col().grow(1.0).min_w(0.0).min_h(42.0).pt(12.0).pb(4.0).pl(left).pr(14.0).cursor(Cursor::Text).child(auto_grow(input, 1, 9).max_h(most));
+    let body = col().grow(1.0).min_w(0.0).min_h(if folded { 28.0 } else { 42.0 }).pt(top).pb(bottom).pl(left).pr(side).cursor(Cursor::Text);
+    let body = body.child(if shell { auto_grow(input, 1, 9).max_h(most) } else { grown(app, id, input, sizes::TEXT_MD, (9, most), cx) });
     let body = body.on_press(move |app: &mut Atrium, tx: &mut Tx| super::focus(app, &pressed, tx)).focusable(false).role("presentation");
     col()
         .w_full()
         .on_key_preview(move |app: &mut Atrium, event, tx| offers::key(app, &keyed, event, tx))
         .child(el().key(top_key(id)).w_full().h(0.0))
         .child(row().w_full().children(prompt).child(body))
+}
+
+/// The key of the "@" of what the field of `id` names, in the order it is written.
+fn at_key(id: &str, at: usize) -> String {
+    format!("mark-{id}-{at}")
+}
+
+/// The field of `id`, as tall as its text up to `most` (lines, points), with what it names on its colour: a tool or a
+/// file has its logo over the "@", which keeps its place. `size`: that of its text.
+pub fn grown(app: &Atrium, id: &str, input: El, size: f32, most: (usize, f32), cx: &Cx<Atrium>) -> El {
+    let c = &app.look.theme.colors;
+    let marks = offers::marks(app, id, edit_of(app, id).map_or("", |edit| &edit.text));
+    let (mut spans, mut grounds, mut logos) = (vec![], vec![], vec![]);
+    let layer = format!("marks-{id}");
+    for (at, offers::Mark { range, logo }) in marks.into_iter().enumerate() {
+        let tint = logo.as_deref().map_or(c.peer, |logo| tools::tint(logo).unwrap_or(c.text_muted));
+        let ink = tint.mix(c.text, 0.4);
+        // its padding takes no room, so that the words stay where they are typed
+        grounds.push(TextHighlight::new(range.clone(), tint.alpha(0.17)));
+        let Some(logo) = logo else {
+            spans.push(Span::new(range.start, range.end).color(ink));
+            continue;
+        };
+        let (sign, key) = (range.start..range.start + 1, at_key(id, at));
+        spans.extend([Span::new(sign.start, sign.end).color(Color::TRANSPARENT), Span::new(sign.end, range.end).color(ink)]);
+        grounds.push(TextHighlight::new(sign, Color::TRANSPARENT).pad(0.0).vpad(0.0).key(key.as_str()));
+        if let (Some([x, y, _, height]), Some([left, top, ..])) = (cx.window_layout(&key), cx.window_layout(&layer)) {
+            let side = size * 0.8;
+            let mark = el().key(format!("mark-logo-{id}-{at}")).absolute(x - left, y - top + (height - side) / 2.0).size(side, side);
+            logos.push(mark.child(tools::tool_mark(&logo, side, true, ink)));
+        }
+    }
+    let input = if spans.is_empty() { input } else { input.spans(spans).text_highlights(grounds) };
+    let over = el().key(layer).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).clip_y().inert().a11y_hidden().children(logos);
+    el().w_full().child(auto_grow(input, 1, most.0).max_h(most.1)).child(over)
 }
 
 /// The end of the text, where a word is added with one space between.

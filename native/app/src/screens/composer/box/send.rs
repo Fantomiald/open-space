@@ -310,15 +310,51 @@ pub(super) fn give_back(app: &mut Atrium, since: Option<Duration>, tx: &mut Tx) 
 
 fn back(app: &mut Atrium, since: Option<Duration>, tx: &mut Tx) {
     let mut sent = std::mem::take(&mut app.message_box.sent);
-    for one in sent.iter_mut().rev().filter(|one| one.back.is_none() && since.is_none_or(|since| one.at.elapsed() < since)) {
-        one.at = Instant::now();
-        put_before(app, &one.session, &one.text, tx);
-        let files = std::mem::take(&mut one.files);
-        one.back = Some(files.iter().map(File::number).collect());
-        app.message_box.draft(&one.session).files.put_back(files);
+    for one in sent.iter_mut().rev().filter(|one| since.is_none_or(|since| one.at.elapsed() < since)) {
+        put_back(app, one, tx);
     }
     app.message_box.sent = sent;
     remember(app, tx);
+}
+
+/// Puts what was sent in its box again, with its files, unless it is there already.
+fn put_back(app: &mut Atrium, one: &mut Sent, tx: &mut Tx) {
+    if one.back.is_some() {
+        return;
+    }
+    one.at = Instant::now();
+    put_before(app, &one.session, &one.text, tx);
+    let files = std::mem::take(&mut one.files);
+    one.back = Some(files.iter().map(File::number).collect());
+    app.message_box.draft(&one.session).files.put_back(files);
+}
+
+/// What a machine never got, as this computer's server says: in the box of its session once that one is there, before what
+/// was typed since. What this window sent and holds itself comes back with its files, and once.
+pub(super) fn take_back(app: &mut Atrium, tx: &mut Tx) {
+    let ids: Vec<String> = app.state.desk.ui().returned.keys().filter(|id| session(app, id).is_some()).cloned().collect();
+    for id in ids {
+        let Some(returned) = app.act(tx, |desk| desk.take_back(&id)) else { continue };
+        open(app, &id);
+        let mut rest = format!("\n{returned}\n");
+        let mut sent = std::mem::take(&mut app.message_box.sent);
+        let mut lost = vec![];
+        for (at, one) in sent.iter().enumerate().filter(|(_, one)| one.session == id) {
+            if let Some(found) = rest.find(&format!("\n{}\n", one.text)) {
+                rest.replace_range(found..=found + one.text.len(), "");
+                lost.push(at);
+            }
+        }
+        let rest = rest.strip_prefix('\n').and_then(|rest| rest.strip_suffix('\n')).unwrap_or_default();
+        if !rest.is_empty() {
+            put_before(app, &id, rest, tx);
+        }
+        for at in lost.into_iter().rev() {
+            put_back(app, &mut sent[at], tx);
+        }
+        app.message_box.sent = sent;
+        remember(app, tx);
+    }
 }
 
 /// The server is back, and is about to tell what it has: what was sent is held anew.

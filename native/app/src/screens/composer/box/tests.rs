@@ -14,6 +14,10 @@ use serde_json::{Value, json};
 
 use crate::testing::{Window, takes_uploads};
 
+mod around;
+mod back;
+mod named;
+
 struct Desk {
     window: Window,
     up: Arc<AtomicBool>,

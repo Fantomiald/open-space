@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use atrium_core::help::format::TimeWords;
-use atrium_core::protocol::{ClientMessage, Preferences, Quota, Session, SessionState, TimeFormat};
+use atrium_core::protocol::{ClientMessage, PlanStatus, Preferences, Quota, Session, SessionState, TimeFormat};
 use atrium_core::rules::js;
 use atrium_core::rules::providers::{Capability, LimitedSession, agents_at_limit, provider_can};
 use atrium_core::state::list::labels::{ContextLevel, Words, context_level, is_running};
@@ -20,13 +20,14 @@ use super::files::{self, Over};
 use super::send::{self, Ask, tell};
 use super::{field, offers, session, wall_now};
 use crate::icons::marks::agent_logo;
-use crate::kit::{Button, Tone, icon_button, ring};
+use crate::kit::{Button, Tone, digits, icon_button, ring};
+use crate::screens::accounts::claude::sign_in;
 use crate::screens::claude_views;
 use crate::screens::composer::dictation::{self, Dictation};
 use crate::screens::conversation::{blocks, message};
 use crate::screens::menus::{Item, MenuItems, menu_under, session_tune_menu};
 use crate::screens::shared::marks::{cache_band, can};
-use crate::screens::window::{out, stack};
+use crate::screens::window::{out, session as session_window, stack};
 use crate::theme::sizes;
 use crate::{Atrium, Panel, icons};
 
@@ -38,26 +39,43 @@ pub(super) fn compact(app: &Atrium, id: &str, cx: &Cx<Atrium>) -> bool {
     out::session_of(cx.window_key()).is_none() && stack::compact(app, id)
 }
 
+/// Whether the field of this session is one line: it is empty and without the keyboard, and something else than the
+/// conversation is looked at.
+pub(super) fn folded(app: &Atrium, id: &str, cx: &Cx<Atrium>) -> bool {
+    let rests = app.message_box.drafts.get(id).is_none_or(|draft| !draft.fold.open && draft.edit.text.is_empty() && !draft.edit.is_composing() && draft.files.is_empty());
+    rests && session_window::covers_talk(app, id, cx.window_key())
+}
+
 pub(super) fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     let c = &app.look.theme.colors;
     let draft = app.message_box.drafts.get(id);
     let focused = draft.is_some_and(|draft| draft.edit.focused);
     // always there: what comes and goes in it does not move the field, which is known by its place
-    let mut top = col().w_full();
+    let mut top = col().key("box-top").w_full();
     if let Some(note) = draft.and_then(|draft| draft.note) {
         let words = text(note).font(sizes::SMALL).color(c.text_secondary).wrap().a11y_hidden();
         top = top.child(el().key("box-note").w_full().px(14.0).pt(8.0).role("status").label(note).child(words));
     }
     let session = session(app, id);
+    let folded = folded(app, id, cx);
     if let Some(session) = session {
-        top = top.children(above(app, session, cx));
+        top = top.children(above(app, session, folded, cx));
     }
-    let mut inside = col().w_full().child(top).child(field(app, id, send::submit, cx));
+    // folded, the button is beside the field; it stays the same element, or the press that opens the field would be lost
+    let written = col().min_w(0.0).child(field(app, id, send::submit, cx));
+    let written = if folded { written.grow(1.0).flex_basis(0.0) } else { written.w_full() };
+    let mut line = row().w_full().flex_wrap().items_center().child(written);
+    if folded {
+        line = line.gap(4.0).padding(4.0);
+    }
     if let Some(session) = session {
-        inside = inside.child(under(app, session, cx));
+        line = line.child(under(app, session, folded, cx));
     }
+    let inside = col().w_full().child(top).child(line);
     let ground = el().w_full().radius(sizes::RADIUS_LG).fill(c.field).border(sizes::BORDER, if focused { c.tint_4 } else { c.tint_3 });
     let ground = ground.child(inside.radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0));
+    let of = id.to_owned();
+    let ground = ground.on_focus_within_change(move |app: &mut Atrium, within, tx: &mut Tx| app.message_box.draft(&of).fold.focused(within, tx));
     with_escape(id, col().key("composer").w_full().px(MARGIN).pb(MARGIN).child(files::taking(app, ground, id, Over::Box)))
 }
 
@@ -79,15 +97,21 @@ fn escape(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     own
 }
 
-fn above(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> Vec<El> {
+fn above(app: &Atrium, session: &Session, folded: bool, cx: &mut Cx<Atrium>) -> Vec<El> {
     let id = &session.id;
     let provider = session.provider.as_deref();
     let paused = is_paused(session);
     let mut lines = vec![];
     lines.extend(queue(app, session));
     lines.push(col().key("box-pending").w_full().child(blocks::pending(app, id, cx)));
+    if !folded && (send::busy(session) || session.pending.as_ref().is_none_or(Vec::is_empty)) {
+        lines.extend(plan(app, id));
+    }
     if paused {
         lines.extend(session.paused_until.map(|until| pause(app, session, until)));
+    }
+    if session.signed_out && !send::busy(session) {
+        lines.push(signed_out(app, session));
     }
     lines.extend(origin(app, session).filter(|_| !paused && session.pending_switch.is_none()));
     lines.extend(switching(app, session));
@@ -98,14 +122,80 @@ fn above(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> Vec<El> {
         let band = cache_band(&format!("cache-{id}"), session, app.message_box.now, app.state.store.preferences(), open, &app.look.theme, clock(app), toggle);
         lines.extend(band);
     }
-    lines.push(col().key("box-dictation").w_full().child(dictation::note(app, id, cx)));
-    lines.extend(goes_with(app, id, cx));
+    lines.extend(over(app, id, cx));
     lines
 }
 
-/// What leaves with the message: what it quotes, then its files.
-fn goes_with(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> Vec<El> {
-    message::quotes(app, id, cx).into_iter().chain(files::strip(app, id)).collect()
+/// What is right over the field of `id`, a session's or a pipeline's: a word of the dictation, then what leaves with the
+/// message, what it quotes and its files.
+pub fn over(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> Vec<El> {
+    let note = col().key("box-dictation").w_full().child(dictation::note(app, id, cx));
+    [note].into_iter().chain(message::quotes(app, id, cx)).chain(files::strip(app, id)).collect()
+}
+
+/// The steps the agent gave itself, until all are done: the one it is at, and all of them once open
+/// (`src/command/PlanStrip.tsx`).
+fn plan(app: &Atrium, id: &str) -> Option<El> {
+    let plan = app.state.thread.plan(id);
+    let done = plan.iter().filter(|step| step.status == PlanStatus::Completed).count();
+    if done == plan.len() {
+        return None;
+    }
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let words = t().focus.steps;
+    let current = plan.iter().find(|step| step.status == PlanStatus::InProgress).or_else(|| plan.iter().find(|step| step.status != PlanStatus::Completed));
+    let current = current.map_or("", |step| step.text.as_str());
+    let open = app.message_box.drafts.get(id).is_some_and(|draft| draft.plan_open);
+    let count = format!("{done}/{}", plan.len());
+    let chevron = icons::sized(icons::chevron_down(), sizes::ICON_SM).color(c.text_muted);
+    let title = row().w_full().min_w(0.0).h(sizes::HEIGHT_SMALL).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).hover_group();
+    let title = title
+        .child(if open { chevron } else { chevron.rotate(-std::f32::consts::FRAC_PI_2) })
+        .child(text(if open { words } else { current }.to_owned()).font(sizes::LABEL).color(c.text_secondary).group_color(c.text).truncate().shrink().min_w(0.0).a11y_hidden())
+        .child(digits(text(count.clone()).font(sizes::CAPTION).color(c.text_muted)).a11y_hidden());
+    let toggled = id.to_owned();
+    let title = headless::Button::new(ring(title, theme).key(format!("plan-{id}"))).label(format!("{words}, {count}, {current}")).expanded(open);
+    let title = title.on_press(move |app: &mut Atrium, _: &mut Tx| {
+        let open = &mut app.message_box.draft(&toggled).plan_open;
+        *open = !*open;
+    });
+    let steps = open.then(|| {
+        let steps = plan.iter().enumerate().map(|(at, step)| {
+            let over = step.status == PlanStatus::Completed;
+            let mark = el().size(14.0, 14.0).mt(1.0);
+            let mark = match step.status {
+                PlanStatus::Completed => mark.child(icons::sized(icons::check(), 14.0).color(c.text_muted)),
+                PlanStatus::InProgress => mark.radius(7.0).border(1.5, c.working),
+                _ => mark.radius(7.0).border(1.5, c.tint_3),
+            };
+            let said = text(step.text.clone()).font(sizes::SMALL).color(if over { c.text_muted } else { c.text }).wrap().grow(1.0).min_w(0.0);
+            row().key(format!("plan-{id}-{at}")).role("listitem").w_full().gap(8.0).child(mark.a11y_hidden()).child(said)
+        });
+        let steps = col().role("list").label(words).w_full().gap(8.0).pt(4.0).pb(6.0).children(steps);
+        col().key(format!("plan-{id}-steps")).w_full().max_h(144.0).scroll(ScrollSpec::default()).child(steps)
+    });
+    let strip = col().key("box-plan").role("region").label(words).w_full().pt(8.0).pr(8.0).pl(14.0).pb(if open { 6.0 } else { 8.0 });
+    Some(strip.border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2).child(title.build()).children(steps))
+}
+
+/// Claude refused the account of this session, which waits: whose, and the way back in when it is here.
+fn signed_out(app: &Atrium, session: &Session) -> El {
+    let c = &app.look.theme.colors;
+    let words = &t().composer.composer;
+    let id = session.account.as_deref().unwrap_or_default();
+    let account = app.state.accounts.accounts().iter().find(|account| session.machine.is_none() && account.id == id);
+    let said = match (account, &session.machine) {
+        (Some(account), _) => (words.signed_out)(if account.name.is_empty() { t().common.accounts.main } else { &account.name }),
+        (None, Some(machine)) => (words.signed_out_there)(app.state.store.machine(machine).map_or(machine, |machine| &machine.listed.name)),
+        (None, None) => words.signed_out_elsewhere.to_owned(),
+    };
+    let banner = Banner { key: "box-signed-out", icon: icons::alert().color(c.permission), words: said, tone: Some(c.permission), long: true, role: "status" };
+    let sign_in = account.filter(|account| account.needs_sign_in()).map(|account| {
+        let (name, help, asked) = sign_in(app, account);
+        action(app, format!("signed-out-{}", session.id), Some(icons::login()), name, Some(help), c.permission, asked)
+    });
+    banner.build(app, sign_in)
 }
 
 /// What was sent during a turn and waits for its end.
@@ -208,9 +298,10 @@ impl Banner {
 }
 
 /// A small button in the colour of its banner.
-fn action(app: &Atrium, key: String, words: &str, help: Option<&str>, tone: Color, message: ClientMessage) -> El {
+fn action(app: &Atrium, key: String, icon: Option<El>, words: &str, help: Option<&str>, tone: Color, message: ClientMessage) -> El {
     let label = TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD);
-    let body = row().h(sizes::HEIGHT_SMALL).px(8.0).items_center().radius(sizes::RADIUS_SM).fill(tone.alpha(0.12)).hover_fill(tone.alpha(0.2)).cursor(Cursor::Pointer);
+    let body = row().h(sizes::HEIGHT_SMALL).px(8.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).fill(tone.alpha(0.12)).hover_fill(tone.alpha(0.2)).cursor(Cursor::Pointer);
+    let body = body.children(icon.map(|icon| icons::sized(icon, sizes::ICON_SM).color(tone)));
     let mut body = ring(body.child(text(words.to_owned()).font(label).color(tone).nowrap().a11y_hidden()), &app.look.theme).key(key);
     if let Some(help) = help {
         body = body.help(help.to_owned());
@@ -244,10 +335,10 @@ fn pause(app: &Atrium, session: &Session, until: f64) -> El {
     let banner = Banner { key: "box-pause", icon: icons::pause().color(c.permission), words: said, tone: Some(c.permission), long: true, role: "status" };
     let relay = relay(app, session).map(|relay| {
         let name = agent_name(&relay, preferences);
-        action(app, format!("limit-relay-{}", session.id), &(words.go_on_with)(&name), Some(&(words.go_on_with_title)(&name)), c.permission, switch(session, &relay))
+        action(app, format!("limit-relay-{}", session.id), None, &(words.go_on_with)(&name), Some(&(words.go_on_with_title)(&name)), c.permission, switch(session, &relay))
     });
     let again = ClientMessage::ResumeNow { session_id: session.id.clone() };
-    let again = action(app, format!("limit-again-{}", session.id), words.try_again, Some(words.try_again_title), c.permission, again);
+    let again = action(app, format!("limit-again-{}", session.id), None, words.try_again, Some(words.try_again_title), c.permission, again);
     banner.build(app, relay.into_iter().chain([again]))
 }
 
@@ -300,6 +391,7 @@ fn switching(app: &Atrium, session: &Session) -> Option<El> {
     let stay = action(
         app,
         format!("switch-cancel-{}", session.id),
+        None,
         words.cancel_switch,
         Some(words.cancel_switch_title),
         app.look.theme.colors.text_secondary,
@@ -320,8 +412,8 @@ fn origin(app: &Atrium, session: &Session) -> Option<El> {
     let banner = Banner { key: "box-origin", icon: logo(app, here(session)), words: said, tone: None, long: true, role: "status" };
     let actions = waits.is_none().then(|| {
         let id = &session.id;
-        let back = action(app, format!("origin-back-{id}"), &(words.back_to)(&home), Some(&(words.back_to_title)(&home)), ink, switch(session, &origin.agent));
-        [back, action(app, format!("origin-stay-{id}"), &(words.stay_on)(&running), None, ink, switch(session, here(session)))]
+        let back = action(app, format!("origin-back-{id}"), None, &(words.back_to)(&home), Some(&(words.back_to_title)(&home)), ink, switch(session, &origin.agent));
+        [back, action(app, format!("origin-stay-{id}"), None, &(words.stay_on)(&running), None, ink, switch(session, here(session)))]
     });
     Some(banner.build(app, actions.into_iter().flatten()))
 }
@@ -343,7 +435,7 @@ fn compact_hint(app: &Atrium, session: &Session) -> Option<El> {
     let percent = js::round(context.used as f64 / context.max as f64 * 100.0).min(100.0);
     let banner = Banner { key: "box-compact", icon: icons::alert().color(tone), words: (words.level)(&(t().common.percent)(percent)), tone: Some(tone), long: false, role: "note" };
     let asked = ClientMessage::Send { session_id: session.id.clone(), text: words.compact_command.to_owned(), images: None, files: None };
-    let compact = action(app, format!("compact-{}", session.id), words.compact, None, tone, asked);
+    let compact = action(app, format!("compact-{}", session.id), None, words.compact, None, tone, asked);
     let hide = icon_button(format!("compact-hide-{}", session.id), words.hide, icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
         let mut closed = closed_hints(app);
         hints::close_compact(&mut closed, &hint);
@@ -356,24 +448,29 @@ fn closed_hints(app: &Atrium) -> Vec<String> {
     app.state.desk.kept(hints::KEY).and_then(|kept| serde_json::from_value(kept.clone()).ok()).unwrap_or_default()
 }
 
-fn under(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> El {
+fn under(app: &Atrium, session: &Session, folded: bool, cx: &mut Cx<Atrium>) -> El {
     let id = &session.id;
-    let line = row().w_full().items_center().gap(8.0).pt(10.0).px(8.0).pb(8.0);
-    let mut tools = row().grow(1.0).min_w(0.0).items_center().gap(4.0).child(add_menu(app, id)).child(Dictation::of(app, id, cx));
-    if dictation::busy(app, id) {
-        // the wave takes the room of the others
-        return line.child(tools);
+    let line = row().key("box-under").items_center();
+    if folded {
+        return line.child(send_button(app, session));
     }
+    let line = line.w_full().gap(8.0).pt(10.0).px(8.0).pb(8.0);
     let small = compact(app, id, cx);
     let tune = session_tune_menu(app, &format!("tune-{id}"), id, small, small.then(|| format!("s-{id}")).as_deref());
-    tools = tools.child(el().grow(1.0)).children(tune);
-    if can(&app.state.store, "inspect", session.machine.as_deref()) && session.context.as_ref().is_some_and(|context| context.max > 0) {
-        tools = tools.child(claude_views::meter(app, id, cx));
-    }
-    line.child(tools).child(send_button(app, session))
+    let metered = can(&app.state.store, "inspect", session.machine.as_deref()) && session.context.as_ref().is_some_and(|context| context.max > 0);
+    let meter = metered.then(|| claude_views::meter(app, id, cx));
+    let line = line.child(tools(app, id, tune.into_iter().chain(meter).collect(), cx));
+    // the wave takes the room of the others
+    if dictation::busy(app, id) { line } else { line.child(send_button(app, session)) }
 }
 
-/// "+": files, a command, someone.
+/// The tools under the field of `id`, a session's or a pipeline's (`src/command/ComposerTools.tsx`): "+", the
+/// microphone, then `more` at their end, all but the microphone out of its way while it listens.
+pub fn tools(app: &Atrium, id: &str, more: Vec<El>, cx: &mut Cx<Atrium>) -> El {
+    let tools = row().key(format!("tools-{id}")).grow(1.0).min_w(0.0).items_center().gap(4.0).child(add_menu(app, id)).child(Dictation::of(app, id, cx));
+    if dictation::busy(app, id) { tools } else { tools.child(el().grow(1.0)).children(more) }
+}
+
 /// "+" of a box: files, commands, a session to name.
 pub fn add_menu(app: &Atrium, id: &str) -> El {
     let key = format!("add-{id}");
@@ -404,7 +501,7 @@ fn send_button(app: &Atrium, session: &Session) -> El {
     if is_running(session) && !ready {
         let words = &t().session.detail;
         let starting = session.state == SessionState::Starting;
-        let body = el().size(sizes::HEIGHT, sizes::HEIGHT).center().radius(sizes::RADIUS_MD).fill(c.text).child(icons::sized(icons::square_stop(), sizes::ICON_XS).color(c.floor));
+        let body = el().size(sizes::HEIGHT, sizes::HEIGHT).center().radius(sizes::RADIUS_MD).fill(c.text).child(el().size(10.0, 10.0).radius(1.5).fill(c.floor));
         let body = if starting { body.opacity(0.4) } else { body.cursor(Cursor::Pointer) };
         let stop = headless::Button::new(ring(body, theme).help(words.interrupt_title).key(key)).label(words.interrupt).disabled(starting);
         return stop

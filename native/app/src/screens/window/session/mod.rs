@@ -239,6 +239,12 @@ fn shown<'a>(app: &'a Atrium, id: &'a str, window_key: Option<&str>) -> Option<S
     })
 }
 
+/// Whether something else stands in the place of the conversation of `id`, in this window: a panel without room beside it,
+/// or a view of Claude Code.
+pub fn covers_talk(app: &Atrium, id: &str, window_key: Option<&str>) -> bool {
+    shown(app, id, window_key).is_some_and(|shown| shown.view != PanelView::Thread && !shown.split())
+}
+
 impl Place for SessionWindow {
     fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         let here = cx.window_key().map(str::to_owned);

@@ -191,7 +191,12 @@ fn another_folder_is_chosen_and_its_conversations_asked_once_the_choice_rests() 
     let asked = desk.sent.try_iter().filter(|text| !text.contains("\"seen\"")).collect::<Vec<_>>();
     assert_eq!(
         asked.iter().map(|text| serde_json::from_str(text).unwrap()).collect::<Vec<Value>>(),
-        [json!({ "t": "directories" }), json!({ "t": "folderInfo", "cwd": "/code/app" }), json!({ "t": "conversations", "cwd": "/code/app" })]
+        [
+            json!({ "t": "tools", "list": true }),
+            json!({ "t": "directories" }),
+            json!({ "t": "folderInfo", "cwd": "/code/app" }),
+            json!({ "t": "conversations", "cwd": "/code/app" })
+        ]
     );
     desk.click("launcher-folder-trigger");
     for letter in "site".chars() {
@@ -681,4 +686,76 @@ fn a_file_on_its_way_when_the_computer_changes_goes_to_the_new_one_too() {
     };
     assert!(there.contains(M) && !here.contains(M), "{here} then {there}");
     std::fs::remove_dir_all(notes.parent().unwrap()).unwrap();
+}
+
+fn quote(desk: &mut Desk, words: &'static str) {
+    desk.act(move |app, tx| {
+        let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.quote(LAUNCHER_DRAFT, words, Some("Ana"), effects));
+        app.apply(effects, tx);
+    });
+}
+
+#[test]
+fn a_quote_goes_after_the_words_and_is_a_message_alone() {
+    let mut desk = Desk::new(hello(json!({})));
+    quote(&mut desk, "it breaks here");
+    assert!(desk.says(t().session.message.unquote));
+    desk.types("fix this");
+    desk.click("launcher-send");
+    let created = desk.created()["options"]["text"].as_str().expect("words").to_owned();
+    assert!(created.starts_with("fix this\n\n") && created.ends_with("> it breaks here"), "{created}");
+    assert!(!desk.says(t().session.message.unquote), "it left");
+    // the start is refused: nothing of it is lost
+    desk.hears(json!({ "t": "toast", "kind": "error", "text": "refused" }));
+    assert_eq!(desk.typed(), created);
+
+    let mut desk = Desk::new(hello(json!({})));
+    quote(&mut desk, "alone");
+    desk.click("launcher-send");
+    assert!(desk.created()["options"]["text"].as_str().expect("words").ends_with("> alone"));
+}
+
+#[test]
+fn a_request_for_the_machine_already_picked_keeps_what_was_chosen_there() {
+    let mut desk = Desk::new(hello(json!({ "machines": studio("online") })));
+    desk.hears(json!({ "t": "machine", "id": M, "sessions": [], "hello": { "roots": ["/srv/app"], "claude": { "found": true }, "preferences": { "language": "en", "permissionMode": "auto" } } }));
+    let ask = |desk: &mut Desk, machine: Option<&str>, folder: Option<&str>| {
+        let draft = NewSessionDraft { machine: machine.map(str::to_owned), folder: folder.map(str::to_owned), ..Default::default() };
+        desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(draft))));
+    };
+    ask(&mut desk, Some(M), None);
+    assert_eq!(super::computer(&desk.rt.state).as_deref(), Some(M), "a machine alone is a request too");
+    let tuned = || Tuned::Change(TuneChange { model: Some("haiku".into()), ..TuneChange::default() });
+    desk.act(|app, _| {
+        tune(app, tuned());
+        app.new_session.chosen.resume = Some("c0".into());
+    });
+    ask(&mut desk, Some(M), None);
+    let chosen = &desk.rt.state.new_session.chosen;
+    assert_eq!((chosen.settings.model.as_str(), chosen.resume.as_deref()), ("haiku", Some("c0")));
+    ask(&mut desk, Some(M), Some("/srv/other"));
+    let chosen = &desk.rt.state.new_session.chosen;
+    assert_eq!((chosen.settings.model.as_str(), chosen.folder.1.as_str()), ("haiku", "/srv/other"));
+    // a request without one leaves the computer picked
+    ask(&mut desk, None, None);
+    assert_eq!(super::computer(&desk.rt.state).as_deref(), Some(M));
+    ask(&mut desk, None, Some("/code/site"));
+    assert_eq!(super::computer(&desk.rt.state), None, "a folder of this computer");
+}
+
+#[test]
+fn the_launcher_offers_the_tools_of_what_it_would_start_on() {
+    let mut desk = Desk::new(hello(json!({ "machines": studio("online"), "sessions": [session("a", json!({}))] })));
+    desk.hears(json!({ "t": "machine", "id": M, "sessions": [], "hello": { "roots": ["/srv/app"], "claude": { "found": true } } }));
+    let server = json!({ "name": "linear", "kind": "remote", "tool": "linear", "accounts": { "": { "status": "connected" } } });
+    desk.hears(json!({ "t": "tools", "state": { "servers": [server], "connected": [] } }));
+    desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(None)));
+    desk.types("@lin");
+    assert_eq!(desk.offered().len(), 1, "{:?}", desk.offered());
+    desk.key(Key::Enter);
+    assert_eq!(desk.typed(), "@Linear ");
+    assert!(desk.shows(&format!("mark-logo-{LAUNCHER_DRAFT}-0")));
+    // it does not know those of another computer
+    desk.act(|app, tx| super::choose_machine(app, M, tx));
+    assert!(!desk.shows(&format!("mark-logo-{LAUNCHER_DRAFT}-0")));
 }

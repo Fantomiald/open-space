@@ -286,9 +286,11 @@ impl Place for Dictation {
     fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
         // a box that is gone gives its dictation up, as the page does
         if *change == Change::Desk(desk::Change::Shown) {
-            let held = app.state.desk.held();
-            app.dictation.boxes.retain(|id, _| held.contains(id));
-            app.dictation.heard.retain(|id, _| held.contains(id));
+            let (held, runs) = (app.state.desk.held(), &app.state.teams.pipelines().runs);
+            // the room of a pipeline has a box too: drawn no more, it gives its own up
+            let there = |id: &String| held.contains(id) || runs.iter().any(|run| run.id == *id);
+            app.dictation.boxes.retain(|id, _| there(id));
+            app.dictation.heard.retain(|id, _| there(id));
         }
     }
 
@@ -339,7 +341,7 @@ pub fn busy(app: &Atrium, id: &str) -> bool {
     app.dictation.boxes.get(id).is_some_and(|one| !one.idle())
 }
 
-/// The words heard for the box with this id, once: it adds them with `with_dictated`.
-pub fn heard(app: &mut Atrium, id: &str) -> Option<String> {
-    app.dictation.heard.remove(id)
+/// The words heard for each box, once: they are added with `with_dictated`.
+pub fn heard(app: &mut Atrium) -> HashMap<String, String> {
+    std::mem::take(&mut app.dictation.heard)
 }
