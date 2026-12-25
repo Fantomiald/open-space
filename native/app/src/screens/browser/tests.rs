@@ -124,6 +124,12 @@ fn settled(rt: &mut Runtime<Atrium>) {
     rt.frame(1.0 / 60.0);
 }
 
+/// Another browser of the session is chosen, as its tab does.
+fn lane(rt: &mut Runtime<Atrium>, lane: u64) {
+    rt.update(|app, tx| app.act(tx, |desk| desk.show_lane("a", lane)));
+    settled(rt);
+}
+
 /// The browser of a lane runs, on this page.
 fn runs(session: &str, lane: u64, url: &str, more: Value) -> Value {
     let mut browser = json!({ "tabs": [{ "id": "one", "url": url, "title": "Made up" }], "active": "one", "format": "desktop", "typing": false });
@@ -458,17 +464,58 @@ fn no_chrome_on_the_computer_is_said_and_no_picture_asked() {
     assert!(fake.views.recv_timeout(Duration::from_millis(200)).is_err());
 }
 
+fn actions(it: &mut Shown) -> Vec<Value> {
+    asked(&it.fake, &mut it.rt).iter().map(|one| one["action"].clone()).collect()
+}
+
 #[test]
-fn the_bar_goes_back_forward_reloads_changes_the_screen_and_closes() {
+fn the_bar_goes_back_forward_and_reloads() {
     let mut it = shown();
-    for key in ["back", "forward", "reload", "browser-mobile", "stop"] {
+    for key in ["back", "forward", "reload"] {
         tap(&mut it.rt, key);
     }
-    let kinds: Vec<_> = asked(&it.fake, &mut it.rt).iter().map(|one| one["action"].clone()).collect();
-    assert_eq!(
-        kinds,
-        [json!({ "kind": "back" }), json!({ "kind": "forward" }), json!({ "kind": "reload" }), json!({ "kind": "format", "format": "mobile" }), json!({ "kind": "stop" })]
-    );
+    assert_eq!(actions(&mut it), [json!({ "kind": "back" }), json!({ "kind": "forward" }), json!({ "kind": "reload" })]);
+}
+
+#[test]
+fn the_rest_is_in_its_menu_the_phones_screen_the_floating_window_and_the_stop() {
+    let mut it = shown();
+    let words = &t().session.browser;
+    for name in [words.mobile, words.pip, words.close] {
+        assert!(!tree(&it.rt).contains(name), "{name} waits in the menu");
+    }
+    for (format, next) in [("desktop", "mobile"), ("mobile", "desktop")] {
+        says(&mut it.rt, runs("a", 0, "https://made.up/", json!({ "format": format })));
+        tap(&mut it.rt, "browser-more-trigger");
+        tap(&mut it.rt, "browser-mobile");
+        assert_eq!(actions(&mut it), [json!({ "kind": "format", "format": next })]);
+    }
+    tap(&mut it.rt, "browser-more-trigger");
+    tap(&mut it.rt, "browser-stop");
+    assert_eq!(actions(&mut it), [json!({ "kind": "stop" })]);
+    tap(&mut it.rt, "browser-more-trigger");
+    tap(&mut it.rt, "browser-pip");
+    assert!(it.rt.state.state.desk.ui().pip.as_ref().is_some_and(|pip| pip.session_id == "a" && pip.lane == 0));
+}
+
+#[test]
+fn the_menu_is_walked_from_the_keyboard_and_gives_it_back() {
+    let mut it = shown();
+    it.rt.update(|_, tx| tx.focus("browser-more-trigger", true));
+    settled(&mut it.rt);
+    it.rt.key(key(Key::Enter));
+    settled(&mut it.rt);
+    assert!(it.rt.presented("browser-stop").is_some());
+    it.rt.key(key(Key::Escape));
+    settled(&mut it.rt);
+    assert!(it.rt.presented("browser-stop").is_none());
+    assert_eq!(it.rt.elements().into_iter().find(|one| one.focused).and_then(|one| one.key).as_deref(), Some("browser-more-trigger"));
+    it.rt.key(key(Key::Enter));
+    settled(&mut it.rt);
+    it.rt.key(key(Key::End));
+    it.rt.key(key(Key::Enter));
+    settled(&mut it.rt);
+    assert_eq!(actions(&mut it), [json!({ "kind": "stop" })]);
 }
 
 fn address(rt: &Runtime<Atrium>) -> &str {
@@ -512,17 +559,18 @@ fn an_address_that_cannot_leave_stays_in_its_field() {
 }
 
 #[test]
-fn the_tabs_show_with_two_and_are_picked_and_closed() {
+fn its_pages_are_in_a_menu_once_there_are_two_picked_and_the_one_shown_closed() {
     let mut it = shown();
-    assert!(it.rt.presented("tabs").is_none());
+    assert!(it.rt.presented("browser-pages-trigger").is_none());
     let two = json!({ "tabs": [{ "id": "one", "url": "https://made.up/", "title": "Made up" }, { "id": "two", "url": "about:blank", "title": "" }] });
     says(&mut it.rt, runs("a", 0, "", two));
-    assert!(tree(&it.rt).contains(t().session.browser.untitled));
-    tap(&mut it.rt, "tabs-two");
-    assert!(tree(&it.rt).contains(&(t().session.browser.close_tab)("Made up")), "{}", tree(&it.rt));
-    tap(&mut it.rt, "tabs-two-close");
-    let kinds: Vec<_> = asked(&it.fake, &mut it.rt).iter().map(|one| one["action"].clone()).collect();
-    assert_eq!(kinds, [json!({ "kind": "tab", "id": "two" }), json!({ "kind": "closeTab", "id": "two" })]);
+    tap(&mut it.rt, "browser-pages-trigger");
+    let said = tree(&it.rt);
+    assert!(said.contains(t().session.browser.untitled) && said.contains(&(t().session.browser.close_tab)("Made up")), "{said}");
+    tap(&mut it.rt, "browser-page-1");
+    tap(&mut it.rt, "browser-pages-trigger");
+    tap(&mut it.rt, "browser-page-close");
+    assert_eq!(actions(&mut it), [json!({ "kind": "tab", "id": "two" }), json!({ "kind": "closeTab", "id": "one" })]);
 }
 
 #[test]
@@ -530,6 +578,7 @@ fn a_blank_page_says_what_to_do() {
     let mut it = shown();
     says(&mut it.rt, runs("a", 0, "about:blank", json!({})));
     assert!(tree(&it.rt).contains(t().session.browser.blank_title));
+    assert!(it.rt.presented("browser-panel-a-0-blank-halo").is_some(), "in its halo");
     assert_eq!(address(&it.rt), "");
 }
 
@@ -537,7 +586,7 @@ fn a_blank_page_says_what_to_do() {
 fn a_testers_browser_is_picked_and_its_own_picture_asked() {
     let mut it = shown();
     says(&mut it.rt, runs("a", 2, "https://made.up/test", json!({})));
-    tap(&mut it.rt, "lane-2");
+    lane(&mut it.rt, 2);
     let (request, _view) = it.fake.views.recv_timeout(Duration::from_secs(10)).expect("asked");
     assert_eq!(request, "GET /browser/a/view?lane=2 HTTP/1.0");
     assert!(it.rt.presented("browser-panel-a-2").is_some());
@@ -545,19 +594,19 @@ fn a_testers_browser_is_picked_and_its_own_picture_asked() {
     assert_eq!(it.rt.state.browser.views.len(), 1, "the one left is no longer watched");
     // closed, there is nothing to pick: back to the session's own
     says(&mut it.rt, json!({ "t": "browser", "sessionId": "a", "lane": 2, "browser": null }));
-    assert!(it.rt.presented("lane-2").is_none() && it.rt.presented(SCREEN).is_some());
+    assert!(it.rt.presented(SCREEN).is_some());
 }
 
 #[test]
 fn the_browser_of_the_accounts_not_used_offers_to_switch_to_it() {
     let mut it = shown();
     let words = &t().session.browser;
-    tap(&mut it.rt, "lane-98");
+    lane(&mut it.rt, 98);
     let said = tree(&it.rt);
     assert!(said.contains(words.chrome_empty) && said.contains(words.chrome_idle) && said.contains(words.uses_shared), "{said}");
     tap(&mut it.rt, "use-here");
     assert_eq!(asked(&it.fake, &mut it.rt), [json!({ "t": "accountsBrowser", "sessionId": "a", "browser": "chrome" })]);
-    tap(&mut it.rt, "lane-99");
+    lane(&mut it.rt, 99);
     assert!(it.rt.presented("use-here").is_none(), "the one it uses");
 }
 
@@ -644,7 +693,7 @@ fn pull(rt: &mut Runtime<Atrium>, from: (f32, f32), by: (f32, f32)) {
 fn bar_of(rt: &Runtime<Atrium>) -> (f32, f32) {
     let [x, y, ..] = rt.presented("pip-fold").expect("a button").0;
     // folded or not, there is nothing between the names and the buttons
-    let x = rt.presented("pip-formats").map_or(x, |formats| formats.0[0]);
+    let x = rt.presented("pip-mobile").map_or(x, |formats| formats.0[0]);
     (x - 12.0, y + 14.0)
 }
 

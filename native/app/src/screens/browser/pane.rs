@@ -1,5 +1,5 @@
 //! The session's browsers in place of its thread, picked above the page: `BrowserView` of
-//! `src/command/BrowserView.tsx`, with its address bar, its tabs, and what the session saw in the user's own Chrome.
+//! `src/command/BrowserView.tsx`, with its bar, and what the session saw in the user's own Chrome.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,14 +11,15 @@ use atrium_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, accounts_br
 use atrium_core::state::workspace::picture::decode;
 use atrium_core::words::{language, t};
 use rune::time::LocalTime;
-use rune::{Cursor, Cx, El, Key, Mods, Pixels, SurfaceFit, TextEdit, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, Key, Mods, Pixels, SurfaceFit, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 
 use super::screen::{Seat, Spot, browser_of, machine_of, note, said, screen, session_of, tab_of};
 use crate::Atrium;
 use crate::icons;
-use crate::kit::frames::{Tab, line, tabs};
-use crate::kit::{Button, Field, digits, icon_button};
+use crate::kit::frames::{line, view_bar};
+use crate::kit::{Button, Field, Tone, digits, icon_button};
+use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
 
@@ -99,7 +100,7 @@ pub(super) fn lanes(app: &Atrium, session: &Session, live_only: bool) -> Vec<Lan
 }
 
 /// A browser's name, pressed when it is the one shown.
-pub(super) fn lane_button(app: &Atrium, key: String, lane: &Lane, shown: bool, framed: bool, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+pub(super) fn lane_button(app: &Atrium, key: String, lane: &Lane, shown: bool, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
     let c = &app.look.theme.colors;
     let ink = if shown { c.text } else { c.text_muted };
     let dot = (lane.live || lane.current).then(|| {
@@ -107,14 +108,9 @@ pub(super) fn lane_button(app: &Atrium, key: String, lane: &Lane, shown: bool, f
         if lane.live { dot.looping(rune::LoopSpec::opacity(1.4, 0.0, 0.3, 1.0)) } else { dot }
     });
     let name = text(lane.name.clone()).font(sizes::LABEL).color(ink).group_color(c.text).nowrap();
-    let mut body = row().key(key).h(sizes::HEIGHT_SMALL).px(8.0).gap(4.0).items_center().radius(if framed { sizes::RADIUS_MD } else { sizes::RADIUS_SM });
+    let mut body = row().key(key).h(sizes::HEIGHT_SMALL).px(8.0).gap(4.0).items_center().radius(sizes::RADIUS_MD);
     body = body.hover_group().cursor(Cursor::Pointer).focus_ring(2.0, 0.0, c.focus).children(dot).child(name);
-    body = match (shown, framed) {
-        (true, true) => body.fill(c.field).border(1.0, c.line),
-        (true, false) => body.fill(c.tint_2),
-        (false, true) => body.hover_fill(c.field),
-        (false, false) => body.hover_fill(c.tint_1),
-    };
+    body = if shown { body.fill(c.field).border(1.0, c.line) } else { body.hover_fill(c.field) };
     if !lane.running {
         body = body.opacity(0.6);
     }
@@ -149,23 +145,19 @@ pub(super) fn shown_format(browser: &BrowserState) -> BrowserFormat {
     }
 }
 
-/// The screen the browser's pages lay out for: a computer's (1920 × 1080) or a phone's.
+fn other_format(format: Option<&BrowserFormat>) -> BrowserFormat {
+    if format == Some(&BrowserFormat::Mobile) { BrowserFormat::Desktop } else { BrowserFormat::Mobile }
+}
+
+/// Whether the browser's pages lay out for a phone's screen, or for a computer's (1920 × 1080).
 pub(super) fn format_switch(app: &Atrium, key: &str, session: &str, lane: u64) -> El {
-    let (theme, words) = (&app.look.theme, &t().session.browser);
+    let words = &t().session.browser;
     let format = browser_of(app, session, lane).map(shown_format);
-    let button = |end: &str, name: &'static str, title: &'static str, icon: El, each: BrowserFormat| {
-        let session = session.to_owned();
-        let on = format.as_ref() == Some(&each);
-        icon_button(format!("{key}-{end}"), name, icon).help(title).pressed(on).disabled(format.is_none()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
-            ask(app, &session, lane, BrowserAction::Format { format: each.clone() }, tx);
-        })
-    };
-    row()
-        .key(format!("{key}-formats"))
-        .role("group")
-        .label(words.format)
-        .child(button("desktop", words.desktop, words.desktop_title, icons::desk(), BrowserFormat::Desktop).build(theme))
-        .child(button("mobile", words.mobile, words.mobile_title, icons::phone(), BrowserFormat::Mobile).build(theme))
+    let phone = format == Some(BrowserFormat::Mobile);
+    let (session, next) = (session.to_owned(), other_format(format.as_ref()));
+    let button = Button::new(format!("{key}-mobile"), words.mobile).tone(Tone::Quiet).small().help(if phone { words.mobile_title } else { words.desktop_title });
+    let button = button.pressed(phone).disabled(format.is_none());
+    button.on_press(move |app: &mut Atrium, tx: &mut Tx| tell(app, &session, lane, BrowserAction::Format { format: next.clone() }, tx)).build(&app.look.theme)
 }
 
 /// What a session's browser view shows: its lane, among those there are.
@@ -176,22 +168,11 @@ pub(super) fn lane_of(app: &Atrium, session: &Session, lanes: &[Lane]) -> u64 {
     shown_lane(chosen, &running, &accounts)
 }
 
-/// The session's browsers in place of its thread.
+/// The browser of the session that was picked among its tabs, in place of its thread.
 pub(super) fn view(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> El {
-    let (theme, words) = (&app.look.theme, &t().session.browser);
-    let c = &theme.colors;
     let lanes = lanes(app, session, false);
     let lane = lane_of(app, session, &lanes);
-    let picker = (lanes.len() > 1).then(|| {
-        let buttons = lanes.iter().map(|each| {
-            let (session, picked) = (session.id.clone(), each.lane);
-            let key = format!("lane-{}", each.lane);
-            lane_button(app, key, each, each.lane == lane, false, move |app, tx| app.act(tx, |desk| desk.show_lane(&session, picked)))
-        });
-        let buttons = row().key("lanes").role("tablist").label(words.lanes).padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2).children(buttons);
-        row().w_full().px(12.0).py(8.0).clip_x().child(buttons)
-    });
-    let picker = col().w_full().children(picker).children(accounts_switch(app, session, lane));
+    let picker = col().w_full().children(accounts_switch(app, session, lane));
     let shown = if lane == CHROME_LANE { chrome(app, session, picker) } else { browser(app, session, lane, picker, cx) };
     // another browser is another pane: what is typed and what is seen are its own
     shown.key(format!("browser-{}-{lane}", session.id)).w_full().h_full().grow(1.0).min_h(0.0)
@@ -214,10 +195,6 @@ fn accounts_switch(app: &Atrium, session: &Session, lane: u64) -> Option<El> {
     });
     let uses = text(uses).font(sizes::SMALL).color(theme.colors.text_muted).wrap().grow(1.0).min_w(0.0);
     Some(col().w_full().child(row().w_full().px(12.0).py(4.0).gap(8.0).items_center().child(uses).child(button.build(theme))).child(line(theme)))
-}
-
-fn head(app: &Atrium, inside: Vec<El>) -> El {
-    col().w_full().child(row().w_full().h(40.0).pl(12.0).pr(8.0).gap(4.0).items_center().children(inside)).child(line(&app.look.theme))
 }
 
 /// An address that is only read.
@@ -280,7 +257,7 @@ fn chrome(app: &Atrium, session: &Session, picker: El) -> El {
             app.browser.chrome.remove(&left);
             app.browser.shots.remove(&left);
         })
-        .child(head(app, [Some(address), time].into_iter().flatten().collect()))
+        .child(view_bar([Some(address), time].into_iter().flatten(), theme))
         .child(picker)
         .child(el().w_full().grow(1.0).min_h(0.0).fill(c.shade_2).clip_corners([0.0; 4]).child(shown))
         .child(line(theme))
@@ -339,7 +316,7 @@ fn left(app: &mut Atrium, session: &str, lane: u64) {
     follow_address(app);
 }
 
-/// One browser of the session with its address bar, its tabs and the page.
+/// One browser of the session: a row with its address, its pages and the rest in menus, then the page.
 fn browser(app: &Atrium, session: &Session, lane: u64, picker: El, cx: &mut Cx<Atrium>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.browser);
     let id = &session.id;
@@ -361,21 +338,22 @@ fn browser(app: &Atrium, session: &Session, lane: u64, picker: El, cx: &mut Cx<A
                 .child(act("reload", words.reload, icons::refresh(), BrowserAction::Reload)),
         );
         inside.push(address(app, id, lane, available));
-        inside.push(format_switch(app, "browser", id, lane));
     } else {
         let tab = browser.and_then(tab_of);
         let title = tab.map(|tab| if tab.title.is_empty() { tab.url.as_str() } else { tab.title.as_str() }).filter(|title| !title.is_empty());
         inside.push(address_shown(app, title.unwrap_or(words.address_placeholder), tab.map(|tab| tab.url.as_str())));
     }
-    let float = id.clone();
-    let pip = icon_button("pip", words.pip, icons::pip()).disabled(!available);
-    inside.push(pip.on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_pip(&float, lane))).build(theme));
-    if drives && browser.is_some() {
+    inside.extend(browser.filter(|browser| browser.tabs.len() > 1).map(|browser| {
+        let c = &theme.colors;
+        let count = digits(text(browser.tabs.len().to_string()).font(TextStyle::new(10.0, sizes::SEMIBOLD).lh(10.0))).color(c.text_secondary);
+        let count = row().min_w(16.0).h(16.0).shrink_by(0.0).px(3.0).center().radius(4.0).border(1.25, c.text_secondary).child(count);
         let id = id.clone();
-        let stop = icon_button("stop", words.close, icons::power());
-        inside.push(stop.on_press(move |app: &mut Atrium, tx: &mut Tx| tell(app, &id, lane, BrowserAction::Stop, tx)).build(theme));
-    }
-    let tabs = browser.filter(|browser| drives && browser.tabs.len() > 1).map(|browser| tab_list(app, id, lane, browser));
+        // the icon of a button is 14 points: the count goes a little over
+        let button = icon_button("pages", words.tabs, row().center().child(count)).build(theme);
+        menu_under("browser-pages", button, move |app| pages_menu(app, &id, lane))
+    }));
+    let of = id.clone();
+    inside.push(menu_under("browser-more", icon_button("more", words.more, icons::more()).build(theme), move |app| more_menu(app, &of, lane)));
     let page = screen(app, &Spot::new(Seat::Panel, id, lane), [0.0; 4], cx);
     let (at, gone) = ((id.clone(), lane), (id.clone(), lane));
     col()
@@ -386,9 +364,8 @@ fn browser(app: &Atrium, session: &Session, lane: u64, picker: El, cx: &mut Cx<A
             follow_address(app);
         })
         .on_unmount(move |app: &mut Atrium, _: &mut Tx| drop(app.browser.addresses.remove(&gone)))
-        .child(head(app, inside))
+        .child(view_bar(inside, theme))
         .child(picker)
-        .children(tabs)
         .child(page)
 }
 
@@ -420,17 +397,46 @@ fn address(app: &Atrium, id: &str, lane: u64, available: bool) -> El {
     })
 }
 
-fn tab_list(app: &Atrium, id: &str, lane: u64, browser: &BrowserState) -> El {
-    let (theme, words) = (&app.look.theme, &t().session.browser);
+/// The pages open in the browser, and closing the one shown.
+fn pages_menu(app: &Atrium, id: &str, lane: u64) -> MenuItems {
+    let words = &t().session.browser;
     let title = |title: &str| if title.is_empty() || title == "about:blank" { words.untitled.to_owned() } else { title.to_owned() };
-    let list = browser.tabs.iter().map(|tab| Tab::new(tab.id.clone(), title(&tab.title)).help(tab.url.clone())).collect();
-    let chosen = browser.tabs.iter().position(|tab| Some(&tab.id) == browser.active.as_ref());
-    // the tabs may have changed under the pointer: it is the one that was drawn there
-    let ids: std::rc::Rc<[String]> = browser.tabs.iter().map(|tab| tab.id.clone()).collect();
-    let (shown, closed) = ((id.to_owned(), ids.clone()), (id.to_owned(), ids));
-    let list = tabs("tabs", words.tabs, list, chosen)
-        .on_choose(move |app: &mut Atrium, at, tx| tell(app, &shown.0, lane, BrowserAction::Tab { id: shown.1[at].clone() }, tx))
-        .on_close(move |app: &mut Atrium, at, tx| tell(app, &closed.0, lane, BrowserAction::CloseTab { id: closed.1[at].clone() }, tx))
-        .build(theme);
-    col().w_full().child(row().w_full().px(8.0).py(4.0).child(list)).child(line(theme))
+    let menu = MenuItems::new(words.tabs).min_width(184.0).max_width(420.0);
+    let Some(browser) = browser_of(app, id, lane) else { return menu };
+    let does = |action: BrowserAction| {
+        let id = id.to_owned();
+        move |app: &mut Atrium, tx: &mut Tx| tell(app, &id, lane, action.clone(), tx)
+    };
+    let menu = browser.tabs.iter().enumerate().fold(menu, |menu, (at, tab)| {
+        let shown = Some(&tab.id) == browser.active.as_ref();
+        menu.item(Item::new(title(&tab.title)).key(format!("browser-page-{at}")).icon(icons::globe()).radio(shown).on_select(does(BrowserAction::Tab { id: tab.id.clone() })))
+    });
+    match tab_of(browser) {
+        Some(tab) => {
+            let close = Item::new((words.close_tab)(&title(&tab.title))).key("browser-page-close").icon(icons::close()).apart(true);
+            menu.item(close.on_select(does(BrowserAction::CloseTab { id: tab.id.clone() })))
+        }
+        None => menu,
+    }
+}
+
+/// What is not on the bar: the phone's screen, the floating window, closing the browser.
+fn more_menu(app: &Atrium, id: &str, lane: u64) -> MenuItems {
+    let words = &t().session.browser;
+    let format = browser_of(app, id, lane).filter(|_| can(&app.state.store, "browser", machine_of(app, id))).map(shown_format);
+    let mut menu = MenuItems::new(words.more).min_width(184.0);
+    if let Some(format) = &format {
+        let (id, next) = (id.to_owned(), other_format(Some(format)));
+        let phone = Item::new(words.mobile).key("browser-mobile").icon(icons::phone()).radio(*format == BrowserFormat::Mobile);
+        menu = menu.item(phone.on_select(move |app, tx| tell(app, &id, lane, BrowserAction::Format { format: next.clone() }, tx)));
+    }
+    let of = id.to_owned();
+    let pip = Item::new(words.pip).key("browser-pip").icon(icons::pip()).disabled(!app.state.store.home(machine_of(app, id)).browser_available);
+    menu = menu.item(pip.on_select(move |app, tx| app.act(tx, |desk| desk.open_pip(&of, lane))));
+    if format.is_some() {
+        let id = id.to_owned();
+        let stop = Item::new(words.close).key("browser-stop").icon(icons::power()).danger(true);
+        menu = menu.item(stop.on_select(move |app, tx| tell(app, &id, lane, BrowserAction::Stop, tx)));
+    }
+    menu
 }

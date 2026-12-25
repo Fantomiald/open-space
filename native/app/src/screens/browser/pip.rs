@@ -196,7 +196,7 @@ fn names(app: &Atrium, pip: &PipTarget) -> El {
         for lane in lanes(app, session, true) {
             let (id, picked) = (session.id.clone(), lane.lane);
             let shown = session.id == pip.session_id && lane.lane == pip.lane;
-            let button = lane_button(app, format!("pip-lane-{}-{}", session.id, lane.lane), &lane, shown, true, move |app, tx| app.act(tx, |desk| desk.open_pip(&id, picked)));
+            let button = lane_button(app, format!("pip-lane-{}-{}", session.id, lane.lane), &lane, shown, move |app, tx| app.act(tx, |desk| desk.open_pip(&id, picked)));
             // a name is pressed, or carries the window once the pointer has gone a little way
             names = names.child(button.on_drag(|app: &mut Atrium, drag: &mut Drag, tx: &mut Tx| pull(app, None, drag, tx)));
         }

@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use crate::Atrium;
 use crate::icons;
 use crate::kit::Button;
-use crate::kit::frames::empty;
+use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::shared::marks::{away_note, can};
 use crate::theme::{sizes, tags};
 
@@ -528,7 +528,7 @@ macro_rules! on_spot {
 }
 
 /// The page, `corners` rounded, or what stands in its place. It has the keyboard once clicked: the keys go to the page.
-pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], _: &mut Cx<Atrium>) -> El {
+pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let (c, words) = (&theme.colors, &t().session.browser);
     let view = app.browser.views.get(spot);
@@ -543,8 +543,7 @@ pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], _: &mut Cx<At
         .min_h(0.0)
         .corners(corners)
         .clip_corners(corners)
-        // in a session's window it only darkens the card it is in
-        .fill(if spot.seat == Seat::Panel { c.shade_2 } else { c.canvas })
+        .fill(if spot.seat == Seat::Panel { Color::TRANSPARENT } else { c.canvas })
         .role("application")
         .label(words.view)
         .focusable(true)
@@ -559,6 +558,7 @@ pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], _: &mut Cx<At
     if stand != Stand::Page {
         return screen.child(instead(app, spot, stand));
     }
+    let blank = tab.is_none_or(|tab| tab.url == "about:blank");
     let focus = spot.clone();
     screen = screen
         .on_magnify(on_spot!(spot, pinch, event: MagnifyEvent))
@@ -591,7 +591,7 @@ pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], _: &mut Cx<At
             .on_drag(on_spot!(spot, drag, event: &mut Drag))
             .on_pointer_move_local(on_spot!(spot, hover, event: PointerEvent))
             .on_wheel(on_spot!(spot, wheel, event: WheelEvent));
-        if let Some(live) = &view.live {
+        if let Some(live) = view.live.as_ref().filter(|_| !blank) {
             page = page.pixels_fit(&live.pixels, SurfaceFit::Fit);
         }
         let cursor_shown = app.state.store.preferences().and_then(|preferences| preferences.agent_cursor).unwrap_or(true);
@@ -614,11 +614,14 @@ pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], _: &mut Cx<At
             screen = screen.child(el().absolute(0.0, 0.0).size(1.0, 1.0).ime_cursor());
         }
     }
-    if browser.is_none() {
-        screen = screen.child(note("starting", said(app, words.starting), None));
-    } else if tab.is_none_or(|tab| tab.url == "about:blank") {
-        let blank = empty(icons::globe(), words.blank_title, Some(words.blank_text), theme);
-        screen = screen.child(col().key("blank").absolute(0.0, 0.0).w_full().h_full().items_center().justify_center().padding(16.0).fill(c.nav).child(blank));
+    if blank {
+        let (icon, key) = (icons::globe(), format!("{}-blank", spot.key()));
+        let said = match browser {
+            None => empty_in_halo(app, &key, icon, words.starting, None, true, cx),
+            Some(_) => empty_in_halo(app, &key, icon, words.blank_title, Some(words.blank_text), false, cx),
+        };
+        let ground = if spot.seat == Seat::Panel { Color::TRANSPARENT } else { c.nav };
+        screen = screen.child(col().key("blank").absolute(0.0, 0.0).w_full().h_full().items_center().justify_center().padding(16.0).fill(ground).child(said));
     }
     screen
 }
