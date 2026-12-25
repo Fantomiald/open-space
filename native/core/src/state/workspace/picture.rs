@@ -76,14 +76,22 @@ const LARGEST_PART: usize = 64 << 20;
 const BOUNDARY: &[u8] = b"\r\n--frame\r\n";
 const HEAD_END: &[u8] = b"\r\n\r\n";
 
-/// Cuts the pictures out of the server's multipart stream. It has no lengths: a picture ends where the headers of
-/// the next one start, and the server writes both at once.
+/// Cuts the pictures out of the server's multipart stream. A picture told with its length ends there: the next one may be
+/// long to come. Without one it ends where the headers of the next one start, and the server writes both at once.
 #[derive(Default)]
 pub struct Parts {
     buffer: Vec<u8>,
     /// where the search for the end of the picture goes on
     searched: usize,
     in_picture: bool,
+    /// of the picture, when its headers told it
+    length: Option<usize>,
+}
+
+fn length_in(head: &[u8]) -> Option<usize> {
+    let head = std::str::from_utf8(head).ok()?;
+    let (_, length) = head.lines().filter_map(|line| line.split_once(':')).find(|(name, _)| name.eq_ignore_ascii_case("content-length"))?;
+    length.trim().parse().ok()
 }
 
 impl Parts {
@@ -92,6 +100,13 @@ impl Parts {
         self.buffer.extend_from_slice(bytes);
         let mut pictures = Vec::new();
         loop {
+            if let Some(length) = self.length {
+                if self.buffer.len() < length {
+                    break;
+                }
+                pictures.push(self.buffer.drain(..length).collect());
+                (self.length, self.in_picture) = (None, false);
+            }
             let needle = if self.in_picture { BOUNDARY } else { HEAD_END };
             let Some(found) = self.buffer[self.searched..].windows(needle.len()).position(|window| window == needle) else {
                 self.searched = self.buffer.len().saturating_sub(needle.len() - 1);
@@ -103,6 +118,7 @@ impl Parts {
                 // what follows is the next headers
                 self.buffer.drain(..end + 2);
             } else {
+                self.length = length_in(&self.buffer[..end]);
                 self.buffer.drain(..end + needle.len());
             }
             self.in_picture = !self.in_picture;
@@ -520,6 +536,19 @@ mod tests {
         assert_eq!(got, want, "a byte at a time");
         // a cut picture is not one
         assert!(Parts::default().push(&stream[..HEAD.len() + 3]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_picture_told_with_its_length_does_not_wait_for_the_next_one() {
+        // as an Android screen comes: another one only once it changes
+        let told = |data: &[u8]| [format!("--frame\r\nContent-Type: image/png\r\ncontent-length: {}\r\n\r\n", data.len()).as_bytes(), data, b"\r\n"].concat();
+        let (one, two) = (b"one\r\n--frame\r\n".to_vec(), b"two".to_vec());
+        let mut parts = Parts::default();
+        assert_eq!(parts.push(&told(&one)).unwrap(), [one.clone()]);
+        assert_eq!(parts.push(&told(&two)).unwrap(), [two.clone()]);
+        let mut parts = Parts::default();
+        let got: Vec<Vec<u8>> = [told(&one), told(&two)].concat().iter().flat_map(|byte| parts.push(&[*byte]).unwrap()).collect();
+        assert_eq!(got, [one, two], "a byte at a time");
     }
 
     #[test]
