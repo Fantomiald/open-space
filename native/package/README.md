@@ -46,7 +46,7 @@ Version 2.7.1, 24 December 2026. Most of it is Node (about 115 MB unpacked).
 | Windows x64: installer | 50 MB |
 | Linux arm64: AppImage, deb | 78 MB, 61 MB (about 210 MB once installed) |
 
-The table is from before the simulators and the dictation engine. Version 2.14.3, 25 December 2026, they add about 12 MB to the macOS Apple Silicon zip (40 MB once installed, 36 MB of it the engine) and about 9 MB to the Windows installer (24 MB once installed).
+The table is from before the simulators and the dictation engine. Version 2.14.3, 25 December 2026, they add about 12 MB to the macOS Apple Silicon zip (40 MB once installed, 36 MB of it the engine) about 9 MB to the Windows installer (24 MB once installed, the engine alone), and about 14 MB to the Linux arm64 packages (41 MB once installed).
 
 The Electron releases were about 134 to 142 MB on macOS and 129 MB on Windows. Linux x64 is built by CI.
 
