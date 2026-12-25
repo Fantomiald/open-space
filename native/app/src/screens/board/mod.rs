@@ -31,7 +31,6 @@ fn dialog(app: &Atrium) -> bool {
         || ui.settings_open
         || ui.secrets.is_some()
         || ui.board_open
-        || ui.mods_open
         || ui.mod_settings.is_some()
         || ui.team_ask.is_some()
         || ui.naming_section.is_some()

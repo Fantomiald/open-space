@@ -285,8 +285,6 @@ pub struct Ui {
     pub mod_page: Option<String>,
     /// the page of the tools or of the mods
     pub addons: Option<AddonsPage>,
-    /// the panel that lists the mods, until their page is drawn
-    pub mods_open: bool,
     pub mod_settings: Option<String>,
     /// the mod whose dialog connects it to its service
     pub mod_connecting: Option<String>,
