@@ -203,8 +203,9 @@ fn go_card(app: &Atrium, shown: &Shown, person: &Person) -> El {
         let label = text(label).font(sizes::LABEL).color(c.text_muted).wrap();
         col().w_full().gap(4.0).child(label).child(body)
     };
-    let scrolled =
-        |key: &str, words: &str| col().key(key.to_owned()).w_full().max_h(HANDED).scroll(ScrollSpec::default()).child(Prose::new(&format!("{key}-{id}"), words).run_in(&shown.lead.id).build(app));
+    let scrolled = |key: &str, words: &str| {
+        col().key(key.to_owned()).w_full().max_h(HANDED).scroll(ScrollSpec::default()).child(Prose::new(&format!("{key}-{id}"), words).run_in(&shown.lead.id).build(app))
+    };
     let handed = previous.and_then(|previous| {
         if previous.script.is_none() {
             let told = || previous.own(app.state.sessions()).map(|session| session.last_words.as_ref().unwrap_or(&session.last_message).as_str());

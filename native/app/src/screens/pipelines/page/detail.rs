@@ -1,28 +1,25 @@
 //! One pipeline: its head with the launch, its canvas, its settings and its runs, and what Claude is asked to change.
 
 use atrium_core::help::format::home_relative;
-use atrium_core::protocol::{AccountInfo, ClientMessage, PermissionMode, SessionState, SpawnedPolicy, TeamInput};
+use atrium_core::protocol::{AccountInfo, ClientMessage, PermissionMode, SpawnedPolicy, TeamInput};
 use atrium_core::rules::js;
 use atrium_core::state::list::labels::mode_label;
 use atrium_core::state::teams::triggers::folder_choices;
-use atrium_core::state::teams::writer::Step;
 use atrium_core::words::t;
-use rune::{Cx, El, Key, KeyEvent, LiveRegion, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, LiveRegion, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
 
 use super::list::{SIDE, tabs};
-use super::{Detail, MAX_NAME, MAX_NOTE, NEW, View, allowed, cancel, change, create, describe, duplicate, follow, launch, open_launch, pick, runs};
-use crate::icons::fibre::fibre;
+use super::{Detail, MAX_NAME, MAX_NOTE, NEW, View, allowed, cancel, change, create, describe, duplicate, launch, open_launch, pick, runs};
 use crate::kit::autosave::Status;
 use crate::kit::{Button, Dialog, Field, Opt, Popover, Tone, frames, icon_button, over, select, shown};
 use crate::screens::menus::{FolderPickerProps, Item, MenuItems, folder_picker, menu_under};
+use crate::screens::mods::page::{self as mods, DescribeWords};
 use crate::screens::pipelines::graph;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
 const MODES: [PermissionMode; 4] = [PermissionMode::Auto, PermissionMode::AcceptEdits, PermissionMode::Manual, PermissionMode::Plan];
 const SPAWNED: [SpawnedPolicy; 3] = [SpawnedPolicy::Close, SpawnedPolicy::Hide, SpawnedPolicy::Keep];
-/// The conic gradient of the light round the field while Claude is at it (`fibre.css`).
-const LIGHT: [(f32, f32); 5] = [(0.0, 0.0), (0.72, 0.0), (0.80, 0.15), (0.88, 0.9), (0.92, 0.0)];
 
 fn title(detail: &Detail) -> String {
     let name = js::trim(&detail.draft.name);
@@ -243,51 +240,14 @@ pub(super) fn question(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     Some(Dialog::new("pipe-remove", &(words.remove_question)(&title(detail))).child(said).actions([no, yes]).on_close(close).build(theme, cx.window_size()))
 }
 
-/// Asks Claude to set the pipeline up, and follows it.
+/// Asks Claude to set the pipeline up, and follows it: the field of the Mods page.
 fn describer(app: &Atrium, detail: &Detail) -> El {
-    let theme = &app.look.theme;
-    let c = &theme.colors;
     let words = &t().teams.describe;
-    let writer = app.state.teams.writer(&detail.id);
-    let writing = writer.is_some_and(|writer| writer.step == Step::Writing);
-    let session = writer.and_then(|writer| writer.session_id.as_ref()).and_then(|id| app.state.sessions().iter().find(|session| session.id == *id));
-    let asking = writing && session.is_some_and(|session| session.state == SessionState::Perm);
-    let busy = writing && !asking;
-    let answered = !writing && detail.describe.text.is_empty() && session.is_some() && writer.is_some_and(|writer| matches!(writer.step, Step::Unchanged | Step::Failed));
-    let to = session.map(|session| session.id.clone());
-    let see = move |app: &mut Atrium, tx: &mut Tx| {
-        if let Some(id) = &to {
-            follow(app, id, tx);
-        }
-    };
-    let icon = icons::sized(icons::sparkles(), sizes::ICON_SM).color(c.text_secondary);
-    let shadow = |y, blur, color| Shadow { x: 0.0, y, blur, spread: 0.0, color, inset: false };
-    let field = row().key("pipe-describe-box").w_full().min_h(46.0).pl(14.0).pr(7.0).gap(18.0).items_center().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.tint_2);
-    let field = field.box_shadow(shadow(8.0, 24.0, c.shade_3)).box_shadow(shadow(1.0, 3.0, c.shade_2)).focus_within_ring(1.0, -1.0, c.tint_4).child(icon);
-    if writing {
-        let request = writer.map(|writer| writer.request.clone()).unwrap_or_default();
-        let request = text(request.clone()).font(sizes::BODY).color(c.text_muted).truncate().grow(1.0).min_w(0.0).help(request);
-        let said = busy.then(|| el().role("status").label(words.busy).live_region(LiveRegion::Polite));
-        let action = if asking {
-            Button::new("pipe-describe-see", words.asking).on_press(see).build(theme)
-        } else {
-            icon_button("pipe-describe-follow", words.follow, icons::starting()).disabled(session.is_none()).on_press(see).build(theme)
-        };
-        let light = LIGHT.map(|(at, alpha)| (at, c.text.alpha(alpha)));
-        return field.child(request).children(said).child(action).children(busy.then(|| fibre(&light, 1.0, sizes::RADIUS_LG, 3.2)));
+    let words = DescribeWords { title: words.title, label: None, send: words.send, busy: words.busy, follow: words.follow, asking: words.asking, see: words.see };
+    fn edit(app: &mut Atrium) -> &mut TextEdit {
+        super::detail(app).map(|detail| &mut detail.describe).expect("the field of the pipeline shown")
     }
-    let typed = rune_kit::headless::text_field::TextField::input(&detail.describe, sizes::BODY)
-        .key("pipe-describe")
-        .label(words.title)
-        .placeholder(words.title, c.text_faint)
-        .on_edit(|app: &mut Atrium| super::detail(app).map(|detail| &mut detail.describe).expect("the field of the pipeline shown"))
-        .on_submit(describe)
-        .build()
-        .color(c.text)
-        .no_focus_ring();
-    let field = field.child(typed.grow(1.0).min_w(0.0));
-    let field = field.children(answered.then(|| Button::new("pipe-describe-see", words.see).on_press(see).build(theme)));
-    field.children((!js::trim(&detail.describe.text).is_empty()).then(|| icon_button("pipe-describe-send", words.send, icons::send_up()).on_press(describe).build(theme)))
+    mods::describe(app, "pipe-describe", words, app.state.teams.writer(&detail.id), &detail.describe, edit, describe)
 }
 
 /// A setting: its title, what it does, and its control under them, as wide as the panel.

@@ -495,9 +495,9 @@ fn a_pipeline_has_one_tab_with_its_name_and_its_room_has_the_bar() {
     desk.tabs(&["s1", "s3"]);
     assert_eq!(desk.bar().len(), 2, "{:?}", desk.bar());
     desk.press(&tab("s1"));
-    assert!(desk.there("s-run1") && desk.there(&tab("s3")), "the room has the bar in the place of its title");
+    assert!(desk.there("s-run:run1") && desk.there(&tab("s3")), "the room has the bar in the place of its title");
     assert!(desk.bar()[0].starts_with("Weekly") && !desk.there("room-close-run1"));
-    assert!(desk.focused("s-run1") && desk.focused("message"));
+    assert!(desk.focused("s-run:run1") && desk.focused("message"));
     desk.rt.update(|app, tx| app.act(tx, |desk| desk.team_tab("run1", "s1", Some("s2"), "s1")));
     desk.draw();
     assert_eq!(desk.groups(), [["s2", "s3"]], "its agent takes its tab");

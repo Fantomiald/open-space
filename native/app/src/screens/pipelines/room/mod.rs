@@ -11,8 +11,8 @@ use atrium_core::rules::js;
 use atrium_core::state::desk::PanelView;
 use atrium_core::state::list::labels::locale;
 use atrium_core::state::list::machines::{reach_of, window_asks};
-use atrium_core::state::teams::Change as Teams;
 use atrium_core::state::store::drafts::run_draft;
+use atrium_core::state::teams::Change as Teams;
 use atrium_core::state::teams::runs::room_pages;
 use atrium_core::state::thread::feed::{PublishedPage, published_pages};
 use atrium_core::state::thread::quotes::with_quotes;
@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 use crate::kit::frames::ResizeHandle;
 use crate::kit::{Button, Tone};
-use crate::screens::composer::{dictation, r#box as message_box};
+use crate::screens::composer::{r#box as message_box, dictation};
 use crate::screens::pipelines::graph;
 use crate::screens::shared::marks::can;
 use crate::screens::simulator::view as simulator;
@@ -499,11 +499,11 @@ fn writes(app: &Atrium, run: &TeamRun) -> bool {
 
 fn body(app: &Atrium, shown: &Shown, whole: El, cx: &mut Cx<Atrium>) -> El {
     let id = &shown.run.id;
-        if shown.split {
-            return whole.child(split(app, shown, cx));
-        }
-        let content = if shown.side == PanelView::Thread { thread::thread(app, shown, cx) } else { work(app, shown, shown.width, cx).w_full() };
-        whole.child(col().key(format!("content-{id}")).w_full().grow(1.0).min_h(0.0).child(content)).child(foot(app, shown, cx))
+    if shown.split {
+        return whole.child(split(app, shown, cx));
+    }
+    let content = if shown.side == PanelView::Thread { thread::thread(app, shown, cx) } else { work(app, shown, shown.width, cx).w_full() };
+    whole.child(col().key(format!("content-{id}")).w_full().grow(1.0).min_h(0.0).child(content)).child(foot(app, shown, cx))
 }
 
 /// What waits for the user, then the message box, in one card; or that the group has ended.

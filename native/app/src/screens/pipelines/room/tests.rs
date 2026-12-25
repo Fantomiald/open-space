@@ -1,11 +1,13 @@
 //! The room of a run, headless: what it shows of the run, and what each press asks of the server.
 
-use std::sync::Arc;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use atrium_core::net::link::{News, Outbox};
+use atrium_core::net::link::{Link, News, Outbox};
 use atrium_core::protocol;
 use atrium_core::state::desk::{PanelView, TeamView};
 use atrium_core::words;
@@ -118,6 +120,10 @@ impl Desk {
 
     /// `sessions`: in place of those of the same id.
     fn of(width: f32, run: Value, sessions: &[Value]) -> Self {
+        Self::on(None, width, run, sessions)
+    }
+
+    fn on(link: Option<Link>, width: f32, run: Value, sessions: &[Value]) -> Self {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
@@ -126,7 +132,7 @@ impl Desk {
         spec.on_key = Some(crate::key);
         spec.fonts = crate::theme::sizes::FONTS;
         spec.families = crate::theme::sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime((width, 900.0), Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Atrium::new(outbox, news, link, None)).headless_runtime((width, 900.0), Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         let mut all: Vec<Value> = ["lead", "scout", "dev", "qa", "ship"].iter().map(|id| session(id, id, json!({}))).collect();
         for one in sessions {
@@ -1176,4 +1182,104 @@ fn a_picture_of_the_device_is_only_taken_where_one_may_write() {
     assert!(desk.there("simulator-capture"));
     desk.runs(run(&at_work(), &[], json!({ "ended": true })));
     assert!(desk.there("simulator-lead") && !desk.there("simulator-capture"));
+}
+
+/// A server that keeps what it is asked for: it gives a picture of a device, and a screen that never ends.
+fn devices() -> (Link, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let link = Link::parse(Some(&format!("http://127.0.0.1:{}/pair?secret=made-up", listener.local_addr().unwrap().port()))).unwrap();
+    let asked = Arc::new(Mutex::new(vec![]));
+    let kept = asked.clone();
+    let png = ClipboardImage::from_rgba(2, 2, &[255; 16]).unwrap().png().to_vec();
+    std::thread::spawn(move || {
+        let mut screens = vec![];
+        for mut stream in listener.incoming().flatten() {
+            let mut head = [0; 2048];
+            let read = stream.read(&mut head).unwrap_or(0);
+            let address = String::from_utf8_lossy(&head[..read]).split_whitespace().nth(1).unwrap_or_default().to_owned();
+            if address.starts_with("/pair") {
+                let _ = write!(stream, "HTTP/1.1 303 See Other\r\nset-cookie: poste_session=k; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                continue;
+            }
+            if address.ends_with("/shot") {
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", png.len());
+                let _ = stream.write_all(&png);
+            } else {
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n--frame\r\nContent-Type: image/png\r\n\r\n");
+                screens.push(stream);
+            }
+            kept.lock().unwrap().push(address);
+        }
+    });
+    (link, asked)
+}
+
+#[test]
+fn a_picture_of_the_device_goes_to_the_group_and_none_is_asked_for_behind_another_tab() {
+    let (link, asked) = devices();
+    let count = |kind: &str| asked.lock().unwrap().iter().filter(|address| address.ends_with(kind)).count();
+    let mut desk = Desk::on(Some(link), WIDE, run(&at_work(), &[], json!({})), &[]);
+    // another tool looked at: the device is running, its screen is not asked for
+    desk.simulates();
+    let idle = |desk: &mut Desk| {
+        for _ in 0..40 {
+            desk.rt.frame(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    idle(&mut desk);
+    assert_eq!(count("/view"), 0);
+    desk.opens_the_simulator();
+    let end = Instant::now() + std::time::Duration::from_secs(20);
+    while count("/view") == 0 {
+        assert!(Instant::now() < end, "its screen is asked for once shown");
+        idle(&mut desk);
+    }
+    desk.press("simulator-capture");
+    desk.pictures(1);
+    let (given, lead) = (desk.rt.state.message_box.attached(BOX).0, desk.rt.state.message_box.has_files("lead"));
+    assert_eq!((given.map(|images| images.len()), lead), (Some(1), false), "in the field of the room, not in the one of its lead");
+    desk.press("work-lead-flow");
+    idle(&mut desk);
+    let before = count("/view");
+    desk.simulates();
+    idle(&mut desk);
+    assert_eq!((count("/view"), count("/shot")), (before, 1), "nothing more is asked for behind another tab");
+}
+
+#[test]
+fn every_control_of_the_room_has_a_name() {
+    let page = json!({ "title": "The plan", "url": "https://claude.ai/artifact/made-up", "stored": "plan.html", "bundle": null });
+    let mut members = at_work();
+    members[1] = member("dev", "blocked", json!({ "blocked": ["A key"], "blockedAgain": true }));
+    let feed = [
+        post(1, "message", json!({ "from": "scout", "page": page })),
+        post(2, "user", json!({ "text": "as here", "images": ["shot.png"], "uploads": [{ "id": "u/1", "name": "notes.md", "size": 12 }] })),
+        post(3, "say", json!({ "from": "dev", "text": "a line that goes on\n\n".repeat(60), "cut": true })),
+    ];
+    let mut desk = Desk::new(WIDE, run(&members, &feed, json!({})));
+    desk.opens_the_simulator();
+    fn walk(node: &Value, unnamed: &mut Vec<String>) {
+        let role = node["role"].as_str().unwrap_or_default();
+        if ["button", "tab", "link", "menu-item", "image", "text-input"].contains(&role) && node["name"].as_str().unwrap_or_default().is_empty() {
+            unnamed.push(node.to_string());
+        }
+        node["children"].as_array().into_iter().flatten().for_each(|child| walk(child, unnamed));
+    }
+    let mut unnamed = vec![];
+    walk(&serde_json::from_str(&desk.tree()).unwrap(), &mut unnamed);
+    assert_eq!(unnamed, Vec::<String>::new());
+}
+
+#[test]
+fn the_terminal_of_the_lead_is_under_the_room() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
+    desk.hears(json!({ "t": "terminalTabs", "available": true, "tabs": [] }));
+    assert!(!desk.there("terminal-lead"));
+    desk.rt.update(|app, tx| {
+        let ((), effects) = app.state.edit(|state, effects| state.workspace.tabs.show("lead", true, &state.store, effects));
+        app.apply(effects, tx);
+    });
+    desk.draw();
+    assert!(desk.there("terminal-lead") && desk.there("message"));
 }

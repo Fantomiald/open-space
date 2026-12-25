@@ -5,13 +5,13 @@ use std::cell::RefCell;
 use atrium_core::protocol::{PostKind, TeamPost, TeamRun};
 use atrium_core::rules::mentions::Names;
 use atrium_core::state::store::drafts::run_draft;
+use atrium_core::state::teams::graph::LEAD;
 use atrium_core::state::teams::runs::{addressed_parts, post_outcome};
 use atrium_core::state::thread::feed::page_copy;
-use atrium_core::state::teams::graph::LEAD;
 use atrium_core::state::thread::results::ResultVersion;
 use atrium_core::state::thread::search::{Found, Search};
-use atrium_core::words::t;
 use atrium_core::state::workspace::left_off::Place;
+use atrium_core::words::t;
 use rune::{
     Align, Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, LiveRegion, LoopSpec, ScrollAnchor, ScrollSpec, Span, TextEdit, TextHighlight, TextSelection, TextStyle, Tx, col, el,
     rich, row, text,

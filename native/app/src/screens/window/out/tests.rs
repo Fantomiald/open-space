@@ -375,7 +375,7 @@ fn an_agent_opened_in_a_window_taken_out_stays_in_it_and_goes_back_to_its_group(
     assert!(there(&mut window, "session:lead", |other| other.find("s-dev").is_some()), "the window shows the agent");
     assert_eq!((keys(&window), shown(&window)), (vec!["session:lead".into()], main.clone()), "the main window is left as it is");
     press(&mut window, "session:lead", "bar-back-run1");
-    assert!(there(&mut window, "session:lead", |other| other.find("s-dev").is_none() && other.find("s-run1").is_some()));
+    assert!(there(&mut window, "session:lead", |other| other.find("s-dev").is_none() && other.find("s-run:run1").is_some()));
     assert_eq!(shown(&window), main);
 }
 

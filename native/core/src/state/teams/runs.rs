@@ -103,7 +103,8 @@ pub fn script_end(member: Option<&TeamRunMember>) -> Option<&ScriptOutcome> {
 
 /// What an agent said last, whole: not the caption of a file or a card it sent after.
 pub fn handed_in<'a>(run: &'a TeamRun, member: &str) -> Option<&'a str> {
-    let said = |post: &&TeamPost| matches!(post.kind, Say | Message) && post.from.as_deref() == Some(member) && post.files.as_ref().is_none_or(Vec::is_empty) && post.result.is_none();
+    let said =
+        |post: &&TeamPost| matches!(post.kind, Say | Message) && post.from.as_deref() == Some(member) && post.files.as_ref().is_none_or(Vec::is_empty) && post.result.is_none();
     run.feed.iter().flatten().rev().filter(said).find_map(|post| post.text.as_deref().filter(|text| !text.is_empty()))
 }
 

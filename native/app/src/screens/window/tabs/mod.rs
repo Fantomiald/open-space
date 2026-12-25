@@ -14,6 +14,7 @@ use atrium_core::state::desk::{self, NewSessionDraft, TeamView, ToastKind};
 use atrium_core::state::list::labels::status_label;
 use atrium_core::state::list::queue::is_working;
 use atrium_core::state::list::status::most_telling;
+use atrium_core::state::store::drafts::run_draft;
 use atrium_core::state::{Change, tabs as rules};
 use atrium_core::words::t;
 use rune::{Cursor, Cx, DragPayload, El, Key, KeyEvent, PayloadDragOutcome, PayloadHover, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
@@ -130,7 +131,7 @@ pub fn focus_session(app: &Atrium, id: &str, tx: &mut Tx) {
         Some(room) => each.team.as_ref().is_some_and(|team| team.run_id == room.run_id),
         None => each.id == id,
     };
-    let scope = format!("s-{}", room.map_or(id, |room| &room.run_id));
+    let scope = format!("s-{}", room.map_or_else(|| id.to_owned(), |room| run_draft(&room.run_id)));
     let field = app.state.sessions().iter().filter(of_room).find(asks).map_or_else(|| "message".to_owned(), |session| questions::key(&session.id));
     tx.focus_when_shown_in(scope, field, false);
 }

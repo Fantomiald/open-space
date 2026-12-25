@@ -77,7 +77,10 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
         (_, true) => c.accent,
         _ => c.text,
     };
-    let name = here.map_or_else(|| if is_run(app, id) { t().teams.salon.send } else { "Message" }.to_owned(), |session| (t().composer.composer.field_label)(display_name(&session.name, session.title.as_deref())));
+    let name = here.map_or_else(
+        || if is_run(app, id) { t().teams.salon.send } else { "Message" }.to_owned(),
+        |session| (t().composer.composer.field_label)(display_name(&session.name, session.title.as_deref())),
+    );
     let list = offers::chosen(app, id);
     let [edited, changed, sent, pasted, keyed, pressed, chosen] = [(); 7].map(|()| id.to_owned());
     let mut input = text_input(edit, font)

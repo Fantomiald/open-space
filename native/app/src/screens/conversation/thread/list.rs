@@ -278,14 +278,7 @@ pub fn to_end(app: &Atrium, unread: usize, press: impl Fn(&mut Atrium, &mut Tx) 
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.feed;
-    let button = row()
-        .key("latest")
-        .role("button")
-        .focusable(true)
-        .cursor(rune::Cursor::Pointer)
-        .items_center()
-        .fill(c.field)
-        .on_press(press);
+    let button = row().key("latest").role("button").focusable(true).cursor(rune::Cursor::Pointer).items_center().fill(c.field).on_press(press);
     let button = theme.overlay.iter().fold(button, |button, &shadow| button.box_shadow(shadow));
     let button = if unread > 0 {
         let said = (words.unread)(unread as f64);

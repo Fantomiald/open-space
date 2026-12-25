@@ -384,7 +384,7 @@ fn what_is_heard_for_the_room_of_a_pipeline_goes_in_its_own_field() {
     let mut desk = Desk::new(speaking(), None);
     let run = json!({ "id": "r1", "teamId": "t", "teamName": "Release", "at": 1, "task": "Ship it", "leadSessionId": "a", "feed": [], "members": [] });
     desk.hears(&json!({ "t": "teams", "state": { "teams": [], "runs": [run] } }));
-    desk.rt.state.dictation.heard.insert("r1".into(), "bonjour".into());
+    desk.rt.state.dictation.heard.insert("run:r1".into(), "bonjour".into());
     desk.rt.state.dictation.heard.insert("gone".into(), "nobody".into());
     // another session shows meanwhile
     desk.rt.update(|app, tx| {
@@ -393,5 +393,5 @@ fn what_is_heard_for_the_room_of_a_pipeline_goes_in_its_own_field() {
     });
     desk.pass(0.05);
     let boxes = &desk.rt.state.message_box;
-    assert_eq!((boxes.text("r1"), boxes.text("a"), boxes.text("b"), boxes.text("gone")), ("bonjour", "", "", ""));
+    assert_eq!((boxes.text("run:r1"), boxes.text("a"), boxes.text("b"), boxes.text("gone")), ("bonjour", "", "", ""));
 }
