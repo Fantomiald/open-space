@@ -42,6 +42,12 @@ fn allowed() -> Vec<ClientMessage> {
         json!({ "t": "stopTask", "sessionId": "s1", "taskId": "t1" }),
         json!({ "t": "rest", "sessionId": "s1" }),
         json!({ "t": "wake", "sessionId": "s1" }),
+        json!({ "t": "unread", "sessionId": "s1" }),
+        json!({ "t": "fork", "sessionId": "s1", "before": null }),
+        json!({ "t": "git", "sessionId": "s1" }),
+        json!({ "t": "gitFiles", "sessionId": "s1", "root": "/w", "range": { "kind": "branch" } }),
+        json!({ "t": "pr", "sessionId": "s1", "url": "https://github.com/acme/app/pull/1" }),
+        json!({ "t": "prFiles", "sessionId": "s1", "url": "https://github.com/acme/app/pull/1" }),
         json!({ "t": "dismissPending", "sessionId": "s1", "id": "p1" }),
         json!({ "t": "changes", "sessionId": "s1" }),
         json!({ "t": "branches", "cwd": "/work/app" }),
@@ -74,6 +80,21 @@ fn refused() -> Vec<ClientMessage> {
         // what writes a command, or brings an older one back
         json!({ "t": "restoreTrigger", "id": "abcdef1234", "at": 1 }),
         json!({ "t": "remoteControl", "sessionId": "s1", "enabled": true }),
+        // the user’s MCP servers: read, added, removed and signed in to from the computer
+        json!({ "t": "tools" }),
+        json!({ "t": "addTool", "tool": "linear" }),
+        json!({ "t": "addServer", "name": "mine", "url": "https://mcp.example.com" }),
+        json!({ "t": "removeServer", "name": "linear" }),
+        json!({ "t": "connection", "id": "0123456789abcdef", "do": "login" }),
+        json!({ "t": "nameConnection", "id": "0123456789abcdef", "label": "Work" }),
+        json!({ "t": "serverLogin", "name": "linear", "account": "" }),
+        json!({ "t": "serverLoginCancel", "name": "linear", "account": "" }),
+        json!({ "t": "serverLogout", "name": "linear", "account": "" }),
+        // a simulator is watched, never touched
+        json!({ "t": "simulator", "sessionId": "s1", "action": { "kind": "home" } }),
+        json!({ "t": "simulatorInput", "sessionId": "s1", "input": { "kind": "key", "key": "Tab" } }),
+        json!({ "t": "simulatorApp", "sessionId": "s1", "action": { "kind": "launch" } }),
+        json!({ "t": "simulatorSettings", "sessionId": "s1", "action": { "kind": "erase" } }),
     ]
     .map(sent)
     .into();
@@ -102,6 +123,14 @@ fn opens(permission: &DevicePermission) -> Vec<ClientMessage> {
             json!({ "t": "branch", "sessionId": "s1", "action": "merge" }),
             json!({ "t": "cleanBranches", "cwd": "/work/app", "branches": [] }),
             json!({ "t": "forget", "sessionId": "s1", "branch": "discard" }),
+            json!({ "t": "gitAct", "sessionId": "s1", "id": "a1", "action": { "kind": "review" } }),
+            json!({ "t": "prAct", "sessionId": "s1", "url": "https://github.com/acme/app/pull/1", "id": "a1", "action": { "kind": "triage" } }),
+            // going back in a session brings its files back too, like throwing a branch away
+            json!({ "t": "previewRewind", "sessionId": "s1", "before": 2 }),
+            json!({ "t": "rewind", "sessionId": "s1", "before": 2, "files": true }),
+            json!({ "t": "undoRewind", "sessionId": "s1" }),
+            json!({ "t": "retry", "sessionId": "s1" }),
+            json!({ "t": "showVersion", "sessionId": "s1", "version": 0 }),
         ],
         DevicePermission::Triggers => vec![json!({ "t": "runTrigger", "id": "abcdef1234" }), json!({ "t": "cancelTriggerRun", "id": "abcdef1234" })],
         DevicePermission::Preferences => vec![json!({ "t": "preferences", "preferences": { "timestamps": true, "turnDuration": false } })],
@@ -377,6 +406,50 @@ fn is_greeted_without_the_builds_of_the_apps_nor_what_a_simulator_printed() {
     let with_full = shown(&hello, &FULL);
     assert_eq!(with_full["simulatorApps"], hello["simulatorApps"]);
     assert_eq!(with_full["simulators"]["s1"]["failure"], failed["failure"]);
+}
+
+/// watches a session’s simulator without what simctl printed, and gets nothing of its apps, builds and settings
+#[test]
+fn watches_a_simulator_and_nothing_of_its_apps() {
+    let failed = json!({ "udid": "U", "name": "iPhone", "version": "iOS 27.3", "family": "iphone", "phase": "failed", "step": "boot", "since": 0, "size": null, "orientation": "portrait", "owned": true, "failure": { "reason": "boot", "detail": "/Users/ada/x" }, "act": null, "video": null });
+    let message = json!({ "t": "simulator", "sessionId": "s1", "simulator": failed });
+    assert_eq!(shown(&message, &ALL)["simulator"]["failure"], json!({ "reason": "boot", "detail": "" }));
+    assert_eq!(shown(&message, &FULL)["simulator"]["failure"], failed["failure"]);
+    let gone = json!({ "t": "simulator", "sessionId": "s1", "simulator": null });
+    assert_eq!(shown(&gone, &NONE), gone);
+    for support in [json!({ "t": "simulatorSupport", "support": "intel" }), json!({ "t": "androidSupport", "support": "noEmulator" }), json!({ "t": "iosFolders", "folders": ["/w"] })] {
+        assert_eq!(shown(&support, &NONE), support);
+    }
+    for denied in [
+        json!({ "t": "simulatorDevices", "devices": [] }),
+        json!({ "t": "simulatorElements", "sessionId": "s1", "udid": "u", "elements": null }),
+        json!({ "t": "simulatorLog", "sessionId": "s1", "entries": [], "cleared": true }),
+        json!({ "t": "installedApps", "sessionId": "s1", "apps": [] }),
+        json!({ "t": "simulatorSettings", "sessionId": "s1", "settings": { "appearance": null, "contrast": null, "textSize": null, "sizes": [], "place": null, "bundleId": null, "permissions": null } }),
+        json!({ "t": "tools", "state": { "servers": [], "connected": [], "working": [] } }),
+        json!({ "t": "modAnswer", "call": "c", "answer": { "ok": true, "value": 1 } }),
+        json!({ "t": "computerApps", "apps": [] }),
+    ] {
+        assert_eq!(shown(&denied, &ALL), Value::Null, "{denied}");
+    }
+}
+
+/// is told of a session’s Git and pull request panels, what going back would do only with the branches
+#[test]
+fn is_told_of_the_panels_and_of_a_rewind_with_the_branches() {
+    for message in [
+        json!({ "t": "gitStale", "sessionId": "s1" }),
+        json!({ "t": "gitFiles", "sessionId": "s1", "root": "/w", "range": { "kind": "branch" }, "files": [] }),
+        json!({ "t": "gitDone", "id": "a", "outcome": { "ok": true } }),
+        json!({ "t": "prFiles", "sessionId": "s1", "url": "u", "files": [] }),
+        // its own page’s link to a machine dropped
+        json!({ "t": "machineCut", "id": "abcdefgh" }),
+    ] {
+        assert_eq!(shown(&message, &NONE), message);
+    }
+    let preview = json!({ "t": "rewindPreview", "sessionId": "s1", "before": 1, "exchanges": 2, "files": null });
+    assert_eq!(shown(&preview, &NONE), Value::Null);
+    assert_eq!(shown(&preview, &DevicePermissions { branches: true, ..NONE }), preview);
 }
 
 /// is told what takes the places only with full access

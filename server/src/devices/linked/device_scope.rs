@@ -53,12 +53,14 @@ const ALWAYS: &[&str] = &[
     "tags",
     "dismissSuggestedTag",
     "seen",
+    "unread",
     "tune",
     "rest",
     "wake",
     "close",
     "forget",
     "duplicate",
+    "fork",
     // a new session in an allowed folder, or one going on from a past conversation (creating checks the roots and the trust)
     "create",
     "directories",
@@ -66,6 +68,10 @@ const ALWAYS: &[&str] = &[
     "conversations",
     // what a session changed, a folder's branches, what Claude Code spent: read only
     "changes",
+    "git",
+    "gitFiles",
+    "pr",
+    "prFiles",
     "branches",
     "costs",
     // a mod's page shown on the phone: its news seen (the mods themselves are made and changed from the computer)
@@ -95,7 +101,8 @@ fn permission_messages(permission: &DevicePermission) -> &'static [&'static str]
         DevicePermission::Notes => &["notes", "readNote", "writeNote", "deleteNote", "renameNote", "searchNotes"],
         // reading only: never writeFile, fileAction nor revealFile
         DevicePermission::Files => &["listFolder", "readFile", "inspect", "findPaths"],
-        DevicePermission::Branches => &["branch", "cleanBranches"],
+        // going back in a session brings its files back too, like throwing a branch away
+        DevicePermission::Branches => &["branch", "cleanBranches", "gitAct", "prAct", "previewRewind", "rewind", "undoRewind", "retry", "showVersion"],
         DevicePermission::Triggers => &["runTrigger", "cancelTriggerRun"],
         DevicePermission::Preferences => &["preferences"],
         // everything: device_may and for_device let it all through
@@ -241,6 +248,12 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         }
         M::Paths { .. }
         | M::Changes { .. }
+        | M::Git { .. }
+        | M::GitStale { .. }
+        | M::GitFiles { .. }
+        | M::GitDone { .. }
+        | M::Pr { .. }
+        | M::PrFiles { .. }
         | M::Branches { .. }
         | M::Browser { .. }
         | M::Computer { .. }
@@ -254,11 +267,13 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
         M::Push { .. } => Sees::Send,
         // a machine's sessions, already cut by the machine itself to what a linked computer gets
-        M::Machine(_) => Sees::Send,
+        M::Machine(_) | M::MachineCut { .. } => Sees::Send,
+        // the simulators are watched, with what names a folder of the computer cut off
+        M::SimulatorSupport { .. } | M::AndroidSupport { .. } | M::IosFolders { .. } => Sees::Send,
         // the triggers without their keys; Claude Code without where it is installed on the computer (its version only),
         // and the account's failure without its text (it may name that path); the settings without the custom agent's
         // command (its NAME=value words may be keys)
-        M::Machines { .. } | M::Teams { .. } | M::Triggers { .. } | M::Hello(_) | M::Claude { .. } | M::ClaudeAccount { .. } | M::Preferences { .. } => Sees::Redact,
+        M::Machines { .. } | M::Teams { .. } | M::Triggers { .. } | M::Hello(_) | M::Claude { .. } | M::ClaudeAccount { .. } | M::Preferences { .. } | M::Simulator { .. } => Sees::Redact,
         M::Notes { .. } | M::Note { .. } | M::NoteMatches { .. } => Sees::With(DevicePermission::Notes),
         M::Folder { .. } | M::File { .. } | M::Inspection { .. } => Sees::With(DevicePermission::Files),
         M::Devices { .. }
@@ -278,11 +293,14 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } => Sees::Deny,
         // the forges' CLI and the accounts they are signed in to: Settings > Connections, the computer's only
         M::Forges { .. } | M::Setup { .. } => Sees::Deny,
-        // nothing sends these yet: denied to every device until the feature that does says who sees them
-        M::MachineCut { .. } | M::Tools { .. } | M::Git { .. } | M::GitStale { .. } | M::GitFiles { .. } | M::GitDone { .. } | M::Pr { .. } | M::PrFiles { .. } => Sees::Deny,
-        M::ModAnswer { .. } | M::RewindPreview { .. } | M::ComputerApps { .. } => Sees::Deny,
-        M::Simulator { .. } | M::SimulatorDevices { .. } | M::SimulatorElements { .. } | M::SimulatorSupport { .. } | M::AndroidSupport { .. } => Sees::Deny,
-        M::SimulatorApp { .. } | M::SimulatorSettings { .. } | M::SimulatorLog { .. } | M::InstalledApps { .. } | M::IosFolders { .. } => Sees::Deny,
+        M::RewindPreview { .. } => Sees::With(DevicePermission::Branches),
+        // the user's MCP servers and the accounts signed in to them, what a mod was answered, the apps of the Mac agreed
+        // to for good: the computer's
+        M::Tools { .. } | M::ModAnswer { .. } | M::ComputerApps { .. } => Sees::Deny,
+        // the answer to `simulator`, which a device does not send: it only watches
+        M::SimulatorDevices { .. } => Sees::Deny,
+        // the build and the log of an app: the computer's paths, and whatever the app prints
+        M::SimulatorApp { .. } | M::SimulatorLog { .. } | M::InstalledApps { .. } | M::SimulatorSettings { .. } | M::SimulatorElements { .. } => Sees::Deny,
         // of another version: nobody decided
         M::Other(_) => Sees::Deny,
     }
@@ -364,6 +382,7 @@ fn redact(told: ServerMessage) -> Option<ServerMessage> {
             hello.simulator_apps = None;
             hello.simulators = hello.simulators.take().map(|simulators| simulators.iter().map(|(id, simulator)| (id.to_owned(), without_detail(simulator))).collect());
         }
+        OwnMessage::Simulator { simulator, .. } => *simulator = simulator.as_ref().map(without_detail),
         OwnMessage::Preferences { preferences, .. } => without_command(preferences),
         OwnMessage::Claude { claude } => without_path(claude),
         OwnMessage::ClaudeAccount { account } => {

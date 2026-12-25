@@ -13,12 +13,12 @@ use crate::devices::linked::computer_scope::{Caller, To, computer_may, computer_
 /// Every message a page may send, decided for a linked computer.
 fn sends() -> Vec<(&'static str, bool)> {
     let allowed = "log presence seen create directories folderInfo conversations send answer reply secrets interrupt unqueue sendNow resumeNow limitAnswer \
-        switchProvider aside asideClose stopTask stopWorker dismissPending rename tags tune rest wake close forget duplicate changes branch branches \
+        switchProvider aside asideClose stopTask stopWorker dismissPending dismissSuggestedTag pullRequest forgetSecrets rename tags tune rest wake close forget duplicate changes branch branches \
         cleanBranches listFolder readFile writeFile fileAction findPaths shell stopShell terminalOpen terminalAttach terminalDetach terminalInput \
         terminalResize terminalClose browser browserInput inspect unlinkMe";
     // the machine's own screen, its devices, keys, accounts, settings, automations, mods, notes, logs, updates, search and costs
-    let refused = "forgetSecrets pushSubscribe pushUnsubscribe apnsRegister apnsUnregister apnsActivity preferences onboard suggestRoots forges checkSetup \
-        testNotification pullRequest dismissSuggestedTag renameTag accountsBrowser getLogs stopLogs clearLogs updateClaude claudeLogin addAccount \
+    let refused = "pushSubscribe pushUnsubscribe apnsRegister apnsUnregister apnsActivity preferences onboard suggestRoots forges checkSetup \
+        testNotification renameTag accountsBrowser getLogs stopLogs clearLogs updateClaude claudeLogin addAccount \
         renameAccount accountLogin confirmAccount accountColor addApiAccount updateApiAccount removeAccount sessionAccount claudeLogout restartOutdated \
         restartApp checkApp revealFile openIn remoteControl openTerminal mcpAction saveAgent removeAgent resetAgent notes readNote writeNote renameNote \
         deleteNote searchNotes createMod deleteMod modSeen configureMod modEnv modStoreGet modStoreSet automatonLog saveTrigger deleteTrigger \
@@ -29,6 +29,63 @@ fn sends() -> Vec<(&'static str, bool)> {
         machineRetry computer computerAnswer computerStop";
     let decided = |list: &'static str, may: bool| list.split_whitespace().map(move |kind| (kind, may));
     decided(allowed, true).chain(decided(refused, false)).collect()
+}
+
+/// What main added that `contract/samples` does not hold yet, each with its verdict.
+fn added() -> Vec<(Value, bool)> {
+    let allowed = [
+        json!({ "t": "unread", "sessionId": "s1" }),
+        json!({ "t": "fork", "sessionId": "s1", "before": 2 }),
+        json!({ "t": "previewRewind", "sessionId": "s1", "before": 2 }),
+        json!({ "t": "rewind", "sessionId": "s1", "before": 2, "files": true }),
+        json!({ "t": "undoRewind", "sessionId": "s1" }),
+        json!({ "t": "retry", "sessionId": "s1" }),
+        json!({ "t": "showVersion", "sessionId": "s1", "version": 0 }),
+        json!({ "t": "git", "sessionId": "s1" }),
+        json!({ "t": "gitFiles", "sessionId": "s1", "root": "/w", "range": { "kind": "branch" } }),
+        json!({ "t": "gitAct", "sessionId": "s1", "id": "a1", "action": { "kind": "review" } }),
+        json!({ "t": "pr", "sessionId": "s1", "url": "https://github.com/acme/app/pull/1" }),
+        json!({ "t": "prFiles", "sessionId": "s1", "url": "https://github.com/acme/app/pull/1" }),
+        json!({ "t": "prAct", "sessionId": "s1", "url": "https://github.com/acme/app/pull/1", "id": "a1", "action": { "kind": "triage" } }),
+    ];
+    // the apps of this Mac, its Tools page and their accounts, its mods, its triggers’ keys and its simulators
+    let refused = [
+        json!({ "t": "computerForget", "bundleId": "com.apple.Notes" }),
+        json!({ "t": "tools" }),
+        json!({ "t": "addTool", "tool": "linear" }),
+        json!({ "t": "addServer", "name": "mine", "url": "https://mcp.example.com" }),
+        json!({ "t": "removeServer", "name": "linear" }),
+        json!({ "t": "connection", "id": "0123456789abcdef", "do": "login" }),
+        json!({ "t": "nameConnection", "id": "0123456789abcdef", "label": "Work" }),
+        json!({ "t": "serverLogin", "name": "linear", "account": "" }),
+        json!({ "t": "serverLoginCancel", "name": "linear", "account": "" }),
+        json!({ "t": "serverLogout", "name": "linear", "account": "" }),
+        json!({ "t": "installMod", "entry": "kanban" }),
+        json!({ "t": "updateMod", "id": "jira" }),
+        json!({ "t": "connectMod", "id": "github", "connection": "gh" }),
+        json!({ "t": "disconnectMod", "id": "jira" }),
+        json!({ "t": "modCall", "id": "jira", "call": "a-1", "operation": "issues", "args": {} }),
+        json!({ "t": "linkTriggerKeys", "id": "abcdef1234", "keys": ["a1-b2"] }),
+        json!({ "t": "simulator", "sessionId": "s1", "action": { "kind": "home" } }),
+        json!({ "t": "simulatorInput", "sessionId": "s1", "input": { "kind": "key", "key": "Tab" } }),
+        json!({ "t": "simulatorApp", "sessionId": "s1", "action": { "kind": "launch" } }),
+        json!({ "t": "simulatorSettings", "sessionId": "s1", "action": { "kind": "read" } }),
+    ];
+    allowed.into_iter().map(|message| (message, true)).chain(refused.into_iter().map(|message| (message, false))).collect()
+}
+
+/// takes of what main added going back in a session and its Git and pull request panels, nothing of this computer's own
+#[test]
+fn takes_of_what_main_added_its_sessions_only() {
+    for (message, allowed) in added() {
+        assert_eq!(may(message.clone()), allowed, "{message}");
+        // nor for a session of a machine of this one
+        let mut elsewhere = message;
+        if elsewhere.get("sessionId").is_some() {
+            elsewhere["sessionId"] = json!(SESSION);
+            assert!(!may(elsewhere.clone()), "{elsewhere}");
+        }
+    }
 }
 
 fn may(message: Value) -> bool {
@@ -54,7 +111,8 @@ fn says_so_in_its_scope() {
     let scope = computer_scope();
     let mut told = scope.messages.clone();
     told.sort();
-    let mut allowed: Vec<&str> = sends().into_iter().filter_map(|(kind, may)| may.then_some(kind)).collect();
+    let mut allowed: Vec<String> = sends().into_iter().filter_map(|(kind, may)| may.then(|| kind.to_owned())).collect();
+    allowed.extend(added().into_iter().filter(|(_, may)| *may).map(|(message, _)| message["t"].as_str().unwrap().to_owned()));
     allowed.sort_unstable();
     assert_eq!(told, allowed);
     assert!(scope.preferences.is_empty());
@@ -137,6 +195,55 @@ fn decides_what_reaches_it_for_every_type() {
         }
     }
     assert_eq!(shown(&json!({ "t": "machineSecrets", "token": "x" })), Value::Null);
+}
+
+/// gets the panels and the rewind of its sessions, and nothing of what main added for this computer alone
+#[test]
+fn hears_of_what_main_added_its_sessions_only() {
+    let told = [
+        json!({ "t": "rewindPreview", "sessionId": "s1", "before": 1, "exchanges": 2, "files": null }),
+        json!({ "t": "gitStale", "sessionId": "s1" }),
+        json!({ "t": "gitFiles", "sessionId": "s1", "root": "/w", "range": { "kind": "branch" }, "files": [] }),
+        json!({ "t": "gitDone", "id": "a", "outcome": { "ok": true } }),
+        json!({ "t": "prFiles", "sessionId": "s1", "url": "u", "files": [] }),
+    ];
+    for message in told {
+        assert_eq!(shown(&message), message);
+    }
+    for message in [
+        json!({ "t": "machineCut", "id": "abcdefgh" }),
+        json!({ "t": "tools", "state": { "servers": [], "connected": [], "working": [] } }),
+        json!({ "t": "modAnswer", "call": "c", "answer": { "ok": true, "value": 1 } }),
+        json!({ "t": "computerApps", "apps": [{ "bundleId": "b", "name": "n" }] }),
+        json!({ "t": "simulator", "sessionId": "s1", "simulator": null }),
+        json!({ "t": "simulatorDevices", "devices": [] }),
+        json!({ "t": "simulatorElements", "sessionId": "s1", "udid": "u", "elements": null }),
+        json!({ "t": "simulatorSupport", "support": "intel" }),
+        json!({ "t": "androidSupport", "support": "noEmulator" }),
+        json!({ "t": "simulatorLog", "sessionId": "s1", "entries": [], "cleared": true }),
+        json!({ "t": "installedApps", "sessionId": "s1", "apps": [] }),
+        json!({ "t": "iosFolders", "folders": ["/w"] }),
+    ] {
+        assert_eq!(shown(&message), Value::Null, "{message}");
+    }
+}
+
+/// is greeted without the catalog of mods, the simulators nor the folders of iOS apps
+#[test]
+fn gets_hello_without_the_catalog_of_mods_nor_the_simulators() {
+    let catalog = json!({
+        "id": "kanban", "version": 1, "name": { "fr": "T", "en": "Board" }, "description": { "fr": "", "en": "" }, "icon": "board", "width": 1, "height": 2,
+        "refresh": 0, "connection": null, "env": [],
+    });
+    let mut sample = hello();
+    for (key, value) in [("modCatalog", json!([catalog])), ("simulatorSupport", json!("ready")), ("androidSupport", json!("noSdk")), ("iosFolders", json!(["/work/ios"])), ("simulators", json!({})), ("simulatorApps", json!({}))] {
+        sample[key] = value;
+    }
+    let shown = shown(&sample);
+    assert_eq!(shown["modCatalog"], json!([]));
+    for key in ["simulators", "simulatorApps", "simulatorSupport", "androidSupport", "iosFolders"] {
+        assert!(shown.get(key).is_none(), "{key}: {shown}");
+    }
 }
 
 /// The full sample of hello, with an agent whose command holds a key and Claude Code's path.

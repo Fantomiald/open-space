@@ -26,6 +26,7 @@ const MESSAGES: &[&str] = &[
     "log",
     "presence",
     "seen",
+    "unread",
     "create",
     "directories",
     "folderInfo",
@@ -45,6 +46,9 @@ const MESSAGES: &[&str] = &[
     "stopTask",
     "stopWorker",
     "dismissPending",
+    "dismissSuggestedTag",
+    "pullRequest",
+    "forgetSecrets",
     "rename",
     "tags",
     "tune",
@@ -53,10 +57,22 @@ const MESSAGES: &[&str] = &[
     "close",
     "forget",
     "duplicate",
+    "fork",
+    "previewRewind",
+    "rewind",
+    "undoRewind",
+    "retry",
+    "showVersion",
     "changes",
     "branch",
     "branches",
     "cleanBranches",
+    "git",
+    "gitFiles",
+    "gitAct",
+    "pr",
+    "prFiles",
+    "prAct",
     "listFolder",
     "readFile",
     "writeFile",
@@ -124,10 +140,11 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         | M::LimitQuestions { .. }
         | M::Toast { .. } => Sees::Send,
         M::Changes { .. } | M::Branches { .. } | M::Folder { .. } | M::File { .. } | M::Paths { .. } | M::Inspection { .. } | M::Browser { .. } => Sees::Send,
+        M::RewindPreview { .. } | M::Git { .. } | M::GitStale { .. } | M::GitFiles { .. } | M::GitDone { .. } | M::Pr { .. } | M::PrFiles { .. } => Sees::Send,
         M::Took { .. } | M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } => Sees::Send,
         M::Hello(_) | M::Claude { .. } | M::Preferences { .. } => Sees::Redact,
-        // the apps of this Mac are watched and stopped here or from a phone, never from another computer
-        M::Computer { .. } => Sees::Deny,
+        // the apps of a Mac are turned on, agreed to and seen at that Mac
+        M::Computer { .. } | M::ComputerApps { .. } => Sees::Deny,
         M::Devices { .. } | M::DeviceScope { .. } | M::Push { .. } | M::Keys { .. } | M::ClaudeAccount { .. } | M::Accounts { .. } | M::Logs { .. } | M::LogEntry { .. } => {
             Sees::Deny
         }
@@ -139,7 +156,7 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         | M::Teams { .. }
         | M::TeamError { .. }
         | M::AgentRoles { .. } => Sees::Deny,
-        M::Mods { .. } | M::ModCreated { .. } | M::ModEnv { .. } | M::ModStore { .. } | M::Notes { .. } | M::Note { .. } | M::NoteMatches { .. } => Sees::Deny,
+        M::Tools { .. } | M::ModAnswer { .. } | M::Mods { .. } | M::ModCreated { .. } | M::ModEnv { .. } | M::ModStore { .. } | M::Notes { .. } | M::Note { .. } | M::NoteMatches { .. } => Sees::Deny,
         M::SearchResults { .. }
         | M::Costs { .. }
         | M::ClaudeUpdate { .. }
@@ -148,12 +165,10 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         | M::Setup { .. }
         | M::Forges { .. }
         | M::Terminals { .. } => Sees::Deny,
-        M::Absence { .. } | M::Crew { .. } | M::Agents { .. } | M::Machines { .. } | M::Machine(_) => Sees::Deny,
+        M::Absence { .. } | M::Crew { .. } | M::Agents { .. } | M::Machines { .. } | M::Machine(_) | M::MachineCut { .. } => Sees::Deny,
         // its places and what waits for one (titles of its runs): the limit is this computer's setting
         M::Places { .. } => Sees::Deny,
-        // nothing sends these yet: denied to every device until the feature that does says who sees them
-        M::MachineCut { .. } | M::Tools { .. } | M::Git { .. } | M::GitStale { .. } | M::GitFiles { .. } | M::GitDone { .. } | M::Pr { .. } | M::PrFiles { .. } => Sees::Deny,
-        M::ModAnswer { .. } | M::RewindPreview { .. } | M::ComputerApps { .. } => Sees::Deny,
+        // the simulators run and are driven at this computer, with the builds and the logs of its apps
         M::Simulator { .. } | M::SimulatorDevices { .. } | M::SimulatorElements { .. } | M::SimulatorSupport { .. } | M::AndroidSupport { .. } => Sees::Deny,
         M::SimulatorApp { .. } | M::SimulatorSettings { .. } | M::SimulatorLog { .. } | M::InstalledApps { .. } | M::IosFolders { .. } => Sees::Deny,
         // of another version: nobody decided
@@ -172,6 +187,7 @@ pub fn for_computer(message: &ServerMessage) -> Option<Cow<'_, ServerMessage>> {
             let mut shown = for_device(message, &DEFAULT_DEVICE_PERMISSIONS)?;
             if let OwnMessage::Hello(hello) = &mut shown.to_mut().message {
                 hello.mods = Some(Vec::new());
+                hello.mod_catalog = Some(Vec::new());
                 hello.crew = Vec::new();
                 hello.editors = Some(Vec::new());
                 hello.app_update = None;
@@ -179,6 +195,11 @@ pub fn for_computer(message: &ServerMessage) -> Option<Cow<'_, ServerMessage>> {
                 hello.machines = None;
                 hello.computers = None;
                 hello.computer_support = None;
+                hello.simulators = None;
+                hello.simulator_apps = None;
+                hello.simulator_support = None;
+                hello.android_support = None;
+                hello.ios_folders = None;
             }
             Some(shown)
         }

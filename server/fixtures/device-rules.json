@@ -24,17 +24,23 @@
     "tags",
     "dismissSuggestedTag",
     "seen",
+    "unread",
     "tune",
     "rest",
     "wake",
     "close",
     "forget",
     "duplicate",
+    "fork",
     "create",
     "directories",
     "folderInfo",
     "conversations",
     "changes",
+    "git",
+    "gitFiles",
+    "pr",
+    "prFiles",
     "branches",
     "costs",
     "modSeen",
@@ -66,6 +72,13 @@
     "findPaths",
     "branch",
     "cleanBranches",
+    "gitAct",
+    "prAct",
+    "previewRewind",
+    "rewind",
+    "undoRewind",
+    "retry",
+    "showVersion",
     "runTrigger",
     "cancelTriggerRun",
     "preferences"
@@ -109,17 +122,23 @@
     "tags",
     "dismissSuggestedTag",
     "seen",
+    "unread",
     "tune",
     "rest",
     "wake",
     "close",
     "forget",
     "duplicate",
+    "fork",
     "create",
     "directories",
     "folderInfo",
     "conversations",
     "changes",
+    "git",
+    "gitFiles",
+    "pr",
+    "prFiles",
     "branches",
     "costs",
     "modSeen",
@@ -307,7 +326,7 @@
    "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
   ],
   "dismissSuggestedTag": [
-   "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+   "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
   ],
   "duplicate": [
    "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
@@ -333,7 +352,7 @@
    "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
   ],
   "forgetSecrets": [
-   "0 000000000000000000000000ffffffffffffffffffffffff"
+   "1 000000000000000000000000ffffffffffffffffffffffff"
   ],
   "forgetTeamRun": [
    "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
@@ -416,7 +435,7 @@
    "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
   ],
   "pullRequest": [
-   "0 000000000000000000000000ffffffffffffffffffffffff"
+   "1 000000000000000000000000ffffffffffffffffffffffff"
   ],
   "pushSubscribe": [
    "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
