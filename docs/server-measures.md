@@ -5,7 +5,7 @@ The server of Atrium moved from TypeScript on Node to a program in Rust. This pa
 ## What is worse than before
 
 - **The Mac app.** 24 MB more to download and 67 MB more installed. It still holds Electron, with the Node inside it, and now ships the server's program (29 MB) beside it. The two sides are also not the same Atrium: the default branch went from 2.7.1 to 2.14.3 in between, and its dictation engine alone is 35 MB.
-- **What `npm run speed` shows of the page.** The size of what ships is called slower, 13.5 to 41.4 MB, the server's program being part of it. Typing (p50 about 2 ms later), the longest pause and the memory of the page are a little higher, within the limits of that test. The page is the newer one of 2.14.3; why it differs was not looked for.
+- **What `npm run speed` shows of the page.** The size of what ships is called slower, 13.5 to 41.4 MB, the server's program being part of it. The page itself is a little worse in both runs: typing (p50 about 2 ms later), its processor (50.1 to 52.2 %, then 50.9 to 53.5 %), its start (424 to 451 ms, then 426 to 437 ms), its memory (1395 to 1450 MB, then 1416 to 1454 MB) and its longest pause (130.1 to 148.2 ms, then 124.1 to 131.2 ms). All stay within the limits of that test, except the longest pause, which has none. The page is the newer one of 2.14.3; why it differs was not looked for.
 
 ## Figures
 
