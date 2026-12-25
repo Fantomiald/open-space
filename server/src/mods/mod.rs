@@ -7,8 +7,10 @@
 //! it asks. The folder's CLAUDE.md, the rules a session writing a mod reads, is Atrium's own (the kit's GUIDE.md): written
 //! again whenever it differs.
 
+pub mod actions;
 mod catalog;
 pub mod page;
+pub mod services;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -59,6 +61,9 @@ const TRASH_CHECK: Duration = Duration::from_secs(60);
 /// the Recycle Bin.
 pub type Trash = Box<dyn Fn(PathBuf) -> LocalBoxFuture<'static, io::Result<Option<PathBuf>>>>;
 
+/// The connection a mod uses, by its id.
+pub type Uses = Box<dyn Fn(&str) -> Option<String>>;
+
 /// What hears that the list changed.
 pub type OnChange = Box<dyn Fn(&[ModInfo])>;
 
@@ -82,7 +87,7 @@ pub struct ModsOptions {
     /// where the mods Atrium ships are (one folder each: mod.json, index.html); none without it
     pub catalog_dir: Option<PathBuf>,
     /// the connection of the Tools page the user gave a mod
-    pub uses: Box<dyn Fn(&str) -> Option<String>>,
+    pub uses: Uses,
 }
 
 /// A mod in the Trash: its name, and where its folder went.

@@ -578,11 +578,9 @@ fn the_shapes_no_message_shows_read_and_write_back() {
         json!({ "waiting": 1, "asking": 1, "working": 0, "lines": [{ "id": "s", "name": "Alpha", "line": "Bash", "tone": "permission", "time": "2 min" }], "focus": { "name": "Alpha", "what": "Bash", "detail": "ls", "tone": "work" }, "at": 1 }),
     );
     same::<PushPayload>(json!({ "title": "t", "body": "b", "sessionId": "s", "kind": "permission", "requestId": "r", "labels": { "allow": "a", "deny": "d", "denied": "n" } }));
-    same::<ModManifest>(
-        json!({ "name": "Sales", "description": "", "icon": "chart", "logo": "github", "width": 380, "height": 320, "draft": false, "refresh": 0,
+    same::<ModManifest>(json!({ "name": "Sales", "description": "", "icon": "chart", "logo": "github", "width": 380, "height": 320, "draft": false, "refresh": 0,
             "env": [{ "name": "K", "label": "", "url": "https://x.y", "example": "e", "plain": true }], "trigger": null, "pipeline": "p", "refreshTrigger": null,
-            "catalog": { "id": "jira", "version": 1 }, "connection": "jira" }),
-    );
+            "catalog": { "id": "jira", "version": 1 }, "connection": "jira" }));
     same::<ModMaking>(json!({ "request": "r", "at": 1, "written": false }));
     same::<AgentTurn>(json!({ "at": 1, "provider": "codex", "model": "m", "project": "/p", "tokens": 1, "costUsd": 0.5 }));
     same::<AgentRow>(json!({ "provider": "codex", "model": "m", "turns": 2 }));

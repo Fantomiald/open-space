@@ -14,7 +14,7 @@ use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, Shared, join_all};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{Value, json};
-use shared::accounts::mods::{GH_ACCOUNT, is_mod_id};
+use shared::accounts::mods::{GH_ACCOUNT, GH_TOOL, is_mod_id};
 use shared::accounts::tools::{clean_label, is_connection_id, is_server_name, server_url};
 use shared::types::{ConnectedTool, ConnectionProblem, ConnectionWaiting, Record, Secret, SecretEntry, ToolConnection, ToolStatus};
 use tokio::sync::{Notify, oneshot};
@@ -37,7 +37,6 @@ const FRESH_MS: i64 = 60_000;
 const RENEW_BEFORE_MS: i64 = 60_000;
 const MAX_CONNECTIONS: usize = 60;
 /// The tool GitHub's connection (`gh`) is one of.
-const GH_TOOL: &str = "github";
 /// The names of a connection's secrets on the shelf.
 const ACCESS: &str = "ACCESS_TOKEN";
 const REFRESH: &str = "REFRESH_TOKEN";

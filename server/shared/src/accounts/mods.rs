@@ -237,7 +237,11 @@ fn env_needs(value: Option<&Value>) -> Vec<ModEnvNeed> {
 pub fn is_logo_file(value: &str) -> bool {
     let named = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-';
     let step = |part: &str| part.bytes().next().is_some_and(named) && part.bytes().all(|byte| named(byte) || byte == b'.');
-    value.len() <= 200 && value.len() > 4 && value.to_ascii_lowercase().ends_with(".png") && value.split('/').all(step) && value.rsplit('/').next().is_some_and(|name| name.len() > 4)
+    value.len() <= 200
+        && value.len() > 4
+        && value.to_ascii_lowercase().ends_with(".png")
+        && value.split('/').all(step)
+        && value.rsplit('/').next().is_some_and(|name| name.len() > 4)
 }
 
 fn logo(value: Option<&Value>) -> Option<String> {
@@ -434,7 +438,14 @@ mod tests {
     fn remembers_the_catalogue_it_came_from_and_the_service_it_works_with() {
         let origin = |raw: Value| manifest(json!({ "catalog": raw }), "x")["catalog"].clone();
         assert_eq!(origin(json!({ "id": "kanban", "version": 2, "page": "abc" })), json!({ "id": "kanban", "version": 2 }));
-        for wrong in [json!(null), json!("kanban"), json!({ "id": "../x", "version": 1 }), json!({ "id": "kanban" }), json!({ "id": "kanban", "version": 0 }), json!({ "id": "kanban", "version": 1.5 })] {
+        for wrong in [
+            json!(null),
+            json!("kanban"),
+            json!({ "id": "../x", "version": 1 }),
+            json!({ "id": "kanban" }),
+            json!({ "id": "kanban", "version": 0 }),
+            json!({ "id": "kanban", "version": 1.5 }),
+        ] {
             assert_eq!(origin(wrong.clone()), Value::Null, "{wrong}");
         }
         assert_eq!(manifest(json!({ "connection": "jira" }), "x")["connection"], "jira");
@@ -452,7 +463,10 @@ mod tests {
                 "icon": "list", "width": 900, "height": 600, "refresh": 300, "connection": null, "env": [] })
         );
         let env = json!({ "version": 1, "name": { "fr": "J", "en": "J" }, "connection": "jira", "env": [{ "name": "JIRA_SITE", "plain": true, "label": { "fr": "Site", "en": "Your site" } }] });
-        assert_eq!(serde_json::to_value(read_catalog_mod(&env, "jira")).unwrap()["env"], json!([{ "name": "JIRA_SITE", "label": { "fr": "Site", "en": "Your site" }, "plain": true }]));
+        assert_eq!(
+            serde_json::to_value(read_catalog_mod(&env, "jira")).unwrap()["env"],
+            json!([{ "name": "JIRA_SITE", "label": { "fr": "Site", "en": "Your site" }, "plain": true }])
+        );
         assert_eq!(read_catalog_mod(&json!({ "version": 1, "name": { "fr": "Tâches" } }), "kanban"), None, "a name missing in a language");
         assert_eq!(read_catalog_mod(&json!({ "name": { "fr": "Tâches", "en": "Tasks" } }), "kanban"), None, "no version");
         assert_eq!(read_catalog_mod(&entry, "../kanban"), None, "not a folder name");

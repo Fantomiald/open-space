@@ -30,6 +30,7 @@ use crate::web::security::relay_key;
 struct Parts {
     connections: Rc<Connections>,
     claude: Rc<claude::Tools>,
+    calls: ToolCalls,
 }
 
 pub struct Tools {
@@ -74,6 +75,11 @@ impl Tools {
     /// The connections, for the mods and for a session that asks for a sign-in.
     pub fn connections(&self) -> Option<Rc<Connections>> {
         self.parts().map(|parts| parts.connections)
+    }
+
+    /// Atrium's own calls to the tools connected, for the mods' services.
+    pub fn calls(&self) -> Option<ToolCalls> {
+        self.parts().map(|parts| parts.calls)
     }
 
     pub fn tell(&self) {
@@ -147,6 +153,10 @@ impl Tools {
             leave_connection(uses, &runners, &gone.connection, &gone.name, gone.first)
         };
         apply(&Rc::downgrade(&self.hub), PartialPreferences { tool_uses: Some(uses), ..PartialPreferences::default() });
+        // a mod that used it says it is not connected any more
+        if let Some(app) = self.hub.app() {
+            app.mods.announce();
+        }
     }
 
     fn server_removed(&self, name: &str) {
@@ -205,7 +215,8 @@ impl Area for Tools {
             web,
             now: Box::new(crate::base::now_ms),
         });
-        let _ = calls.set(ToolCalls::new(connections.clone()));
+        let shared = ToolCalls::new(connections.clone());
+        let _ = calls.set(shared.clone());
         if let Err(error) = prune_shelf(keys.as_ref(), |id| connections.has(id)) {
             self.hub.log("cannot forget the sign-ins of tools gone", Some(&error.to_string()));
         }
@@ -233,7 +244,7 @@ impl Area for Tools {
             run: run_claude(),
             now: Box::new(crate::base::now_ms),
         });
-        *self.parts.borrow_mut() = Some(Parts { connections, claude });
+        *self.parts.borrow_mut() = Some(Parts { connections, claude, calls: shared });
         Ok(())
     }
 
@@ -243,11 +254,11 @@ impl Area for Tools {
             M::Tools { list: true, .. } => self.tell(),
             // none is waited for: Claude Code takes a second to answer, a sign-in minutes
             M::Tools { again, .. } => {
-                let Parts { connections, claude } = self.ready()?;
+                let Parts { connections, claude, .. } = self.ready()?;
                 spawn_local(async move { tokio::join!(claude.refresh(again), connections.refresh(again)) });
             }
             M::AddTool { tool, account } => {
-                let Parts { connections, claude } = self.ready()?;
+                let Parts { connections, claude, .. } = self.ready()?;
                 if !catalog_tool(&tool).is_some_and(|tool| tool.claude_only) {
                     connections.add(Ask::Tool(&tool))?;
                 } else {
@@ -274,7 +285,7 @@ impl Area for Tools {
             }
             M::NameConnection { id, label } => self.ready()?.connections.name(&id, &label),
             M::RemoveServer { name } => {
-                let Parts { connections, claude } = self.ready()?;
+                let Parts { connections, claude, .. } = self.ready()?;
                 self.later(&from.page, async move {
                     let (_, removed) = tokio::join!(connections.remove_tool(&name), claude.remove(&name));
                     removed
@@ -295,7 +306,7 @@ impl Area for Tools {
     }
 
     async fn shutdown(&self) {
-        let Some(Parts { connections, claude }) = self.parts() else { return };
+        let Some(Parts { connections, claude, .. }) = self.parts() else { return };
         connections.stop();
         claude.stop();
         // what was waiting is let go, and ends the program it ran
