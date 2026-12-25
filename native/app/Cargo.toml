@@ -56,6 +56,11 @@ objc2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-foundation = "0.3"
 objc2-web-kit = "0.3"
+# the live video of a phone, decoded by the system
+objc2-core-foundation = "0.3"
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMTime", "objc2"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
+objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "VTDecompressionSession", "VTErrors", "block2", "objc2", "objc2-core-media", "objc2-core-video"] }
 
 # the program that draws the mods' pages
 [target.'cfg(target_os = "linux")'.dependencies]

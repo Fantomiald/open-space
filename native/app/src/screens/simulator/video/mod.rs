@@ -1,17 +1,26 @@
-//! The live screen of a device as a video (`src/lib/live-video.ts`), where the system can decode it.
+//! The live screen of a device as a video (`src/lib/live-video.ts`), decoded by the system where it can: on macOS. Its
+//! pictures one after the other are shown elsewhere.
 
-use rune::{Cx, El};
+use atrium_core::net::link::Link;
+use atrium_core::net::video::Told;
+use atrium_core::state::workspace::picture::Watch;
+use rune::NativeSurface;
 
-use crate::{Atrium, Place};
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(all(test, target_os = "macos"))]
+mod tests;
 
-/// The stream of each device shown, by its id.
-#[derive(Default)]
-pub struct SimulatorVideo {}
+/// Whether this system decodes the video by itself.
+pub const PLAYS: bool = cfg!(target_os = "macos");
 
-impl Place for SimulatorVideo {}
+/// Draws the video of the device `id` on `surface`, its newest frame only, until what it returns is dropped.
+#[cfg(target_os = "macos")]
+pub fn start(link: Link, id: String, surface: NativeSurface, told: impl FnMut(Told) + Send + 'static) -> Option<Watch> {
+    Some(atrium_core::net::video::play(link, id, mac::Screen::new(surface), told))
+}
 
-/// The newest frame of the device `id`, filling the room it is given; none where it cannot be decoded or did not start:
-/// its pictures one after the other are drawn then.
-pub fn live(_: &Atrium, _id: &str, _: &mut Cx<Atrium>) -> Option<El> {
+#[cfg(not(target_os = "macos"))]
+pub fn start(_: Link, _: String, _: NativeSurface, _: impl FnMut(Told) + Send + 'static) -> Option<Watch> {
     None
 }

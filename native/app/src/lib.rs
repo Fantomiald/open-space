@@ -141,7 +141,6 @@ places! {
     simulator_eyes: screens::simulator::eyes::SimulatorEyes,
     simulator_settings: screens::simulator::settings::SimulatorSettings,
     simulator_app: screens::simulator::app::SimulatorApp,
-    simulator_video: screens::simulator::video::SimulatorVideo,
     android: screens::simulator::android::Android,
     changes: screens::changes::Changes,
     branches: screens::branches::Branches,

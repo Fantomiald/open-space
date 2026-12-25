@@ -12,7 +12,7 @@ use atrium_core::state::simulator::pick::{Held, key_input, pinches, screen_fract
 use atrium_core::state::store::Connection;
 use atrium_core::state::workspace::picture::{Seen, Source, Watch, watch};
 use atrium_core::words::t;
-use rune::{Color, Cx, Drag, El, KeyEvent, Mods, Phase, Pixels, Tx, WheelEvent, el};
+use rune::{Color, Cx, Drag, El, KeyEvent, Mods, NativeSurface, Phase, Pixels, SurfaceFit, Tx, WheelEvent, el};
 
 use super::notes;
 use super::{chooses, name_of, together};
@@ -76,6 +76,8 @@ type Version = (String, u64);
 enum Status {
     Shown,
     Ended,
+    /// the video cannot be shown here
+    NoVideo,
 }
 
 /// Where the picture of a view stands.
@@ -107,6 +109,9 @@ pub(super) struct View {
     version: Option<Version>,
     live: Live,
     tries: u32,
+    /// its pictures are shown, one after the other: this system plays no video, or this one did not show
+    pictures: bool,
+    video: NativeSurface,
     pixels: Pixels,
     finger: Option<Finger>,
     moved: Option<Instant>,
@@ -472,10 +477,10 @@ fn screen(app: &Atrium, spot: &Spot, simulator: &SimulatorState, alone: bool, cx
     let (wide, high) = if lies { (tall, long) } else { (long, tall) };
     let picture =
         el().key("picture").absolute((long - wide) / 2.0, (tall - high) / 2.0).size(wide, high).rotate(if lies { FRAC_PI_2 } else { 0.0 }).instant_changes().a11y_hidden();
-    let picture = match (video::live(app, &spot.id, cx), view) {
-        (Some(video), _) => picture.child(video),
-        (None, Some(view)) => picture.pixels(&view.pixels),
-        (None, None) => picture,
+    let picture = match view {
+        Some(view) if view.pictures => picture.pixels(&view.pixels),
+        Some(view) => picture.native_surface(&view.video, SurfaceFit::Stretch),
+        None => picture,
     };
     let mut shown = el()
         .key(spot.stage())
