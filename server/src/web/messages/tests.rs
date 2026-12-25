@@ -139,6 +139,8 @@ fn accepts_every_well_formed_message() {
     gives(json!({ "t": "log", "sessionId": "s1", "after": 12.9 }), json!({ "t": "log", "sessionId": "s1", "after": 12 }));
     kept(json!({ "t": "directories" }));
     gives(json!({ "t": "updateClaude", "extra": 1 }), json!({ "t": "updateClaude" }));
+    gives(json!({ "t": "updateAgent", "cli": "codex", "extra": 1 }), json!({ "t": "updateAgent", "cli": "codex" }));
+    refused(json!({ "t": "updateAgent", "cli": "../codex" }));
     gives(json!({ "t": "claudeLogin", "email": "x" }), json!({ "t": "claudeLogin" }));
     kept(json!({ "t": "claudeLogout" }));
     kept(json!({ "t": "restartOutdated" }));

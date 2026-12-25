@@ -13,7 +13,8 @@ pub mod tools;
 
 pub use back::RewindPreview;
 
-use shared::types::{GeneratedPicture, PostPage, ResultInfo};
+use shared::lists::app_preferences::DEFAULT_BRANCH_PREFIX;
+use shared::types::{ProjectScripts, GeneratedPicture, PostPage, ResultInfo};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -102,6 +103,24 @@ pub struct BrowserLaunch {
     pub chrome: bool,
 }
 
+/// What the user chose for the worktrees (Preferences).
+#[derive(Debug, Clone)]
+pub struct WorktreeChoices {
+    pub prefix: String,
+    /// '' for each repository's own `.claude/worktrees`
+    pub folder: String,
+    /// days without activity after which a finished worktree goes; 0: never
+    pub clean_days: f64,
+    /// by the path of each repository's main checkout
+    pub scripts: Record<ProjectScripts>,
+}
+
+impl Default for WorktreeChoices {
+    fn default() -> Self {
+        Self { prefix: DEFAULT_BRANCH_PREFIX.to_owned(), folder: String::new(), clean_days: 0.0, scripts: Record::default() }
+    }
+}
+
 /// What the list is given (`SessionManagerDeps`). A method with a default answers as a server that has nothing of the
 /// kind.
 pub trait ManagerDeps {
@@ -138,6 +157,13 @@ pub trait ManagerDeps {
     fn on_subagent_left(&self, _session_id: &str, _kind: &str) {}
     /// a turn ended (before the list's own work on it)
     fn on_turn_end(&self, _session_id: &str, _how: TurnEnd) {}
+    fn worktree_choices(&self) -> WorktreeChoices {
+        WorktreeChoices::default()
+    }
+    /// the accounts and agents that never take over (Preferences.relaysOff)
+    fn relays_off(&self) -> Vec<Relay> {
+        Vec::new()
+    }
     /// whether a checkpoint is kept at the end of each turn (Preferences.keepCheckpoints)
     fn keep_checkpoints(&self) -> bool {
         true

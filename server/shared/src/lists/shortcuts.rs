@@ -10,14 +10,14 @@ use serde_json::Value;
 use super::js::{self, SPACES};
 use crate::types::{KeyNames, Record, ShortcutAction};
 
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 13] = {
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 14] = {
     use ShortcutAction::*;
-    [Search, Settings, Usage, Terminal, ThreadSearch, NewSession, QuickSession, TagSession, NextWaiting, LastTab, WindowLeft, WindowRight, WindowZoom]
+    [Search, Settings, Usage, Terminal, ThreadSearch, NewSession, QuickSession, TagSession, NextWaiting, LastTab, Dictate, WindowLeft, WindowRight, WindowZoom]
 };
 
 /// The combo of each action of SHORTCUT_ACTIONS, in its order, until the user changes it.
-const DEFAULTS: [&str; 13] =
-    ["Mod+k", "Mod+,", "Mod+Shift+u", "Mod+Alt+t", "Mod+f", "n", "Shift+n", "t", "Mod+j", "Mod+Alt+ArrowDown", "Mod+Alt+ArrowLeft", "Mod+Alt+ArrowRight", "Mod+Alt+ArrowUp"];
+const DEFAULTS: [&str; 14] =
+    ["Mod+k", "Mod+,", "Mod+Shift+u", "Mod+Alt+t", "Mod+f", "n", "Shift+n", "t", "Mod+j", "Mod+Alt+ArrowDown", "Mod+d", "Mod+Alt+ArrowLeft", "Mod+Alt+ArrowRight", "Mod+Alt+ArrowUp"];
 
 pub fn default_shortcuts() -> Record<String> {
     SHORTCUT_ACTIONS.iter().zip(DEFAULTS).map(|(action, combo)| (action.as_str().to_owned(), combo.to_owned())).collect()
@@ -209,7 +209,7 @@ pub fn parse_shortcuts(raw: &Value) -> Record<String> {
 }
 
 /// These came after the others: a combo the user had already given elsewhere stays there, and they have none.
-const LATECOMERS: [ShortcutAction; 2] = [ShortcutAction::NextWaiting, ShortcutAction::LastTab];
+const LATECOMERS: [ShortcutAction; 3] = [ShortcutAction::NextWaiting, ShortcutAction::LastTab, ShortcutAction::Dictate];
 
 /// Every action's combo: the user's own, the default for the others.
 pub fn resolve_shortcuts(overrides: &Record<String>) -> Record<String> {

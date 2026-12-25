@@ -17,7 +17,41 @@ fn note(name: Option<&str>) -> BranchNote {
 }
 
 async fn make(root: &Path, name: &str, about: &str, base: &str, note: BranchNote) -> NewWorktree {
-    create_worktree(NewBranch { main_root: root, name, about, base, note }).await.unwrap()
+    create_worktree(NewBranch { main_root: root, name, about, base, note, prefix: BRANCH_PREFIX, folder: "" }).await.unwrap()
+}
+
+/// a chosen prefix and folder: the worktree goes there, its branch is listed, hidden from the bases and may be deleted
+#[tokio::test]
+async fn a_chosen_prefix_and_folder() {
+    let scratch = scratch();
+    let root = repository(&scratch);
+    let folder = scratch.path.join("elsewhere");
+    let new = NewBranch { main_root: &root, name: "Lina", about: "apple pay", base: "main", note: note(Some("Lina")), prefix: "feat/", folder: folder.to_str().unwrap() };
+    let made = create_worktree(new).await.unwrap();
+    assert_eq!(made.branch, "feat/apple-pay");
+    assert_eq!(made.root, folder.join(root.file_name().unwrap()).join("os-apple-pay"));
+    let rows: Vec<_> = list_branches(&root).await.unwrap().into_iter().map(|row| (row.branch, row.claude, row.merged)).collect();
+    assert_eq!(rows, [("feat/apple-pay".to_owned(), false, true)]);
+    assert_eq!(folder_repo(&root).await.unwrap().unwrap().branches, ["main"]);
+    drop_branch(&root, &made.branch, Some(&made.root), Some("main")).await.unwrap();
+    assert!(!made.root.exists());
+    assert_eq!(sh(&root, &["branch", "--list", "feat/*"]).trim(), "");
+}
+
+/// a branch squashed into its base has nothing left to bring; one with work of its own does
+#[tokio::test]
+async fn a_squashed_branch_is_absorbed() {
+    let scratch = scratch();
+    let root = repository(&scratch);
+    let made = make(&root, "Lina", "squash", "main", BranchNote::default()).await;
+    commit(&made.root, "one.ts", "1\n");
+    commit(&made.root, "two.ts", "2\n");
+    assert!(!is_absorbed(&root, "main", &made.branch).await);
+    sh(&root, &["merge", "--squash", "-q", &made.branch]);
+    sh(&root, &["commit", "-q", "-m", "squashed"]);
+    commit(&root, "later.ts", "3\n");
+    assert!(is_absorbed(&root, "main", &made.branch).await);
+    assert!(!is_absorbed(&root, "gone", &made.branch).await);
 }
 
 async fn land(root: &Path, made: &NewWorktree, base: &str) -> Result<(), MergeProblem> {
@@ -131,7 +165,7 @@ async fn a_worktree_is_made_on_its_own_branch() {
     assert_eq!(exclude.lines().filter(|line| *line == ".claude/worktrees/").count(), 1);
     let notes = branch_notes(&root).await;
     let kept = notes.iter().find(|(branch, _)| *branch == made.branch).map(|(_, note)| note.clone());
-    assert_eq!(kept, Some(BranchNote { name: Some("Lina".into()), base: Some("main".into()), ..BranchNote::default() }));
+    assert_eq!(kept, Some(BranchNote { name: Some("Lina".into()), base: Some("main".into()), made: Some("yes".into()), ..BranchNote::default() }));
 }
 
 fn sorted(mut entries: Vec<String>) -> Vec<String> {
@@ -250,7 +284,7 @@ async fn a_kept_branch_is_found_again_for_its_conversation() {
     assert!(!made.root.exists());
     let kept = kept_branch_of(&root, CONVERSATION).await.unwrap();
     assert_eq!(kept.map(|(branch, _)| branch), Some(made.branch.clone()));
-    let again = recreate_worktree(&root, &made.branch).await.unwrap();
+    let again = recreate_worktree(&root, &made.branch, "").await.unwrap();
     assert_eq!(again, made.root);
     assert_eq!(read(&again.join("links.ts")), "links\n");
     // checked out again: not a kept branch any more
@@ -532,7 +566,7 @@ async fn a_users_branch_gets_a_folder_named_after_it() {
     let scratch = scratch();
     let root = repository(&scratch);
     sh(&root, &["branch", "feature/new+menu"]);
-    let again = recreate_worktree(&root, "feature/new+menu").await.unwrap();
+    let again = recreate_worktree(&root, "feature/new+menu", "").await.unwrap();
     assert_eq!(again, root.join(".claude").join("worktrees").join("os-feature-new-menu"));
 }
 

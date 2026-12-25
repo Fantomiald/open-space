@@ -202,6 +202,10 @@ pub enum ClientMessage {
         session_id: String,
     },
     UpdateClaude,
+    /// runs the agent's own update command; the answer comes as agentUpdate
+    UpdateAgent {
+        cli: WorkerCli,
+    },
     ClaudeLogin,
     AddAccount {
         name: String,
@@ -903,6 +907,12 @@ pub enum OwnMessage {
     },
     Setup {
         git: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        agents: Option<Record<AgentProgram>>,
+    },
+    AgentUpdate {
+        cli: WorkerCli,
+        update: ClaudeUpdate,
     },
     Forges {
         forges: Vec<ForgeStatus>,

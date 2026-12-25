@@ -543,7 +543,7 @@ impl ManagerDeps for Deps {
         let mut choices = preferences.saved_tags.clone();
         if let Some(sections) = preferences.list_sections.as_ref().filter(|_| preferences.sections_by_tag) {
             let of_sections = section_tags(sections).into_iter().filter(|name| !is_saved_tag(&preferences.saved_tags, name));
-            choices.extend(of_sections.map(|name| SavedTag { name, hint: String::new() }));
+            choices.extend(of_sections.map(|name| SavedTag { name, hint: String::new(), hue: None }));
         }
         choices
     }

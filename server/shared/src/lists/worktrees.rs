@@ -72,8 +72,8 @@ pub struct WorktreeNames {
     pub folder: String,
 }
 
-/// `suffix` 2, 3… when the first ones are taken.
-pub fn worktree_names(name: &str, about: &str, suffix: u32) -> WorktreeNames {
+/// `suffix` 2, 3… when the first ones are taken; `prefix`: what the branch starts with.
+pub fn worktree_names(name: &str, about: &str, suffix: u32, prefix: &str) -> WorktreeNames {
     let mut stem = work_slug(about);
     if stem.is_empty() {
         stem = person_slug(name);
@@ -81,7 +81,7 @@ pub fn worktree_names(name: &str, about: &str, suffix: u32) -> WorktreeNames {
     if suffix > 1 {
         stem = format!("{stem}-{suffix}");
     }
-    WorktreeNames { branch: format!("{BRANCH_PREFIX}{stem}"), folder: format!("os-{stem}") }
+    WorktreeNames { branch: format!("{prefix}{stem}"), folder: format!("os-{stem}") }
 }
 
 /// True when `folder` is `root` or inside it (both real paths).
@@ -131,9 +131,9 @@ mod tests {
     #[test]
     fn the_branch_and_the_folder_share_one_stem() {
         let names = |branch: &str, folder: &str| WorktreeNames { branch: branch.into(), folder: folder.into() };
-        assert_eq!(worktree_names("Lina", "apple pay", 1), names("os/apple-pay", "os-apple-pay"));
-        assert_eq!(worktree_names("Lina", "", 1), names("os/lina", "os-lina"));
-        assert_eq!(worktree_names("Lina", "apple pay", 2), names("os/apple-pay-2", "os-apple-pay-2"));
+        assert_eq!(worktree_names("Lina", "apple pay", 1, BRANCH_PREFIX), names("os/apple-pay", "os-apple-pay"));
+        assert_eq!(worktree_names("Lina", "", 1, BRANCH_PREFIX), names("os/lina", "os-lina"));
+        assert_eq!(worktree_names("Lina", "apple pay", 2, BRANCH_PREFIX), names("os/apple-pay-2", "os-apple-pay-2"));
     }
 
     /// a folder is inside a root, not beside it

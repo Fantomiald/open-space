@@ -78,12 +78,10 @@ pub struct ComputerApp {
 }
 
 words! { enum ComputerPhase { Off = "off", Missing = "missing", Installing = "installing", Ready = "ready", Waiting = "waiting", Acting = "acting", Paused = "paused" } }
-words! { enum ComputerMissing { System = "system", Npm = "npm", Install = "install", Screen = "screen", Accessibility = "accessibility" } }
+words! { enum ComputerMissing { System = "system", Install = "install", Screen = "screen", Accessibility = "accessibility" } }
 words! {
     enum ComputerReason {
         New = "new", Files = "files", Passwords = "passwords", System = "system", Terminal = "terminal", Code = "code", Automation = "automation", Atrium = "atrium",
-        // no longer given: the page of this branch still knows it
-        Unidentified = "unidentified",
     }
 }
 words! { enum ComputerHidden { Password = "password" } }

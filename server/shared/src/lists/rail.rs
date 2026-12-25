@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::types::{RailPage, RailShortcut, RailShortcutKind};
 
-pub const RAIL_SHORTCUT_KINDS: [RailShortcutKind; 4] = [RailShortcutKind::Pipeline, RailShortcutKind::Trigger, RailShortcutKind::Command, RailShortcutKind::Session];
+pub const RAIL_SHORTCUT_KINDS: [RailShortcutKind; 5] = [RailShortcutKind::Pipeline, RailShortcutKind::Trigger, RailShortcutKind::Command, RailShortcutKind::Snippet, RailShortcutKind::Session];
 pub const MAX_RAIL_SHORTCUTS: usize = 6;
 
 pub fn parse_rail_shortcuts(raw: &Value) -> Option<Vec<RailShortcut>> {

@@ -79,6 +79,8 @@ pub struct AskLast<'a> {
 }
 
 pub struct ServerDictionary {
+    /// what macOS shows when the user's password is asked for the lid's setting
+    pub lid_password: &'static str,
     pub prompt: Prompt,
     pub limit: Limit,
     pub handoff: Handoff,
@@ -329,6 +331,9 @@ pub struct Worktree {
     pub no_commit: &'static str,
     pub unknown_base: fn(&str) -> String,
     pub not_copied: &'static str,
+    pub setting_up: fn(&str) -> String,
+    pub setup_failed: fn(&str) -> String,
+    pub script_timed_out: &'static str,
     pub revived: fn(&str) -> String,
     pub borrowed: fn(&str) -> String,
     pub folder_gone: fn(&str, &str) -> String,

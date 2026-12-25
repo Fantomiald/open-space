@@ -6,9 +6,14 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { MoreStyleKey } from '../shared/custom-style.ts';
+import type { GitFile, GitState, PrDetail, PrPilot } from '../shared/git.ts';
 import type { ClientMessage, LoggedEvent, OfficeEvent, PermissionPrompt, Preferences, ServerMessage, SessionInfo, SessionOptions, WindowStyle, WorkerCli } from '../shared/protocol.ts';
 import type { ShortcutAction } from '../shared/shortcuts.ts';
+import type { SimulatorApp } from '../shared/simulator-app.ts';
+import type { SimulatorSettings } from '../shared/simulator-settings.ts';
+import type { SimulatorState } from '../shared/simulator.ts';
 import type { TeamInput, TeamMember } from '../shared/teams.ts';
+import type { ToolsState } from '../shared/tools.ts';
 import type { TriggerInput } from '../shared/triggers.ts';
 
 /** the keys of a table by name (per agent, per window style…): its entries are no optional fields */
@@ -68,7 +73,7 @@ const more = {
 const fullPreferences: Full<Preferences> = {
   codexWorker: true, codexModel: 'gpt-5', geminiWorker: false, geminiModel: '', kimiWorker: false, kimiModel: '', opencodeWorker: true, opencodeModel: 'acme/model',
   terminal: 'powershell', terminalMode: 'internal', notifications: false, roots: ['/home/sam/work'], maxLive: 8, defaultFolder: cwd, model: 'opus', permissionMode: 'auto',
-  agentNote: 'Answer in English.', autoTag: true, autoTagRule: 'the project name', savedTags: [{ name: 'Pro', hint: 'paying customers' }], autoTagFallback: 'suggest',
+  agentNote: 'Answer in English.', autoTag: true, autoTagRule: 'the project name', savedTags: [{ name: 'Pro', hint: 'paying customers', hue: 3 }], autoTagFallback: 'suggest',
   sectionsByTag: true, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: true, tailscaleTrust: false,
   devicePermissions: { notes: true, files: true, branches: false, triggers: false, preferences: false, full: false }, pushDetail: 'name',
   journalFolder: '/home/sam/Journal', favoriteNotes: ['ideas.md'], automataFolder: '/home/sam/runs', hooksAddress: 'https://hooks.example.com', language: 'fr',
@@ -95,9 +100,15 @@ const fullPreferences: Full<Preferences> = {
   agents: [{ id: 'acp-acme', name: 'Acme', command: 'acme-agent --acp', on: true, model: 'acme/large' }],
   shortcuts: {
     search: 'Mod+Shift+k', settings: 'Mod+;', usage: 'Mod+u', terminal: 'Mod+j', threadSearch: 'Mod+g', newSession: 'Mod+Shift+n', quickSession: 'Mod+Alt+n',
-    tagSession: 'Mod+Shift+l', windowLeft: 'Alt+ArrowLeft', windowRight: 'Alt+ArrowRight', windowZoom: 'Mod+Shift+ArrowUp',
+    tagSession: 'Mod+Shift+l', nextWaiting: 'Mod+Shift+j', lastTab: 'Mod+Shift+i', dictate: 'Mod+Shift+d', windowLeft: 'Alt+ArrowLeft', windowRight: 'Alt+ArrowRight', windowZoom: 'Mod+Shift+ArrowUp',
   },
   cacheTimer: true, cacheTtl: '1h', cacheLead: 5, cacheCostLimit: 0.5, cacheCostStyle: 'times', forges: { github: true, gitea: false },
+  gitSuggest: true, gitStyle: 'conventional', gitRule: 'name the ticket', gitPullRule: 'say how to check it', gitReview: true, gitMerge: 'squash', sessionLayout: 'tabs',
+  tabsBySection: true, quietTabs: 1, restoreTabs: true, nextAfterAnswer: true, keepCheckpoints: true, modSort: 'name', railHidden: ['tools'], hiddenServers: { main: ['linear'] },
+  toolUses: { main: { linear: 'work' } }, toolLogos: { intranet: 'data:image/png;base64,iVBORw0KGgo=' }, relaysOff: ['account:work', 'gemini'],
+  notifyAsks: true, notifyDone: false, notifyErrors: true, keepAwake: false, lidAwake: true, confirmQuit: false, autoUpdate: false, sendKey: 'mod', threadSize: 'large', threadWidth: 'narrow',
+  gitModel: 'sonnet', gitDraft: true, branchPrefix: 'feat/', worktreesFolder: '/home/sam/worktrees', cleanWorktreesDays: 14,
+  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist' } }, snippets: [{ id: 'abcd', name: 'qa', text: '!npm test' }],
 };
 
 const barePreferences: Bare<Preferences> = {
@@ -110,6 +121,10 @@ const barePreferences: Bare<Preferences> = {
   terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], accountFallback: false, automataAccount: '', defaultAccount: '',
   automataPaused: false, runPermissionMinutes: 0, providerFallback: false, providerFallbackOrder: [], imageAgent: 'off', imageRelay: false,
   cacheTimer: false, cacheTtl: 'auto', cacheLead: 0, cacheCostLimit: 0.5, cacheCostStyle: 'usd',
+  notifyAsks: true, notifyDone: true, notifyErrors: true, keepAwake: true, lidAwake: false, confirmQuit: true, autoUpdate: true, sendKey: 'enter', threadSize: 'medium', threadWidth: 'full',
+  gitModel: 'haiku', gitDraft: false, branchPrefix: 'os/', worktreesFolder: '', cleanWorktreesDays: 0, projectScripts: {}, snippets: [],
+  gitSuggest: false, gitStyle: 'repo', gitRule: '', gitPullRule: '', gitReview: false, gitMerge: '', sessionLayout: 'windows', tabsBySection: false, quietTabs: 0, restoreTabs: false,
+  nextAfterAnswer: false,
 };
 
 const leanPreferences: Partial<Preferences> = {
@@ -211,7 +226,7 @@ const events = {
   ],
   act: [{ k: 'act', who: 'chef', id: 'call-1', tool: 'Bash', detail: 'echo hello' }],
   act_done: [
-    { k: 'act_done', who: 'chef', id: 'call-1', ok: true, output: { lines: ['hello'], total: 1, read: true, image: 'abc.png' }, quiet: true },
+    { k: 'act_done', who: 'chef', id: 'call-1', ok: true, output: { lines: ['hello'], total: 1, read: true, image: 'abc.png', end: ['bye'], tests: { passed: 3, failed: 0 } }, quiet: true },
     { k: 'act_done', who: 'chef', id: 'call-1', ok: false },
     { k: 'act_done', who: 'chef', id: 'call-1', ok: true, output: { lines: [], total: 0 } },
   ],
@@ -229,9 +244,10 @@ const events = {
   shell: [{ k: 'shell', id: 'shell-1', command: 'ls' }],
   shell_done: [{ k: 'shell_done', id: 'shell-1', code: null, output: '', ms: 120, byUser: true }, { k: 'shell_done', id: 'shell-1', code: 0, output: 'app', ms: 12 }],
   files: [
-    { k: 'files', who: 'chef', caption: 'the report', files: [sentFile], generated: { by: 'codex', prompt: 'a cat', width: 512, height: 512, run: 'image-1' } },
+    { k: 'files', who: 'chef', caption: 'the report', files: [sentFile], generated: { by: 'codex', prompt: 'a cat', width: 512, height: 512, run: 'image-1' }, result: { title: 'The button', labels: ['Before'], checks: [{ command: 'npm test', label: 'Tests', status: 'passed', output: { lines: ['1 failed'], total: 40, read: true, image: 'abc.png', end: ['done'], tests: { passed: 2, failed: 1 } }, fixed: true }] } },
     { k: 'files', who: 'chef', files: [bareSentFile] },
     { k: 'files', who: 'chef', files: [], generated: { by: 'codex', prompt: 'a cat' } },
+    { k: 'files', who: 'chef', files: [], result: { title: 'The tests', labels: [], checks: [{ command: 'npm test', status: 'unseen' }, { command: 'npm test', status: 'failed', output: { lines: [], total: 0 } }] } },
   ],
   artifact: [
     { k: 'artifact', who: 'chef', title: 'Page', url: 'https://claude.ai/code/artifact/abc', stored: 'abc.html', bundle: 'abc' },
@@ -242,6 +258,10 @@ const events = {
   note: [{ k: 'note', text: 'The last exchanges.' }],
   branch: [{ k: 'branch', what: 'moved', branch: 'os/alpha', base: 'main', behind: 2 }, { k: 'branch', what: 'merged', branch: 'os/alpha', base: 'main' }],
   state: [{ k: 'state', state: 'closed', reason: 'The server stopped while they were working.' }, { k: 'state', state: 'work' }],
+  checkpoint: [{ k: 'checkpoint', n: 1, turn: 2, files: 3, undo: 1 }, { k: 'checkpoint', n: 1, turn: 2, files: 3 }],
+  cut: [{ k: 'cut', why: 'rewind', from: 3, to: 9, exchanges: 1, files: 2 }, { k: 'cut', why: 'version', from: 3, to: 9 }, { k: 'cut', why: 'retry', from: 3, to: 9 }],
+  uncut: [{ k: 'uncut', of: 12 }],
+  forked: [{ k: 'forked', from: sessionId, name: 'Ana' }],
 } satisfies { [K in OfficeEvent['k']]: Lines<Extract<OfficeEvent, { k: K }>> };
 
 const allEvents: OfficeEvent[] = Object.values(events).flat();
@@ -273,11 +293,103 @@ const browserInputs = {
   text: [{ kind: 'text', text: 'hello' }],
 } satisfies Variants<Sent<'browserInput'>['input'], 'kind'>;
 
+const gitRanges = {
+  branch: [{ kind: 'branch' }], commit: [{ kind: 'commit', sha: commit }], since: [{ kind: 'since', sha: commit }],
+} satisfies Variants<Sent<'gitFiles'>['range'], 'kind'>;
+
+const gitActions = {
+  commit: [
+    { kind: 'commit', root: cwd, message: 'Fix the button.', files: ['a.ts'], push: true, branch: 'fix/button' },
+    { kind: 'commit', root: cwd, message: 'Fix the button.', files: ['a.ts'], push: false },
+  ],
+  push: [{ kind: 'push', root: cwd }],
+  update: [{ kind: 'update', root: cwd, own: true }, { kind: 'update', root: cwd }],
+  discard: [{ kind: 'discard', root: cwd, path: 'a.ts' }],
+  restore: [{ kind: 'restore', root: cwd, undo: 'undo-1' }],
+  suggest: [{ kind: 'suggest', root: cwd, files: ['a.ts'], for: 'commit' }, { kind: 'suggest', root: cwd, files: ['a.ts'], for: 'pullRequest' }],
+  open: [{ kind: 'open', root: cwd, title: 'Fix the button', body: 'How to check it.', draft: true }],
+  settle: [{ kind: 'settle', root: cwd, files: ['a.ts'], own: true }, { kind: 'settle', root: cwd, files: ['a.ts'] }],
+  repair: [{ kind: 'repair', root: cwd, output: '1 failed' }],
+  review: [{ kind: 'review', by: 'codex' }, { kind: 'review' }],
+  fixPoints: [{ kind: 'fixPoints', root: cwd }],
+  passReview: [{ kind: 'passReview', root: cwd }],
+  fly: [{ kind: 'fly', root: cwd, on: true }],
+  flyOption: [{ kind: 'flyOption', root: cwd, option: 'merge', on: true }],
+  seen: [{ kind: 'seen', point: 'p1' }],
+} satisfies Variants<Sent<'gitAct'>['action'], 'kind'>;
+
+const prActions = {
+  mode: [{ kind: 'mode', mode: 'auto' }],
+  option: [{ kind: 'option', option: 'checks', on: false }],
+  triage: [{ kind: 'triage' }],
+  fix: [{ kind: 'fix', items: ['T1'] }],
+  choose: [{ kind: 'choose', item: 'T1', choice: 'a' }],
+  cancelFix: [{ kind: 'cancelFix' }],
+  push: [{ kind: 'push', replies: { T1: 'done' } }],
+  reply: [{ kind: 'reply', thread: 'T1', text: 'done', resolve: true }],
+  rerun: [{ kind: 'rerun', check: 'tests' }],
+  method: [{ kind: 'method', method: 'rebase' }],
+  merge: [{ kind: 'merge', method: 'squash', headSha: commit, title: 'Fix the button', body: 'How to check it.' }, { kind: 'merge', method: 'merge', headSha: commit }],
+  ready: [{ kind: 'ready' }],
+  reopen: [{ kind: 'reopen' }],
+  askReview: [{ kind: 'askReview', login: 'sam' }],
+  review: [{ kind: 'review' }],
+  submitReview: [{ kind: 'submitReview', event: 'REQUEST_CHANGES', body: 'One thing.', points: [{ path: 'a.ts', line: 3, text: 'look' }, { path: 'a.ts', line: null, text: 'look' }], headSha: commit }],
+} satisfies Variants<Sent<'prAct'>['action'], 'kind'>;
+
+const simulatorActions = {
+  start: [{ kind: 'start', udid: 'avd:Pixel', beside: true }, { kind: 'start', udid: 'avd:Pixel' }],
+  copy: [{ kind: 'copy', udid: 'avd:Pixel', beside: true }, { kind: 'copy', udid: 'avd:Pixel' }],
+  rotate: [{ kind: 'rotate', to: 'landscape_left' }, { kind: 'rotate' }],
+  fold: [{ kind: 'fold', to: 'book' }],
+  stop: [{ kind: 'stop' }], home: [{ kind: 'home' }], back: [{ kind: 'back' }], devices: [{ kind: 'devices' }], check: [{ kind: 'check' }], elements: [{ kind: 'elements' }],
+  film: [{ kind: 'film' }], cut: [{ kind: 'cut' }], dropVideo: [{ kind: 'dropVideo' }], lock: [{ kind: 'lock' }], appSwitcher: [{ kind: 'appSwitcher' }],
+  volumeUp: [{ kind: 'volumeUp' }], volumeDown: [{ kind: 'volumeDown' }],
+} satisfies Variants<Sent<'simulator'>['action'], 'kind'>;
+
+const simulatorInputs = {
+  touch: [{ kind: 'touch', type: 'begin', x: 0.5, y: 0.25 }],
+  pinch: [{ kind: 'pinch', type: 'move', x: 0.5, y: 0.25 }],
+  wheel: [{ kind: 'wheel', x: 0.5, y: 0.5, dx: 0, dy: -120 }],
+  key: [{ kind: 'key', key: 'Enter' }],
+  shortcut: [{ kind: 'shortcut', letter: 'a' }],
+  text: [{ kind: 'text', text: 'hello' }],
+} satisfies Variants<Sent<'simulatorInput'>['input'], 'kind'>;
+
+const simulatorAppActions = {
+  look: [{ kind: 'look' }], launch: [{ kind: 'launch' }], reload: [{ kind: 'reload' }], stop: [{ kind: 'stop' }], installed: [{ kind: 'installed' }], pick: [{ kind: 'pick' }],
+  clearLog: [{ kind: 'clearLog' }], readLog: [{ kind: 'readLog' }],
+  choose: [{ kind: 'choose', app: '.:app', configuration: 'Release', relaunch: true }, { kind: 'choose' }],
+  open: [{ kind: 'open', bundleId: 'com.example.app' }], close: [{ kind: 'close', bundleId: 'com.example.app' }], uninstall: [{ kind: 'uninstall', bundleId: 'com.example.app' }],
+  install: [{ kind: 'install', upload: sessionId }],
+} satisfies Variants<Sent<'simulatorApp'>['action'], 'kind'>;
+
+const simulatorSettingsActions = {
+  read: [{ kind: 'read', bundleId: 'com.example.app' }, { kind: 'read' }],
+  appearance: [{ kind: 'appearance', value: 'dark' }],
+  contrast: [{ kind: 'contrast', on: true }],
+  textSize: [{ kind: 'textSize', value: 'accessibility-large' }],
+  place: [{ kind: 'place', place: '48.8566,2.3522' }, { kind: 'place', place: null }],
+  permission: [{ kind: 'permission', bundleId: 'com.example.app', permission: 'photos', answer: 'granted' }],
+  askAgain: [{ kind: 'askAgain', bundleId: 'com.example.app' }],
+  notify: [{ kind: 'notify', bundleId: 'com.example.app', payload: '{"aps":{"alert":"hello"}}' }],
+  open: [{ kind: 'open', url: 'https://example.com/' }],
+  media: [{ kind: 'media', uploads: [upload] }],
+  erase: [{ kind: 'erase' }],
+} satisfies Variants<Sent<'simulatorSettings'>['action'], 'kind'>;
+
+/** one member under three types: a line for each */
+type ServerSignIn = Sent<'serverLogin' | 'serverLoginCancel' | 'serverLogout'>;
+const connectionId = '0123456789abcdef';
+
 const messenger = { name: 'Bot', token: '00000000:made-up-made-up-made-up-made-up-made-up', allSessions: true, markRelayed: true, model: 'haiku' };
 
 type ClientLines = {
-  [T in Exclude<ClientMessage['t'], 'fileAction' | 'browser' | 'browserInput' | 'saveMessenger' | 'findPaths' | 'tune'>]: Lines<Sent<T>>;
-} & {
+  [T in Exclude<ClientMessage['t'], 'fileAction' | 'browser' | 'browserInput' | 'gitFiles' | 'gitAct' | 'prAct' | ServerSignIn['t'] | 'saveMessenger' | 'findPaths' | 'tune'>]: Lines<Sent<T>>;
+} & Variants<ServerSignIn, 't'> & {
+  gitFiles: Sent<'gitFiles'>[];
+  gitAct: Sent<'gitAct'>[];
+  prAct: Sent<'prAct'>[];
   fileAction: Sent<'fileAction'>[];
   browser: Sent<'browser'>[];
   browserInput: Sent<'browserInput'>[];
@@ -355,6 +467,7 @@ const client = {
   directories: [{ t: 'directories', machine: machineId }, { t: 'directories' }],
   duplicate: [{ t: 'duplicate', sessionId }],
   updateClaude: [{ t: 'updateClaude' }],
+  updateAgent: [{ t: 'updateAgent', cli: 'codex' }],
   claudeLogin: [{ t: 'claudeLogin' }],
   addAccount: [{ t: 'addAccount', name: 'Work' }],
   renameAccount: [{ t: 'renameAccount', id: 'work', name: 'Office' }],
@@ -410,7 +523,7 @@ const client = {
   deleteMod: [{ t: 'deleteMod', id: 'sales' }],
   modSeen: [{ t: 'modSeen', id: 'sales' }],
   configureMod: [
-    { t: 'configureMod', id: 'sales', settings: { name: 'Sales', description: 'Today', icon: 'chart', refresh: 300, refreshTrigger: triggerId, env: [{ name: 'API_KEY', value: 'made-up' }] } },
+    { t: 'configureMod', id: 'sales', settings: { name: 'Sales', description: 'Today', icon: 'chart', logo: 'linear', refresh: 300, refreshTrigger: triggerId, env: [{ name: 'API_KEY', value: 'made-up' }] } },
     // the same, without a trigger behind its refresh button
     { t: 'configureMod', id: 'sales', settings: { name: 'Sales', description: '', icon: 'chart', refresh: 0, refreshTrigger: null, env: [] } },
   ],
@@ -479,18 +592,66 @@ const client = {
   terminalInput: [{ t: 'terminalInput', terminalId, data: 'ls\n' }],
   terminalResize: [{ t: 'terminalResize', terminalId, cols: 120, rows: 40 }],
   terminalClose: [{ t: 'terminalClose', terminalId }],
+  tools: [{ t: 'tools', again: true, list: true }, { t: 'tools' }],
+  addTool: [{ t: 'addTool', tool: 'linear', account: 'work' }, { t: 'addTool', tool: 'linear' }],
+  addServer: [{ t: 'addServer', name: 'intranet', url: 'https://mcp.example.com/mcp' }],
+  connection: [{ t: 'connection', id: connectionId, do: 'login' }, { t: 'connection', id: connectionId, do: 'cancel' }, { t: 'connection', id: connectionId, do: 'remove' }],
+  nameConnection: [{ t: 'nameConnection', id: connectionId, label: 'Acme' }],
+  removeServer: [{ t: 'removeServer', name: 'intranet' }],
+  serverLogin: [{ t: 'serverLogin', name: 'intranet', account: 'work' }],
+  serverLoginCancel: [{ t: 'serverLoginCancel', name: 'intranet', account: 'work' }],
+  serverLogout: [{ t: 'serverLogout', name: 'intranet', account: 'work' }],
+  unread: [{ t: 'unread', sessionId }],
+  fork: [{ t: 'fork', sessionId, before: 3 }, { t: 'fork', sessionId, before: null }],
+  previewRewind: [{ t: 'previewRewind', sessionId, before: 3 }],
+  rewind: [{ t: 'rewind', sessionId, before: 3, files: true }],
+  undoRewind: [{ t: 'undoRewind', sessionId }],
+  retry: [{ t: 'retry', sessionId, model: 'opus' }, { t: 'retry', sessionId }],
+  showVersion: [{ t: 'showVersion', sessionId, version: 1 }],
+  git: [{ t: 'git', sessionId }],
+  gitFiles: Object.values(gitRanges).flat().map((range) => ({ t: 'gitFiles' as const, sessionId, root: cwd, range })),
+  gitAct: Object.values(gitActions).flat().map((action) => ({ t: 'gitAct' as const, sessionId, id: 'act-1', action })),
+  pr: [{ t: 'pr', sessionId, url: 'https://github.com/acme/app/pull/12', known: true }, { t: 'pr', sessionId, url: 'https://github.com/acme/app/pull/12' }],
+  prFiles: [{ t: 'prFiles', sessionId, url: 'https://github.com/acme/app/pull/12' }],
+  prAct: Object.values(prActions).flat().map((action) => ({ t: 'prAct' as const, sessionId, url: 'https://github.com/acme/app/pull/12', id: 'act-1', action })),
+  installMod: [{ t: 'installMod', entry: 'jira', another: true }, { t: 'installMod', entry: 'jira' }],
+  updateMod: [{ t: 'updateMod', id: 'sales' }],
+  connectMod: [{ t: 'connectMod', id: 'sales', env: [{ name: 'API_KEY', value: 'made-up' }] }, { t: 'connectMod', id: 'sales', connection: connectionId }],
+  disconnectMod: [{ t: 'disconnectMod', id: 'sales' }],
+  modCall: [{ t: 'modCall', id: 'sales', call: 'call-1', operation: 'search', args: { query: 'checkout', limit: 10 } }],
+  linkTriggerKeys: [{ t: 'linkTriggerKeys', id: triggerId, keys: ['key-1'] }],
+  computerForget: [{ t: 'computerForget', bundleId: 'com.example.app' }],
+  simulator: [
+    { t: 'simulator', sessionId, action: simulatorActions.start[0], all: true }, { t: 'simulator', sessionId, action: simulatorActions.start[1] },
+    ...Object.values(simulatorActions).flat().map((action) => ({ t: 'simulator' as const, sessionId, action })),
+  ],
+  simulatorInput: [
+    { t: 'simulatorInput', sessionId, input: simulatorInputs.touch[0], all: true }, { t: 'simulatorInput', sessionId, input: simulatorInputs.touch[0] },
+    ...Object.values(simulatorInputs).flat().map((input) => ({ t: 'simulatorInput' as const, sessionId, input })),
+  ],
+  simulatorApp: [
+    { t: 'simulatorApp', sessionId, action: simulatorAppActions.choose[0] }, { t: 'simulatorApp', sessionId, action: simulatorAppActions.choose[1] },
+    ...Object.values(simulatorAppActions).flat().map((action) => ({ t: 'simulatorApp' as const, sessionId, action })),
+  ],
+  simulatorSettings: [
+    { t: 'simulatorSettings', sessionId, action: simulatorSettingsActions.read[0] }, { t: 'simulatorSettings', sessionId, action: simulatorSettingsActions.read[1] },
+    ...Object.values(simulatorSettingsActions).flat().map((action) => ({ t: 'simulatorSettings' as const, sessionId, action })),
+  ],
 } satisfies ClientLines;
 
 // ── What the server says ────────────────────────────────────────────────────
 
 const fullSession: Full<SessionInfo> = {
-  machine: machineId, ref: 'ref-1', id: sessionId, name: 'Alpha', cwd, model: 'opus', activeModel: 'claude-opus-5', forkOf: otherId, claudeVersion: '2.1.337', compacting: 'auto',
+  machine: machineId, ref: 'ref-1', id: sessionId, name: 'Alpha', cwd, model: 'opus', activeModel: 'claude-opus-5', forkOf: otherId, forkAt: 'message-1', claudeVersion: '2.1.337', compacting: 'auto',
+  signedOut: true, unread: true, checkpointFrom: 2, leftConversations: [otherId], filesMovedOn: true,
+  rewound: { cut: 7, place: { conversationId: otherId, forkOf: otherId, forkAt: 'message-1', resumable: true }, checkpoint: 2 },
+  versions: { shown: 1, list: [{ from: 1, to: 4, model: 'opus', place: { conversationId: otherId, forkOf: otherId, forkAt: 'message-1', resumable: false }, cut: 9, checkpoint: 1 }] },
   quietFrom: 3, effort: 'high', ultracode: true, fastMode: true, fastModeBlocked: 'cooldown', permissionMode: 'auto', introducedAs: 'Alpha', tags: ['Pro'], suggestedTag: 'Shop',
   title: 'The checkout button', titleDraft: true, named: true, untrusted: true, pending: [{ id: 'pending-1', text: 'A key to give', since: at }], dismissedPending: ['An old line'],
   git: { dirty: 1, unpushed: 2, noUpstream: true, branch: 'os/alpha' },
   pullRequests: [{
     forge: 'github', host: 'github.com', repo: 'acme/app', number: 12, url: 'https://github.com/acme/app/pull/12', title: 'Fix the button', state: 'open', base: 'main', head: 'fix/button',
-    checks: 'failure', review: 'changes_requested', headSha: commit, changesAt: '2027-01-15T10:00:00Z', watched: true, checkedAt: at,
+    checks: 'failure', review: 'changes_requested', conflicts: true, headSha: commit, changesAt: '2027-01-15T10:00:00Z', watched: true, checkedAt: at,
   }],
   repo: { root: cwd, main: cwd, branch: 'main' }, firstMessage: 'Fix the button.', manual: { tags: true, section: true, added: ['Pro'], removed: ['Old'] }, autoTag: 'Shop', resting: true,
   queued: [{ id: 'queued-1', text: 'And the tests.', images: 1, files: 2, handoff: 'claude', relay: { from: 'codex', since: 4 }, quiet: true }],
@@ -528,7 +689,7 @@ const leanSession: SessionInfo = {
   background: [{ id: 'task-2', description: 'npm test' }], cache: { requests: [{ at, model: 'claude-opus-5', read: 0, write: 0, uncached: 0, output: 0 }], totals: { requests: 1, read: 0, write: 0, uncached: 0, output: 0, rebuilds: 0, rebuildUsd: 0 } },
   chrome: { url: 'https://example.com/', title: 'Example', at }, agentOptions: [{ id: 'effort', name: 'Effort', current: 'high', values: [{ id: 'high', name: 'High' }] }], commands: [{ name: 'clear' }],
   limitOrigin: { agent: 'codex' }, worktree: { branch: 'os/beta', base: 'main', root: `${cwd}/.claude/worktrees/beta`, mainRoot: cwd, home: cwd }, trigger: { id: triggerId, name: 'Nightly' },
-  team: { runId: teamId, teamId, name: 'Build', member: 'lead' },
+  team: { runId: teamId, teamId, name: 'Build', member: 'lead' }, rewound: { cut: 1, place: { resumable: false } }, versions: { shown: 0, list: [{ from: 1, to: 2, model: '', place: { resumable: false } }] },
 };
 /** the other ways a merge stands on a branch */
 const mergeSessions: SessionInfo[] = ([
@@ -548,7 +709,7 @@ const browserState = {
   tabs: [{ id: 'tab-1', url: 'https://example.com/', title: 'Example' }], active: 'tab-1', format: 'desktop' as const, size: { width: 1280, height: 720 }, pointer: { x: 10, y: 20, clicks: 1 }, typing: true,
 };
 const mod = {
-  name: 'Sales', description: 'Today', icon: 'chart' as const, width: 380, height: 320, draft: false, refresh: 300, env: [{ name: 'API_KEY', label: 'The key' }], trigger: triggerId,
+  name: 'Sales', description: 'Today', icon: 'chart' as const, width: 380, height: 320, draft: false, refresh: 300, env: [{ name: 'API_KEY', label: 'The key', url: 'https://example.com/keys', example: 'sk-123', plain: true as const }], trigger: triggerId,
   pipeline: teamId, refreshTrigger: triggerId, id: 'sales', folder: '/home/sam/.open-space/mods/sales', url: 'http://sales.localhost:4849/', version: 3, unread: true, dataAt: at, envSet: ['API_KEY'],
   logo: 'github', catalog: { id: 'sales', version: 2 }, connection: 'jira' as const, addedAt: at, opened: true, uses: 'gh', connected: true,
   making: { request: 'Today’s sales', at, written: false }, madeIn: 40_000,
@@ -556,10 +717,10 @@ const mod = {
 /** a mod Atrium ships, told once at the start */
 const catalogMod = {
   id: 'jira', version: 1, name: { fr: 'Jira', en: 'Jira' }, description: { fr: 'Les tickets', en: 'The tickets' }, icon: 'ticket' as const, width: 900, height: 600, refresh: 300, connection: 'jira' as const,
-  env: [{ name: 'JIRA_SITE', label: { fr: 'Adresse', en: 'Address' }, url: 'https://example.com/keys', example: 'acme.atlassian.net', plain: true }],
+  env: [{ name: 'JIRA_SITE', label: { fr: 'Adresse', en: 'Address' }, url: 'https://example.com/keys', example: 'acme.atlassian.net', plain: true as const }],
 };
 const computer = {
-  on: true, phase: 'waiting' as const, app: { bundleId: 'com.example.app', name: 'Example' }, card: { id: 'card-1', app: { bundleId: 'com.example.app', name: 'Example' }, once: true, reason: 'new' as const },
+  on: true, phase: 'waiting' as const, app: { bundleId: 'com.example.app', name: 'Example' }, card: { id: 'card-1', app: { bundleId: 'com.example.app', name: 'Example' }, once: true, always: true, asked: { kind: 'open' as const }, reason: 'new' as const },
   holder: sessionId, hidden: 'password' as const, missing: ['screen' as const], host: 'Atrium', failure: 'The driver stopped.',
 };
 const deviceScope = { messages: ['send' as const, 'log' as const], preferences: ['language' as const], full: true as const };
@@ -571,6 +732,90 @@ const trigger = { ...fullTrigger, id: triggerId, token: 'made-up', createdAt: at
 const bot = { id: botId, kind: 'telegram' as const, name: 'Bot', username: 'made_up_bot', linked: true, linkCode: '123456', allSessions: true, markRelayed: true, model: 'haiku', problem: 'network' as const };
 const script = { code: 0, ms: 120, output: 'ok', timedOut: true as const, stopped: true as const };
 const team = { ...fullTeam, id: teamId, createdAt: at };
+
+// ── Git, tools and the simulator ──
+
+const gitFile: Full<GitFile> = { path: 'a.ts', status: 'conflict', added: 1, removed: 0, patch: '@@', binary: true, truncated: true, mine: true, by: 'Ana' };
+const bareGitFile: Bare<GitFile> = { path: 'a.ts', status: 'modified', added: 1, removed: 0, patch: '', mine: false };
+const pilotOptions = { review: true, checks: true, comments: false, conflicts: true, merge: false };
+const point = { id: 'p1', path: 'a.ts', line: null, text: 'look', root: cwd };
+
+const gitState: Full<GitState> = {
+  repos: [{
+    root: cwd, name: 'app', branch: 'fix/button', base: 'main', onBase: false, behind: 1, unpushed: 1, published: true, remote: { host: 'github.com', repo: 'acme/app' },
+    operation: 'cherry-pick', files: [gitFile], more: 0, commits: [{ sha: commit, subject: 'Fix the button', author: 'Sam', at, pushed: false }], reviewed: 'fixed',
+    flight: { options: pilotOptions, step: 'review', attempts: 1, costUsd: 0.5, stopped: 'budget', problem: 'Too long.' }, options: pilotOptions,
+  }],
+  outside: ['/tmp/a.txt'], points: [point], reviewing: false, fixing: true,
+};
+const bareGitState: Bare<GitState> = {
+  repos: [{ root: cwd, name: 'app', branch: null, base: null, onBase: true, behind: 0, unpushed: 0, published: false, files: [bareGitFile], more: 2, commits: [] }],
+  outside: [], points: [{ id: 'p1', path: 'a.ts', line: 3, text: 'look' }], reviewing: true,
+};
+const leanGitState: GitState = { ...bareGitState, repos: [{ ...bareGitState.repos[0]!, flight: { options: pilotOptions, attempts: 0, costUsd: 0 } }] };
+
+const prDetail: Full<PrDetail> = {
+  url: 'https://github.com/acme/app/pull/12', number: 12, host: 'github.com', repo: 'acme/app', title: 'Fix the button', body: 'How to check it.', state: 'open', author: 'sam', viewer: 'sam',
+  mine: true, canWrite: true, base: 'main', head: 'fix/button', headSha: commit, conflicts: false, moved: true, computing: false, held: false, needsReview: true,
+  checks: [{ name: 'tests', state: 'skipped', url: 'https://example.com/check/1', job: '1', run: '2', redOnBase: true }],
+  threads: [{ id: 'T1', path: 'a.ts', line: 3, side: 'old', resolved: false, outdated: true, trusted: true, url: 'https://example.com/thread/1', comments: [{ id: 1, author: 'robin', bot: true, body: 'Look.', at }] }],
+  reviewers: [{ login: 'robin', state: 'changes_requested' }], methods: ['squash', 'merge', 'rebase'], added: 1, removed: 2, files: 3, root: cwd, readAt: at,
+};
+const barePrDetail: Bare<PrDetail> = {
+  url: 'https://github.com/acme/app/pull/12', number: 12, host: 'github.com', repo: 'acme/app', title: 'Fix the button', body: '', state: 'draft', author: 'sam', viewer: 'sam',
+  mine: false, canWrite: false, base: 'main', head: 'fix/button', headSha: commit, conflicts: true, computing: true, held: true, needsReview: false,
+  checks: [{ name: 'tests', state: 'pending' }], threads: [{ id: 'T1', path: '', line: null, side: 'new', resolved: true, trusted: false, comments: [{ id: 1, author: 'robin', body: 'Look.', at }] }],
+  reviewers: [], methods: [], added: 0, removed: 0, files: 0, root: null, readAt: at,
+};
+const prPilot: Full<PrPilot> = {
+  mode: 'auto', options: pilotOptions, attempts: 1, costUsd: 0.5, stopped: 'moved', problem: 'Someone else pushed.',
+  verdicts: { T1: { verdict: 'ask', title: 'Which one?', reason: 'Two ways.', reply: 'Which?', options: ['a'], heard: 1 } }, choices: { T1: 'a' }, busy: 'triage',
+  fix: { status: 'ready', items: ['T1'], from: commit, at, replies: { T1: 'done' }, commits: [commit], files: 1, auto: true },
+  points: [point], heads: [commit], method: 'rebase', toldReady: commit,
+};
+const barePrPilot: Bare<PrPilot> = { mode: 'manual', options: pilotOptions, attempts: 0, costUsd: 0, verdicts: { T1: { verdict: 'fix', heard: 1 } }, choices: {}, heads: [] };
+const leanPrPilot: PrPilot = { ...barePrPilot, fix: { status: 'working', items: [], from: commit, at, replies: {} }, points: [{ id: 'p1', path: 'a.ts', line: 3, text: 'look' }] };
+
+const toolsState: Full<ToolsState> = {
+  servers: [{ name: 'linear', kind: 'remote', tool: 'linear', logo: 'linear', keyed: true, accounts: { '': { status: null, busy: 'login', problem: 'noSignIn' } } }],
+  connected: [{ name: 'linear', tool: 'linear', logo: 'linear', connections: [{ id: connectionId, label: 'Acme', status: 'signedOut', problem: 'keyNeeded', place: 'example.com', waiting: { link: null } }] }],
+  working: ['intranet'],
+};
+const bareToolsState: Bare<ToolsState> = {
+  servers: [{ name: 'intranet', kind: 'local', tool: null, accounts: { work: { status: 'connected' } } }],
+  connected: [{ name: 'intranet', tool: null, connections: [{ id: connectionId, label: '', status: 'connected' }] }], working: [],
+};
+
+const simulator: Full<SimulatorState> = {
+  udid: 'avd:Pixel', name: 'Pixel', version: 'Android 16', platform: 'android', family: 'iphone', phase: 'failed', step: 'boot', since: at, owned: true,
+  failure: { reason: 'timeout', detail: 'No answer.' }, orientation: 'landscape_left', fold: 'book', size: { width: 1080, height: 2400 }, pointer: { x: 0.5, y: 0.5, touches: 1 },
+  act: 'screenshot', film: { phase: 'ending', since: at }, video: { id: 'video-1', ms: 1200, size: 1024 },
+};
+const bareSimulator: Bare<SimulatorState> = {
+  udid: 'avd:Pixel', name: 'Pixel', version: 'Android 16', family: 'ipad', phase: 'starting', step: 'picture', since: at, owned: false, orientation: 'portrait',
+  size: null, pointer: null, act: null, film: null, video: null,
+};
+
+const simulatorApp: Full<SimulatorApp> = {
+  apps: [{ id: '.:app', name: 'app', kind: 'react-native' }], chosen: '.:app', configuration: 'Release', bundleId: 'com.example.app', relaunch: true, outdated: false,
+  phase: 'launching', step: 'pods', file: 'a.swift', since: at, built: 2, usual: { ms: 1000, built: 2, whole: true }, took: 0, failure: 'modules',
+  errors: [{ file: 'a.swift', line: 1, message: 'Missing.', code: 'E1' }], output: 'failed', metro: 'theirs', beside: { 'avd:Pixel': 'crashed' }, warned: 0, failed: 0,
+};
+const bareSimulatorApp: Bare<SimulatorApp> = {
+  apps: [], chosen: null, configuration: 'Debug', bundleId: null, relaunch: false, outdated: true, phase: 'idle', step: null, file: '', since: at, took: 0, failure: null,
+  errors: [], output: '', metro: null, beside: {}, warned: 0, failed: 0,
+};
+
+const simulatorSettings: Full<SimulatorSettings> = {
+  appearance: 'dark', contrast: true, textSize: 'accessibility-large', sizes: ['small', 'large'], place: 'City Run', bundleId: 'com.example.app',
+  permissions: {
+    photos: 'granted', location: 'denied', contacts: 'ask', calendar: 'ask', reminders: 'ask', microphone: 'ask', motion: 'ask', 'media-library': 'ask', camera: 'granted',
+    notifications: 'denied',
+  },
+};
+const bareSimulatorSettings: Bare<SimulatorSettings> = { appearance: null, contrast: null, textSize: null, place: null, bundleId: null, permissions: null };
+
+const element = { type: 'Button', role: 'button', label: 'Go', value: '', named: true, enabled: true, x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
 
 type Tab = Extract<Said<'terminalOpened'>, { terminalId: string }>;
 
@@ -613,8 +858,7 @@ const claudeUpdates = {
 } satisfies Variants<Said<'claudeUpdate'>['update'], 'state'>;
 
 const hello: Full<Said<'hello'>> = {
-  // spread: the page's own type of hello gains it with the page
-  ...{ modCatalog: [catalogMod], simulators: {}, simulatorApps: {}, simulatorSupport: 'ready', androidSupport: 'ready', iosFolders: [cwd] },
+  modCatalog: [catalogMod], simulators: { [sessionId]: simulator }, simulatorApps: { [sessionId]: simulatorApp }, simulatorSupport: 'ready', androidSupport: 'ready', iosFolders: [cwd],
   t: 'hello', machine: machineId, claude, roots: ['/home/sam/work'], sessions: [fullSession, bareSession, ...mergeSessions] as Full<SessionInfo>[], commands: [slash],
   folderCommands: { [cwd]: [slash] }, models: [model], quota, build: 'build-1', absence: { from: at, to: at }, activeAt: at, capabilities: ['made-up'], crew, preferences: fullPreferences,
   onboarded: true, rootsLocked: false, claudeDefaults, appUpdate: { state: 'ready', version: '2.8.0' }, workerStatus: { codex: 'ready', gemini: 'signedOut' }, workerDetails,
@@ -633,12 +877,13 @@ const leanHello: Said<'hello'> = {
   quota: bareQuota, crew: [{ name: 'Robin' }], workerDetails: { codex: { models: [], limits: [] } }, limitQuestions: [{ id: 'limit-2', account: '', direction: 'back', resetsAt: null, sessions: [] }],
   machines: [{ id: machineId, name: 'Box', state: 'offline', sessions: [] }], computers: { [sessionId]: { on: false, phase: 'off', app: null, card: null, holder: null, hidden: null, missing: [], host: 'Atrium' } },
   device: { id: deviceId, name: 'Phone', scope: { messages: [], preferences: [] } },
+  simulators: { [sessionId]: bareSimulator }, simulatorApps: { [sessionId]: bareSimulatorApp }, modCatalog: [],
   // a linked device never sees the line that launches an added agent
   preferences: { ...barePreferences, agents: [{ id: 'acp-acme', name: 'Acme', on: true, model: '' }] },
 };
 
 const account = {
-  loggedIn: true, email: 'sam@example.com', org: 'Acme', orgId: 'org-1', plan: 'max', via: 'claude.ai', busy: 'login' as const, failed: 'No network.',
+  loggedIn: true, email: 'sam@example.com', org: 'Acme', orgId: 'org-1', plan: 'max', via: 'claude.ai', signedInUntil: '2027-01-01', busy: 'login' as const, failed: 'No network.',
 };
 const api = { provider: 'bedrock' as const, url: '', region: 'us-east-1', models: { opus: 'big', sonnet: 'medium', haiku: 'small' }, budget: 20 };
 const conversation = { id: otherId, title: 'The button', preview: 'Fix the button.', updatedAt: at, name: 'Alpha', tags: ['Pro'], archived: true, match: { text: 'the button', start: 4, length: 6 } };
@@ -683,7 +928,7 @@ const server = {
     { t: 'preferences', preferences: barePreferences, roots: [], onboarded: false, claudeDefaults: { current: {}, outputStyles: [] } },
   ],
   rootSuggestions: [{ t: 'rootSuggestions', machine: machineId, suggestions: [{ path: '/home/sam/work', projects: 3 }] }, { t: 'rootSuggestions', suggestions: [{ path: '/', projects: -1 }] }],
-  setup: [{ t: 'setup', machine: machineId, git: '2.50.0' }, { t: 'setup', git: null }],
+  setup: [{ t: 'setup', machine: machineId, git: '2.50.0', agents: { codex: { version: '1.2.3', updates: true } } }, { t: 'setup', git: null }],
   forges: [
     { t: 'forges', machine: machineId, forges: [{ forge: 'github', cli: 'gh', version: '2.105.0', accounts: [{ host: 'github.com', user: 'sam' }], error: 'signed out' }] },
     { t: 'forges', forges: [{ forge: 'gitea', cli: 'gt', accounts: [] }] },
@@ -734,11 +979,15 @@ const server = {
   directories: [{ t: 'directories', machine: machineId, directories: [cwd] }, { t: 'directories', directories: [] }],
   claude: [{ t: 'claude', machine: machineId, claude }, { t: 'claude', claude: { found: false } }],
   claudeUpdate: Object.values(claudeUpdates).flat().map((update, index) => ({ t: 'claudeUpdate' as const, ...(index === 0 ? { machine: machineId } : {}), update })),
+  agentUpdate: [
+    { t: 'agentUpdate', machine: machineId, cli: 'codex', update: { state: 'updated', from: '1.2.3', version: '1.3.0' } },
+    { t: 'agentUpdate', cli: 'codex', update: { state: 'checking' } },
+  ],
   claudeAccount: [{ t: 'claudeAccount', machine: machineId, account }, { t: 'claudeAccount', account: { loggedIn: false } }],
   accounts: [
     {
       t: 'accounts', machine: machineId,
-      accounts: [{ ...account, id: 'work', name: 'Work', quota, api, spent: 3.5, uncounted: ['some-model'], pinnedEmail: 'sam@example.com', color: 'violet' }],
+      accounts: [{ ...account, expired: true as const, id: 'work', name: 'Work', quota, api, spent: 3.5, uncounted: ['some-model'], pinnedEmail: 'sam@example.com', color: 'violet' }],
     },
     { t: 'accounts', accounts: [{ loggedIn: false, id: '', name: 'Main', quota: bareQuota }] },
   ],
@@ -778,7 +1027,7 @@ const server = {
       state: {
         triggers: [trigger],
         runs: [{ id: 'fire-1', triggerId, at, source: 'webhook', outcome: 'started', sessionId, error: 'No place.', end: 'capped', told: true, places: 8, script, times: 2 }],
-        messengers: [bot], keys: { [triggerId]: ['API_KEY'] }, hookBase: 'http://127.0.0.1:4849/hooks', hooksPort: 4849, externalMcp: 'http://127.0.0.1:4848/mcp/external/made-up',
+        messengers: [bot], keys: { [triggerId]: ['API_KEY'] }, links: { [triggerId]: [{ name: 'API_KEY', scope: 'project', project: cwd, problem: 'otherProject' }] }, projects: { [triggerId]: cwd }, hookBase: 'http://127.0.0.1:4849/hooks', hooksPort: 4849, externalMcp: 'http://127.0.0.1:4848/mcp/external/made-up',
         history: {
           [triggerId]: [
             { at, by: { kind: 'session', name: 'Alpha' }, input: fullTrigger }, { at, by: { kind: 'messenger', name: 'Bot' }, input: fullTrigger },
@@ -788,12 +1037,12 @@ const server = {
         deleted: [{ at, by: { kind: 'page' }, trigger: { ...fullTrigger, id: 'trigger02', createdAt: at } }],
       },
     },
-    { t: 'triggers', state: { triggers: [], runs: [{ id: 'fire-2', triggerId, at, source: 'cron', outcome: 'skipped' }], messengers: [], keys: {}, hookBase: '', hooksPort: null, externalMcp: null, history: {}, deleted: [] } },
+    { t: 'triggers', state: { triggers: [], runs: [{ id: 'fire-2', triggerId, at, source: 'cron', outcome: 'skipped' }], messengers: [], keys: {}, links: {}, projects: {}, hookBase: '', hooksPort: null, externalMcp: null, history: {}, deleted: [] } },
     {
       t: 'triggers',
       state: {
         triggers: [{ ...leanTrigger, id: 'trigger03', token: 'made-up', createdAt: at }], runs: [{ id: 'fire-3', triggerId, at, source: 'manual', outcome: 'script', script: { code: null, ms: 0, output: '' } }],
-        messengers: [], keys: {}, hookBase: '', hooksPort: null, externalMcp: null, history: {}, deleted: [],
+        messengers: [], keys: {}, links: { [triggerId]: [{ name: 'API_KEY', scope: 'all' }] }, projects: {}, hookBase: '', hooksPort: null, externalMcp: null, history: {}, deleted: [],
       },
     },
   ],
@@ -804,13 +1053,18 @@ const server = {
         teams: [team],
         runs: [{
           id: teamId, teamId, teamName: 'Build', leadName: 'Robin', at, task: 'Fix the button.', leadSessionId: sessionId, account: 'work', spawned: 'close',
-          members: [{ memberId: 'm2', name: 'Kim', step: 'blocked', sessionId: otherId, approved: true, error: 'No place.', sentBack: 1, returnTo: 'lead', takesBack: ['m1'], blocked: ['A key to give'], verdict: 'ko', reason: 'Red tests.', readyAt: at, startedAt: at, late: true, nudged: true, script }],
+          members: [{ memberId: 'm2', name: 'Kim', step: 'blocked', sessionId: otherId, approved: true, error: 'No place.', sentBack: 1, blockedAgain: true, returnTo: 'lead', takesBack: ['m1'], blocked: ['A key to give'], verdict: 'ko', reason: 'Red tests.', readyAt: at, startedAt: at, late: true, nudged: true, script }],
           error: 'No folder.', ended: true, reopened: true, auto: true, halted: true, cut: ['lead'],
           crew: {
             cwd, permissionMode: 'auto', language: 'en', lead, members: members as Full<TeamMember>[],
             agents: { m2: { role: 'developer', prompt: 'Build.', skills: ['deploy'], model: 'opus', effort: 'high' } },
           },
-          feed: [{ id: 1, at, kind: 'say', from: 'm2', text: 'Done.', members: ['m3'], files: [sentFile] }],
+          feed: [{
+            id: 1, at, kind: 'say', from: 'm2', text: 'Done.', members: ['m3'], files: [sentFile],
+            result: { title: 'The button', labels: ['Before'], checks: [{ command: 'npm test', label: 'Tests', status: 'passed', output: { lines: ['ok'], total: 1, read: true, image: 'abc.png', end: ['done'], tests: { passed: 3, failed: 0 } }, fixed: true }] },
+            generated: { by: 'codex', prompt: 'a cat', width: 512, height: 512, run: 'image-1' }, page: { title: 'Page', url: 'https://claude.ai/code/artifact/abc', stored: 'abc.html', bundle: 'abc' },
+            images: ['abc.png'], uploads: [{ id: upload, name: 'notes.txt', size: 12 }], cut: true,
+          }],
           replyDue: ['m2'], spoke: ['m2'], updated: ['m2'], askedBy: { m2: 'lead' }, chatter: 2, tags: ['Shop'], manual: { tags: true, section: true, added: ['Shop'], removed: ['Old'] },
         }],
       },
@@ -820,7 +1074,7 @@ const server = {
       t: 'teams',
       state: {
         teams: [{ ...leanTeam, id: 'team0002', createdAt: at }],
-        runs: [{ id: 'team0002', teamId: 'team0002', teamName: 'Small', at, task: '', members: [{ memberId: 'm1', step: 'failed', script: { code: 1, ms: 5, output: '' } }], feed: [{ id: 1, at, kind: 'halted' }], manual: {} }],
+        runs: [{ id: 'team0002', teamId: 'team0002', teamName: 'Small', at, task: '', members: [{ memberId: 'm1', step: 'failed', script: { code: 1, ms: 5, output: '' } }], feed: [{ id: 1, at, kind: 'halted' }, { id: 2, at, kind: 'say', result: { title: 'The tests', labels: [], checks: [{ command: 'npm test', status: 'stale', output: { lines: [], total: 0 } }] }, generated: { by: 'codex', prompt: 'a cat' } }], manual: {} }],
       },
     },
   ],
@@ -829,7 +1083,7 @@ const server = {
     {
       t: 'keys', machine: machineId,
       state: {
-        storage: 'keychain', keys: [{ id: 'key-1', name: 'API_KEY', scope: 'project', owner: cwd, usedIn: ['app'], lastUsed: { at, by: 'Alpha' } }],
+        storage: 'keychain', keys: [{ id: 'key-1', name: 'API_KEY', scope: 'project', owner: cwd, usedIn: ['app'], triggers: [triggerId], unreadable: true, lastUsed: { at, by: 'Alpha' } }],
         trashedMods: { sales: 'Sales' }, unreachable: { triggers: { [triggerId]: ['API_KEY'] }, mods: { sales: ['API_KEY'] } },
       },
     },
@@ -866,7 +1120,7 @@ const server = {
   modCreated: [{ t: 'modCreated', machine: machineId, id: 'sales', sessionId }, { t: 'modCreated', id: 'sales', sessionId }],
   modEnv: [{ t: 'modEnv', machine: machineId, id: 'sales', env: { API_KEY: 'made-up' } }, { t: 'modEnv', id: 'sales', env: {} }],
   modStore: [{ t: 'modStore', machine: machineId, id: 'sales', name: 'totals', value: { today: 3 } }, { t: 'modStore', id: 'sales', name: 'totals', value: null }],
-  toast: [{ t: 'toast', machine: machineId, kind: 'error', text: 'No such folder.', ref: 'ref-1' }, { t: 'toast', kind: 'info', text: 'Saved.' }],
+  toast: [{ t: 'toast', machine: machineId, kind: 'error', text: 'No such folder.', ref: 'ref-1', back: [{ sessionId, text: 'hello' }] }, { t: 'toast', kind: 'info', text: 'Saved.' }],
   logs: [{ t: 'logs', machine: machineId, entries: [{ at, level: 'error', source: 'server', text: 'It failed.' }], cleared: true }, { t: 'logs', entries: [] }],
   logEntry: [{ t: 'logEntry', machine: machineId, entry: { at, level: 'info', source: 'toast', text: 'Saved.' } }, { t: 'logEntry', entry: { at, level: 'info', source: 'toast', text: 'Saved.' } }],
   browser: [{ t: 'browser', machine: machineId, sessionId, lane: 1, browser: browserState }, { t: 'browser', sessionId, lane: 0, browser: null }],
@@ -889,6 +1143,68 @@ const server = {
     { t: 'places', machine: machineId, live: 8, max: 8, shared: 4, locked: true, memory: 16_000_000_000, waiting: [{ title: 'Nightly', since: at }] },
     { t: 'places', live: 0, max: 8, shared: 4, locked: false, memory: 16_000_000_000, waiting: [] },
   ],
+  machineCut: [{ t: 'machineCut', machine: machineId, id: machineId }, { t: 'machineCut', id: machineId }],
+  tools: [{ t: 'tools', machine: machineId, state: toolsState }, { t: 'tools', state: bareToolsState }],
+  git: [{ t: 'git', machine: machineId, sessionId, state: gitState }, { t: 'git', sessionId, state: bareGitState }, { t: 'git', sessionId, state: leanGitState }],
+  gitStale: [{ t: 'gitStale', machine: machineId, sessionId }, { t: 'gitStale', sessionId }],
+  gitFiles: [
+    { t: 'gitFiles', machine: machineId, sessionId, root: cwd, range: { kind: 'commit', sha: commit }, files: [gitFile] },
+    { t: 'gitFiles', sessionId, root: cwd, range: { kind: 'branch' }, files: [bareGitFile] },
+  ],
+  gitDone: [
+    { t: 'gitDone', machine: machineId, id: 'act-1', outcome: { ok: true, undo: 'undo-1', text: 'Fix the button.', title: 'Fix the button', url: 'https://github.com/acme/app/pull/12' } },
+    { t: 'gitDone', id: 'act-1', outcome: { ok: true } },
+    { t: 'gitDone', id: 'act-1', outcome: { ok: false, why: 'The hook refused.', refused: 'push', conflict: ['a.ts'] } },
+    { t: 'gitDone', id: 'act-1', outcome: { ok: false, why: 'No remote.' } },
+  ],
+  pr: [
+    { t: 'pr', machine: machineId, sessionId, url: prDetail.url, detail: prDetail, pilot: prPilot, error: 'Not read again.' },
+    { t: 'pr', sessionId, url: prDetail.url, pilot: barePrPilot },
+    { t: 'pr', sessionId, url: prDetail.url, detail: barePrDetail, pilot: leanPrPilot },
+  ],
+  prFiles: [
+    { t: 'prFiles', machine: machineId, sessionId, url: prDetail.url, files: [gitFile], error: 'Cut short.' },
+    { t: 'prFiles', sessionId, url: prDetail.url, files: [bareGitFile] },
+  ],
+  modAnswer: [
+    { t: 'modAnswer', machine: machineId, call: 'call-1', answer: { ok: true, value: [1] } },
+    { t: 'modAnswer', call: 'call-1', answer: { ok: false, reason: 'failed', message: 'No answer.' } },
+    { t: 'modAnswer', call: 'call-1', answer: { ok: false, reason: 'disconnected', message: 'Connect it again.', fields: ['summary'] } },
+  ],
+  rewindPreview: [
+    { t: 'rewindPreview', machine: machineId, sessionId, before: 3, exchanges: 2, files: null, why: 'No checkpoint.' },
+    { t: 'rewindPreview', sessionId, before: 3, exchanges: 1, files: ['a.ts'] },
+  ],
+  simulator: [
+    { t: 'simulator', machine: machineId, sessionId, simulator },
+    { t: 'simulator', sessionId, simulator: bareSimulator },
+    { t: 'simulator', sessionId, simulator: null },
+  ],
+  simulatorDevices: [
+    { t: 'simulatorDevices', machine: machineId, devices: [{ udid: 'avd:Pixel', name: 'Pixel', version: 'Android 16', platform: 'android', family: 'ipad', broken: 'No image.', booted: true, sessionId, last: false }] },
+    { t: 'simulatorDevices', devices: [{ udid: 'avd:Pixel', name: 'Pixel', version: 'Android 16', family: 'iphone', booted: false, sessionId: null, last: true }] },
+  ],
+  simulatorElements: [
+    { t: 'simulatorElements', machine: machineId, sessionId, udid: 'avd:Pixel', elements: [element] },
+    { t: 'simulatorElements', sessionId, udid: 'avd:Pixel', elements: null },
+  ],
+  simulatorSupport: [{ t: 'simulatorSupport', machine: machineId, support: 'intel' }, { t: 'simulatorSupport', support: 'ready' }],
+  androidSupport: [{ t: 'androidSupport', machine: machineId, support: 'noEmulator' }, { t: 'androidSupport', support: 'noSdk' }],
+  simulatorApp: [
+    { t: 'simulatorApp', machine: machineId, sessionId, app: simulatorApp },
+    { t: 'simulatorApp', sessionId, app: bareSimulatorApp },
+    { t: 'simulatorApp', sessionId, app: null },
+  ],
+  simulatorSettings: [{ t: 'simulatorSettings', machine: machineId, sessionId, settings: simulatorSettings }, { t: 'simulatorSettings', sessionId, settings: bareSimulatorSettings }],
+  simulatorLog: [
+    { t: 'simulatorLog', machine: machineId, sessionId, entries: [{ n: 1, at, level: 'warn', text: 'Slow.' }], cleared: false },
+    { t: 'simulatorLog', sessionId, entries: [], cleared: true },
+  ],
+  installedApps: [
+    { t: 'installedApps', machine: machineId, sessionId, apps: [{ bundleId: 'com.example.app', name: 'Example', version: '1.0', own: true, running: false }] },
+    { t: 'installedApps', sessionId, apps: [] },
+  ],
+  iosFolders: [{ t: 'iosFolders', machine: machineId, folders: [cwd] }, { t: 'iosFolders', folders: [] }],
 } satisfies ServerLines;
 
 // A member told apart from another by more than its `t` still needs a line of its own.

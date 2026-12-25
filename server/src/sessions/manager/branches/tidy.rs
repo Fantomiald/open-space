@@ -25,7 +25,7 @@ impl SessionManager {
     }
 
     /// The session working on a branch of the cleaning panel, if one does.
-    fn session_on(&self, main_root: &str, row: &BranchRow) -> Option<Rc<Session>> {
+    pub(super) fn session_on(&self, main_root: &str, row: &BranchRow) -> Option<Rc<Session>> {
         self.all().into_iter().find(|session| {
             session.snapshot().worktree.is_some_and(|worktree| {
                 worktree.main_root == main_root && (row.folder.as_ref() == Some(&worktree.root) || (!row.branch.is_empty() && worktree.branch == row.branch))
@@ -59,7 +59,12 @@ impl SessionManager {
             }
             let removed = match session {
                 Some(session) => self.leave_worktree(&session, BranchNews::Cleaned).await,
-                None => drop_branch(Path::new(&root), &row.branch, row.folder.as_deref().map(Path::new), None).await.map_err(|error| error.0),
+                None => {
+                    if let Some(folder) = row.folder.as_deref().filter(|_| !row.claude) {
+                        self.archive_worktree(Path::new(&root), Path::new(folder), &row.branch).await;
+                    }
+                    drop_branch(Path::new(&root), &row.branch, row.folder.as_deref().map(Path::new), None).await.map_err(|error| error.0)
+                }
             };
             if let Err(error) = removed {
                 self.deps.log(&format!("cannot clean {name}: {error}"));

@@ -18,7 +18,7 @@ const INSTALL_FOLDERS: [&str; 4] = [".local/bin", ".bun/bin", ".cargo/bin", ".np
 
 /// The program of this name on the PATH, else where installers put it; an absolute path is taken as it is, and no program
 /// is looked for relative to a folder.
-fn find_program(program: &str, env: &Environment) -> Option<PathBuf> {
+pub(crate) fn find_program(program: &str, env: &Environment) -> Option<PathBuf> {
     let path = Path::new(program);
     // `path.isAbsolute`: Windows holds a path from its root absolute, drive or not
     if path.has_root() {
@@ -65,7 +65,7 @@ pub fn unshimmed(launch: AgentLaunch, windows: bool) -> AgentLaunch {
 }
 
 /// An agent written for Node runs on the recent one found for the others, not on whatever version the PATH holds.
-fn on_node(launch: AgentLaunch, node: Option<&str>) -> AgentLaunch {
+pub(crate) fn on_node(launch: AgentLaunch, node: Option<&str>) -> AgentLaunch {
     static NODE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#!\S*(?:/env )?\s*(?:\S*/)?node\s*\n").expect("a fixed pattern"));
     let Some(node) = node.filter(|_| !cfg!(windows)) else { return launch };
     let mut start = Vec::new();

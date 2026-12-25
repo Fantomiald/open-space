@@ -72,7 +72,7 @@ fn keeps_a_short_title_only() {
 }
 
 fn named(names: &[&str]) -> Vec<SavedTag> {
-    names.iter().map(|name| SavedTag { name: (*name).to_owned(), hint: String::new() }).collect()
+    names.iter().map(|name| SavedTag { name: (*name).to_owned(), hint: String::new(), hue: None }).collect()
 }
 
 /// keeps two words at most, without quotes, punctuation or capitals
@@ -98,7 +98,7 @@ fn follows_the_users_rule() {
 /// picks among the user's tags, spelled as theirs, with what each is for
 #[test]
 fn picks_among_the_users_tags() {
-    let choices = [SavedTag { name: "Pro".to_owned(), hint: "work tickets".to_owned() }, SavedTag { name: "Acme Media".to_owned(), hint: String::new() }];
+    let choices = [SavedTag { name: "Pro".to_owned(), hint: "work tickets".to_owned(), hue: None }, SavedTag { name: "Acme Media".to_owned(), hint: String::new(), hue: None }];
     assert!(tag_prompt("", &choices).contains("\"Pro\" (work tickets), \"Acme Media\""));
     assert!(!tag_prompt("", &[]).contains("files their sessions"));
     let choices = named(&["Pro", "Acme Media"]);

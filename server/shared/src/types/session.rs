@@ -81,6 +81,36 @@ pub enum AppUpdate {
     Ready { version: String },
 }
 
+/// An agent's program: its version when it says it, and whether Atrium knows the command that updates it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentProgram {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub updates: bool,
+}
+
+// ── Dictation (shared/dictation.ts) ─────────────────────────────────────────
+
+words! { enum DictationProblem { Network = "network", Disk = "disk", Damaged = "damaged" } }
+
+/// What `GET /dictation/model` answers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum DictationModel {
+    Missing {
+        total: Num,
+        can_install: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        problem: Option<DictationProblem>,
+    },
+    Installing {
+        total: Num,
+        can_install: bool,
+        received: Num,
+    },
+    Ready,
+}
+
 /// Where `claude update` run from the page is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
@@ -1100,7 +1130,7 @@ pub struct LogEntry {
 
 words! {
     enum ComputerCommand {
-        On = "on", Off = "off", Resume = "resume", Install = "install", Check = "check", AskScreen = "askScreen",
+        On = "on", Off = "off", Install = "install", Check = "check", AskScreen = "askScreen",
         AskAccessibility = "askAccessibility", OpenScreen = "openScreen", OpenAccessibility = "openAccessibility",
     }
 }

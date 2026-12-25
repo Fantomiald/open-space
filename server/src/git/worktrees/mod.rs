@@ -61,6 +61,8 @@ pub struct BranchNote {
     pub base: Option<String>,
     pub sub: Option<String>,
     pub conversation: Option<String>,
+    /// Atrium made the branch itself, whatever its name, and may delete it
+    pub made: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -75,6 +77,10 @@ pub struct NewBranch<'a> {
     pub about: &'a str,
     pub base: &'a str,
     pub note: BranchNote,
+    /// what the branch starts with (Preferences.branchPrefix)
+    pub prefix: &'a str,
+    /// the folder holding the worktrees, '' for the repository's own (Preferences.worktreesFolder)
+    pub folder: &'a str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -154,6 +160,14 @@ fn shown(path: &Path) -> String {
 
 fn worktrees_folder(main_root: &Path) -> PathBuf {
     main_root.join(".claude").join("worktrees")
+}
+
+/// Where a repository's worktrees go: `folder`/<repository>, or in the repository itself when the user chose no folder.
+fn holder_of(main_root: &Path, folder: &str) -> PathBuf {
+    match main_root.file_name() {
+        Some(name) if !folder.is_empty() => Path::new(folder).join(name),
+        _ => worktrees_folder(main_root),
+    }
 }
 
 fn local(branch: &str) -> String {
@@ -313,8 +327,10 @@ pub async fn folder_repo(folder: &Path) -> Result<Option<FolderRepo>, GitError> 
     }
     let checkout = real(Path::new(text::trim(&top.stdout)));
     let Some(main) = worktree_list(&checkout).await.unwrap_or_default().into_iter().next() else { return Ok(None) };
+    let notes = branch_notes(&main.path).await;
+    let ours = |name: &str| name.starts_with(BRANCH_PREFIX) || notes.iter().any(|(branch, note)| branch == name && note.made.is_some());
     let refs = git(&main.path, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]).await?;
-    let branches = lines(&refs).filter(|name| !name.starts_with(BRANCH_PREFIX)).map(str::to_owned).collect();
+    let branches = lines(&refs).filter(|name| !ours(name)).map(str::to_owned).collect();
     // a folder inside a worktree goes back to the same place in the main checkout
     let folder = real(folder);
     let sub = if is_within(&checkout, &folder) { folder.components().skip(checkout.components().count()).collect() } else { PathBuf::new() };
@@ -331,11 +347,14 @@ pub async fn folder_repo(folder: &Path) -> Result<Option<FolderRepo>, GitError> 
     }))
 }
 
-/// `.claude/worktrees/` in the repository's own exclude file (local, nothing committed), once.
-async fn exclude_worktrees(main_root: &Path) -> Result<(), GitError> {
+/// The worktrees' folder in the repository's own exclude file (local, nothing committed), once; nothing when it is
+/// elsewhere.
+async fn exclude_worktrees(main_root: &Path, holder: &Path) -> Result<(), GitError> {
+    let Ok(inside) = holder.strip_prefix(main_root) else { return Ok(()) };
     let common = git(main_root, &["rev-parse", "--git-common-dir"]).await?;
     let file = resolve(&shown(&main_root.join(text::trim(&common)))).join("info").join("exclude");
-    let line = format!("{WORKTREES_FOLDER}/");
+    let parts: Vec<_> = inside.components().map(|part| part.as_os_str().to_string_lossy()).collect();
+    let line = format!("{}/", parts.join("/"));
     let written = read_regular(&file).unwrap_or_default();
     if written.split('\n').map(text::trim).any(|entry| entry.strip_prefix('/').unwrap_or(entry) == line) {
         return Ok(());
@@ -356,7 +375,7 @@ async fn is_ancestor(main_root: &Path, commit: &str, of: &str) -> bool {
 }
 
 pub async fn set_branch_note(main_root: &Path, branch: &str, note: &BranchNote) -> Result<(), GitError> {
-    let fields = [("name", &note.name), ("base", &note.base), ("sub", &note.sub), ("conversation", &note.conversation)];
+    let fields = [("name", &note.name), ("base", &note.base), ("sub", &note.sub), ("conversation", &note.conversation), ("made", &note.made)];
     for (key, value) in fields {
         if let Some(value) = value.as_deref().filter(|value| !value.is_empty()) {
             git(main_root, &["config", &format!("branch.{branch}.{NOTE}-{key}"), value]).await?;
@@ -380,6 +399,7 @@ pub async fn branch_notes(main_root: &Path) -> Vec<(String, BranchNote)> {
             "base" => &mut note.base,
             "sub" => &mut note.sub,
             "conversation" => &mut note.conversation,
+            "made" => &mut note.made,
             _ => continue,
         };
         *slot = Some(value.to_owned());
@@ -392,34 +412,37 @@ pub async fn branch_notes(main_root: &Path) -> Vec<(String, BranchNote)> {
 }
 
 pub async fn create_worktree(new: NewBranch<'_>) -> Result<NewWorktree, GitError> {
-    let NewBranch { main_root, name, about, base, note } = new;
-    let mut names = worktree_names(name, about, 1);
+    let NewBranch { main_root, name, about, base, note, prefix, folder } = new;
+    let holder = holder_of(main_root, folder);
+    let mut names = worktree_names(name, about, 1, prefix);
     let mut suffix = 2;
-    while worktrees_folder(main_root).join(&names.folder).exists() || branch_exists(main_root, &names.branch).await {
-        names = worktree_names(name, about, suffix);
+    while holder.join(&names.folder).exists() || branch_exists(main_root, &names.branch).await {
+        names = worktree_names(name, about, suffix, prefix);
         suffix += 1;
     }
-    exclude_worktrees(main_root).await?;
-    let root = worktrees_folder(main_root).join(&names.folder);
-    fs::create_dir_all(worktrees_folder(main_root))?;
+    exclude_worktrees(main_root, &holder).await?;
+    let root = holder.join(&names.folder);
+    fs::create_dir_all(&holder)?;
     git(main_root, &[OsStr::new("worktree"), "add".as_ref(), "-b".as_ref(), names.branch.as_ref(), root.as_ref(), base.as_ref()]).await?;
-    set_branch_note(main_root, &names.branch, &BranchNote { base: Some(base.to_owned()), ..note }).await?;
+    set_branch_note(main_root, &names.branch, &BranchNote { base: Some(base.to_owned()), made: Some("yes".to_owned()), ..note }).await?;
     Ok(NewWorktree { root: real(&root), branch: names.branch })
 }
 
-/// A worktree again for a branch kept without one (a session switched off with "Keep the branch", then resumed).
-pub async fn recreate_worktree(main_root: &Path, branch: &str) -> Result<PathBuf, GitError> {
+/// A worktree again for a branch kept without one (a session switched off with "Keep the branch", then resumed);
+/// `chosen`: the folder the user keeps the worktrees in, '' for the repository's own.
+pub async fn recreate_worktree(main_root: &Path, branch: &str, chosen: &str) -> Result<PathBuf, GitError> {
     static NOT_IN_A_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new("[^A-Za-z0-9_-]+").expect("the pattern compiles"));
+    let holder = holder_of(main_root, chosen);
     let stem = branch.strip_prefix(BRANCH_PREFIX).map_or_else(|| NOT_IN_A_NAME.replace_all(branch, "-"), Cow::Borrowed);
     let mut folder = format!("os-{stem}");
     let mut suffix = 2;
-    while worktrees_folder(main_root).join(&folder).exists() {
+    while holder.join(&folder).exists() {
         folder = format!("os-{stem}-{suffix}");
         suffix += 1;
     }
-    exclude_worktrees(main_root).await?;
-    let root = worktrees_folder(main_root).join(folder);
-    fs::create_dir_all(root.parent().expect("a folder in .claude/worktrees"))?;
+    exclude_worktrees(main_root, &holder).await?;
+    let root = holder.join(folder);
+    fs::create_dir_all(&holder)?;
     git(main_root, &[OsStr::new("worktree"), "add".as_ref(), root.as_ref(), branch.as_ref()]).await?;
     Ok(real(&root))
 }
@@ -776,17 +799,20 @@ pub async fn list_branches(main_root: &Path) -> Result<Vec<BranchRow>, GitError>
     let main_branch = list.first().and_then(|entry| entry.branch.clone()).unwrap_or_default();
     let notes = branch_notes(main_root).await;
     let holder = worktrees_folder(&real(main_root));
+    let made = |branch: &str| notes.iter().any(|(noted, note)| noted == branch && note.made.is_some());
     let mut rows: Vec<Found> = list
         .iter()
-        .filter(|entry| is_inside(&shown(&entry.path), &shown(&holder)) && entry.path != holder)
+        .skip(1)
+        .filter(|entry| (is_inside(&shown(&entry.path), &shown(&holder)) && entry.path != holder) || entry.branch.as_deref().is_some_and(made))
         .map(|entry| Found { branch: entry.branch.clone().unwrap_or_default(), folder: Some(entry.path.clone()), head: entry.head.clone(), in_use: in_use(entry, is_alive) })
         .collect();
     let checked_out: HashSet<&String> = list.iter().filter_map(|entry| entry.branch.as_ref()).collect();
-    // an os/* branch Atrium did not make (no note of it) is the user's own
-    let refs = git(main_root, &["for-each-ref", "--format=%(refname:short)%09%(objectname)", &local(BRANCH_PREFIX)]).await?;
+    // an os/* branch Atrium did not make (no note of it) is the user's own; before `made` was noted, all of its own were os/*
+    let refs = git(main_root, &["for-each-ref", "--format=%(refname:short)%09%(objectname)", "refs/heads"]).await?;
     for line in lines(&refs) {
         let Some((branch, head)) = line.split_once('\t') else { continue };
-        if !checked_out.contains(&branch.to_owned()) && notes.iter().any(|(noted, _)| noted == branch) {
+        let ours = made(branch) || (branch.starts_with(BRANCH_PREFIX) && notes.iter().any(|(noted, _)| noted == branch));
+        if !checked_out.contains(&branch.to_owned()) && ours {
             rows.push(Found { branch: branch.to_owned(), folder: None, head: head.to_owned(), in_use: false });
         }
     }
@@ -828,7 +854,7 @@ async fn counted_row(main_root: &Path, main_branch: &str, note: BranchNote, row:
         Some(folder) => uncommitted(folder).await.map_or(0, |files| files.len()),
         None => 0,
     };
-    let claude = row.folder.as_ref().is_some_and(|folder| !folder.file_name().is_some_and(|name| name.to_string_lossy().starts_with("os-")));
+    let claude = note.made.is_none() && row.folder.as_ref().is_some_and(|folder| !folder.file_name().is_some_and(|name| name.to_string_lossy().starts_with("os-")));
     BranchRow {
         branch: row.branch,
         folder: row.folder.as_deref().map(shown),
@@ -848,13 +874,34 @@ async fn counted_row(main_root: &Path, main_branch: &str, note: BranchNote, row:
 /// Removes a worktree and its branch (what the cleaning panel was told to; `merged_into`: the branch only when it is all
 /// in that one). A branch that is not a session's (the user's own, checked out in .claude/worktrees) is left.
 pub async fn drop_branch(main_root: &Path, branch: &str, folder: Option<&Path>, merged_into: Option<&str>) -> Result<(), GitError> {
+    let made = branch_notes(main_root).await.iter().any(|(noted, note)| noted == branch && note.made.is_some());
     if let Some(folder) = folder {
         remove_worktree(main_root, folder, true).await?;
     }
-    if !branch.is_empty() && is_session_branch(branch) {
+    if !branch.is_empty() && (made || is_session_branch(branch)) {
         delete_branch(main_root, branch, merged_into).await?;
     }
     Ok(())
+}
+
+/// Whether all a branch brings is already in its base, here or as last fetched, even squashed into another commit:
+/// merging it would change nothing. False when git cannot tell (before 2.38, a base gone).
+pub async fn is_absorbed(main_root: &Path, base: &str, head: &str) -> bool {
+    for target in [local(base), format!("refs/remotes/origin/{base}")] {
+        let tree_of = format!("{target}^{{tree}}");
+        let (asked, merging) = (["rev-parse", "--verify", "--quiet", tree_of.as_str()], ["merge-tree", "--write-tree", target.as_str(), head]);
+        let (tree, merged) = tokio::join!(run(main_root, &asked, None), run(main_root, &merging, None));
+        if tree.code == 0 && merged.code == 0 && lines(&merged.stdout).next() == Some(text::trim(&tree.stdout)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// When a worktree was made, in epoch ms (its .git file is written once, by git); 0 when that cannot be told.
+pub fn worktree_made_at(root: &Path) -> f64 {
+    let made = fs::metadata(root.join(".git")).and_then(|found| found.modified()).ok();
+    made.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0.0, |since| since.as_secs_f64() * 1000.0)
 }
 
 /// Moves a conversation's transcripts from where Claude Code keeps those of one folder to another's

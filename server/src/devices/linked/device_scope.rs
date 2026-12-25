@@ -135,6 +135,8 @@ const DEVICE_PREFERENCES: &[&str] = &[
     "customStyleId",
     "styleOverrides",
     "threadFont",
+    "threadSize",
+    "threadWidth",
     "terminalThread",
     "listSections",
 ];
@@ -289,7 +291,7 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         | M::Took { .. } => Sees::Deny,
         // the answers to automatonLog, saveTrigger and updateClaude, never a device's (a failed update's text may name
         // Claude Code's path)
-        M::AutomatonLog { .. } | M::TriggerError { .. } | M::ClaudeUpdate { .. } | M::TeamError { .. } | M::AgentRoles { .. } => Sees::Deny,
+        M::AutomatonLog { .. } | M::TriggerError { .. } | M::ClaudeUpdate { .. } | M::AgentUpdate { .. } | M::TeamError { .. } | M::AgentRoles { .. } => Sees::Deny,
         // the Claude accounts name their emails, the server's log may name anything: the computer's only
         M::Accounts { .. } | M::Logs { .. } | M::LogEntry { .. } => Sees::Deny,
         M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } => Sees::Deny,
@@ -420,9 +422,11 @@ fn blank_crew(lead: &mut TeamLead, members: &mut [TeamMember]) {
     }
 }
 
-/// The settings as a device sees them: without the added agents' commands, whose NAME=value words may be API keys.
+/// The settings as a device sees them: without the added agents' commands, whose NAME=value words may be API keys, nor
+/// the projects' scripts.
 fn without_command(preferences: &mut Preferences) {
     preferences.agents.iter_mut().flatten().for_each(|agent| agent.command = None);
+    preferences.project_scripts = Record::default();
 }
 
 /// Claude Code as a device sees it: found or not and its version, never its path on the computer.

@@ -18,7 +18,7 @@ fn sends() -> Vec<(&'static str, bool)> {
         terminalResize terminalClose browser browserInput inspect unlinkMe";
     // the machine's own screen, its devices, keys, accounts, settings, automations, mods, notes, logs, updates, search and costs
     let refused = "pushSubscribe pushUnsubscribe apnsRegister apnsUnregister apnsActivity preferences onboard suggestRoots forges checkSetup \
-        testNotification renameTag accountsBrowser getLogs stopLogs clearLogs updateClaude claudeLogin addAccount \
+        testNotification renameTag accountsBrowser getLogs stopLogs clearLogs updateClaude updateAgent claudeLogin addAccount \
         renameAccount accountLogin confirmAccount accountColor addApiAccount updateApiAccount removeAccount sessionAccount claudeLogout restartOutdated \
         restartApp checkApp revealFile openIn remoteControl openTerminal mcpAction saveAgent removeAgent resetAgent notes readNote writeNote renameNote \
         deleteNote searchNotes createMod deleteMod modSeen configureMod modEnv modStoreGet modStoreSet automatonLog saveTrigger deleteTrigger \
@@ -170,7 +170,7 @@ fn sees() -> Vec<(&'static str, &'static str)> {
     let send = "session forgotten ev aside partial log commands folderCommands models directories folderInfo trustNeeded quota branches changes paths \
         conversations workerStatus limitQuestions toast browser folder file inspection took terminalTabs terminalOpened terminalOutput";
     let redact = "hello claude preferences";
-    let deny = "absence deviceScope push rootSuggestions setup forges terminals crew agents claudeUpdate claudeAccount accounts appUpdate notes note \
+    let deny = "absence deviceScope push rootSuggestions setup forges terminals crew agents claudeUpdate agentUpdate claudeAccount accounts appUpdate notes note \
         noteMatches automata automatonLog automatonEvents triggers teams teamError keys triggerError agentRoles searchResults costs mods modCreated \
         modEnv modStore logs logEntry devices machines machine places computer computerApps";
     [(send, "send"), (redact, "redact"), (deny, "deny")].into_iter().flat_map(|(list, decision)| list.split_whitespace().map(move |kind| (kind, decision))).collect()

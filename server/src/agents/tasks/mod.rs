@@ -8,6 +8,7 @@ pub mod guard;
 pub mod registry;
 pub mod reread;
 pub mod run;
+pub mod updates;
 pub mod worker_details;
 
 #[cfg(test)]

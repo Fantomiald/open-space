@@ -15,11 +15,12 @@ use shared::accounts::providers::{account_relay, added_agent, is_built_in};
 use shared::lists::list_sections::{keep_open_sessions, rename_tag_sections};
 use shared::lists::tags::renamed_saved_tags;
 use shared::types::{
-    AccountInfo, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret, SecretEntry, WorkerCli, WorkerDetails,
+    AgentProgram, AccountInfo, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret, SecretEntry, WorkerCli, WorkerDetails,
     WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
 };
 
 use super::{Area, Asker};
+use crate::agents::tasks::updates::{agent_file, agent_program, update_agent as run_update_agent};
 use crate::agents::acp::agent::{ClientInfo, SignIn};
 use crate::agents::acp::types::WorkerDriver;
 use crate::agents::session::added::{find_added_agent, find_catalog};
@@ -736,6 +737,7 @@ pub struct Accounts {
     center: Rc<Center>,
     forges: Rc<Forges>,
     updating: Cell<bool>,
+    updating_agents: RefCell<HashSet<WorkerCli>>,
     checks: Checks,
     /// what the sign-in of each refused account said of its end when it was first looked at again
     refused_until: RefCell<HashMap<String, Option<String>>>,
@@ -778,7 +780,7 @@ impl Accounts {
             defaults: Check::new(CONNECTION_CHECK),
             workers: Check::new(WORKER_CHECK),
         };
-        Self { hub: hub.clone(), center, forges, updating: Cell::new(false), checks, refused_until: RefCell::default() }
+        Self { hub: hub.clone(), center, forges, updating: Cell::new(false), updating_agents: RefCell::default(), checks, refused_until: RefCell::default() }
     }
 
     pub fn agents_changed(&self) {
@@ -829,6 +831,45 @@ impl Accounts {
         };
         self.hub.broadcast(OwnMessage::ClaudeUpdate { update });
         self.updating.set(false);
+    }
+
+    /// The programs of the agents found: their version, and whether Atrium knows how to update them.
+    async fn agent_programs(&self) -> Record<AgentProgram> {
+        let env = self.center.worker_env();
+        let added = self.hub.settings.borrow().preferences.agents.clone().unwrap_or_default();
+        let each = self.agents_found().into_iter().map(async |cli| {
+            let file = agent_file(&cli, &added, &env).await?;
+            let program = agent_program(&file, &env).await;
+            Some((cli, program))
+        });
+        futures_util::future::join_all(each).await.into_iter().flatten().collect()
+    }
+
+    /// Runs an agent's own update command, one at a time per agent.
+    async fn update_agent(&self, cli: WorkerCli) {
+        if self.updating_agents.borrow().contains(&cli) {
+            return;
+        }
+        let env = self.center.worker_env();
+        let added = self.hub.settings.borrow().preferences.agents.clone().unwrap_or_default();
+        let Some(file) = agent_file(&cli, &added, &env).await else { return };
+        let before = agent_program(&file, &env).await;
+        // asked twice while its program was looked at
+        if !before.updates || !self.updating_agents.borrow_mut().insert(cli.clone()) {
+            return;
+        }
+        self.hub.broadcast(OwnMessage::AgentUpdate { cli: cli.clone(), update: ClaudeUpdate::Checking });
+        let from = before.version.unwrap_or_default();
+        let update = match run_update_agent(&file, &env).await {
+            Ok(()) => {
+                let now = agent_file(&cli, &added, &env).await.unwrap_or(file);
+                let version = agent_program(&now, &env).await.version.unwrap_or_else(|| from.clone());
+                if version == from { ClaudeUpdate::UpToDate { version } } else { ClaudeUpdate::Updated { from, version } }
+            }
+            Err(error) => ClaudeUpdate::Failed { text: error },
+        };
+        self.hub.broadcast(OwnMessage::AgentUpdate { cli: cli.clone(), update });
+        self.updating_agents.borrow_mut().remove(&cli);
     }
 
     pub fn preferences_changed(&self) {
@@ -1425,13 +1466,15 @@ impl Area for Accounts {
                 let git = run_cli("git", &["--version".to_owned()], None).await;
                 let version =
                     if git.code == 0 { git.stdout.trim().strip_prefix("git version ").unwrap_or(git.stdout.trim()).split_whitespace().next().map(str::to_owned) } else { None };
-                self.hub.send(&from.page, OwnMessage::Setup { git: version });
+                let agents = self.agent_programs().await;
+                self.hub.send(&from.page, OwnMessage::Setup { git: version, agents: Some(agents) });
             }
             M::TestNotification => {
                 let words = &crate::i18n::st().notifier;
                 self.hub.tell_screen(words.test_title, words.test_body, "");
             }
             M::UpdateClaude => self.update_claude().await,
+            M::UpdateAgent { cli } => self.update_agent(cli).await,
             M::SaveAgent { agent } => {
                 if self.hub.agents.borrow_mut().save(agent).map_err(|error| error.to_string())? {
                     self.agents_changed();

@@ -5,7 +5,7 @@ mod questions;
 #[cfg(test)]
 mod tests;
 
-use shared::accounts::providers::{provider_can, relay_account};
+use shared::accounts::providers::{account_relay, provider_can, relay_account};
 use shared::types::{Num, OwnMessage, ProviderCapability, Quota, QuotaWindow, SwitchReason};
 
 use super::{ClaudeAccounts, SessionManager};
@@ -170,7 +170,7 @@ impl SessionManager {
         self.relays_in_order()
             .iter()
             .filter_map(|relay| relay_account(relay))
-            .find(|&id| id != besides && self.signed_in(&*accounts, id) && !accounts.on_key(id) && !self.full(id))
+            .find(|&id| id != besides && self.takes_over(&account_relay(id)) && self.signed_in(&*accounts, id) && !accounts.on_key(id) && !self.full(id))
             .map(str::to_owned)
     }
 

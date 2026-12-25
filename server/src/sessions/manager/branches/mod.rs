@@ -1,6 +1,7 @@
 //! Branches of the sessions: a branch and a folder of its own for a session, made here and looked at
 //! again after each turn; merged in `merge`, put away in `put_away`, tidied in `tidy`. The git side is git/worktrees/.
 
+mod chosen;
 mod merge;
 mod put_away;
 mod tidy;
@@ -96,8 +97,10 @@ impl SessionManager {
         }
         let info = session.snapshot();
         let tag = info.tags.as_ref().and_then(|tags| tags.first()).filter(|tag| !tag.is_empty());
-        let note = BranchNote { name: Some(info.name.clone()), sub: Some(repo.sub.clone()), conversation: Some(info.id.clone()), base: None };
-        let new = NewBranch { main_root: Path::new(&repo.root), name: &info.name, about: tag.map_or(about, String::as_str), base: &base, note };
+        let note = BranchNote { name: Some(info.name.clone()), sub: Some(repo.sub.clone()), conversation: Some(info.id.clone()), ..BranchNote::default() };
+        let chosen = self.deps.worktree_choices();
+        let about = tag.map_or(about, String::as_str);
+        let new = NewBranch { main_root: Path::new(&repo.root), name: &info.name, about, base: &base, note, prefix: &chosen.prefix, folder: &chosen.folder };
         let made = create_worktree(new).await.map_err(|error| error.0)?;
         let root = made.root.to_string_lossy().into_owned();
         let worktree = WorktreeInfo { branch: made.branch, base, root, main_root: repo.root, home: info.cwd, status: None, can_pr: None, borrowed: false, merge: None };
@@ -110,7 +113,7 @@ impl SessionManager {
         let home = session.snapshot().cwd;
         let revived = async {
             self.check_repo_allowed(&repo)?;
-            let root = recreate_worktree(Path::new(&repo.root), branch).await.map_err(|error| error.0)?;
+            let root = recreate_worktree(Path::new(&repo.root), branch, &self.deps.worktree_choices().folder).await.map_err(|error| error.0)?;
             session.announce(OfficeEvent::Note { text: (st().worktree.revived)(branch) });
             let base = base.filter(|base| !base.is_empty()).unwrap_or_else(|| repo.branch.clone());
             let root = root.to_string_lossy().into_owned();
@@ -198,6 +201,10 @@ impl SessionManager {
         }
         if copied.failed > 0 {
             session.announce(OfficeEvent::Note { text: st().worktree.not_copied.to_owned() });
+        }
+        if !worktree.borrowed && !self.set_up(session, &worktree).await {
+            self.take_back(&worktree).await;
+            return Ok(());
         }
         let inside = if sub.is_empty() { root.clone() } else { root.join(sub) };
         let cwd = if inside.exists() { inside } else { root }.to_string_lossy().into_owned();

@@ -2,6 +2,7 @@
 //! Claude Code and real throwaway repositories.
 
 mod cases;
+mod chosen;
 mod desktop;
 mod safety;
 mod session;
@@ -19,7 +20,8 @@ use tempfile::TempDir;
 use crate::base::config::{Config, load_config};
 use crate::base::environment::Environment;
 use crate::claude::process::{ProcessFactory, ProcessHandle, ProcessHandlers};
-use crate::sessions::manager::{ManagerDeps, SessionManager, Started};
+use crate::scripts::shell::{Shell, ShellRunner};
+use crate::sessions::manager::{ManagerDeps, SessionManager, Started, WorktreeChoices};
 pub(super) use crate::sessions::session::core::tests::local;
 use crate::sessions::session::core::tests::{Fake, FakeProcess, init, result};
 
@@ -35,6 +37,7 @@ pub(super) struct Deps {
     processes: Rc<RefCell<Vec<Rc<FakeProcess>>>>,
     messages: RefCell<Vec<ServerMessage>>,
     pub before_removal: RefCell<Option<Removal>>,
+    pub choices: RefCell<WorktreeChoices>,
 }
 
 impl ManagerDeps for Deps {
@@ -57,6 +60,13 @@ impl ManagerDeps for Deps {
     }
     fn grace_ms(&self) -> u64 {
         20
+    }
+    fn worktree_choices(&self) -> WorktreeChoices {
+        self.choices.borrow().clone()
+    }
+    fn run_shell(&self) -> Option<Rc<dyn ShellRunner>> {
+        let env = [("PATH", "/usr/bin:/bin"), ("SHELL", "/bin/sh")].map(|(name, value)| (name.to_owned(), value.to_owned().into()));
+        Some(Rc::new(Shell::new(env.into_iter().collect())))
     }
     fn before_worktree_removal(&self, session_id: &str) {
         if let Some(seen) = self.before_removal.borrow().as_ref() {
@@ -143,7 +153,7 @@ impl World {
         let mut config = load_config(&env, &text(&self.home), |folder| folder.exists());
         config.max_live = 8;
         config.idle_ms = 60_000;
-        let deps = Rc::new(Deps { config: Rc::new(config), home: self.home.clone(), processes: Rc::default(), messages: RefCell::default(), before_removal: RefCell::default() });
+        let deps = Rc::new(Deps { config: Rc::new(config), home: self.home.clone(), processes: Rc::default(), messages: RefCell::default(), before_removal: RefCell::default(), choices: RefCell::default() });
         let manager = SessionManager::new(deps.clone());
         manager.init().await.expect("the list is read");
         Server { manager, deps }

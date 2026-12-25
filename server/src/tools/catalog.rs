@@ -6,15 +6,17 @@ use shared::types::{ConnectedTool, HiddenServers, Record, ToolServer, ToolUses};
 use url::Url;
 
 /// Logos another name stands for.
-const OTHER_NAMES: [(&str, &str); 7] = [
-    ("jira", "atlassian"),
-    ("confluence", "atlassian"),
-    ("sonar", "sonarqube"),
-    ("sonarcloud", "sonarqube"),
-    ("postgres", "postgresql"),
-    ("mongo", "mongodb"),
-    ("gtm", "googletagmanager"),
+const OTHER_NAMES: [(&str, &str); 34] = [
+    ("jira", "atlassian"), ("confluence", "atlassian"), ("sonar", "sonarqube"), ("sonarcloud", "sonarqube"), ("postgres", "postgresql"), ("mongo", "mongodb"), ("gtm", "googletagmanager"), ("ga4", "googleanalytics"), ("gsc", "googlesearchconsole"), ("searchconsole", "googlesearchconsole"), ("gcp", "googlecloud"), ("gcloud", "googlecloud"), ("googlebigquery", "bigquery"), ("gdrive", "googledrive"), ("gcal", "googlecalendar"), ("gsheets", "googlesheets"), ("gdocs", "googledocs"), ("chrome", "googlechrome"), ("chromedevtools", "googlechrome"), ("k8s", "kubernetes"), ("elastic", "elasticsearch"), ("metaads", "meta"), ("microsoftazure", "azure"), ("githubcopilot", "github"), ("hf", "huggingface"), ("scrapegraphai", "scrapegraph"), ("cockroachlabs", "cockroachdb"), ("tailwind", "tailwindcss"), ("next", "nextjs"), ("apollo", "apollographql"), ("onepassword", "1password"), ("asc", "appstore"), ("appstoreconnect", "appstore"), ("twitter", "x"),
 ];
+
+/// Everyday words too: they name a tool only as a server's whole name, or as its site.
+const COMMON_WORDS: [&str; 40] = [
+    "android", "apple", "argo", "asc", "box", "cal", "chroma", "chrome", "claude", "coda", "convex", "elastic", "fal", "fly", "ghost", "git", "google", "loom", "make", "meta", "microsoft", "monday", "next", "npm", "outlook", "paddle", "payload", "python", "render", "segment", "sketch", "square", "swift", "teams", "threads", "unity", "vault", "wise", "x", "zoom",
+];
+const FILLER: [&str; 4] = ["mcp", "server", "official", "remote"];
+/// Where anyone puts a server of their own: the address then says nothing of the tool.
+const HOSTING: [&str; 11] = [".vercel.app", ".netlify.app", ".railway.app", ".github.io", ".gitlab.io", ".fly.dev", ".supabase.co", ".amazonaws.com", ".azurewebsites.net", ".mintlify.app", ".hf.space"];
 
 pub struct CatalogTool {
     pub id: &'static str,
@@ -62,19 +64,21 @@ pub fn catalog_tool(id: &str) -> Option<&'static CatalogTool> {
     TOOLS.iter().find(|tool| tool.id == id)
 }
 
-/// The shipped logo of a server the user added, by its address's site, else by its name ("revenuecat", "my-growthbook-mcp").
+/// The shipped logo of a server the user added, by its address's site, else by its name ("revenuecat", "my-growthbook-mcp",
+/// "work-google-drive").
 pub fn known_logo(name: &str, url: Option<&str>) -> Option<&'static str> {
     let named = |word: &str| {
         let name = OTHER_NAMES.iter().find(|(other, _)| *other == word).map_or(word, |(_, name)| name);
         TOOL_LOGOS.into_iter().find(|logo| *logo == name)
     };
     // the name before the last dot of the host: `revenuecat` of mcp.revenuecat.ai
-    let site = url.and_then(|url| Url::parse(url).ok()).and_then(|url| url.host_str().map(str::to_lowercase));
-    let site = site.as_deref().and_then(|host| host.rsplit('.').nth(1)).unwrap_or_default();
+    let host = url.and_then(|url| Url::parse(url).ok()).and_then(|url| url.host_str().map(str::to_lowercase));
+    let host = host.filter(|host| !HOSTING.iter().any(|hosting| host.ends_with(hosting))).unwrap_or_default();
+    let site = host.rsplit('.').nth(1).unwrap_or_default();
     let lower = name.to_lowercase();
-    let words: Vec<&str> = lower.split(|c: char| !c.is_ascii_lowercase() && !c.is_ascii_digit()).filter(|word| !word.is_empty()).collect();
-    let joined = words.concat();
-    [site, &joined].into_iter().chain(words.iter().copied()).find_map(named)
+    let words: Vec<&str> = lower.split(|c: char| !c.is_ascii_lowercase() && !c.is_ascii_digit()).filter(|word| !word.is_empty() && !FILLER.contains(word)).collect();
+    let parts = [3, 2, 1].into_iter().flat_map(|size| words.windows(size).map(<[&str]>::concat)).filter(|part| !COMMON_WORDS.contains(&part.as_str()));
+    named(site).or_else(|| named(&words.concat())).or_else(|| parts.into_iter().find_map(|part| named(&part)))
 }
 
 /// Who uses the tools: a Claude account, by its id, or another agent.
@@ -277,6 +281,18 @@ mod tests {
         assert_eq!(known_logo("appium-mcp", None), Some("appium"));
         assert_eq!(known_logo("google-analytics", None), Some("googleanalytics"));
         assert_eq!(known_logo("Jira", None), Some("atlassian"));
+        // whole words and runs of them, an everyday one only when nothing else names the server
+        assert_eq!(known_logo("context7", None), Some("context7"));
+        assert_eq!(known_logo("meta-ads", None), Some("meta"));
+        assert_eq!(known_logo("work-google-drive", None), Some("googledrive"));
+        assert_eq!(known_logo("ads", Some("https://mcp.facebook.com/ads")), Some("facebook"));
+        assert_eq!(known_logo("mcp-server-git", None), Some("git"));
+        assert_eq!(known_logo("make", None), Some("make"));
+        assert_eq!(known_logo("video-render", None), None);
+        assert_eq!(known_logo("team", Some("https://mcp.monday.com/mcp")), Some("monday"));
+        // where anyone puts a server says nothing of the tool
+        assert_eq!(known_logo("invoices", Some("https://invoices.vercel.app/mcp")), None);
+        assert_eq!(known_logo("my-stripe", Some("https://abc.supabase.co/functions/v1/mcp")), Some("stripe"));
         assert_eq!(known_logo("constructor", Some("not an address")), None);
         assert_eq!(known_logo("my-db", Some("http://127.0.0.1:3000/mcp")), None);
     }

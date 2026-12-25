@@ -1,11 +1,13 @@
 //! Tags, lists, search, masking.
 
 pub mod activity;
+pub mod app_preferences;
 pub mod custom_style;
 pub mod cut_markdown;
 pub mod cuts;
 pub mod dashboard_grid;
 pub mod dashboards;
+pub mod dictation;
 pub mod file_mentions;
 pub mod folders;
 pub mod i18n;

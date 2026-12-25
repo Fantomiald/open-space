@@ -238,6 +238,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "stopLogs" => M::StopLogs,
         "clearLogs" => M::ClearLogs,
         "updateClaude" => M::UpdateClaude,
+        "updateAgent" => M::UpdateAgent { cli: matching(&raw["cli"], is_worker_cli)? },
         "claudeLogin" => M::ClaudeLogin,
         "claudeLogout" => M::ClaudeLogout,
         "addAccount" => M::AddAccount { name: trimmed(&raw["name"], MAX_NAME)? },

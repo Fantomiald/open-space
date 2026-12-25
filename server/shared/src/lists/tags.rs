@@ -5,7 +5,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use super::js;
-use crate::types::{SavedTag, TagFallback, TagsByHand};
+use crate::types::{Num, SavedTag, TagFallback, TagsByHand};
 
 /// How long a tag may be, and how many a session may have.
 pub const MAX_TAG: usize = 24;
@@ -16,6 +16,9 @@ const MAX_TAGS_BY_HAND: usize = 50;
 pub const MAX_SAVED_TAGS: usize = 30;
 pub const MAX_TAG_HINT: usize = 140;
 pub const TAG_FALLBACKS: [TagFallback; 2] = [TagFallback::Suggest, TagFallback::None];
+
+/// the colours a saved tag may have
+const TAG_HUES: f64 = 12.0;
 
 fn same_tag(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
@@ -101,15 +104,15 @@ pub fn room_tags(tags: &[String]) -> (&[String], usize) {
     (&tags[..tags.len().min(ROOM_TAGS)], tags.len().saturating_sub(ROOM_TAGS))
 }
 
-fn saved_tags<'a>(entries: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<SavedTag> {
+fn saved_tags<'a>(entries: impl Iterator<Item = (&'a str, &'a str, Option<Num>)>) -> Vec<SavedTag> {
     let mut kept: Vec<SavedTag> = Vec::new();
-    for (name, hint) in entries {
+    for (name, hint, hue) in entries {
         if kept.len() == MAX_SAVED_TAGS {
             break;
         }
         let name = js::head(js::trim(name), MAX_TAG);
         if !name.is_empty() && !kept.iter().any(|other| same_tag(&other.name, &name)) {
-            kept.push(SavedTag { name, hint: js::head(js::trim(hint), MAX_TAG_HINT) });
+            kept.push(SavedTag { name, hint: js::head(js::trim(hint), MAX_TAG_HINT), hue });
         }
     }
     kept
@@ -117,7 +120,8 @@ fn saved_tags<'a>(entries: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<Save
 
 pub fn parse_saved_tags(raw: &Value) -> Option<Vec<SavedTag>> {
     let entries = raw.as_array()?.iter();
-    Some(saved_tags(entries.map(|entry| (entry["name"].as_str().unwrap_or_default(), entry["hint"].as_str().unwrap_or_default()))))
+    let hue = |entry: &Value| entry["hue"].as_f64().filter(|hue| hue.fract() == 0.0 && (0.0..TAG_HUES).contains(hue)).map(Num);
+    Some(saved_tags(entries.map(|entry| (entry["name"].as_str().unwrap_or_default(), entry["hint"].as_str().unwrap_or_default(), hue(entry)))))
 }
 
 pub fn renamed_tags_by_hand(held: &TagsByHand, from: &str, to: &str) -> Option<TagsByHand> {
@@ -164,7 +168,7 @@ pub fn renamed_tags(tags: &[String], from: &str, to: &str) -> Option<Vec<String>
 
 pub fn renamed_saved_tags(saved: &[SavedTag], from: &str, to: &str) -> Vec<SavedTag> {
     let wanted = fold_tag(from);
-    saved_tags(saved.iter().map(|tag| (if fold_tag(&tag.name) == wanted { to } else { &tag.name }, tag.hint.as_str())))
+    saved_tags(saved.iter().map(|tag| (if fold_tag(&tag.name) == wanted { to } else { &tag.name }, tag.hint.as_str(), tag.hue)))
 }
 
 #[cfg(test)]
@@ -178,10 +182,18 @@ mod tests {
     }
 
     fn saved(name: &str, hint: &str) -> SavedTag {
-        SavedTag { name: name.into(), hint: hint.into() }
+        SavedTag { name: name.into(), hint: hint.into(), hue: None }
     }
 
     /// reads several tags separated by commas, trimmed, without doubles whatever their case
+    #[test]
+    fn keeps_the_colour_of_a_saved_tag_when_it_is_one_of_the_twelve() {
+        let raw = serde_json::json!([{ "name": "a", "hue": 11 }, { "name": "b", "hue": 12 }, { "name": "c", "hue": "3" }, { "name": "d", "hue": 1.5 }]);
+        let kept = parse_saved_tags(&raw).unwrap();
+        assert_eq!(kept.iter().map(|tag| tag.hue.map(|hue| hue.0)).collect::<Vec<_>>(), [Some(11.0), None, None, None]);
+        assert_eq!(renamed_saved_tags(&kept, "a", "z")[0].hue.map(|hue| hue.0), Some(11.0));
+    }
+
     #[test]
     fn reads_several_tags() {
         assert_eq!(parse_tags(" Pro , PDF,,pro, Facturation "), words(&["Pro", "PDF", "Facturation"]));

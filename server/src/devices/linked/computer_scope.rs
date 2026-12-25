@@ -168,6 +168,7 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         M::SearchResults { .. }
         | M::Costs { .. }
         | M::ClaudeUpdate { .. }
+        | M::AgentUpdate { .. }
         | M::AppUpdate { .. }
         | M::RootSuggestions { .. }
         | M::Setup { .. }

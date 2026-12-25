@@ -332,7 +332,18 @@ impl SessionManager {
     /// The folders a session may run in: the user's, and Atrium's own.
     pub(crate) fn roots(&self) -> Vec<PathBuf> {
         let config = self.deps.config();
-        config.roots.iter().chain(&config.own_roots).cloned().collect()
+        let mut allowed: Vec<PathBuf> = config.roots.iter().chain(&config.own_roots).cloned().collect();
+        // a worktree made while the user kept them in another folder: its session goes on there
+        let within = |folder: &str, roots: &[PathBuf]| roots.iter().any(|root| Path::new(folder).starts_with(root));
+        let elsewhere: Vec<PathBuf> = self
+            .list()
+            .into_iter()
+            .filter_map(|info| info.worktree)
+            .filter(|worktree| !within(&worktree.root, &allowed) && within(&worktree.main_root, &allowed))
+            .map(|worktree| PathBuf::from(worktree.root))
+            .collect();
+        allowed.extend(elsewhere);
+        allowed
     }
 
     /// The real path of a folder inside the roots.

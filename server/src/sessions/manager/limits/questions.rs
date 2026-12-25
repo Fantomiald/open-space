@@ -75,6 +75,11 @@ impl SessionManager {
         relay_order(&agents, self.deps.default_provider().as_deref().unwrap_or("claude"))
     }
 
+    /// Whether the user lets this account or agent take over (Preferences.relaysOff).
+    pub(super) fn takes_over(&self, relay: &str) -> bool {
+        !self.deps.relays_off().iter().any(|off| off == relay)
+    }
+
     pub(super) fn relays_in_order(&self) -> Vec<Relay> {
         let accounts = self.deps.accounts();
         let ids = accounts.as_ref().map(|accounts| accounts.ids()).unwrap_or_default();
@@ -100,7 +105,7 @@ impl SessionManager {
             None => agents.contains(relay),
             Some(account) if account == current => agents.iter().any(|agent| agent == "claude"),
             Some(account) => {
-                let Some(accounts) = self.deps.accounts().filter(|accounts| to_accounts && self.signed_in(&**accounts, account)) else { return false };
+                let Some(accounts) = self.deps.accounts().filter(|accounts| to_accounts && self.takes_over(relay) && self.signed_in(&**accounts, account)) else { return false };
                 if accounts.on_key(account) { !unattended && !info.from_run && !accounts.over_budget(account) } else { !self.full(account) }
             }
         };
@@ -127,8 +132,8 @@ impl SessionManager {
     fn relays_for(&self, info: &SessionInfo) -> Vec<Provider> {
         let limited = self.agents_limited();
         let mut ready = if info.untrusted == Some(true) || self.deps.spawn_acp_process().is_none() { Vec::new() } else { self.deps.agents_ready() };
-        ready.retain(|cli| Some(cli) != info.provider.as_ref() && !limited.contains(cli));
-        let claude = info.provider.is_some() && self.claude_can_resume(info);
+        ready.retain(|cli| Some(cli) != info.provider.as_ref() && !limited.contains(cli) && self.takes_over(cli));
+        let claude = info.provider.is_some() && self.takes_over(&account_relay(&self.account_of(&info.id))) && self.claude_can_resume(info);
         let mut relays = self.providers_in_order();
         relays.retain(|each| if each == "claude" { claude } else { ready.contains(each) });
         relays
@@ -143,7 +148,7 @@ impl SessionManager {
             return;
         }
         let relays = self.relays_for(&info);
-        if relays.is_empty() && (limited.is_some() || self.key_accounts().is_empty()) {
+        if relays.is_empty() && (limited.is_some() || !self.key_accounts().iter().any(|key| self.takes_over(&account_relay(key)))) {
             return;
         }
         let account = limited.map_or_else(|| self.account_of(id), |agent| format!("agent:{agent}"));
@@ -296,6 +301,7 @@ impl SessionManager {
         others.extend(accounts.ids());
         others.retain(|id| !accounts.on_key(id) && accounts.signed_in(id) && !self.full_at(id, 1.0));
         others.extend(self.key_accounts());
+        others.retain(|id| self.takes_over(&account_relay(id)));
         others
     }
 

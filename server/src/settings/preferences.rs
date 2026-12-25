@@ -18,6 +18,7 @@ use shared::accounts::tools::{NO_CONNECTION, is_connection_id, is_logo_picture, 
 use shared::automation::automata::is_automata_folder;
 use shared::automation::triggers::hooks_address_of;
 use shared::lists::custom_style::{is_style_id, parse_saved_styles, parse_style_overrides};
+use shared::lists::app_preferences::{DEFAULT_BRANCH_PREFIX, parse_app_preferences};
 use shared::lists::dashboards::parse_dashboards;
 use shared::lists::i18n::is_language;
 use shared::lists::journal::is_note_name;
@@ -25,6 +26,7 @@ use shared::lists::list_sections::parse_list_sections;
 use shared::lists::paths::{expand_home_path, is_full_path};
 use shared::lists::rail::{parse_rail_hidden, parse_rail_shortcuts};
 use shared::lists::shortcuts::parse_shortcuts;
+use shared::lists::worktrees::is_inside;
 use shared::lists::tag_rules::parse_tag_rules;
 use shared::lists::tags::{TAG_FALLBACKS, parse_saved_tags};
 
@@ -33,6 +35,7 @@ use crate::base::config::resolve;
 use crate::base::json::{self, Json};
 use crate::base::stored_file::{read_stored_json, write_whole};
 use crate::base::text;
+use shared::types::{GitModel, SendKey, ThreadSize, ThreadWidth};
 use shared::types::{
     AccountsBrowser, AddedAgent, CacheCostStyle, CacheTtlChoice, Effort, GitStyle, HiddenServers, ImageAgentChoice, IsolateMode, Language, MergeMethod, ModSort, Num, OrEmpty,
     PartialPreferences, PermissionMode, Preferences, PushDetail, Record, Secret, SessionLayout, TagFallback, TerminalKind, TerminalMode, ThreadFont, TimeFormat, ToolUses,
@@ -122,6 +125,24 @@ pub fn default_preferences(home: &str) -> Preferences {
         cache_lead: cache.cache_lead.expect(set),
         cache_cost_limit: cache.cache_cost_limit.expect(set),
         cache_cost_style: cache.cache_cost_style.expect(set),
+        notify_asks: true,
+        notify_done: true,
+        notify_errors: true,
+        keep_awake: true,
+        lid_awake: false,
+        confirm_quit: true,
+        auto_update: true,
+        send_key: SendKey::Enter,
+        thread_size: ThreadSize::Medium,
+        thread_width: ThreadWidth::Full,
+        git_model: GitModel::Haiku,
+        git_draft: false,
+        branch_prefix: DEFAULT_BRANCH_PREFIX.to_owned(),
+        worktrees_folder: String::new(),
+        clean_worktrees_days: Num(0.0),
+        project_scripts: Record::default(),
+        snippets: Vec::new(),
+        relays_off: None,
         terminal: None,
         terminal_mode: None,
         max_live: None,
@@ -238,6 +259,12 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     if !raw.is_object() {
         return found;
     }
+    parse_app_preferences(raw, &mut found);
+    // the projects and the folder by their full paths; never one that holds the home, which would open it to the sessions
+    let full = |path: &str| resolved(&expand_home_path(path, home));
+    found.project_scripts = found.project_scripts.take().map(|scripts| scripts.iter().map(|(root, scripts)| (full(root), scripts.clone())).collect());
+    let chosen = found.worktrees_folder.take().map(|folder| if folder.is_empty() { folder } else { full(&folder) });
+    found.worktrees_folder = chosen.filter(|folder| folder.is_empty() || !is_inside(home, folder));
     let flag = |key: &str| raw[key].as_bool();
     let string = |key: &str| raw[key].as_str();
     let list = |key: &str| raw[key].as_array();
@@ -341,8 +368,9 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     found.default_provider = string("defaultProvider").filter(|provider| *provider == "claude" || is_worker_cli(provider)).map(str::to_owned);
     found.agents = list("agents").map(|agents| parse_agents(agents));
     found.provider_fallback = flag("providerFallback");
+    let known = |each: &&str| *each == "claude" || is_worker_cli(each) || each.strip_prefix("account:").is_some_and(|id| !id.is_empty() && is_account_id(id));
+    found.relays_off = list("relaysOff").map(|off| once(off.iter().filter_map(Value::as_str).filter(known).map(str::to_owned), usize::MAX));
     found.provider_fallback_order = list("providerFallbackOrder").map(|order| {
-        let known = |each: &&str| *each == "claude" || is_worker_cli(each) || each.strip_prefix("account:").is_some_and(|id| !id.is_empty() && is_account_id(id));
         let order: Vec<&str> = order.iter().filter_map(Value::as_str).filter(known).collect();
         // an order saved before Claude was in it
         let claude = (!order.contains(&"claude")).then_some("claude");
@@ -725,6 +753,9 @@ mod tests {
                 json!({ "providerFallbackOrder": ["claude", "codex", "account:second", "gemini", "kimi", "opencode"] }),
             ),
             (json!({ "providerFallbackOrder": "codex" }), json!({})),
+            (json!({ "relaysOff": ["account:second", "codex", "codex", "account:", 3] }), json!({ "relaysOff": ["account:second", "codex"] })),
+            (json!({ "worktreesFolder": "~/trees", "projectScripts": { "~/code/app": { "setup": "make" } } }), json!({ "worktreesFolder": full(&format!("{HOME}/trees")), "projectScripts": { full(&format!("{HOME}/code/app")): { "setup": "make", "archive": "" } } })),
+            (json!({ "worktreesFolder": Path::new(HOME).parent().unwrap().to_string_lossy() }), json!({})),
         ] {
             assert_eq!(parsed(raw), kept);
         }

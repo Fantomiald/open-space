@@ -196,8 +196,8 @@ impl Switch {
             ComputerCommand::AskAccessibility => self.computers.ask(Permission::Accessibility),
             ComputerCommand::OpenScreen => self.computers.open_pane(Permission::Screen),
             ComputerCommand::OpenAccessibility => self.computers.open_pane(Permission::Accessibility),
-            // Off is done above; a word this server does not take (the pause is gone) asks for nothing
-            ComputerCommand::Off | ComputerCommand::Resume | ComputerCommand::Other(_) => done(),
+            // Off is done above; a word this server does not take asks for nothing
+            ComputerCommand::Off | ComputerCommand::Other(_) => done(),
         })
     }
 }

@@ -305,6 +305,28 @@ fn never_changes_the_users_agents() {
     }
 }
 
+/// never changes where worktrees go, what runs in them nor the lid, full access included; it sets how the thread reads
+#[test]
+fn never_changes_the_scripts_the_folder_nor_the_lid() {
+    for preferences in [json!({ "projectScripts": {} }), json!({ "worktreesFolder": "/tmp/w" }), json!({ "lidAwake": true })] {
+        for permissions in [ALL, FULL] {
+            assert!(!may(&preferences_message(preferences.clone()), &permissions), "{preferences}");
+        }
+    }
+    assert!(may(&preferences_message(json!({ "threadSize": "large", "threadWidth": "narrow" })), &ALL));
+}
+
+/// never gets the projects’ scripts, unless it has full access
+#[test]
+fn never_gets_the_projects_scripts() {
+    let mut preferences = preferences_sample();
+    preferences["projectScripts"] = json!({ "/code/app": { "setup": "TOKEN=sk-live-2 make", "archive": "" } });
+    let message = server_sample("preferences", json!({ "preferences": preferences }));
+    for permissions in [NONE, ALL] {
+        assert_eq!(shown(&message, &permissions)["preferences"]["projectScripts"], json!({}));
+    }
+}
+
 /// never changes the phone’s access nor the devices’ permissions, even with every permission on
 #[test]
 fn never_changes_the_access_nor_the_permissions() {

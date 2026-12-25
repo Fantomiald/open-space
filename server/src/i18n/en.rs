@@ -10,6 +10,7 @@ fn worktree_note(Place { branch, base, root, main_root }: Place<'_>) -> String {
 }
 
 pub static EN: ServerDictionary = ServerDictionary {
+    lid_password: "Atrium wants to keep your Mac awake with its lid closed while a session works.",
     prompt: Prompt {
         pending: |user| {
             format!(
@@ -341,6 +342,9 @@ pub static EN: ServerDictionary = ServerDictionary {
         no_commit: "the repository has no commit yet",
         unknown_base: |base| format!("there is no branch “{base}”"),
         not_copied: "The dependencies and .env files of the main folder couldn’t be copied: the session will install what is needed.",
+        setting_up: |command| format!("Running the setup script: {command}"),
+        setup_failed: |reason| format!("The setup script failed, the session goes on anyway:\n{reason}"),
+        script_timed_out: "stopped, it took too long",
         revived: |branch| format!("Found the branch “{branch}”: its folder is made again."),
         borrowed: |branch| {
             format!(
@@ -613,7 +617,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
         too_big: |needed, most| {
             format!(
-                "This pipeline starts {needed} sessions at once (the lead and the agents who wait for no one), more than the {most} Atrium runs at once. Remove agents or raise the number in Settings > New sessions."
+                "This pipeline starts {needed} sessions at once (the lead and the agents who wait for no one), more than the {most} Atrium runs at once. Remove agents or raise the number in Settings > Sessions."
             )
         },
         cannot_reopen: "This run is not closed or no longer exists.",
@@ -782,7 +786,7 @@ pub static EN: ServerDictionary = ServerDictionary {
                 format!("the {places} places runs and pipelines may use were all taken")
             };
             let more = if kept == 1.0 { " 1 more is kept for the sessions you open.".to_owned() } else { format!(" {kept} more are kept for the sessions you open.") };
-            let raise = if locked { "raise OFFICE_MAX_LIVE" } else { "raise the number in Settings > New sessions" };
+            let raise = if locked { "raise OFFICE_MAX_LIVE" } else { "raise the number in Settings > Sessions" };
             format!("Not started: no place freed up in {minutes} min, {taken} ({places}/{places}).{} Put some to sleep or {raise}.", if kept != 0.0 { more } else { String::new() })
         },
         paused: "Not started: the automatons are paused.",

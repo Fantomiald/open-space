@@ -40,6 +40,9 @@ impl SessionManager {
         let main_root = Path::new(main_root);
         let merged = what == BranchNews::Merged;
         session.stop_for_move(st().sessions.stopped.moved).await;
+        if !worktree.borrowed {
+            self.archive_worktree(main_root, Path::new(root), branch).await;
+        }
         remove_worktree(main_root, Path::new(root), !merged).await.map_err(|error| error.0)?;
         match delete_branch(main_root, branch, merged.then_some(base)).await {
             Ok(true) => {}
@@ -59,10 +62,13 @@ impl SessionManager {
         let WorktreeInfo { branch, base, root, main_root, home, .. } = worktree;
         let (main_root, root) = (Path::new(main_root), Path::new(root));
         let conversation = info.conversation_id.clone().unwrap_or_else(|| info.id.clone());
-        let note = BranchNote { name: Some(info.name.clone()), conversation: Some(conversation), base: Some(base.clone()), sub: None };
+        let note = BranchNote { name: Some(info.name.clone()), conversation: Some(conversation), base: Some(base.clone()), ..BranchNote::default() };
         let put_away = async {
             if discard {
                 self.deps.before_worktree_removal(&info.id);
+                if !worktree.borrowed {
+                    self.archive_worktree(main_root, root, branch).await;
+                }
                 drop_branch(main_root, branch, Some(root), None).await
             } else if !root.exists() {
                 // its folder went (by hand): what was committed stays on the branch, and git forgets the folder
@@ -71,6 +77,9 @@ impl SessionManager {
             } else {
                 // what is not on the branch (a detached HEAD, a rebase under way) would go with the folder
                 check_on_branch(root, branch).await?;
+                if !worktree.borrowed {
+                    self.archive_worktree(main_root, root, branch).await;
+                }
                 let status = branch_status(root, base).await.ok();
                 self.deps.before_worktree_removal(&info.id);
                 // what cannot be read is kept, rather than lost

@@ -94,6 +94,9 @@ const TABLES: &[&str] = &[
     "hiddenServers",
     "toolUses",
     "toolLogos",
+    "projectScripts",
+    "accounts",
+    "args",
 ];
 
 /// Every object inside `value`, one at a time, given one more field. `tables`: how many levels from here are tables.
@@ -108,8 +111,8 @@ fn with_extra(value: &Value, tables: usize) -> Vec<Value> {
             }
             for (key, inner) in fields {
                 let below = match key.as_str() {
-                    // a table of tables: agent, then option
-                    "providerOptions" => 2,
+                    // tables of tables: agent, then option; runner, then tool
+                    "providerOptions" | "toolUses" => 2,
                     key if TABLES.contains(&key) && inner.is_object() => 1,
                     _ => tables.saturating_sub(1),
                 };
@@ -203,7 +206,7 @@ fn every_exported_type_of_shared_has_a_rust_type() {
         for found in exported.captures_iter(text.as_str()) {
             let name = group(&found.unwrap(), 1).to_string();
             seen += 1;
-            if !Regex::new(&format!(r"\b(?:struct|enum|type) {name}\b")).unwrap().is_match(&rust).unwrap() {
+            if !PAGE_ONLY.contains(&name.as_str()) && !Regex::new(&format!(r"\b(?:struct|enum|type) {name}\b")).unwrap().is_match(&rust).unwrap() {
                 missing.push(format!("{file}: {name}"));
             }
         }
@@ -244,8 +247,33 @@ fn declarations(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Types of shared/ that no message carries: the page's own reading of what it gets.
+const PAGE_ONLY: &[&str] = &[
+    "PointKind", "PrPoint", "PrBoard", "PrStage", "PictureQuality", "SimulatorButton", "Permission", "City", "Answer", "ToolCategory", "CatalogTool", "ToolRunner",
+    "NamedTool", "ToolSummary",
+];
+
 /// Unions of literals that are no word of their own in Rust: each names variants of a tagged enum, or part of a `String`.
 const NOT_WORDS: &[&[&str]] = &[
+    // ComputerAsked: kinds of a tagged enum, a button and a way that stay `String`s
+    &["open", "look"],
+    &["left", "right", "middle"],
+    &["up", "down", "left", "right"],
+    // CatalogMod picks these fields of ModManifest
+    &["icon", "width", "height", "refresh", "connection"],
+    // variants of ClientMessage, SimulatorAction and SimulatorAppAction
+    &["serverLogin", "serverLoginCancel", "serverLogout"],
+    &["stop", "home", "back", "devices", "check", "elements", "film", "cut", "dropVideo"],
+    &["start", "copy"],
+    &["look", "launch", "reload", "stop", "installed", "pick", "clearLog", "readLog"],
+    &["open", "close", "uninstall"],
+    // AppFailure: an AppStep beside these, a `String`
+    &["build", "modules", "packages", "tool"],
+    // ToolSummary, of the page alone
+    &["local", "off", "busy", "checking", "signedOut", "failed", "on"],
+    // PrPoint and PrStage, of the page alone
+    &["conflict", "check", "thread"],
+    &["merged", "closed", "pushing", "fixing", "ready", "decide", "broken", "comments", "draft", "checking", "waiting", "mergeable"],
     &["newFile", "newFolder"],
     &["back", "forward", "reload", "stop"],
     &["tab", "closeTab"],
@@ -259,103 +287,6 @@ const NOT_WORDS: &[&[&str]] = &[
     &["models", "commands", "folderCommands", "roots", "quota", "claude", "preferences", "workerStatus", "workerDetails", "browserAvailable", "browsers"],
     // a preset of api-accounts.ts, not exported
     &["apiKey", "token", "bedrock"],
-];
-
-/// Words main has and the TypeScript of this branch has not yet: they come with the merge of main, and then this list goes
-/// (the test fails on a word listed here that the TypeScript has).
-const AHEAD: &[(&str, &[&str])] = &[
-    ("ComputerAnswer", &["always"]),
-    ("ComputerReason", &["files", "code"]),
-    ("ShortcutAction", &["nextWaiting", "lastTab"]),
-    (
-        "ModIcon",
-        &[
-            "pull-request",
-            "branch",
-            "merge",
-            "commit",
-            "code",
-            "bug",
-            "test",
-            "robot",
-            "workflow",
-            "webhook",
-            "server",
-            "database",
-            "cloud",
-            "cpu",
-            "package",
-            "rocket",
-            "plug",
-            "key",
-            "lock",
-            "wrench",
-            "activity",
-            "gauge",
-            "trend",
-            "pie",
-            "target",
-            "table",
-            "layers",
-            "board",
-            "dashboard",
-            "search",
-            "eye",
-            "alert",
-            "inbox",
-            "mail",
-            "send",
-            "tasks",
-            "ticket",
-            "flag",
-            "pin",
-            "tag",
-            "bookmark",
-            "clock",
-            "alarm",
-            "folder",
-            "file",
-            "book",
-            "link",
-            "briefcase",
-            "building",
-            "user",
-            "users",
-            "bulb",
-            "brain",
-            "sparkles",
-            "palette",
-            "image",
-            "camera",
-            "video",
-            "music",
-            "headphones",
-            "mic",
-            "game",
-            "phone",
-            "monitor",
-            "card",
-            "wallet",
-            "receipt",
-            "cart",
-            "store",
-            "gift",
-            "home",
-            "sun",
-            "moon",
-            "fire",
-            "leaf",
-            "paw",
-            "coffee",
-            "food",
-            "fitness",
-            "school",
-            "car",
-            "plane",
-            "map",
-            "compass",
-        ],
-    ),
 ];
 
 #[test]
@@ -376,12 +307,6 @@ fn every_word_of_a_union_of_shared_is_known() {
             (group(&found, 1).to_string(), variant.captures_iter(group(&found, 2)).map(|word| group(&word.unwrap(), 1).to_string()).collect())
         })
         .filter(|(_, words): &(String, BTreeSet<String>)| !words.is_empty())
-        .map(|(name, mut words)| {
-            for (_, ahead) in AHEAD.iter().filter(|(own, _)| *own == name) {
-                words.retain(|word| !ahead.contains(&word.as_str()));
-            }
-            (name, words)
-        })
         .collect();
 
     let mut missing = Vec::new();
@@ -391,6 +316,9 @@ fn every_word_of_a_union_of_shared_is_known() {
             let found = found.unwrap();
             let (name, words) = (group(&found, 2), words_of(group(&found, 1)));
             named += 1;
+            if PAGE_ONLY.contains(&name) {
+                continue;
+            }
             // a list that spreads another holds more words than it shows
             let spread = group(&found, 1).contains("...");
             if !known.iter().any(|(own, has)| own == name && (*has == words || spread && has.is_superset(&words))) {
@@ -474,7 +402,9 @@ fn a_key_is_never_shown() {
     for line in samples("server.jsonl") {
         let message: ServerMessage = serde_json::from_value(line.clone()).unwrap();
         let text = format!("{message:?}");
-        let held = [&line["env"], &line["url"], &line["externalMcp"]];
+        // a pull request's address is public
+        let url = if matches!(line["t"].as_str(), Some("pr" | "prFiles")) { &Value::Null } else { &line["url"] };
+        let held = [&line["env"], url, &line["externalMcp"]];
         let tokens = line["state"]["triggers"].as_array().into_iter().flatten().map(|trigger| &trigger["token"]);
         for secret in held.into_iter().chain(tokens).chain([&line["state"]["externalMcp"], &line["state"]["pairing"]["url"]]) {
             let values: Vec<&str> = match secret {

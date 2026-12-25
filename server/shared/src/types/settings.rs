@@ -311,6 +311,9 @@ pub struct TagsByHand {
 pub struct SavedTag {
     pub name: String,
     pub hint: String,
+    /// its colour, one of the twelve
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hue: Option<Num>,
 }
 
 words! { enum TagFallback { Suggest = "suggest", None = "none" } }
@@ -427,7 +430,7 @@ pub struct SeenFolder {
 
 // ── The bar and the keyboard ────────────────────────────────────────────────
 
-words! { enum RailShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Session = "session" } }
+words! { enum RailShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Snippet = "snippet", Session = "session" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RailShortcut {
@@ -438,7 +441,7 @@ pub struct RailShortcut {
 words! {
     enum ShortcutAction {
         Search = "search", Settings = "settings", Usage = "usage", Terminal = "terminal", ThreadSearch = "threadSearch", NewSession = "newSession",
-        QuickSession = "quickSession", TagSession = "tagSession", NextWaiting = "nextWaiting", LastTab = "lastTab", WindowLeft = "windowLeft", WindowRight = "windowRight", WindowZoom = "windowZoom",
+        QuickSession = "quickSession", TagSession = "tagSession", NextWaiting = "nextWaiting", LastTab = "lastTab", Dictate = "dictate", WindowLeft = "windowLeft", WindowRight = "windowRight", WindowZoom = "windowZoom",
     }
 }
 
@@ -462,8 +465,35 @@ words! { enum SessionLayout { Windows = "windows", Tabs = "tabs" } }
 pub type HiddenServers = Record<Vec<String>>;
 /// The connection each account or agent uses of each tool, by runner then tool name.
 pub type ToolUses = Record<Record<String>>;
+/// The pictures chosen for the user's own servers, by server name.
+pub type ToolLogos = Record<String>;
 
 // ── The settings ────────────────────────────────────────────────────────────
+
+// ── The app's own settings (shared/app-preferences.ts) ─────────────────────
+
+words! { enum SendKey { Enter = "enter", Mod = "mod" } }
+words! { enum ThreadSize { Small = "small", Medium = "medium", Large = "large", Larger = "larger" } }
+words! { enum ThreadWidth { Narrow = "narrow", Medium = "medium", Full = "full" } }
+words! { enum GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" } }
+
+/// The user's commands for a repository: one as its worktree is made, one before it goes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProjectScripts {
+    pub setup: String,
+    pub archive: String,
+}
+
+/// A prompt or a terminal command ("!…") kept under a name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Snippet {
+    pub id: String,
+    pub name: String,
+    pub text: String,
+}
+
+/// `AppPreferences` is part of [`Preferences`].
+pub type AppPreferences = Preferences;
 
 /// `Preferences`, and the `Partial<Preferences>` of a message that changes some of them.
 macro_rules! preferences {
@@ -554,6 +584,24 @@ preferences! {
         cache_lead: Num,
         cache_cost_limit: Num,
         cache_cost_style: CacheCostStyle,
+        notify_asks: bool,
+        notify_done: bool,
+        notify_errors: bool,
+        keep_awake: bool,
+        lid_awake: bool,
+        confirm_quit: bool,
+        auto_update: bool,
+        send_key: SendKey,
+        thread_size: ThreadSize,
+        thread_width: ThreadWidth,
+        git_model: GitModel,
+        git_draft: bool,
+        branch_prefix: String,
+        worktrees_folder: String,
+        clean_worktrees_days: Num,
+        // by the path of each repository's main checkout
+        project_scripts: Record<ProjectScripts>,
+        snippets: Vec<Snippet>,
     }
     optional {
         terminal: TerminalKind,
@@ -592,6 +640,7 @@ preferences! {
         rail_hidden: Vec<RailPage>,
         hidden_servers: HiddenServers,
         tool_uses: ToolUses,
-        tool_logos: Record<String>,
+        tool_logos: ToolLogos,
+        relays_off: Vec<Relay>,
     }
 }
