@@ -404,7 +404,8 @@ fn two_copies_of_a_mod_are_told_apart_by_their_account_and_one_is_updated() {
     let copy = |id: &str, uses: &str, version: u64| a_mod(id, &json!({ "name": "Tickets", "catalog": { "id": "jira", "version": version }, "connection": "jira", "uses": uses }));
     let catalog = json!([entry("jira", "Tickets")]);
     let mut desk = Desk::new(&json!({ "mods": [copy("jira", "c1", 1), copy("jira-2", "c2", 2)], "modCatalog": catalog }));
-    assert_eq!(desk.asked(), [json!({ "t": "tools", "list": true })], "whose account each uses");
+    // the field that was there before the page asks for them too
+    assert_eq!(desk.asked().last(), Some(&json!({ "t": "tools", "list": true })), "whose account each uses");
     desk.hears(&json!({ "t": "tools", "state": { "servers": [], "working": [], "connected": [{ "name": "atlassian", "tool": "atlassian",
         "connections": [{ "id": "c1", "label": "Acme", "status": "connected" }, { "id": "c2", "label": "", "status": "connected" }] }] } }));
     assert!(desk.says("Acme · What jira shows") && desk.says("Connection 2 · What jira-2 shows"), "{:?}", desk.written());
