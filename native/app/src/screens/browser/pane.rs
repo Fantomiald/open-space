@@ -397,7 +397,7 @@ fn address(app: &Atrium, id: &str, lane: u64, available: bool) -> El {
     })
 }
 
-/// The pages open in the browser, and closing the one shown.
+/// The pages open in the browser, and closing the one shown. A row with an icon shows there that it is the one chosen.
 fn pages_menu(app: &Atrium, id: &str, lane: u64) -> MenuItems {
     let words = &t().session.browser;
     let title = |title: &str| if title.is_empty() || title == "about:blank" { words.untitled.to_owned() } else { title.to_owned() };
@@ -409,7 +409,13 @@ fn pages_menu(app: &Atrium, id: &str, lane: u64) -> MenuItems {
     };
     let menu = browser.tabs.iter().enumerate().fold(menu, |menu, (at, tab)| {
         let shown = Some(&tab.id) == browser.active.as_ref();
-        menu.item(Item::new(title(&tab.title)).key(format!("browser-page-{at}")).icon(icons::globe()).radio(shown).on_select(does(BrowserAction::Tab { id: tab.id.clone() })))
+        menu.item(
+            Item::new(title(&tab.title))
+                .key(format!("browser-page-{at}"))
+                .icon(if shown { icons::check() } else { icons::globe() })
+                .radio(shown)
+                .on_select(does(BrowserAction::Tab { id: tab.id.clone() })),
+        )
     });
     match tab_of(browser) {
         Some(tab) => {
@@ -427,7 +433,8 @@ fn more_menu(app: &Atrium, id: &str, lane: u64) -> MenuItems {
     let mut menu = MenuItems::new(words.more).min_width(184.0);
     if let Some(format) = &format {
         let (id, next) = (id.to_owned(), other_format(Some(format)));
-        let phone = Item::new(words.mobile).key("browser-mobile").icon(icons::phone()).radio(*format == BrowserFormat::Mobile);
+        let on = *format == BrowserFormat::Mobile;
+        let phone = Item::new(words.mobile).key("browser-mobile").icon(if on { icons::check() } else { icons::phone() }).radio(on);
         menu = menu.item(phone.on_select(move |app, tx| tell(app, &id, lane, BrowserAction::Format { format: next.clone() }, tx)));
     }
     let of = id.to_owned();

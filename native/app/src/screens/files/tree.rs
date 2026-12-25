@@ -289,7 +289,7 @@ fn tool(key: String, words: String, icon: El, theme: &Theme, press: impl Fn(&mut
     icon_button(key, words, icon).small().on_press(press).build(theme)
 }
 
-pub(super) fn pane(app: &Atrium, session: &Session, view: &View, alone: bool) -> El {
+pub(super) fn pane(app: &Atrium, session: &Session, view: &View) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.explorer;
@@ -345,10 +345,7 @@ pub(super) fn pane(app: &Atrium, session: &Session, view: &View, alone: bool) ->
     let body = col().key(format!("files-{id}-list")).w_full().grow(1.0).min_h(0.0).px(sizes::SPACE_1).pt(sizes::SPACE_1).pb(sizes::SPACE_6).scroll(ScrollSpec::default());
     let body = body.children(waiting).children(nothing).child(rows);
 
-    let mut whole = col().w_full().h_full().min_h(0.0).hover_group();
-    if !alone {
-        whole = whole.fill(c.shade_1);
-    }
+    let whole = col().w_full().h_full().min_h(0.0);
     let of = id.to_owned();
     context_menu(format!("files-{id}-ground"), whole.child(head).child(el().w_full().h(sizes::BORDER).fill(c.border)).children(away).child(body), move |app| menu(app, &of, None))
 }

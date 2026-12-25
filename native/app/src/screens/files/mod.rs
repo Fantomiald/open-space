@@ -282,7 +282,6 @@ impl Panel for Files {
             .w_full()
             .h_full()
             .min_h(0.0)
-            .fill(c.shade_1)
             .on_layout_tx(move |app: &mut Atrium, [_, _, width, _]: [f32; 4], _: &mut Tx| {
                 if width > 0.0 {
                     self::view(app, &sized).width = width;
@@ -305,12 +304,12 @@ impl Panel for Files {
             return whole;
         }
         if view.width <= NARROW {
-            return whole.child(if view.file_side && explorer(app, id).file.is_some() { file::pane(app, id, view, true, cx) } else { tree::pane(app, session, view, true) });
+            return whole.child(if view.file_side && explorer(app, id).file.is_some() { file::pane(app, id, view, true, cx) } else { tree::pane(app, session, view) });
         }
         // no file open: the tree alone, in the same place so that it keeps the keyboard
         let side = col().key(format!("files-{id}-side")).h_full().min_h(0.0);
         if explorer(app, id).file.is_none() {
-            return whole.child(side.grow(1.0).child(tree::pane(app, session, view, true)));
+            return whole.child(side.grow(1.0).child(tree::pane(app, session, view)));
         }
         let width = tree_width(app, view);
         let (moved, ended) = (id.to_owned(), id.to_owned());
@@ -323,7 +322,7 @@ impl Panel for Files {
             })
             .on_reset(|app: &mut Atrium, tx| app.act(tx, |desk| desk.keep("filesTree", json!(TREE.1))));
         whole
-            .child(side.w(width).child(tree::pane(app, session, view, false)))
+            .child(side.w(width).child(tree::pane(app, session, view)))
             .child(el().w(sizes::BORDER).h_full().fill(c.border))
             .child(col().grow(1.0).min_w(0.0).h_full().child(file::pane(app, id, view, false, cx)))
             .child(edge.build(theme).absolute(width - 4.0, 0.0))
