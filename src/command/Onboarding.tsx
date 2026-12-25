@@ -14,7 +14,7 @@ import { askModeFor, installCommand, type SetupAgent, setupAgents, type SetupCli
 import {
   AutomatonIcon, BrandMark, CheckIcon, ClaudeIcon, ChevronDownIcon, McpIcon, FolderIcon, HandIcon, PencilIcon, PipelineIcon, PlusIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TuneIcon, GuardIcon,
 } from './Icons.tsx';
-import { Intro, introSkipped } from './Intro.tsx';
+import { Intro, INTRO_COLORS, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { markNewsSeen } from './WhatsNewDialog.tsx';
 import { AgentLogo } from './AgentBadge.tsx';
@@ -153,7 +153,7 @@ export function Onboarding() {
   const modelChoices = MODELS.map((value) => ({ value, label: models.find((choice) => choice.value === value)?.label ?? value[0]!.toUpperCase() + value.slice(1) }));
 
   return (
-    <div className="cp-onb" data-intro={!introDone || undefined}>
+    <div className="cp-onb" style={INTRO_COLORS} data-intro={!introDone || undefined}>
       {!introDone && <Intro onDone={() => setIntroDone(true)} />}
       <div className="cp-onb__app" data-on={introDone || undefined} data-leaving={leaving || undefined}>
         <nav className="cp-onb__rail" aria-hidden="true">

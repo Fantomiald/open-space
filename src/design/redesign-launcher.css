@@ -7,7 +7,7 @@
 .cp-tune__chip > .cp-icon:last-of-type { width: 0.875rem; height: 0.875rem; margin-left: var(--space-1); color: var(--color-text-muted); }
 .cp-tune__account-chip { margin-left: var(--space-1); }
 .cp-tune__dot { margin: 0 var(--space-1); color: var(--color-text-muted); }
-.cp-tune__mode { color: var(--color-text-faint); }
+.cp-tune__mode { color: var(--color-text-muted); }
 .cp-tune__summary { padding-left: 2px; }
 .cp-tune__ultracode, .cp-tune__fast { margin-right: 2px; }
 

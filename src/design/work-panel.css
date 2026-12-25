@@ -41,7 +41,7 @@
 .cp-doc-tab:hover { color: var(--color-text); }
 .cp-doc-tab[data-current] { background: var(--tint-2); color: var(--color-text); }
 .cp-doc-tab > button:first-child { display: inline-flex; align-items: center; gap: 0.375rem; height: 1.625rem; padding: 0 0.5rem; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; font-size: var(--text-xs); font-weight: var(--weight-medium); white-space: nowrap; cursor: pointer; }
-.cp-doc-tab small { color: var(--color-text-faint); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
+.cp-doc-tab small { color: var(--color-text-muted); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 .cp-doc-tab__dot { flex: none; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--tone-work); }
 .cp-doc-tab__dot[data-asks] { background: var(--tone-permission); }
 .cp-doc-tab__close { flex: none; display: grid; place-items: center; width: 0; height: 1rem; margin: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0.25rem; background: none; color: inherit; opacity: 0; cursor: pointer; transition: width 200ms var(--easing), margin 200ms var(--easing), opacity 160ms var(--easing), background-color 120ms var(--easing); }
