@@ -13,7 +13,7 @@ pub const OPEN_FOLDERS: [&str; 3] = ["uploads", "mods", "attachments"];
 /// their paths there, so only who is signed in stays hidden (WRITTEN), in the accounts added later too.
 const ACCOUNTS: &str = "accounts";
 
-const KEY_FILES: [&str; 13] = [
+const KEY_FILES: [&str; 15] = [
     "secret",
     "mcp-key",
     "settings.json",
@@ -27,6 +27,8 @@ const KEY_FILES: [&str; 13] = [
     "devices.json",
     "vault-keys.json",
     "machines.json",
+    "tool-keys.json",
+    "connections.json",
 ];
 const ACCOUNT_KEY_FILES: [&str; 3] = ["accounts/*/.credentials.json*", "accounts/*/.claude.json*", "accounts/*/backups/.claude.json*"];
 /// With the key files, what Atrium writes in OFFICE_DIR at any time, hidden before it exists: a session started earlier
@@ -205,8 +207,19 @@ mod tests {
     fn hides_every_entry_but_the_folders_sessions_read() {
         let Office { _folder, office, .. } = office();
         let hidden = hidden_paths(&office);
-        for file in ["secret", "apns.json", "triggers.json", "accounts/a1/.credentials.json", "logs/s1.jsonl", "old.json.before-reorg", "mcp-key", "devices.json", "machines.json"]
-        {
+        for file in [
+            "secret",
+            "apns.json",
+            "triggers.json",
+            "accounts/a1/.credentials.json",
+            "logs/s1.jsonl",
+            "old.json.before-reorg",
+            "mcp-key",
+            "devices.json",
+            "machines.json",
+            "tool-keys.json",
+            "connections.json",
+        ] {
             assert!(is_hidden_path(&office.join(file), &hidden), "{file}");
         }
         for file in ["uploads/photo.png", "mods/ventes/index.html", "attachments/a.png", "../project/README.md"] {

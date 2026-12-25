@@ -64,26 +64,26 @@ impl Https {
         Self { tls: tls(environment, &[]), environment: environment.clone() }
     }
 
-    async fn secure(&self, host: &str, pipe: Pipe) -> io::Result<Pipe> {
+    pub(crate) async fn secure(&self, host: &str, pipe: Pipe) -> io::Result<Pipe> {
         let name = ServerName::try_from(host.to_owned()).map_err(|_| io::Error::other("not a host name"))?;
         Ok(Box::new(self.tls.connect(name, pipe).await?))
     }
 
     /// A stream to `host`, TLS not begun: straight, or a tunnel the proxy opens.
-    async fn reach(&self, host: &str) -> io::Result<Pipe> {
+    pub(crate) async fn reach(&self, host: &str, port: u16) -> io::Result<Pipe> {
         let Some(proxy) = proxy_of(&self.environment, host) else {
-            return Ok(Box::new(TcpStream::connect((host, PORT)).await?));
+            return Ok(Box::new(TcpStream::connect((host, port)).await?));
         };
         // never around a proxy that was asked for, even one that cannot be read
         let unreadable = || io::Error::other("the address of the proxy (HTTPS_PROXY) is not an http or https one");
         let url = Url::parse(&proxy).ok().filter(|url| matches!(url.scheme(), "http" | "https")).ok_or_else(unreadable)?;
         let proxy_host = url.host_str().ok_or_else(unreadable)?.trim_matches(['[', ']']);
-        let port = url.port_or_known_default().ok_or_else(unreadable)?;
-        let mut pipe: Pipe = Box::new(TcpStream::connect((proxy_host, port)).await?);
+        let proxy_port = url.port_or_known_default().ok_or_else(unreadable)?;
+        let mut pipe: Pipe = Box::new(TcpStream::connect((proxy_host, proxy_port)).await?);
         if url.scheme() == "https" {
             pipe = self.secure(proxy_host, pipe).await?;
         }
-        let mut ask = format!("CONNECT {host}:{PORT} HTTP/1.1\r\nHost: {host}:{PORT}\r\n");
+        let mut ask = format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n");
         if !url.username().is_empty() || url.password().is_some() {
             let credentials = format!("{}:{}", decoded(url.username()), decoded(url.password().unwrap_or_default()));
             ask += &format!("Proxy-Authorization: Basic {}\r\n", STANDARD.encode(credentials));
@@ -118,7 +118,7 @@ impl Https {
         // what hyper says of a request it refuses does not quote it
         let request = builder.body(Full::new(Bytes::from(message.body))).map_err(|error| error.to_string())?;
         let cannot = |error: io::Error| format!("cannot reach {host}: {error}");
-        let pipe = self.reach(&host).await.map_err(cannot)?;
+        let pipe = self.reach(&host, PORT).await.map_err(cannot)?;
         let pipe = self.secure(&host, pipe).await.map_err(cannot)?;
         let (mut sender, connection) = http1::handshake(TokioIo::new(pipe)).await.map_err(|error| error.to_string())?;
         let answered = async {

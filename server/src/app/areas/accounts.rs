@@ -46,6 +46,7 @@ use crate::keys::vault::{ACCOUNT_KEY, KeyShelf, ShelfKind, Vault, VaultShelf, mi
 use crate::sessions::manager::{AcpFactory, ClaudeAccounts, SessionManager, SessionWorkers};
 use crate::settings::accounts::Accounts as AccountStore;
 use crate::settings::agent_roles::roles_for;
+use crate::tools::catalog::{forget_hidden, forget_uses};
 use tokio::task::spawn_local;
 use tokio::time::{Instant, sleep};
 
@@ -157,6 +158,7 @@ struct Center {
     account_keys: Rc<RefCell<Rc<dyn KeyShelf>>>,
     mod_keys: RefCell<Rc<dyn KeyShelf>>,
     trigger_keys: RefCell<Rc<dyn KeyShelf>>,
+    tool_keys: RefCell<Rc<dyn KeyShelf>>,
     vault: RefCell<Option<Rc<Vault>>>,
     vault_at: Option<(PathBuf, shared::types::KeysStorage)>,
     worker: RefCell<WorkerState>,
@@ -260,6 +262,7 @@ impl Center {
             ShelfKind::Account => self.account_keys.borrow().clone(),
             ShelfKind::Mod => self.mod_keys.borrow().clone(),
             ShelfKind::Trigger => self.trigger_keys.borrow().clone(),
+            ShelfKind::Tool => self.tool_keys.borrow().clone(),
         }
     }
 
@@ -268,6 +271,7 @@ impl Center {
             ShelfKind::Account => *self.account_keys.borrow_mut() = shelf,
             ShelfKind::Mod => *self.mod_keys.borrow_mut() = shelf,
             ShelfKind::Trigger => *self.trigger_keys.borrow_mut() = shelf,
+            ShelfKind::Tool => *self.tool_keys.borrow_mut() = shelf,
         }
     }
 
@@ -748,6 +752,7 @@ impl Accounts {
             account_keys,
             mod_keys: RefCell::new(Rc::new(KeyFile::new(&config.data_dir.join("mods-env.json"), log(hub)))),
             trigger_keys: RefCell::new(Rc::new(KeyFile::new(&config.data_dir.join("trigger-keys.json"), log(hub)))),
+            tool_keys: RefCell::new(Rc::new(KeyFile::new(&config.data_dir.join("tool-keys.json"), log(hub)))),
             vault: RefCell::default(),
             vault_at,
             worker: RefCell::default(),
@@ -1054,6 +1059,20 @@ impl Accounts {
         self.check_main(Some(failed)).await;
     }
 
+    /// An account that is gone hid no server and chose no connection.
+    async fn forget_tools_of(&self, id: &str) -> Result<(), String> {
+        let (hidden, uses) = {
+            let settings = self.hub.settings.borrow();
+            let preferences = &settings.preferences;
+            let hidden = preferences.hidden_servers.clone().map(|hidden| forget_hidden(hidden, None, Some(id)));
+            (hidden, preferences.tool_uses.clone().map(|uses| forget_uses(uses, None, Some(id))))
+        };
+        if hidden.is_none() && uses.is_none() {
+            return Ok(());
+        }
+        self.apply_preferences(PartialPreferences { hidden_servers: hidden, tool_uses: uses, ..PartialPreferences::default() }).await
+    }
+
     async fn migrate(&self, kind: ShelfKind, file: &str) {
         let Some(vault) = self.center.vault.borrow().clone() else { return };
         let current = self.center.key_shelf(kind);
@@ -1194,6 +1213,7 @@ impl Area for Accounts {
         self.migrate(ShelfKind::Account, "account-keys.json").await;
         self.migrate(ShelfKind::Mod, "mods-env.json").await;
         self.migrate(ShelfKind::Trigger, "trigger-keys.json").await;
+        self.migrate(ShelfKind::Tool, "tool-keys.json").await;
         self.watch_vault();
         // a forge's CLI can be slow to answer: nothing waits for it
         if let Some(app) = self.hub.app() {
@@ -1318,6 +1338,7 @@ impl Area for Accounts {
                     if let Some(app) = self.hub.app() {
                         app.sessions.manager.account_removed(&id);
                     }
+                    self.forget_tools_of(&id).await?;
                     let (default, mut order) = {
                         let settings = self.hub.settings.borrow();
                         (settings.preferences.default_account.clone(), settings.preferences.provider_fallback_order.clone())
@@ -1422,6 +1443,7 @@ impl Area for Accounts {
         let mut secrets = shelf_values(&self.center.key_shelf(ShelfKind::Account));
         secrets.extend(shelf_values(&self.center.key_shelf(ShelfKind::Mod)));
         secrets.extend(shelf_values(&self.center.key_shelf(ShelfKind::Trigger)));
+        secrets.extend(shelf_values(&self.center.key_shelf(ShelfKind::Tool)));
         if let Some(vault) = self.vault() {
             secrets.extend(vault.values().iter().map(|value| value.expose().to_owned()));
         }
@@ -1800,8 +1822,26 @@ mod tests {
                 let (from, _screen) = asker(&app).await;
                 let id = app.accounts.center.store.borrow_mut().add("Work", None).unwrap().id;
                 app.hub.settings.borrow_mut().preferences.provider_fallback_order = vec![shared::accounts::providers::account_relay(&id)];
+                app.hub.settings.borrow_mut().preferences.hidden_servers = Some([(id.clone(), vec!["linear".to_owned()])].into_iter().collect());
+                app.hub.settings.borrow_mut().preferences.tool_uses = Some([(id.clone(), [("linear".to_owned(), "off".to_owned())].into_iter().collect())].into_iter().collect());
                 app.accounts.handle(ClientMessage::RemoveAccount { id }, &from).await.unwrap();
                 assert!(app.hub.settings.borrow().preferences.provider_fallback_order.is_empty());
+                assert_eq!(app.hub.settings.borrow().preferences.hidden_servers.as_ref().map(|hidden| hidden.is_empty()), Some(true));
+                assert_eq!(app.hub.settings.borrow().preferences.tool_uses.as_ref().map(|uses| uses.is_empty()), Some(true));
+            })
+            .await;
+    }
+
+    /// what a tool's sign-in holds never reaches a log
+    #[tokio::test]
+    async fn knows_the_tokens_of_the_tools_as_secrets() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let entry = shared::types::SecretEntry { name: "ACCESS_TOKEN".to_owned(), value: Secret::from("tok-123456".to_owned()), scope: None };
+                app.accounts.key_shelf(ShelfKind::Tool).set("0123456789abcdef", &[entry]).unwrap();
+                assert!(app.accounts.secrets().contains(&"tok-123456".to_owned()));
             })
             .await;
     }

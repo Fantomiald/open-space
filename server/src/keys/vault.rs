@@ -478,6 +478,8 @@ pub enum ShelfKind {
     Trigger,
     Mod,
     Account,
+    /// a tool's sign-in, by its connection
+    Tool,
 }
 
 impl ShelfKind {
@@ -487,12 +489,16 @@ impl ShelfKind {
             Self::Trigger => VaultScope::Trigger { id },
             Self::Mod => VaultScope::Mod { id },
             Self::Account => VaultScope::Account { id },
+            Self::Tool => VaultScope::Tool { id },
         }
     }
 
     fn owner(self, scope: &VaultScope) -> Option<&str> {
         match (self, scope) {
-            (Self::Trigger, VaultScope::Trigger { id }) | (Self::Mod, VaultScope::Mod { id }) | (Self::Account, VaultScope::Account { id }) => Some(id),
+            (Self::Trigger, VaultScope::Trigger { id })
+            | (Self::Mod, VaultScope::Mod { id })
+            | (Self::Account, VaultScope::Account { id })
+            | (Self::Tool, VaultScope::Tool { id }) => Some(id),
             _ => None,
         }
     }
