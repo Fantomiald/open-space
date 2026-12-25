@@ -46,6 +46,16 @@ function figure(sides: Side[], name: keyof Measured, unit: string) {
   return `${sides.map((side) => side.median[name]).join(' / ')}${unit} (${range})`;
 }
 
+/** What two runs are, said once above their table. */
+function aboutRuns(servers: Server[]) {
+  if (servers.length === 1) return '';
+  const first = servers[0]!, last = servers.at(-1)!;
+  const rounds = last.base.rounds.length;
+  const plural = rounds > 1 ? 's' : '';
+  const earlier = first.branch.commit === last.branch.commit ? '' : ` The first run was made at ${first.branch.commit}.`;
+  return ` Two runs of ${rounds} round${plural} a side: each figure is the median of the first run, then of the second, with the lowest and highest round of both.${earlier}`;
+}
+
 function speedPart(runs: Speed[]) {
   const last = runs.at(-1)!;
   const twice = runs.length > 1 ? ', run twice: the first run, then the second' : '';
@@ -76,15 +86,9 @@ function system(folder: string, key: string) {
   const loads = servers.flatMap((run) => [...run.base.rounds, ...run.branch.rounds]).map((round) => round.load);
   const { cpu, cores, system: os, node } = server.machine;
   const before = server.base.commit ? server.base.commit + ', Node' : 'Node';
-  const rounds = server.base.rounds.length;
-  const earlier = servers[0]!.branch.commit;
-  const twice = servers.length > 1
-    ? ` Two runs of ${rounds} round${rounds > 1 ? 's' : ''} a side: each figure is the median of the first run, then of the second, with the lowest and highest round of both.`
-      + (earlier === server.branch.commit ? '' : ` The first run was made at ${earlier}.`)
-    : '';
   const parts = [
     `### ${SYSTEMS[key] ?? key}`,
-    `${cpu}, ${cores} cores, ${os}, Node ${node}, ${server.measured}, load of the computer ${Math.min(...loads)} to ${Math.max(...loads)}.${twice}`,
+    `${cpu}, ${cores} cores, ${os}, Node ${node}, ${server.measured}, load of the computer ${Math.min(...loads)} to ${Math.max(...loads)}.${aboutRuns(servers)}`,
     table(['', `Before (${before})`, `After (${server.branch.commit}, Rust)`], [
       ...Object.keys(size?.base ?? {}).map((what) => [what, megabytes(size!.base[what]!), megabytes(size!.branch[what]!)]),
       ...ROWS.map(([name, label, unit]) => [label, figure(servers.map((run) => run.base), name, unit), figure(servers.map((run) => run.branch), name, unit)]),
