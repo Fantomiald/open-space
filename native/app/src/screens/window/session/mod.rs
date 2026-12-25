@@ -1,4 +1,4 @@
-//! The window of one session: its head, its conversation and its message box, a panel in their place or beside them, and
+//! The window of one session: its head, its conversation and its message box, a tool in their place or beside them, and
 //! its terminal at the bottom. A session of a pipeline shows its group's room first.
 
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ use atrium_core::state::teams::graph::LEAD;
 use atrium_core::state::thread::diff::changes_message;
 use atrium_core::state::thread::feed::{Subagent, SubagentStatus, last_new_page, published_pages};
 use atrium_core::state::workspace::computer::has_computer_tab;
-use atrium_core::state::{Change, Kind, desk, thread};
+use atrium_core::state::{Change, Kind, desk, git, thread};
 use atrium_core::words::t;
 use rune::{Cx, El, PointerButton, PointerEvent, Shadow, TextEdit, Tx, col, el, row};
 use serde_json::{Value, json};
@@ -35,6 +35,7 @@ mod chips;
 mod head;
 mod leave;
 mod tabs;
+mod tools;
 
 pub use chips::chips;
 
@@ -53,6 +54,8 @@ const TERMINAL: f32 = 0.75;
 #[derive(Default)]
 pub struct SessionWindow {
     windows: HashMap<String, Window>,
+    /// how many files each session changed, and the lines added and removed, as last told
+    changes: HashMap<String, (usize, u64, u64)>,
     /// the menu or list open under a control of a head
     open: Option<Open>,
     /// resting or switching off, asked about
@@ -76,8 +79,12 @@ struct Window {
     pages: usize,
     /// the last page it shared, by its place in the thread; none until the thread is there
     shared: Option<Option<u64>>,
-    /// how many files it changed, and the lines added and removed
-    changes: (usize, u64, u64),
+    /// the tool shown is over the conversation, though there is room for both
+    full: bool,
+    /// it shared a page that was not opened, since its tools were last looked at
+    fresh: bool,
+    /// the tab the pointer or the keyboard is on, whose cross is seen
+    lit: Option<String>,
     /// what its changes and its branch were last asked for
     asked: Option<Asked>,
 }
@@ -88,20 +95,17 @@ struct Asked {
     turns: u64,
     helpers: usize,
     branch: bool,
+    /// how many times its repositories were said to have moved
+    moved: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Opened {
     PullRequests,
-    Plan,
-    /// the chips there is no room for; `plan`: with the steps of the plan under it
-    More {
-        plan: bool,
-    },
-    /// `hovered`: open while the pointer is on it, in place of until it is dismissed
-    Agents {
-        hovered: bool,
-    },
+    /// the chips there is no room for
+    More,
+    Agents,
+    Tools,
 }
 
 struct Open {
@@ -149,7 +153,12 @@ struct Shown<'a> {
 impl Shown<'_> {
     /// The panel is beside the conversation.
     fn split(&self) -> bool {
-        self.roomy && self.side
+        self.roomy && self.side && !self.window.full
+    }
+
+    /// The panel takes the place of the conversation, though there is room for both.
+    fn expanded(&self) -> bool {
+        self.roomy && self.side && self.window.full
     }
 
     fn working_agents(&self) -> usize {
@@ -179,11 +188,20 @@ fn run_of<'a>(app: &'a Atrium, session: &Session) -> Option<&'a TeamRun> {
     app.state.teams.pipelines().runs.iter().find(|run| run.id == *id)
 }
 
+/// Whether a session has a simulator to show: its folder holds an app for one, or it runs one already. Never one of a
+/// machine: a folder of the same path here is not its own.
+fn has_simulator(app: &Atrium, session: &Session) -> bool {
+    let all = &app.state.simulators;
+    let drives = || can(&app.state.store, "simulator", None) && all.apps.folders().contains(&session.cwd);
+    session.machine.is_none() && (all.all().contains_key(&session.id) || drives())
+}
+
 /// The view asked for, unless this session or this window no longer has it.
 fn asked_view(app: &Atrium, session: &Session) -> PanelView {
     let store = &app.state.store;
     let there = |view: &PanelView| match view {
         PanelView::Computer => has_computer_tab(app.state.workspace.computers.support(), session),
+        PanelView::Simulator => has_simulator(app, session),
         PanelView::Files => can(store, "listFolder", None),
         PanelView::Inspect(_) => can(store, "inspect", None) && provider_can(session.provider.as_deref(), Capability::Views),
         _ => true,
@@ -226,12 +244,12 @@ impl Place for SessionWindow {
             return leave::dialog(app, asked, cx);
         }
         let open = app.session_window.open.as_ref().filter(|open| open.window == here)?;
-        let shown = shown(app, &open.session, here.as_deref())?;
         // the head draws its controls, and what they open is drawn here, over the whole window
         let mut layer = vec![];
         match open.what {
-            Opened::Agents { .. } => drop(tabs::agents_menu(app, &shown, &mut layer)),
-            _ => drop(chips::line(app, &shown, cx, &mut layer)),
+            Opened::Tools => drop(tools::list(app, &open.session, &mut layer)),
+            Opened::Agents => drop(tools::agents(app, &shown(app, &open.session, here.as_deref())?, tools::Looks::default(), &mut layer)),
+            Opened::PullRequests | Opened::More => drop(chips::line(app, &shown(app, &open.session, here.as_deref())?, cx, &mut layer)),
         }
         Some(el().absolute(0.0, 0.0).w_full().h_full().children(layer))
     }
@@ -240,8 +258,11 @@ impl Place for SessionWindow {
         match change {
             Change::Desk(desk::Change::Shown | desk::Change::Out) => {
                 hold(app);
+                follow(app);
                 ask(app, tx);
             }
+            Change::Desk(desk::Change::Views) => follow(app),
+            Change::Git(git::Change::Stale(_)) => ask(app, tx),
             Change::Thread(thread::Change::Rows(id, _)) => read(app, id, tx),
             Change::Store(_) => ask(app, tx),
             _ => {}
@@ -250,13 +271,15 @@ impl Place for SessionWindow {
         if app.session_window.leaving.as_ref().is_some_and(|asked| gone(&asked.session)) {
             app.session_window.leaving = None;
         }
+        if let Change::Store(_) = change {
+            let sessions = app.state.sessions();
+            app.session_window.changes.retain(|id, _| sessions.iter().any(|session| session.id == *id));
+        }
     }
 
     fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
-        if let Some((session, changes)) = changes_message(message)
-            && let Some(window) = app.session_window.window(&session)
-        {
-            window.changes = (changes.files.len(), changes.added, changes.removed);
+        if let Some((session, changes)) = changes_message(message) {
+            app.session_window.changes.insert(session, (changes.files.len(), changes.added, changes.removed));
         }
     }
 }
@@ -265,9 +288,11 @@ impl Place for SessionWindow {
 fn hold(app: &mut Atrium) {
     let held = app.state.desk.held().to_vec();
     let share = app.state.desk.kept("splitShare").and_then(Value::as_f64).map(|share| share as f32);
+    // the room of a pipeline, in the window of one of its sessions, has the tools of the one that leads
+    let leads: Vec<String> = held.iter().filter_map(|id| run_of(app, find(app, id)?)?.lead_session_id.clone()).collect();
     let me = &mut app.session_window;
     me.windows.retain(|id, _| held.contains(id));
-    me.open = me.open.take().filter(|open| held.contains(&open.session));
+    me.open = me.open.take().filter(|open| held.contains(&open.session) || leads.contains(&open.session));
     for id in held {
         if me.windows.contains_key(&id) {
             continue;
@@ -282,15 +307,35 @@ fn hold(app: &mut Atrium) {
             pointed: false,
             pages: published_pages(items, &id).len(),
             shared: loaded.then(|| last_new_page(items).map(|(at, _)| at)),
-            changes: (0, 0, 0),
+            full: false,
+            fresh: false,
+            lit: None,
             asked: None,
         };
         me.windows.insert(id, window);
     }
 }
 
+/// What a window shows moved: the tool shown is one of those open, and a panel closed is no longer expanded.
+fn follow(app: &mut Atrium) {
+    for id in app.state.desk.held().to_vec() {
+        let Some(session) = find(app, &id) else { continue };
+        let view = asked_view(app, session);
+        let side = is_side(&view, run_of(app, session).is_some());
+        let key = tabs::key_of(app, &id, &view);
+        if let Some(window) = app.session_window.window(&id) {
+            window.full &= side;
+            window.fresh &= view != PanelView::Pages;
+        }
+        let open = &mut app.state.workspace.left_off;
+        if let Some(key) = key.filter(|key| !open.tools(&id).contains(key)) {
+            open.open_tool(&id, &key);
+        }
+    }
+}
+
 /// Asks what each session changed, and its branch: as its window opens, after each of its turns, when a sub-agent comes
-/// or goes, and once its computer is back.
+/// or goes, when something moved in its repositories, and once its computer is back.
 fn ask(app: &mut Atrium, tx: &mut Tx) {
     let mut messages = vec![];
     let store = &app.state.store;
@@ -305,6 +350,7 @@ fn ask(app: &mut Atrium, tx: &mut Tx) {
             turns: session.turns,
             helpers: session.subagents.len(),
             branch: session.worktree.is_some() && can(store, "branch", None),
+            moved: app.state.git.stale(id),
         };
         if window.asked.as_ref() != Some(&asked) {
             messages.extend(window_asks(id, asked.reach, Some(asked.turns), asked.branch));
@@ -317,8 +363,8 @@ fn ask(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-/// The thread of a session moved: the pages it has, and a new one opens in the panel beside the conversation,
-/// when one is open there: no panel opens by itself.
+/// The thread of a session moved: the pages it has, and a new one opens in the panel beside the conversation when a tool
+/// is open there. No panel opens by itself: without one, the button of the tools says it.
 fn read(app: &mut Atrium, id: &str, tx: &mut Tx) {
     let items = app.state.items(id);
     let loaded = app.state.store.log(id).is_some_and(|log| log.loaded());
@@ -332,15 +378,15 @@ fn read(app: &mut Atrium, id: &str, tx: &mut Tx) {
     let at = last.as_ref().map(|(at, _)| *at);
     let before = window.shared.replace(at);
     // those already there when it loads stay listed
-    if let Some((_, url)) = last
-        && split
-        && before.is_some_and(|before| before != at)
-    {
+    let Some((_, url)) = last.filter(|_| before.is_some_and(|before| before != at)) else { return };
+    if split {
         app.act(tx, |desk| desk.show_page(id, &url));
+    } else {
+        window.fresh = true;
     }
 }
 
-/// Shows this view of the session: a tab.
+/// Shows this view of the session.
 fn show(app: &mut Atrium, id: &str, view: PanelView, tx: &mut Tx) {
     app.act(tx, |desk| desk.set_panel(id, view));
 }
@@ -434,9 +480,9 @@ fn body(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let (id, split) = (shown.id, shown.split());
     let theme = &app.look.theme;
     let agent = shown.agent();
-    let back = agent.filter(|_| split).map(|_| {
+    let back = agent.filter(|_| split || shown.view == PanelView::Thread).map(|_| {
         let session = id.to_owned();
-        let back = Button::new(format!("agent-back-{id}"), t().focus.tabs.thread).tone(Tone::Quiet).icon(icons::back());
+        let back = Button::new(format!("agent-back-{id}"), t().focus.panel_chat).tone(Tone::Quiet).icon(icons::back());
         let back = back.on_press(move |app: &mut Atrium, _: &mut Tx| {
             if let Some(window) = app.session_window.window(&session) {
                 window.agent = None;
@@ -445,7 +491,7 @@ fn body(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         row().px(sizes::SPACE_3).pt(sizes::SPACE_2).child(back.build(theme))
     });
     let content = match &shown.view {
-        view if shown.side && !split => panel(app, shown, view, cx),
+        _ if shown.side && !split => work(app, shown, shown.window.width, cx).w_full(),
         PanelView::Inspect(_) => claude_views::ClaudeViews::of(app, id, cx),
         _ => match agent {
             Some(agent) => col().key(format!("agent-{id}-{}", agent.agent_id)).w_full().grow(1.0).min_h(0.0).child(conversation::agent(app, id, &agent.agent_id, cx)),
@@ -496,16 +542,7 @@ fn body(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
             app.act(tx, |desk| desk.keep("splitShare", Value::Null));
         });
     let c = &theme.colors;
-    let beside = col()
-        .key(format!("work-{id}"))
-        .role("region")
-        .label(t().focus.panel_tabs)
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .fill(c.canvas)
-        .child(tabs::work(app, shown, width - taken))
-        .child(panel(app, shown, &shown.view, cx));
+    let beside = work(app, shown, width - taken, cx).grow(1.0).min_w(0.0).fill(c.canvas);
     let edge = el().w(1.0).h_full().fill(c.tint_2);
     whole
         .child(talk.w(taken))
@@ -516,7 +553,13 @@ fn body(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         .child(el().key(format!("split-box-{id}")).absolute(0.0, 0.0).w_full().h_full().inert().a11y_hidden())
 }
 
-/// The panel of a tab, all but the conversation.
+/// The tool shown, under the tabs of those open, `width` wide.
+fn work(app: &Atrium, shown: &Shown, width: f32, cx: &mut Cx<Atrium>) -> El {
+    let section = col().key(format!("work-{}", shown.id)).role("region").label(t().focus.panel_tabs).h_full();
+    section.child(tabs::bar(app, shown, width)).child(panel(app, shown, &shown.view, cx))
+}
+
+/// What a tool shows.
 fn panel(app: &Atrium, shown: &Shown, view: &PanelView, cx: &mut Cx<Atrium>) -> El {
     let id = shown.id;
     let content = match view {
@@ -541,16 +584,16 @@ fn take_keyboard(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
-/// The button of Git in the head of a session, or of a pipeline's room: how many files are not committed, the state of
-/// its pull request. It opens the panel, or closes it.
-pub fn git_button(_: &Atrium, _session: &str, _: &mut Cx<Atrium>) -> El {
-    el()
+/// The button of Git in the head of a session, or of a pipeline's room: the lines it changed. It opens the panel, or
+/// closes it. Nothing without any change.
+pub fn git_button(app: &Atrium, session: &str, _: &mut Cx<Atrium>) -> El {
+    tools::git(app, session, tools::Looks::default()).unwrap_or_else(el)
 }
 
 /// The button of the other tools there: the list of those the session has, with a point on it while one is at work or
 /// asks for something. What is picked opens in the panel.
-pub fn tools_button(_: &Atrium, _session: &str, _: &mut Cx<Atrium>) -> El {
-    el()
+pub fn tools_button(app: &Atrium, session: &str, _: &mut Cx<Atrium>) -> El {
+    tools::list(app, session, &mut vec![])
 }
 
 /// Sends a new name; false when it cannot leave.

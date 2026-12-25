@@ -1,4 +1,4 @@
-//! The window of one session, headless: its head, its tabs, the panel beside and what it asks of the server.
+//! The window of one session, headless: its head, its tools, the panel beside and what it asks of the server.
 
 use std::sync::mpsc::Receiver;
 
@@ -9,7 +9,7 @@ use atrium_core::state::layout::out::OutTarget;
 use atrium_core::state::{Change, desk};
 use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, PointerButton, Runtime};
 use serde_json::{Value, json};
 
 use crate::{Atrium, app};
@@ -90,6 +90,47 @@ impl Desk {
         self.draw();
     }
 
+    /// Picks a tool in the list of the head.
+    fn tool(&mut self, id: &str, tool: &str) {
+        self.press(&format!("tools-{id}"));
+        self.press(&format!("tools-{id}-row-{tool}"));
+    }
+
+    fn middle_press(&mut self, key: &str) {
+        let (x, y) = self.at(key);
+        self.rt.button_down(x, y, PointerButton::Middle);
+        self.rt.button_up(x, y, PointerButton::Middle);
+        self.draw();
+    }
+
+    fn focus(&mut self, key: &str) {
+        let key = key.to_owned();
+        self.rt.update(move |_, tx| tx.focus(key, true));
+        self.draw();
+    }
+
+    /// The tabs over the panel, in order.
+    fn tabs(&self) -> Vec<String> {
+        fn walk(node: &Value, inside: bool, names: &mut Vec<String>) {
+            let inside = inside || node["role"] == "tab-list" && node["name"] == t().focus.panel_tabs;
+            if inside && node["role"] == "tab" {
+                names.push(node["name"].as_str().unwrap_or_default().to_owned());
+            }
+            node["children"].as_array().into_iter().flatten().for_each(|child| walk(child, inside, names));
+        }
+        let mut names = vec![];
+        walk(&serde_json::from_str(&self.rt.accessibility_json().to_string()).expect("a tree"), false, &mut names);
+        names
+    }
+
+    /// Points at a tab: its cross comes, and is pressed.
+    fn close_tab(&mut self, id: &str, tool: &str) {
+        let (x, y) = self.at(&format!("work-{id}-{tool}"));
+        self.rt.pointer_move(x, y);
+        self.draw();
+        self.press(&format!("work-{id}-{tool}-close"));
+    }
+
     fn double_press(&mut self, key: &str) {
         let (x, y) = self.at(key);
         for _ in 0..2 {
@@ -166,57 +207,345 @@ fn changes(id: &str) -> Value {
     json!({ "t": "changes", "sessionId": id, "changes": { "files": [{ "path": "/w/a.ts", "status": "modified", "added": 1402, "removed": 5, "patch": "" }], "added": 1402, "removed": 5, "touched": 1 } })
 }
 
-#[test]
-fn a_session_has_only_the_tabs_it_can_show() {
-    let mut desk = Desk::with(NARROW, &[session("a", json!({}))]);
-    let words = &t().focus.tabs;
-    let pages = t().session.feed.pages_tab;
-    assert_eq!(desk.named("tab"), [words.thread, words.changes, t().session.feed.files_tab, t().session.feed.browser_tab, pages]);
-    // no browser on this computer, and a Mac whose apps can be driven
-    desk.hears(json!({ "t": "hello", "sessions": [session("a", json!({}))], "browserAvailable": false, "computerSupport": "yes", "preferences": { "language": "en" } }));
-    let without = desk.named("tab");
-    assert!(!without.contains(&t().session.feed.browser_tab.to_owned()), "{without:?}");
-    assert!(without.contains(&t().computer.tab.to_owned()), "{without:?}");
+/// The rows of the list of the tools, by the name of their key.
+fn tools(desk: &mut Desk, id: &str) -> Vec<&'static str> {
+    const ALL: [&str; 10] = ["changes", "files", "browser-0", "browser-1", "browser-98", "browser-99", "simulator", "computer", "pages", "flow"];
+    desk.press(&format!("tools-{id}"));
+    let rows = ALL.into_iter().filter(|tool| desk.there(&format!("tools-{id}-row-{tool}"))).collect();
+    desk.key(Key::Escape);
+    rows
 }
 
 #[test]
-fn each_tab_shows_its_own_panel_in_place_of_the_conversation() {
+fn a_session_has_only_the_tools_it_can_show() {
     let mut desk = Desk::with(NARROW, &[session("a", json!({}))]);
-    assert!(desk.there("s-a/feed"));
-    for (tab, view) in [("changes", PanelView::Changes), ("files", PanelView::Files), ("browser", PanelView::Browser), ("pages", PanelView::Pages)] {
-        desk.press(&format!("tabs-a-{tab}"));
-        assert_eq!(desk.view("a"), view, "{tab}");
-        assert!(desk.there(&format!("panel-a-{tab}")), "{tab} has its panel");
-        assert!(!desk.there("s-a/feed"), "{tab} is in the place of the conversation");
-        assert!(desk.there("s-a/composer/scroll/message"), "the message box stays under {tab}");
+    assert_eq!(tools(&mut desk, "a"), ["changes", "files", "browser-0"]);
+    // its head has a button for what it changed: the list has the rest
+    desk.hears(changes("a"));
+    assert_eq!(tools(&mut desk, "a"), ["files", "browser-0"]);
+    // a page it published, no browser on this computer, a Mac whose apps can be driven, an iOS app in its folder
+    desk.logs("a", &[json!({ "k": "start", "text": "See https://claude.ai/code/artifact/00000001-0000-4000-8000-000000000000" })]);
+    let hello = json!({ "t": "hello", "sessions": [session("a", json!({}))], "browserAvailable": false, "computerSupport": "yes", "iosFolders": ["/w"], "preferences": { "language": "en" } });
+    desk.hears(hello);
+    assert_eq!(tools(&mut desk, "a"), ["files", "simulator", "computer", "pages"]);
+}
+
+#[test]
+fn without_room_a_tool_takes_the_place_of_the_conversation_and_chat_leads_back() {
+    let mut desk = Desk::with(NARROW - 200.0, &[session("a", json!({}))]);
+    assert!(desk.there("s-a/feed") && desk.tabs().is_empty());
+    for (tool, panel, view) in [("changes", "changes", PanelView::Changes), ("files", "files", PanelView::Files), ("browser-0", "browser", PanelView::Browser)] {
+        desk.tool("a", tool);
+        assert_eq!(desk.view("a"), view, "{tool}");
+        assert!(desk.there(&format!("panel-a-{panel}")) && !desk.there("s-a/feed"), "{tool} is in the place of the conversation");
+        assert!(desk.there("s-a/composer/scroll/message"), "the message box stays under {tool}");
+        assert!(!desk.there("panel-close-a") && !desk.there("panel-expand-a"), "there is nothing beside");
+        desk.press("panel-back-a");
+        assert!(desk.there("s-a/feed") && !desk.there(&format!("panel-a-{panel}")));
     }
-    desk.press("tabs-a-thread");
-    assert!(desk.there("s-a/feed") && !desk.there("panel-a-pages"));
+    assert!(desk.says(t().focus.tools));
 }
 
 #[test]
-fn two_sessions_are_on_two_tabs_at_once() {
+fn two_sessions_show_two_tools_at_once() {
     let mut desk = Desk::with(NARROW + 200.0, &[session("a", json!({})), session("b", json!({}))]);
-    desk.press("tabs-a-changes");
-    desk.press("tabs-b-files");
+    desk.tool("a", "changes");
+    desk.tool("b", "files");
     assert_eq!((desk.view("a"), desk.view("b")), (PanelView::Changes, PanelView::Files));
     assert!(desk.there("panel-a-changes") && desk.there("panel-b-files"));
-    desk.press("tabs-a-thread");
+    desk.press("panel-back-a");
     assert!(desk.there("s-a/feed") && desk.there("panel-b-files"));
 }
 
 #[test]
-fn with_room_a_panel_opens_beside_only_once_asked_for() {
+fn with_room_a_tool_opens_beside_and_the_last_one_closed_leaves_the_conversation_alone() {
     let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
-    assert!(desk.there("s-a/feed") && desk.there("tabs-a-thread") && !desk.there("work-a"));
-    desk.press("tabs-a-files");
-    assert!(desk.there("s-a/feed") && desk.there("panel-a-files"));
-    assert!(!desk.there("tabs-a-thread"), "the tabs are over the panel");
-    desk.press("work-a-browser");
-    assert!(desk.there("s-a/feed") && desk.there("panel-a-browser"));
+    assert!(desk.there("s-a/feed") && !desk.there("work-a"));
+    desk.tool("a", "changes");
+    desk.tool("a", "files");
+    let words = &t().focus.tabs;
+    assert_eq!(desk.tabs(), [words.changes, words.files]);
+    assert!(desk.there("s-a/feed") && desk.there("panel-a-files") && !desk.there("panel-back-a"));
+    desk.press("work-a-changes");
+    assert!(desk.there("panel-a-changes"));
+    // one behind closes alone, the one shown gives way to the other
+    desk.close_tab("a", "changes");
+    assert_eq!((desk.tabs(), desk.view("a")), (vec![words.files.to_owned()], PanelView::Files));
+    desk.close_tab("a", "files");
+    assert!(desk.there("s-a/feed") && !desk.there("work-a"));
+    assert_eq!(desk.view("a"), PanelView::Thread);
+}
+
+#[test]
+fn the_cross_of_the_panel_keeps_its_tabs_for_the_next_time_and_so_does_a_window_closed() {
+    let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
+    desk.tool("a", "changes");
+    desk.tool("a", "files");
     desk.press("panel-close-a");
-    assert!(desk.there("s-a/feed") && desk.there("tabs-a-thread") && !desk.there("work-a"));
-    assert_eq!(desk.kept("panelClosed"), None);
+    assert!(!desk.there("work-a"));
+    desk.press("close-a");
+    desk.rt.update(|app, tx| app.show_beside("a", tx));
+    desk.draw();
+    assert!(!desk.there("work-a"), "nothing opens by itself");
+    desk.tool("a", "browser-0");
+    let words = &t().focus.tabs;
+    assert_eq!(desk.tabs(), [words.changes, words.files, words.browser]);
+    desk.middle_press("work-a-files");
+    assert_eq!(desk.tabs(), [words.changes, words.browser]);
+}
+
+#[test]
+fn the_other_tools_wait_behind_the_plus() {
+    let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
+    desk.tool("a", "files");
+    desk.press("add-tab-a-trigger");
+    let words = &t().focus.tabs;
+    let browser = &t().session.browser;
+    assert_eq!(desk.named("menu-item"), [words.changes, words.browser, t().focus.shared_browser, browser.chrome]);
+    desk.press("browser-99");
+    assert_eq!(desk.tabs(), [words.files, t().focus.shared_browser]);
+    assert_eq!(desk.view("a"), PanelView::Browser);
+    assert_eq!(desk.rt.state.state.desk.ui().lanes.get("a"), Some(&99));
+    // each browser has its own tab
+    desk.press("add-tab-a-trigger");
+    desk.press("browser-0");
+    assert_eq!(desk.tabs(), [words.files, words.browser, t().focus.shared_browser]);
+    assert_eq!(desk.rt.state.state.desk.ui().lanes.get("a"), Some(&0));
+}
+
+#[test]
+fn a_tab_there_is_no_room_for_waits_behind_the_plus_and_the_one_shown_is_always_there() {
+    let all = ["changes", "files", "browser-0", "browser-98", "browser-99", "computer"];
+    for (width, fewest, most) in [(1440.0, 3, 5), (1200.0, 2, 4), (900.0, 6, 6), (600.0, 5, 6)] {
+        let mut desk = Desk::new(width);
+        desk.hears(json!({ "t": "hello", "sessions": [session("a", json!({}))], "browserAvailable": true, "computerSupport": "yes", "preferences": { "language": "en" } }));
+        words::follow(Some("en"));
+        desk.rt.update(|app, _| all.iter().for_each(|tool| app.state.workspace.left_off.open_tool("a", tool)));
+        for tool in all {
+            desk.rt.update(|app, tx| {
+                let lane = tool.strip_prefix("browser-").map(|lane| lane.parse().expect("a lane"));
+                app.act(tx, |desk| {
+                    desk.show_lane("a", lane.unwrap_or(0));
+                    let view = if lane.is_some() { PanelView::Browser } else { PanelView::Changes };
+                    desk.set_panel(
+                        "a",
+                        match tool {
+                            "files" => PanelView::Files,
+                            "computer" => PanelView::Computer,
+                            _ => view,
+                        },
+                    );
+                });
+            });
+            desk.draw();
+            let drawn: Vec<&str> = all.into_iter().filter(|each| desk.there(&format!("work-a-{each}"))).collect();
+            assert!(drawn.contains(&tool), "{width}: {tool} is shown, {drawn:?}");
+            assert!((fewest..=most).contains(&drawn.len()), "{width}: {drawn:?}");
+            // each is inside the panel, and none is lost
+            let work = desk.rect("work-a");
+            for each in &drawn {
+                let tab = desk.rect(&format!("work-a-{each}"));
+                assert!(tab[0] >= work[0] && tab[0] + tab[2] <= work[0] + work[2] - 30.0, "{width}: {each} {tab:?} in {work:?}");
+            }
+            if drawn.len() < all.len() {
+                desk.press("add-tab-a-trigger");
+                assert_eq!(desk.named("menu-item").len() + drawn.len(), all.len(), "{width}: {tool}");
+                desk.key(Key::Escape);
+            } else {
+                assert!(!desk.there("add-tab-a-trigger"), "{width}: nothing waits");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tool_is_expanded_over_the_conversation_and_put_back() {
+    let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
+    desk.tool("a", "files");
+    desk.press("panel-expand-a");
+    assert!(!desk.there("s-a/feed") && desk.there("panel-a-files") && desk.there("panel-back-a") && !desk.there("panel-close-a"));
+    assert!(desk.says(t().focus.panel_reduce));
+    desk.press("panel-expand-a");
+    assert!(desk.there("s-a/feed") && desk.there("panel-a-files"));
+    // left by Chat, it is beside again the next time
+    desk.press("panel-expand-a");
+    desk.press("panel-back-a");
+    assert!(desk.there("s-a/feed") && !desk.there("work-a"));
+    desk.tool("a", "files");
+    assert!(desk.there("s-a/feed") && desk.there("panel-a-files"));
+}
+
+#[test]
+fn among_several_expanding_a_tool_shows_its_session_alone() {
+    let mut desk = Desk::with(NARROW, &[session("a", json!({})), session("b", json!({}))]);
+    desk.tool("a", "files");
+    desk.press("panel-expand-a");
+    assert_eq!(desk.rt.state.state.desk.ui().zoomed.as_deref(), Some("a"));
+    desk.press("panel-expand-a");
+    assert_eq!(desk.rt.state.state.desk.ui().zoomed, None);
+}
+
+#[test]
+fn the_tabs_are_walked_with_the_arrows_and_opened_and_closed_by_the_keyboard() {
+    let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
+    desk.tool("a", "changes");
+    desk.tool("a", "files");
+    desk.focus("work-a-files");
+    desk.key(Key::Right);
+    desk.key(Key::Enter);
+    assert_eq!(desk.view("a"), PanelView::Changes, "after the last one comes the first");
+    desk.key(Key::End);
+    desk.key(Key::Enter);
+    assert_eq!(desk.view("a"), PanelView::Files);
+    desk.key(Key::Tab);
+    desk.key(Key::Enter);
+    assert_eq!(desk.tabs().len(), 1, "a tab has its cross after it");
+    // the list of the head too
+    desk.focus("tools-a");
+    desk.key(Key::Enter);
+    assert!(desk.there("tools-a-row-files"));
+    desk.key(Key::Escape);
+    assert!(!desk.there("tools-a-row-files"));
+}
+
+fn file(path: &str, mine: bool, added: u64, removed: u64) -> Value {
+    json!({ "path": path, "status": "modified", "added": added, "removed": removed, "mine": mine })
+}
+
+#[test]
+fn the_button_of_git_says_what_the_session_changed_and_opens_its_panel() {
+    let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
+    assert!(!desk.there("git-a"), "nothing changed");
+    desk.hears(changes("a"));
+    assert!(desk.named("button").contains(&(t().focus.git_open)(1.0, 1402.0, 5.0)), "{:?}", desk.named("button"));
+    assert_eq!(desk.view("a"), PanelView::Thread, "the panel never opens by itself");
+    desk.press("git-a");
+    assert_eq!(desk.view("a"), PanelView::Changes);
+    assert!(desk.named("button").contains(&t().focus.git_close.to_owned()));
+    desk.press("git-a");
+    assert!(!desk.there("work-a"));
+    // once its repositories are known, what it changed itself in them
+    let repo = |files: Value| json!({ "t": "git", "sessionId": "a", "state": { "repos": [{ "root": "/w", "name": "w", "files": files }] } });
+    desk.hears(repo(json!([file("a.ts", true, 3, 1), file("b.ts", false, 50, 50), file("c.ts", true, 4, 0)])));
+    assert!(desk.named("button").contains(&(t().focus.git_open)(2.0, 7.0, 1.0)));
+    desk.hears(repo(json!([file("b.ts", false, 50, 50)])));
+    assert!(!desk.there("git-a"));
+}
+
+#[test]
+fn the_button_of_the_tools_says_who_is_at_work_and_who_asks() {
+    let hello = json!({ "t": "hello", "sessions": [session("a", json!({ "state": "work", "subagents": [{ "id": "s", "type": "browser-tester-1" }] }))], "browserAvailable": true, "computerSupport": "yes", "preferences": { "language": "en" } });
+    let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
+    desk.hears(hello);
+    let named = |desk: &Desk, words: &str| desk.named("button").iter().any(|name| name == words);
+    let tools = t().focus.tools;
+    assert!(named(&desk, tools) && !desk.there("tools-a-dot"));
+    // its browser is on a page, and a tester's browser runs
+    let page = |url: &str| json!({ "tabs": [{ "id": "t1", "url": url, "title": "A page" }], "active": "t1" });
+    desk.hears(json!({ "t": "browser", "sessionId": "a", "lane": 0, "browser": page("https://www.example.com/shop/") }));
+    desk.hears(json!({ "t": "browser", "sessionId": "a", "lane": 1, "browser": page("about:blank") }));
+    desk.press("tools-a");
+    assert!(named(&desk, &format!("{}, example.com/shop", t().focus.tabs.browser)), "{:?}", desk.named("button"));
+    assert!(named(&desk, &format!("{}, {}", (t().session.browser.tester)(1.0), t().focus.card_acts)), "{:?}", desk.named("button"));
+    desk.key(Key::Escape);
+    // its agent is at work in its own
+    desk.logs("a", &[json!({ "k": "start", "text": "Look" }), json!({ "k": "act", "who": "chef", "id": "1", "tool": "mcp__playwright__browser_click", "verb": "", "detail": "" })]);
+    assert!(named(&desk, &format!("{tools}: {}, {}", t().focus.tabs.browser, t().focus.agent_here)), "{:?}", desk.named("button"));
+    assert!(desk.there("tools-a-dot"));
+    // the Mac's apps ask for something: that comes first
+    desk.hears(json!({ "t": "computer", "sessionId": "a", "computer": { "on": true, "card": { "id": "c", "app": { "bundleId": "com.example", "name": "Notes" } } } }));
+    assert!(named(&desk, &format!("{tools}: {}, {}", t().computer.tab, t().focus.agent_asks)), "{:?}", desk.named("button"));
+}
+
+#[test]
+fn the_agents_are_behind_one_button_those_at_work_first() {
+    let mut desk = Desk::with(NARROW - 200.0, &[session("a", json!({ "state": "work" }))]);
+    assert!(!desk.there("agents-a"));
+    desk.logs("a", &helpers());
+    assert!(desk.named("button").contains(&(t().session.feed.agents_title)(1.0, 2.0)));
+    desk.press("agents-a");
+    let (first, second) = (desk.rect("agents-a-row-two"), desk.rect("agents-a-row-one"));
+    assert!(first[1] < second[1], "the one at work first");
+    // named by what it does, or by its name without a task
+    let feed = &t().session.feed;
+    let rows = desk.named("button");
+    assert!(rows.contains(&format!("Read the code, {}", feed.subagent_status.done)) && rows.contains(&format!("Check the prices, {}", feed.subagent_status.working)), "{rows:?}");
+    desk.press("agents-a-row-one");
+    assert!(!desk.there("agents-a-row-one"), "chosen, the list closes");
+    assert!(desk.there("agent-a-one") && !desk.there("s-a/feed"), "its own thread");
+    desk.press("agent-back-a");
+    assert!(desk.there("s-a/feed"));
+    // over a tool that took the place of the conversation, it leaves it
+    desk.tool("a", "files");
+    desk.press("agents-a");
+    desk.press("agents-a-row-two");
+    assert!(desk.there("agent-a-two") && !desk.there("panel-a-files"));
+}
+
+#[test]
+fn beside_a_tool_the_thread_of_an_agent_takes_the_place_of_the_conversation() {
+    let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
+    desk.tool("a", "files");
+    desk.logs("a", &helpers());
+    desk.press("agents-a");
+    desk.press("agents-a-row-two");
+    assert!(desk.there("agent-a-two") && desk.there("panel-a-files"));
+    desk.press("agent-back-a");
+    assert!(desk.there("s-a/feed") && desk.there("panel-a-files"));
+}
+
+#[test]
+fn the_chips_say_the_branch_and_the_keys_and_no_longer_the_plan() {
+    let worktree = json!({ "branch": "os/totals", "base": "main", "root": "/w/.t", "mainRoot": "/w", "home": "/w" });
+    let mut desk = Desk::with(WIDE, &[session("a", json!({ "worktree": worktree, "secrets": ["API_KEY"] }))]);
+    desk.logs("a", &[json!({ "k": "plan", "items": [{ "text": "Read", "status": "completed" }, { "text": "Write", "status": "in_progress" }] })]);
+    desk.hears(changes("a"));
+    assert!(!desk.there("chip-a-plan") && !desk.there("chip-a-changes"));
+    desk.press("chip-a-branch");
+    assert_eq!(desk.rt.state.state.desk.ui().branches_for.as_ref().map(|(folder, _)| folder.as_str()), Some("/w"));
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.open_branches(None, None)));
+    desk.draw();
+    desk.press("chip-a-keys");
+    assert_eq!(desk.rt.state.state.desk.ui().secrets.as_ref().map(|(session, _)| session.as_str()), Some("a"));
+}
+
+#[test]
+fn with_little_room_the_chips_after_the_first_are_folded() {
+    let worktree = json!({ "branch": "os/totals", "base": "main", "root": "/w/.t", "mainRoot": "/w", "home": "/w" });
+    let background = json!([{ "id": "s1", "description": "watch", "kind": "shell" }]);
+    let mut desk = Desk::with(NARROW, &[session("a", json!({ "worktree": worktree, "secrets": ["API_KEY"], "background": background }))]);
+    assert!(desk.there("chip-a-branch") && !desk.there("chip-a-keys"));
+    desk.press("chip-a-more");
+    assert!(desk.there("chip-a-keys"));
+    desk.press("chip-a-keys");
+    assert_eq!(desk.rt.state.state.desk.ui().secrets.as_ref().map(|(session, _)| session.as_str()), Some("a"));
+}
+
+#[test]
+fn the_head_keeps_its_name_and_its_buttons_however_narrow() {
+    let tags = json!({ "tags": ["billing"], "secrets": ["API_KEY"] });
+    for width in [1440.0, 900.0, 600.0, 400.0] {
+        let mut desk = Desk::with(width, &[session("a", tags.clone())]);
+        desk.logs("a", &helpers());
+        desk.hears(changes("a"));
+        let head = desk.rect("head-a");
+        for key in ["name-a", "agents-a", "git-a", "tools-a", "more-a-trigger", "close-a", "chip-a-keys"] {
+            let [x, y, w, h] = desk.rect(key);
+            assert!(
+                w > 10.0 && x >= head[0] && x + w <= head[0] + head[2] + 0.5 && y >= head[1] && y + h <= head[1] + head[3] + 0.5,
+                "{width}: {key} {:?} in {head:?}",
+                [x, y, w, h]
+            );
+        }
+    }
+}
+
+#[test]
+fn what_moved_in_its_repositories_is_asked_again() {
+    let mut desk = Desk::with(NARROW, &[session("a", json!({}))]);
+    desk.sent("changes");
+    desk.hears(json!({ "t": "gitStale", "sessionId": "a" }));
+    assert_eq!(desk.sent("changes").len(), 1);
 }
 
 #[test]
@@ -225,7 +554,7 @@ fn a_panel_left_open_at_the_last_start_does_not_open_by_itself_and_its_share_is_
     desk.rt.update(|app, _| app.state.restore([("panelClosed".to_owned(), json!(false)), ("splitShare".to_owned(), json!(0.6))].into()));
     desk.hears(json!({ "t": "hello", "sessions": [session("a", json!({}))], "browserAvailable": true, "preferences": { "language": "en" } }));
     assert!(!desk.there("work-a"));
-    desk.press("tabs-a-changes");
+    desk.tool("a", "changes");
     let (whole, work) = (desk.rect("split-box-a"), desk.rect("work-a"));
     assert!(((work[0] - whole[0]) / whole[2] - 0.6).abs() < 0.01, "{whole:?} {work:?}");
 }
@@ -243,7 +572,7 @@ fn a_press_in_a_session_marked_as_unread_goes_back_to_it() {
 #[test]
 fn the_split_is_dragged_kept_and_put_back_by_a_double_click() {
     let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
-    desk.press("tabs-a-changes");
+    desk.tool("a", "changes");
     let share = |desk: &Desk| {
         let (whole, work) = (desk.rect("split-box-a"), desk.rect("work-a"));
         (work[0] - whole[0]) / whole[2]
@@ -410,31 +739,6 @@ fn a_question_goes_with_its_session() {
 }
 
 #[test]
-fn the_agents_are_behind_one_button_those_at_work_first() {
-    let mut desk = Desk::with(NARROW, &[session("a", json!({ "state": "work" }))]);
-    assert!(!desk.there("agents-a-trigger"));
-    desk.logs("a", &helpers());
-    // passing over it is enough, and it goes once left
-    let (x, y) = desk.at("agents-a-trigger");
-    desk.rt.pointer_move(x, y);
-    desk.draw();
-    let first = desk.rect("agents-a-row-two");
-    let second = desk.rect("agents-a-row-one");
-    assert!(first[1] < second[1], "the one at work first");
-    desk.rt.pointer_move(x, y + 500.0);
-    desk.draw();
-    assert!(!desk.there("agents-a-row-one"));
-
-    desk.press("agents-a-trigger");
-    desk.press("agents-a-row-one");
-    assert!(!desk.there("agents-a-row-one"), "chosen, the menu closes");
-    assert!(desk.there("agent-a-one") && !desk.there("s-a/feed"), "its own thread");
-    assert!(desk.says("Nora"));
-    desk.press("tabs-a-thread");
-    assert!(desk.there("s-a/feed"));
-}
-
-#[test]
 fn the_agents_menu_opens_and_closes_with_the_keyboard() {
     let mut desk = Desk::with(NARROW, &[session("a", json!({}))]);
     desk.logs("a", &helpers());
@@ -444,59 +748,6 @@ fn the_agents_menu_opens_and_closes_with_the_keyboard() {
     assert!(desk.there("agents-a-row-one"));
     desk.key(Key::Escape);
     assert!(!desk.there("agents-a-row-one"));
-}
-
-#[test]
-fn beside_a_panel_the_agents_keep_their_button_and_their_thread_a_way_back() {
-    let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
-    desk.press("tabs-a-files");
-    assert!(!desk.there("agents-a-trigger"));
-    desk.logs("a", &helpers());
-    desk.press("agents-a-trigger");
-    desk.press("agents-a-row-two");
-    assert!(desk.there("agent-a-two") && desk.there("panel-a-files"));
-    desk.press("agent-back-a");
-    assert!(desk.there("s-a/feed") && desk.there("panel-a-files"));
-}
-
-#[test]
-fn the_chips_say_the_changes_the_plan_the_branch_and_the_keys() {
-    let worktree = json!({ "branch": "os/totals", "base": "main", "root": "/w/.t", "mainRoot": "/w", "home": "/w" });
-    let mut desk = Desk::with(WIDE, &[session("a", json!({ "worktree": worktree, "secrets": ["API_KEY"] }))]);
-    desk.logs("a", &[json!({ "k": "plan", "items": [{ "text": "Read", "status": "completed" }, { "text": "Write", "status": "in_progress" }] })]);
-    desk.hears(changes("a"));
-    assert!(desk.says(&(t().session.changes.line_counts)(1402.0, 5.0)));
-    desk.press("chip-a-plan");
-    assert!(desk.says("Write"));
-    desk.key(Key::Escape);
-    desk.press("chip-a-branch");
-    assert_eq!(desk.rt.state.state.desk.ui().branches_for.as_ref().map(|(folder, _)| folder.as_str()), Some("/w"));
-    desk.rt.update(|app, tx| app.act(tx, |desk| desk.open_branches(None, None)));
-    desk.draw();
-    desk.press("chip-a-keys");
-    assert_eq!(desk.rt.state.state.desk.ui().secrets.as_ref().map(|(session, _)| session.as_str()), Some("a"));
-}
-
-#[test]
-fn with_little_room_the_chips_after_the_first_are_folded() {
-    let mut desk = Desk::with(NARROW, &[session("a", json!({ "secrets": ["API_KEY"] }))]);
-    desk.logs("a", &[json!({ "k": "plan", "items": [{ "text": "Read", "status": "completed" }] })]);
-    desk.hears(changes("a"));
-    assert!(desk.there("chip-a-changes") && !desk.there("chip-a-keys"));
-    desk.press("chip-a-more");
-    assert!(desk.there("chip-a-keys") && desk.there("chip-a-plan"));
-    desk.press("chip-a-keys");
-    assert_eq!(desk.rt.state.state.desk.ui().secrets.as_ref().map(|(session, _)| session.as_str()), Some("a"));
-}
-
-#[test]
-fn the_changes_chip_opens_the_changes_then_the_conversation() {
-    let mut desk = Desk::with(NARROW, &[session("a", json!({}))]);
-    desk.hears(changes("a"));
-    desk.press("chip-a-changes");
-    assert_eq!(desk.view("a"), PanelView::Changes);
-    desk.press("chip-a-changes");
-    assert_eq!(desk.view("a"), PanelView::Thread);
 }
 
 #[test]
@@ -522,10 +773,13 @@ fn a_page_the_session_publishes_opens_beside_and_those_already_there_do_not() {
     assert_eq!(desk.view("a"), PanelView::Thread, "it was there when the thread loaded");
     desk.hears(json!({ "t": "ev", "sessionId": "a", "seq": 2, "at": 2, "ev": user(2) }));
     assert_eq!(desk.view("a"), PanelView::Thread, "no panel opens by itself");
-    desk.press("tabs-a-files");
+    assert!(desk.there("tools-a-dot"), "the button of the tools says it");
+    desk.press("tools-a");
+    assert!(!desk.there("tools-a-dot"), "seen");
+    desk.press("tools-a-row-files");
     desk.hears(json!({ "t": "ev", "sessionId": "a", "seq": 3, "at": 3, "ev": user(3) }));
     assert_eq!(desk.view("a"), PanelView::Pages);
-    assert!(desk.there("panel-a-pages"));
+    assert!(desk.there("panel-a-pages") && !desk.there("tools-a-dot"));
 }
 
 fn team(member: &str) -> Value {
@@ -535,15 +789,22 @@ fn team(member: &str) -> Value {
 #[test]
 fn an_agent_of_a_pipeline_has_its_flow_and_goes_back_to_its_group() {
     let mut desk = Desk::with(NARROW, &[session("m", team("m1"))]);
-    assert!(!desk.named("tab").contains(&t().session.feed.flow_tab.to_owned()), "its run is over: a session as any other");
+    desk.press("tools-m");
+    assert!(!desk.there("tools-m-row-flow"), "its run is over: a session as any other");
+    desk.key(Key::Escape);
     desk.hears(json!({ "t": "teams", "state": { "teams": [], "runs": [{ "id": "run1", "teamId": "team1", "teamName": "Flow", "at": 1, "task": "Work", "leadSessionId": "m", "members": [] }] } }));
     // together first: the room draws the whole window
     assert!(desk.there("room-m") && !desk.there("head-m"));
     desk.rt.update(|app, tx| app.act(tx, |desk| desk.team_tab("run1", "m", Some("m"), "m")));
     desk.draw();
     assert!(desk.there("head-m"));
-    desk.press("tabs-m-flow");
+    desk.tool("m", "flow");
     assert!(desk.there("panel-m-flow"));
+    // it stays in the tabs, whatever is opened after it
+    desk.press("add-tab-m-trigger");
+    desk.press("files");
+    assert_eq!(desk.tabs(), [t().focus.tabs.files, t().focus.tabs.flow]);
+    assert!(!desk.there("work-m-flow-close") && desk.there("work-m-files-close"));
     desk.press("close-m");
     assert_eq!(desk.rt.state.state.desk.ui().team_view("run1"), TeamView::Salon);
     assert!(desk.there("room-m"), "the window stays, with the group in it");

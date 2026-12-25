@@ -1,11 +1,11 @@
-//! The head of a session: its state and its name, its tags, what is quick to know of it, its menu and its cross; then its
-//! tabs, unless they are over the panel beside the conversation.
+//! The head of a session: its state and its name, its tags, what is quick to know of it, its agents and Git, then its other
+//! tools, its menu and its cross.
 
 use std::rc::Rc;
 
 use atrium_core::help::format::Locale;
 use atrium_core::help::platform;
-use atrium_core::protocol::{Machine, MachineState, PlanStatus, TimeFormat};
+use atrium_core::protocol::{Machine, MachineState, TimeFormat};
 use atrium_core::rules::js;
 use atrium_core::rules::session_names::display_name;
 use atrium_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
@@ -17,7 +17,7 @@ use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, el, row, text};
 
-use super::{NAME_MAX, Shown, chips, leave, name_of, tabs};
+use super::{NAME_MAX, Shown, chips, leave, name_of, tools};
 use crate::icons::fibre::fibre_line;
 use crate::kit::buttons::icon_button;
 use crate::kit::fields::Field;
@@ -32,6 +32,11 @@ use crate::{Atrium, Place, icons};
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0);
 /// What is not the session with the keyboard is dimmed.
 const BEHIND: f32 = 0.6;
+/// In a head this narrow the tags are not shown, and what is quick to know goes under the name.
+const NARROW: f32 = 512.0;
+/// In one narrower still the agents and Git go there too, when both are there; and in the narrowest, either of them.
+const CROWDED: f32 = 400.0;
+const CROWDED_BY_ONE: f32 = 352.0;
 
 pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
@@ -42,16 +47,31 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let line = chips::line(app, shown, cx, &mut layer);
 
     let mut first = row().w_full().h(sizes::HEIGHT).gap(sizes::SPACE_2).items_center().child(title(app, shown, cx));
-    first = first.children(machine_badge(&format!("machine-{id}"), shown.session, &app.state.store, true, theme, |machine| {
+    first = first.children(machine_badge(&format!("machine-{id}"), shown.session, &app.state.store, false, theme, |machine| {
         last_there(machine, cx.unix_ms(), app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()))
     }));
-    first = first.child(row().shrink().min_w(0.0).child(rail::tag_editor(app, id, cx))).child(row().grow(1.0));
-    let mut rows = col().w_full().px(sizes::SPACE_3 + 2.0);
-    if shown.split() {
-        rows = rows.child(first.children(line).child(controls(app, shown)));
+    let width = shown.window.width;
+    let narrow = width <= NARROW;
+    let git = tools::git(app, id, tools::Looks::default()).is_some();
+    let buttons = usize::from(!shown.agents.is_empty() && shown.run.is_none()) + usize::from(git);
+    // under the name: less high, the icon of Git back
+    let low = width <= CROWDED && buttons == 2 || width <= CROWDED_BY_ONE && buttons > 0;
+    let two = low || narrow && line.is_some();
+    let looks = tools::Looks { tight: narrow, under: low };
+    let agents = if shown.run.is_none() { tools::agents(app, shown, looks, &mut layer) } else { None };
+    let status = row().items_center().gap(if narrow { 0.0 } else { 2.0 }).children(agents).children(tools::git(app, id, looks));
+    if narrow {
+        // no room for the tags
+        first = first.child(row().grow(1.0));
     } else {
-        let tabs = row().w_full().h(sizes::HEIGHT).mt(6.0).gap(sizes::SPACE_2).items_center().child(tabs::strip(app, shown)).child(row().grow(1.0)).children(line);
-        rows = rows.child(first.child(controls(app, shown))).child(tabs);
+        first = first.child(row().grow(1.0).shrink().min_w(0.0).child(rail::tag_editor(app, id, cx)));
+    }
+    let mut rows = col().w_full().px(sizes::SPACE_3 + 2.0);
+    if two {
+        let second = row().w_full().h(sizes::HEIGHT).pl(20.0).gap(sizes::SPACE_1 + 2.0).items_center().children(line.map(|line| line.shrink())).child(status);
+        rows = rows.child(first.child(controls(app, shown))).child(second);
+    } else {
+        rows = rows.child(first.children(line).child(status).child(controls(app, shown)));
     }
     if behind {
         rows = rows.opacity(BEHIND);
@@ -146,7 +166,7 @@ fn title(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         .min_w(68.0)
         .child(session_pin(&format!("pin-{id}"), session, seen, false, Some(label), false, theme))
         .child(name);
-    if !shown.split() {
+    if shown.window.width > NARROW {
         title = title.max_w_frac(0.45);
     }
     if session.untrusted {
@@ -201,7 +221,7 @@ fn send_name(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
-fn zoom(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn zoom(app: &mut Atrium, id: &str, tx: &mut Tx) {
     let zoomed = app.state.desk.ui().zoomed.as_deref() == Some(id);
     app.act(tx, |desk| desk.zoom((!zoomed).then_some(id)));
 }
@@ -210,11 +230,12 @@ fn controls(app: &Atrium, shown: &Shown) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
     let words = &t().session.detail;
     let controls = row().gap(sizes::SPACE_1);
+    let tools = tools::list(app, id, &mut vec![]);
     let more = icon_button(format!("more-{id}"), words.more, large(icons::more(), theme)).build(theme);
     let closed = id.to_owned();
     let close = icon_button(format!("close-{id}"), if shown.detached { t().common.out.close } else { words.hide }, large(icons::close(), theme));
     let close = close.on_press(move |app: &mut Atrium, tx: &mut Tx| super::hide(app, &closed, tx));
-    controls.child(session_menu_under(format!("more-{id}"), more, id, actions(shown))).child(close.build(theme))
+    controls.child(tools).child(session_menu_under(format!("more-{id}"), more, id, actions(shown))).child(close.build(theme))
 }
 
 /// The icon of a control alone, a size above the ones beside words.
@@ -295,10 +316,4 @@ fn view_rows(app: &Atrium, id: &str, several: bool, detached: bool) -> Vec<Item>
         Item::new(t().common.out.pop_out).key("pop-out").icon(icons::pop_out()).on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.pop_out(&target)))
     });
     rows
-}
-
-/// How many steps of the plan are done, and how many there are.
-pub(super) fn plan(app: &Atrium, id: &str) -> (usize, usize) {
-    let plan = app.state.thread.plan(id);
-    (plan.iter().filter(|item| item.status == PlanStatus::Completed).count(), plan.len())
 }

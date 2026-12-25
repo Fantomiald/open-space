@@ -1,36 +1,38 @@
-//! The tabs of a session: in its head, or over the panel beside the conversation. Its sub-agents have a button and a menu
-//! at their end.
+//! The tools of a session (what it changed, its files, its browsers, a simulator, the Mac's apps, its pages, its run)
+//! and the tabs of those open, over the panel (`src/command/useToolTabs.tsx`, `SessionTabs.tsx`).
 
-use std::time::Duration;
-
-use atrium_core::protocol::ComputerPhase;
-use atrium_core::state::desk::PanelView;
+use atrium_core::protocol::{ComputerPhase, Session};
+use atrium_core::rules::providers::{Capability, provider_can};
+use atrium_core::state::desk::{PanelView, TeamView};
 use atrium_core::state::list::labels::is_running;
-use atrium_core::state::thread::feed::{Subagent, SubagentStatus};
+use atrium_core::state::thread::feed::published_pages;
 use atrium_core::state::workspace::computer::has_computer_tab;
-use atrium_core::state::workspace::lanes::drives_browser;
+use atrium_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, accounts_lanes, browser_lanes, drives_browser, testers_at_work};
 use atrium_core::words::t;
-use rune::{Align, Cursor, El, HasPopup, LoopSpec, ScrollSpec, Side, TextStyle, Tx, col, el, row, text};
-use rune_kit::headless;
+use rune::{Cursor, El, TextStyle, Tx, col, el, row, text};
+use rune_kit::{Placement, headless};
 
-use super::head::large;
-use super::{Opened, Shown, open};
+use super::head::{large, zoom};
+use super::{Shown, find, has_simulator, run_of};
 use crate::kit::buttons::icon_button;
 use crate::kit::digits;
+use crate::screens::git;
+use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
-/// In a head this narrow only the tab shown has its name.
-const NAMED: f32 = 832.0;
-/// In a head narrower still, none has.
-const ICONS: f32 = 400.0;
-/// The same over a panel.
-const WORK_NAMED: f32 = 480.0;
-/// Long enough to cross the gap between the button and its menu without it closing.
-const LEAVE: Duration = Duration::from_millis(200);
-
-const COUNT: TextStyle = TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD);
+/// What the page counts to tell how many tabs fit: a letter, the padding of a tab, its count, its dot; then the padding
+/// of the bar, the button of the others, and the gap before each control beside the tabs.
+const LETTER: f32 = 6.9;
+const TAB: f32 = 22.0;
+const COUNT: f32 = 14.0;
+const DOT: f32 = 12.0;
+const BAR: f32 = 32.0;
+const ADD: f32 = 32.0;
+const GAP: f32 = 12.0;
+/// How high a tab is.
+const HEIGHT: f32 = 26.0;
 
 /// The name of a view in the keys of what draws it.
 pub(super) fn name_of(view: &PanelView) -> &'static str {
@@ -47,270 +49,329 @@ pub(super) fn name_of(view: &PanelView) -> &'static str {
     }
 }
 
-struct Tab {
-    view: PanelView,
-    name: &'static str,
-    icon: El,
-    count: usize,
+/// A tool of a session. Each of its browsers is one.
+pub(super) struct Tool {
+    /// what it is kept under while it is open
+    pub key: String,
+    pub view: PanelView,
+    /// which of the browsers
+    pub lane: Option<u64>,
+    pub label: String,
+    pub icon: El,
+    pub count: usize,
     /// the agent is at work there
-    live: bool,
-    help: String,
+    pub live: bool,
+    /// it waits for the user
+    pub asks: bool,
 }
 
-impl Tab {
-    fn new(view: PanelView, name: &'static str, icon: El) -> Self {
-        Self { view, name, icon, count: 0, live: false, help: name.to_owned() }
+impl Tool {
+    fn new(view: PanelView, label: &str, icon: El) -> Self {
+        Self { key: name_of(&view).to_owned(), view, lane: None, label: label.to_owned(), icon, count: 0, live: false, asks: false }
     }
 
-    fn count(self, count: usize) -> Self {
-        Self { count, ..self }
+    /// The run of a pipeline is always in the tabs.
+    fn fixed(&self) -> bool {
+        self.view == PanelView::Flow
     }
 
-    fn live(self, live: bool) -> Self {
-        Self { live, ..self }
+    /// Its name, how much it holds and what goes on there, for who does not see it.
+    fn said(&self) -> String {
+        let words = &t().focus;
+        let mut said = self.label.clone();
+        if self.count > 0 {
+            said += &format!(", {}", self.count);
+        }
+        if self.asks {
+            said += &format!(", {}", words.agent_asks);
+        } else if self.live {
+            said += &format!(", {}", words.agent_here);
+        }
+        said
     }
 
-    fn help(self, help: impl Into<String>) -> Self {
-        Self { help: help.into(), ..self }
+    /// About how wide its tab is.
+    fn width(&self) -> f32 {
+        let count = if self.count > 0 { COUNT } else { 0.0 };
+        let dot = if self.live || self.asks { DOT } else { 0.0 };
+        self.label.encode_utf16().count() as f32 * LETTER + count + dot + TAB
     }
 }
 
-/// The tabs between the conversation's and the agents': only those the session has.
-fn views(app: &Atrium, shown: &Shown, beside: bool) -> Vec<Tab> {
-    let store = &app.state.store;
-    let (feed, short) = (&t().session.feed, &t().focus.tabs);
-    let named = |in_head: &'static str, over_panel: &'static str| if beside { over_panel } else { in_head };
-    let session = shown.session;
-    let mut tabs = vec![Tab::new(PanelView::Changes, short.changes, icons::diff()).count(shown.window.changes.0)];
-    if can(store, "listFolder", None) {
-        tabs.push(Tab::new(PanelView::Files, named(feed.files_tab, short.files), icons::folder()));
+/// The tools a session has, the one shown, and those open.
+pub(super) struct Tools {
+    pub all: Vec<Tool>,
+    view: PanelView,
+    lane: u64,
+    opened: Vec<String>,
+}
+
+/// The browser of the session that is looked at.
+fn chosen_lane(app: &Atrium, id: &str) -> u64 {
+    app.state.desk.ui().lanes.get(id).copied().unwrap_or(0)
+}
+
+/// What the tool of this view is kept under; none for the conversation, and for the run, which is always there.
+pub(super) fn key_of(app: &Atrium, id: &str, view: &PanelView) -> Option<String> {
+    match view {
+        PanelView::Thread | PanelView::Inspect(_) | PanelView::Flow => None,
+        PanelView::Browser => Some(format!("browser-{}", chosen_lane(app, id))),
+        view => Some(name_of(view).to_owned()),
     }
-    let machine = session.machine.as_deref();
-    if machine.is_some() || store.home(None).browser_available {
-        let driving = is_running(session) && store.log(shown.id).is_some_and(|log| drives_browser(log.events()));
-        let tab = Tab::new(PanelView::Browser, named(feed.browser_tab, short.browser), icons::globe()).live(driving);
-        // a machine without Chrome keeps the tab, which says why it is empty
-        let missing = machine.and_then(|id| store.machine(id)).filter(|machine| machine.heard.is_some() && !machine.home.browser_available);
-        tabs.push(match missing {
-            Some(machine) => tab.help((t().focus.machine_no_chrome)(&machine.listed.name)),
-            None if driving && !beside => tab.help(feed.browser_live),
-            None => tab,
+}
+
+impl Tools {
+    pub fn of(app: &Atrium, session: &Session) -> Self {
+        let id = &session.id;
+        Self { all: all(app, session), view: super::asked_view(app, session), lane: chosen_lane(app, id), opened: app.state.workspace.left_off.tools(id).to_vec() }
+    }
+
+    fn is_current(&self, tool: &Tool) -> bool {
+        self.view == tool.view && tool.lane.is_none_or(|lane| lane == self.lane)
+    }
+
+    fn is_shown(&self, tool: &Tool) -> bool {
+        tool.fixed() || self.is_current(tool) || self.opened.contains(&tool.key)
+    }
+
+    /// Those in the tabs with this much room, those open there is none for, and those not open. The one shown is always
+    /// in the tabs.
+    fn fitting(&self, room: f32) -> (Vec<&Tool>, Vec<&Tool>, Vec<&Tool>) {
+        let (open, rest): (Vec<_>, Vec<_>) = self.all.iter().partition(|tool| self.is_shown(tool));
+        let mut used = 0.0;
+        let (mut kept, mut hidden): (Vec<_>, Vec<_>) = open.into_iter().partition(|tool| {
+            used += tool.width();
+            used <= room
         });
+        if let Some(at) = hidden.iter().position(|tool| self.is_current(tool)) {
+            let current = hidden.remove(at);
+            if let Some(last) = kept.pop() {
+                hidden.insert(0, last);
+            }
+            kept.push(current);
+        }
+        (kept, hidden, rest)
+    }
+}
+
+/// The tools of a session, in their order. Its run comes first in the conversation of its group, last in its own.
+fn all(app: &Atrium, session: &Session) -> Vec<Tool> {
+    let (store, id) = (&app.state.store, &session.id);
+    let (short, words) = (&t().focus.tabs, &t().session.browser);
+    let machine = session.machine.as_deref();
+    let changed = git::panel::count(app, id).unwrap_or_else(|| app.session_window.changes.get(id).map_or(0, |changes| changes.0));
+    let mut tools = vec![Tool { count: changed, ..Tool::new(PanelView::Changes, short.changes, icons::branch()) }];
+    if can(store, "listFolder", None) {
+        tools.push(Tool::new(PanelView::Files, short.files, icons::folder()));
+    }
+    // a machine without Chrome keeps the browser, which says why it is empty
+    if machine.is_some() || store.home(None).browser_available {
+        let driving = is_running(session) && store.log(id).is_some_and(|log| drives_browser(log.events()));
+        let mut accounts = accounts_lanes(session.untrusted, store.home(machine).browser_available);
+        if !provider_can(session.provider.as_deref(), Capability::Chrome) {
+            accounts.retain(|lane| *lane != CHROME_LANE);
+        }
+        let at_work = testers_at_work(&session.subagents);
+        tools.extend(browser_lanes(&app.state.workspace.browsers.lanes_of(id), &accounts).into_iter().map(|lane| {
+            let (label, icon) = match lane {
+                0 => (short.browser.to_owned(), icons::globe()),
+                SHARED_LANE => (t().focus.shared_browser.to_owned(), icons::crew()),
+                CHROME_LANE => (words.chrome.to_owned(), icons::its_me()),
+                _ => ((words.tester)(lane as f64), icons::globe()),
+            };
+            let live = at_work.contains(&lane) || lane == 0 && driving;
+            Tool { key: format!("browser-{lane}"), lane: Some(lane), live, ..Tool::new(PanelView::Browser, &label, icon) }
+        }));
+    }
+    if has_simulator(app, session) {
+        let touched = app.state.simulators.all().get(id).is_some_and(|simulator| simulator.act.is_some());
+        tools.push(Tool { live: touched, ..Tool::new(PanelView::Simulator, short.simulator, icons::phone()) });
     }
     let computers = &app.state.workspace.computers;
     if has_computer_tab(computers.support(), session) {
-        let acting = computers.all().get(shown.id).is_some_and(|computer| computer.phase == ComputerPhase::Acting);
-        let tab = Tab::new(PanelView::Computer, t().computer.tab, icons::mac_apps()).live(acting);
-        tabs.push(if acting && !beside { tab.help(t().computer.tab_live) } else { tab });
+        let state = computers.all().get(id).filter(|computer| computer.on);
+        let asks = state.is_some_and(|computer| computer.card.is_some());
+        let live = !asks && state.is_some_and(|computer| computer.phase == ComputerPhase::Acting);
+        tools.push(Tool { live, asks, ..Tool::new(PanelView::Computer, t().computer.tab, icons::mac_apps()) });
     }
-    // the app shows a page of claude.ai itself, so there is always something to do there
-    tabs.push(Tab::new(PanelView::Pages, named(feed.pages_tab, short.pages), icons::pages()).count(shown.window.pages));
-    if shown.run.is_some() {
-        tabs.push(Tab::new(PanelView::Flow, named(feed.flow_tab, short.flow), icons::pipeline()));
+    let pages = app.session_window.windows.get(id).map_or_else(|| published_pages(app.state.items(id), id).len(), |window| window.pages);
+    if pages > 0 {
+        tools.push(Tool { count: pages, ..Tool::new(PanelView::Pages, short.pages, icons::pages()) });
     }
-    tabs
+    if let Some(run) = run_of(app, session) {
+        let together = app.state.desk.ui().team_view(&run.id) == TeamView::Salon;
+        tools.insert(if together { 0 } else { tools.len() }, Tool::new(PanelView::Flow, short.flow, icons::pipeline()));
+    }
+    tools
 }
 
-/// How much of the tabs is written.
-#[derive(Clone, Copy, PartialEq)]
-enum Written {
-    All,
-    Chosen,
-    Icons,
-}
-
-fn list(key: &str, tabs: Vec<Tab>, chosen: Option<usize>, written: Written, beside: bool, theme: &Theme, choose: impl Fn(&mut Atrium, PanelView, &mut Tx) + 'static) -> El {
-    let c = &theme.colors;
-    let label = if beside { t().focus.panel_tabs } else { t().session.feed.tabs };
-    let mut control = headless::Segmented::new(key).label(label).selected_opt(chosen).wrap(true).as_tabs();
-    let views: Vec<PanelView> = tabs.iter().map(|tab| tab.view.clone()).collect();
-    for (at, tab) in tabs.into_iter().enumerate() {
-        let on = chosen == Some(at);
-        let named = written == Written::All || on && written == Written::Chosen;
-        let ink = if on { c.text } else { c.text_muted };
-        let icon = icons::sized(tab.icon, sizes::ICON_SM);
-        let icon = if tab.live { row().looping(LoopSpec::opacity(1.4, 0.0, 0.4, 1.0)).child(icon.color(c.working)) } else { icon.color(ink).group_color(c.text) };
-        let mut face = row().gap(6.0).items_center().child(icon);
-        if named {
-            face = face.child(text(tab.name).font(sizes::LABEL).color(ink).group_color(c.text));
+/// Shows a tool in the panel, in a tab of its own.
+pub(super) fn open(app: &mut Atrium, id: &str, view: PanelView, lane: Option<u64>, tx: &mut Tx) {
+    app.act(tx, |desk| {
+        if let Some(lane) = lane {
+            desk.show_lane(id, lane);
         }
-        let mut body = row().h(sizes::HEIGHT_SMALL).px(if named || beside { 8.0 } else { 6.0 }).gap(2.0).items_center().justify_center().radius(sizes::RADIUS_SM);
-        body = body.hover_group().cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).child(face);
-        if tab.count > 0 && written != Written::Icons {
-            body = body.child(digits(text(tab.count.to_string()).font(COUNT)).color(if beside { c.text_muted } else { c.text_faint }));
-        }
-        if !beside {
-            body = body.min_w(26.0);
-        }
-        if on {
-            body = body.fill(c.tint_2);
-        }
-        let name = name_of(&tab.view);
-        control = control.item(headless::SegmentedItem::new(name, tab.name).visual(body.key(format!("{key}-{name}")).help(tab.help)));
-    }
-    let control = control.on_select_tx(move |app: &mut Atrium, at, _: &str, tx| choose(app, views[at].clone(), tx));
-    control.container(row().padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2).w_fit()).build()
-}
-
-/// The tabs in the head, then the button of the agents.
-pub(super) fn strip(app: &Atrium, shown: &Shown) -> El {
-    let id = shown.id;
-    let mut tabs = vec![Tab::new(PanelView::Thread, t().focus.tabs.thread, icons::message()).help(t().session.feed.conversation)];
-    tabs.extend(views(app, shown, false));
-    // on the thread of an agent, its button is the one lit
-    let agent = shown.view == PanelView::Thread && shown.agent().is_some();
-    let chosen = tabs.iter().position(|tab| tab.view == shown.view).filter(|_| !agent);
-    let written = match shown.window.width {
-        width if width <= ICONS => Written::Icons,
-        width if width <= NAMED => Written::Chosen,
-        _ => Written::All,
-    };
-    let session = id.to_owned();
-    let strip = list(&format!("tabs-{id}"), tabs, chosen, written, false, &app.look.theme, move |app, view, tx| {
-        if let Some(window) = app.session_window.window(&session) {
-            window.agent = None;
-        }
-        super::show(app, &session, view, tx);
+        desk.set_panel(id, view.clone());
     });
-    let mut both = row().gap(sizes::SPACE_1).items_center().child(strip);
-    if !shown.agents.is_empty() {
-        both = both.child(agents_menu(app, shown, &mut vec![]));
+    if let Some(key) = key_of(app, id, &view) {
+        app.state.workspace.left_off.open_tool(id, &key);
     }
-    both
 }
 
-/// The tabs over the panel beside the conversation, and the cross that closes it.
-pub(super) fn work(app: &Atrium, shown: &Shown, width: f32) -> El {
+/// Closes the tab of a tool: the last of the others is shown in its place, and the panel closes with the last one.
+fn close(app: &mut Atrium, id: &str, key: &str, tx: &mut Tx) {
+    let Some(tools) = find(app, id).map(|session| Tools::of(app, session)) else { return };
+    let current = tools.all.iter().any(|tool| tool.key == key && tools.is_current(tool));
+    if current {
+        let next = tools.all.iter().rfind(|tool| tool.key != key && tools.is_shown(tool));
+        match next.map(|tool| (tool.view.clone(), tool.lane)) {
+            Some((view, lane)) => open(app, id, view, lane, tx),
+            None => super::show(app, id, PanelView::Thread, tx),
+        }
+    }
+    app.state.workspace.left_off.close_tool(id, key);
+}
+
+/// The bar over the panel, `width` wide: the way back to the conversation when the panel is in its place, the tabs, the
+/// others behind a plus, then expanding it and closing it.
+pub(super) fn bar(app: &Atrium, shown: &Shown, width: f32) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
-    let c = &theme.colors;
-    let tabs = views(app, shown, true);
-    let chosen = tabs.iter().position(|tab| tab.view == shown.view);
-    let written = if width - 17.0 <= WORK_NAMED { Written::Chosen } else { Written::All };
-    let (session, closed) = (id.to_owned(), id.to_owned());
-    let list = list(&format!("work-{id}"), tabs, chosen, written, true, theme, move |app, view, tx| super::show(app, &session, view, tx));
-    let cross = icon_button(format!("panel-close-{id}"), t().focus.panel_close, large(icons::close(), theme));
-    let cross = cross.on_press(move |app: &mut Atrium, tx: &mut Tx| {
-        super::show(app, &closed, PanelView::Thread, tx);
-    });
-    let agents = (!shown.agents.is_empty()).then(|| agents_menu(app, shown, &mut vec![]));
-    let bar = row().w_full().h(43.0).px(sizes::SPACE_2).gap(2.0).items_center().child(list).children(agents).child(row().grow(1.0)).child(cross.build(theme));
+    let (c, words) = (&theme.colors, &t().focus);
+    let split = shown.split();
+    let expands = shown.several || shown.roomy;
+    let back = (!split).then(|| words.panel_chat.encode_utf16().count() as f32 * LETTER + 30.0);
+    let beside: f32 = back.into_iter().chain([expands, split].into_iter().filter(|there| *there).map(|_| sizes::HEIGHT)).map(|width| width + GAP).sum();
+    let room = width - BAR - ADD - beside;
+    let tools = Tools::of(app, shown.session);
+    let (kept, hidden, rest) = tools.fitting(room);
+
+    let list = row().role("tablist").label(words.panel_tabs).focus_group().items_center().gap(2.0).min_w(0.0);
+    let list = list.children(kept.into_iter().map(|tool| tab(shown, tool, tools.is_current(tool), theme)));
+    let mut bar = row().w_full().h(39.0).pl(sizes::SPACE_3).pr(if split { sizes::SPACE_3 } else { sizes::SPACE_2 }).gap(if split { 4.0 } else { 2.0 }).items_center();
+    if !split {
+        let chevron = icons::sized(icons::chevron_left(), sizes::ICON_SM).color(c.text_secondary).group_color(c.text);
+        let name = text(words.panel_chat).font(sizes::LABEL).color(c.text_secondary).group_color(c.text);
+        let body = row().key(format!("panel-back-{id}")).h(HEIGHT).ml(-4.0).mr(6.0).pl(4.0).pr(8.0).gap(4.0).items_center().radius(sizes::RADIUS_SM);
+        let body = body.hover_group().hover_fill(c.tint_2).cursor(Cursor::Pointer).focus_ring(2.0, 0.0, c.focus).child(chevron).child(name);
+        let owned = id.to_owned();
+        bar = bar.child(headless::Button::new(body).label(words.panel_chat).on_press(move |app: &mut Atrium, tx: &mut Tx| close_panel(app, &owned, tx)).build());
+    }
+    bar = bar.child(list);
+    if !hidden.is_empty() || !rest.is_empty() {
+        let live = hidden.iter().chain(&rest).any(|tool| tool.live || tool.asks);
+        bar = bar.child(others(id, room, live, theme));
+    }
+    bar = bar.child(row().grow(1.0));
+    if expands {
+        let zoomed = shown.several && app.state.desk.ui().zoomed.as_deref() == Some(id);
+        let on = zoomed || shown.expanded();
+        let icon = if on { icons::minimize() } else { icons::maximize() };
+        let (owned, several) = (id.to_owned(), shown.several);
+        let button = icon_button(format!("panel-expand-{id}"), if on { words.panel_reduce } else { words.panel_expand }, large(icon, theme));
+        let button = button.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            if several {
+                zoom(app, &owned, tx);
+            } else if let Some(window) = app.session_window.window(&owned) {
+                window.full = !window.full;
+            }
+        });
+        bar = bar.child(button.build(theme));
+    }
+    if split {
+        let owned = id.to_owned();
+        let cross = icon_button(format!("panel-close-{id}"), words.panel_close, large(icons::close(), theme));
+        bar = bar.child(cross.on_press(move |app: &mut Atrium, tx: &mut Tx| close_panel(app, &owned, tx)).build(theme));
+    }
     col().w_full().child(bar).child(el().w_full().h(1.0).fill(c.tint_2))
 }
 
-fn face(size: f32, theme: &Theme) -> El {
-    let c = &theme.colors;
-    el().size(size, size).center().radius(sizes::RADIUS_SM).fill(c.tint_1).a11y_hidden().child(icons::sized(icons::agent(), sizes::ICON_SM).color(c.text_muted))
+/// Back to the conversation alone; the tabs are there again the next time.
+pub(super) fn close_panel(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    if let Some(window) = app.session_window.window(id) {
+        window.full = false;
+    }
+    super::show(app, id, PanelView::Thread, tx);
 }
 
-/// A sub-agent on a line: its face, its name, its task and how it is doing.
-fn agent_row(shown: &Shown, agent: &Subagent, height: f32, size: f32, theme: &Theme) -> El {
+/// A tab, and its cross, seen while the pointer or the keyboard is on it. A press of the wheel closes it too.
+fn tab(shown: &Shown, tool: &Tool, current: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    let alone = agent.task.is_empty();
-    let status = &t().session.feed.subagent_status;
-    let (said, ink) = match agent.status {
-        SubagentStatus::Working => (status.working, c.working),
-        SubagentStatus::Done => (status.done, c.reply),
-        SubagentStatus::Failed => (status.failed, c.error),
-    };
-    let strong = TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).lh(18.0);
-    let name = text(agent.name.clone()).key("name").font(strong).color(c.text).truncate().shrink().min_w(0.0);
-    let mut body = row().key(format!("agents-{}-row-{}", shown.id, agent.agent_id)).w_full().h(height).px(sizes::SPACE_2).gap(sizes::SPACE_2).items_center();
-    body = body.radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).child(face(size, theme));
-    let mut said_of = row().grow(1.0).min_w(0.0).gap(sizes::SPACE_2).items_center().child(name);
-    if !alone {
-        said_of = said_of.child(text(agent.task.clone()).font(sizes::SMALL).color(c.text_muted).truncate().shrink_by(10.0).min_w(0.0));
+    let key = format!("work-{}-{}", shown.id, tool.key);
+    let ink = if current { c.text } else { c.text_muted };
+    let mut face = row().key(key.clone()).h(HEIGHT).px(8.0).gap(6.0).items_center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus);
+    if tool.live || tool.asks && !current {
+        face = face.child(el().size(6.0, 6.0).radius(3.0).fill(if tool.asks { c.permission } else { c.working }));
     }
-    let state = TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM).lh(16.5);
-    body = body.child(said_of).child(row().gap(6.0).items_center().child(el().size(6.0, 6.0).radius(3.0).fill(ink)).child(text(said).font(state).color(ink)));
-    body = body.help_when_descendant_truncated("name", agent.name.clone(), None);
-    let (session, chosen) = (shown.id.to_owned(), agent.agent_id.clone());
-    let label = if alone { format!("{}, {said}", agent.name) } else { format!("{}, {}, {said}", agent.name, agent.task) };
-    let split = shown.split();
-    headless::Button::new(body)
-        .label(label)
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| {
-            if let Some(window) = app.session_window.window(&session) {
-                window.agent = Some(chosen.clone());
-            }
-            // beside, the list stays where it is and the thread changes
-            if !split {
-                super::show(app, &session, PanelView::Thread, tx);
-            }
-            open(app, &session, None, tx);
-        })
-        .build()
-}
+    face = face.child(text(tool.label.clone()).font(sizes::LABEL).color(ink).group_color(c.text).nowrap());
+    if tool.count > 0 && tool.view == PanelView::Changes {
+        face = face.child(digits(text(tool.count.to_string()).font(TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR))).color(c.text_faint));
+    }
+    let (id, view, lane) = (shown.id.to_owned(), tool.view.clone(), tool.lane);
+    let face = headless::Button::new(face).label(tool.said()).on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, &id, view.clone(), lane, tx));
+    let around = row().items_center().radius(sizes::RADIUS_SM).hover_group().child(face.build().role("tab").a11y_selected(current));
+    let around = if current { around.fill(c.tint_2) } else { around };
+    if tool.fixed() {
+        return around;
+    }
 
-/// The button of the agents, with how many are at work, and in `layer` the menu it opens: when the pointer passes over
-/// it, or with a press of the keyboard.
-pub(super) fn agents_menu(app: &Atrium, shown: &Shown, layer: &mut Vec<El>) -> El {
-    let (id, theme) = (shown.id, &app.look.theme);
-    let c = &theme.colors;
-    let words = &t().session.feed;
-    // beside a panel, its thread is in the place of the conversation too
-    let agent = shown.agent().filter(|_| shown.view == PanelView::Thread || shown.split());
-    let working = shown.working_agents();
-    let state = app.session_window.opened(id).filter(|opened| matches!(opened, Opened::Agents { .. }));
-    let ink = if agent.is_some() || state.is_some() { c.text } else { c.text_muted };
-    let tint = |icon: El, size: f32| icons::sized(icon, size).color(ink).group_color(c.text);
-    let mut body = row().key(format!("agents-{id}")).h(sizes::HEIGHT_SMALL).min_w(26.0).px(sizes::SPACE_2).gap(6.0).items_center().justify_center().radius(sizes::RADIUS_SM);
-    body = body.hover_group().hover_fill(c.tint_1).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).child(tint(icons::agent(), sizes::ICON_SM));
-    if let Some(agent) = agent {
-        body = body.child(text(agent.name.clone()).font(sizes::LABEL).color(ink).truncate().shrink().min_w(0.0).max_w(208.0));
-    }
-    if working > 0 {
-        body = body.child(digits(text(working.to_string()).font(COUNT)).color(c.working));
-    }
-    if agent.is_some() {
-        body = body.fill(c.tint_2).child(tint(icons::chevron_down(), sizes::ICON_XS));
-    } else if state.is_some() {
-        body = body.fill(c.tint_1);
-    }
-    let name = agent.map_or(words.agents, |agent| &agent.name);
-    let help = (words.agents_title)(working as f64, shown.agents.len() as f64);
-    let (trigger, menu) = (format!("agents-{id}-trigger"), format!("agents-{id}-menu"));
-    let (pressed, under) = (id.to_owned(), trigger.clone());
-    let button = headless::Button::new(body.help(help.clone())).label(name).description(help).expanded(state.is_some()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
-        // a mouse already opened it by passing over it
-        let hovered = tx.is_hovered(&under);
-        let toggled = (hovered || state.is_none()).then_some(Opened::Agents { hovered });
-        open(app, &pressed, toggled, tx);
-    });
-    // passed over, it opens; left for something else than what it opened, it closes
-    let pass = |own: &str, other: &str| {
-        let (session, own, other) = (id.to_owned(), own.to_owned(), other.to_owned());
-        move |app: &mut Atrium, inside: bool, tx: &mut Tx| {
-            let opened = app.session_window.opened(&session);
-            if inside && opened.is_none() {
-                open(app, &session, Some(Opened::Agents { hovered: true }), tx);
-            } else if !inside && opened == Some(Opened::Agents { hovered: true }) && !tx.is_hovered(&own) && !tx.is_hovered(&other) {
-                open(app, &session, None, tx);
+    let lit = shown.window.lit.as_deref() == Some(&*tool.key);
+    // a press of the pointer gives the focus too, and says nothing: the cross would move from under it
+    let whole = format!("{key}-tab");
+    let light = |by_focus: bool| {
+        let (id, tool, whole) = (shown.id.to_owned(), tool.key.clone(), whole.clone());
+        move |app: &mut Atrium, on: bool, tx: &mut Tx| {
+            let Some(window) = app.session_window.window(&id) else { return };
+            if on && (!by_focus || tx.focus_visible()) {
+                window.lit = Some(tool.clone());
+            } else if !on && window.lit.as_ref() == Some(&tool) && !tx.is_hovered(&whole) && !(tx.focus_visible() && tx.focus_within(&whole)) {
+                window.lit = None;
             }
         }
     };
-    if state.is_some() {
-        let ground = col().key(menu.clone()).role("menu").label(words.agents_list).min_w(272.0).max_w(416.0).max_h(384.0).padding(sizes::SPACE_1);
-        let ground = theme.menu.iter().fold(ground.radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line), |ground, shadow| ground.box_shadow(*shadow));
-        let rows = shown.agents.iter().map(|each| {
-            let chosen = agent.is_some_and(|agent| agent.agent_id == each.agent_id);
-            let line = agent_row(shown, each, sizes::HEIGHT, 18.0, theme).hover_fill(c.tint_2);
-            if chosen { line.fill(c.tint_1) } else { line }
-        });
-        let closed = id.to_owned();
-        let panel = ground.child(col().w_full().min_h(0.0).scroll(ScrollSpec::default()).children(rows));
-        let panel = panel
-            .on_hover_change(pass(&menu, &trigger))
-            .hover_delays(Duration::ZERO, LEAVE)
-            .anchored(trigger.clone(), Side::Bottom, Align::Start, 4.0)
-            .anchored_margin(sizes::SPACE_2);
-        layer.push(if state == Some(Opened::Agents { hovered: true }) {
-            panel.on_escape(move |app: &mut Atrium, tx: &mut Tx| open(app, &closed, None, tx))
-        } else {
-            panel
-                .modal(true, move |app: &mut Atrium| app.session_window.open = app.session_window.open.take().filter(|open| open.session != closed))
-                .focus_return(format!("agents-{id}"))
-        });
+    let owned = || (shown.id.to_owned(), tool.key.clone());
+    let ((left, wheel), (closed, cross)) = (owned(), owned());
+    let icon = icons::sized(icons::close(), sizes::ICON_XS).color(ink).group_color(c.text);
+    // no wider than nothing until it is seen: the names of the tabs do not leave it a place
+    let body = row().key(format!("{key}-close")).h(16.0).w(if lit { 16.0 } else { 0.0 }).center().clip_x().radius(4.0).cursor(Cursor::Pointer).hover_fill(c.text.alpha(0.16));
+    let body = if lit { body.ml(-3.0).mr(5.0) } else { body.opacity(0.0) }.focus_ring(2.0, 0.0, c.focus).child(icon.opacity(0.7));
+    let cross = headless::Button::new(body).label((t().focus.close_tab)(&tool.label)).on_press(move |app: &mut Atrium, tx: &mut Tx| close(app, &closed, &cross, tx));
+    around
+        .child(cross.build().focus_group_item(false))
+        .on_middle_press(move |app: &mut Atrium, tx: &mut Tx| close(app, &left, &wheel, tx))
+        .key(whole.clone())
+        .on_hover_change(light(false))
+        .on_focus_within_change(light(true))
+}
+
+/// The plus: the tabs there is no room for, then the tools that are not open.
+fn others(id: &str, room: f32, live: bool, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let mut plus = large(icons::plus(), theme);
+    if live {
+        plus = plus.child(el().size(6.0, 6.0).radius(3.0).fill(c.working).absolute(12.0, -2.0));
     }
-    let around = row().key(trigger.clone()).padding(2.0).radius(sizes::RADIUS_MD).fill(c.shade_2);
-    around.on_hover_change(pass(&trigger, &menu)).hover_delays(Duration::ZERO, LEAVE).child(button.build().has_popup(HasPopup::Menu))
+    let owned = id.to_owned();
+    menu_under(format!("add-tab-{id}"), icon_button(format!("add-tab-{id}"), t().focus.open_tab, plus).build(theme), move |app| {
+        let menu = MenuItems::new(t().focus.open_tab).placement(Placement::BottomStart).min_width(184.0);
+        let Some(session) = find(app, &owned) else { return menu };
+        let tools = Tools::of(app, session);
+        let (_, hidden, rest) = tools.fitting(room);
+        let apart = hidden.len();
+        hidden.into_iter().chain(rest).enumerate().fold(menu, |menu, (at, tool)| {
+            let (id, view, lane) = (owned.clone(), tool.view.clone(), tool.lane);
+            let item = Item::new(tool.label.clone()).key(tool.key.clone()).icon(tool.icon.clone()).apart(at > 0 && at == apart);
+            menu.item(item.on_select(move |app: &mut Atrium, tx: &mut Tx| open(app, &id, view.clone(), lane, tx)))
+        })
+    })
+}
+
+/// The address of the page a browser shows, as it is said in a list: none for a blank one.
+pub(super) fn address(app: &Atrium, id: &str, lane: u64) -> Option<String> {
+    let browser = app.state.workspace.browsers.get(id, lane)?;
+    let url = &browser.tabs.iter().find(|tab| Some(&tab.id) == browser.active.as_ref())?.url;
+    if url.is_empty() || url == "about:blank" {
+        return None;
+    }
+    let short = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).map_or(url.as_str(), |rest| rest.strip_prefix("www.").unwrap_or(rest));
+    Some(short.strip_suffix('/').unwrap_or(short).to_owned())
 }
