@@ -1,8 +1,8 @@
-//! The shortcuts of the rail: a pipeline, an automation, a command or a session, one click away.
+//! The shortcuts of the rail: a pipeline, an automation, a command, a saved prompt or a session, one click away.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{ClientMessage, Preferences, RailShortcut, SessionExtras, SessionOptions, ShortcutKind};
+use atrium_core::protocol::{ClientMessage, Preferences, RailShortcut, SessionExtras, SessionOptions, ShortcutKind, Snippet};
 use atrium_core::rules::folders::default_folder;
 use atrium_core::rules::rail::{MAX_RAIL_SHORTCUTS, RAIL_SHORTCUT_KINDS};
 use atrium_core::rules::session_names::display_name;
@@ -15,6 +15,7 @@ use super::order::{List, movable};
 use super::pages::{Tab, leave_settings, may_hide, nav, page_items};
 use super::{keep, mods, pick};
 use crate::screens::menus::{Item, MenuItems, context_menu};
+use crate::screens::palette::write_snippet;
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
 use crate::{Atrium, icons};
@@ -41,6 +42,11 @@ fn allowed(app: &Atrium, kind: &ShortcutKind) -> bool {
     can(&app.state.store, message, None)
 }
 
+/// The saved prompts, those without a name or a text too.
+pub(super) fn prompts(app: &Atrium) -> &[Snippet] {
+    app.state.store.preferences().and_then(|preferences| preferences.snippets.as_deref()).unwrap_or_default()
+}
+
 /// What it is for, by its name; none when that is gone.
 fn name_of(app: &Atrium, shortcut: &RailShortcut) -> Option<String> {
     let id = &shortcut.id;
@@ -49,6 +55,7 @@ fn name_of(app: &Atrium, shortcut: &RailShortcut) -> Option<String> {
         ShortcutKind::Trigger => app.state.teams.automations().triggers.iter().find(|trigger| trigger.id == *id).map(|trigger| trigger.input.name.clone()),
         ShortcutKind::Command => Some(format!("/{id}")),
         ShortcutKind::Session => app.state.sessions().iter().find(|session| session.id == *id).map(|session| display_name(&session.name, session.title.as_deref()).to_owned()),
+        ShortcutKind::Snippet => prompts(app).iter().find(|snippet| snippet.id == *id).map(|snippet| snippet.name.clone()),
         _ => None,
     }
     .filter(|name| !name.is_empty())
@@ -64,6 +71,7 @@ fn kind_icon(kind: &ShortcutKind) -> El {
         ShortcutKind::Pipeline => icons::pipeline(),
         ShortcutKind::Trigger => icons::automaton(),
         ShortcutKind::Command => icons::terminal(),
+        ShortcutKind::Snippet => icons::notes(),
         _ => icons::sessions(),
     }
 }
@@ -102,6 +110,7 @@ fn run(app: &mut Atrium, shortcut: &RailShortcut, name: &str, alone: bool, tx: &
                 desk.create(SessionOptions { cwd, extras }, None);
             });
         }
+        ShortcutKind::Snippet => write_snippet(app, id, tx),
         _ if alone => app.act(tx, |desk| desk.show_alone(id)),
         _ => app.show(id, tx),
     }
@@ -137,6 +146,7 @@ pub(super) fn buttons(app: &Atrium) -> Option<El> {
             ShortcutKind::Pipeline => words.labels.pipeline,
             ShortcutKind::Trigger => words.labels.trigger,
             ShortcutKind::Command => words.labels.command,
+            ShortcutKind::Snippet => words.labels.snippet,
             _ => words.labels.session,
         };
         let open = shortcut.kind == ShortcutKind::Session && ui.mod_page.is_none() && app.state.desk.shown().contains(&shortcut.id);

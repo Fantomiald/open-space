@@ -729,6 +729,55 @@ fn two_thousand_sessions_are_searched_within_a_frame() {
     assert!(cfg!(debug_assertions) || best < 16.0, "{best:.1} ms");
 }
 
+// The saved prompts.
+
+const THREE_LINES: &str = "Read it again:\n- the names\n- the tests";
+
+impl Bench {
+    fn prompts() -> Self {
+        let mut bench = Self::new();
+        let kept = |id: &str, name: &str, text: &str| json!({ "id": id, "name": name, "text": text });
+        let all = [kept("aaaa", "Second look", THREE_LINES), kept("bbbb", "Nothing", " "), kept("cccc", "", "nameless")];
+        bench.hears(&json!({ "t": "preferences", "preferences": { "roots": ["/work"], "journalFolder": "~/Journal", "snippets": all } }));
+        bench.said();
+        bench
+    }
+}
+
+#[test]
+fn a_saved_prompt_is_found_by_its_name_and_its_text_and_goes_in_the_open_session() {
+    let mut bench = Bench::prompts();
+    bench.rt.update(|app, tx| app.show("s1", tx));
+    bench.draw();
+    bench.act(|desk| desk.open_recap(true));
+    for words in ["second look", "again names"] {
+        bench.open(words);
+        assert!(bench.keys().contains(&"a:snippet:aaaa".to_owned()), "{words}: {:?}", bench.keys());
+    }
+    for words in ["nameless", "nothing"] {
+        bench.open(words);
+        assert!(!bench.keys().iter().any(|key| key.starts_with("a:snippet:")), "{words}: {:?}", bench.keys());
+    }
+    bench.open("again names");
+    bench.key(Key::Enter);
+    assert!(!bench.is_open());
+    assert!(!bench.rt.state.state.desk.ui().recap_open, "the session comes back with its box");
+    assert_eq!(bench.rt.state.message_box.text("s1"), THREE_LINES);
+    assert_eq!(bench.said(), Vec::<Value>::new(), "the user sends it");
+}
+
+#[test]
+fn a_saved_prompt_goes_in_a_new_session_when_none_is_open() {
+    let mut bench = Bench::prompts();
+    bench.act(|desk| desk.select(None));
+    bench.open("again names");
+    bench.key(Key::Enter);
+    assert!(!bench.is_open());
+    let asked = bench.rt.state.state.desk.ui().new_session.as_ref().and_then(|draft| draft.command.as_deref());
+    assert_eq!(asked, Some(THREE_LINES));
+    assert_eq!(bench.said(), Vec::<Value>::new(), "the user sends it");
+}
+
 // The keys the user can change.
 
 const SEARCH: &str = "shortcut-search";
@@ -774,7 +823,9 @@ fn a_shortcut_is_set_by_its_keys_and_put_back() {
 fn a_shortcut_that_is_taken_or_kept_by_the_page_is_refused_with_its_reason() {
     let mut bench = Bench::shortcuts();
     let words = &t().settings.prefs.shortcuts;
+    assert!(bench.there("shortcut-dictate"));
     bench.click(SEARCH);
+    assert!(bench.names("status").contains(&(words.listening_for)(words.search)), "{:?}", bench.names("status"));
     bench.press(Key::Command(','), CMD);
     assert_eq!(bench.told(), Some((words.taken)(words.settings).as_str()));
     assert!(bench.listens(), "it waits for others");

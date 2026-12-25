@@ -20,6 +20,7 @@ use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use crate::{Atrium, MAIN, Place};
 
+pub use act::write_snippet;
 pub use keys::{GROUPS, group_name, shortcuts};
 
 /// How long the field waits after a key before the threads are searched again, in seconds.

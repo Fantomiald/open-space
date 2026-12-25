@@ -9,6 +9,7 @@ use atrium_core::state::list::search::{Action, Filter, Group, Pipeline, SearchIn
 use atrium_core::state::list::settings_index::setting_entries;
 use atrium_core::state::store::Store;
 use atrium_core::state::thread::commands::{find_commands, with_own_commands};
+use atrium_core::state::thread::snippets::usable_snippets;
 use atrium_core::words::t;
 
 use super::keys::keys_of;
@@ -20,6 +21,8 @@ use crate::screens::shared::marks::{can, can_set, is_limited};
 pub const MOD_ACTION: &str = "mod:";
 /// The id of the action that puts a hidden page back in the rail: this, then the page.
 pub const RAIL_ACTION: &str = "rail:";
+/// The id of the action that writes a saved prompt: this, then the prompt's id.
+pub const SNIPPET_ACTION: &str = "snippet:";
 
 /// The pages that can be put back in the rail. A small window shows them all.
 pub fn hidden_pages(app: &Atrium) -> Vec<Page> {
@@ -86,7 +89,13 @@ fn actions(app: &Atrium) -> Vec<Action> {
     });
     let mods = store.mods().iter().map(|each| Action { id: format!("{MOD_ACTION}{}", each.id), label: each.name.clone(), words: format!("mod {}", each.description) });
     let back = |each: Page| Action { id: format!("{RAIL_ACTION}{}", each.page.as_str()), label: (words.show_in_rail)(each.label), words: words.show_in_rail_words.to_owned() };
-    own.chain(hidden_pages(app).into_iter().map(back)).chain(mods).collect()
+    let kept = store.preferences().and_then(|preferences| preferences.snippets.as_deref()).unwrap_or_default();
+    let saved = usable_snippets(kept).into_iter().map(|each| Action {
+        id: format!("{SNIPPET_ACTION}{}", each.id),
+        label: each.name.clone(),
+        words: format!("{} {}", t().settings.prefs.sections.snippets, each.text),
+    });
+    own.chain(hidden_pages(app).into_iter().map(back)).chain(saved).chain(mods).collect()
 }
 
 /// The session that has the keyboard, which the commands go to unless a new one is chosen.

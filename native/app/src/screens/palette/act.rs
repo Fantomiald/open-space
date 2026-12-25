@@ -11,10 +11,10 @@ use atrium_core::state::thread::commands::{native_view, own_command, typed_name}
 use atrium_core::state::workspace::mods::{mod_opening, opening_key};
 use rune::Tx;
 
-use super::find::{MOD_ACTION, RAIL_ACTION, hidden_pages, selected, target, with};
+use super::find::{MOD_ACTION, RAIL_ACTION, SNIPPET_ACTION, hidden_pages, selected, target, with};
 use super::{close, write};
 use crate::Atrium;
-use crate::screens::composer::r#box::run_own_command;
+use crate::screens::composer::r#box::{fill, run_own_command};
 use crate::screens::rail::toggle_rail_page;
 
 /// A result, with what choosing it needs and nothing of the state.
@@ -115,12 +115,30 @@ pub fn run_command(app: &mut Atrium, text: &str, tx: &mut Tx) {
     }
 }
 
+/// Puts a saved prompt in the box of the open session, else in a new session's: the user reads it again and sends it
+/// (`src/command/writeSnippet.ts`).
+pub fn write_snippet(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let kept = app.state.store.preferences().and_then(|preferences| preferences.snippets.as_deref()).unwrap_or_default();
+    let Some(text) = kept.iter().find(|snippet| snippet.id == id).map(|snippet| snippet.text.clone()).filter(|text| !text.is_empty()) else { return };
+    match selected(app).map(|session| session.id.clone()) {
+        Some(open) => {
+            app.show(&open, tx);
+            fill(app, &open, &text, tx);
+        }
+        None => app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft { command: Some(text), ..NewSessionDraft::default() }))),
+    }
+}
+
 pub fn run_action(app: &mut Atrium, id: &str, tx: &mut Tx) {
     close(app, tx);
     if let Some(id) = id.strip_prefix(MOD_ACTION) {
         let how = mod_opening(app.state.desk.kept(&opening_key(id)).and_then(|kept| kept.as_str()));
         let width = app.palette.width.get();
         app.act(tx, |desk| desk.open_mod_as(id, how, width));
+        return;
+    }
+    if let Some(id) = id.strip_prefix(SNIPPET_ACTION) {
+        write_snippet(app, id, tx);
         return;
     }
     if let Some(id) = id.strip_prefix(RAIL_ACTION) {

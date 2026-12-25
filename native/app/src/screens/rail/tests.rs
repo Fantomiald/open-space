@@ -438,6 +438,72 @@ fn a_shortcut_does_what_it_is_for() {
     assert!(bench.said().iter().all(|message| message["t"] != "launchTeam"));
 }
 
+const THREE_LINES: &str = "Read it again:\n- the names\n- the tests";
+
+fn with_prompts() -> Value {
+    let kept = |id: &str, name: &str, text: &str| json!({ "id": id, "name": name, "text": text });
+    json!({ "language": "en", "railShortcuts": [{ "kind": "snippet", "id": "aaaa" }, { "kind": "snippet", "id": "gone" }], "snippets": [
+        kept("aaaa", "Second look", THREE_LINES), kept("bbbb", "tests", "!npm test"), kept("cccc", "", "nameless"), kept("dddd", "Empty", " "),
+    ] })
+}
+
+#[test]
+fn a_shortcut_writes_its_prompt_in_the_open_session_and_never_sends_it() {
+    let mut bench = Bench::new(with_prompts());
+    assert_eq!(bench.order("rail-shortcut-"), ["snippet:aaaa"], "one whose prompt is gone is not shown");
+    assert!(bench.names("button").contains(&"Write the prompt Second look".to_owned()), "{:?}", bench.names("button"));
+    bench.rt.update(|app, tx| app.show("b", tx));
+    bench.draw();
+    bench.said();
+    bench.click("rail-shortcut-snippet:aaaa-tab");
+    assert_eq!(bench.rt.state.message_box.text("b"), THREE_LINES);
+    bench.focus("rail-shortcut-snippet:aaaa-tab");
+    bench.key(Key::Enter);
+    assert_eq!(bench.rt.state.message_box.text("b"), format!("{THREE_LINES}\n\n{THREE_LINES}"), "after what was typed");
+    assert!(bench.said().iter().all(|message| !["send", "create", "shell"].iter().any(|kind| message["t"] == *kind)));
+}
+
+#[test]
+fn a_shortcut_writes_its_prompt_in_a_new_session_when_none_is_open() {
+    let mut bench = Bench::new(with_prompts());
+    bench.rt.update(|app, tx| app.act(tx, |desk| desk.select(None)));
+    bench.draw();
+    bench.click("rail-shortcut-snippet:aaaa-tab");
+    let asked = bench.rt.state.state.desk.ui().new_session.as_ref().and_then(|draft| draft.command.as_deref());
+    assert_eq!(asked, Some(THREE_LINES));
+    assert!(bench.said().iter().all(|message| message["t"] != "create" && message["t"] != "send"));
+}
+
+#[test]
+fn a_prompt_removed_takes_its_shortcut_away() {
+    let mut bench = Bench::new(with_prompts());
+    assert_eq!(bench.order("rail-shortcut-"), ["snippet:aaaa"]);
+    bench.hears(&json!({ "t": "preferences", "preferences": { "language": "en", "railShortcuts": with_prompts()["railShortcuts"], "snippets": [] } }));
+    assert!(bench.order("rail-shortcut-").is_empty());
+}
+
+#[test]
+fn a_prompt_is_added_to_the_rail_by_its_name() {
+    let mut bench = Bench::new(with_prompts());
+    bench.menu_at(28.0, 850.0);
+    bench.click("rail-add");
+    assert!(bench.names("menu-item").contains(&"Write a prompt…".to_owned()), "{:?}", bench.names("menu-item"));
+    bench.click("rail-add-snippet");
+    assert_eq!(bench.names("list-box"), ["Which prompt?"]);
+    assert_eq!(bench.names("list-box-option"), ["tests, !npm test"], "nor one already there, nor one without a name or a text");
+    bench.key(Key::Enter);
+    assert_eq!(bench.said()[0]["preferences"]["railShortcuts"][2], json!({ "kind": "snippet", "id": "bbbb" }));
+}
+
+#[test]
+fn without_a_prompt_the_choice_says_where_to_write_one() {
+    let mut bench = Bench::new(json!({ "language": "en" }));
+    bench.menu_at(28.0, 850.0);
+    bench.click("rail-add");
+    bench.click("rail-add-snippet");
+    assert!(bench.tree().to_string().contains("No saved prompt: Settings > Saved prompts"));
+}
+
 #[test]
 fn shift_opens_a_session_alone() {
     let mut bench = Bench::new(pinned());
