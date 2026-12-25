@@ -136,6 +136,8 @@ pub struct ModManifest {
     pub name: String,
     pub description: String,
     pub icon: ModIcon,
+    /// a shipped logo or a PNG of its folder, which `ModInfo` gives as a picture
+    pub logo: Option<String>,
     pub width: Num,
     pub height: Num,
     pub draft: bool,
@@ -144,12 +146,38 @@ pub struct ModManifest {
     pub trigger: Option<String>,
     pub pipeline: Option<String>,
     pub refresh_trigger: Option<String>,
+    pub catalog: Option<ModOrigin>,
+    /// the service its page works with, which the user connects it to
+    pub connection: Option<ModService>,
+}
+
+/// The mod of the catalogue a mod was installed from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModOrigin {
+    pub id: String,
+    pub version: Num,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModEnvNeed {
     pub name: String,
     pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub example: Option<String>,
+    /// not a secret, typed in clear
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plain: bool,
+}
+
+/// A mod its session is still writing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModMaking {
+    pub request: String,
+    pub at: Num,
+    /// its page is no longer the starter
+    pub written: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -164,7 +192,17 @@ pub struct ModInfo {
     pub version: Num,
     pub unread: bool,
     pub data_at: Option<Num>,
+    pub added_at: Num,
+    pub opened: bool,
     pub env_set: Vec<String>,
+    /// the connection of the Tools page the user gave it
+    pub uses: Option<String>,
+    /// it has what its service asks for
+    pub connected: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub making: Option<ModMaking>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made_in: Option<Num>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
