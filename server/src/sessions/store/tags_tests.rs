@@ -76,7 +76,7 @@ fn renames_a_tag_everywhere() {
 #[test]
 fn writes_the_file_as_the_old_server_does() {
     let (folder, file) = folder();
-    // contract/office: unknown fields go at the next write; a title is trimmed and cut at 120
+    // the made-up data folder of the contract tests: unknown fields go at the next write; a title is trimmed and cut at 120
     let long = format!(" {} ", "é".repeat(130));
     let older = json!({ "conversations": { "a": { "tags": ["billing", "old"], "title": "The export of last month", "extra": 1 }, "b": { "tag": "legacy", "title": long }, "c": {}, "d": 3 }, "extra": true });
     fs::write(&file, older.to_string()).unwrap();

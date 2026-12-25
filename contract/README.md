@@ -53,8 +53,8 @@ It is more careful with some files, and `disk.test.ts` takes either:
 
 ## A data folder of today
 
-`office/` is a made-up `OFFICE_DIR` with every kind of file the server keeps, older and broken shapes among them.
-`disk.test.ts` starts the server on a copy of it, checks what a page is told, changes one thing of each, stops the server
+`FILES` of `office-data.ts` is a made-up `OFFICE_DIR` with every kind of file the server keeps, older and broken shapes
+among them, each with why it is there. `disk.test.ts` starts the server on it, checks what a page is told, changes one thing of each, stops the server
 and reads the files back: names, modes, values, and which unknown fields stay. It records what today's server does,
 weaknesses included (`accounts.json` readable by all, a broken `teams.json` written over): a change there is a change of
 what users' data goes through.

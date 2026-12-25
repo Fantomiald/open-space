@@ -166,8 +166,10 @@ fn cuts_the_long_texts_as_javascript_does() {
 fn writes_what_the_old_server_writes_for_its_data_folder() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("sessions.json");
-    // contract/office, its blanks filled
-    let mut text = include_str!("../../../../contract/office/sessions.json").replace("{{work}}", if cfg!(windows) { "C:\\\\work" } else { "/work" });
+    // sessions.json of the made-up data folder of the contract tests, its blanks filled
+    let module = include_str!("../../../../contract/office-data.ts");
+    let template = module.split("'sessions.json': `").nth(1).unwrap().split('`').next().unwrap();
+    let mut text = template.replace("{{work}}", if cfg!(windows) { "C:\\\\work" } else { "/work" });
     while let Some(at) = text.find("\"{{") {
         let end = at + text[at..].find("}}\"").unwrap() + 3;
         text.replace_range(at..end, "1800000000000");

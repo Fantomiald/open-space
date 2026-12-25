@@ -1,7 +1,0 @@
-{
-  "members": [
-    { "name": "Sam", "self": true, "look": "kept as it is" },
-    { "name": "Robin", "agent": { "role": "Reviewer", "prompt": "Read the diff.", "model": "", "effort": "", "skills": [] } }
-  ],
-  "extra": "dropped"
-}

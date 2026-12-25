@@ -9,7 +9,7 @@ import { type TestContext, test } from 'node:test';
 import { seed } from '../scripts/bench/seed.ts';
 import { signalTree } from '../scripts/process-tree.ts';
 import { beforeStop, COMMAND, type Page, start, until } from './harness.ts';
-import { deadProxy, filesUnder, filled, NO_PROXY_SUPPORT, TEMPLATE } from './office-data.ts';
+import { deadProxy, FILES, filesUnder, filled, NO_PROXY_SUPPORT } from './office-data.ts';
 
 process.umask(0o022);
 
@@ -46,15 +46,15 @@ function extras(work: string, now: number): Json[] {
   ];
 }
 
-/** contract/office in `office`, with `count` more sessions, their long threads and their pipeline runs. */
+/** The made-up data folder in `office`, with `count` more sessions, their long threads and their pipeline runs. */
 function fill({ office, roots, work, home }: { office: string; roots: string; work: string; home: string }, count: number) {
   const read = (name: string) => JSON.parse(readFileSync(path.join(office, name), 'utf8')) as Record<string, Json[]>;
   seed(path.dirname(office), count);
   const big = { sessions: read('sessions.json').sessions, ...read('teams.json') } as Record<string, Json[]>;
   const folders = { office, roots, work, home, project: PROJECT, realRoots: realpathSync(roots) };
-  for (const name of filesUnder(TEMPLATE).filter((file) => file !== '.gitignore')) {
+  for (const [name, content] of Object.entries(FILES)) {
     mkdirSync(path.dirname(path.join(office, name)), { recursive: true });
-    writeFileSync(path.join(office, name), filled(readFileSync(path.join(TEMPLATE, name), 'utf8'), folders));
+    writeFileSync(path.join(office, name), filled(content, folders));
   }
   const more = extras(work, Date.now());
   const merge = (name: string, keys: Record<string, Json[]>) => {
@@ -69,7 +69,7 @@ function fill({ office, roots, work, home }: { office: string; roots: string; wo
   merge('teams.json', { teams: big.teams, runs: big.runs });
 }
 
-/** A data folder both servers open in turn. `count`: how many sessions more than contract/office holds. */
+/** A data folder both servers open in turn. `count`: how many sessions more than the made-up folder holds. */
 async function folder(t: TestContext, count = 0, damage: Record<string, string> = {}, first = OLD) {
   const proxy = await deadProxy(t);
   const server = await start(t, {

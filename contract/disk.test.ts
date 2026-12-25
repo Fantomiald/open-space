@@ -1,4 +1,4 @@
-// A data folder of today (contract/office, made up), opened by the server: a page is told everything it holds, one thing
+// A data folder of today (made up, in office-data.ts), opened by the server: a page is told everything it holds, one thing
 // of each is changed, the server stops, and the files are read back: names, modes, values, and which unknown fields
 // stay. A folder written by today's server must open in any server that takes its place, and go back.
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ServerMessage } from '../shared/protocol.ts';
 import { beforeStop, type Page, start, until } from './harness.ts';
-import { deadProxy, filesUnder, filled, NO_PROXY_SUPPORT, TEMPLATE, UNIT } from './office-data.ts';
+import { deadProxy, FILES, filesUnder, filled, NO_PROXY_SUPPORT, UNIT } from './office-data.ts';
 import { WINDOWS } from './stand-in.ts';
 
 // what the server makes without saying a mode gets the same one on every computer
@@ -45,7 +45,7 @@ function claudeHome(home: string, work: string) {
   return project;
 }
 
-/** A server started on a copy of contract/office, a page connected to it. `damage`: files put there with this text instead. */
+/** A server started on the made-up data folder, a page connected to it. `damage`: files put there with this text instead. */
 async function office(t: TestContext, damage: Record<string, string> = {}) {
   const proxy = await deadProxy(t);
   /** each file as it was put there, before the server saw it */
@@ -55,9 +55,9 @@ async function office(t: TestContext, damage: Record<string, string> = {}) {
     env: proxy.env,
     prepare: ({ office, roots, work, home }) => {
       const folders = { office, roots, work, home, project: PROJECT, realRoots: realpathSync(roots) };
-      for (const name of filesUnder(TEMPLATE).filter((file) => file !== '.gitignore')) {
+      for (const [name, content] of Object.entries(FILES)) {
         const file = path.join(office, name);
-        const text = damage[name] ?? filled(readFileSync(path.join(TEMPLATE, name), 'utf8'), folders);
+        const text = damage[name] ?? filled(content, folders);
         given.set(name, text);
         mkdirSync(path.dirname(file), { recursive: true });
         // open to all, so that a file found private afterwards was made so by the server

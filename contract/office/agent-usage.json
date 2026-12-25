@@ -1,1 +1,0 @@
-{"version":1,"buckets":[{"hour":"{{hourAgo 2d}}","provider":"codex","model":"made-up-model","project":"app","turns":3,"tokens":1200},{"hour":"{{hourAgo 100d}}","provider":"codex","model":"made-up-model","project":"app","turns":9}]}
