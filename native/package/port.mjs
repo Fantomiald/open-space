@@ -2,8 +2,9 @@
 // app starts it with its own Node: `node --import port.mjs server/index.js` with OPEN_SPACE_APP=stdio. One JSON message
 // a line: the server's on stdout, the app's on stdin. Everything else the server prints goes to stderr, which the app
 // sends to server.log. A closed stdin means the app is gone or wants the server gone: it stops in order.
-// What the server asks of the app about the iOS simulators (`simulatorHost`, server/app-port.ts) is answered here, with
-// this Node: the process that shows them is server/simulator-host.js, beside the server.
+// What the server asks of the app about the iOS simulators and the dictation (`simulatorHost` and `dictationHost`,
+// server/app-port.ts) is answered here, with this Node: the processes are server/simulator-host.js and
+// server/dictation-host.js, beside the server.
 import { fork } from 'node:child_process';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -13,10 +14,16 @@ const LAST_MS = 12_000;
 /** the cap of the light picture, in Mb/s: LIGHT_MBPS of server/app-port.ts */
 const LIGHT_MBPS = '2';
 
+const only = (names) => Object.fromEntries(names.filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]));
 /** what the process of the simulators gets of the environment: hostEnvironment of server/app-port.ts */
 const hostEnvironment = (light) => ({
-  ...Object.fromEntries(['PATH', 'HOME', 'USER', 'TMPDIR', 'LANG', 'DEVELOPER_DIR'].filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]])),
+  ...only(['PATH', 'HOME', 'USER', 'TMPDIR', 'LANG', 'DEVELOPER_DIR']),
   ...(light && { SERVE_SIM_MAX_BITRATE: LIGHT_MBPS }),
+});
+/** what the process of the dictation gets: dictationEnvironment of server/app-port.ts */
+const dictationEnvironment = (model) => ({
+  ...only(['PATH', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP', 'SystemRoot', 'LANG']),
+  DICTATION_MODEL: model,
 });
 
 if (process.env.OPEN_SPACE_APP === 'stdio') {
@@ -37,7 +44,8 @@ if (process.env.OPEN_SPACE_APP === 'stdio') {
   const tell = (listener, data) => listener({ data });
   process.parentPort = {
     postMessage: (message) => {
-      if (message.t === 'simulatorHost') runHost(message);
+      if (message.t === 'simulatorHost') runSimulatorHost(message);
+      else if (message.t === 'dictationHost') runDictationHost(message);
       else send(`${JSON.stringify(message)}\n`);
     },
     on: (_event, listener) => {
@@ -47,35 +55,40 @@ if (process.env.OPEN_SPACE_APP === 'stdio') {
   };
   const hear = (data) => { for (const listener of listeners) tell(listener, data); };
 
-  /** the processes that run, by `light`: one sharp and one light at most */
+  /** the processes that run, by what they are: one sharp and one light simulator, one dictation */
   const hosts = new Map();
-  const stopHost = (light) => {
-    const host = hosts.get(light);
+  const stopHost = (name) => {
+    const host = hosts.get(name);
     // out of the list first: the end of a process asked to stop is not told
-    hosts.delete(light);
+    hosts.delete(name);
     host?.kill();
   };
-  const stopHosts = () => { for (const light of [...hosts.keys()]) stopHost(light); };
-  const runHost = ({ id, light, on }) => {
-    stopHost(light);
+  const stopHosts = () => { for (const name of [...hosts.keys()]) stopHost(name); };
+  /** `said`: where its stdout goes, 2 for the log */
+  const runHost = (name, on, script, env, said, answer) => {
+    stopHost(name);
     if (!on) return;
-    const answer = (address) => hear({ t: 'simulatorHost', id, light, address });
     if (gone) {
       queueMicrotask(() => answer(null));
       return;
     }
-    // what it prints goes where the server's goes: the log
-    const host = fork(path.join(path.dirname(process.argv[1]), 'simulator-host.js'), [], { env: hostEnvironment(light), execArgv: ['--disable-sigusr1'], stdio: ['ignore', 2, 2, 'ipc'] });
-    hosts.set(light, host);
+    // what it prints on stderr goes where the server's goes: the log
+    const host = fork(path.join(path.dirname(process.argv[1]), script), [], { env, execArgv: ['--disable-sigusr1'], stdio: ['ignore', said, 2, 'ipc'] });
+    hosts.set(name, host);
     const ended = () => {
-      if (hosts.get(light) !== host) return;
-      stopHost(light);
+      if (hosts.get(name) !== host) return;
+      stopHost(name);
       answer(null);
     };
-    host.once('message', (message) => { if (hosts.get(light) === host) answer(message.address); });
+    host.once('message', (message) => { if (hosts.get(name) === host) answer(message.address); });
     host.on('error', ended);
     host.once('exit', ended);
   };
+  const runSimulatorHost = ({ id, light, on }) => runHost(light ? 'light' : 'sharp', on, 'simulator-host.js', hostEnvironment(light), 2,
+    (address) => hear({ t: 'simulatorHost', id, light, address }));
+  // as the Electron app: its stdout is read by nobody, and its address is in no log
+  const runDictationHost = ({ id, model, on }) => runHost('dictation', on, 'dictation-host.js', dictationEnvironment(model), 'ignore',
+    (address) => hear({ t: 'dictationHost', id, address }));
   process.on('exit', stopHosts);
   createInterface({ input: process.stdin })
     .on('line', (line) => {

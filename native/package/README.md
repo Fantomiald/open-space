@@ -33,6 +33,8 @@ Beside the program (`Contents/Resources` on macOS, `resources` elsewhere): Node,
 
 `port.mjs` also runs the process of the iOS simulators for the server, with the same Node, when the server asks: `app/server/simulator-host.js`, one for the sharp picture and one for the light one, stopped with the server. It gets no key of the environment, and what it prints goes to `server.log`.
 
+The process of the dictation, `app/server/dictation-host.js`, is run the same way, one at a time, with the model the server names. It gets no key either, only what it prints on stderr goes to `server.log`, and its address is written nowhere.
+
 ## Sizes
 
 Version 2.7.1, 24 December 2026. Most of it is Node (about 115 MB unpacked).

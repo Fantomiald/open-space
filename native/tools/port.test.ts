@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { dictationEnvironment } from '../../server/app-port.ts';
 
 const port = pathToFileURL(path.join(import.meta.dirname, '..', 'package', 'port.mjs')).href;
 
@@ -165,5 +166,97 @@ describe('port.mjs and the process that shows the simulators', () => {
     tell({ t: 'shutdown' });
     assert.deepEqual(await gone, [0, null]);
     for (const pid of pids) await ends(pid);
+  });
+});
+
+// stands for server/dictation-host.js: its address says which process it is, its model and what it was given
+const DICTATION = `
+console.log('dictation out');
+console.error('dictation err');
+process.on('disconnect', () => process.exit(0));
+process.send({ address: 'http://127.0.0.1:3/' + process.pid + '/' + process.env.DICTATION_MODEL + '/' + Object.keys(process.env).sort().join(',') });
+`;
+
+interface Heard { t: string; id: number; address: string | null }
+
+describe('port.mjs and the process that hears the dictation', () => {
+  before(() => {
+    root = mkdtempSync(path.join(os.tmpdir(), 'atrium-port-dictation-'));
+    for (const folder of ['server', 'bare']) {
+      mkdirSync(path.join(root, folder));
+      writeFileSync(path.join(root, folder, 'index.js'), SERVER);
+    }
+    writeFileSync(path.join(root, 'server', 'dictation-host.js'), DICTATION);
+    writeFileSync(path.join(root, 'server', 'simulator-host.js'), HOST);
+  });
+  afterEach(() => { for (const child of running.splice(0)) child.kill('SIGKILL'); });
+  after(() => rmSync(root, { recursive: true, force: true }));
+
+  const dictating = async (folder?: string) => {
+    const server = await start(folder);
+    const dictate = (id: number, on: boolean, model = 'made-up-model') => server.tell({ t: 'say', message: { t: 'dictationHost', id, model, on } });
+    const heard = async () => {
+      const said = (await server.next()).data as unknown as Heard;
+      assert.equal(said.t, 'dictationHost');
+      return said;
+    };
+    return { ...server, dictate, heard };
+  };
+
+  it('starts it with its model and what dictationEnvironment keeps, gives its address, and stops it', async () => {
+    const { dictate, heard, said, log } = await dictating();
+    dictate(1, true);
+    const given = await heard();
+    assert.equal(given.id, 1);
+    const [, , , pid, model, names] = (given.address ?? '').split('/');
+    assert.equal(model, 'made-up-model');
+    const expected = Object.keys(dictationEnvironment(process.env, 'made-up-model'));
+    // what Node's own channel to its child adds, and macOS to any process
+    const added = new Set(['NODE_CHANNEL_FD', 'NODE_CHANNEL_SERIALIZATION_MODE', '__CF_USER_TEXT_ENCODING']);
+    assert.deepEqual(names.split(',').filter((name) => !added.has(name)), expected.sort());
+    dictate(1, false);
+    await ends(Number(pid));
+    await sleep(100);
+    assert.deepEqual(said, [], 'a host asked to stop is not said gone');
+    assert.match(log(), /dictation err/);
+    assert.doesNotMatch(log(), /dictation out|127\.0\.0\.1:3/, 'its address is in no log');
+  });
+
+  it('runs one at a time', async () => {
+    const { dictate, heard } = await dictating();
+    dictate(1, true);
+    const first = pidOf((await heard()).address);
+    dictate(2, true, 'another-model');
+    const second = await heard();
+    assert.equal(second.id, 2);
+    assert.match(second.address ?? '', /another-model/);
+    await ends(first);
+    assert.ok(alive(pidOf(second.address)));
+  });
+
+  it('says null for one that crashed or that is not there, and starts a new one when asked', async () => {
+    const { dictate, heard } = await dictating();
+    dictate(1, true);
+    const first = pidOf((await heard()).address);
+    process.kill(first, 'SIGKILL');
+    assert.deepEqual(await heard(), { t: 'dictationHost', id: 1, address: null });
+    dictate(2, true);
+    assert.notEqual(pidOf((await heard()).address), first);
+    const bare = await dictating('bare');
+    bare.dictate(3, true);
+    assert.deepEqual(await bare.heard(), { t: 'dictationHost', id: 3, address: null });
+  });
+
+  it('is its own: a simulator asked or stopped leaves it, and it goes with the app', async () => {
+    const { dictate, heard, ask, answer, child } = await dictating();
+    ask(1, true);
+    const simulator = pidOf((await answer()).address);
+    dictate(1, true);
+    const dictation = pidOf((await heard()).address);
+    ask(1, false);
+    await ends(simulator);
+    assert.ok(alive(dictation));
+    child.stdin.end();
+    await ends(dictation);
   });
 });
