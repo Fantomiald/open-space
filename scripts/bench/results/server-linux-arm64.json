@@ -11,106 +11,106 @@
   "steps": 10,
   "base": {
     "median": {
-      "startMs": 1716,
-      "idleMB": 162,
-      "writingMB": 229,
-      "peakMB": 231,
-      "processorPercent": 11,
+      "startMs": 1713,
+      "idleMB": 159,
+      "writingMB": 222,
+      "peakMB": 224,
+      "processorPercent": 10.9,
       "delayP50": 7,
-      "delayP95": 28,
+      "delayP95": 25,
       "delays": 255,
       "lines": 621
     },
     "rounds": [
       {
-        "startMs": 2026,
-        "idleMB": 162,
-        "writingMB": 221,
-        "peakMB": 224,
-        "processorPercent": 11.1,
-        "delayP50": 6,
-        "delayP95": 23,
+        "startMs": 1852,
+        "idleMB": 158,
+        "writingMB": 231,
+        "peakMB": 234,
+        "processorPercent": 10.1,
+        "delayP50": 7,
+        "delayP95": 25,
         "delays": 255,
         "lines": 621,
         "load": 1
       },
       {
-        "startMs": 1716,
-        "idleMB": 162,
-        "writingMB": 229,
-        "peakMB": 231,
-        "processorPercent": 11,
+        "startMs": 1713,
+        "idleMB": 159,
+        "writingMB": 217,
+        "peakMB": 219,
+        "processorPercent": 10.9,
         "delayP50": 7,
         "delayP95": 30,
         "delays": 255,
         "lines": 621,
-        "load": 0.3
+        "load": 0.2
       },
       {
-        "startMs": 1704,
-        "idleMB": 152,
-        "writingMB": 236,
-        "peakMB": 239,
-        "processorPercent": 10.8,
+        "startMs": 1682,
+        "idleMB": 162,
+        "writingMB": 222,
+        "peakMB": 224,
+        "processorPercent": 10.9,
         "delayP50": 7,
-        "delayP95": 28,
+        "delayP95": 22,
         "delays": 255,
         "lines": 621,
-        "load": 0.3
+        "load": 0.2
       }
     ],
     "commit": "66f7d6e5"
   },
   "branch": {
     "median": {
-      "startMs": 364,
+      "startMs": 215,
       "idleMB": 93,
       "writingMB": 94,
       "peakMB": 95,
-      "processorPercent": 10.1,
-      "delayP50": 10,
-      "delayP95": 30,
+      "processorPercent": 3.5,
+      "delayP50": 1,
+      "delayP95": 4,
       "delays": 255,
       "lines": 621
     },
     "rounds": [
       {
-        "startMs": 358,
+        "startMs": 236,
         "idleMB": 93,
         "writingMB": 94,
         "peakMB": 95,
-        "processorPercent": 10.3,
-        "delayP50": 11,
-        "delayP95": 33,
+        "processorPercent": 3.5,
+        "delayP50": 1,
+        "delayP95": 6,
         "delays": 255,
         "lines": 621,
-        "load": 0.5
+        "load": 0.6
       },
       {
-        "startMs": 372,
+        "startMs": 212,
         "idleMB": 93,
         "writingMB": 94,
         "peakMB": 94,
-        "processorPercent": 10.1,
-        "delayP50": 10,
-        "delayP95": 29,
+        "processorPercent": 3.5,
+        "delayP50": 1,
+        "delayP95": 4,
         "delays": 255,
         "lines": 621,
-        "load": 0.3
+        "load": 0.4
       },
       {
-        "startMs": 364,
+        "startMs": 215,
         "idleMB": 93,
         "writingMB": 94,
         "peakMB": 95,
-        "processorPercent": 10,
-        "delayP50": 10,
-        "delayP95": 30,
+        "processorPercent": 3.5,
+        "delayP50": 1,
+        "delayP95": 3,
         "delays": 255,
         "lines": 621,
-        "load": 0.3
+        "load": 0.4
       }
     ],
-    "commit": "bd362ab1"
+    "commit": "c6bcc33c"
   }
 }

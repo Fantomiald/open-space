@@ -4,7 +4,6 @@ The server of Atrium moved from TypeScript on Node to a program in Rust. This pa
 
 ## What is worse than before
 
-- **Delay in the Linux container.** A tool call reaches a second client in 10 to 11 ms (median), against 6 to 7 ms with Node, in every round of both runs. The slowest twentieth takes 30 to 38 ms against 27 to 28. macOS shows no such gap. **The cause is not known.**
 - **The Mac app.** 24 MB more to download and 67 MB more installed. It still holds Electron, with the Node inside it, and now ships the server's program (29 MB) beside it. The two sides are also not the same Atrium: the default branch went from 2.7.1 to 2.14.3 in between, and its dictation engine alone is 35 MB.
 - **What `npm run speed` shows of the page.** The size of what ships is called slower, 13.5 to 41.4 MB, the server's program being part of it. Typing (p50 about 2 ms later), the longest pause and the memory of the page are a little higher, within the limits of that test. The page is the newer one of 2.14.3; why it differs was not looked for.
 
@@ -16,54 +15,54 @@ The tables are written from the result files in `scripts/bench/results/`. A test
 
 ### macOS, Apple silicon
 
-Apple M4 Pro, 14 cores, darwin 27.2.0, Node 24.15.0, 2026-12-25, load of the computer 1.1 to 2.7. Two runs of 3 rounds a side: each figure is the median of the first run, then of the second, with the lowest and highest round of both. The first run was made at 188739be.
+Apple M4 Pro, 14 cores, darwin 27.2.0, Node 24.15.0, 2026-12-25, load of the computer 0.9 to 2.4. Two runs of 3 rounds a side: each figure is the median of the first run, then of the second, with the lowest and highest round of both.
 
-| | Before (66f7d6e5, Node) | After (bd362ab1, Rust) |
+| | Before (66f7d6e5, Node) | After (c6bcc33c, Rust) |
 | --- | --- | --- |
 | app download | 126.1 MB | 150.5 MB |
 | app installed | 300.1 MB | 367.0 MB |
-| start | 1578 / 1597 ms (1566 to 1985) | 360 / 358 ms (350 to 796) |
-| memory, idle | 356 / 355 MB (353 to 360) | 105 / 106 MB (105 to 108) |
-| memory, 8 sessions writing | 357 / 356 MB (354 to 361) | 108 / 111 MB (105 to 111) |
-| memory, highest while they write | 360 / 362 MB (357 to 364) | 110 / 111 MB (109 to 112) |
-| processor while they write | 6.1 / 6.4 % (3.3 to 6.5) | 5.5 / 5.7 % (5 to 5.7) |
-| delay p50 | 5 / 4 ms (1 to 6) | 4 / 4 ms (3 to 4) |
-| delay p95 | 16 / 17 ms (6 to 18) | 13 / 13 ms (10 to 16) |
+| start | 1591 / 1606 ms (1564 to 1758) | 267 / 260 ms (257 to 697) |
+| memory, idle | 356 / 354 MB (347 to 360) | 105 / 105 MB (104 to 106) |
+| memory, 8 sessions writing | 358 / 355 MB (348 to 362) | 106 / 107 MB (104 to 108) |
+| memory, highest while they write | 361 / 358 MB (351 to 365) | 108 / 109 MB (107 to 110) |
+| processor while they write | 6.3 / 6.3 % (5.1 to 6.4) | 2 / 2.6 % (1.9 to 2.6) |
+| delay p50 | 3 / 4 ms (3 to 5) | 1 / 1 ms (1) |
+| delay p95 | 15 / 15 ms (10 to 16) | 2 / 2 ms (2) |
 | lines received | 621 | 621 |
 
 With the page in front of it (`npm run speed`, 3 rounds a side, against 66f7d6e5, run twice: the first run, then the second). The figures without "server" in their name are the page's, in Chrome:
 
 | | Before | After | Result |
 | --- | --- | --- | --- |
-| typing p50 | 16.2 ms | 17.8 / 18.1 ms | ok |
-| typing p95 | 24.2 / 25.2 ms | 27.6 / 28.5 ms | ok |
-| longest pause | 124.3 / 125.5 ms | 150.5 / 147.3 ms | shown only |
+| typing p50 | 15.9 / 15.7 ms | 17.9 / 18 ms | ok |
+| typing p95 | 24 / 24.6 ms | 26.3 / 27.9 ms | ok |
+| longest pause | 130.1 / 124.1 ms | 148.2 / 131.2 ms | shown only |
 | pauses over 50 ms | 5 | 5 | ok |
-| processor | 51.3 / 51.2 % | 53.6 / 53.9 % | ok |
-| memory | 1415 / 1418 MB | 1455 MB | ok |
-| start | 427 / 425 ms | 444 / 437 ms | ok |
-| server start | 1574 / 1567 ms | 355 / 351 ms | ok |
-| server processor | 3.1 / 2.8 % | 2.4 % | ok |
-| server memory | 362 / 359 MB | 114 / 112 MB | ok |
-| delay p50 | 2 ms | 2 ms | shown only |
-| delay p95 | 9 / 8 ms | 9 / 10 ms | shown only |
+| processor | 50.1 / 50.9 % | 52.2 / 53.5 % | ok |
+| memory | 1395 / 1416 MB | 1450 / 1454 MB | ok |
+| start | 424 / 426 ms | 451 / 437 ms | ok |
+| server start | 1602 / 1563 ms | 263 / 260 ms | ok |
+| server processor | 2.9 / 3 % | 1 % | ok |
+| server memory | 364 / 361 MB | 112 / 113 MB | ok |
+| delay p50 | 2 ms | 0 / 1 ms | shown only |
+| delay p95 | 7 ms | 1 / 2 ms | shown only |
 | size of what ships | 13.51 MB | 41.36 MB | slower |
 
 ### Linux, arm64, in a container
 
-Apple M4 Pro, 14 cores, linux 7.2.12-orbstack-00394-gbecdd6130068, Node 24.24.0, 2026-12-25, load of the computer 0.2 to 1. Two runs of 3 rounds a side: each figure is the median of the first run, then of the second, with the lowest and highest round of both. The first run was made at 188739be.
+Apple M4 Pro, 14 cores, linux 7.2.12-orbstack-00394-gbecdd6130068, Node 24.24.0, 2026-12-25, load of the computer 0.1 to 1. Two runs of 3 rounds a side: each figure is the median of the first run, then of the second, with the lowest and highest round of both.
 
-| | Before (66f7d6e5, Node) | After (bd362ab1, Rust) |
+| | Before (66f7d6e5, Node) | After (c6bcc33c, Rust) |
 | --- | --- | --- |
 | server download | 331.0 MB | 31.4 MB |
 | server installed | 1071.9 MB | 82.2 MB |
-| start | 1796 / 1716 ms (1704 to 2026) | 367 / 364 ms (358 to 430) |
-| memory, idle | 164 / 162 MB (152 to 172) | 93 / 93 MB (93) |
-| memory, 8 sessions writing | 232 / 229 MB (221 to 241) | 94 / 94 MB (94) |
-| memory, highest while they write | 235 / 231 MB (223 to 243) | 95 / 95 MB (94 to 95) |
-| processor while they write | 11.1 / 11 % (10.7 to 11.4) | 9.7 / 10.1 % (9.4 to 10.3) |
-| delay p50 | 7 / 7 ms (6 to 7) | 11 / 10 ms (10 to 11) |
-| delay p95 | 27 / 28 ms (23 to 35) | 38 / 30 ms (29 to 39) |
+| start | 1809 / 1713 ms (1682 to 1883) | 215 / 215 ms (208 to 238) |
+| memory, idle | 163 / 159 MB (158 to 173) | 93 / 93 MB (93) |
+| memory, 8 sessions writing | 224 / 222 MB (203.5 to 231) | 94 / 94 MB (94) |
+| memory, highest while they write | 232 / 224 MB (219 to 235) | 95 / 95 MB (94 to 95) |
+| processor while they write | 11.3 / 10.9 % (10 to 11.6) | 3.5 / 3.5 % (3.5) |
+| delay p50 | 7 / 7 ms (7 to 8) | 1 / 1 ms (1) |
+| delay p95 | 26 / 25 ms (22 to 30) | 4 / 4 ms (3 to 6) |
 | lines received | 621 | 621 |
 
 <!-- /figures -->
@@ -71,7 +70,7 @@ Apple M4 Pro, 14 cores, linux 7.2.12-orbstack-00394-gbecdd6130068, Node 24.24.0,
 In short:
 
 - the Rust server starts sooner and holds less memory on both systems, idle and while the sessions write;
-- the delay to a second client is the same on macOS and a few milliseconds longer in the Linux container;
+- it takes less processor while they write, and a tool call reaches a second client sooner;
 - a computer without the app downloads and keeps far less, though the dictation engine (41 MB unpacked on Linux) is now part of it.
 
 A pull request that brings the Rust server accepts the slower size with this line in its description:

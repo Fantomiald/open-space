@@ -11,106 +11,106 @@
   "steps": 10,
   "base": {
     "median": {
-      "startMs": 1796,
-      "idleMB": 164,
-      "writingMB": 232,
-      "peakMB": 235,
-      "processorPercent": 11.1,
+      "startMs": 1809,
+      "idleMB": 163,
+      "writingMB": 224,
+      "peakMB": 232,
+      "processorPercent": 11.3,
       "delayP50": 7,
-      "delayP95": 27,
+      "delayP95": 26,
       "delays": 255,
       "lines": 621
     },
     "rounds": [
       {
-        "startMs": 2015,
-        "idleMB": 172,
-        "writingMB": 232,
+        "startMs": 1883,
+        "idleMB": 173,
+        "writingMB": 230,
+        "peakMB": 232,
+        "processorPercent": 10,
+        "delayP50": 7,
+        "delayP95": 26,
+        "delays": 255,
+        "lines": 621,
+        "load": 0.9
+      },
+      {
+        "startMs": 1809,
+        "idleMB": 163,
+        "writingMB": 224,
+        "peakMB": 226,
+        "processorPercent": 11.6,
+        "delayP50": 7,
+        "delayP95": 23,
+        "delays": 255,
+        "lines": 621,
+        "load": 0.2
+      },
+      {
+        "startMs": 1791,
+        "idleMB": 163,
+        "writingMB": 203.5,
         "peakMB": 235,
-        "processorPercent": 11.1,
-        "delayP50": 7,
-        "delayP95": 24,
+        "processorPercent": 11.3,
+        "delayP50": 8,
+        "delayP95": 29,
         "delays": 255,
         "lines": 621,
-        "load": 1
-      },
-      {
-        "startMs": 1774,
-        "idleMB": 164,
-        "writingMB": 241,
-        "peakMB": 243,
-        "processorPercent": 10.7,
-        "delayP50": 7,
-        "delayP95": 35,
-        "delays": 255,
-        "lines": 621,
-        "load": 0.4
-      },
-      {
-        "startMs": 1796,
-        "idleMB": 162,
-        "writingMB": 221,
-        "peakMB": 223,
-        "processorPercent": 11.4,
-        "delayP50": 7,
-        "delayP95": 27,
-        "delays": 255,
-        "lines": 621,
-        "load": 0.4
+        "load": 0.1
       }
     ],
     "commit": "66f7d6e5"
   },
   "branch": {
     "median": {
-      "startMs": 367,
+      "startMs": 215,
       "idleMB": 93,
       "writingMB": 94,
       "peakMB": 95,
-      "processorPercent": 9.7,
-      "delayP50": 11,
-      "delayP95": 38,
+      "processorPercent": 3.5,
+      "delayP50": 1,
+      "delayP95": 4,
       "delays": 255,
       "lines": 621
     },
     "rounds": [
       {
-        "startMs": 430,
+        "startMs": 238,
         "idleMB": 93,
         "writingMB": 94,
-        "peakMB": 95,
-        "processorPercent": 9.4,
-        "delayP50": 11,
-        "delayP95": 38,
+        "peakMB": 94,
+        "processorPercent": 3.5,
+        "delayP50": 1,
+        "delayP95": 4,
         "delays": 255,
         "lines": 621,
         "load": 0.6
       },
       {
-        "startMs": 367,
-        "idleMB": 93,
-        "writingMB": 94,
-        "peakMB": 94,
-        "processorPercent": 9.7,
-        "delayP50": 10,
-        "delayP95": 30,
-        "delays": 255,
-        "lines": 621,
-        "load": 0.3
-      },
-      {
-        "startMs": 366,
+        "startMs": 208,
         "idleMB": 93,
         "writingMB": 94,
         "peakMB": 95,
-        "processorPercent": 10.2,
-        "delayP50": 11,
-        "delayP95": 39,
+        "processorPercent": 3.5,
+        "delayP50": 1,
+        "delayP95": 4,
+        "delays": 255,
+        "lines": 621,
+        "load": 0.2
+      },
+      {
+        "startMs": 215,
+        "idleMB": 93,
+        "writingMB": 94,
+        "peakMB": 95,
+        "processorPercent": 3.5,
+        "delayP50": 1,
+        "delayP95": 6,
         "delays": 255,
         "lines": 621,
         "load": 0.2
       }
     ],
-    "commit": "188739be"
+    "commit": "c6bcc33c"
   }
 }
