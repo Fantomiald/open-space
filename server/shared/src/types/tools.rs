@@ -549,7 +549,7 @@ pub struct Absence {
 words! {
     enum Capability {
         Protocol1 = "protocol-1", Seen1 = "seen-1", Apns1 = "apns-1", MobileUpdates1 = "mobile-updates-1", DeviceAllow1 = "device-allow-1",
-        ActivityPush1 = "activity-push-1", Computer1 = "computer-1",
+        ActivityPush1 = "activity-push-1", Computer1 = "computer-1", Rewind1 = "rewind-1",
     }
 }
 

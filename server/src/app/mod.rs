@@ -57,14 +57,7 @@ fn not_yet(message: &ClientMessage) -> bool {
     use ClientMessage as M;
     matches!(
         message,
-        M::Unread { .. }
-            | M::Fork { .. }
-            | M::PreviewRewind { .. }
-            | M::Rewind { .. }
-            | M::UndoRewind { .. }
-            | M::Retry { .. }
-            | M::ShowVersion { .. }
-            | M::Pr { .. }
+        M::Pr { .. }
             | M::PrFiles { .. }
             | M::PrAct { .. }
             | M::LinkTriggerKeys { .. }

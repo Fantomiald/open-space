@@ -134,13 +134,6 @@ async fn what_the_server_cannot_do_yet_is_refused_out_loud() {
         let udid = "AAAAAAAA-0000-0000-0000-000000000001";
         let url = "https://github.com/acme/app/pull/12";
         let messages = vec![
-            json!({ "t": "unread", "sessionId": "s1" }),
-            json!({ "t": "fork", "sessionId": "s1", "before": null }),
-            json!({ "t": "previewRewind", "sessionId": "s1", "before": 2 }),
-            json!({ "t": "rewind", "sessionId": "s1", "before": 2, "files": true }),
-            json!({ "t": "undoRewind", "sessionId": "s1" }),
-            json!({ "t": "retry", "sessionId": "s1" }),
-            json!({ "t": "showVersion", "sessionId": "s1", "version": 0 }),
             json!({ "t": "pr", "sessionId": "s1", "url": url }),
             json!({ "t": "prFiles", "sessionId": "s1", "url": url }),
             json!({ "t": "prAct", "sessionId": "s1", "url": url, "id": "a", "action": { "kind": "ready" } }),
@@ -158,6 +151,29 @@ async fn what_the_server_cannot_do_yet_is_refused_out_loud() {
             let answer = screen.next().await;
             assert_eq!((&answer["t"], &answer["kind"], answer["text"].as_str()), (&json!("toast"), &json!("error"), Some(crate::i18n::st().server.not_yet)), "{message}");
         }
+    })
+    .await;
+}
+
+/// going back and the unread mark are answered by the list of sessions
+#[tokio::test]
+async fn going_back_is_answered() {
+    on_an_app(|app| async move {
+        let (master, mut screen) = page(&app, Principal::Master, false).await;
+        for message in [
+            json!({ "t": "fork", "sessionId": "s1", "before": null }),
+            json!({ "t": "previewRewind", "sessionId": "s1", "before": 2 }),
+            json!({ "t": "rewind", "sessionId": "s1", "before": 2, "files": true }),
+            json!({ "t": "undoRewind", "sessionId": "s1" }),
+            json!({ "t": "retry", "sessionId": "s1" }),
+            json!({ "t": "showVersion", "sessionId": "s1", "version": 0 }),
+        ] {
+            app.hear(&master, message.to_string());
+            let answer = screen.next().await;
+            assert_eq!((&answer["t"], answer["text"].as_str()), (&json!("toast"), Some(crate::i18n::st().sessions.not_found)), "{message}");
+        }
+        let hello = app.hello_of_the_server();
+        assert!(hello.capabilities.unwrap_or_default().contains(&"rewind-1".to_owned()));
     })
     .await;
 }

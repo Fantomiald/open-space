@@ -49,6 +49,8 @@ pub struct LaunchOptions {
     pub settings: Option<ClaudeSettings>,
     /// a duplicate's first launch: the conversation it goes on from, copied under `session_id`
     pub fork_of: Option<String>,
+    /// with `fork_of`: the message it stops at, what follows left out
+    pub fork_at: Option<String>,
     /// folders the session may read besides its own (--add-dir): where the files the user sends are kept
     pub add_dirs: Vec<String>,
     /// its Playwright server, pointed at the browser Atrium shows
@@ -110,6 +112,7 @@ impl Default for LaunchOptions {
             untrusted: false,
             settings: None,
             fork_of: None,
+            fork_at: None,
             add_dirs: Vec::new(),
             mcp_config: None,
             agents: None,
@@ -156,7 +159,12 @@ pub fn build_claude_args(options: &LaunchOptions) -> Vec<String> {
     push(&["--permission-prompt-tool", "stdio", "--permission-mode", options.permission_mode.as_str()]);
     // a duplicate copies the conversation it comes from under its own id (checked with 2.1.305: --resume then knows it)
     match options.fork_of.as_deref().filter(|id| !id.is_empty()) {
-        Some(from) => push(&["--resume", from, "--fork-session", "--session-id", &options.session_id]),
+        Some(from) => {
+            push(&["--resume", from, "--fork-session", "--session-id", &options.session_id]);
+            if let Some(at) = options.fork_at.as_deref().filter(|at| !at.is_empty()) {
+                push(&["--resume-session-at", at]);
+            }
+        }
         None => push(&[if options.resume { "--resume" } else { "--session-id" }, &options.session_id]),
     }
     push(&["--name", &options.name]);
@@ -540,6 +548,13 @@ mod tests {
     fn passes_the_effort() {
         let args = build_claude_args(&LaunchOptions { resume: true, model: "opus".into(), effort: Some(Effort::High), ..base() });
         assert_eq!(after(&args, "--effort"), "high");
+    }
+
+    /// a fork from before a message stops at the answer before it
+    #[test]
+    fn stops_a_fork_at_the_message_it_goes_on_from() {
+        let args = build_claude_args(&LaunchOptions { session_id: "copy".into(), fork_of: Some("original".into()), fork_at: Some("uuid-a".into()), ..base() });
+        assert_eq!(after(&args, "--resume-session-at"), "uuid-a");
     }
 
     /// starts a duplicate as a fork of the conversation it comes from, under its own id

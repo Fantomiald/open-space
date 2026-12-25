@@ -32,9 +32,19 @@ pub fn heavy_for(max: u32, total_memory_bytes: f64) -> bool {
 /// - `mobile-updates-1`: the native app's updates, served from this computer.
 /// - `device-allow-1`: "Autoriser" from the native app's Live Activity (`POST /device/allow`, once, never always).
 /// - `activity-push-1`: the native app's Live Activity and widget kept right once it is closed (`apnsActivity`).
+/// - `rewind-1`: going back before a message or on from it in a new session, and the versions of the last answer (`cut` and
+///   `uncut` events; `rewind`, `undoRewind`, `retry`, `showVersion`, `fork`).
 /// - `computer-1`: another computer linked here: `unlinkMe`, `hello.version` and `hello.boot`.
-pub const CAPABILITIES: [Capability; 7] =
-    [Capability::Protocol1, Capability::Seen1, Capability::Apns1, Capability::MobileUpdates1, Capability::DeviceAllow1, Capability::ActivityPush1, Capability::Computer1];
+pub const CAPABILITIES: [Capability; 8] = [
+    Capability::Protocol1,
+    Capability::Seen1,
+    Capability::Apns1,
+    Capability::MobileUpdates1,
+    Capability::DeviceAllow1,
+    Capability::ActivityPush1,
+    Capability::Computer1,
+    Capability::Rewind1,
+];
 
 /// The sessions a restart of the app would cut short: a turn, a sub-agent, a background command or a planned wake-up.
 pub fn busy_sessions(sessions: &[SessionInfo]) -> Vec<&SessionInfo> {
