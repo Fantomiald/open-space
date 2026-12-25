@@ -78,7 +78,7 @@ pub enum MarkKind {
 const WORDS: &[(MarkKind, &[&str])] = &[
     (MarkKind::Lead, &["lead", "chef", "orchestr", "coordin", "manager"]),
     (MarkKind::Deploy, &["deploy", "déploi", "release", "mep", "ship", "livr"]),
-    (MarkKind::Merge, &["pr", "pull request", "merge", "git"]),
+    (MarkKind::Merge, &["pr", "prs", "pull request", "pull requests", "merge", "git"]),
     (MarkKind::Test, &["qa", "test", "vérif", "verif", "check"]),
     (MarkKind::Review, &["review", "relect", "relecture", "relire", "relit", "audit", "critique"]),
     (MarkKind::Health, &["santé", "sante", "health", "monitor", "surveill", "sentry", "alert"]),
@@ -116,10 +116,20 @@ pub fn mark_kind<'a>(about: impl IntoIterator<Item = &'a str>) -> MarkKind {
 /// The colours of the tags, `TAG_COLORS` of the page.
 const HUES: u32 = 12;
 
-/// The colour of an agent's mark: the one the page gives a tag of its name (`tagHue`).
-pub fn mark_hue(name: &str) -> usize {
+/// The colour the page gives a tag of this name (`tagHue`).
+fn tag_hue(name: &str) -> usize {
     let hash = name.trim().to_lowercase().chars().fold(0x811c_9dc5_u32, |hash, c| (hash ^ u32::from(c)).wrapping_mul(0x0100_0193));
     (hash % HUES) as usize
+}
+
+/// The colour of an agent's mark, one of six.
+pub fn mark_hue(name: &str) -> usize {
+    tag_hue(name) % 6
+}
+
+/// The side its light comes from: the top, the right, the bottom, the left.
+pub fn mark_side(name: &str) -> usize {
+    tag_hue(&format!("side {name}")) % 4
 }
 
 const OFF_VALUES: [&str; 8] = ["off", "false", "none", "disabled", "no", "standard", "default", "normal"];

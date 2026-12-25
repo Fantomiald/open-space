@@ -35,7 +35,7 @@ fn the_copies_of_an_agent() {
 #[test]
 fn an_icon_from_what_an_agent_is_called() {
     use MarkKind::*;
-    let cases: [(&[&str], MarkKind); 13] = [
+    let cases: [(&[&str], MarkKind); 15] = [
         (&["Lead", "Chef d’orchestre"], Lead),
         (&["QA-staging", "QA staging", "/qa"], Test),
         (&["Deploy-back", "Deploy back", "/release-deploy"], Deploy),
@@ -49,6 +49,8 @@ fn an_icon_from_what_an_agent_is_called() {
         (&["Bouba", "Marketing"], Grow),
         (&["Lex", "Juridique"], Legal),
         (&["Rex", "Relecteur de code"], Review),
+        (&["Nudge stale pull requests"], Merge),
+        (&["Open PRs"], Merge),
     ];
     for (about, kind) in cases {
         assert_eq!(mark_kind(about.iter().copied()), kind, "{about:?}");
@@ -68,9 +70,17 @@ fn a_robot_when_nothing_says() {
 fn one_colour_per_name() {
     assert_eq!(mark_hue("Pico"), mark_hue("Pico"));
     assert_eq!(mark_hue("  PICO "), mark_hue("pico"));
-    assert!(mark_hue("Pico") < 12);
-    // as the page's tagHue gives them
+    assert!(mark_hue("Pico") < 6);
+    // as the page's markHue gives them
     assert_eq!([mark_hue("Pico"), mark_hue("Lulu"), mark_hue("Rédacteur")], [4, 5, 0]);
+}
+
+/// tells two names of one role and one colour apart by the side their light comes from
+#[test]
+fn a_side_of_light_per_name() {
+    let (links, nightly) = ("Docs link check", "Nightly end-to-end tests");
+    assert_eq!((mark_kind([links]), mark_hue(links)), (mark_kind([nightly]), mark_hue(nightly)));
+    assert_ne!(mark_side(links), mark_side(nightly));
 }
 
 #[test]
