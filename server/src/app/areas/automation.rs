@@ -28,6 +28,7 @@ use super::{Area, Asker};
 use crate::app::App;
 use crate::app::hub::{Hub, Page};
 use crate::automation::teams::{self, Attached, StartAsked, Teams};
+use crate::automation::triggers::keys::TriggerKeys;
 use crate::automation::triggers::seats::{NoSeat, Refused as StillWanted, Seat, SeatRoom, Seats};
 use crate::automation::triggers::wakes::{Delivery, Lost, Wakes, WakesHost};
 use crate::automation::triggers::{OnWait, PipelineRun as TriggerPipelineRun, SessionEnd, TriggerHost, Triggers, clock_of, run_refusal};
@@ -40,7 +41,7 @@ use crate::i18n::AskLast;
 use crate::i18n::st;
 use crate::keys::key_file::KeyFile;
 use crate::keys::secrets::KeyConsent;
-use crate::keys::vault::{KeyShelf, ShelfKind, Vault, VaultShelf, migrate_shelf, prune_shelf, read_vault_owners, write_vault_owners};
+use crate::keys::vault::{KeyShelf, ShelfKind, Vault, VaultShelf, migrate_shelf, read_vault_owners, write_vault_owners};
 use crate::mcp::server::hook_choices;
 use crate::scripts::run::{RunScript, ScriptHost, ScriptOwner, ScriptRefused, ScriptRequest, ScriptResult, Scripts};
 use crate::scripts::shell::Shell;
@@ -129,9 +130,9 @@ impl Automation {
         self.teams.clone()
     }
 
-    /// The keys of the triggers.
-    pub fn trigger_keys(&self) -> Option<Rc<dyn KeyShelf>> {
-        self.trigger_keys.borrow().clone()
+    /// The keys of the triggers: those typed in them, and the saved ones linked to them.
+    pub fn trigger_keys(&self) -> Option<TriggerKeys> {
+        self.trigger_keys.borrow().clone().map(|shelf| TriggerKeys::new(shelf, self.vault.borrow().clone()))
     }
 
     /// Whether a trigger's runs are given keys, those of a vault out of reach included.
@@ -144,7 +145,7 @@ impl Automation {
     pub async fn use_vault(&self, vault: Rc<Vault>) {
         let file = self.hub.config().data_dir.join("trigger-keys.json");
         let shelf = VaultShelf::new(vault.clone(), ShelfKind::Trigger);
-        let own = self.trigger_keys().unwrap_or_else(|| Rc::new(self.key_file()));
+        let own = self.trigger_keys.borrow().clone().unwrap_or_else(|| Rc::new(self.key_file()));
         if let Err(error) = migrate_shelf(&file, own.as_ref(), &shelf, &vault).await {
             // the file stays the keys' home for this start: the next one tries again
             self.hub.log("cannot move trigger-keys.json into the keys vault", Some(&error));
@@ -170,7 +171,7 @@ impl Automation {
         if self.triggers_read.get()
             && whole_triggers_file(&data)
             && let Some(keys) = self.trigger_keys()
-            && let Err(error) = prune_shelf(keys.as_ref(), |id| self.triggers.get(id).is_some())
+            && let Err(error) = keys.prune(|id| self.triggers.get(id).is_some())
         {
             self.hub.log("cannot forget the keys of deleted triggers", Some(&error.to_string()));
         }
@@ -300,18 +301,20 @@ impl Automation {
 
     fn triggers_message(&self) -> OwnMessage {
         let port = self.hub.config().port;
+        let triggers = self.triggers.list();
+        let keys = self.trigger_keys().map(|keys| keys.shown(&triggers)).unwrap_or_default();
         let state = TriggersState {
-            triggers: self.triggers.list(),
+            triggers,
             runs: self.triggers.recent_runs(),
             messengers: self.bots.borrow().clone(),
-            keys: self.trigger_keys().map(|keys| keys.all()).unwrap_or_default(),
+            keys: keys.keys,
             hook_base: format!("http://127.0.0.1:{port}/hooks"),
             hooks_port: self.hub.hooks_port.get().map(|port| Num(f64::from(port))),
             external_mcp: self.external_mcp.borrow().clone(),
             history: self.triggers.versions(),
             deleted: self.triggers.removed(),
-            links: Some(Default::default()),
-            projects: Some(Default::default()),
+            links: Some(keys.links),
+            projects: Some(keys.projects),
         };
         OwnMessage::Triggers { state }
     }
@@ -456,7 +459,15 @@ impl Area for Automation {
             }
             M::TriggerKeys { id, entries } => {
                 if let Some(keys) = self.trigger_keys().filter(|_| triggers.get(&id).is_some()) {
-                    saved(keys.set(&id, &entries))?;
+                    saved(keys.paste(&id, &entries))?;
+                    self.triggers_changed();
+                }
+            }
+            M::LinkTriggerKeys { id, keys: chosen } => {
+                if let Some(keys) = self.trigger_keys()
+                    && let Some(trigger) = triggers.get(&id)
+                {
+                    saved(keys.link(&trigger, &chosen))?;
                     self.triggers_changed();
                 }
             }
@@ -570,7 +581,8 @@ impl Area for Automation {
     }
 
     fn secrets(&self) -> Vec<String> {
-        let shelf = self.trigger_keys();
+        // the linked keys are the vault's, which masks them itself
+        let shelf = self.trigger_keys.borrow().clone();
         let mut entries: Vec<SecretEntry> = shelf.map(|keys| keys.all().iter().flat_map(|(owner, _)| keys.entries(owner)).collect()).unwrap_or_default();
         entries.extend(self.team_keys.borrow().values().flatten().cloned());
         entries.iter().map(|entry| entry.value.expose().to_owned()).collect()
@@ -778,15 +790,11 @@ impl TriggerHost for Host {
                     provider: input.provider.clone(),
                     ..Started::default()
                 };
+                // read once its place is there, before anything starts: a linked key gone since stops the run
+                let entries = app.automation.trigger_keys().map(|keys| keys.for_run(&trigger, None)).transpose()?.unwrap_or_default();
                 let id = start_unattended(&app, options, started).await?;
-                if let Some(keys) = app.automation.trigger_keys() {
-                    let entries = keys.entries(&trigger.id);
-                    if !entries.is_empty() {
-                        app.sessions.manager.give_secrets(&id, None, &entries, &KeyConsent::default())?;
-                        if let Some(vault) = app.automation.vault.borrow().clone() {
-                            vault.touch_owner(&shared::types::VaultScope::Trigger { id: trigger.id.clone() }, &input.name);
-                        }
-                    }
+                if !entries.is_empty() {
+                    app.sessions.manager.give_secrets(&id, None, &entries, &KeyConsent::default())?;
                 }
                 Ok(id)
             }
@@ -1172,10 +1180,13 @@ impl ScriptHost for Host {
         self.allowed(cwd)
     }
 
-    fn keys_of(&self, owner: &ScriptOwner, names: &[String], cwd: &Path) -> Vec<SecretEntry> {
-        let Some(app) = self.app() else { return Vec::new() };
-        match owner {
-            ScriptOwner::Trigger(id) => app.automation.trigger_keys().map(|keys| keys.entries(id)).unwrap_or_default(),
+    fn keys_of(&self, owner: &ScriptOwner, names: &[String], cwd: &Path) -> Result<Vec<SecretEntry>, String> {
+        let Some(app) = self.app() else { return Ok(Vec::new()) };
+        Ok(match owner {
+            ScriptOwner::Trigger(id) => match app.automation.triggers.get(id).zip(app.automation.trigger_keys()) {
+                Some((trigger, keys)) => keys.for_run(&trigger, Some(names))?,
+                None => Vec::new(),
+            },
             // what the user gave the run comes first, then what they saved for this project or for every session
             ScriptOwner::Run(id) => {
                 let mut keys = app.automation.team_keys.borrow().get(id).cloned().unwrap_or_default();
@@ -1185,7 +1196,7 @@ impl ScriptHost for Host {
                 }
                 keys
             }
-        }
+        })
     }
 }
 
@@ -1474,6 +1485,33 @@ mod tests {
             let again = started(&folder).await;
             let run = again.automation.triggers().fire(&id, TriggerRunSource::Manual, None, no_tune(), Vec::new()).await;
             assert_eq!(run.error.as_deref(), Some(crate::i18n::st().triggers.keys_elsewhere));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_run_starts_with_the_saved_keys_linked_to_its_trigger_or_not_at_all() {
+        on_a_folder(|folder| async move {
+            let app = started(&folder).await;
+            let (from, mut screen) = page(&app).await;
+            let id = saved_trigger(&app, &from, &folder).await.id;
+            let vault = vault(&folder).await;
+            app.automation.use_vault(vault.clone()).await;
+            let saved = vault.set("API_TOKEN", shared::types::VaultScope::All, &Secret::from("made-up-4242".to_owned())).unwrap();
+            says(&app, &from, ClientMessage::LinkTriggerKeys { id: id.clone(), keys: vec![saved.clone()] }).await;
+            let told = loop {
+                let told = screen.of("triggers").await;
+                if told["state"]["links"][&id] == json!([{ "name": "API_TOKEN", "scope": "all" }]) {
+                    break told.to_string();
+                }
+            };
+            assert!(!told.contains("made-up-4242"), "{told}");
+            assert!(app.automation.trigger_has_keys(&id));
+            vault.remove(&saved);
+            let run = app.automation.triggers().fire(&id, TriggerRunSource::Manual, None, no_tune(), Vec::new()).await;
+            assert_eq!(run.error, Some((crate::i18n::st().triggers.linked_keys)(&["API_TOKEN".to_owned()])));
+            says(&app, &from, ClientMessage::DeleteTrigger { id: id.clone() }).await;
+            assert!(vault.linked_names().is_empty(), "the link goes with the trigger");
         })
         .await;
     }

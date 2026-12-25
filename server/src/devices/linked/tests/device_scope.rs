@@ -470,6 +470,17 @@ fn gets_the_triggers_without_their_keys() {
     assert_eq!((&told["state"]["history"], &told["state"]["deleted"]), (&json!({}), &json!([])));
 }
 
+/// gets the names of the keys pasted in a trigger, never which saved keys are linked to it
+#[test]
+fn never_learns_the_saved_keys_linked_to_a_trigger() {
+    let message = triggers(|state| {
+        state["links"] = json!({ "abcdef1234": [{ "name": "DEPLOY_TOKEN", "scope": "project", "project": "/Users/me/app" }] });
+        state["projects"] = json!({ "abcdef1234": "/Users/me/app" });
+    });
+    let told = shown(&message, &ALL);
+    assert_eq!((&told["state"]["links"], &told["state"]["projects"]), (&json!({}), &json!({})));
+}
+
 fn script() -> Value {
     json!({ "command": "deploy --token", "minutes": 5, "keys": ["DEPLOY_TOKEN"] })
 }

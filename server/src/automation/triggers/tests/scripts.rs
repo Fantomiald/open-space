@@ -507,8 +507,8 @@ fn runs_for_real() {
         fn allowed_folder(&self, cwd: &str) -> Option<PathBuf> {
             Some(cwd.into())
         }
-        fn keys_of(&self, _: &ScriptOwner, _: &[String], _: &Path) -> Vec<SecretEntry> {
-            Vec::new()
+        fn keys_of(&self, _: &ScriptOwner, _: &[String], _: &Path) -> Result<Vec<SecretEntry>, String> {
+            Ok(Vec::new())
         }
     }
 

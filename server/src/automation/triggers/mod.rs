@@ -929,6 +929,7 @@ impl Triggers {
                         let reason = match refused {
                             ScriptRefused::Key(name) => (st().scripts.missing_key)(&name),
                             ScriptRefused::Folder(_) => st().scripts.folder.to_owned(),
+                            ScriptRefused::Linked(why) => js::head(&why, 300),
                         };
                         triggers.script_failed(&trigger, &run, reason);
                     }

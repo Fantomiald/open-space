@@ -70,6 +70,7 @@ impl Teams {
                     let message = match &refused {
                         ScriptRefused::Key(name) => (words.missing_key)(name),
                         ScriptRefused::Folder(_) => words.folder.to_owned(),
+                        ScriptRefused::Linked(why) => why.clone(),
                     };
                     teams.step_failed(&run, &own.id, &own.name, &message, &refused.to_string());
                     teams.store();

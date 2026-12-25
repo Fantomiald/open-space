@@ -18,6 +18,7 @@ pub struct TriggerKeys {
 }
 
 /// What the page shows of the keys of some triggers: names and scopes only.
+#[derive(Default)]
 pub struct Shown {
     pub keys: Record<Vec<String>>,
     pub links: Record<Vec<KeyLink>>,

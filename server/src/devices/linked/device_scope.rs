@@ -340,6 +340,9 @@ fn redact(told: ServerMessage) -> Option<ServerMessage> {
             }
             state.history = Record::default();
             state.deleted.clear();
+            // nor which saved keys are linked to each one, or where its project is
+            state.links = state.links.take().map(|_| Record::default());
+            state.projects = state.projects.take().map(|_| Record::default());
             machine = None;
         }
         OwnMessage::Teams { state } => {

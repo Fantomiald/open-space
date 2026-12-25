@@ -51,6 +51,8 @@ pub struct ScriptResult {
 pub enum ScriptRefused {
     Folder(String),
     Key(String),
+    /// a key linked to the trigger that can no longer be given: why
+    Linked(String),
 }
 
 impl fmt::Display for ScriptRefused {
@@ -58,6 +60,7 @@ impl fmt::Display for ScriptRefused {
         match self {
             Self::Folder(cwd) => write!(f, "The script's folder is gone or not one of the allowed folders: {cwd}"),
             Self::Key(name) => write!(f, "The script needs the key {name}, and there is none to give it."),
+            Self::Linked(why) => f.write_str(why),
         }
     }
 }
@@ -67,8 +70,9 @@ impl std::error::Error for ScriptRefused {}
 pub trait ScriptHost {
     /// the real path of a folder of the allowed roots, otherwise None (files/guard)
     fn allowed_folder(&self, cwd: &str) -> Option<PathBuf>;
-    /// the saved keys this owner may use in this folder; more than the names asked for is fine
-    fn keys_of(&self, owner: &ScriptOwner, names: &[String], cwd: &Path) -> Vec<SecretEntry>;
+    /// the saved keys this owner may use in this folder; more than the names asked for is fine. An error: why one the
+    /// user chose for it cannot be given, and nothing runs.
+    fn keys_of(&self, owner: &ScriptOwner, names: &[String], cwd: &Path) -> Result<Vec<SecretEntry>, String>;
 }
 
 pub trait RunScript {
@@ -114,7 +118,7 @@ impl Scripts {
     /// The keys the script asks for, as environment variables; an error when one is missing, naming it and never a value.
     fn environment_of(&self, request: &ScriptRequest, folder: &Path) -> Result<Environment, ScriptRefused> {
         let keys = &request.script.keys;
-        let saved = if keys.is_empty() { Vec::new() } else { self.host.keys_of(&request.owner, keys, folder) };
+        let saved = if keys.is_empty() { Vec::new() } else { self.host.keys_of(&request.owner, keys, folder).map_err(ScriptRefused::Linked)? };
         keys.iter()
             .map(|name| {
                 let value = saved.iter().find(|entry| entry.name == *name).map(|entry| entry.value.expose());
@@ -218,6 +222,7 @@ mod tests {
     struct Host {
         root: PathBuf,
         saved: Vec<(&'static str, String)>,
+        refusal: RefCell<Option<String>>,
         asked: RefCell<Vec<(ScriptOwner, Vec<String>, PathBuf)>>,
     }
 
@@ -226,9 +231,12 @@ mod tests {
             resolve_allowed_directory(cwd, std::slice::from_ref(&self.root), "/nowhere")
         }
 
-        fn keys_of(&self, owner: &ScriptOwner, names: &[String], cwd: &Path) -> Vec<SecretEntry> {
+        fn keys_of(&self, owner: &ScriptOwner, names: &[String], cwd: &Path) -> Result<Vec<SecretEntry>, String> {
             self.asked.borrow_mut().push((owner.clone(), names.to_vec(), cwd.to_owned()));
-            self.saved.iter().map(|(name, value)| SecretEntry { name: (*name).to_owned(), value: value.clone().into(), scope: None }).collect()
+            if let Some(why) = self.refusal.borrow().clone() {
+                return Err(why);
+            }
+            Ok(self.saved.iter().map(|(name, value)| SecretEntry { name: (*name).to_owned(), value: value.clone().into(), scope: None }).collect())
         }
     }
 
@@ -250,7 +258,7 @@ mod tests {
         let mut environment = crate::base::environment::current();
         environment.retain(|name, _| ["PATH", "ComSpec", "SystemRoot"].iter().any(|kept| name.eq_ignore_ascii_case(kept)));
         environment.insert("SHELL".to_owned(), "/bin/sh".to_owned());
-        let host = Rc::new(Host { root, saved: saved.iter().map(|(name, value)| (*name, (*value).to_owned())).collect(), asked: RefCell::default() });
+        let host = Rc::new(Host { root, saved: saved.iter().map(|(name, value)| (*name, (*value).to_owned())).collect(), refusal: RefCell::default(), asked: RefCell::default() });
         let scripts = Scripts::new(Rc::new(Shell::new(environment)), host.clone());
         Setup { scripts, host, base, work, _folder: folder }
     }
@@ -468,6 +476,20 @@ mod tests {
                 sleep(Duration::from_millis(100)).await;
                 assert!(!set.work.join("marker-key").exists());
             }
+        })
+        .await;
+    }
+
+    /// starts nothing when a key chosen for it cannot be given, and says why
+    #[tokio::test]
+    async fn starts_nothing_when_a_linked_key_cannot_be_given() {
+        local(async {
+            let set = set_up_with(&[("TOKEN", TOKEN)]);
+            set.host.refusal.replace(Some("Not started: the saved key TOKEN is gone.".to_owned()));
+            let refused = set.refused(set.with_keys("echo ran > marker-linked", &["TOKEN"])).await;
+            assert_eq!(refused.to_string(), "Not started: the saved key TOKEN is gone.");
+            sleep(Duration::from_millis(100)).await;
+            assert!(!set.work.join("marker-linked").exists());
         })
         .await;
     }
