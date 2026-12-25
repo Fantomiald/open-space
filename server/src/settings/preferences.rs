@@ -59,7 +59,8 @@ pub fn default_preferences(home: &str) -> Preferences {
         model: String::new(),
         permission_mode: PermissionMode::Auto,
         agent_note: String::new(),
-        journal_folder: Path::new(home).join("Journal").to_string_lossy().into_owned(),
+        // its parts again, so that the separators are all the system's own, as `path.join` leaves them
+        journal_folder: Path::new(home).join("Journal").components().collect::<PathBuf>().to_string_lossy().into_owned(),
         favorite_notes: Vec::new(),
         automata_folder: String::new(),
         hooks_address: String::new(),
@@ -617,6 +618,13 @@ mod tests {
         );
     }
 
+    /// `path.join(home, 'Journal')`: the system's own separator all along, also after a home written with the other one
+    #[test]
+    fn joins_the_default_journal_folder_as_node_does() {
+        let expected = ["", "home", "me", "Journal"].join(std::path::MAIN_SEPARATOR_STR);
+        assert_eq!(default_preferences("/home/me").journal_folder, expected);
+    }
+
     #[test]
     fn reads_the_folders_and_lists_of_the_other_settings() {
         assert_eq!(
@@ -805,14 +813,7 @@ mod tests {
         settings.update(changes, Some(true)).unwrap();
         let reloaded = again(&folder);
         assert!(reloaded.onboarded);
-        let expected = Preferences {
-            notifications: false,
-            roots: vec![full("/w")],
-            agent_note: "Tutoie-moi.".into(),
-            // saved and read back: on Windows the made-up home gets the drive
-            journal_folder: full(&default_preferences(HOME).journal_folder),
-            ..default_preferences(HOME)
-        };
+        let expected = Preferences { notifications: false, roots: vec![full("/w")], agent_note: "Tutoie-moi.".into(), ..default_preferences(HOME) };
         assert_eq!(reloaded.preferences, expected);
         let saved: Value = serde_json::from_str(&std::fs::read_to_string(folder.path().join("settings.json")).unwrap()).unwrap();
         assert_eq!((&saved["onboarded"], &saved["onboarding"]), (&json!(true), &json!(2)));
