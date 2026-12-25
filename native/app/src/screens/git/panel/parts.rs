@@ -104,26 +104,29 @@ pub fn tick(key: String, on: bool, label: String, disabled: bool, theme: &Theme,
     headless::Checkbox::new(on, body).label(label).disabled(disabled).on_toggle_tx(move |app: &mut Atrium, tx: &mut Tx| change(app, !on, tx)).build()
 }
 
-/// A title that opens what is under it.
-pub fn fold(app: &Atrium, key: &str, title: &str, note: Option<String>, content: impl FnOnce() -> El) -> El {
+/// A title that opens what is under it. `opened`: until the user says otherwise.
+pub fn fold(app: &Atrium, key: &str, title: &str, note: Option<String>, opened: bool, content: impl FnOnce() -> El) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
-    let open = app.git_panel.unfolded.contains(key);
+    let open = is_open(app, key, opened);
     let chevron = icons::sized(if open { icons::chevron_down() } else { icons::chevron_right() }, sizes::ICON_SM).color(c.text_muted).group_color(c.text);
     let head = row().key(key.to_owned()).w_full().min_h(40.0).gap(sizes::SPACE_2).items_center().border_sides([0.0, 0.0, 1.0, 0.0], c.border);
     let head = head.hover_group().cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).child(chevron).child(text(title.to_owned()).font(sizes::STRONG).color(c.text));
     let said = note.as_ref().map_or(title.to_owned(), |note| format!("{title}, {note}"));
-    let head = headless::Button::new(head.children(note.map(|note| quiet(note, theme)))).label(said).expanded(open).on_press(toggle(key)).build();
+    let head = headless::Button::new(head.children(note.map(|note| quiet(note, theme)))).label(said).expanded(open).on_press(toggle(key, open)).build();
     col().w_full().mt(sizes::SPACE_2).role("region").label(title.to_owned()).child(head).children(open.then(content))
 }
 
-/// Opens or closes what is remembered as unfolded under `key`.
-pub(super) fn toggle(key: &str) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+/// Whether what is kept under `key` is open. `opened`: until the user says otherwise.
+pub(super) fn is_open(app: &Atrium, key: &str, opened: bool) -> bool {
+    app.git_panel.unfolded.get(key).copied().unwrap_or(opened)
+}
+
+/// Closes what is kept under `key` when it is `open`, opens it otherwise.
+pub(super) fn toggle(key: &str, open: bool) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
     let key = key.to_owned();
     move |app: &mut Atrium, _: &mut Tx| {
-        if !app.git_panel.unfolded.remove(&key) {
-            app.git_panel.unfolded.insert(key.clone());
-        }
+        app.git_panel.unfolded.insert(key.clone(), !open);
     }
 }
 
@@ -135,12 +138,63 @@ pub fn section(title: &str, note: Option<String>, content: El, theme: &Theme) ->
     col().w_full().mt(sizes::SPACE_5).role("region").label(title.to_owned()).child(head).child(content)
 }
 
-/// An icon, a name and what can be done about it.
-pub fn state_row(icon: El, title: &str, end: Option<El>, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let icon = icons::sized(icon, sizes::ICON_SM).color(c.text_muted);
-    let name = text(title.to_owned()).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).help_when_truncated(title.to_owned());
-    row().w_full().min_h(32.0).gap(10.0).items_center().role("region").label(title.to_owned()).child(icon).child(name).children(end)
+/// An icon, a name, how it stands, and what can be done about it.
+pub struct StateRow {
+    icon: El,
+    title: String,
+    note: Option<String>,
+    tone: Option<Tone>,
+    end: Option<El>,
+    /// its key, whether it is open from the start, and what it holds
+    inside: Option<(String, bool, El)>,
+}
+
+impl StateRow {
+    pub fn new(icon: El, title: impl Into<String>) -> Self {
+        Self { icon, title: title.into(), note: None, tone: None, end: None, inside: None }
+    }
+
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+
+    /// The colour of its icon.
+    pub fn tone(mut self, tone: Option<Tone>) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    pub fn end(mut self, end: El) -> Self {
+        self.end = Some(end);
+        self
+    }
+
+    /// A press on it opens this. `opened`: until the user says otherwise.
+    pub fn inside(mut self, key: impl Into<String>, opened: bool, inside: El) -> Self {
+        self.inside = Some((key.into(), opened, inside));
+        self
+    }
+
+    pub fn build(self, app: &Atrium) -> El {
+        let theme = &app.look.theme;
+        let c = &theme.colors;
+        let icon = icons::sized(self.icon, sizes::ICON_SM).color(tone_color(self.tone.unwrap_or(Tone::Idle), theme));
+        let name = text(self.title.clone()).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).help_when_truncated(self.title.clone());
+        let said = self.note.as_ref().map_or(self.title.clone(), |note| format!("{}, {note}", self.title));
+        let line = row().grow(1.0).min_w(0.0).min_h(32.0).gap(10.0).items_center().child(icon).child(name).children(self.note.map(|note| quiet(note, theme)));
+        let (line, inside) = match self.inside {
+            None => (line, None),
+            Some((key, opened, inside)) => {
+                let open = is_open(app, &key, opened);
+                let look = line.key(format!("git-row-{key}")).cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus);
+                let head = headless::Button::new(look).label(said).expanded(open).on_press(toggle(&key, open)).build();
+                (head, open.then(|| col().w_full().pl(24.0).child(inside)))
+            }
+        };
+        let head = row().w_full().gap(sizes::SPACE_2).items_center().child(line).children(self.end);
+        col().w_full().role("region").label(self.title).child(head).children(inside)
+    }
 }
 
 /// One of a menu.
@@ -202,6 +256,8 @@ type Choices = Rc<dyn Fn(&Atrium) -> Vec<Choice>>;
 pub struct MainAction {
     label: String,
     note: Option<String>,
+    /// beside the note
+    end: Option<El>,
     disabled: bool,
     busy: bool,
     /// under the chevron beside it, with what tells its menu from the others
@@ -213,12 +269,18 @@ pub struct MainAction {
 
 impl MainAction {
     pub fn new<M>(label: impl Into<String>, press: impl IntoPressHandler<M>) -> Self {
-        Self { label: label.into(), note: None, disabled: false, busy: false, choices: None, left: None, press: press.into_tx_handler() }
+        Self { label: label.into(), note: None, end: None, disabled: false, busy: false, choices: None, left: None, press: press.into_tx_handler() }
     }
 
     /// Over the button.
     pub fn note(mut self, note: Option<String>) -> Self {
         self.note = note;
+        self
+    }
+
+    /// Beside the note: what takes back what the button would do.
+    pub fn end(mut self, end: El) -> Self {
+        self.end = Some(end);
         self
     }
 
@@ -275,7 +337,10 @@ impl MainAction {
             choice_menu(key, words, headless::Button::new(look).label(words).build(), true, move |app| choices(app))
         });
         let go = row().w_full().gap(1.0).child(main).children(more);
-        let noted = self.note.map(|note| row().w_full().min_h(20.0).items_center().child(quiet(note, theme).wrap().w_full()));
+        let noted = (self.note.is_some() || self.end.is_some()).then(|| {
+            let note = quiet(self.note.unwrap_or_default(), theme).wrap().grow(1.0).min_w(0.0);
+            row().w_full().min_h(20.0).gap(sizes::SPACE_2).items_center().child(note).children(self.end)
+        });
         let go = col().gap(sizes::SPACE_2).children(noted).child(go);
         match self.left {
             None => go.w_full(),

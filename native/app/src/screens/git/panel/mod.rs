@@ -60,8 +60,8 @@ pub struct GitPanel {
     /// the place last shown, until the user picks one
     first: BTreeMap<String, String>,
     steps: BTreeMap<String, Opened>,
-    /// what was opened: by its key
-    unfolded: BTreeSet<String>,
+    /// what the user opened or closed, by its key
+    unfolded: BTreeMap<String, bool>,
     sure: Option<Sure>,
     /// the file the pointer is on, and the one the keyboard is in: they show what undoes them
     pointed: Option<String>,
@@ -154,7 +154,7 @@ impl On<'_> {
 }
 
 /// The keys of the panel of a session: several are open side by side.
-fn panel(session: &str) -> String {
+pub fn panel(session: &str) -> String {
     format!("git-{session}")
 }
 

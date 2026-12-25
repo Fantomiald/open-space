@@ -9,7 +9,7 @@ use atrium_core::words::t;
 use rune::{Cursor, El, TextStyle, Tx, col, row, text};
 use rune_kit::headless;
 
-use super::parts::{Choice, choice_menu, confirm_button, file_counts, file_path, fold, note, notice, quiet, say_failure, state_row, tick, toast_failure, toggle};
+use super::parts::{Choice, StateRow, choice_menu, confirm_button, file_counts, file_path, fold, is_open, note, notice, quiet, say_failure, tick, toast_failure, toggle};
 use super::{On, Want, act, commit, following};
 use crate::kit::{Button, Tone as Kind};
 use crate::screens::shared::marks::can;
@@ -118,7 +118,7 @@ pub fn file_list(app: &Atrium, id: &str, list: &str, root: &str, files: &[&GitFi
     let machine = super::find(app, id).and_then(|session| session.machine.as_deref());
     let ticks = ticks && can(&app.state.store, "gitAct", machine);
     let of = format!("{id} {root} {list}");
-    let all = app.git_panel.unfolded.contains(&of);
+    let all = is_open(app, &of, false);
     let shown = if all || files.len() <= FEW + 1 { files } else { &files[..FEW] };
     let rows = shown.iter().map(|file| file_row(app, id, &of, root, file, source, ticks));
     let mut lines: Vec<El> = rows.collect();
@@ -126,7 +126,7 @@ pub fn file_list(app: &Atrium, id: &str, list: &str, root: &str, files: &[&GitFi
         let said = if all { words.see_less.to_owned() } else { (words.see_others)((files.len() - FEW) as f64) };
         let look = row().key(format!("git-see-{list}")).w_fit().min_h(32.0).ml(24.0).items_center().hover_group().cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus);
         let look = look.child(text(said.clone()).font(sizes::BODY).color(c.text_muted).group_color(c.text).a11y_hidden());
-        lines.push(row().w_full().role("listitem").child(headless::Button::new(look).label(said).expanded(all).on_press(toggle(&of)).build()));
+        lines.push(row().w_full().role("listitem").child(headless::Button::new(look).label(said).expanded(all).on_press(toggle(&of, all)).build()));
     }
     if let Some((path, undo)) = app.git_panel.undone.get(&of) {
         let said = text((words.discarded)(split_path(path).1)).font(sizes::BODY).color(c.text_muted).wrap().grow(1.0).min_w(0.0);
@@ -236,14 +236,14 @@ fn update_from_base(app: &Atrium, id: &str, repo: &GitRepo) -> Option<El> {
             }
         });
     });
-    Some(state_row(icons::download(), &(words.pr.behind)(base, behind), Some(update.build(theme)), theme))
+    Some(StateRow::new(icons::download(), (words.pr.behind)(base, behind)).end(update.build(theme)).build(app))
 }
 
 fn commits(app: &Atrium, id: &str, repo: &GitRepo) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.work;
-    fold(app, "git-fold-commits", words.commits, Some(repo.commits.len().to_string()), || {
+    fold(app, "git-fold-commits", words.commits, Some(repo.commits.len().to_string()), false, || {
         let lines = repo.commits.iter().map(|commit| {
             let look = row().key(format!("git-commit-{}", commit.sha)).w_full().min_h(32.0).gap(sizes::SPACE_2).items_center().hover_group().cursor(Cursor::Pointer);
             let look = look.focus_ring(2.0, -2.0, c.focus).child(icons::sized(icons::commit(), sizes::ICON_SM).color(c.text_muted));
@@ -265,7 +265,7 @@ pub(super) fn outside(app: &Atrium, files: &[String]) -> Option<El> {
     let theme = &app.look.theme;
     let words = &t().git.work;
     (!files.is_empty()).then(|| {
-        fold(app, "git-fold-outside", words.outside, Some((words.count)(files.len() as f64)), || {
+        fold(app, "git-fold-outside", words.outside, Some((words.count)(files.len() as f64)), false, || {
             let lines = files.iter().map(|file| row().w_full().min_h(32.0).items_center().role("listitem").child(file_path(&home_relative(file), theme)));
             col().w_full().py(sizes::SPACE_1).role("list").children(lines.collect::<Vec<_>>())
         })
