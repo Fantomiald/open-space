@@ -5,7 +5,7 @@ use atrium_core::rules::js;
 use atrium_core::rules::providers::{Capability, provider_can};
 use atrium_core::rules::session_names::display_name;
 use atrium_core::words::t;
-use rune::{Color, Cursor, Cx, El, Family, Span, TextEdit, TextHighlight, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
+use rune::{Color, Cursor, Cx, El, Family, KeyEvent, Span, TextEdit, TextHighlight, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
 
 use super::{above, edit_of, files, is_run, keep, offers, send, session};
 use crate::Atrium;
@@ -59,7 +59,7 @@ fn hint<'a>(app: &'a Atrium, id: &str, shell: bool, cx: &Cx<Atrium>) -> &'a str 
 }
 
 /// A field for a message with this id's draft, that does `submit` on Enter: the box of a conversation, and where a
-/// session is started or a run is spoken to.
+/// session is started or a run is spoken to. The settings may ask for the modifier too.
 pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx: &mut Cx<Atrium>) -> El {
     let c = &app.look.theme.colors;
     let empty = TextEdit::default();
@@ -70,7 +70,7 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
     let command = words.starts_with('/');
     let choice = app.look.choice();
     let mono = shell || command || choice.thread_font == Family::Mono;
-    let font = TextStyle::new(sizes::TEXT_MD, sizes::REGULAR).lh(LINE);
+    let font = TextStyle::new(choice.thread_size, sizes::REGULAR).lh(LINE);
     let font = if mono { font.mono() } else { font.family(choice.thread_font) };
     let ink = match (shell, command) {
         (true, _) => c.peer,
@@ -94,6 +94,7 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
         .spellcheck(!shell)
         .no_focus_ring()
         .w_full()
+        .return_inserts_newline(super::enter_breaks(app))
         .expanded(list.is_some())
         .on_edit(move |app: &mut Atrium| &mut app.message_box.draft(&edited).edit)
         .on_input_change(move |app: &mut Atrium, tx| {
@@ -123,9 +124,16 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
     let left = if prompt.is_some() { 8.0 } else { side };
     // under the words too, a press is for the field
     let body = col().grow(1.0).min_w(0.0).min_h(if folded { 28.0 } else { 42.0 }).pt(top).pb(bottom).pl(left).pr(side).cursor(Cursor::Text);
-    let body = body.child(if shell { auto_grow(input, 1, 9).max_h(most) } else { grown(app, id, input, sizes::TEXT_MD, (9, most), cx) });
+    let body = body.child(if shell { auto_grow(input, 1, 9).max_h(most) } else { grown(app, id, input, choice.thread_size, (9, most), cx) });
     let body = body.on_press(move |app: &mut Atrium, tx: &mut Tx| super::focus(app, &pressed, tx)).focusable(false).role("presentation");
-    col().w_full().on_key_preview(move |app: &mut Atrium, event, tx| offers::key(app, &keyed, event, tx)).child(over(id)).child(row().w_full().children(prompt).child(body))
+    let keys = move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        if super::sends(app, &keyed, event) {
+            submit(app, &keyed, tx);
+            return true;
+        }
+        offers::key(app, &keyed, event, tx)
+    };
+    col().w_full().on_key_preview(keys).child(over(id)).child(row().w_full().children(prompt).child(body))
 }
 
 /// The key of the "@" of what the field of `id` names, in the order it is written.

@@ -1,3 +1,4 @@
+use crate::theme::sizes;
 use crate::{Atrium, app};
 use atrium_core::net::link::{self, Link, News};
 use atrium_core::protocol;
@@ -1425,4 +1426,58 @@ fn an_agents_own_thread_shows_the_short_diff_of_its_edits_too() {
     rt.update(|app, _| super::show_agent(app, "a", Some("s1")));
     draw(&mut rt);
     assert!(tree(&mut rt).contains("let total = 3;"), "{}", tree(&mut rt));
+}
+
+#[test]
+fn messages_are_written_in_the_size_of_the_settings() {
+    let mut rt = window(vec![say("one line")]);
+    let tall = |rt: &mut Window, preferences: Value| {
+        prefer(rt, preferences);
+        let [_, top, _, bottom] = bounds(rt, "row-0");
+        bottom - top
+    };
+    let usual = tall(&mut rt, json!({}));
+    for (size, points) in [("small", 13.0), ("medium", 14.0), ("large", 16.0), ("larger", 18.0)] {
+        let found = tall(&mut rt, json!({ "threadSize": size })) - usual;
+        assert!((found - (points - 14.0) * sizes::LEADING).abs() < 0.6, "{size}: {found}");
+    }
+}
+
+#[test]
+fn the_thread_is_as_wide_as_the_settings_say_in_the_middle_of_its_window() {
+    let mut rt = window(long(30));
+    let row = |rt: &Window| bounds(rt, "row-29");
+    let (area, full) = (bounds(&rt, "conversation"), row(&rt));
+    assert_eq!((full[0], full[2]), (area[0] + 16.0, area[2] - 16.0));
+    prefer(&mut rt, json!({ "threadWidth": "narrow" }));
+    let narrow = row(&rt);
+    assert_eq!(narrow[2] - narrow[0], 704.0);
+    assert!((narrow[0] + narrow[2] - area[0] - area[2]).abs() < 2.0, "{narrow:?} in {area:?}");
+    // the whole width still scrolls
+    assert_eq!(bounds(&rt, "conversation"), area);
+    // wider than the window: all of it, as before
+    prefer(&mut rt, json!({ "threadWidth": "medium" }));
+    assert_eq!(row(&rt)[2] - row(&rt)[0], (area[2] - area[0] - 32.0).min(928.0));
+}
+
+#[test]
+fn the_line_read_stays_where_it_was_when_the_size_or_the_width_changes() {
+    let words = |i: usize| say(&format!("## Part {i}\n\n{}", "some words of a paragraph that wraps ".repeat(6 + i % 5)));
+    let mut rt = window((0..80).map(words).collect());
+    for _ in 0..6 {
+        wheel(&mut rt, 700.0);
+    }
+    let before = view_at(&rt).expect("a row in view");
+    for preferences in [json!({ "threadSize": "larger" }), json!({ "threadSize": "larger", "threadWidth": "narrow" }), json!({ "threadSize": "small" }), json!({})] {
+        prefer(&mut rt, preferences.clone());
+        let after = view_at(&rt).expect("a row in view");
+        assert!(after.0 == before.0 && (after.1 - before.1).abs() < 40.0, "{preferences}: {before:?}, then {after:?}");
+        assert!(!at_end(&rt));
+    }
+    for _ in 0..20 {
+        wheel(&mut rt, -900.0);
+    }
+    assert!(at_end(&rt));
+    prefer(&mut rt, json!({ "threadSize": "larger", "threadWidth": "narrow" }));
+    assert!(at_end(&rt), "who reads the end still does");
 }

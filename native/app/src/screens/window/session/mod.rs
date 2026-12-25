@@ -465,7 +465,7 @@ impl Panel for SessionWindow {
         }
         let Some(shown) = shown else {
             // no session yet: what is typed meanwhile is for the first one
-            return window.child(col().w_full().grow(1.0).min_h(0.0).child(conversation::Thread::of(app, id, cx))).child(MessageBox::of(app, id, cx));
+            return window.child(col().w_full().grow(1.0).min_h(0.0).child(conversation::Thread::of(app, id, cx))).child(under_thread(app, MessageBox::of(app, id, cx)));
         };
         if let Some(run) = shown.run.filter(|run| app.state.desk.ui().team_view(&run.id) == TeamView::Salon) {
             return takes_tabs(app, &shown, window.child(col().key(format!("room-{id}")).w_full().grow(1.0).min_h(0.0).child(room::Room::of(app, &run.id, cx))));
@@ -504,6 +504,12 @@ pub fn room_tabs(app: &Atrium, lead: &Session, split: bool, several: bool, width
     tabs::bar(app, &shown, width)
 }
 
+/// What is under the conversation is no wider than its lines, and in the middle as they are.
+fn under_thread(app: &Atrium, content: El) -> El {
+    let most = app.look.choice().thread_width + 2.0 * sizes::SPACE_4;
+    col().w_full().items_center().child(col().w_full().max_w(most).child(content))
+}
+
 /// The conversation, or the panel in its place, and the panel beside it. The elements around the conversation are the
 /// same whatever is beside: a list that moved in the tree would be a new one, back at its end.
 fn body(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
@@ -540,12 +546,12 @@ fn body(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         .child(col().w_full().grow(1.0).min_h(0.0).child(content).children(code))
         .child(blocks::aside(app, id, cx))
         .child(col().w_full().children(machine_away_line(&format!("away-{id}"), shown.session, &app.state.store, theme).map(|line| row().w_full().px(sizes::SPACE_4).child(line))))
-        .child(questions::Questions::of(app, id, cx));
+        .child(under_thread(app, questions::Questions::of(app, id, cx)));
     // the view of the Mac's apps holds the card itself
     if shown.view != PanelView::Computer && app.state.workspace.computers.all().get(id).is_some_and(|computer| computer.card.is_some()) {
         talk = talk.child(computer::card(app, id, cx));
     }
-    talk = talk.child(MessageBox::of(app, id, cx));
+    talk = talk.child(under_thread(app, MessageBox::of(app, id, cx)));
     let whole = row().w_full().grow(1.0).min_h(0.0);
     if !split {
         return whole.child(talk.grow(1.0));

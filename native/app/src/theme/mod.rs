@@ -110,6 +110,10 @@ pub struct Choice {
     pub style: Style,
     /// what conversations are written in
     pub thread_font: Family,
+    /// how large they are written
+    pub thread_size: f32,
+    /// the most their lines take, with the message box and what is asked over it; no end for the whole window
+    pub thread_width: f32,
     /// conversations as lines of a terminal, closer together than bubbles
     pub terminal_thread: bool,
     pub reduce_motion: bool,
@@ -155,6 +159,17 @@ impl Choice {
                 "mono" => Family::Mono,
                 _ => Family::Sans,
             },
+            thread_size: match text("threadSize") {
+                "small" => 13.0,
+                "large" => 16.0,
+                "larger" => 18.0,
+                _ => sizes::TEXT_MD,
+            },
+            thread_width: match text("threadWidth") {
+                "narrow" => 704.0,
+                "medium" => 928.0,
+                _ => f32::INFINITY,
+            },
             terminal_thread: is("terminalThread"),
             reduce_motion: is("reduceMotion"),
         }
@@ -166,7 +181,7 @@ impl Choice {
 
     /// What a conversation is written in.
     pub fn thread_text(&self) -> TextStyle {
-        let size = if self.thread_font == Family::Mono { sizes::TEXT_MD * 0.9375 } else { sizes::TEXT_MD };
+        let size = if self.thread_font == Family::Mono { self.thread_size * 0.9375 } else { self.thread_size };
         TextStyle::new(size, sizes::REGULAR).lh(size * sizes::LEADING).family(self.thread_font)
     }
 }

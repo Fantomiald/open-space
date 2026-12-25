@@ -774,3 +774,33 @@ fn the_list_never_covers_what_is_typed() {
         assert!(top + tall <= y || top >= y + h, "{height}: the list is from {top} to {}, the field from {y} to {}", top + tall, y + h);
     }
 }
+
+#[test]
+fn the_branch_shown_starts_with_the_prefix_of_the_settings() {
+    let mut greeting = hello(json!({ "sessions": [session("Ada", json!({ "state": "work" }))] }));
+    for (prefix, shown) in [("team/", "team/…-apple-pay-checkout"), ("", "…-apple-pay-checkout")] {
+        greeting["preferences"]["branchPrefix"] = json!(prefix);
+        let mut desk = Desk::new(greeting.clone());
+        desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default()))));
+        desk.hears(repo(json!({})));
+        desk.types("Add Apple Pay to checkout");
+        assert!(desk.says(shown) && !desk.says("os/"), "{prefix}");
+    }
+}
+
+#[test]
+fn enter_starts_a_session_or_breaks_the_line_as_the_settings_say() {
+    let mut greeting = hello(json!({}));
+    greeting["preferences"]["sendKey"] = json!("mod");
+    for mods in [Mods::CMD, Mods { ctrl: true, ..Mods::NONE }] {
+        let mut desk = Desk::new(greeting.clone());
+        desk.types("one");
+        desk.key(Key::Enter);
+        desk.key(Key::Text("2".into()));
+        assert!(desk.asked("create").is_empty());
+        assert_eq!(desk.typed(), "one\n2");
+        desk.rt.key(KeyEvent { key: Key::Enter, mods });
+        desk.frame();
+        assert_eq!(desk.created()["options"]["text"], "one\n2", "{mods:?}");
+    }
+}

@@ -546,7 +546,7 @@ fn foot(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     } else if !waits {
         return el();
     }
-    col().key("foot").w_full().min_h(0.0).px(16.0).pb(16.0).child(card)
+    col().key("foot").w_full().min_h(0.0).px(16.0).pb(16.0).items_center().child(card.max_w(app.look.choice().thread_width))
 }
 
 fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {

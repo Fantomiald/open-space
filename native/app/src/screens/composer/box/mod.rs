@@ -1,6 +1,7 @@
 //! The message box of each session, `src/command/Composer.tsx`: what is typed, with its lists of commands, sessions and
-//! files, the files that go with it, what waits in the queue, and what the session has to say above it. Enter sends,
-//! Shift+Enter breaks the line, and each session has its own draft, found again at the next start.
+//! files, the files that go with it, what waits in the queue, and what the session has to say above it. Enter sends
+//! and Shift+Enter breaks the line, or Enter breaks it and sends with the modifier, as the settings say. Each session has
+//! its own draft, found again at the next start.
 
 mod above;
 mod commands;
@@ -16,11 +17,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{ImageUpload, Session, TeamRun};
+use atrium_core::protocol::{ImageUpload, SendKey, Session, TeamRun};
 use atrium_core::state::store::drafts::{LAUNCHER_DRAFT, run_draft};
 use atrium_core::state::thread::dictation::with_dictated;
 use atrium_core::state::{Change, desk, rewind, store, teams};
-use rune::{Cx, El, TextEdit, Tx, col};
+use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col};
 
 use crate::screens::composer::dictation;
 use crate::screens::new_session;
@@ -189,11 +190,23 @@ fn edit_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a TextEdit> {
     }
 }
 
+/// Whether Enter alone breaks the line: the settings keep sending for Enter with the modifier.
+fn enter_breaks(app: &Atrium) -> bool {
+    app.state.store.preferences().is_some_and(|preferences| preferences.send_key == Some(SendKey::Mod))
+}
+
+/// Whether this key sends whatever the settings say and whatever is offered over the field of `id`: Enter with Command or
+/// Control, where Rune knows only one of the two on a Mac.
+pub fn sends(app: &Atrium, id: &str, event: &KeyEvent) -> bool {
+    let mods = event.mods;
+    event.key == Key::Enter && !mods.shift && (mods.cmd || mods.ctrl) && !edit_of(app, id).is_some_and(TextEdit::is_composing)
+}
+
 /// A field that is not a box's own, given the lists and the paste of one; `id` is the draft its files go in. Its own
 /// `on_input_change` calls [`typed`], and [`grown`] draws what it names.
 pub fn assisted(app: &Atrium, id: &str, input: El) -> El {
     let pasted = id.to_owned();
-    let input = input.on_input_paste(move |app: &mut Atrium, content, tx| files::paste(app, &pasted, content, tx));
+    let input = input.return_inserts_newline(enter_breaks(app)).on_input_paste(move |app: &mut Atrium, content, tx| files::paste(app, &pasted, content, tx));
     match offers::chosen(app, id) {
         Some(line) => input.expanded(true).controls(offers::list_key(id)).active_descendant(line),
         None => input.expanded(false),

@@ -459,6 +459,23 @@ fn the_group_is_written_to_and_a_message_that_cannot_leave_stays() {
 }
 
 #[test]
+fn the_room_follows_what_the_settings_say_of_a_thread() {
+    let mut desk = Desk::new(2200.0, run(&at_work(), &[post(1, "say", json!({ "from": "scout", "text": "Hello" }))], json!({})));
+    desk.hears(json!({ "t": "preferences", "preferences": { "language": "en", "sendKey": "mod", "threadWidth": "narrow" } }));
+    let (area, line, card) = (desk.rect("foot"), desk.rect("post-1"), desk.rect(&own("write")));
+    assert!(line[2] <= 704.0 && card[2] <= 704.0 && card[2] > 700.0, "{line:?} {card:?}");
+    assert!((card[0] + card[2] / 2.0 - area[0] - area[2] / 2.0).abs() < 1.0, "{card:?} in {area:?}");
+    desk.press("message");
+    desk.types("one");
+    desk.key(Key::Enter);
+    desk.types("two");
+    assert!(desk.said().is_empty());
+    desk.rt.key(KeyEvent { key: Key::Enter, mods: Mods::CMD });
+    desk.draw();
+    assert_eq!(desk.said(), [json!({ "t": "teamSay", "runId": RUN, "text": "one\ntwo" })]);
+}
+
+#[test]
 fn a_message_longer_than_the_server_keeps_is_not_cut_without_a_word() {
     let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
     desk.press("message");

@@ -162,6 +162,13 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
         (most, f32::INFINITY),
         cx,
     ));
+    let field = field.on_key_preview(|app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        let sends = message_box::sends(app, LAUNCHER_DRAFT, event);
+        if sends {
+            start(app, tx);
+        }
+        sends
+    });
     // under the words too, a press is for the field
     let field = field.cursor(Cursor::Text).on_press(|_: &mut Atrium, tx: &mut Tx| tx.focus(FIELD, false)).focusable(false).role("presentation");
 
@@ -386,7 +393,8 @@ fn isolate(now: &Choice, repo: &FolderRepo, frame: Frame, theme: &Theme) -> El {
     }
     // the name it will get is the server's: here, only what the work is about
     let slug = work_slug(now.text());
-    let preview = if slug.is_empty() { format!("{BRANCH_PREFIX}…") } else { format!("{BRANCH_PREFIX}…-{slug}") };
+    let prefix = now.preferences().and_then(|preferences| preferences.branch_prefix.as_deref()).unwrap_or(BRANCH_PREFIX);
+    let preview = if slug.is_empty() { format!("{prefix}…") } else { format!("{prefix}…-{slug}") };
     let base = now.base().to_owned();
     let mut starts = row().gap(4.0).items_center();
     starts = starts

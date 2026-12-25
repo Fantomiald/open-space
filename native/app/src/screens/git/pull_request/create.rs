@@ -22,6 +22,12 @@ fn drafts(root: &str) -> [String; 2] {
     [format!("create {root} title"), format!("create {root} body")]
 }
 
+/// Whether it will be opened as a draft: as chosen for this one, else as the settings say.
+fn as_draft(app: &Atrium, root: &str) -> bool {
+    let first = app.state.store.preferences().and_then(|preferences| preferences.git_draft).unwrap_or(false);
+    is_set(app, &format!("create {root} draft"), first)
+}
+
 fn repo_at<'a>(app: &'a Atrium, id: &str, root: &str) -> Option<&'a GitRepo> {
     app.state.git.state(id)?.repos.iter().find(|repo| repo.root == root)
 }
@@ -70,7 +76,7 @@ fn open(app: &mut Atrium, id: &str, root: &str, tx: &mut Tx) {
     }
     let of = (id.to_owned(), root.to_owned());
     app.pull_request.failures.remove(&of);
-    let draft = is_set(app, &format!("create {root} draft"), false);
+    let draft = as_draft(app, root);
     let action = GitAction::Open { root: root.to_owned(), title: js::trim(&title).to_owned(), body: body.clone(), draft };
     act(app, id, action, tx, move |app, outcome, _| {
         end(app, &of.0, &of.1, "open");
@@ -147,7 +153,7 @@ pub fn create(app: &Atrium, id: &str, root: &str, _: &mut Cx<Atrium>) -> El {
     let name = field(app, "pr-title", words.name, &of_title, &first, TITLE).placeholder(words.name).tall().build(theme);
     let body = field(app, "pr-body", words.body, &of_body, "", usize::MAX).placeholder(words.body_placeholder).rows(4, 12).build(theme);
     let draft = format!("create {root} draft");
-    let as_draft = switch("pr-draft", words.draft, is_set(app, &draft, false)).on_change(move |app: &mut Atrium, on, _: &mut Tx| set(app, &draft, on));
+    let as_draft = switch("pr-draft", words.draft, as_draft(app, root)).on_change(move |app: &mut Atrium, on, _: &mut Tx| set(app, &draft, on));
     let as_draft = row()
         .w_full()
         .min_h(sizes::HEIGHT_LARGE)

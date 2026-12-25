@@ -490,13 +490,16 @@ impl Click<'_> {
         }
         let seen = self.store.seen().get(id).copied().unwrap_or(0);
         let waits = now.waits(seen);
-        let wanted = self.store.preferences().map(AppPreferences::of).unwrap_or_default();
-        let rings = waits.is_some_and(|waits| waits != Waits::Error && wants_news(waits.news(), &wanted) && !(waits == Waits::Finished && team) && !hidden);
-        if rings && before.as_ref().is_none_or(|before| before.waits(seen) != waits) {
+        // read last: it copies the settings
+        let wanted = |news| wants_news(news, &self.store.preferences().map(AppPreferences::of).unwrap_or_default());
+        let rings = waits.is_some_and(|waits| waits != Waits::Error && !(waits == Waits::Finished && team) && !hidden);
+        let rings = rings && before.as_ref().is_none_or(|before| before.waits(seen) != waits) && waits.is_some_and(|waits| wanted(waits.news()));
+        let failed = now.state == SessionState::Error && before.is_some_and(|before| before.state != SessionState::Error) && wanted(News::Error);
+        if rings {
             let blocked = matches!(waits, Some(Waits::Permission | Waits::Question));
             self.changed(Change::Chime { blocked });
         }
-        if wanted.notify_errors && now.state == SessionState::Error && before.is_some_and(|before| before.state != SessionState::Error) {
+        if failed {
             self.changed(Change::ErrorChime);
         }
     }

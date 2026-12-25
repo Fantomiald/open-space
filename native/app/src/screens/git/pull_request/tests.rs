@@ -283,6 +283,24 @@ fn a_pull_request_leaves_with_its_words_and_stays_written_when_refused() {
 }
 
 #[test]
+fn a_pull_request_starts_as_a_draft_when_the_settings_say_so() {
+    for first in [true, false] {
+        let mut bench = ready_to_open(true);
+        bench.says(json!({ "t": "preferences", "preferences": { "forges": { "github": true }, "gitDraft": first } }));
+        bench.says(signed_in());
+        assert_eq!(bench.is("switch", t().git.create.draft, "checked"), first);
+        bench.click("git-main");
+        let act = bench.act();
+        assert_eq!(act["action"]["draft"], first);
+        // refused, then chosen otherwise for this one
+        bench.done(&act, json!({ "ok": false, "why": "Not now" }));
+        bench.click("pr-draft");
+        bench.click("git-main");
+        assert_eq!(bench.act()["action"]["draft"], !first);
+    }
+}
+
+#[test]
 fn its_words_are_written_on_demand_but_never_over_those_typed_meanwhile() {
     let mut bench = ready_to_open(true);
     bench.says(signed_in());
