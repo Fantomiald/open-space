@@ -1,5 +1,6 @@
 //! What the palette finds: everything it can search, given to `atrium_core::state::list::search`.
 
+use atrium_core::help::media::is_small;
 use atrium_core::protocol::{Session, SlashCommand, Team};
 use atrium_core::rules::js;
 use atrium_core::rules::search::fold_query;
@@ -12,15 +13,31 @@ use atrium_core::words::t;
 
 use super::keys::keys_of;
 use crate::Atrium;
+use crate::screens::rail::{Page, dashboards_shown, rail_pages};
 use crate::screens::shared::marks::{can, can_set, is_limited};
 
 /// The id of the action that opens a mod: this, then the mod's id.
 pub const MOD_ACTION: &str = "mod:";
+/// The id of the action that puts a hidden page back in the rail: this, then the page.
+pub const RAIL_ACTION: &str = "rail:";
+
+/// The pages that can be put back in the rail. A small window shows them all.
+pub fn hidden_pages(app: &Atrium) -> Vec<Page> {
+    let store = &app.state.store;
+    if is_small(app.palette.width.get() as f32) || !can_set(store, "railHidden") {
+        return vec![];
+    }
+    let hidden = store.preferences().and_then(|preferences| preferences.rail_hidden.as_deref()).unwrap_or_default();
+    rail_pages(app).into_iter().filter(|each| hidden.contains(&each.page)).collect()
+}
 
 /// Everything the palette can do on its own, in the order shown when nothing is typed.
-const ACTIONS: [&str; 15] = [
+const ACTIONS: [&str; 18] = [
     "newSession",
+    "tools",
     "mods",
+    "pipelines",
+    "dashboards",
     "usage",
     "rewind",
     "settings",
@@ -45,6 +62,8 @@ fn allowed(store: &Store, id: &str) -> bool {
         "automata" => can(store, "saveTrigger", None) || can(store, "runTrigger", None),
         "newAutomaton" => can(store, "saveTrigger", None),
         "terminal" => can(store, "openTerminal", None),
+        "tools" => can(store, "tools", None),
+        "dashboards" => dashboards_shown(store),
         "branches" => can(store, "branches", None),
         "notifications" => can_set(store, "notifications"),
         "shortcuts" => !is_limited(store),
@@ -66,7 +85,8 @@ fn actions(app: &Atrium) -> Vec<Action> {
         Action { id: id.to_owned(), label: said(words.actions.get(label)), words: said(words.action_words.get(more)) }
     });
     let mods = store.mods().iter().map(|each| Action { id: format!("{MOD_ACTION}{}", each.id), label: each.name.clone(), words: format!("mod {}", each.description) });
-    own.chain(mods).collect()
+    let back = |each: Page| Action { id: format!("{RAIL_ACTION}{}", each.page.as_str()), label: (words.show_in_rail)(each.label), words: words.show_in_rail_words.to_owned() };
+    own.chain(hidden_pages(app).into_iter().map(back)).chain(mods).collect()
 }
 
 /// The session that has the keyboard, which the commands go to unless a new one is chosen.

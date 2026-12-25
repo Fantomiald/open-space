@@ -3,7 +3,7 @@
 use atrium_core::protocol::ClientMessage;
 use atrium_core::rules::folders::default_folder;
 use atrium_core::rules::js;
-use atrium_core::state::desk::{NewSessionDraft, PanelView, SettingsSection};
+use atrium_core::state::desk::{AddonsPage, NewSessionDraft, PanelView, SettingsSection, View};
 use atrium_core::state::list::search::Found;
 use atrium_core::state::list::settings_index::SettingsSection as Listed;
 use atrium_core::state::list::worktrees::shown_folder;
@@ -11,10 +11,11 @@ use atrium_core::state::thread::commands::{native_view, own_command, typed_name}
 use atrium_core::state::workspace::mods::{mod_opening, opening_key};
 use rune::Tx;
 
-use super::find::{MOD_ACTION, selected, target, with};
+use super::find::{MOD_ACTION, RAIL_ACTION, hidden_pages, selected, target, with};
 use super::{close, write};
 use crate::Atrium;
 use crate::screens::composer::r#box::run_own_command;
+use crate::screens::rail::toggle_rail_page;
 
 /// A result, with what choosing it needs and nothing of the state.
 enum Pick {
@@ -122,6 +123,12 @@ pub fn run_action(app: &mut Atrium, id: &str, tx: &mut Tx) {
         app.act(tx, |desk| desk.open_mod_as(id, how, width));
         return;
     }
+    if let Some(id) = id.strip_prefix(RAIL_ACTION) {
+        if let Some(back) = hidden_pages(app).into_iter().find(|each| each.page.as_str() == id) {
+            toggle_rail_page(app, &back.page, tx);
+        }
+        return;
+    }
     match id {
         "terminal" => {
             let id = app.state.opened().map(str::to_owned);
@@ -142,7 +149,10 @@ pub fn run_action(app: &mut Atrium, id: &str, tx: &mut Tx) {
         }
         _ => app.act(tx, |desk| match id {
             "newSession" => desk.open_new_session(Some(NewSessionDraft::default())),
-            "mods" => desk.open_mods_panel(true),
+            "tools" => desk.open_addons(Some(AddonsPage::Tools)),
+            "mods" => desk.open_addons(Some(AddonsPage::Mods)),
+            "pipelines" => desk.open_teams(true, None),
+            "dashboards" => desk.set_view(View::Dashboards),
             "usage" => desk.open_settings(true, Some(SettingsSection::Usage), None),
             "rewind" => desk.open_settings(true, Some(SettingsSection::Usage), Some("rewind")),
             "settings" => desk.open_settings(true, None, None),

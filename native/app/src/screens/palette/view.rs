@@ -14,11 +14,12 @@ use rune::time::LocalTime;
 use rune::{Cx, El, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless::{self, text_field::TextField};
 
-use super::find::{Findings, MOD_ACTION, searching, selected, with};
+use super::find::{Findings, MOD_ACTION, RAIL_ACTION, searching, selected, with};
 use super::keys::cap;
 use super::{act, choose_filter, close, from_the_top, key, typed};
 use crate::kit::shown::kbd;
 use crate::kit::{Choice, digits, icon_button, segmented};
+use crate::screens::rail::mod_mark;
 use crate::screens::shared::marks::{machine_badge, session_pin, session_title, snippet, tag_chips};
 use crate::theme::sizes;
 use crate::{Atrium, icons};
@@ -216,8 +217,10 @@ impl Page<'_, '_> {
                 Line { said, before: None, first: [Some(written), shown].into_iter().flatten().collect(), second: description.map(|words| self.small(words.clone()).truncate()) }
             }
             Found::Action { action } => {
+                let ink = if active { self.app.look.theme.colors.accent } else { self.app.look.theme.colors.text_muted };
                 let picture = match action.id.strip_prefix(MOD_ACTION) {
-                    Some(id) => self.app.state.mods().iter().find(|each| each.id == id).map_or_else(icons::cost, |found| icons::mod_icon(found.icon.as_str())),
+                    Some(id) => self.app.state.mods().iter().find(|each| each.id == id).map_or_else(icons::cost, |found| mod_mark(found, sizes::ICON_MD, ink)),
+                    None if action.id.starts_with(RAIL_ACTION) => icons::rail(),
                     None => action_icon(&action.id),
                 };
                 Line { said: action.label.clone(), before: self.icon(picture, active), first: vec![self.name(&action.label)], second: None }
@@ -254,7 +257,10 @@ impl Page<'_, '_> {
 fn action_icon(id: &str) -> El {
     match id {
         "newSession" | "newAutomaton" => icons::plus(),
+        "tools" => icons::mcp(),
         "mods" => icons::mods(),
+        "pipelines" => icons::pipeline(),
+        "dashboards" => icons::dashboard(),
         "usage" => icons::chart(),
         "rewind" => icons::week(),
         "settings" => icons::settings(),

@@ -1,6 +1,5 @@
 //! The palette and the keys in a whole window, with real clicks and keys, and what the server is told.
 
-use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +8,7 @@ use std::sync::mpsc::Receiver;
 use atrium_core::help::format::Locale;
 use atrium_core::net::link::{News, Outbox, news};
 use atrium_core::protocol::{self, TimeFormat};
-use atrium_core::state::desk::{PanelView, SettingsSection};
+use atrium_core::state::desk::{AddonsPage, PanelView, SettingsSection, View};
 use atrium_core::words::{language, t};
 use futures::channel::mpsc::unbounded;
 use rune::time::LocalTime;
@@ -338,7 +337,7 @@ fn the_results_of_30_searches_are_those_of_the_page() {
             "language": spoken, "platform": if cfg!(target_os = "macos") { "MacIntel" } else if cfg!(windows) { "Win32" } else { "Linux" },
             "sessions": sessions(), "commands": commands(), "mods": mods(), "teams": teams(), "queries": queries,
         });
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = atrium_core::ahead::page_root();
         let done = Command::new("node").current_dir(root).args(["--input-type=module", "-e", PAGE, &given.to_string()]).output().expect("Node runs the page's code");
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
         let page: Vec<Vec<String>> = serde_json::from_slice(&done.stdout).expect("JSON");
@@ -583,8 +582,14 @@ fn a_setting_and_each_action_open_what_they_say() {
     run(&mut bench, "usage");
     assert_eq!(bench.rt.state.state.desk.ui().settings_section, SettingsSection::Usage);
     run(&mut bench, "settings");
+    run(&mut bench, "tools");
+    assert_eq!(bench.rt.state.state.desk.ui().addons, Some(AddonsPage::Tools));
     run(&mut bench, "mods");
-    assert!(bench.rt.state.state.desk.ui().mods_open);
+    assert_eq!(bench.rt.state.state.desk.ui().addons, Some(AddonsPage::Mods));
+    run(&mut bench, "pipelines");
+    assert!(bench.rt.state.state.desk.ui().teams_open);
+    run(&mut bench, "dashboards");
+    assert_eq!(bench.rt.state.state.desk.ui().view, View::Dashboards);
     run(&mut bench, "board");
     assert!(bench.rt.state.state.desk.ui().board_open);
     run(&mut bench, "recap");
@@ -615,6 +620,34 @@ fn a_setting_and_each_action_open_what_they_say() {
     bench.click(&format!("palette-{at}"));
     let ui = bench.rt.state.state.desk.ui();
     assert_eq!((ui.settings_open, ui.settings_section, ui.settings_row.as_deref()), (true, SettingsSection::Sessions, Some("maxLive")));
+}
+
+#[test]
+fn a_page_hidden_from_the_rail_is_found_and_shown_again() {
+    let mut bench = Bench::new();
+    let keys = |bench: &mut Bench| {
+        bench.open(&(t().search.show_in_rail)(t().common.header.tools));
+        bench.keys()
+    };
+    assert!(!keys(&mut bench).iter().any(|key| key.contains("rail:")), "it shows already");
+    bench.hears(&json!({ "t": "preferences", "preferences": { "roots": ["/work"], "railHidden": ["mods", "tools"] } }));
+    let at = keys(&mut bench).iter().position(|key| key.ends_with("rail:tools")).expect("the page");
+    bench.said();
+    bench.click(&format!("palette-{at}"));
+    assert!(!bench.is_open());
+    assert_eq!(bench.said(), [json!({ "t": "preferences", "preferences": { "railHidden": ["mods"] } })]);
+    // a small window shows them all: nothing to put back
+    bench.rt.set_viewport((600.0, 900.0), 1.0);
+    assert!(!keys(&mut bench).iter().any(|key| key.contains("rail:")));
+}
+
+#[test]
+fn the_help_lists_the_keys_of_the_tabs() {
+    let bench = Bench::shortcuts();
+    assert!(bench.there("shortcut-nextWaiting") && bench.there("shortcut-lastTab"));
+    let words = &t().settings.prefs.shortcuts;
+    let said = bench.rt.accessibility_json().to_string();
+    assert!(said.contains(words.open_beside) && said.contains(words.close_tab));
 }
 
 #[test]
