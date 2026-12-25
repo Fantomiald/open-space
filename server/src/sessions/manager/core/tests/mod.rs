@@ -19,6 +19,7 @@ use tempfile::TempDir;
 use crate::base::config::{Config, load_config};
 use crate::base::environment::Environment;
 use crate::claude::process::{ProcessFactory, ProcessHandle, ProcessHandlers};
+use crate::files::guard::paths::real_path;
 use crate::keys::secrets::SecretStore;
 use crate::sessions::manager::{AcpFactory, ManagerDeps, PipelineRun, SessionManager, Started};
 use crate::sessions::session::core::tests::{Fake, FakeProcess};
@@ -125,7 +126,7 @@ pub(super) struct World {
 impl World {
     pub fn new() -> Self {
         let dir = TempDir::new().expect("a temporary folder");
-        let base = std::fs::canonicalize(dir.path()).expect("the folder is there");
+        let base = real_path(dir.path()).expect("the folder is there");
         for project in ["root/project-a", "root/project-b", "home"] {
             std::fs::create_dir_all(base.join(project)).expect("a folder");
         }
