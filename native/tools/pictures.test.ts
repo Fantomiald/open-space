@@ -30,6 +30,13 @@ describe('the pictures of the page and of the window side by side', () => {
     assert.equal(run('--place', 'constructor', '--out', 'x').status, 2);
   });
 
+  it('takes --ahead for the page of the commit that is ahead', () => {
+    const done = run('--place', 'nowhere', '--out', 'x', '--ahead');
+    assert.equal(done.status, 2);
+    assert.match(done.stderr, /no place "nowhere"/);
+    assert.match(done.stderr, /\[--ahead\]/);
+  });
+
   it('asks for a place and a folder', () => {
     for (const args of [[], ['--place', 'conversation'], ['--out', 'x'], ['--plaec', 'conversation']]) {
       const done = run(...args);

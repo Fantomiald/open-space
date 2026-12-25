@@ -1,7 +1,9 @@
 // One place of Atrium in the page and in the native window, on the same made up data, side by side in one picture:
 // 1440 and 900 px wide, in French and English. No window opens. macOS, where headless.sh draws without the screen.
 //
-//   node native/tools/pictures.ts --place conversation --out <folder>
+//   node native/tools/pictures.ts --place conversation --out <folder> [--ahead]
+//
+// --ahead: on the left, the page of the commit of main that native/main-ahead.txt names (see ahead.ts).
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -45,7 +47,7 @@ const LANGUAGES = ['fr', 'en'];
 const HEIGHT = 900;
 /** the fewest serve.ts takes: the list shows no more */
 const SESSIONS = 130;
-const USAGE = 'usage: node native/tools/pictures.ts --place <place> --out <folder>';
+const USAGE = 'usage: node native/tools/pictures.ts --place <place> --out <folder> [--ahead]';
 
 export const namesOf = (place: string) => WIDTHS.flatMap((width) => LANGUAGES.map((language) => `${place}-${width}-${language}.png`));
 
@@ -78,13 +80,13 @@ async function done(child: ChildProcess, what: string, seconds?: number) {
 }
 
 /** The server of serve.ts, its link and its sessions. It removes its own folder when stopped. */
-async function serve(here: Throwaway) {
-  const child = here.run(process.execPath, [path.join(import.meta.dirname, 'serve.ts'), String(SESSIONS)], { env: { ...process.env, TMPDIR: here.root }, stdio: ['ignore', 'pipe', 'pipe'] });
+async function serve(here: Throwaway, isAhead: boolean) {
+  const child = here.run(process.execPath, [path.join(import.meta.dirname, 'serve.ts'), String(SESSIONS), ...(isAhead ? ['--ahead'] : [])], { env: { ...process.env, TMPDIR: here.root }, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   const hear = (chunk: Buffer) => { said = `${said}${chunk.toString()}`.slice(-10_000); };
   child.stdout!.on('data', hear);
   child.stderr!.on('data', hear);
-  const [pair, root] = await until('the server to start', 90, () => {
+  const [pair, root] = await until('the server to start', isAhead ? 300 : 90, () => {
     if (child.exitCode !== null) throw new Error(`the server stopped:\n${said}`);
     const link = /ATRIUM_PAIR='([^']+)'/.exec(said)?.[1];
     const folder = /Its data is under (.+)\. In another terminal/.exec(said)?.[1];
@@ -97,9 +99,10 @@ async function serve(here: Throwaway) {
 
 type Server = Awaited<ReturnType<typeof serve>>;
 
-async function build(here: Throwaway, project: string) {
+async function build(here: Throwaway, project: string, isAhead: boolean) {
   console.error('building the page and the window');
-  await done(here.run(process.execPath, [path.join(project, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'error'], { cwd: project, stdio: 'pipe' }), 'the build of the page');
+  // the page of the commit that is ahead is built by serve.ts, once: it does not change
+  if (!isAhead) await done(here.run(process.execPath, [path.join(project, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'error'], { cwd: project, stdio: 'pipe' }), 'the build of the page');
   await done(here.run('cargo', ['build', '--release', '-p', 'atrium-rune', '--features', 'tooling'], { cwd: path.join(project, 'native'), stdio: 'inherit' }), 'the build of the window');
 }
 
@@ -178,7 +181,7 @@ async function windowPicture(here: Throwaway, project: string, server: Server, p
   if (!place.part && !readFileSync(tree, 'utf8').includes(server.title)) throw new Error('the window does not show the data of the server');
 }
 
-async function take(here: Throwaway, name: string, out: string) {
+async function take(here: Throwaway, name: string, out: string, isAhead: boolean) {
   const place = PLACES[name];
   const project = path.join(import.meta.dirname, '..', '..');
   for (const folder of ['home', 'tmp']) mkdirSync(path.join(here.root, folder));
@@ -186,9 +189,9 @@ async function take(here: Throwaway, name: string, out: string) {
   // a picture of an earlier run must not pass for one of this run
   for (const file of namesOf(name)) rmSync(path.join(out, file), { force: true });
 
-  await build(here, project);
+  await build(here, project, isAhead);
   console.error('starting the server and Chrome');
-  const server = await serve(here);
+  const server = await serve(here, isAhead);
   const page = await openPage(here, server);
   const [left, right] = ['page.png', 'window.png'].map((each) => path.join(here.root, each));
   for (const language of LANGUAGES) {
@@ -204,11 +207,11 @@ async function take(here: Throwaway, name: string, out: string) {
 }
 
 function options() {
-  const { values } = parseArgs({ options: { place: { type: 'string' }, out: { type: 'string' } } });
+  const { values } = parseArgs({ options: { place: { type: 'string' }, out: { type: 'string' }, ahead: { type: 'boolean' } } });
   if (!values.place || !values.out) throw new Error('--place and --out are both needed');
   if (!Object.hasOwn(PLACES, values.place)) throw new Error(`no place "${values.place}": ${Object.keys(PLACES).join(', ')}`);
   if (process.platform !== 'darwin') throw new Error('the pictures are taken on macOS: headless.sh draws there without the screen');
-  return { place: values.place, out: path.resolve(values.out) };
+  return { place: values.place, out: path.resolve(values.out), ahead: values.ahead ?? false };
 }
 
 async function main() {
@@ -221,7 +224,7 @@ async function main() {
   }
   const here = throwaway();
   try {
-    await take(here, asked.place, asked.out);
+    await take(here, asked.place, asked.out, asked.ahead);
     console.log(namesOf(asked.place).map((file) => path.join(asked.out, file)).join('\n'));
   } catch (error) {
     // after Ctrl+C everything fails at once: that is no news
