@@ -9,10 +9,12 @@ import { fileURLToPath } from 'node:url';
 
 const MANIFEST = ['--manifest-path', fileURLToPath(new URL('../native/Cargo.toml', import.meta.url))];
 const CLIPPY = ['clippy', ...MANIFEST, '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings'];
+// the stack of a test's thread: cargo only looks for this file from the folder it is started in
+const SETTINGS = ['--config', fileURLToPath(new URL('../native/.cargo/config.toml', import.meta.url))];
 const STEPS: Record<string, string[][]> = {
   check: [CLIPPY],
   lint: [['fmt', ...MANIFEST, '--all', '--check'], CLIPPY],
-  test: [['test', ...MANIFEST, '--workspace', '--locked']],
+  test: [['test', ...SETTINGS, ...MANIFEST, '--workspace', '--locked']],
 };
 
 /** Runs the cargo commands of one step, up to the first that fails, and gives the exit code of the command. */

@@ -60,6 +60,9 @@ test('each step runs cargo on native/, with warnings refused by clippy', unix, (
   assert.match(lines[1], /^fmt .*--all --check$/);
   assert.match(lines[2], /^clippy .* -- -D warnings$/);
   assert.match(lines[3], /^test .*--workspace/);
+  // cargo looks for its settings from the folder it is started in, not from the manifest
+  const settings = /--config (\S*native[\\/]\.cargo[\\/]config\.toml)/.exec(lines[3])?.[1];
+  assert.match(readFileSync(settings ?? '', 'utf8'), /^RUST_MIN_STACK = "8388608"$/m);
   for (const line of lines) assert.match(line, /--manifest-path \S*native[\\/]Cargo\.toml/);
 });
 
