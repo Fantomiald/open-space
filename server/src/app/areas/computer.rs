@@ -449,6 +449,7 @@ mod tests {
     }
 
     /// Its turn under way, with contract/fake-claude.ts waiting on a permission: the Mac's apps are used in a turn only.
+    #[cfg(target_os = "macos")]
     async fn in_turn(app: &Rc<App>, page: &Rc<Page>) {
         app.hub.set_claude(ClaudeBinary { path: concat!(env!("CARGO_MANIFEST_DIR"), "/../contract/fake-claude.ts").to_owned(), version: "2.1.337".to_owned() });
         say(app, page, json!({ "t": "send", "sessionId": "kept", "text": "ask permission" }));
