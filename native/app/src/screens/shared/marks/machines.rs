@@ -17,13 +17,18 @@ fn offline(machine: &Machine, away: &dyn Fn(&Machine) -> Option<String>) -> Opti
     Some(if since.is_empty() { t().session.machine.offline.to_owned() } else { (t().session.machine.offline_since)(&since) })
 }
 
+/// The other computer in words, with since when it is out of reach: "On Studio, offline since 14:02". `away` as below.
+pub fn machine_text(machine: &Machine, away: impl Fn(&Machine) -> Option<String>) -> String {
+    let on = (t().session.machine.on)(&machine.name);
+    offline(machine, &away).map_or(on.clone(), |offline| format!("{on}, {offline}"))
+}
+
 /// The other computer's name, and while it is offline how long it has been out of reach.
 /// `away` gives the raw `away_since` text: empty when the machine was never seen, none while it is reachable.
 pub fn machine_badge(key: &str, session: &Session, store: &Store, since: bool, theme: &Theme, away: impl Fn(&Machine) -> Option<String>) -> Option<El> {
     let machine = &store.machine(session.machine.as_deref()?)?.listed;
     let offline = offline(machine, &away);
-    let on = (t().session.machine.on)(&machine.name);
-    let said = offline.as_ref().map_or(on.clone(), |offline| format!("{on}, {offline}"));
+    let said = machine_text(machine, &away);
     let c = &theme.colors;
     let name = text(machine.name.clone()).key(format!("{key}-name")).font(SMALL).color(c.text_muted).truncate().shrink().min_w(24.0).max_w(144.0).help(machine.name.clone());
     let mut badge = row()

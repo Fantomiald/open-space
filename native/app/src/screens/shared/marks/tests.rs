@@ -497,6 +497,19 @@ fn a_machine_badge_distinguishes_online_offline_and_offline_since() {
 }
 
 #[test]
+fn a_machine_is_said_in_words_with_since_when_it_is_away() {
+    let said = |state, seen| {
+        let desk = machine_desk(state, seen);
+        machine_text(&desk.state.store.machine(MACHINE).expect("a machine").listed, offline_text)
+    };
+    let words = &t().session.machine;
+    let on = (words.on)("Studio");
+    assert_eq!(said("online", None), on);
+    assert_eq!(said("offline", None), format!("{on}, {}", words.offline));
+    assert_eq!(said("offline", Some(0.0)), format!("{on}, {}", (words.offline_since)("00:00")));
+}
+
+#[test]
 fn the_machine_of_a_list_row_keeps_room_for_its_name() {
     fn page(desk: &Desk, _: &mut Cx<Desk>) -> El {
         let badge = machine_badge("machine", &desk.session, &desk.state.store, false, &desk.theme, offline_text);
