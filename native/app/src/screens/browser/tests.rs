@@ -698,17 +698,17 @@ fn bar_of(rt: &Runtime<Atrium>) -> (f32, f32) {
 }
 
 #[test]
-fn the_floating_browser_opens_at_the_top_left_and_is_carried_by_its_bar() {
+fn the_floating_browser_opens_small_at_the_bottom_left_and_is_carried_by_its_bar() {
     let (mut rt, _fake) = floats();
-    assert_eq!(pip_box(&rt), [12.0, 72.0, 480.0, 306.0]);
+    assert_eq!(pip_box(&rt), [12.0, 549.0, 360.0, 239.0]);
     let bar = bar_of(&rt);
-    pull(&mut rt, bar, (200.0, 100.0));
-    assert_eq!(pip_box(&rt), [212.0, 172.0, 480.0, 306.0]);
-    assert_eq!(rt.state.state.desk.kept("pip-placement"), Some(&json!({ "box": { "left": 212.0, "top": 172.0, "width": 480.0, "height": 306.0 }, "folded": false })));
+    pull(&mut rt, bar, (200.0, -100.0));
+    assert_eq!(pip_box(&rt), [212.0, 449.0, 360.0, 239.0]);
+    assert_eq!(rt.state.state.desk.kept("pip-placement"), Some(&json!({ "box": { "left": 212.0, "top": 449.0, "width": 360.0, "height": 239.0 }, "folded": false })));
     // far out of the window, it stops at its edge
     let bar = bar_of(&rt);
     pull(&mut rt, bar, (3000.0, 3000.0));
-    assert_eq!(pip_box(&rt), [708.0, 482.0, 480.0, 306.0]);
+    assert_eq!(pip_box(&rt), [828.0, 549.0, 360.0, 239.0]);
 }
 
 #[test]
@@ -729,9 +729,9 @@ fn the_floating_browser_is_resized_and_its_page_keeps_its_proportions() {
     let (mut rt, _fake) = floats();
     let [x, y, w, h] = pip_box(&rt);
     pull(&mut rt, (x + w, y + h), (160.0, 0.0));
-    assert_eq!(pip_box(&rt), [12.0, 72.0, 640.0, 396.0]);
-    pull(&mut rt, (x + 640.0, y + 200.0), (-2000.0, 0.0));
-    assert_eq!(pip_box(&rt), [12.0, 72.0, 240.0, 171.0], "the smallest");
+    assert_eq!(pip_box(&rt), [12.0, 459.0, 520.0, 329.0]);
+    pull(&mut rt, (x + 520.0, y + 100.0), (-2000.0, 0.0));
+    assert_eq!(pip_box(&rt), [12.0, 459.0, 240.0, 171.0], "the smallest");
 }
 
 #[test]
@@ -764,7 +764,7 @@ fn it_folds_to_its_bar_by_its_button_or_a_double_click_and_leaves_the_picture() 
         rt.frame(1.0 / 60.0);
     }
     settled(&mut rt);
-    assert_eq!(pip_box(&rt)[3], 306.0);
+    assert_eq!(pip_box(&rt)[3], 239.0);
 }
 
 #[test]
@@ -825,6 +825,18 @@ fn leaving_a_browser_view_its_page_floats_on_unless_it_is_blank_or_not_wanted() 
     assert!(leave("https://made.up/", true));
     assert!(!leave("about:blank", true));
     assert!(!leave("https://made.up/", false));
+}
+
+#[test]
+fn a_floating_browser_the_user_closed_does_not_come_back_when_its_view_is_left() {
+    let (mut rt, _fake) = floats();
+    rt.set_viewport((980.0, 800.0), 1.0);
+    tap(&mut rt, "pip-close");
+    for view in [PanelView::Browser, PanelView::Thread] {
+        rt.update(|app, tx| app.act(tx, |desk| desk.set_panel("a", view)));
+        settled(&mut rt);
+    }
+    assert!(rt.presented("pip").is_none());
 }
 
 #[test]

@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use atrium_core::rules::simulator::SIMULATOR_LANE;
 use atrium_core::state::Change;
+use atrium_core::state::layout::out::{OutTarget, parse_out};
 use rune::{Cx, El, Ime, Tx, col};
 
 use crate::{Atrium, Panel, Place};
@@ -13,6 +15,8 @@ mod pip;
 mod screen;
 #[cfg(test)]
 mod tests;
+
+pub(super) use screen::{RING, agent_cursor, kept_by_app, named};
 
 /// What is on screen of the browsers. A place that leaves it keeps nothing.
 #[derive(Default)]
@@ -63,6 +67,10 @@ impl Place for Browser {
 
 impl Panel for Browser {
     fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+        // the window of its own a simulator is in, which a browser's lane names
+        if matches!(cx.window_key().and_then(parse_out), Some(OutTarget::Browser { lane, .. }) if u64::from(lane) == SIMULATOR_LANE) {
+            return pip::alone(app, id, SIMULATOR_LANE, cx);
+        }
         let view = screen::session_of(app, id).map(|session| pane::view(app, session, cx));
         col().key("picture").w_full().h_full().grow(1.0).min_h(0.0).children(view)
     }

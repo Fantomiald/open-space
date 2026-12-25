@@ -1,11 +1,12 @@
-//! A session's browser floating over the windows, picture in picture: carried by its title bar, resized by its edges and
+//! A session's browser, or its simulator, floating over the windows, picture in picture: carried by its title bar, resized by its edges and
 //! corners (the page keeps its proportions), folded to its title bar. The names above it switch to another browser, of
 //! any session with one running. `src/command/BrowserPip.tsx`; where it sits is `atrium_core::state::layout::pip`.
 
 use std::cell::Cell;
 
 use atrium_core::Part;
-use atrium_core::protocol::BrowserFormat;
+use atrium_core::protocol::{BrowserFormat, SimulatorOrientation};
+use atrium_core::rules::simulator::SIMULATOR_LANE;
 use atrium_core::state::desk::{PanelView, PipTarget};
 use atrium_core::state::layout::out::OutTarget;
 use atrium_core::state::layout::pip::{PIP_HEAD, Surface, fit_pip, place_pip, resize_pip, shows_page};
@@ -15,10 +16,11 @@ use atrium_core::words::t;
 use rune::{Cursor, Cx, Drag, El, Phase, Tx, col, el, row, text};
 use serde_json::json;
 
-use super::pane::{format_switch, lane_button, lanes, shown_format};
+use super::pane::{Lane, format_switch, lane_button, lanes, shown_format};
 use super::screen::{Seat, Spot, browser_of, name_of, screen, session_of};
 use crate::icons;
 use crate::kit::icon_button;
+use crate::screens::simulator::view as simulator;
 use crate::screens::window::out;
 use crate::theme::sizes;
 use crate::{Atrium, MAIN};
@@ -39,6 +41,8 @@ pub(super) struct Pip {
     moving: Option<Placement>,
     /// where it was when it was grabbed, and whether it has moved since
     from: Option<(Rect, bool)>,
+    /// the name last brought into sight
+    named: Option<PipTarget>,
     /// the format its box was made for, while it floats
     fitted: Option<BrowserFormat>,
     /// the session with the keyboard, while its window showed its browser
@@ -54,13 +58,22 @@ fn shows_browser(app: &Atrium, session: &str) -> bool {
     alone || (app.state.desk.shown().iter().any(|shown| shown == session) && app.state.desk.ui().panel(session) == PanelView::Browser)
 }
 
-/// The browser that floats: not the one its session's window shows already.
+/// The browser that floats, not the one its session's window shows already, or the simulator.
 fn floating(app: &Atrium) -> Option<&PipTarget> {
     let pip = app.state.desk.ui().pip.as_ref()?;
-    (session_of(app, &pip.session_id).is_some() && !shows_browser(app, &pip.session_id)).then_some(pip)
+    (session_of(app, &pip.session_id).is_some() && (is_simulator(pip) || !shows_browser(app, &pip.session_id))).then_some(pip)
 }
 
+fn is_simulator(pip: &PipTarget) -> bool {
+    pip.lane == SIMULATOR_LANE
+}
+
+/// The proportions of what floats: a phone turned is as wide as a computer's page.
 fn format_of(app: &Atrium, pip: &PipTarget) -> BrowserFormat {
+    if is_simulator(pip) {
+        let turned = app.state.simulators.all().get(&pip.session_id).is_some_and(|simulator| simulator.orientation == SimulatorOrientation::LandscapeLeft);
+        return if turned { BrowserFormat::Desktop } else { BrowserFormat::Mobile };
+    }
     browser_of(app, &pip.session_id, pip.lane).map_or(BrowserFormat::Desktop, shown_format)
 }
 
@@ -101,6 +114,14 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
     if let Some(left) = left {
         float_on(app, &left, tx);
     }
+    // the names scroll in a narrow window: the one shown comes into sight
+    let pip = floating(app).cloned();
+    if app.browser.pip.named != pip {
+        if let Some(pip) = &pip {
+            tx.scroll_into_view(name_key(&pip.session_id, pip.lane));
+        }
+        app.browser.pip.named = pip;
+    }
     let format = floating(app).map(|pip| format_of(app, pip));
     let fitted = std::mem::replace(&mut app.browser.pip.fitted, format.clone());
     if let (Some(fitted), Some(format)) = (fitted, format)
@@ -116,7 +137,7 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
 fn float_on(app: &mut Atrium, left: &str, tx: &mut Tx) {
     let floats = app.state.store.preferences().and_then(|preferences| preferences.auto_pip).unwrap_or(true);
     let already = app.state.desk.ui().pip.as_ref().is_some_and(|pip| pip.session_id == left);
-    if !floats || already || shows_browser(app, left) || session_of(app, left).is_none() {
+    if !floats || already || app.state.desk.pip_dismissed(left) || shows_browser(app, left) || session_of(app, left).is_none() {
         return;
     }
     // a browser on a blank page has nothing to show
@@ -183,20 +204,27 @@ fn handles(width: f32, height: f32) -> Vec<El> {
     edges.into_iter().map(handle).collect()
 }
 
+fn name_key(session: &str, lane: u64) -> String {
+    format!("pip-lane-{session}-{lane}")
+}
+
 /// The names of the browsers there are to show, a session's after a line but for the first.
 fn names(app: &Atrium, pip: &PipTarget) -> El {
     let c = &app.look.theme.colors;
-    let mut names = row().key("pip-lanes").role("tablist").label(t().session.browser.lanes).grow(1.0).min_w(0.0).gap(4.0).items_center().clip_x();
-    // those with a browser running and the one shown, in the order of the sessions: the names stay in place
-    let sessions = app.state.sessions().iter().filter(|session| session.id == pip.session_id || !app.state.workspace.browsers.lanes_of(&session.id).is_empty());
+    let mut names = row().key("pip-lanes").role("tablist").label(t().session.browser.pip_lanes).grow(1.0).min_w(0.0).gap(4.0).items_center().scroll_x();
+    // those with a browser or a simulator running and the one shown, in the order of the sessions: the names stay in place
+    let simulators = app.state.simulators.all();
+    let runs = |id: &str| simulators.contains_key(id) || !app.state.workspace.browsers.lanes_of(id).is_empty();
+    let sessions = app.state.sessions().iter().filter(|session| session.id == pip.session_id || runs(&session.id));
     for (at, session) in sessions.enumerate() {
         if at > 0 {
             names = names.child(el().key(format!("pip-line-{}", session.id)).size(1.0, 16.0).fill(c.line).a11y_hidden());
         }
-        for lane in lanes(app, session, true) {
+        let phone = simulators.get(&session.id).map(|simulator| Lane::of_simulator(t().focus.tabs.simulator, &simulator.name, simulator.act.is_some()));
+        for lane in lanes(app, session, true).into_iter().chain(phone) {
             let (id, picked) = (session.id.clone(), lane.lane);
             let shown = session.id == pip.session_id && lane.lane == pip.lane;
-            let button = lane_button(app, format!("pip-lane-{}-{}", session.id, lane.lane), &lane, shown, move |app, tx| app.act(tx, |desk| desk.open_pip(&id, picked)));
+            let button = lane_button(app, name_key(&session.id, lane.lane), &lane, shown, move |app, tx| app.act(tx, |desk| desk.open_pip(&id, picked)));
             // a name is pressed, or carries the window once the pointer has gone a little way
             names = names.child(button.on_drag(|app: &mut Atrium, drag: &mut Drag, tx: &mut Tx| pull(app, None, drag, tx)));
         }
@@ -236,7 +264,7 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             }
         })
         .child(names(app, pip))
-        .children((!folded).then(|| format_switch(app, "pip", &pip.session_id, pip.lane)))
+        .children((!folded && !is_simulator(pip)).then(|| format_switch(app, "pip", &pip.session_id, pip.lane)))
         .child(button("pip-fold", fold_name, fold_icon).on_press(fold).build(theme))
         .child(button("pip-out", t().common.out.pop_out, icons::pop_out()).on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.pop_out(&target))).build(theme))
         .child(button("pip-dock", words.dock, icons::put_back()).on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.dock_pip())).build(theme))
@@ -244,7 +272,11 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let radius = sizes::RADIUS_LG;
     let mut window = col().key("pip-window").w_full().h_full().radius(radius).clip_rounded(radius).fill(c.field).child(head);
     if !folded {
-        window = window.child(screen(app, &Spot::new(Seat::Pip, &pip.session_id, pip.lane), [0.0, 0.0, radius, radius], cx));
+        window = window.child(if is_simulator(pip) {
+            simulator::stage(app, &pip.session_id, cx)
+        } else {
+            screen(app, &Spot::new(Seat::Pip, &pip.session_id, pip.lane), [0.0, 0.0, radius, radius], cx)
+        });
     }
     let mut floating = el()
         .key("pip")
@@ -252,7 +284,7 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         .size(width, height)
         .instant_changes()
         .role("region")
-        .label((words.pip_label)(name_of(app, &pip.session_id)))
+        .label(label_of(pip.lane)(name_of(app, &pip.session_id)))
         .radius(radius)
         .child(window)
         // over what it holds: the edge of a window
@@ -266,12 +298,19 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     Some(floating)
 }
 
-/// A session's browser alone in a window of its own, which the system carries and resizes.
+/// What a window that shows this lane is called.
+fn label_of(lane: u64) -> fn(&str) -> String {
+    if lane == SIMULATOR_LANE { t().session.simulator.pip_label } else { t().session.browser.pip_label }
+}
+
+/// A session's browser, or its simulator, alone in a window of its own, which the system carries and resizes.
 pub(super) fn alone(app: &Atrium, session: &str, lane: u64, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let name = name_of(app, session).to_owned();
     let title = text(name.clone()).key("pip-name").font(sizes::STRONG).color(theme.colors.text).truncate().grow(1.0).min_w(0.0).pl(8.0);
-    let head = title_bar().window_drag().child(title).child(format_switch(app, "out", session, lane)).child(out::controls(app, cx));
-    let page = screen(app, &Spot::new(Seat::Out, session, lane), [0.0; 4], cx);
-    col().key("browser-out").w_full().h_full().role("region").label((t().session.browser.pip_label)(&name)).fill(theme.colors.field).child(head).child(page)
+    let head = title_bar().window_drag().child(title);
+    let phone = lane == SIMULATOR_LANE;
+    let head = head.children((!phone).then(|| format_switch(app, "out", session, lane))).child(out::controls(app, cx));
+    let page = if phone { simulator::stage(app, session, cx) } else { screen(app, &Spot::new(Seat::Out, session, lane), [0.0; 4], cx) };
+    col().key("browser-out").w_full().h_full().role("region").label(label_of(lane)(&name)).fill(theme.colors.field).child(head).child(page)
 }

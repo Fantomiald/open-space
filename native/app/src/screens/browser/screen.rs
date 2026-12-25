@@ -136,7 +136,7 @@ impl View {
 }
 
 /// How long the ring of an agent's click grows, in seconds; it fades as it ends.
-const RING: f32 = 0.35;
+pub const RING: f32 = 0.35;
 
 /// What stands in place of the page, or nothing: the page.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -296,7 +296,7 @@ fn let_go(app: &mut Atrium, spot: &Spot) {
 
 /// The key as a browser names it (KeyboardEvent.key and .code); None for one a page has no use for. The code is the one
 /// of a US keyboard, empty for what is neither a letter nor a digit: it counts only when Rune gives no physical key.
-pub(super) fn named(key: &Key) -> Option<(String, String)> {
+pub fn named(key: &Key) -> Option<(String, String)> {
     let typed = |text: String| {
         let mut letters = text.chars();
         let code = match (letters.next(), letters.next()) {
@@ -336,7 +336,7 @@ pub(super) fn modifiers(mods: Mods) -> u8 {
 }
 
 /// Quit, close, hide and minimise stay the app's; paste comes back as the text of the clipboard.
-fn kept_by_app(event: &KeyEvent) -> bool {
+pub fn kept_by_app(event: &KeyEvent) -> bool {
     event.mods.cmd && matches!(event.key, Key::Command('q' | 'w' | 'h' | 'm' | 'v'))
 }
 
@@ -453,7 +453,6 @@ fn driver<'a>(app: &'a Atrium, spot: &Spot) -> Option<Driver<'a>> {
 /// The agent at work in the page: an outline in its colour round the page, and its cursor gliding to each point its
 /// mouse goes to, with what it does next to it.
 fn overlay(app: &Atrium, view: &View, browser: Option<&BrowserState>, driver: &Driver) -> El {
-    let c = &app.look.theme.colors;
     let ink = Color::srgb(tags::dark_enough_for_white(tags::color(driver.name)).packed());
     let phone = browser.is_some_and(|browser| browser.format == BrowserFormat::Mobile);
     let page = browser.and_then(|browser| browser.size.as_ref()).map_or(if phone { (390.0, 844.0) } else { (1920.0, 1080.0) }, |size| (size.width, size.height));
@@ -468,27 +467,31 @@ fn overlay(app: &Atrium, view: &View, browser: Option<&BrowserState>, driver: &D
     if let Some(pointer) = browser.and_then(|browser| browser.pointer.as_ref()) {
         let words = &t().session.browser;
         let action = words.actions.get(browser_action_of(driver.tool)).unwrap_or(words.acting);
-        let ring = view.ring.map(|_| {
-            let side = 1.87 * em * 1.6;
-            el().key(format!("ring-{}", view.clicks))
-                .absolute(-side / 2.0, -side / 2.0)
-                .size(side, side)
-                .radius(side / 2.0)
-                .border(2.0, ink)
-                .transition(Transition::scale(0.19))
-                .transition_motion(Curve::tween(0.6, Easing::EASE_OUT), Curve::tween(0.25, Easing::EASE_OUT))
-        });
-        let arrow = el().absolute(-0.23 * em, -0.23 * em).child(icons::sized(icons::cursor(), 1.4 * em).color(ink));
-        let said = text(action).font(TextStyle::new(0.8 * em, sizes::SEMIBOLD).lh(0.8 * em * sizes::LEADING)).color(Color::WHITE).nowrap();
-        let said = row().key("action").absolute(1.17 * em + 2.0, 0.93 * em).px(0.44 * em).py(0.12 * em).radius(0.32 * em).fill(ink).shadow(2.0, 8.0, c.shade_2).child(said);
-        let cursor = el()
-            .key("cursor")
-            .absolute(0.0, 0.0)
-            .offset((pointer.x * width) as f32, (pointer.y * height) as f32)
-            .offset_motion(Curve::tween(0.45, Easing::cubic(0.3, 0.7, 0.2, 1.0)));
-        stage = stage.child(cursor.children(ring).child(arrow).child(said));
+        let at = ((pointer.x * width) as f32, (pointer.y * height) as f32);
+        stage = stage.child(agent_cursor(app, ink, em, at, view.ring.map(|_| view.clicks), action));
     }
     stage
+}
+
+/// The cursor of an agent gliding to each point it goes to, `at`, with what it does next to it. `ring`: the number of the
+/// click it just made.
+pub fn agent_cursor(app: &Atrium, ink: Color, em: f32, at: (f32, f32), ring: Option<u64>, action: &str) -> El {
+    let ring = ring.map(|click| {
+        let side = 1.87 * em * 1.6;
+        el().key(format!("ring-{click}"))
+            .absolute(-side / 2.0, -side / 2.0)
+            .size(side, side)
+            .radius(side / 2.0)
+            .border(2.0, ink)
+            .transition(Transition::scale(0.19))
+            .transition_motion(Curve::tween(0.6, Easing::EASE_OUT), Curve::tween(0.25, Easing::EASE_OUT))
+    });
+    let arrow = el().absolute(-0.23 * em, -0.23 * em).child(icons::sized(icons::cursor(), 1.4 * em).color(ink));
+    let said = text(action.to_owned()).font(TextStyle::new(0.8 * em, sizes::SEMIBOLD).lh(0.8 * em * sizes::LEADING)).color(Color::WHITE).nowrap();
+    let shade = app.look.theme.colors.shade_2;
+    let said = row().key("action").absolute(1.17 * em + 2.0, 0.93 * em).px(0.44 * em).py(0.12 * em).radius(0.32 * em).fill(ink).shadow(2.0, 8.0, shade).child(said);
+    let cursor = el().key("cursor").absolute(0.0, 0.0).offset(at.0, at.1).offset_motion(Curve::tween(0.45, Easing::cubic(0.3, 0.7, 0.2, 1.0)));
+    cursor.children(ring).child(arrow).child(said)
 }
 
 /// Words in the middle of the page's place, with what can be done about it.

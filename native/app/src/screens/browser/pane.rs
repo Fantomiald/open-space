@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use atrium_core::net::files::attachment;
 use atrium_core::protocol::{AccountsBrowser, BrowserAction, BrowserFormat, BrowserState, ClientMessage, Preferences, Session, TimeFormat};
 use atrium_core::rules::providers::{Capability, provider_can};
+use atrium_core::rules::simulator::SIMULATOR_LANE;
 use atrium_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, accounts_browser_of_lane, accounts_lanes, browser_lanes, shown_lane, testers_at_work, used_accounts_lane};
 use atrium_core::state::workspace::picture::decode;
 use atrium_core::words::{language, t};
@@ -64,6 +65,13 @@ pub(super) struct Lane {
     live: bool,
     /// the one of the user's accounts the session uses
     current: bool,
+}
+
+impl Lane {
+    /// The session's simulator, among its browsers. `acts`: its agent is at work in it.
+    pub fn of_simulator(name: &str, device: &str, acts: bool) -> Self {
+        Self { lane: SIMULATOR_LANE, name: name.to_owned(), title: Some(device.to_owned()), running: true, live: acts, current: false }
+    }
 }
 
 /// The browser of the user's accounts the session uses: its own choice, else the setting's.
