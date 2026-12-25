@@ -22,7 +22,7 @@ use crate::{Atrium, desktop, icons};
 const XCODE: &str = "https://apps.apple.com/app/xcode/id497799835";
 
 /// Words in the middle of the place, `under` them what details them, then the buttons.
-pub(super) fn note(key: &str, words: El, under: Option<El>, buttons: Vec<El>) -> El {
+pub(in crate::screens::simulator) fn note(key: &str, words: El, under: Option<El>, buttons: Vec<El>) -> El {
     let buttons = (!buttons.is_empty()).then(|| row().flex_wrap().justify_center().gap(8.0).pt(6.0).children(buttons));
     let body = col().w_full().items_center().padding(16.0).gap(6.0).child(words).children(under).children(buttons);
     // in the middle while it fits, from its top once it does not
@@ -34,7 +34,7 @@ fn button(key: &str, name: &str) -> Button {
     Button::new(key, name)
 }
 
-pub(super) fn check(app: &Atrium, id: &str, action: SimulatorAction) -> El {
+pub(in crate::screens::simulator) fn check(app: &Atrium, id: &str, action: SimulatorAction) -> El {
     let id = id.to_owned();
     button("simulator-check", t().session.simulator.check)
         .icon(icons::refresh())
@@ -42,19 +42,15 @@ pub(super) fn check(app: &Atrium, id: &str, action: SimulatorAction) -> El {
         .build(&app.look.theme)
 }
 
-/// What to install before a device shows here; none where Android's part draws nothing and Apple's is ready.
-pub(super) fn missing(app: &Atrium, session: &str, lacking: Lacking, cx: &mut Cx<Atrium>) -> Option<El> {
+/// What to install before a device shows here.
+pub(super) fn missing(app: &Atrium, session: &str, lacking: Lacking, cx: &mut Cx<Atrium>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator);
     let support = match lacking {
-        Lacking::Android(_) => match android::missing(app, session, cx) {
-            Some(missing) => return Some(missing),
-            None => app.state.simulators.support(),
-        },
+        Lacking::Android(support) => return android::missing(app, session, &support, cx),
         Lacking::Ios(support) => support,
     };
     let key = "simulator-missing";
-    Some(match support {
-        SimulatorSupport::Ready => return None,
+    match support {
         SimulatorSupport::NoXcode => {
             let store = button("simulator-store", words.app_store).tone(Tone::Primary).on_press(|_: &mut Atrium, tx: &mut Tx| {
                 desktop::files::open_link(XCODE, tx);
@@ -69,7 +65,7 @@ pub(super) fn missing(app: &Atrium, session: &str, lacking: Lacking, cx: &mut Cx
             let browser = browser.on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.set_panel(&of, PanelView::Browser)));
             note(key, empty(icons::desk(), title, Some(text), theme), None, vec![browser.build(theme)])
         }
-    })
+    }
 }
 
 /// No device yet: the one offered, or the app of the folder to launch on it.

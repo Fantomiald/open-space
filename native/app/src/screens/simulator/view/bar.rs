@@ -77,12 +77,15 @@ pub(super) fn device(app: &Atrium, id: &str, simulator: &SimulatorState, setting
     let (theme, words) = (&app.look.theme, &t().session.simulator);
     let drives = can(&app.state.store, "simulator", None);
     let live = simulator.phase == SimulatorPhase::Live;
+    let android = simulator.platform.is_some();
+    let recents = android && is_wide(id, cx);
     let mut tools = row().shrink_by(0.0).gap(2.0).items_center();
     if drives && live {
-        tools = tools.child(android::buttons(app, id, cx));
+        tools = tools.children(android.then(|| android::back(app, id)));
         let of = id.to_owned();
         let home = icon_button("simulator-home", words.home, icons::home()).small();
         tools = tools.child(home.on_press(move |app: &mut Atrium, tx: &mut Tx| press(app, &of, SimulatorAction::Home, tx)).build(theme));
+        tools = tools.children(recents.then(|| android::recents(app, id)));
         if let Some(draft) = draft {
             let (of, draft) = (id.to_owned(), draft.to_owned());
             let shoot = icon_button("simulator-capture", words.capture, icons::capture()).small().disabled(app.simulator.shots.contains_key(id));
@@ -96,7 +99,7 @@ pub(super) fn device(app: &Atrium, id: &str, simulator: &SimulatorState, setting
         tools = tools.child(tune.on_press(move |app: &mut Atrium, tx: &mut Tx| super::show_settings(app, &of, !settings, tx)).build(theme));
         let of = id.to_owned();
         let more = icon_button(format!("simulator-more-{id}"), words.settings.more, icons::more()).small().build(theme);
-        tools = tools.child(menu_under(format!("simulator-more-{id}"), more, move |app| more_menu(app, &of)));
+        tools = tools.child(menu_under(format!("simulator-more-{id}"), more, move |app| more_menu(app, &of, !recents)));
     }
     if drives && simulator.phase == SimulatorPhase::Failed {
         let of = id.to_owned();
@@ -107,8 +110,12 @@ pub(super) fn device(app: &Atrium, id: &str, simulator: &SimulatorState, setting
     view_bar([named, tools], theme)
 }
 
-/// Under this width the version of a device is left out.
+/// Under this width the version of a device is left out, and the open apps of an Android one go to the menu.
 const NARROW: f32 = 416.0;
+
+fn is_wide(id: &str, cx: &mut Cx<Atrium>) -> bool {
+    cx.layout_size(&super::key_of(session_of_simulator(id))).is_none_or(|[width, _]| width > NARROW)
+}
 
 /// The device, and the way to another one.
 fn picked(app: &Atrium, id: &str, simulator: &SimulatorState, opens: bool, cx: &mut Cx<Atrium>) -> El {
@@ -117,8 +124,7 @@ fn picked(app: &Atrium, id: &str, simulator: &SimulatorState, opens: bool, cx: &
     let session = session_of_simulator(id);
     let icon = if simulator.family == DeviceFamily::Ipad { icons::tablet() } else { icons::phone() };
     let small = |icon: El| icons::sized(icon, sizes::ICON_SM).color(c.text_muted);
-    let wide = cx.layout_size(&super::key_of(session)).is_none_or(|[width, _]| width > NARROW);
-    let version = wide.then(|| text(simulator.version.clone()).font(sizes::SMALL).color(c.text_muted).nowrap());
+    let version = is_wide(id, cx).then(|| text(simulator.version.clone()).font(sizes::SMALL).color(c.text_muted).nowrap());
     let name = text(simulator.name.clone()).key("words").font(sizes::LABEL).color(c.text).truncate().shrink();
     let body = row().h(sizes::HEIGHT).min_w(0.0).shrink().px(8.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).child(small(icon)).child(name).children(version);
     if !opens {
@@ -131,8 +137,9 @@ fn picked(app: &Atrium, id: &str, simulator: &SimulatorState, opens: bool, cx: &
     headless::Button::new(body).label(label).on_press(move |app: &mut Atrium, tx: &mut Tx| picker::open(app, &of, tx)).build()
 }
 
-/// What the bar has no room for: the device's other buttons, how to pinch, and turning it off.
-fn more_menu(app: &Atrium, id: &str) -> MenuItems {
+/// What the bar has no room for: the device's other buttons, how to pinch, and turning it off. `apps`: the list of open
+/// apps is not on the bar.
+fn more_menu(app: &Atrium, id: &str, apps: bool) -> MenuItems {
     let (theme, all) = (&app.look.theme, &t().session.simulator);
     let words = &all.settings;
     let mut menu = MenuItems::new(words.more);
@@ -156,7 +163,7 @@ fn more_menu(app: &Atrium, id: &str) -> MenuItems {
         ("louder", words.buttons.volume_up, icons::sound_on(), SimulatorAction::VolumeUp, false),
         ("quieter", words.buttons.volume_down, icons::quieter(), SimulatorAction::VolumeDown, false),
     ];
-    for (key, name, icon, action, closes) in buttons {
+    for (key, name, icon, action, closes) in buttons.into_iter().filter(|(key, ..)| apps || *key != "apps") {
         menu = menu.item(Item::new(name).key(format!("simulator-{key}")).icon(icon).close_on_select(closes).on_select(does(action)));
     }
     if let Some(fold) = &simulator.fold {

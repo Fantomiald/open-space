@@ -16,6 +16,7 @@ use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Ime, TextEdit, Tx, col, el, row, text};
 use rune_kit::headless;
 
+pub(super) use self::notes::{check, note};
 use self::screen::{Seat, Spot};
 use crate::kit::icon_button;
 use crate::screens::composer::r#box as message_box;
@@ -267,8 +268,8 @@ fn inside(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>)
     let drives = can(&app.state.store, "simulator", None);
     let kind = chosen_app(simulators.apps.of(session)).map(|(kind, _)| kind);
     let lacking = missing_for(kind, simulators.support(), simulators.android.support()).filter(|_| simulator.is_none() && drives);
-    if let Some(missing) = lacking.and_then(|lacking| notes::missing(app, &id, lacking, cx)) {
-        return vec![missing];
+    if let Some(lacking) = lacking {
+        return vec![notes::missing(app, &id, lacking, cx)];
     }
     if let Some(picking) = open.picking {
         return vec![picker::view(app, session, picking == Picking::Beside, cx)];

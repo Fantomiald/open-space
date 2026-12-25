@@ -488,8 +488,10 @@ fn a_device_is_searched_for_picked_and_started() {
 #[test]
 fn what_is_missing_is_said() {
     let words = &t().session.simulator;
+    let app = json!({ "a": { "apps": [{ "id": "x", "name": "Notes", "kind": "xcode" }], "chosen": "x", "phase": "idle", "configuration": "Debug", "bundleId": null } });
     for (support, title) in [("notMac", words.not_mac_title), ("intel", words.intel_title), ("noXcode", words.no_xcode_title)] {
-        let mut desk = Desk::new(json!({ "simulatorSupport": support }));
+        // an app of Apple's: Android cannot run it
+        let mut desk = Desk::new(json!({ "simulatorSupport": support, "androidSupport": "ready", "simulatorApps": app }));
         assert!(desk.reads(title), "{support}: {}", desk.rt.accessibility_json());
         if support == "noXcode" {
             desk.tap("simulator-check");
