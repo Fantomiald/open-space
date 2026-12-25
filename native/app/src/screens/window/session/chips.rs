@@ -153,9 +153,6 @@ impl Chip {
                 let help = format!("{counted}. {}", words.changes_title);
                 face("changes", said, help, false).build(parts, theme, move |app, tx| {
                     super::show(app, &owned, if on { PanelView::Thread } else { PanelView::Changes }, tx);
-                    if on && app.session_window.window(&owned).is_some_and(|window| window.width >= super::ROOMY) {
-                        super::close_panel(app, &owned, false, tx);
-                    }
                     open(app, &owned, None, tx);
                 })
             }

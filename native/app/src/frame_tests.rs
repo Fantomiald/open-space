@@ -4,6 +4,7 @@ use crate::{Atrium, app};
 use atrium_core::Part;
 use atrium_core::net::link::{self, Link, News};
 use atrium_core::protocol;
+use atrium_core::state::desk::{self, AddonsPage, SettingsSection};
 use atrium_core::state::store::Connection;
 use atrium_core::words::t;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
@@ -307,5 +308,41 @@ fn closed_and_opened_again_the_window_comes_back_as_it_was_left() {
     let rt = start();
     assert_eq!((rt.state.state.desk.shown().to_vec(), opened(&rt).map(str::to_owned)), left);
     assert_eq!(rt.state.state.desk.ui().project, "/work");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn each_page_takes_the_place_of_the_one_before() {
+    let mut rt = side_by_side();
+    let mut turn = |to: fn(&mut desk::Click)| {
+        rt.update(|app, tx| app.act(tx, to));
+        draw(&mut rt);
+        ["tools", "mods", "pipelines", "settings"].into_iter().filter(|page| rt.find(&format!("page-{page}")).is_some()).collect::<Vec<_>>()
+    };
+    assert_eq!(turn(|desk| desk.open_addons(Some(AddonsPage::Tools))), ["tools"]);
+    assert_eq!(turn(|desk| desk.open_addons(Some(AddonsPage::Mods))), ["mods"]);
+    assert_eq!(turn(|desk| desk.open_teams(true, None)), ["pipelines"]);
+    assert_eq!(turn(|desk| desk.open_settings(true, None, None)), ["settings"]);
+    assert_eq!(turn(|desk| desk.open_settings(false, None, None)), ["pipelines"], "the settings lie over the page, as main's dialog");
+    assert!(turn(|desk| desk.open_addons(None)) == ["pipelines"] && turn(|desk| desk.show("a")) == ["pipelines"], "a session shows beside, behind the page");
+}
+
+#[test]
+fn what_was_left_on_a_view_and_a_section_that_are_no_more_opens_on_the_conversation_and_on_the_devices() {
+    let folder = std::env::temp_dir().join(format!("atrium-old-layout-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("preferences.json"),
+        json!({ "layout": { "columns": [["a"]], "selectedId": "a" }, "view": "agents", "panel": "agents", "panelClosed": false, "settingsSection": "machines" }).to_string(),
+    )
+    .unwrap();
+    let (mut rt, _send) = window(None);
+    rt.update(|app, _| app.remember(&folder));
+    hears(&mut rt, json!({ "t": "hello", "sessions": [session("a")] }));
+    assert!(rt.find("s-a/feed").is_some() && rt.find("work-a").is_none());
+    rt.update(|app, tx| app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Devices), None)));
+    draw(&mut rt);
+    assert!(rt.find("links-machines").is_some(), "the other computers are among the devices");
     let _ = std::fs::remove_dir_all(&folder);
 }

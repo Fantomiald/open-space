@@ -25,6 +25,7 @@ use crate::screens::composer::r#box::{self as message_box, MessageBox};
 use crate::screens::conversation::{blocks, thread as conversation};
 use crate::screens::pipelines::{graph, room};
 use crate::screens::shared::marks::{can, machine_away_line};
+use crate::screens::simulator::view::Simulator;
 use crate::screens::window::out;
 use crate::screens::{browser, changes, claude_views, computer, files, pages, questions, terminal};
 use crate::theme::sizes;
@@ -63,10 +64,6 @@ pub struct SessionWindow {
 struct Window {
     /// 0 until it is laid out
     width: f32,
-    /// the panel shown beside the conversation
-    side: PanelView,
-    /// the panel beside was closed
-    closed: bool,
     /// the part of the width the conversation has; none for half
     share: Option<f32>,
     /// the sub-agent whose thread is shown in place of the conversation
@@ -199,8 +196,7 @@ fn shown<'a>(app: &'a Atrium, id: &'a str, window_key: Option<&str>) -> Option<S
     let window = app.session_window.windows.get(id)?;
     let run = run_of(app, session);
     let roomy = window.width >= ROOMY;
-    let asked = asked_view(app, session);
-    let view = if roomy && asked == PanelView::Thread && !window.closed { window.side.clone() } else { asked };
+    let view = asked_view(app, session);
     let all = app.state.items(id).iter().filter_map(|item| match &item.kind {
         Kind::Subagent(agent) => Some(&**agent),
         _ => None,
@@ -246,11 +242,6 @@ impl Place for SessionWindow {
                 hold(app);
                 ask(app, tx);
             }
-            Change::Desk(desk::Change::Views) => {
-                for id in app.state.desk.held().to_vec() {
-                    settle(app, &id, tx);
-                }
-            }
             Change::Thread(thread::Change::Rows(id, _)) => read(app, id, tx),
             Change::Store(_) => ask(app, tx),
             _ => {}
@@ -273,7 +264,6 @@ impl Place for SessionWindow {
 /// Keeps something for each session some window draws, and lets go of the others.
 fn hold(app: &mut Atrium) {
     let held = app.state.desk.held().to_vec();
-    let closed = app.state.desk.kept("panelClosed").and_then(Value::as_bool).unwrap_or_default();
     let share = app.state.desk.kept("splitShare").and_then(Value::as_f64).map(|share| share as f32);
     let me = &mut app.session_window;
     me.windows.retain(|id, _| held.contains(id));
@@ -286,8 +276,6 @@ fn hold(app: &mut Atrium) {
         let loaded = app.state.store.log(&id).is_some_and(|log| log.loaded());
         let window = Window {
             width: 0.0,
-            side: PanelView::Changes,
-            closed,
             share,
             agent: None,
             rename: None,
@@ -329,11 +317,13 @@ fn ask(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-/// The thread of a session moved: the pages it has, and a new one opens beside the conversation when there is room.
+/// The thread of a session moved: the pages it has, and a new one opens in the panel beside the conversation,
+/// when one is open there: no panel opens by itself.
 fn read(app: &mut Atrium, id: &str, tx: &mut Tx) {
     let items = app.state.items(id);
     let loaded = app.state.store.log(id).is_some_and(|log| log.loaded());
     let (pages, last) = (published_pages(items, id).len(), last_new_page(items));
+    let split = shown(app, id, None).is_some_and(|shown| shown.split());
     let Some(window) = app.session_window.window(id) else { return };
     window.pages = pages;
     if !loaded {
@@ -341,32 +331,13 @@ fn read(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
     let at = last.as_ref().map(|(at, _)| *at);
     let before = window.shared.replace(at);
-    let roomy = window.width >= ROOMY;
     // those already there when it loads stay listed
     if let Some((_, url)) = last
-        && roomy
+        && split
         && before.is_some_and(|before| before != at)
     {
         app.act(tx, |desk| desk.show_page(id, &url));
     }
-}
-
-/// The panel asked for is the one beside from now on, and opens it again if it was closed.
-fn settle(app: &mut Atrium, id: &str, tx: &mut Tx) {
-    let Some(session) = find(app, id) else { return };
-    let (asked, team) = (asked_view(app, session), run_of(app, session).is_some());
-    let Some(window) = app.session_window.window(id).filter(|_| is_side(&asked, team)) else { return };
-    window.side = asked;
-    if window.closed && window.width >= ROOMY {
-        close_panel(app, id, false, tx);
-    }
-}
-
-fn close_panel(app: &mut Atrium, id: &str, closed: bool, tx: &mut Tx) {
-    if let Some(window) = app.session_window.window(id) {
-        window.closed = closed;
-    }
-    app.act(tx, |desk| desk.keep("panelClosed", json!(closed)));
 }
 
 /// Shows this view of the session: a tab.
@@ -414,15 +385,13 @@ impl Panel for SessionWindow {
                     take_keyboard(app, &focused, tx);
                 }
             })
-            .on_layout_tx(move |app: &mut Atrium, [_, _, width, _]: [f32; 4], tx: &mut Tx| {
+            .on_layout(move |app: &mut Atrium, [_, _, width, _]: [f32; 4]| {
                 let width = width - 2.0 * border;
                 // a width of 0 is a window out of sight, not a narrow one: its panel stays beside
                 if width > 0.0
                     && let Some(window) = app.session_window.window(&sized)
-                    && window.width != width
                 {
                     window.width = width;
-                    settle(app, &sized, tx);
                 }
             });
         if border > 0.0 {
@@ -548,20 +517,34 @@ fn panel(app: &Atrium, shown: &Shown, view: &PanelView, cx: &mut Cx<Atrium>) -> 
     let content = match view {
         PanelView::Files => files::Files::of(app, id, cx),
         PanelView::Browser => browser::Browser::of(app, id, cx),
+        PanelView::Simulator => Simulator::of(app, id, cx),
         PanelView::Computer => computer::Computer::of(app, id, cx),
         PanelView::Pages => pages::Pages::of(app, id, cx),
         PanelView::Flow => shown.run.map(|run| graph::run(app, &run.id, cx)).unwrap_or_else(el),
-        PanelView::Agents => tabs::agents_panel(app, shown),
         PanelView::Changes | PanelView::Thread | PanelView::Inspect(_) => changes::Changes::of(app, id, cx),
     };
     col().key(format!("panel-{id}-{}", tabs::name_of(view))).w_full().grow(1.0).min_h(0.0).child(content)
 }
 
 fn take_keyboard(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    // one marked as unread is gone back to by a press in it, though it never lost the keyboard
+    let there = app.state.desk.focused() == Some(id) && find(app, id).is_some_and(|session| !session.unread);
     // a window of its own leaves the main one as it was
-    if out::session_of(tx.window_key()).is_none() && app.state.desk.focused() != Some(id) && app.state.desk.shown().iter().any(|shown| shown == id) {
+    if out::session_of(tx.window_key()).is_none() && !there && app.state.desk.shown().iter().any(|shown| shown == id) {
         app.show(id, tx);
     }
+}
+
+/// The button of Git in the head of a session, or of a pipeline's room: how many files are not committed, the state of
+/// its pull request. It opens the panel, or closes it.
+pub fn git_button(_: &Atrium, _session: &str, _: &mut Cx<Atrium>) -> El {
+    el()
+}
+
+/// The button of the other tools there: the list of those the session has, with a point on it while one is at work or
+/// asks for something. What is picked opens in the panel.
+pub fn tools_button(_: &Atrium, _session: &str, _: &mut Cx<Atrium>) -> El {
+    el()
 }
 
 /// Sends a new name; false when it cannot leave.

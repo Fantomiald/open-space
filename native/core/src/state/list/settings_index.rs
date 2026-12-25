@@ -12,12 +12,12 @@ pub enum SettingsSection {
     Office,
     Sessions,
     Tags,
+    Git,
     Claude,
     Accounts,
     Folders,
     Connections,
     Devices,
-    Machines,
     Keys,
     Usage,
     Shortcuts,
@@ -31,12 +31,12 @@ impl SettingsSection {
         Self::Office,
         Self::Sessions,
         Self::Tags,
+        Self::Git,
         Self::Claude,
         Self::Accounts,
         Self::Folders,
         Self::Connections,
         Self::Devices,
-        Self::Machines,
         Self::Keys,
         Self::Usage,
         Self::Shortcuts,
@@ -51,12 +51,12 @@ impl SettingsSection {
             Self::Office => "office",
             Self::Sessions => "sessions",
             Self::Tags => "tags",
+            Self::Git => "git",
             Self::Claude => "claude",
             Self::Accounts => "accounts",
             Self::Folders => "folders",
             Self::Connections => "connections",
             Self::Devices => "devices",
-            Self::Machines => "machines",
             Self::Keys => "keys",
             Self::Usage => "usage",
             Self::Shortcuts => "shortcuts",
@@ -258,15 +258,14 @@ pub fn row_shown(scope: Option<&DeviceScope>, row: &str) -> bool {
 
 /// The sections this window shows: those with a row it shows, or, without rows, whose messages it may send.
 pub fn sections_shown(scope: Option<&DeviceScope>, sections: &[SettingsSection]) -> Vec<SettingsSection> {
-    use SettingsSection::{Accounts, Devices, Keys, Logs, Machines, Shortcuts, Usage};
+    use SettingsSection::{Accounts, Devices, Git, Keys, Logs, Shortcuts, Usage};
     sections
         .iter()
         .copied()
         .filter(|&section| {
             let need = match section {
-                // the machines this computer drives: never from a phone, full access or not (server/device-scope.ts)
-                Machines => return !is_device(scope),
-                Accounts | Shortcuts => Need::Desktop,
+                // no phone changes how the commits are written
+                Git | Accounts | Shortcuts => Need::Desktop,
                 Devices => Need::Send("deviceOffer"),
                 Keys => Need::Send("saveKey"),
                 Usage => Need::Send("costs"),
@@ -295,10 +294,10 @@ pub struct SettingEntry {
 /// The rows and the sections without rows, with the words they answer to (their title, hint and section); those this
 /// window shows, on a Mac (`mac`) or on Windows (`windows`).
 pub fn setting_entries(scope: Option<&DeviceScope>, mac: bool, windows: bool) -> Vec<SettingEntry> {
-    use SettingsSection::{Devices, Keys, Logs, Machines, Shortcuts, Usage};
+    use SettingsSection::{Devices, Keys, Logs, Shortcuts, Usage};
     let words = &t().settings.prefs;
     let name = |section: SettingsSection| words.sections.get(section.key()).unwrap_or_default();
-    let whole = sections_shown(scope, &[Devices, Machines, Keys, Usage, Shortcuts, Logs]).into_iter().map(|section| {
+    let whole = sections_shown(scope, &[Devices, Keys, Usage, Shortcuts, Logs]).into_iter().map(|section| {
         let intro = words.intros.get(section.key()).unwrap_or_default();
         let mut found_by = format!("{intro} {}", words.keywords.get(section.key()).unwrap_or_default());
         if section == Logs {

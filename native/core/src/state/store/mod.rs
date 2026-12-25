@@ -282,16 +282,18 @@ impl Store {
         }
     }
 
-    /// The user is looking at this session: what it shows now is no longer news. `here`: they are at the computer.
-    pub(super) fn mark_seen(&mut self, id: &str, here: bool, effects: &mut Effects) {
+    /// The user is looking at this session: what it shows now is no longer news. `here`: they are at the computer;
+    /// `opened`: they just went to it, which is what one marked as unread waits for.
+    pub(super) fn mark_seen(&mut self, id: &str, here: bool, opened: bool, effects: &mut Effects) {
         let Some(session) = self.sessions.iter().find(|session| session.id == id) else { return };
-        if !here || self.seen.get(id).copied().unwrap_or(0) >= session.last_seq {
+        let seen = if session.unread { !opened } else { self.seen.get(id).copied().unwrap_or(0) >= session.last_seq };
+        if !here || seen {
             return;
         }
         self.seen.insert(id.to_owned(), session.last_seq);
         effects.changed(Change::Seen);
         // the user's other screens count it as seen too
-        if session.seen_seq.unwrap_or(0) < session.last_seq {
+        if session.unread || session.seen_seq.unwrap_or(0) < session.last_seq {
             effects.send.push(json!({ "t": "seen", "sessionId": id, "seq": session.last_seq }));
         }
     }

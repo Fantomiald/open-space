@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::ToastKind;
-use super::{Change as Desk, PanelView, TeamView, View};
-use crate::protocol::{ClientMessage, InspectView, LogSource, PermissionDecision, SessionExtras, SessionOptions, parse};
+use super::{AddonsPage, Change as Desk, PanelView, TeamView, View};
+use crate::protocol::{ClientMessage, InspectView, LogSource, ModEnvValue, PermissionDecision, SessionExtras, SessionOptions, parse};
+use crate::rules::simulator::SIMULATOR_LANE;
 use crate::state::layout::Rect;
 use crate::state::layout::out::OutTarget;
 use crate::state::layout::stack::{Beside, DropSlot};
@@ -173,7 +174,7 @@ fn a_run_shown_alone_is_on_its_group_and_a_session_out_stays_out() {
     let mut state = run();
     state.act(|desk| desk.select(Some("other")));
     state.act(|desk| desk.show("dev"));
-    state.act(|desk| desk.team_tab("run", "dev", Some("dev"), "lead"));
+    state.act(|desk| desk.team_tab("run", "lead", Some("lead"), "lead"));
     assert_eq!(state.desk.ui().team_view("run"), TeamView::Agent);
     state.act(|desk| desk.show_alone("lead"));
     assert_eq!((shown(&state), state.desk.ui().team_view("run")), (vec!["lead"], TeamView::Salon));
@@ -255,6 +256,7 @@ fn escape_is_the_sessions_only_while_nothing_lies_over_it() {
     assert!(!reaches(|desk| desk.open_automata(true, None, None, false)));
     assert!(!reaches(|desk| desk.open_teams(true, None)));
     assert!(!reaches(|desk| desk.open_recap(true)));
+    assert!(!reaches(|desk| desk.open_addons(Some(AddonsPage::Tools))));
     assert!(!reaches(|desk| desk.open_mod_page(Some("m"))));
     assert!(!reaches(|desk| desk.open_settings(true, None, None)));
 }
@@ -1014,4 +1016,281 @@ fn the_branches_of_a_machine_are_asked_of_it() {
     assert!(sent(&effects, "branches")[0].get("machine").is_none());
     state.act(|desk| desk.open_branches(None, None));
     assert_eq!(state.desk.ui().branches_for, None);
+}
+
+/// The page that lies over the sessions.
+fn page(state: &State) -> &'static str {
+    let ui = state.desk.ui();
+    let pages = [
+        (ui.mod_page.is_some(), "mod"),
+        (ui.view == View::Dashboards, "dashboards"),
+        (ui.addons == Some(AddonsPage::Tools), "tools"),
+        (ui.addons == Some(AddonsPage::Mods), "mods"),
+        (ui.automata_open, "automations"),
+        (ui.teams_open, "pipelines"),
+        (ui.recap_open, "recap"),
+    ];
+    let shown: Vec<&str> = pages.iter().filter(|(open, _)| *open).map(|(_, name)| *name).collect();
+    assert!(shown.len() < 2, "{shown:?} at once");
+    shown.first().copied().unwrap_or("sessions")
+}
+
+/// Opens one of the pages by its name, as its button does.
+fn turn(desk: &mut super::Click, to: &str) {
+    match to {
+        "mod" => desk.open_mod_page(Some("clock")),
+        "dashboards" => desk.set_view(View::Dashboards),
+        "tools" => desk.open_addons(Some(AddonsPage::Tools)),
+        "mods" => desk.open_addons(Some(AddonsPage::Mods)),
+        "automations" => desk.open_automata(true, None, None, false),
+        "pipelines" => desk.open_teams(true, None),
+        "recap" => desk.open_recap(true),
+        _ => desk.set_view(View::Focus),
+    }
+}
+
+#[test]
+fn each_page_closes_the_one_before() {
+    let all = ["mod", "dashboards", "tools", "mods", "automations", "pipelines", "recap", "sessions"];
+    for before in all {
+        for after in all {
+            let mut state = greeted(&["a"]);
+            state.act(|desk| turn(desk, before));
+            state.act(|desk| turn(desk, after));
+            assert_eq!(page(&state), after, "over {before}");
+        }
+    }
+}
+
+#[test]
+fn a_session_shown_or_asked_for_closes_the_page_of_the_tools() {
+    for act in [
+        |desk: &mut super::Click| desk.show("a"),
+        |desk: &mut super::Click| desk.show_alone("a"),
+        |desk: &mut super::Click| desk.open_new_session(Some(super::NewSessionDraft::default())),
+    ] {
+        let mut state = greeted(&["a", "b"]);
+        state.act(|desk| desk.open_addons(Some(AddonsPage::Tools)));
+        state.act(act);
+        assert_eq!(page(&state), "sessions");
+    }
+}
+
+#[test]
+fn a_new_session_asked_for_from_the_dashboards_leaves_them_and_the_sessions_open() {
+    let mut state = greeted(&["a"]);
+    state.act(|desk| desk.set_view(View::Dashboards));
+    state.act(|desk| desk.open_new_session(Some(super::NewSessionDraft::default())));
+    assert!(state.desk.ui().launcher_open && state.desk.ui().view == View::Focus);
+    assert_eq!(shown(&state), ["a"]);
+}
+
+#[test]
+fn the_recap_gives_the_page_of_the_mods_back() {
+    let mut state = greeted(&["a"]);
+    state.act(|desk| desk.open_addons(Some(AddonsPage::Mods)));
+    state.act(|desk| desk.open_recap(true));
+    state.act(|desk| desk.open_recap(false));
+    assert_eq!(page(&state), "mods");
+    state.act(|desk| desk.open_addons(None));
+    assert_eq!(page(&state), "sessions");
+}
+
+/// keeps the open session marked as unread until the user goes back to it
+#[test]
+fn a_session_marked_as_unread_stays_so_until_the_user_goes_to_it() {
+    let mut state = greeted(&["mac"]);
+    assert_eq!(state.store.seen().get("mac"), Some(&5));
+    let marked = with(with(session("mac"), "seenSeq", json!(5)), "unread", json!(true));
+    let effects = hear(&mut state, json!({ "t": "session", "session": marked }));
+    assert!(sent(&effects, "seen").is_empty());
+    assert!(state.mark_seen("mac", true).send.is_empty());
+    let ((), effects) = state.act(|desk| desk.focus("mac"));
+    assert_eq!(sent(&effects, "seen"), [&json!({ "t": "seen", "sessionId": "mac", "seq": 5 })]);
+}
+
+#[test]
+fn a_session_marked_as_unread_is_not_seen_by_the_window_that_comes_back_with_it() {
+    let mut state = restored([("layout", json!({ "columns": [["a"]], "selectedId": "a" })), ("seen", json!({ "a": 5 }))]);
+    let effects = hear(&mut state, hello(&[with(session("a"), "unread", json!(true))]));
+    assert_eq!((state.opened(), sent(&effects, "seen").len()), (Some("a"), 0));
+}
+
+/// shows an agent in the window taken out, then the group conversation again
+#[test]
+fn a_window_taken_out_goes_to_an_agent_and_back_to_the_group() {
+    let mut state = run();
+    state.act(|desk| desk.select(Some("other")));
+    state.act(|desk| desk.note_out("session:lead", true));
+    let columns = state.desk.ui().columns.clone();
+    state.act(|desk| desk.team_tab_alone("run", "lead", Some("dev"), "lead"));
+    let ui = state.desk.ui();
+    assert_eq!((ui.alone("lead"), ui.team_view("run")), ("dev", TeamView::Agent));
+    assert_eq!(state.desk.held(), ["other", "dev"], "the conversation it shows is followed");
+    state.act(|desk| desk.team_tab_alone("run", "lead", None, "lead"));
+    let ui = state.desk.ui();
+    assert_eq!((ui.alone("lead"), ui.team_view("run")), ("lead", TeamView::Salon));
+    assert_eq!((&ui.columns, state.opened()), (&columns, Some("other")), "the main window is left as it is");
+}
+
+#[test]
+fn a_window_taken_out_shows_its_own_session_once_the_agent_is_gone_or_it_was_closed() {
+    let on_dev = || {
+        let mut state = run();
+        state.act(|desk| desk.note_out("session:lead", true));
+        state.act(|desk| desk.team_tab_alone("run", "lead", Some("dev"), "lead"));
+        state
+    };
+    let mut state = on_dev();
+    hear(&mut state, json!({ "t": "forgotten", "sessionId": "dev" }));
+    assert_eq!(state.desk.ui().alone("lead"), "lead");
+    let mut state = on_dev();
+    state.act(|desk| desk.note_out("session:lead", false));
+    assert_eq!(state.desk.ui().alone("lead"), "lead");
+    // a window that is not out shows nothing
+    state.act(|desk| desk.team_tab_alone("run", "lead", Some("dev"), "lead"));
+    assert_eq!(state.desk.ui().alone("lead"), "lead");
+}
+
+/// opens the group conversation on its lead, whichever of its agents asked for it
+#[test]
+fn a_group_opens_on_its_lead_whichever_agent_asked() {
+    for ask in [|desk: &mut super::Click| desk.show("dev"), |desk: &mut super::Click| desk.show_alone("dev")] {
+        let mut state = run();
+        state.act(|desk| desk.select(None));
+        state.act(ask);
+        assert_eq!(shown(&state), ["lead"]);
+    }
+}
+
+#[test]
+fn a_simulator_floats_goes_back_to_its_tab_and_leaves_with_its_device() {
+    let mut state = greeted(&["a"]);
+    state.act(|desk| desk.show_panel(PanelView::Simulator));
+    state.act(|desk| desk.open_pip("a", SIMULATOR_LANE));
+    assert_eq!(state.desk.ui().panel("a"), PanelView::Thread, "it left its panel");
+    state.act(|desk| desk.dock_pip());
+    assert_eq!((state.desk.ui().panel("a"), state.desk.ui().lanes.get("a")), (PanelView::Simulator, None));
+    state.act(|desk| desk.open_pip("a", SIMULATOR_LANE));
+    hear(&mut state, json!({ "t": "simulator", "sessionId": "b", "simulator": null }));
+    assert!(state.desk.ui().pip.is_some());
+    hear(&mut state, json!({ "t": "simulator", "sessionId": "a", "simulator": null }));
+    assert!(state.desk.ui().pip.is_none());
+    // it does not outlive the server
+    state.act(|desk| desk.open_pip("a", SIMULATOR_LANE));
+    let mut told = hello(&[session("a")]);
+    told["simulators"] = json!({ "a": {} });
+    hear(&mut state, told);
+    assert!(state.desk.ui().pip.is_some());
+    hear(&mut state, hello(&[session("a")]));
+    assert!(state.desk.ui().pip.is_none());
+}
+
+#[test]
+fn a_simulator_closed_does_not_keep_a_testers_page_from_floating() {
+    let mut state = State::default();
+    hear(&mut state, hello(&[with(session("a"), "state", json!("work"))]));
+    state.act(|desk| desk.open_pip("a", SIMULATOR_LANE));
+    state.act(|desk| desk.dismiss_pip());
+    hear(&mut state, json!({ "t": "browser", "sessionId": "a", "lane": 1, "browser": { "tabs": [{ "id": "1", "url": "https://example.com/", "title": "" }], "active": "1" } }));
+    assert_eq!(state.desk.ui().pip.as_ref().map(|pip| pip.lane), Some(1));
+}
+
+#[test]
+fn the_hidden_list_and_the_tabs_come_back() {
+    let mut state = greeted(&["a"]);
+    let ((), effects) = state.act(|desk| desk.hide_list(true));
+    assert_eq!(effects.changes, [Change::Desk(Desk::List), Change::Desk(Desk::Keep("listHidden".into()))]);
+    assert_eq!(state.remembered("listHidden"), json!(true));
+    let kept = json!({ "on": true, "groups": [["a"]], "previews": [], "closed": ["b"], "after": { "b": null }, "folded": [], "visited": { "a": 3.0 } });
+    let state = restored([("listHidden", json!(true)), ("tabs", kept.clone())]);
+    assert!(state.desk.ui().list_hidden && state.desk.tabs().on);
+    assert_eq!(state.remembered("tabs"), kept);
+    // whatever it holds
+    let state = restored([("listHidden", json!("yes")), ("tabs", json!([3]))]);
+    assert!(!state.desk.ui().list_hidden && !state.desk.tabs().on);
+}
+
+#[test]
+fn a_view_that_no_longer_is_opens_on_the_conversation() {
+    let mut state =
+        restored([("view", json!("agents")), ("layout", json!({ "columns": [["a"]], "selectedId": "a" })), ("panelClosed", json!(false)), ("settingsSection", json!("machines"))]);
+    hear(&mut state, hello(&[session("a")]));
+    assert_eq!((page(&state), state.desk.ui().panel("a")), ("sessions", PanelView::Thread));
+}
+
+fn a_mod(id: &str, entry: Option<&str>) -> Value {
+    json!({ "id": id, "name": id, "catalog": entry.map(|entry| json!({ "id": entry, "version": 1 })) })
+}
+
+#[test]
+fn a_mod_described_on_its_page_is_made_without_opening() {
+    let mut state = greeted(&["a"]);
+    let (asked, effects) = state.act(|desk| desk.describe_mod("a clock"));
+    assert!(asked);
+    assert_eq!(effects.send, [json!({ "t": "createMod", "text": "a clock", "background": true })]);
+    hear(&mut state, json!({ "t": "modCreated", "id": "clock", "sessionId": "s" }));
+    let ui = state.desk.ui();
+    assert_eq!((ui.mods_asked, &ui.open_mods[..], &ui.mods_in_making[..]), (0, &[][..], &["clock".to_owned()][..]));
+}
+
+#[test]
+fn a_mod_installed_for_the_dashboard_is_put_there_and_an_error_ends_the_wait() {
+    let mut state = greeted(&["a"]);
+    state.act(|desk| desk.install_mod("weather", true));
+    state.act(|desk| desk.install_mod("pulls", false));
+    hear(&mut state, json!({ "t": "mods", "mods": [a_mod("m1", Some("weather"))] }));
+    let ui = state.desk.ui();
+    assert_eq!((ui.made_here.as_deref(), &ui.mods_installing[..]), (Some("m1"), &["pulls".to_owned()][..]));
+    hear(&mut state, json!({ "t": "toast", "kind": "error", "text": "No room" }));
+    assert!(state.desk.ui().mods_installing.is_empty());
+}
+
+#[test]
+fn one_more_copy_of_a_mod_opens_beside_it() {
+    let mut state = greeted(&["a"]);
+    hear(&mut state, json!({ "t": "mods", "mods": [a_mod("m1", Some("pulls"))] }));
+    state.act(|desk| desk.open_mod_page(Some("m1")));
+    let ((), effects) = state.act(|desk| desk.install_beside("m1"));
+    assert_eq!(effects.send, [json!({ "t": "installMod", "entry": "pulls", "another": true })]);
+    hear(&mut state, json!({ "t": "mods", "mods": [a_mod("m1", Some("pulls")), a_mod("m2", Some("pulls"))] }));
+    let ui = state.desk.ui();
+    assert_eq!((ui.mod_page.as_deref(), &ui.open_mods[..]), (None, &["m1".to_owned(), "m2".to_owned()][..]));
+}
+
+#[test]
+fn a_mod_is_connected_with_values_or_an_account_and_each_counts() {
+    let mut state = greeted(&["a"]);
+    state.act(|desk| desk.open_mod_connect(Some("m1")));
+    assert_eq!(state.desk.ui().mod_connecting.as_deref(), Some("m1"));
+    let (_, effects) = state.act(|desk| desk.connect_mod("m1", vec![ModEnvValue { name: "TOKEN".into(), value: "made-up".to_owned().into() }]));
+    assert_eq!(effects.send, [json!({ "t": "connectMod", "id": "m1", "env": [{ "name": "TOKEN", "value": "made-up" }] })]);
+    let (_, effects) = state.act(|desk| desk.give_connection("m1", "c1"));
+    assert_eq!(effects.send, [json!({ "t": "connectMod", "id": "m1", "connection": "c1" })]);
+    assert_eq!(state.desk.ui().mod_connections, 2);
+    state.lost();
+    assert!(!state.act(|desk| desk.give_connection("m1", "c1")).0);
+    assert_eq!(state.desk.ui().mod_connections, 2, "it did not leave");
+}
+
+#[test]
+fn what_did_not_reach_a_machine_is_given_back_once() {
+    let mut state = greeted(&["a"]);
+    let toast = |text: &str| json!({ "t": "toast", "kind": "error", "text": "Not sent", "back": [{ "sessionId": "a", "text": text }] });
+    hear(&mut state, toast("one"));
+    let effects = hear(&mut state, toast("two"));
+    assert!(effects.changes.contains(&Change::Desk(Desk::Returned("a".into()))));
+    assert!(!format!("{:?}", state.desk.ui()).contains("two"), "the user's words are in no log");
+    assert_eq!(state.act(|desk| desk.take_back("a")).0.as_deref(), Some("one\ntwo"));
+    assert_eq!(state.act(|desk| desk.take_back("a")).0, None);
+}
+
+#[test]
+fn a_fork_is_awaited_as_a_new_session() {
+    let mut state = greeted(&["a"]);
+    let (sent, effects) = state.act(|desk| desk.fork("a", Some(3)));
+    assert!(sent && state.desk.ui().awaiting_new);
+    assert_eq!(effects.send, [json!({ "t": "fork", "sessionId": "a", "before": 3 })]);
+    hear(&mut state, json!({ "t": "session", "session": session("b") }));
+    assert_eq!(state.opened(), Some("b"));
 }

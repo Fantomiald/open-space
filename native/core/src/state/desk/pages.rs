@@ -6,10 +6,16 @@ use serde_json::{Value, json};
 use super::super::layout::docking::mod_slot;
 use super::super::layout::out::{OutTarget, out_key, parse_out};
 use super::super::layout::stack::{self, FOCUS_TILING as TILING};
-use super::{Change, Click, NewSessionDraft, PanelView, PipTarget, RuleDraft, SettingsSection, View};
-use crate::protocol::{ClientMessage, Preferences, Session, SessionExtras, SessionOptions};
+use super::{AddonsPage, Beside, Change, Click, NewSessionDraft, PanelView, PipTarget, RuleDraft, SettingsSection, UnderRecap, View};
+use crate::protocol::{ClientMessage, ModEnvValue, Preferences, Session, SessionExtras, SessionOptions};
+use crate::rules::simulator::SIMULATOR_LANE;
 use crate::state::store::scope;
 use crate::state::workspace::mods::{self, ModOpening, ModPlacement, ModStep};
+
+/// The panel a floating picture comes from and goes back to.
+fn view_of_lane(lane: u64) -> PanelView {
+    if lane == SIMULATOR_LANE { PanelView::Simulator } else { PanelView::Browser }
+}
 
 impl Click<'_> {
     pub(super) fn session(&self, id: &str) -> Option<&Session> {
@@ -56,14 +62,14 @@ impl Click<'_> {
         self.changed(Change::Dialogs);
     }
 
-    /// The browser floating over the sessions.
+    /// The browser, or the simulator, floating over the sessions.
     pub fn open_pip(&mut self, session: &str, lane: u64) {
         // out in a window of its own already, where it shows
         if self.is_out(&format!("browser:{session}:{lane}")) {
             return;
         }
         // the browser leaves the panel that showed it; the one with the keyboard keeps its other tabs
-        if self.desk.focused.as_deref() != Some(session) || self.desk.ui.panel(session) == PanelView::Browser {
+        if self.desk.focused.as_deref() != Some(session) || self.desk.ui.panel(session) == view_of_lane(lane) {
             self.set_panel(session, PanelView::Thread);
         }
         self.desk.pip_dismissed.retain(|dismissed| dismissed != session);
@@ -79,14 +85,15 @@ impl Click<'_> {
 
     /// Closed by the user: it does not come back by itself while that session's turn goes on.
     pub fn dismiss_pip(&mut self) {
-        if let Some(pip) = &self.desk.ui.pip {
+        // a simulator never comes by itself
+        if let Some(pip) = self.desk.ui.pip.as_ref().filter(|pip| pip.lane != SIMULATOR_LANE) {
             self.desk.pip_dismissed.retain(|dismissed| *dismissed != pip.session_id);
             self.desk.pip_dismissed.push(pip.session_id.clone());
         }
         self.close_pip();
     }
 
-    /// Puts the floating browser back in its session's window.
+    /// Puts the floating picture back in its session's window.
     pub fn dock_pip(&mut self) {
         let Some(PipTarget { session_id, lane }) = self.desk.ui.pip.clone() else { return };
         self.close_pip();
@@ -94,8 +101,10 @@ impl Click<'_> {
             return;
         }
         self.show(&session_id);
-        self.show_lane(&session_id, lane);
-        self.set_panel(&session_id, PanelView::Browser);
+        if lane != SIMULATOR_LANE {
+            self.show_lane(&session_id, lane);
+        }
+        self.set_panel(&session_id, view_of_lane(lane));
     }
 
     /// Takes a window out into one of its own, or brings that one forward. It leaves here once it says it is out.
@@ -108,6 +117,8 @@ impl Click<'_> {
         self.desk.ui.out.retain(|other| other != key);
         if out {
             self.desk.ui.out.push(key.to_owned());
+        } else if let Some(OutTarget::Session { session_id }) = parse_out(key) {
+            self.desk.ui.alone.remove(&session_id);
         }
         self.changed(Change::Out);
         match parse_out(key).filter(|_| out) {
@@ -137,6 +148,7 @@ impl Click<'_> {
         self.close_recap_page();
         self.desk.ui.automata_open = false;
         self.desk.ui.teams_open = false;
+        self.close_addons();
         if self.desk.ui.mod_page.is_some() {
             self.open_mod_page(None);
         }
@@ -225,6 +237,7 @@ impl Click<'_> {
         if open {
             self.leave_mod_page_and_dashboards();
             self.desk.ui.teams_open = false;
+            self.desk.ui.addons = None;
             self.close_recap_page();
         }
         let run = run.filter(|_| open);
@@ -266,10 +279,10 @@ impl Click<'_> {
         }
         ui.recap_open = open;
         if open {
-            self.desk.under_recap = Some((ui.view, ui.automata_open, ui.teams_open));
-            (ui.view, ui.automata_open, ui.teams_open) = (View::Focus, false, false);
+            self.desk.under_recap = Some(UnderRecap { view: ui.view, automata: ui.automata_open, teams: ui.teams_open, addons: ui.addons });
+            (ui.view, ui.automata_open, ui.teams_open, ui.addons) = (View::Focus, false, false, None);
         } else if let Some(under) = self.desk.under_recap.take() {
-            (ui.view, ui.automata_open, ui.teams_open) = under;
+            (ui.view, ui.automata_open, ui.teams_open, ui.addons) = (under.view, under.automata, under.teams, under.addons);
         }
         self.changed(Change::Pages);
         if !open && let Some(focused) = self.desk.focused.clone() {
@@ -282,6 +295,7 @@ impl Click<'_> {
         if open {
             self.leave_mod_page_and_dashboards();
             self.desk.ui.automata_open = false;
+            self.desk.ui.addons = None;
             self.close_recap_page();
         }
         self.desk.ui.teams_open = open;
@@ -293,6 +307,60 @@ impl Click<'_> {
     pub fn ask_team_launch(&mut self, team: &str, now: f64) {
         self.open_teams(true, Some(team));
         self.desk.ui.team_ask = Some((team.to_owned(), now));
+    }
+
+    /// The page of the tools or of the mods, in the place of any other (none closes it).
+    pub fn open_addons(&mut self, page: Option<AddonsPage>) {
+        if page.is_some() {
+            self.leave_mod_page_and_dashboards();
+            self.desk.ui.automata_open = false;
+            self.desk.ui.teams_open = false;
+            self.close_recap_page();
+        }
+        self.desk.ui.addons = page;
+        self.desk.ui.mod_settings = None;
+        self.changed(Change::Pages);
+    }
+
+    fn close_addons(&mut self) {
+        self.desk.ui.addons = None;
+        // the panel of the mods lies over any view, with the settings it shows
+        if !self.desk.ui.mods_open {
+            self.desk.ui.mod_settings = None;
+        }
+    }
+
+    /// Hides the list of sessions, or shows it again.
+    pub fn hide_list(&mut self, hidden: bool) {
+        if self.desk.ui.list_hidden != hidden {
+            self.desk.ui.list_hidden = hidden;
+            self.changed(Change::List);
+        }
+    }
+
+    /// The dialog that connects a mod to its service (none closes it).
+    pub fn open_mod_connect(&mut self, id: Option<&str>) {
+        self.desk.ui.mod_connecting = id.map(str::to_owned);
+        self.changed(Change::Dialogs);
+    }
+
+    /// Connects a mod with the values it asks for.
+    pub fn connect_mod(&mut self, id: &str, env: Vec<ModEnvValue>) -> bool {
+        self.connected(&ClientMessage::ConnectMod { id: id.to_owned(), env: Some(env), connection: None })
+    }
+
+    /// Connects a mod with an account of the Tools page.
+    pub fn give_connection(&mut self, id: &str, connection: &str) -> bool {
+        self.connected(&ClientMessage::ConnectMod { id: id.to_owned(), env: None, connection: Some(connection.to_owned()) })
+    }
+
+    fn connected(&mut self, message: &ClientMessage) -> bool {
+        let sent = self.send(message);
+        if sent {
+            self.desk.ui.mod_connections += 1;
+            self.changed(Change::Mods);
+        }
+        sent
     }
 
     pub fn open_mods_panel(&mut self, open: bool) {
@@ -391,6 +459,38 @@ impl Click<'_> {
         true
     }
 
+    /// Asks for a new mod from the page of the mods, where it shows as it is made.
+    pub fn describe_mod(&mut self, request: &str) -> bool {
+        let sent = self.send(&ClientMessage::CreateMod { text: request.to_owned(), background: true });
+        if sent {
+            self.desk.ui.mods_asked += 1;
+            self.changed(Change::Mods);
+        }
+        sent
+    }
+
+    /// Installs a mod of the catalogue; `here`: the dashboard shown takes it once it is there.
+    pub fn install_mod(&mut self, entry: &str, here: bool) {
+        if !self.send(&ClientMessage::InstallMod { entry: entry.to_owned(), another: false }) {
+            return;
+        }
+        self.desk.ui.mods_installing.push(entry.to_owned());
+        if here {
+            self.desk.install_here = Some(entry.to_owned());
+        }
+        self.changed(Change::Mods);
+    }
+
+    /// One more copy of an installed mod, for another account; once it is there it opens beside `id`.
+    pub fn install_beside(&mut self, id: &str) {
+        let mods = self.store.mods();
+        let Some(entry) = mods.iter().find(|found| found.id == id).and_then(|found| found.catalog.as_ref()).map(|origin| origin.id.clone()) else { return };
+        let known = mods.iter().map(|found| found.id.clone()).collect();
+        if self.send(&ClientMessage::InstallMod { entry: entry.clone(), another: true }) {
+            self.desk.beside_of = Some(Beside { id: id.to_owned(), entry, known });
+        }
+    }
+
     /// The mod made for a place has been put there.
     pub fn placed_here(&mut self) {
         self.desk.ui.made_here = None;
@@ -439,6 +539,7 @@ impl Click<'_> {
         let Some(folder) = self.store.mods().iter().find(|found| found.id == id).map(|found| found.folder.clone()) else { return };
         self.desk.ui.mods_open = false;
         self.changed(Change::Dialogs);
+        self.set_view(View::Focus);
         let working = self.store.sessions().iter().find(|session| session.machine.is_none() && session.cwd == folder).map(|session| session.id.clone());
         if let Some(session) = working {
             self.show(&session);
@@ -456,7 +557,8 @@ impl Click<'_> {
     /// The launcher shows when no session is open: a draft closes the open one and goes to the launcher's field. In
     /// focus mode the open ones stay, and the launcher opens beside them.
     pub fn open_new_session(&mut self, draft: Option<NewSessionDraft>) {
-        if draft.is_some() && (self.desk.ui.recap_open || self.desk.ui.mod_page.is_some()) {
+        let ui = &self.desk.ui;
+        if draft.is_some() && (ui.recap_open || ui.mod_page.is_some() || ui.addons.is_some() || ui.view != View::Focus) {
             self.set_view(View::Focus);
         }
         if draft.is_some() {

@@ -126,9 +126,9 @@ fn put(app: &mut Atrium, id: &str, mode: Mode, name: &str, tx: &mut Tx) {
 
 /// The section of the settings that has these rows, while it is shown.
 fn shown(app: &Atrium) -> Option<SettingsSection> {
-    use SettingsSection::{Connections, Devices, Keys, Machines};
+    use SettingsSection::{Connections, Devices, Keys};
     let ui = app.state.desk.ui();
-    Some(ui.settings_section).filter(|section| ui.settings_open && [Connections, Devices, Keys, Machines].contains(section))
+    Some(ui.settings_section).filter(|section| ui.settings_open && [Connections, Devices, Keys].contains(section))
 }
 
 impl Place for Links {

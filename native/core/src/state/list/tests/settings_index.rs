@@ -4,7 +4,7 @@ use serde_json::json;
 
 use super::read;
 use crate::protocol::DeviceScope;
-use crate::state::list::settings_index::SettingsSection::{self, About, General, Machines, Office, Usage};
+use crate::state::list::settings_index::SettingsSection::{self, About, Devices, General, Office, Usage};
 use crate::state::list::settings_index::*;
 
 /// What `deviceScope` (server/device-scope.ts) gives a linked phone with every permission but full access: of its
@@ -41,30 +41,22 @@ fn a_linked_phone_shows_general_appearance_usage_and_about() {
     assert_eq!(shown(Some(&everything())), [General, Office, Usage, About]);
 }
 
-/// are every section with full access, as on the computer but Machines, and its notifications row is still shown
+/// are every section with full access, as on the computer, and its notifications row is still shown
 #[test]
-fn a_phone_with_full_access_shows_every_section_but_machines() {
+fn a_phone_with_full_access_shows_every_section() {
     let full = full();
-    let mut computer = shown(None);
-    computer.retain(|&section| section != Machines);
-    assert_eq!(shown(Some(&full)), computer);
+    assert_eq!(shown(Some(&full)), shown(None));
+    assert_eq!(shown(None), SettingsSection::ALL);
     assert!(row_shown(Some(&full), "pushPhone"));
     assert!(!row_shown(None, "pushPhone"));
 }
 
-/// is on a browser of this computer, found by the search there, and on no phone: the server takes these messages from none
+/// is found by the words of another computer to drive
 #[test]
-fn the_machines_section_is_on_the_computer_only() {
-    let full = full();
-    let found = |scope| {
-        setting_entries(scope, true, false)
-            .iter()
-            .any(|entry| entry.section == Machines && ["ssh", "server", "vps", "serveur"].iter().any(|word| entry.words.to_lowercase().contains(word)))
-    };
-    assert!(shown(None).contains(&Machines));
-    assert!(found(None));
-    assert!(!shown(Some(&full)).contains(&Machines));
-    assert!(!found(Some(&full)));
+fn the_devices_are_found_by_the_words_of_another_computer() {
+    let entries = setting_entries(None, true, false);
+    let devices = entries.iter().find(|entry| entry.section == Devices).expect("the devices");
+    assert!(["ssh", "server", "vps"].iter().any(|word| devices.words.to_lowercase().contains(word)), "{}", devices.words);
 }
 
 /// is a row of Sessions, shown where the setting may be changed
@@ -111,5 +103,5 @@ fn every_row_has_its_words_and_those_of_claude_code_are_found_by_config() {
     let windows = setting_entries(None, false, true);
     assert!(of("dockApp", &windows).is_none() && of("terminal", &windows).is_some());
     // the sections without rows come first
-    assert_eq!(entries.iter().take(6).map(|entry| entry.row).collect::<Vec<_>>(), ["devices", "machines", "keys", "usage", "shortcuts", "logs"]);
+    assert_eq!(entries.iter().take(5).map(|entry| entry.row).collect::<Vec<_>>(), ["devices", "keys", "usage", "shortcuts", "logs"]);
 }

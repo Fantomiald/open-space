@@ -141,7 +141,7 @@ impl State {
     /// The user is looking at this session (`here`: they are at the computer).
     pub fn mark_seen(&mut self, id: &str, here: bool) -> Effects {
         let mut effects = Effects::default();
-        self.store.mark_seen(id, here, &mut effects);
+        self.store.mark_seen(id, here, false, &mut effects);
         self.settle(&mut effects);
         effects
     }

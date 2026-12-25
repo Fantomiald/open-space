@@ -361,7 +361,7 @@ fn machines(list: &[Value], linking: Value) -> Value {
 
 #[test]
 fn a_machine_is_linked_by_its_address_and_the_digits_of_both_sides() {
-    let mut desk = Desk::at(SettingsSection::Machines);
+    let mut desk = Desk::at(SettingsSection::Devices);
     let words = &t().settings.machines;
     desk.click("machine-address");
     desk.key(Key::Enter);
@@ -391,7 +391,7 @@ fn a_machine_is_linked_by_its_address_and_the_digits_of_both_sides() {
 
 #[test]
 fn an_address_the_server_would_drop_is_said() {
-    let mut desk = Desk::at(SettingsSection::Machines);
+    let mut desk = Desk::at(SettingsSection::Devices);
     desk.click("machine-address");
     desk.pastes(&"a".repeat(501));
     desk.key(Key::Enter);
@@ -401,7 +401,7 @@ fn an_address_the_server_would_drop_is_said() {
 
 #[test]
 fn a_machine_is_tried_again_renamed_and_removed() {
-    let mut desk = Desk::at(SettingsSection::Machines);
+    let mut desk = Desk::at(SettingsSection::Devices);
     let words = &t().settings.machines;
     desk.hears(&machines(&[machine(ONE, "offline")], Value::Null));
     assert!(desk.reads("Atrium 1.2.3"));
@@ -438,7 +438,7 @@ fn dates_and_times_are_written_as_the_language_does() {
 
 #[test]
 fn the_machines_are_in_the_order_of_the_server() {
-    let mut desk = Desk::at(SettingsSection::Machines);
+    let mut desk = Desk::at(SettingsSection::Devices);
     let named = |id: &str, name: &str| {
         let mut machine = machine(id, "revoked");
         machine["name"] = json!(name);

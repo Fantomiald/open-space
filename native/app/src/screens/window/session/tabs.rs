@@ -1,5 +1,5 @@
 //! The tabs of a session: in its head, or over the panel beside the conversation. Its sub-agents have a button and a menu
-//! in the first case, a tab and a list in the second.
+//! at their end.
 
 use std::time::Duration;
 
@@ -17,7 +17,6 @@ use super::head::large;
 use super::{Opened, Shown, open};
 use crate::kit::buttons::icon_button;
 use crate::kit::digits;
-use crate::kit::frames::empty;
 use crate::screens::shared::marks::can;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
@@ -39,11 +38,11 @@ pub(super) fn name_of(view: &PanelView) -> &'static str {
         PanelView::Thread => "thread",
         PanelView::Changes => "changes",
         PanelView::Browser => "browser",
+        PanelView::Simulator => "simulator",
         PanelView::Computer => "computer",
         PanelView::Files => "files",
         PanelView::Pages => "pages",
         PanelView::Flow => "flow",
-        PanelView::Agents => "agents",
         PanelView::Inspect(_) => "inspect",
     }
 }
@@ -184,22 +183,17 @@ pub(super) fn strip(app: &Atrium, shown: &Shown) -> El {
 pub(super) fn work(app: &Atrium, shown: &Shown, width: f32) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
     let c = &theme.colors;
-    let mut tabs = views(app, shown, true);
-    if shown.run.is_none() {
-        let working = shown.working_agents();
-        let tab = Tab::new(PanelView::Agents, t().focus.tabs.agents, icons::agent());
-        tabs.push(tab.count(if working > 0 { working } else { shown.agents.len() }));
-    }
+    let tabs = views(app, shown, true);
     let chosen = tabs.iter().position(|tab| tab.view == shown.view);
     let written = if width - 17.0 <= WORK_NAMED { Written::Chosen } else { Written::All };
     let (session, closed) = (id.to_owned(), id.to_owned());
     let list = list(&format!("work-{id}"), tabs, chosen, written, true, theme, move |app, view, tx| super::show(app, &session, view, tx));
     let cross = icon_button(format!("panel-close-{id}"), t().focus.panel_close, large(icons::close(), theme));
     let cross = cross.on_press(move |app: &mut Atrium, tx: &mut Tx| {
-        super::close_panel(app, &closed, true, tx);
         super::show(app, &closed, PanelView::Thread, tx);
     });
-    let bar = row().w_full().h(43.0).px(sizes::SPACE_2).gap(2.0).items_center().child(list).child(row().grow(1.0)).child(cross.build(theme));
+    let agents = (!shown.agents.is_empty()).then(|| agents_menu(app, shown, &mut vec![]));
+    let bar = row().w_full().h(43.0).px(sizes::SPACE_2).gap(2.0).items_center().child(list).children(agents).child(row().grow(1.0)).child(cross.build(theme));
     col().w_full().child(bar).child(el().w_full().h(1.0).fill(c.tint_2))
 }
 
@@ -209,7 +203,7 @@ fn face(size: f32, theme: &Theme) -> El {
 }
 
 /// A sub-agent on a line: its face, its name, its task and how it is doing.
-fn agent_row(shown: &Shown, agent: &Subagent, height: f32, size: f32, help: Option<String>, theme: &Theme) -> El {
+fn agent_row(shown: &Shown, agent: &Subagent, height: f32, size: f32, theme: &Theme) -> El {
     let c = &theme.colors;
     let alone = agent.task.is_empty();
     let status = &t().session.feed.subagent_status;
@@ -228,10 +222,7 @@ fn agent_row(shown: &Shown, agent: &Subagent, height: f32, size: f32, help: Opti
     }
     let state = TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM).lh(16.5);
     body = body.child(said_of).child(row().gap(6.0).items_center().child(el().size(6.0, 6.0).radius(3.0).fill(ink)).child(text(said).font(state).color(ink)));
-    body = match help {
-        Some(help) => body.help(help),
-        None => body.help_when_descendant_truncated("name", agent.name.clone(), None),
-    };
+    body = body.help_when_descendant_truncated("name", agent.name.clone(), None);
     let (session, chosen) = (shown.id.to_owned(), agent.agent_id.clone());
     let label = if alone { format!("{}, {said}", agent.name) } else { format!("{}, {}, {said}", agent.name, agent.task) };
     let split = shown.split();
@@ -256,7 +247,8 @@ pub(super) fn agents_menu(app: &Atrium, shown: &Shown, layer: &mut Vec<El>) -> E
     let (id, theme) = (shown.id, &app.look.theme);
     let c = &theme.colors;
     let words = &t().session.feed;
-    let agent = shown.agent().filter(|_| shown.view == PanelView::Thread);
+    // beside a panel, its thread is in the place of the conversation too
+    let agent = shown.agent().filter(|_| shown.view == PanelView::Thread || shown.split());
     let working = shown.working_agents();
     let state = app.session_window.opened(id).filter(|opened| matches!(opened, Opened::Agents { .. }));
     let ink = if agent.is_some() || state.is_some() { c.text } else { c.text_muted };
@@ -301,7 +293,7 @@ pub(super) fn agents_menu(app: &Atrium, shown: &Shown, layer: &mut Vec<El>) -> E
         let ground = theme.menu.iter().fold(ground.radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line), |ground, shadow| ground.box_shadow(*shadow));
         let rows = shown.agents.iter().map(|each| {
             let chosen = agent.is_some_and(|agent| agent.agent_id == each.agent_id);
-            let line = agent_row(shown, each, sizes::HEIGHT, 18.0, None, theme).hover_fill(c.tint_2);
+            let line = agent_row(shown, each, sizes::HEIGHT, 18.0, theme).hover_fill(c.tint_2);
             if chosen { line.fill(c.tint_1) } else { line }
         });
         let closed = id.to_owned();
@@ -321,15 +313,4 @@ pub(super) fn agents_menu(app: &Atrium, shown: &Shown, layer: &mut Vec<El>) -> E
     }
     let around = row().key(trigger.clone()).padding(2.0).radius(sizes::RADIUS_MD).fill(c.shade_2);
     around.on_hover_change(pass(&trigger, &menu)).hover_delays(Duration::ZERO, LEAVE).child(button.build().has_popup(HasPopup::Menu))
-}
-
-/// The sub-agents of the session, as a panel.
-pub(super) fn agents_panel(app: &Atrium, shown: &Shown) -> El {
-    let theme = &app.look.theme;
-    if shown.agents.is_empty() {
-        let words = &t().common.empty.subagents;
-        return empty(icons::agent(), words.title, Some(words.text), theme);
-    }
-    let rows = shown.agents.iter().map(|agent| agent_row(shown, agent, 40.0, 22.0, Some((t().focus.agents_open)(&agent.name)), theme).hover_fill(theme.colors.tint_1));
-    col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(col().w_full().padding(6.0).children(rows))
 }

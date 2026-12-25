@@ -206,42 +206,44 @@ fn two_sessions_are_on_two_tabs_at_once() {
 }
 
 #[test]
-fn with_room_a_panel_opens_beside_and_is_closed_and_opened_again() {
+fn with_room_a_panel_opens_beside_only_once_asked_for() {
     let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
-    // the changes first, as on the page
-    assert!(desk.there("s-a/feed") && desk.there("panel-a-changes"));
-    assert!(!desk.there("tabs-a-thread"), "the tabs are over the panel");
-    desk.press("work-a-files");
+    assert!(desk.there("s-a/feed") && desk.there("tabs-a-thread") && !desk.there("work-a"));
+    desk.press("tabs-a-files");
     assert!(desk.there("s-a/feed") && desk.there("panel-a-files"));
-
-    desk.press("panel-close-a");
-    assert!(desk.there("s-a/feed") && desk.there("tabs-a-thread") && !desk.there("panel-a-files"));
-    assert_eq!(desk.kept("panelClosed"), Some(&json!(true)));
-    desk.press("panel-open-a");
-    assert!(desk.there("panel-a-files"), "the one that was there");
-    assert_eq!(desk.kept("panelClosed"), Some(&json!(false)));
-
-    // closed, a tab of the head opens it beside again
-    desk.press("panel-close-a");
-    desk.press("tabs-a-browser");
+    assert!(!desk.there("tabs-a-thread"), "the tabs are over the panel");
+    desk.press("work-a-browser");
     assert!(desk.there("s-a/feed") && desk.there("panel-a-browser"));
-    assert_eq!(desk.kept("panelClosed"), Some(&json!(false)));
+    desk.press("panel-close-a");
+    assert!(desk.there("s-a/feed") && desk.there("tabs-a-thread") && !desk.there("work-a"));
+    assert_eq!(desk.kept("panelClosed"), None);
 }
 
 #[test]
-fn a_closed_panel_and_its_share_are_found_again_at_the_next_start() {
+fn a_panel_left_open_at_the_last_start_does_not_open_by_itself_and_its_share_is_found_again() {
     let mut desk = Desk::new(WIDE);
-    desk.rt.update(|app, _| app.state.restore([("panelClosed".to_owned(), json!(true)), ("splitShare".to_owned(), json!(0.6))].into()));
+    desk.rt.update(|app, _| app.state.restore([("panelClosed".to_owned(), json!(false)), ("splitShare".to_owned(), json!(0.6))].into()));
     desk.hears(json!({ "t": "hello", "sessions": [session("a", json!({}))], "browserAvailable": true, "preferences": { "language": "en" } }));
-    assert!(!desk.there("panel-a-changes"));
-    desk.press("panel-open-a");
+    assert!(!desk.there("work-a"));
+    desk.press("tabs-a-changes");
     let (whole, work) = (desk.rect("split-box-a"), desk.rect("work-a"));
     assert!(((work[0] - whole[0]) / whole[2] - 0.6).abs() < 0.01, "{whole:?} {work:?}");
 }
 
 #[test]
+fn a_press_in_a_session_marked_as_unread_goes_back_to_it() {
+    let mut desk = Desk::with(NARROW, &[session("a", json!({ "lastSeq": 5 }))]);
+    desk.sent("seen");
+    desk.hears(json!({ "t": "session", "session": session("a", json!({ "lastSeq": 5, "seenSeq": 5, "unread": true })) }));
+    assert!(desk.sent("seen").is_empty(), "it stays unread, the keyboard in it");
+    desk.press("s-a");
+    assert_eq!(desk.sent("seen").first(), Some(&json!({ "t": "seen", "sessionId": "a", "seq": 5 })));
+}
+
+#[test]
 fn the_split_is_dragged_kept_and_put_back_by_a_double_click() {
     let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
+    desk.press("tabs-a-changes");
     let share = |desk: &Desk| {
         let (whole, work) = (desk.rect("split-box-a"), desk.rect("work-a"));
         (work[0] - whole[0]) / whole[2]
@@ -445,15 +447,16 @@ fn the_agents_menu_opens_and_closes_with_the_keyboard() {
 }
 
 #[test]
-fn beside_the_agents_have_a_panel_and_their_thread_a_way_back() {
+fn beside_a_panel_the_agents_keep_their_button_and_their_thread_a_way_back() {
     let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
-    desk.press("work-a-agents");
-    assert!(desk.says(t().common.empty.subagents.title));
+    desk.press("tabs-a-files");
+    assert!(!desk.there("agents-a-trigger"));
     desk.logs("a", &helpers());
+    desk.press("agents-a-trigger");
     desk.press("agents-a-row-two");
-    assert!(desk.there("agent-a-two") && desk.there("panel-a-agents"));
+    assert!(desk.there("agent-a-two") && desk.there("panel-a-files"));
     desk.press("agent-back-a");
-    assert!(desk.there("s-a/feed") && desk.there("panel-a-agents"));
+    assert!(desk.there("s-a/feed") && desk.there("panel-a-files"));
 }
 
 #[test]
@@ -518,6 +521,9 @@ fn a_page_the_session_publishes_opens_beside_and_those_already_there_do_not() {
     desk.logs("a", &[user(1)]);
     assert_eq!(desk.view("a"), PanelView::Thread, "it was there when the thread loaded");
     desk.hears(json!({ "t": "ev", "sessionId": "a", "seq": 2, "at": 2, "ev": user(2) }));
+    assert_eq!(desk.view("a"), PanelView::Thread, "no panel opens by itself");
+    desk.press("tabs-a-files");
+    desk.hears(json!({ "t": "ev", "sessionId": "a", "seq": 3, "at": 3, "ev": user(3) }));
     assert_eq!(desk.view("a"), PanelView::Pages);
     assert!(desk.there("panel-a-pages"));
 }

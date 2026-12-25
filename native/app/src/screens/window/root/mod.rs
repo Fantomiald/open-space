@@ -1,7 +1,7 @@
 //! The window's frame (`src/App.tsx`, `src/main.tsx`): the rail with the header's tools, then the list and the sessions,
 //! or the page that takes their place, at every width. A dialog is drawn over it by the `overlay` of its own place.
 //!
-//! What each place gives it: `Settings`, `Board` (the recap), `PipelinesPage`, `Automations`, `Dashboards` and
+//! What each place gives it: `Settings`, `Board` (the recap), `PipelinesPage`, `Automations`, `ToolsPage`, `ModsPage`, `Dashboards` and
 //! `ModWindows` (the room of the mod shown as a page) are the `view` of theirs, in the whole room at the right of the
 //! rail. The first start covers the window by its `overlay`; the aquarium's `view` is the strip at the bottom, with its own margins.
 
@@ -11,7 +11,7 @@ use atrium_core::Part;
 use atrium_core::help::media::{is_small, is_split_home, is_wide};
 use atrium_core::protocol::{self, AccessState, Message};
 use atrium_core::rules::machines::machine_of;
-use atrium_core::state::desk::{self, ToastKind, View};
+use atrium_core::state::desk::{self, AddonsPage, ToastKind, View};
 use atrium_core::state::layout::out::{OutTarget, out_key, parse_back_hash};
 use atrium_core::state::store::Connection;
 use atrium_core::state::workspace::computer::bar_session;
@@ -28,6 +28,7 @@ use crate::screens::changes::Changes;
 use crate::screens::computer;
 use crate::screens::decoration::aquarium::Aquarium;
 use crate::screens::mods::dashboards::Dashboards;
+use crate::screens::mods::page::ModsPage;
 use crate::screens::mods::windows::ModWindows;
 use crate::screens::new_session::NewSession;
 use crate::screens::pipelines::graph::Graph;
@@ -36,6 +37,7 @@ use crate::screens::rail::rail;
 use crate::screens::sessions::{self, Sessions};
 use crate::screens::settings::main::Settings;
 use crate::screens::terminal::Terminal;
+use crate::screens::tools::ToolsPage;
 use crate::screens::window::stack::Stack;
 use crate::theme::sizes;
 use crate::{Atrium, MAIN, Panel, Place, desktop::background, icons};
@@ -195,7 +197,10 @@ fn page(app: &Atrium, width: f32, cx: &mut Cx<Atrium>) -> El {
     } else if ui.automata_open {
         Some(("automations", padded(Automations::view(app, cx))))
     } else {
-        None
+        ui.addons.map(|page| match page {
+            AddonsPage::Tools => ("tools", padded(ToolsPage::view(app, cx))),
+            AddonsPage::Mods => ("mods", padded(ModsPage::view(app, cx))),
+        })
     };
     let covered = shown.is_some();
     let sessions = sessions(app, width, cx).key("sessions");

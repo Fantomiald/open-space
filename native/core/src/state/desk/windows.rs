@@ -2,8 +2,10 @@
 
 use super::super::layout::Rect;
 use super::super::layout::docking::{self, mod_of_slot, mod_slot};
+use super::super::layout::out::{OutTarget, out_key};
 use super::super::layout::stack::{self, Columns, DropSlot, FOCUS_TILING as TILING};
 use super::super::layout::windows::{FreeLayout, keep_sizes, without_window};
+use super::super::teams::graph::LEAD;
 use super::{Change, Click, GridSizes, TeamView, View};
 
 /// The window the app opens at, until it says its own width.
@@ -75,8 +77,28 @@ impl Click<'_> {
         }
     }
 
+    /// The window a session shows in when its pipeline is on what the agents say together: the one its run already has,
+    /// else its lead's.
+    fn room_of(&self, id: &str) -> String {
+        let run = self.run_of(id).filter(|run| self.desk.ui.team_view(run) == TeamView::Salon);
+        let shown = run.and_then(|run| self.desk.open.iter().find(|open| self.run_of(open) == Some(run)));
+        let lead = || {
+            run.and_then(|run| self.store.sessions().iter().find(|session| session.team.as_ref().is_some_and(|team| team.run_id == run && team.member == LEAD)))
+                .map(|session| &session.id)
+        };
+        shown.or_else(lead).map_or(id, String::as_str).to_owned()
+    }
+
     /// One of the open sessions takes the keyboard.
     pub fn focus(&mut self, id: &str) {
+        self.focus_again(id);
+        if self.is_open(id) {
+            self.store.mark_seen(id, !self.desk.away, true, self.effects);
+        }
+    }
+
+    /// The keyboard is given back where it was, by no act of the user: a session marked as unread stays so.
+    pub(super) fn focus_again(&mut self, id: &str) {
         if !self.is_open(id) {
             return;
         }
@@ -101,7 +123,7 @@ impl Click<'_> {
 
     pub(super) fn mark_seen(&mut self, id: &str) {
         let here = !self.desk.away;
-        self.store.mark_seen(id, here, self.effects);
+        self.store.mark_seen(id, here, false, self.effects);
     }
 
     /// Opens this session alone (none: none); the docked mods stay.
@@ -136,15 +158,11 @@ impl Click<'_> {
     /// A click on a session: brought forward if it is open, else beside the open ones while there is room, else in
     /// the place of the one the keyboard is in. A pipeline shown as a whole has one window for all its agents.
     pub fn show(&mut self, id: &str) {
-        if self.desk.ui.recap_open || self.desk.ui.mod_page.is_some() {
-            self.set_view(View::Focus);
-        }
+        self.uncover();
         if self.raised_out(id) {
             return;
         }
-        let salon = self.run_of(id).filter(|run| self.desk.ui.team_view(run) == TeamView::Salon);
-        let salon = salon.and_then(|run| self.desk.open.iter().find(|open| self.run_of(open) == Some(run)));
-        let id = salon.cloned().unwrap_or_else(|| id.to_owned());
+        let id = self.room_of(id);
         if self.is_open(&id) {
             if self.desk.ui.zoomed.as_ref().is_some_and(|zoomed| *zoomed != id) {
                 self.zoom(None);
@@ -175,16 +193,23 @@ impl Click<'_> {
 
     /// The session alone, its pipeline on what the agents say together.
     pub fn show_alone(&mut self, id: &str) {
-        if self.desk.ui.recap_open || self.desk.ui.mod_page.is_some() {
-            self.set_view(View::Focus);
-        }
+        self.uncover();
         if self.raised_out(id) {
             return;
         }
         if let Some(run) = self.run_of(id).map(str::to_owned) {
             self.desk.ui.team_views.insert(run, TeamView::Salon);
         }
-        self.select(Some(id));
+        let id = self.room_of(id);
+        self.select(Some(&id));
+    }
+
+    /// A page over the sessions goes, for the one asked for to be seen.
+    fn uncover(&mut self) {
+        let ui = &self.desk.ui;
+        if ui.recap_open || ui.mod_page.is_some() || ui.addons.is_some() {
+            self.set_view(View::Focus);
+        }
     }
 
     /// Adds the session beside the open ones (nothing when there is no room left), or takes it out.
@@ -313,6 +338,21 @@ impl Click<'_> {
         }
         let columns = stack::fit_columns(&self.desk.ui.columns, max, TILING);
         self.arrange(columns, None);
+    }
+
+    /// The same as [`Self::team_tab`] in the window taken out for `window`: it goes to another of the run's sessions, and
+    /// those of the main window stay as they are.
+    pub fn team_tab_alone(&mut self, run: &str, window: &str, to: Option<&str>, lead: &str) {
+        if !self.is_out(&out_key(&OutTarget::Session { session_id: window.to_owned() })) {
+            return;
+        }
+        let (target, view) = to.map_or((lead, TeamView::Salon), |to| (to, TeamView::Agent));
+        self.desk.ui.team_views.insert(run.to_owned(), view);
+        self.desk.ui.alone.insert(window.to_owned(), target.to_owned());
+        self.desk.hold();
+        self.changed(Change::Views);
+        self.changed(Change::Out);
+        self.store.mark_seen(target, !self.desk.away, true, self.effects);
     }
 
     /// A pipeline's window goes to what its agents say together (`to` none, its lead's) or to one of its sessions, in

@@ -33,11 +33,11 @@ pub const SCROLLER: &str = "settings-page";
 
 /// The menu, by group.
 const MENU: [(Option<&str>, &[SettingsSection]); 4] = {
-    use SettingsSection::{About, Accounts, Claude, Connections, Devices, Folders, General, Keys, Logs, Machines, Office, Sessions, Shortcuts, Tags, Usage};
+    use SettingsSection::{About, Accounts, Claude, Connections, Devices, Folders, General, Keys, Logs, Office, Sessions, Shortcuts, Tags, Usage};
     [
         (None, &[General, Office, Shortcuts]),
         (Some("sessions"), &[Sessions, Tags, Claude, Folders]),
-        (Some("access"), &[Accounts, Keys, Devices, Machines, Connections]),
+        (Some("access"), &[Accounts, Keys, Devices, Connections]),
         (Some("follow"), &[Usage, Logs, About]),
     ]
 };
@@ -87,13 +87,13 @@ fn icon_of(section: SettingsSection) -> El {
         S::General => icons::settings(),
         S::Sessions => icons::tune(),
         S::Tags => icons::layers(),
+        S::Git => icons::branch(),
         S::Claude => icons::terminal(),
         S::Accounts => icons::its_me(),
         S::Folders => icons::folder(),
         S::Office => icons::palette(),
         S::Connections => icons::automaton(),
         S::Devices => icons::phone(),
-        S::Machines => icons::machine(),
         S::Keys => icons::key(),
         S::Usage => icons::chart(),
         S::Shortcuts => icons::keyboard(),
@@ -412,8 +412,14 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Atrium>) 
     match section {
         S::Usage => return vec![Usage::view(app, cx)],
         S::Keys => return vec![links::section(app, "keys", cx)],
-        S::Devices => return if is_limited(scope) { vec![] } else { vec![links::section(app, "devices", cx)] },
-        S::Machines => return if is_device(scope) { vec![] } else { vec![links::section(app, "machines", cx)] },
+        S::Devices if is_limited(scope) => return vec![],
+        // the computers this one drives: never from a phone, full access or not (server/device-scope.ts)
+        S::Devices if is_device(scope) => return vec![links::section(app, "devices", cx)],
+        S::Devices => {
+            let machines = links::section(app, "machines", cx);
+            let machines = look::group("machines", t().settings.prefs.sections.get("machines"), machines, false, page.theme, phone);
+            return vec![links::section(app, "devices", cx), machines];
+        }
         S::Shortcuts => return vec![palette::shortcuts(app, cx)],
         S::Logs => return vec![logs::panel(app, page.width)],
         S::Accounts => return vec![claude::panel(app, cx), agents::signed_in(app, cx)],

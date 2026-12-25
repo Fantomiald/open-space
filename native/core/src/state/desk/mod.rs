@@ -25,11 +25,12 @@ pub use super::layout::windows::GridSizes;
 use super::layout::windows::{FreeLayout, sanitize_windows};
 use super::store::drafts::Drafts;
 use super::store::{self, Store};
+use super::tabs::Tabs;
 pub use super::teams::NoticeKind as ToastKind;
 use super::workspace::{self, Notice};
 use super::{Effects, State};
 use super::{list, teams};
-use crate::protocol::{Absence, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, SessionOptions, Trust};
+use crate::protocol::{Absence, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, Secret, SessionOptions, Trust};
 use crate::words::t;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -38,14 +39,21 @@ pub enum Change {
     Shown,
     /// where the windows are: columns, floating ones, sizes, the one enlarged
     Grid,
+    /// the sessions open as tabs: their groups, those closed lately, the sections folded
+    Tabs,
     /// what the sessions' panels show: the tab, the browser's lane, the published page
     Views,
-    /// the page shown: the view, pipelines, automations, the recap, a mod's page
+    /// the page shown: the view, pipelines, automations, the recap, the tools, the mods, a mod's page
     Pages,
     /// a dialog or a panel over the window: settings, palette, usage, board, launcher, trust, keys, branches, mods
     Dialogs,
     Search,
+    /// the list of sessions is hidden, or shown again
+    List,
+    /// the mods' windows, those being made or installed, the one being connected
     Mods,
+    /// what was typed for a session of a machine comes back in its field
+    Returned(String),
     Pip,
     /// a window left the main one, or came back
     Out,
@@ -69,7 +77,7 @@ pub enum Change {
 }
 
 /// The keys of what is remembered that the desk writes; `seen` and `drafts` are the store's.
-const KEYS: [&str; 10] = ["layout", "windows", "awaited", "view", "project", "mods-open", "mod-page", "pip", "sound", "branchSnoozes"];
+const KEYS: [&str; 12] = ["layout", "tabs", "windows", "listHidden", "awaited", "view", "project", "mods-open", "mod-page", "pip", "sound", "branchSnoozes"];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum View {
@@ -94,18 +102,18 @@ pub enum PanelView {
     Thread,
     Changes,
     Browser,
+    Simulator,
     Computer,
     Files,
     Pages,
     Flow,
-    Agents,
     Inspect(InspectView),
 }
 
 impl PanelView {
     /// Left on screen when another window takes the keyboard; the others go back to the conversation.
     fn kept(&self) -> bool {
-        matches!(self, Self::Files | Self::Browser | Self::Computer | Self::Pages | Self::Changes | Self::Agents)
+        matches!(self, Self::Files | Self::Browser | Self::Simulator | Self::Computer | Self::Pages | Self::Changes)
     }
 }
 
@@ -117,6 +125,14 @@ pub enum TeamView {
     Agent,
 }
 
+/// The pages of what is added to Atrium.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddonsPage {
+    /// the MCP servers
+    Tools,
+    Mods,
+}
+
 /// The parts of the settings, in the order of its menu.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SettingsSection {
@@ -125,12 +141,13 @@ pub enum SettingsSection {
     Office,
     Sessions,
     Tags,
+    Git,
     Claude,
     Accounts,
     Folders,
     Connections,
+    /// the phones and the other computers
     Devices,
-    Machines,
     Keys,
     Usage,
     Shortcuts,
@@ -144,12 +161,12 @@ impl SettingsSection {
         Self::Office,
         Self::Sessions,
         Self::Tags,
+        Self::Git,
         Self::Claude,
         Self::Accounts,
         Self::Folders,
         Self::Connections,
         Self::Devices,
-        Self::Machines,
         Self::Keys,
         Self::Usage,
         Self::Shortcuts,
@@ -195,12 +212,29 @@ pub struct TrustRequest {
     pub machine: Option<String>,
 }
 
-/// The floating browser: a session's own (lane 0) or one of its testers'.
+/// The floating picture: a session's own browser (lane 0), one of its testers', or its simulator (`SIMULATOR_LANE`).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PipTarget {
     pub session_id: String,
     pub lane: u64,
+}
+
+/// One more copy of an installed mod, asked for beside it: the mod, its entry in the catalogue, and those there were.
+#[derive(Debug, Clone, PartialEq)]
+struct Beside {
+    id: String,
+    entry: String,
+    known: Vec<String>,
+}
+
+/// What lay under the recap: the view, the automations, the pipelines, the tools or the mods.
+#[derive(Debug, Clone, Copy)]
+struct UnderRecap {
+    view: View,
+    automata: bool,
+    teams: bool,
+    addons: Option<AddonsPage>,
 }
 
 /// The latest answer of the search over every session's thread.
@@ -246,15 +280,31 @@ pub struct Ui {
     /// the mods whose window is open, the last one touched last (on top)
     pub open_mods: Vec<String>,
     pub mod_page: Option<String>,
-    /// the panel that lists the mods
+    /// the page of the tools or of the mods
+    pub addons: Option<AddonsPage>,
+    /// the panel that lists the mods, until their page is drawn
     pub mods_open: bool,
     pub mod_settings: Option<String>,
+    /// the mod whose dialog connects it to its service
+    pub mod_connecting: Option<String>,
+    /// how many times a mod was connected here: the pages of the mods connected ask again each time
+    pub mod_connections: u64,
+    /// the mods described on their page whose folder is not made yet
+    pub mods_asked: u64,
+    /// the entries of the catalogue being installed
+    pub mods_installing: Vec<String>,
     /// a mod just made where the user asked for it, to be placed there
     pub made_here: Option<String>,
     pub mods_in_making: Vec<String>,
     pub pip: Option<PipTarget>,
     /// the keys of the windows taken out: shown in their own window, not here
     pub out: Vec<String>,
+    /// the session each of the windows taken out shows, by the one it was taken out for: another agent of its run
+    alone: BTreeMap<String, String>,
+    /// the list of sessions is hidden, where there is a button to show it again
+    pub list_hidden: bool,
+    /// by session: what was typed for a machine and did not reach it, until its field takes it back
+    pub returned: BTreeMap<String, Secret>,
     /// the search palette, with what its field starts with
     pub palette: Option<String>,
     pub usage_open: bool,
@@ -312,9 +362,14 @@ impl Ui {
         self.team_views.get(run).copied().unwrap_or_default()
     }
 
+    /// The session shown by the window taken out for `session`.
+    pub fn alone<'a>(&'a self, session: &'a str) -> &'a str {
+        self.alone.get(session).map_or(session, String::as_str)
+    }
+
     /// Whether a page lies over the sessions.
     pub fn sessions_covered(&self) -> bool {
-        self.mod_page.is_some() || self.view == View::Dashboards || self.automata_open || self.teams_open || self.recap_open
+        self.mod_page.is_some() || self.addons.is_some() || self.view == View::Dashboards || self.automata_open || self.teams_open || self.recap_open
     }
 
     /// Whether Escape is the session's: not while Settings or a page lies over it.
@@ -351,9 +406,12 @@ pub struct Desk {
     /// the machine the session asked for is on
     awaited_on: Option<String>,
     mod_here: bool,
+    /// the entry of the catalogue being installed for the dashboard shown
+    install_here: Option<String>,
+    beside_of: Option<Beside>,
+    tabs: Tabs,
     pip_dismissed: Vec<String>,
-    /// the view under the recap: view, automations, pipelines
-    under_recap: Option<(View, bool, bool)>,
+    under_recap: Option<UnderRecap>,
     /// the toasts raised and not yet in the logs: the next tick says when
     unlogged: Vec<(ToastKind, String)>,
 }
@@ -378,6 +436,11 @@ impl Desk {
         &self.ui
     }
 
+    /// The sessions open as tabs.
+    pub fn tabs(&self) -> &Tabs {
+        &self.tabs
+    }
+
     /// What is remembered under `key`.
     pub fn kept(&self, key: &str) -> Option<&Value> {
         self.kept.get(key)
@@ -385,7 +448,7 @@ impl Desk {
 
     fn hold(&mut self) {
         let out = self.ui.out.iter().filter_map(|key| match parse_out(key) {
-            Some(OutTarget::Session { session_id }) => Some(session_id),
+            Some(OutTarget::Session { session_id }) => Some(self.ui.alone(&session_id).to_owned()),
             _ => None,
         });
         self.held = self.open.iter().cloned().chain(out.filter(|id| !self.open.contains(id))).collect();
@@ -399,6 +462,8 @@ impl Desk {
                 None => json!({ "columns": self.ui.columns, "selectedId": self.focused }),
             },
             "windows" => json!({ "version": 3, "free": self.ui.free, "sizes": self.ui.grid_sizes }),
+            "tabs" => json!(self.tabs),
+            "listHidden" => json!(self.ui.list_hidden),
             "awaited" => json!(self.awaited),
             "view" => json!(self.ui.view.as_str()),
             "project" => json!(self.ui.project),
@@ -426,6 +491,8 @@ impl Desk {
             let windows = sanitize_windows(&windows, &docked);
             (self.ui.free, self.ui.grid_sizes) = (windows.free, windows.sizes);
         }
+        self.tabs = as_read(read("tabs"));
+        self.ui.list_hidden = as_read(read("listHidden"));
         self.awaited = as_read(read("awaited"));
         self.ui.view = if read("view").as_ref().and_then(Value::as_str) == Some("dashboards") { View::Dashboards } else { View::Focus };
         self.ui.project = as_read(read("project"));

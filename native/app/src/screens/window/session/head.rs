@@ -209,17 +209,7 @@ fn zoom(app: &mut Atrium, id: &str, tx: &mut Tx) {
 fn controls(app: &Atrium, shown: &Shown) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
     let words = &t().session.detail;
-    let mut controls = row().gap(sizes::SPACE_1);
-    if shown.roomy && !shown.side {
-        let opened = id.to_owned();
-        let open = icon_button(format!("panel-open-{id}"), t().focus.panel_open, large(icons::panel_right(), theme));
-        let open = open.on_press(move |app: &mut Atrium, tx: &mut Tx| {
-            let side = app.session_window.window(&opened).map(|window| window.side.clone()).unwrap_or_default();
-            super::close_panel(app, &opened, false, tx);
-            super::show(app, &opened, side, tx);
-        });
-        controls = controls.child(open.build(theme));
-    }
+    let controls = row().gap(sizes::SPACE_1);
     let more = icon_button(format!("more-{id}"), words.more, large(icons::more(), theme)).build(theme);
     let closed = id.to_owned();
     let close = icon_button(format!("close-{id}"), if shown.detached { t().common.out.close } else { words.hide }, large(icons::close(), theme));

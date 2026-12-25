@@ -2,12 +2,13 @@
 
 use std::collections::HashSet;
 
-use super::super::layout::docking::mod_of_slot;
+use super::super::layout::docking::{mod_of_slot, mod_slot};
 use super::super::layout::stack::{self, FOCUS_TILING as TILING};
 use super::{Change, Click, Desk, PanelView, SearchResults, ToastKind, TrustRequest, saved_layout};
-use crate::protocol::{ClientMessage, LogLevel, Message, Preferences, Session, SessionState};
+use crate::protocol::{ClientMessage, LogLevel, Message, Mod, Preferences, Session, SessionState, TypedText};
 use crate::rules::list_sections::place_session;
 use crate::rules::machines::machine_of;
+use crate::rules::simulator::SIMULATOR_LANE;
 use crate::state::store::Store;
 use crate::state::store::machines::place_of;
 use crate::words::t;
@@ -74,8 +75,13 @@ impl Desk {
 impl Click<'_> {
     pub(in crate::state) fn hear(&mut self, message: &Message, before: Option<Glance>) {
         match message {
-            Message::Hello { absence, .. } => {
+            Message::Hello { absence, simulators, .. } => {
                 self.desk.ui.absence = absence.clone();
+                // a simulator does not outlive the server: the window it floated in goes with it
+                let running = |id: &String| simulators.as_ref().is_some_and(|all| all.contains_key(id));
+                if self.desk.ui.pip.as_ref().is_some_and(|pip| pip.lane == SIMULATOR_LANE && !running(&pip.session_id)) {
+                    self.close_pip();
+                }
                 self.hello();
             }
             Message::Machine { id, .. } => self.machine_spoke(id),
@@ -93,13 +99,23 @@ impl Click<'_> {
                     self.changed(Change::Dialogs);
                 }
             }
-            Message::Toast { kind, text, r#ref, machine, .. } => {
+            Message::Simulator { session_id, simulator: None } => {
+                if self.desk.ui.pip.as_ref().is_some_and(|pip| pip.lane == SIMULATOR_LANE && pip.session_id == *session_id) {
+                    self.close_pip();
+                }
+            }
+            Message::Toast { kind, text, r#ref, machine, back } => {
                 let kind = if *kind == LogLevel::Error { ToastKind::Error } else { ToastKind::Info };
                 self.server_toast(kind, text, r#ref.as_deref(), machine.as_deref());
+                self.give_back(back.as_deref().unwrap_or_default());
             }
             Message::ModCreated { id, .. } => {
                 if std::mem::take(&mut self.desk.mod_here) {
                     self.desk.ui.made_here = Some(id.clone());
+                    self.desk.ui.mods_in_making.push(id.clone());
+                    self.changed(Change::Mods);
+                } else if self.desk.ui.mods_asked > 0 {
+                    self.desk.ui.mods_asked -= 1;
                     self.desk.ui.mods_in_making.push(id.clone());
                     self.changed(Change::Mods);
                 } else {
@@ -115,6 +131,7 @@ impl Click<'_> {
                         None => {}
                     }
                 }
+                self.installed(mods);
             }
             // an answer to an older query, overtaken by the one typed since, is dropped
             Message::SearchResults { id, query, hits } if *id == self.desk.search_id => {
@@ -140,6 +157,39 @@ impl Click<'_> {
                 self.changed(Change::Absence);
             }
             _ => {}
+        }
+    }
+
+    /// The mods asked of the catalogue that are there: put in the dashboard, or beside the one it is a copy of.
+    fn installed(&mut self, mods: &[Mod]) {
+        let of = |found: &Mod, entry: &str| found.catalog.as_ref().is_some_and(|origin| origin.id == entry);
+        self.desk.ui.mods_installing.retain(|entry| !mods.iter().any(|found| of(found, entry)));
+        if let Some(found) = self.desk.install_here.as_ref().and_then(|entry| mods.iter().find(|found| of(found, entry))) {
+            self.desk.install_here = None;
+            self.desk.ui.made_here = Some(found.id.clone());
+            self.changed(Change::Mods);
+        }
+        let Some(asked) = self.desk.beside_of.clone() else { return };
+        let Some(copy) = mods.iter().find(|found| of(found, &asked.entry) && !asked.known.contains(&found.id)) else { return };
+        self.desk.beside_of = None;
+        self.open_mod_page(None);
+        let slot = mod_slot(&asked.id);
+        if !self.desk.ui.columns.iter().flatten().any(|other| *other == slot) {
+            self.close_mod(&asked.id);
+            self.open_mod(&asked.id);
+        }
+        self.open_mod(&copy.id);
+    }
+
+    /// What was typed for a session of a machine and did not reach it.
+    fn give_back(&mut self, back: &[TypedText]) {
+        for TypedText { session_id, text } in back {
+            let returned = self.desk.ui.returned.entry(session_id.clone()).or_default();
+            if !returned.is_empty() {
+                returned.push('\n');
+            }
+            returned.push_str(text);
+            self.changed(Change::Returned(session_id.clone()));
         }
     }
 
@@ -185,7 +235,7 @@ impl Click<'_> {
         self.arrange(columns, Some(free));
         let focused = focused.filter(|id| self.is_open(id)).or_else(|| self.desk.open.first().cloned());
         match focused {
-            Some(id) => self.focus(&id),
+            Some(id) => self.focus_again(&id),
             None => self.desk.focused = None,
         }
         if self.desk.ui.pip.as_ref().is_some_and(|pip| !sessions.contains(&pip.session_id) && !self.awaits_machine(&pip.session_id)) {
@@ -245,6 +295,9 @@ impl Click<'_> {
         if !forever {
             return;
         }
+        ui.returned.remove(id);
+        // the window goes back to the session it was taken out for
+        ui.alone.retain(|window, shown| window != id && shown != id);
         ui.branch_snoozes.remove(id);
         self.desk.awaited.remove(id);
         if self.desk.ui.pip.as_ref().is_some_and(|pip| pip.session_id == id) {
@@ -366,6 +419,9 @@ impl Click<'_> {
             if asked(self.desk) {
                 self.desk.ui.machine_start = None;
             }
+            if kind == ToastKind::Error && self.desk.awaited_on.as_deref() == Some(machine) {
+                self.desk.ui.awaiting_new = false;
+            }
             self.toast(kind, &format!("{name}: {text}"));
             return;
         }
@@ -373,6 +429,11 @@ impl Click<'_> {
         self.put_toast(kind, text);
         if kind == ToastKind::Error {
             self.desk.ui.awaiting_new = false;
+            self.desk.beside_of = None;
+            // what was asked of the mods did not happen
+            if !std::mem::take(&mut self.desk.ui.mods_installing).is_empty() | (std::mem::take(&mut self.desk.ui.mods_asked) > 0) {
+                self.changed(Change::Mods);
+            }
         }
         if asked(self.desk) {
             self.desk.ui.machine_start = None;

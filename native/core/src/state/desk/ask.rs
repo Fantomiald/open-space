@@ -81,13 +81,31 @@ impl Click<'_> {
 
     /// A new session going on from this one's conversation; it opens like a new one.
     pub fn duplicate(&mut self, session: &str) {
-        if !self.send(&ClientMessage::Duplicate { session_id: session.to_owned() }) {
-            return;
+        if self.send(&ClientMessage::Duplicate { session_id: session.to_owned() }) {
+            self.await_copy(session);
         }
+    }
+
+    /// A new session from this one's conversation, up to before the message `before` (none: all of it).
+    pub fn fork(&mut self, session: &str, before: Option<u64>) -> bool {
+        let sent = self.send(&ClientMessage::Fork { session_id: session.to_owned(), before });
+        if sent {
+            self.await_copy(session);
+        }
+        sent
+    }
+
+    /// The session that goes on from this one opens once it is there, in the same section of the list.
+    fn await_copy(&mut self, session: &str) {
         self.desk.awaited_on = machine_of(session).map(str::to_owned);
         self.desk.ui.awaiting_new = true;
         let sections = self.store.preferences().and_then(|preferences| preferences.list_sections.as_ref());
         self.desk.ui.new_session_section = sections.and_then(|sections| sections.placed.get(session).cloned());
+    }
+
+    /// What was typed for a machine and did not reach it goes back in the field of its session, once.
+    pub fn take_back(&mut self, session: &str) -> Option<String> {
+        self.desk.ui.returned.remove(session).map(|text| text.0)
     }
 
     pub(super) fn answer_trust(&mut self, choice: Option<Trust>) {

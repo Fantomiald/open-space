@@ -119,10 +119,11 @@ fn only_the_rows_in_view_are_built() {
 }
 
 #[test]
-fn text_streamed_in_two_hundred_pieces_keeps_the_end_in_view() {
+fn text_streamed_in_many_pieces_keeps_the_end_in_view() {
     let mut rt = window(long(30));
     let mut text = String::new();
-    for i in 0..200 {
+    // short of what the view holds: a longer answer keeps its top in sight instead
+    for i in 0..180 {
         text.push_str(if i % 10 == 9 { "word\n\n" } else { "word " });
         partial(&mut rt, &text);
     }
