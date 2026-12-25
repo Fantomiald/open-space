@@ -346,3 +346,15 @@ fn what_was_left_on_a_view_and_a_section_that_are_no_more_opens_on_the_conversat
     assert!(rt.find("ghost-computer").is_some(), "the other computers are among the devices");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// the tests run side by side: one that chooses English changes no word of the others
+#[test]
+fn a_test_that_chooses_english_leaves_the_others_in_french() {
+    std::thread::spawn(|| {
+        atrium_core::words::follow(Some("en"));
+        assert_eq!(atrium_core::words::language(), "en");
+    })
+    .join()
+    .unwrap();
+    assert_eq!(atrium_core::words::language(), "fr");
+}

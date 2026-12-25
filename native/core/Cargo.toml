@@ -9,6 +9,10 @@ publish = false
 [lints.cargo]
 unused_dependencies = "allow"
 
+[features]
+# for the tests of the crates built on this one: the language is chosen for a thread, not for the whole process
+language-per-thread = []
+
 [dependencies]
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }

@@ -68,6 +68,8 @@ rune-dbus = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e7
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39"
 
-# a made up server for the tests of the live picture, WebSocket included
 [dev-dependencies]
+# a test that chooses a language changes nothing for those beside it; no build but the tests' has this feature
+atrium-core = { path = "../core", features = ["language-per-thread"] }
+# a made up server for the tests of the live picture, WebSocket included
 tungstenite = "0.30"

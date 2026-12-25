@@ -19,14 +19,14 @@ pub use words::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether English is shown.
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "language-per-thread")))]
 fn english<T>(ask: impl FnOnce(&AtomicBool) -> T) -> T {
     static ENGLISH: AtomicBool = AtomicBool::new(false);
     ask(&ENGLISH)
 }
 
 /// In the tests, one for each thread, so that a test that chooses English changes nothing for the others.
-#[cfg(test)]
+#[cfg(any(test, feature = "language-per-thread"))]
 fn english<T>(ask: impl FnOnce(&AtomicBool) -> T) -> T {
     thread_local!(static ENGLISH: AtomicBool = const { AtomicBool::new(false) });
     ENGLISH.with(ask)

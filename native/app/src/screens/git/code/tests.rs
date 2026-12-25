@@ -265,6 +265,7 @@ fn no_control_is_without_a_name() {
 
 #[test]
 fn what_has_no_line_says_why_and_a_cut_diff_that_it_is_cut() {
+    atrium_core::words::follow(Some("en"));
     let marked = |file: Value, key: &str| with(file, json!({ key: true }));
     let words = &t().session.changes;
     let bench = Bench::on(&[marked(file("logo.png", "modified", 0, 0, ""), "binary")]);

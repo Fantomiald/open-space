@@ -664,6 +664,7 @@ fn node<'a>(tree: &'a Value, role: &str, name: &str) -> Option<&'a Value> {
 
 #[test]
 fn the_new_rows_show_their_setting_after_a_restart() {
+    atrium_core::words::follow(Some("en"));
     let rows = &t().settings.prefs.rows;
     let on = |desk: &Desk, role: &str, name: &str| {
         let tree: Value = serde_json::from_str(&desk.heard()).expect("a tree");
@@ -737,6 +738,7 @@ fn the_devices_count_the_computers_too() {
 #[test]
 #[cfg(target_os = "macos")]
 fn the_apps_agreed_to_for_good_are_taken_back_one_by_one() {
+    atrium_core::words::follow(Some("en"));
     let words = &t().settings.prefs.rows.computer_apps;
     let mut desk = Desk::at(SettingsSection::Sessions);
     assert!(desk.shows("setting-computerApps") && desk.heard().contains(words.none));

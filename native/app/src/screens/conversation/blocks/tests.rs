@@ -204,6 +204,7 @@ fn an_open_output_stays_open_while_the_conversation_goes_on() {
 
 #[test]
 fn each_call_says_how_it_stands() {
+    atrium_core::words::follow(Some("en"));
     let words = &t().session.feed.action;
     assert!(Desk::log(&[act("one", "Bash", "sleep 9")]).says(words.running));
     for (end, said) in [

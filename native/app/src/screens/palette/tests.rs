@@ -247,6 +247,7 @@ fn it_opens_while_the_settings_still_fade() {
 
 #[test]
 fn it_is_drawn_over_the_notes_as_the_last_one_opened() {
+    atrium_core::words::follow(Some("en"));
     let mut bench = Bench::new();
     bench.act(|desk| desk.open_board(true));
     bench.wait(1.0);
