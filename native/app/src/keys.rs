@@ -13,6 +13,7 @@ use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, Mods, Tx, el};
 
 use crate::screens::conversation::thread::Thread;
+use crate::screens::sessions::card;
 use crate::screens::window::{out, tabs};
 use crate::{Atrium, Place};
 
@@ -210,7 +211,7 @@ fn run(app: &mut Atrium, action: ShortcutAction, tx: &mut Tx) -> bool {
 }
 
 fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
-    if app.shortcuts.tag.take().is_some() {
+    if app.shortcuts.tag.take().is_some() || card::close(app, tx) {
         return true;
     }
     if dialog(app) {

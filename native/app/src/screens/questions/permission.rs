@@ -23,11 +23,16 @@ pub(super) fn hairline(theme: &Theme) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: theme.colors.tint_2, inset: true }
 }
 
+/// A card has its own margins.
+pub(super) fn padded(asked: El, in_card: bool) -> El {
+    if in_card { asked } else { asked.px(sizes::SPACE_3).pt(sizes::SPACE_3).pb(10.0) }
+}
+
 pub(super) fn actions(buttons: impl IntoIterator<Item = El>) -> El {
     row().w_full().flex_wrap().gap(sizes::SPACE_2).children(buttons)
 }
 
-pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt) -> El {
+pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt, in_card: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.permission;
@@ -41,9 +46,9 @@ pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt)
         .gap(6.0)
         .items_center()
         .mb(sizes::SPACE_2)
-        .child(session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, false, theme))
+        .children((!in_card).then(|| session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, false, theme)))
         .child(text(title.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.text).truncate().shrink())
-        .children((more > 0).then(|| text((said.more_pending)(more as f64)).font(sizes::SMALL).color(c.text_muted)));
+        .children((more > 0 && !in_card).then(|| text((said.more_pending)(more as f64)).font(sizes::SMALL).color(c.text_muted)));
     let about = |name: &str, words_: &Option<String>, color| {
         let said = words_.as_ref().filter(|said| !said.is_empty())?;
         let said = words(said.clone(), sizes::BODY, color).selectable(true);
@@ -54,7 +59,15 @@ pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt)
         None => {
             // whole, however long: this is what is allowed
             let command = words(prompt.detail.clone(), MONO, c.text).selectable(true);
-            let command = col().key(format!("{base}-detail")).w_full().min_h(sizes::CONTROL).max_h(120.0).px(10.0).py(sizes::SPACE_2).scroll(ScrollSpec::default()).child(command);
+            let command = col()
+                .key(format!("{base}-detail"))
+                .w_full()
+                .min_h(sizes::CONTROL)
+                .max_h(if in_card { 256.0 } else { 120.0 })
+                .px(10.0)
+                .py(sizes::SPACE_2)
+                .scroll(ScrollSpec::default())
+                .child(command);
             col().w_full().radius(sizes::RADIUS_SM).clip_rounded(sizes::RADIUS_SM).fill(c.canvas).box_shadow(hairline(theme)).child(command)
         }
     };
@@ -66,14 +79,9 @@ pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt)
     let scope = prompt.always.as_ref().filter(|rules| prompt.can_always && !rules.is_empty()).map(|rules| (said.always_scope)(rules));
     let always = prompt.can_always.then(|| button("always", said.always, PermissionDecision::Always).tone(Tone::Quiet).help(scope.clone().unwrap_or(said.always_title.to_owned())));
     let buttons = [button("allow", said.yes, PermissionDecision::Allow).tone(Tone::Primary), button("deny", said.no, PermissionDecision::Deny)];
-    col()
-        .key(base.clone())
+    padded(col().key(base.clone()).w_full(), in_card)
         .role("group")
         .label((said.label)(title))
-        .w_full()
-        .px(sizes::SPACE_3)
-        .pt(sizes::SPACE_3)
-        .pb(10.0)
         .child(head)
         .children(about("reason", &prompt.reason, c.text))
         .children(about("cause", &prompt.cause, c.text_secondary))

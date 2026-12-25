@@ -10,6 +10,7 @@ use rune::{Cursor, Cx, El, FocusGroupAxis, GrowthSpec, ScrollPos, ScrollSpec, Sh
 use rune_kit::headless;
 use serde_json::{Value, json};
 
+use super::card;
 use super::lines::Kind;
 use super::rows::{fit, guess, line, need_color, resting};
 use super::{REST, WIDTH, keep, list_menu, new_session, options_menu, part_key, rest_shown, sort, toggle_rest, width};
@@ -66,7 +67,11 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
             .min_h(0.0)
             .pb(12.0)
             .scroll(ScrollSpec { stick_bottom: false })
-            .on_scroll_offset_state(|app: &mut Atrium, at: ScrollPos, _: &mut Tx| app.sessions.scrolled = at.offset[1])
+            .on_scroll_offset_state(|app: &mut Atrium, at: ScrollPos, tx: &mut Tx| {
+                if std::mem::replace(&mut app.sessions.scrolled, at.offset[1]) != at.offset[1] {
+                    card::scrolled(app, tx);
+                }
+            })
             .child(lines),
     );
     if let Some(below) = below(app) {
@@ -74,7 +79,12 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     }
 
     let mut lists = col().key("list").w_full().grow(1.0).min_h(0.0).role("listbox").label(words.title).focusable(true).no_focus_ring();
-    lists = lists.on_key(super::key).on_focus_change(|app: &mut Atrium, focused, _| app.sessions.focused = focused);
+    lists = lists.on_key(super::key).on_focus_change(|app: &mut Atrium, focused, tx: &mut Tx| {
+        app.sessions.focused = focused;
+        if !focused {
+            card::blurred(app, tx);
+        }
+    });
     if let Some(cursor) = &list.cursor {
         lists = lists.active_descendant(if list.part == 0 { cursor.clone() } else { part_key(cursor, list.part) });
     }

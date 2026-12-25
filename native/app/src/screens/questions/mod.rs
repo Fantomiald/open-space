@@ -19,7 +19,7 @@ mod keys;
 mod limit;
 mod permission;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use keys::{KeyRows, secret_rows};
 pub use limit::{first_limit, hear_limits, limit_card};
@@ -102,12 +102,21 @@ impl Panel for Questions {
         let card = if prompt.secrets.is_some() {
             keys::prompt(app, id, prompt, cx)
         } else if prompt.questions.is_some() {
-            choices::prompt(app, session, prompt)
+            choices::prompt(app, session, prompt, false)
         } else {
-            permission::prompt(app, session, prompt)
+            permission::prompt(app, session, prompt, false)
         };
         framed(app, id, &prompt.request_id, card, cx)
     }
+}
+
+/// What this session asks, for the card of its row: without the frame nor the name, which are the card's. None for keys.
+pub fn in_card(app: &Atrium, session: &Session) -> Option<El> {
+    let prompt = session.permissions.first().filter(|prompt| prompt.secrets.is_none())?;
+    let asked = if prompt.questions.is_some() { choices::prompt(app, session, prompt, true) } else { permission::prompt(app, session, prompt, true) };
+    // it never takes the keyboard by itself
+    let shown = on(&session.id, &prompt.request_id, arrived);
+    Some(col().key(format!("request-{}", prompt.request_id)).w_full().on_mount(shown).child(asked))
 }
 
 fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
@@ -150,11 +159,19 @@ fn held(app: &Atrium, id: &str, request: &str) -> bool {
     asked(app, id, request).is_none_or(|asked| asked.hold.is_some())
 }
 
-/// The request comes on screen, for the first time or again.
+/// The request comes on screen in its session, for the first time or again.
 fn appeared(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
+    arrived(app, id, request, tx);
+    // its digits and arrows answer at once, unless the keyboard is somewhere already
+    if prompt(app, id, request).is_some_and(|prompt| prompt.questions.is_some()) && tx.focused().is_none() {
+        tx.focus_when_shown(key(id), false);
+    }
+}
+
+/// Its buttons answer once it could be read.
+fn arrived(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
     let Some(prompt) = prompt(app, id, request) else { return };
     let rows = KeyRows::asked(prompt);
-    let choices = prompt.questions.is_some();
     if asked(app, id, request).is_none() {
         app.questions.asked.insert(id.to_owned(), Asked { request: request.to_owned(), ..Asked::default() });
         app.questions.rows.remove(&keys::place(id));
@@ -167,10 +184,6 @@ fn appeared(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
     asked.hold = Some(asked.hold.map_or(until, |hold| hold.max(until)));
     asked.window = tx.window_key().map(str::to_owned);
     tx.wake_after(GUARD);
-    // its digits and arrows answer at once, unless the keyboard is somewhere already
-    if choices && tx.focused().is_none() {
-        tx.focus_when_shown(key(id), false);
-    }
 }
 
 /// Answers a request, unless its buttons are held: they are again until the request goes, or the server had its time.

@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 use std::cell::Cell;
 use std::sync::mpsc::Receiver;
 
+mod card;
+
 thread_local! {
     /// The time a test stands still at: two clicks are then right after another however slow the machine is.
     pub(super) static HELD: Cell<Option<f64>> = const { Cell::new(None) };
@@ -128,12 +130,14 @@ struct Served {
     window: Window,
     sent: Receiver<String>,
     preferences: Value,
+    /// the server is there
+    up: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Served {
     fn new(sessions: Vec<Value>, more: Value) -> Self {
-        let (outbox, _, sent) = Outbox::kept();
-        let mut served = Self { window: Window::new(outbox), sent, preferences: json!({}) };
+        let (outbox, up, sent) = Outbox::kept();
+        let mut served = Self { window: Window::new(outbox), sent, preferences: json!({}), up };
         let mut hello = json!({ "t": "hello", "sessions": sessions });
         for (key, value) in more.as_object().expect("an object") {
             hello[key] = value.clone();

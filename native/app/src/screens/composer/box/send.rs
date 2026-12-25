@@ -176,6 +176,20 @@ fn send(app: &mut Atrium, session: &Session, text: &str, tx: &mut Tx) {
     app.apply(effects, tx);
 }
 
+/// Sends the words of the box of `id` from elsewhere than its window, as they are and alone: its files stay in it. False
+/// when they could not leave, and the reason is said.
+pub fn reply(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) -> bool {
+    let alike = alike(app, id, words);
+    let message = ClientMessage::Send { session_id: id.to_owned(), text: words.to_owned(), images: None, files: None };
+    let sent = tell(app, &message, tx);
+    if sent {
+        hold(app, id, words.to_owned(), vec![], alike, tx);
+        app.message_box.clear(id);
+        keep(app, id, tx);
+    }
+    sent
+}
+
 fn hold(app: &mut Atrium, id: &str, text: String, files: Vec<File>, alike: usize, tx: &mut Tx) {
     // what had come back to this box left with it: only the new one is still to show
     app.message_box.sent.retain(|one| one.session != id || one.back.is_none());

@@ -32,6 +32,7 @@ pub use above::{add_menu, over, tools};
 pub use field::{field, grown};
 pub use files::{attach, choose as choose_files, drop_overlay, follow_computer, strip};
 pub use offers::{chosen as suggesting, typed};
+pub use send::reply;
 
 const REMOVED: &str = "That session was removed, with the text not sent.";
 /// How long a word of a command ("copied") stays in the field.
@@ -107,6 +108,15 @@ impl MessageBox {
     /// The text in the box of `id`.
     pub fn text(&self, id: &str) -> &str {
         self.drafts.get(id).map_or("", |draft| &draft.edit.text)
+    }
+
+    /// The text of the box of `id`, for a field that shows it elsewhere, once `open` has read it.
+    pub fn edit(&self, id: &str) -> Option<&TextEdit> {
+        self.drafts.get(id).map(|draft| &draft.edit)
+    }
+
+    pub fn edit_mut(&mut self, id: &str) -> &mut TextEdit {
+        &mut self.draft(id).edit
     }
 
     /// Empties the box of `id`: what it held was sent.
@@ -241,7 +251,7 @@ pub(super) fn submit(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Keeps what is typed for the next start.
-fn keep(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub fn keep(app: &mut Atrium, id: &str, tx: &mut Tx) {
     if id == LAUNCHER_DRAFT {
         return new_session::keep(app, tx);
     }

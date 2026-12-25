@@ -90,6 +90,7 @@ pub struct Sessions {
     settling: Option<f64>,
 
     pointed: Option<String>,
+    card: card::Card,
     carried: Option<Carried>,
     /// the group under what is carried
     over: Option<String>,
@@ -197,6 +198,7 @@ fn step(app: &mut Atrium, step: isize, tx: &mut Tx) -> bool {
     if next != REST {
         tx.scroll_into_view(&next);
     }
+    card::reached(app, &next, tx);
     let list = &mut app.sessions;
     (list.cursor, list.part, list.keys) = (Some(next), 0, true);
     true
@@ -245,6 +247,9 @@ fn press(app: &mut Atrium, alone: bool, tx: &mut Tx) {
 fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     if app.sessions.naming.of.is_some() && !app.sessions.focused {
         return false;
+    }
+    if event.key == Key::Tab && event.mods == Mods::default() {
+        return card::enter(app, tx);
     }
     let shifted = event.mods == Mods { shift: true, ..Mods::default() };
     if event.mods != Mods::default() && !(shifted && event.key == Key::Enter) {
@@ -499,7 +504,11 @@ impl Place for Sessions {
     }
 
     fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
-        leaving::dialog(app, cx)
+        if cx.window_key().is_some_and(|key| key != crate::MAIN) {
+            return leaving::dialog(app, cx);
+        }
+        let card = card::overlay(app, cx);
+        leaving::dialog(app, cx).or(card)
     }
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
@@ -514,6 +523,9 @@ impl Place for Sessions {
             }
             Change::Desk(desk::Change::Dialogs | desk::Change::Pages) | Change::Workspace(_) => {
                 app.sessions.elsewhere = true;
+                if matches!(change, Change::Desk(_)) {
+                    card::close(app, tx);
+                }
                 return;
             }
             Change::Store(store::Change::Sessions) => app.sessions.known = true,
@@ -523,7 +535,7 @@ impl Place for Sessions {
         app.sessions.stale = true;
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Atrium, clock: f64, tx: &mut Tx) -> bool {
         if tx.window_key().is_some_and(|key| key != crate::MAIN) {
             return false;
         }
@@ -566,7 +578,7 @@ impl Place for Sessions {
                 changed = true;
             }
         }
-        changed | follow_naming(app, tx)
+        changed | follow_naming(app, tx) | card::poll(app, clock, tx)
     }
 }
 

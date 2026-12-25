@@ -14,6 +14,7 @@ use atrium_core::state::list::status::session_status;
 use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, DragPayload, El, Mods, PayloadDragOutcome, PayloadHover, Shadow, TextStyle, Tx, col, el, row, text};
 
+use super::card;
 use super::lines::{Kind, Line, sections};
 use super::{Carried, agents_shown, face_of_run, file, fold, naming, open, open_run, part_key, send_sections, session};
 use crate::Atrium;
@@ -124,7 +125,9 @@ fn fitted(app: &Atrium, key: &str, session: &Session, run: Option<&str>, resting
         // beside its machine, which gives way first
         (if resting { title } else { title.shrink_by(1.0) }, (!resting && !gone).then(|| session_line(session, app.state.store.seen())))
     };
-    let said = line.filter(|line| !line.code).map(|line| sliding(&format!("{key}-says-text"), &line.text, sizes::SMALL, line_ink(line.tone, theme), lit, cx));
+    // beside its card, which says it whole, it stands still
+    let slides = lit && !app.sessions.card.beside(key);
+    let said = line.filter(|line| !line.code).map(|line| sliding(&format!("{key}-says-text"), &line.text, sizes::SMALL, line_ink(line.tone, theme), slides, cx));
     Fitted { title: Some(title), said }
 }
 
@@ -350,10 +353,13 @@ fn alive(area: El, key: &str, id: &str, press: impl Fn(&mut Atrium, bool, &mut T
             super::point_at(app, &shifted);
             alone(app, true, tx);
         })
-        .on_hover_change(move |app: &mut Atrium, on, _| {
+        .on_hover_change(move |app: &mut Atrium, on, tx: &mut Tx| {
             if on {
                 app.sessions.pointed = Some(pointed.clone());
-            } else if app.sessions.pointed.as_ref() == Some(&pointed) {
+                return;
+            }
+            card::left(app, &pointed, tx);
+            if app.sessions.pointed.as_ref() == Some(&pointed) {
                 app.sessions.pointed = None;
             }
         });
@@ -459,6 +465,7 @@ fn session_row(app: &Atrium, line: &Line, session: &Session, pinned: bool, fitte
     let card = ringed(ground(col().w_full().radius(sizes::RADIUS_MD).child(item).children(below), app, key, active(app, &session.id)), app, key, 0, 2.0);
     let id = session.id.clone();
     let area = alive(col().px(8.0).child(card), key, &session.id, move |app, alone, tx| super::pressed(app, &id, alone, tx));
+    let area = card::opens(area, key);
     let area = if session.trigger.is_none() { carried(area, app, key, Carried::Session(session.id.clone())) } else { area };
     let other = if name == session.name { "" } else { &session.name };
     let label = [name, other, state].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ");
@@ -530,6 +537,7 @@ fn run_row(app: &Atrium, line: &Line, run: &str, front: &Session, pinned: bool, 
     let (id, target, known) = (run.to_owned(), face.target.clone(), face.known);
     let area =
         alive(col().px(8.0).child(card), key, &front.id, move |app, alone, tx| if known && !alone { open_run(app, &id, &target, tx) } else { open(app, &target, alone, tx) });
+    let area = card::opens(area, key);
     let area = if front.trigger.is_none() { carried(area, app, key, Carried::Session(front.id.clone())) } else { area };
     let mut said = face.tags.clone();
     said.extend(pinned.then(|| t().session.list.pinned.to_owned()));

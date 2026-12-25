@@ -14,6 +14,7 @@ use rune::{Cursor, El, Key, KeyEvent, LiveRegion, Mods, Shadow, TextStyle, Tx, c
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 
+use super::permission::padded;
 use super::{Asked, asked, asked_mut, decide, give, held, key, lens_of, now, on, words};
 use crate::Atrium;
 use crate::kit::shown::kbd;
@@ -34,6 +35,11 @@ fn answers(questions: &[Question], asked: Option<&Asked>) -> BTreeMap<String, St
     question_answers(questions, &asked.chosen, &other)
 }
 
+/// One question with one choice: the click answers it.
+fn is_direct(questions: &[Question]) -> bool {
+    matches!(questions, [only] if !only.multi_select)
+}
+
 /// The last step: with several questions, the summary where they are sent.
 fn last(questions: &[Question]) -> usize {
     if questions.len() > 1 { questions.len() } else { 0 }
@@ -50,8 +56,13 @@ fn current(app: &Atrium, id: &str, request: &str) -> Option<Question> {
     questions(super::prompt(app, id, request)?).get(asked(app, id, request)?.step).cloned()
 }
 
-fn pick(app: &mut Atrium, id: &str, request: &str, label: &str, tx: &mut Tx) {
+fn pick(app: &mut Atrium, id: &str, request: &str, label: &str, direct: bool, tx: &mut Tx) {
     let Some(question) = current(app, id, request) else { return };
+    if direct {
+        let given = BTreeMap::from([(question.question, label.to_owned())]);
+        give(app, id, request, tx, |desk| desk.answer_questions(id, request, given, now()));
+        return;
+    }
     let Some(many) = super::prompt(app, id, request).map(|prompt| questions(prompt).len() > 1) else { return };
     let Some(asked) = asked_mut(app, id, request) else { return };
     let chosen = asked.chosen.entry(question.question.clone()).or_default();
@@ -98,7 +109,7 @@ fn other_key(id: &str) -> String {
 }
 
 /// A digit picks a choice, the arrows move between the questions. What is typed in the field stays the field's.
-fn pressed(app: &mut Atrium, id: &str, request: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn pressed(app: &mut Atrium, id: &str, request: &str, direct: bool, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(question) = current(app, id, request) else { return moved(app, id, request, event) };
     if event.mods != Mods::default() || tx.focused() == Some(&other_key(id)) {
         return false;
@@ -107,7 +118,7 @@ fn pressed(app: &mut Atrium, id: &str, request: &str, event: &KeyEvent, tx: &mut
         && let Some(at) = digit.parse::<usize>().ok().filter(|at| (1..=9).contains(at))
     {
         if let Some(option) = question.options.get(at - 1) {
-            pick(app, id, request, &option.label, tx);
+            pick(app, id, request, &option.label, direct, tx);
             return true;
         }
         if at == question.options.len() + 1 {
@@ -128,7 +139,8 @@ fn moved(app: &mut Atrium, id: &str, request: &str, event: &KeyEvent) -> bool {
     true
 }
 
-pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt) -> El {
+/// `in_card`: beside its row of the list, where one question with one choice is answered by the click.
+pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt, in_card: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.question;
@@ -140,41 +152,40 @@ pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt)
     let step = state.map_or(0, |asked| asked.step);
     let many = list.len() > 1;
 
-    let name = (said.asks)(display_name(&session.name, session.title.as_deref()));
-    let head = row()
-        .w_full()
-        .gap(sizes::SPACE_2)
-        .items_start()
-        .mb(sizes::SPACE_2)
-        .child(session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, false, theme))
-        .child(words(name, sizes::SMALL, c.text_muted).shrink().min_w(0.0));
+    let head = (!in_card).then(|| {
+        let name = (said.asks)(display_name(&session.name, session.title.as_deref()));
+        row()
+            .w_full()
+            .gap(sizes::SPACE_2)
+            .items_start()
+            .mb(sizes::SPACE_2)
+            .child(session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, false, theme))
+            .child(words(name, sizes::SMALL, c.text_muted).shrink().min_w(0.0))
+    });
+    let direct = in_card && is_direct(list);
     // what a server says of its form
     let intro = (prompt.declinable && !prompt.detail.is_empty())
         .then(|| col().w_full().gap(sizes::SPACE_1).mb(sizes::SPACE_2).child(topic(&prompt.tool, theme)).child(words(prompt.detail.clone(), sizes::READING, c.text)));
     let keys = {
         let (id, request) = (id.to_owned(), request.to_owned());
-        move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| pressed(app, &id, &request, event, tx)
+        move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| pressed(app, &id, &request, direct, event, tx)
     };
     let body = match list.get(step) {
-        Some(question) => one(id, request, question, state, theme),
+        Some(question) => one(id, request, question, state, direct, theme),
         None => summary(id, request, list, &answers, theme),
     };
-    col()
-        .key(base.clone())
+    let foot = (!direct || !answers.is_empty()).then(|| foot(app, id, prompt, &answers, step, theme));
+    padded(col().key(base.clone()).w_full(), in_card)
         .role("form")
         .label(said.form_label)
         .focusable(true)
         .no_focus_ring()
         .on_key(keys)
-        .w_full()
-        .px(sizes::SPACE_3)
-        .pt(sizes::SPACE_3)
-        .pb(10.0)
-        .child(head)
+        .children(head)
         .children(intro)
         .children(many.then(|| tabs(id, request, list, &answers, step, theme)))
         .child(body)
-        .child(foot(app, id, prompt, &answers, step, theme))
+        .children(foot)
 }
 
 /// The name of a question, with the dot of what waits for the user.
@@ -219,7 +230,7 @@ fn tabs(id: &str, request: &str, list: &[Question], answers: &BTreeMap<String, S
 }
 
 /// One question: its text, its choices (one, or several), and an answer of one's own at the end of the list.
-fn one(id: &str, request: &str, question: &Question, state: Option<&Asked>, theme: &Theme) -> El {
+fn one(id: &str, request: &str, question: &Question, state: Option<&Asked>, direct: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let said = &t().composer.question;
     let picked = state.and_then(|asked| asked.chosen.get(&question.question)).map(Vec::as_slice).unwrap_or_default();
@@ -237,7 +248,7 @@ fn one(id: &str, request: &str, question: &Question, state: Option<&Asked>, them
         let line = line.child(col().grow(1.0).min_w(0.0).child(named).children(about).a11y_hidden());
         let press = on(id, request, {
             let label = label.clone();
-            move |app, id, request, tx| pick(app, id, request, &label, tx)
+            move |app, id, request, tx| pick(app, id, request, &label, direct, tx)
         });
         let mut button = headless::Button::new(ring(line, theme).key(format!("{}-option-{at}", key(id)))).label(label).pressed(chosen).on_press(press);
         if !option.description.is_empty() {
@@ -294,7 +305,7 @@ fn own(id: &str, request: &str, question: &Question, state: Option<&Asked>, them
         .no_focus_ring();
     let field = row().role("textbox").grow(1.0).min_w(0.0).h(sizes::HEIGHT_SMALL).px(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).fill(c.shade_1).border(1.0, c.tint_2);
     let field = field.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).child(input.grow(1.0).min_w(0.0));
-    choice_row(question.options.len() + 1, filled, theme).child(field)
+    choice_row(question.options.len() + 1, filled, theme).py(2.0).child(field)
 }
 
 fn summary(id: &str, request: &str, list: &[Question], answers: &BTreeMap<String, String>, theme: &Theme) -> El {

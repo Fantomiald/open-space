@@ -44,7 +44,7 @@ fn filled<'a>(words: impl IntoIterator<Item = Option<&'a str>>) -> Option<&'a st
 }
 
 /// The lead or a member, by the name the run froze, else the pipeline's.
-fn name_of(run: &TeamRun, team: Option<&Team>, id: &str) -> String {
+pub(super) fn name_of(run: &TeamRun, team: Option<&Team>, id: &str) -> String {
     let (lead, members) = match &run.crew {
         Some(crew) => (Some(&crew.lead), crew.members.as_slice()),
         None => (team.map(|team| &team.input.lead), team.map(|team| team.input.members.as_slice()).unwrap_or_default()),

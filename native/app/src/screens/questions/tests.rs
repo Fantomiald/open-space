@@ -26,6 +26,11 @@ pub(super) fn clock() -> Instant {
     CLOCK.get()
 }
 
+/// For the tests of the other screens that show a request: time goes by for its buttons.
+pub(crate) fn pass(seconds: f64) {
+    CLOCK.set(CLOCK.get() + Duration::from_secs_f64(seconds));
+}
+
 thread_local! {
     /// the session that shows, none for both
     static SHOWN: Cell<Option<&'static str>> = const { Cell::new(None) };
@@ -124,7 +129,7 @@ impl Bench {
 
     /// Time goes by, for what waits here.
     fn pass(&mut self, seconds: f64) {
-        CLOCK.set(CLOCK.get() + Duration::from_secs_f64(seconds));
+        pass(seconds);
         self.draw();
     }
 
