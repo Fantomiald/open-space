@@ -4,7 +4,9 @@ use serde_json::{Value, json};
 
 use super::{read, with};
 use crate::protocol::{Session, TeamPost, TeamRun};
+use crate::rules::mentions::Names;
 use crate::state::teams::runs::*;
+use crate::state::thread::feed::PublishedPage;
 
 fn session(id: &str, more: Value) -> Session {
     read(with(json!({ "id": id, "state": "wait", "turns": 1, "lastSeq": 1, "permissions": [], "subagents": [] }), more))
@@ -252,4 +254,41 @@ fn a_permission_or_a_question_of_any_agent_waits_for_the_user() {
     let asks = lead(json!({ "state": "perm" }));
     let progress = run_progress(&run, &[asks], &BTreeMap::new());
     assert_eq!((progress.reason, progress.members), (RunReason::Permission, vec!["lead".to_owned()]));
+}
+
+/// addressedParts sets apart each paragraph that opens on a name
+#[test]
+fn each_paragraph_that_opens_on_a_name_is_set_apart() {
+    let names = Names::new(&["Julien", "Review", "QA"].map(str::to_owned));
+    let parts = |text: &str| addressed_parts(text, &names);
+    assert_eq!(
+        parts("Fini.\n\nTests ok.\n\n@Julien un choix.\n\nSa suite.\n\n@Review relis. @QA teste."),
+        ["Fini.\n\nTests ok.", "@Julien un choix.\n\nSa suite.", "@Review relis. @QA teste."]
+    );
+    assert_eq!(parts("@Review relis."), ["@Review relis."]);
+    assert_eq!(parts("Voir @QA.\n\n@inconnu rien.\n@QA même paragraphe."), ["Voir @QA.\n\n@inconnu rien.\n@QA même paragraphe."]);
+    assert_eq!(parts("```\na\n\n@QA code\n```\n\n@QA vrai"), ["```\na\n\n@QA code\n```", "@QA vrai"]);
+}
+
+/// handedIn gives an agent's last words whole, not the file or the page it sent after
+#[test]
+fn what_an_agent_handed_in_is_its_last_words_whole() {
+    let report = format!("{}end", "line\n".repeat(300));
+    let run: TeamRun = read(json!({ "id": "r", "teamId": "t", "teamName": "T", "at": 1, "members": [], "feed": [
+        { "id": 1, "at": 1, "kind": "say", "from": "a", "text": "first" },
+        { "id": 2, "at": 2, "kind": "say", "from": "a", "text": report },
+        { "id": 3, "at": 3, "kind": "message", "from": "a", "text": "the shot", "files": [{ "title": "a.png", "stored": null, "image": true, "size": 1 }] },
+        { "id": 4, "at": 4, "kind": "say", "from": "b", "text": "other" },
+    ] }));
+    assert_eq!(handed_in(&run, "a"), Some(&*report));
+    assert_eq!(handed_in(&run, "c"), None);
+}
+
+/// roomPages lists the pages the agents published, the latest first, with Atrium's copy
+#[test]
+fn the_pages_of_a_room_are_listed_the_latest_first() {
+    let page = |id: u64, name: &str| json!({ "id": id, "at": id, "kind": "message", "from": "a", "page": { "title": name, "url": format!("https://claude.ai/artifact/{name}"), "stored": format!("{name}.html"), "bundle": null } });
+    let posts: Vec<TeamPost> = read(json!([page(1, "one"), { "id": 2, "at": 2, "kind": "say", "from": "a", "text": "x" }, page(3, "two")]));
+    let listed = |name: &str| PublishedPage { url: format!("https://claude.ai/artifact/{name}"), title: name.to_owned(), copy: Some(format!("/attachments/{name}.html")) };
+    assert_eq!(room_pages(&posts), [listed("two"), listed("one")]);
 }

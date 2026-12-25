@@ -6,9 +6,12 @@ use std::collections::{BTreeMap, HashSet};
 use super::edit::shape;
 use super::graph::{self, LEAD};
 use crate::help::format::without_marks;
-use crate::protocol::PostKind::{Done, Event, Go, Ko, Resumed, Say, SentBack, Unlock};
+use crate::protocol::PostKind::{Done, Event, Go, Ko, Message, Resumed, Say, SentBack, Unlock};
 use crate::protocol::{MemberStep, PullRequestState, ScriptOutcome, Session, SessionState, TeamPost, TeamRun, TeamRunMember, TeamWait, Verdict};
+use crate::rules::cut_markdown::fence_after;
+use crate::rules::mentions::Names;
 use crate::rules::{js, once, plain_formats::without_formats};
+use crate::state::thread::feed::{PublishedPage, page_copy};
 
 /// The last event of each session the user has seen.
 pub type Seen = BTreeMap<String, u64>;
@@ -96,6 +99,33 @@ pub fn script_end(member: Option<&TeamRunMember>) -> Option<&ScriptOutcome> {
     let member = member.filter(|member| member.step != MemberStep::Started)?;
     // a run is recorded from its start with no code and no time: an outcome has one of the two
     member.script.as_ref().filter(|outcome| outcome.code.is_some() || outcome.ms > 0.0)
+}
+
+/// What an agent said last, whole: not the caption of a file or a card it sent after.
+pub fn handed_in<'a>(run: &'a TeamRun, member: &str) -> Option<&'a str> {
+    let said = |post: &&TeamPost| matches!(post.kind, Say | Message) && post.from.as_deref() == Some(member) && post.files.as_ref().is_none_or(Vec::is_empty) && post.result.is_none();
+    run.feed.iter().flatten().rev().filter(said).find_map(|post| post.text.as_deref().filter(|text| !text.is_empty()))
+}
+
+/// The pages the agents of a run published in its room, the latest first.
+pub fn room_pages(posts: &[TeamPost]) -> Vec<PublishedPage> {
+    let pages = posts.iter().rev().filter_map(|post| post.page.as_ref());
+    pages.map(|page| PublishedPage { url: page.url.clone(), title: page.title.clone(), copy: page_copy(page.bundle.as_deref(), page.stored.as_deref(), "") }).collect()
+}
+
+/// What a message says to each: a paragraph that opens on a name starts a part of its own.
+pub fn addressed_parts(text: &str, names: &Names) -> Vec<String> {
+    let mut parts = vec![vec![]];
+    let (mut fence, mut after_blank) = ("", false);
+    for line in text.split('\n') {
+        if fence.is_empty() && after_blank && line.starts_with('@') && names.find(line).first().is_some_and(|named| named.start == 0) {
+            parts.push(vec![]);
+        }
+        parts.last_mut().expect("never empty").push(line);
+        fence = fence_after(fence, line);
+        after_blank = js::trim(line).is_empty();
+    }
+    parts.into_iter().map(|lines| js::trim(&lines.join("\n")).to_owned()).filter(|part| !part.is_empty()).collect()
 }
 
 /// How the run a script's post tells of ended: only its last run is kept, so an earlier post is its words alone.
