@@ -25,6 +25,9 @@ const AGAIN: Duration = Duration::from_secs(30);
 /// what the page tells of a mouse button going down in it (`webview::PRESS`)
 pub(super) const PRESSED: &str = r#"{"openSpace":"pressed"}"#;
 
+/// The place of the page of a mod being made ([`preview`]).
+const PREVIEW: &str = "preview";
+
 /// Where a page is: the window, the place in it (a mod's window, a tile), the mod.
 type Key = (String, String, String);
 
@@ -48,6 +51,8 @@ struct Page {
     /// of its place, in the pixels of the screen
     size: (u32, u32),
     zoom: f32,
+    /// how much smaller than the rest of the window it is, for one shown small
+    shrunk: Option<f32>,
     /// the drawing of its window that last had it
     seen: u64,
     shown: bool,
@@ -69,6 +74,11 @@ impl Page {
     /// The web view was made long ago and no page came: nothing else would ever say so.
     fn stuck(&self, now: Instant) -> bool {
         !self.loaded && self.opened.is_some_and(|at| now.duration_since(at) > PATIENCE)
+    }
+
+    /// How large it is drawn when the window is at `zoom`.
+    fn drawn_at(&self, zoom: f32) -> f32 {
+        self.shrunk.map_or(zoom, |by| zoom * by)
     }
 
     /// The last drawing of its window, the `drawn`th, did not have it.
@@ -149,11 +159,31 @@ pub fn page(app: &Atrium, place: &str, id: &str, shown: bool, cx: &mut Cx<Atrium
             }
         }
     });
-    if !page.late {
+    if !page.late || place == PREVIEW {
         return slot;
     }
     let late = if language() == "fr" { "Ce mod ne se charge pas. Rechargez-le depuis sa barre de titre." } else { "This mod is not loading. Reload it from its title bar." };
     col().w_full().grow(1.0).min_h(0.0).child(line(app, late)).child(slot)
+}
+
+/// The page of a mod being made, as it is so far: made smaller to show whole in its place when its own window is wider
+/// (`own`), and only looked at.
+pub fn preview(app: &Atrium, id: &str, own: f32, cx: &mut Cx<Atrium>) -> El {
+    let key = (window_of(cx.window_key()), PREVIEW.to_owned(), id.to_owned());
+    let (sized, seen) = (key.clone(), key);
+    let page = page(app, PREVIEW, id, true, cx);
+    let place = col().w_full().h_full().child(page).on_layout_tx(move |app: &mut Atrium, [_, _, width, _], _| {
+        if let Some(page) = app.mod_windows.pages.open.get_mut().get_mut(&sized) {
+            page.shrunk = Some((width / own.max(1.0)).min(1.0));
+        }
+    });
+    // out of sight, its holder may have missed the frame it asked about
+    let place = place.on_visible(move |app: &mut Atrium, on, _| {
+        if let Some(page) = app.mod_windows.pages.open.get_mut().get_mut(&seen) {
+            page.awaited &= !on;
+        }
+    });
+    place.inert().a11y_hidden()
 }
 
 fn said(trouble: &Trouble) -> String {
@@ -205,7 +235,8 @@ pub fn refresh(app: &mut Atrium, place: &str, id: &str, tx: &mut Tx) {
 pub(super) fn question<'a>(app: &'a Atrium, window: Option<&str>) -> Option<(u64, &'a str, &'a Question)> {
     let window = window_of(window);
     let open = app.mod_windows.pages.open.borrow();
-    open.iter().filter(|((of, ..), _)| *of == window).find_map(|((.., id), page)| {
+    // one that is only looked at asks nothing
+    open.iter().filter(|((of, place, _), _)| *of == window && place != PREVIEW).find_map(|((.., id), page)| {
         let number = page.number?;
         let question = app.state.workspace.pages.get(number)?.question()?;
         Some((number, app.state.mods().iter().find(|each| each.id == *id)?.name.as_str(), question))
@@ -394,7 +425,7 @@ fn follow(app: &mut Atrium, id: &str, page: &mut Page, fresh: &mut Vec<u64>, clo
         }
         changed = true;
     }
-    let zoom = app.look.zoom();
+    let zoom = page.drawn_at(app.look.zoom());
     if page.zoom != zoom
         && let Some(web) = &page.web
     {
@@ -683,6 +714,13 @@ mod tests {
         pages.drawn.get_mut().insert(MAIN.to_owned(), 5);
         pages.hold("clock");
         assert!(!pages.of("clock").undrawn(5));
+    }
+
+    #[test]
+    fn a_page_shown_small_keeps_to_the_zoom_of_the_window() {
+        let page = Page { shrunk: Some(0.5), ..Page::default() };
+        assert_eq!((page.drawn_at(1.0), page.drawn_at(1.5)), (0.5, 0.75));
+        assert_eq!(Page::default().drawn_at(1.5), 1.5);
     }
 
     #[test]

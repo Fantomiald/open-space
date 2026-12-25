@@ -61,7 +61,6 @@ pub fn dialog(app: &Atrium) -> bool {
         || ui.secrets.is_some()
         || ui.board_open
         || ui.mods_open
-        || ui.mod_settings.is_some()
         || ui.team_ask.is_some()
         || ui.naming_section.is_some()
         || ui.trust.is_some()

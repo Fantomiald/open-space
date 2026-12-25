@@ -1,23 +1,23 @@
-//! The settings of a mod (`ModSettingsView` of `src/command/ModsPanel.tsx`): its name, its icon, when it refreshes, what
+//! The settings of a mod (`src/command/ModSettings.tsx`): its name, what it wears, when it refreshes, what
 //! its button does, the variables its page reads.
 
 use std::collections::BTreeMap;
 
 use atrium_core::protocol::{ClientMessage, Mod, ModEnvValue, ModIcon, ModSettings};
 use atrium_core::rules::js;
-use atrium_core::state::desk::View;
 use atrium_core::words::t;
 use rune::tok::TextStyle;
-use rune::{Cursor, Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
+use rune::{Color, Cursor, Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::headless;
 
 use super::listed;
-use super::panel::sunken;
+use crate::icons::tools::{has_logo, mod_mark};
 use crate::kit::fields::Field;
 use crate::kit::over::{Opt, over, select};
 use crate::kit::{Button, Tone, icon_button, ring};
+use crate::screens::mods::page::{Picker, picker as pick_icon};
 use crate::screens::questions::{KeyRows, secret_rows};
-use crate::theme::sizes;
+use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
 /// Where the rows of the variables are kept.
@@ -26,10 +26,6 @@ pub(super) const ROWS: &str = "mod-settings-keys";
 const PACES: [u64; 7] = [0, 60, 300, 900, 1800, 3600, 21600];
 const MAX_NAME: usize = 40;
 const MAX_DESCRIPTION: usize = 120;
-/// `MOD_ICONS`, shared/mods.ts.
-const ICONS: [&str; 18] =
-    ["puzzle", "chart", "bars", "coins", "timer", "list", "bell", "calendar", "star", "heart", "bolt", "globe", "note", "terminal", "trophy", "shield", "message", "hourglass"];
-
 /// What is being typed, until it is saved.
 #[derive(Default)]
 pub struct Form {
@@ -37,7 +33,7 @@ pub struct Form {
     id: Option<String>,
     name: TextEdit,
     description: TextEdit,
-    icon: String,
+    picker: Picker,
     refresh: u64,
     /// the automation its button runs
     trigger: Option<String>,
@@ -71,13 +67,14 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
         id: Some(of.id.clone()),
         name: TextEdit::new(&of.name),
         description: TextEdit::new(&of.description),
-        icon: of.icon.as_str().to_owned(),
+        picker: Picker::new(of.icon.as_str(), of.logo.as_deref()),
         refresh: of.refresh,
         trigger,
         picking: false,
     };
     KeyRows::set(app, ROWS, rows(&of));
     tx.focus_when_shown("mod-set-name", false);
+    app.mod_windows.form.picker.show_picked(tx);
 }
 
 /// A row for each variable its mod.json asks, and for each other given before.
@@ -111,13 +108,14 @@ fn save(app: &mut Atrium, tx: &mut Tx) {
     if name.is_empty() {
         return;
     }
-    let given = listed(app, &id).map(|of| of.env_set.clone()).unwrap_or_default();
+    let (given, official) = listed(app, &id).map(|of| (of.env_set.clone(), official(of))).unwrap_or_default();
+    let look = &form.picker.look;
     let settings = ModSettings {
         name,
         description: js::trim(&form.description.text).to_owned(),
-        icon: ModIcon::from(form.icon.as_str()),
-        // left out: the server keeps the logo it has
-        logo: None,
+        icon: ModIcon::from(look.icon.as_str()),
+        // left out, it stays as it is
+        logo: (!official).then(|| look.logo.clone()),
         refresh: form.refresh,
         refresh_trigger: form.trigger.clone(),
         // a variable asked for but left empty, never given: nothing to keep
@@ -130,18 +128,40 @@ fn save(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-/// Back to the list, or out of the drawer of the dashboards.
 fn leave(app: &mut Atrium, tx: &mut Tx) {
-    let drawer = app.state.desk.ui().view == View::Dashboards;
-    app.act(tx, |desk| if drawer { desk.open_mods_panel(false) } else { desk.open_mod_settings(None) });
+    app.act(tx, |desk| desk.open_mod_settings(None));
 }
 
-/// The settings of one mod in a drawer: those `desk.open_mod_settings` opened.
+/// Its logo in the catalogue is the one it wears.
+fn official(of: &Mod) -> bool {
+    has_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()))
+}
+
+/// The ground of the choices.
+fn sunken(theme: &Theme) -> Color {
+    theme.colors.shade_2
+}
+
+/// The choice of what the mod wears.
+pub fn picker(app: &mut Atrium) -> &mut Picker {
+    &mut app.mod_windows.form.picker
+}
+
+/// A list or a search of the settings has an Escape of its own.
+pub fn takes_escape(app: &Atrium) -> bool {
+    app.mod_windows.form.picking || app.mod_windows.form.picker.searching()
+}
+
+impl Form {
+    /// Takes what came from the disk: true when something changed.
+    pub(super) fn poll(&mut self, tx: &mut Tx) -> bool {
+        self.picker.poll(tx)
+    }
+}
+
+/// The settings of one mod, beside the page of the mods or in the drawer of the dashboards: those
+/// `desk.open_mod_settings` opened.
 pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
-    form(app, id, true, cx)
-}
-
-pub(super) fn form(app: &Atrium, id: &str, drawer: bool, cx: &mut Cx<Atrium>) -> El {
     let form = &app.mod_windows.form;
     let Some(of) = listed(app, id).filter(|_| form.id.as_deref() == Some(id)) else { return el() };
     let (words, theme) = (&t().mods.settings_view, &app.look.theme);
@@ -152,18 +172,14 @@ pub(super) fn form(app: &Atrium, id: &str, drawer: bool, cx: &mut Cx<Atrium>) ->
     let field = |name: &str, control: El| col().w_full().gap(sizes::SPACE_2).child(named(name).a11y_hidden()).child(control);
 
     // its head
-    let badge = icons::sized(icons::mod_icon(&form.icon), sizes::ICON_MD).color(c.text);
+    let look = &form.picker.look;
+    let badge = mod_mark(of.catalog.as_ref().map(|origin| origin.id.as_str()), &look.icon, look.logo.as_deref(), sizes::ICON_MD, c.text);
     let badge = row().size(32.0, 32.0).center().radius(sizes::RADIUS_MD).fill(sunken(theme)).border(1.0, c.tint_2).child(badge);
     let typed = js::trim(&form.name.text);
     let title = (words.title)(if typed.is_empty() { &of.name } else { typed });
-    let mut head = row().w_full().min_h(60.0).py(sizes::SPACE_2).pl(sizes::SPACE_4).pr(sizes::SPACE_3).gap(sizes::SPACE_3).items_center();
-    if !drawer {
-        head = head.child(icon_button("mod-set-back", words.back, icons::back()).on_press(leave).build(theme));
-    }
-    head = head.child(badge).child(text(title).font(sizes::HEADING).color(c.text).truncate().grow(1.0).min_w(0.0).role("heading"));
-    if drawer {
-        head = head.child(icon_button("mod-set-close", words.close, icons::close()).on_press(leave).build(theme));
-    }
+    let head = row().w_full().h(48.0).shrink_by(0.0).pl(sizes::SPACE_4).pr(10.0).gap(sizes::SPACE_2).items_center().fill(c.head);
+    let head = head.child(badge).child(text(title).font(sizes::STRONG).color(c.text).truncate().grow(1.0).min_w(0.0).role("heading"));
+    let head = head.child(icon_button("mod-set-close", words.close, icons::close()).on_press(leave).build(theme));
 
     // its fields
     let name = Field::new("mod-set-name", words.name, &form.name).on_change(|app: &mut Atrium, _| cut(&mut app.mod_windows.form.name, MAX_NAME)).on_submit(save);
@@ -181,16 +197,9 @@ pub(super) fn form(app: &Atrium, id: &str, drawer: bool, cx: &mut Cx<Atrium>) ->
         if idle { body.cursor(Cursor::Pointer).hover_border(if on { c.accent } else { c.tint_3 }) } else { body.opacity(0.5) }
     };
 
-    let icons = ICONS.iter().map(|name| {
-        let on = *name == form.icon;
-        let icon = icons::sized(icons::mod_icon(name), sizes::ICON_MD).color(if on { c.accent } else { c.text_muted });
-        let body = row().key(format!("mod-set-icon-{name}")).size(sizes::HEIGHT_LARGE, sizes::HEIGHT_LARGE).center().radius(sizes::RADIUS_MD).help((*name).to_owned());
-        let body = body.fill(if on { c.accent_soft } else { sunken(theme) }).border(1.0, if on { c.accent } else { c.tint_2 }).cursor(Cursor::Pointer);
-        headless::RadioItem::new(*name, *name).visual(ring(if on { body } else { body.hover_border(c.tint_3) }, theme).child(icon))
-    });
-    let group = headless::RadioGroup::new("mod-set-icons").label(words.icon).selected_opt(ICONS.iter().position(|name| *name == form.icon)).items(icons);
-    let group = group.on_select_tx(|app: &mut Atrium, _: usize, name: &str, _: &mut Tx| app.mod_windows.form.icon = name.to_owned());
-    content = content.child(field(words.icon, group.container(row().w_full().flex_wrap().gap(sizes::SPACE_1)).build()));
+    if !official(of) {
+        content = content.child(pick_icon(app, &form.picker, picker, cx));
+    }
 
     let paces = PACES.iter().map(|pace| {
         let said = (words.pace)(*pace as f64);
@@ -246,10 +255,8 @@ pub(super) fn form(app: &Atrium, id: &str, drawer: bool, cx: &mut Cx<Atrium>) ->
     }
     content = content.child(variables);
 
-    // as tall as the page, the drawer has its buttons at the foot
-    if drawer {
-        content = content.grow(1.0);
-    }
+    // as tall as the page, its buttons at the foot
+    content = content.grow(1.0);
 
     // its foot
     let edited = id.to_owned();
@@ -261,6 +268,6 @@ pub(super) fn form(app: &Atrium, id: &str, drawer: bool, cx: &mut Cx<Atrium>) ->
 
     let line = || el().w_full().h(1.0).fill(c.tint_2);
     let whole = col().w_full().min_h(0.0).shrink().role("form").label((words.title)(&of.name)).child(head).child(line()).child(content).child(line()).child(foot);
-    let whole = if drawer { whole.h_full() } else { whole };
+    let whole = whole.h_full();
     if layer.is_empty() { whole } else { over(whole, layer) }
 }

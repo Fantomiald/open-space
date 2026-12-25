@@ -1,12 +1,10 @@
 //! The mods in the whole window, headless: a page is a place here, what it says is given and what it is told is kept.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
 use atrium_core::Part;
 use atrium_core::net::link::{Outbox, news};
-use atrium_core::state::desk::{Click, View};
+use atrium_core::state::desk::{AddonsPage, Click, View};
 use atrium_core::state::layout::docking::mod_slot;
 use atrium_core::state::layout::out::{MOD_HEAD, OutTarget};
 use atrium_core::words::{self, t};
@@ -19,7 +17,6 @@ use crate::{Atrium, app};
 
 struct Bench {
     rt: Runtime<Atrium>,
-    up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
 
@@ -38,19 +35,19 @@ fn hello(mods: &Value) -> Value {
     json!({ "t": "hello", "sessions": [session("a", "Ada", "/work/app"), session("w", "Writer", "/mods/draft")], "mods": mods })
 }
 
-fn started_as(atrium: Atrium, up: Arc<AtomicBool>, sent: Receiver<String>, size: (f32, f32)) -> Bench {
+fn started_as(atrium: Atrium, sent: Receiver<String>, size: (f32, f32)) -> Bench {
     words::follow(Some("en"));
     let rt = app(atrium).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
-    let mut bench = Bench { rt, up, sent };
+    let mut bench = Bench { rt, sent };
     bench.draw();
     bench
 }
 
 impl Bench {
     fn sized(size: (f32, f32), mods: Value) -> Self {
-        let (outbox, up, sent) = Outbox::kept();
+        let (outbox, _, sent) = Outbox::kept();
         let (_, none) = unbounded();
-        let mut bench = started_as(Atrium::new(outbox, none, None, None::<Part>), up, sent, size);
+        let mut bench = started_as(Atrium::new(outbox, none, None, None::<Part>), sent, size);
         bench.hears(&hello(&mods));
         bench.said();
         bench
@@ -240,11 +237,11 @@ fn a_corner_resizes_it_and_the_size_is_kept_after_a_restart() {
     let folder = std::env::temp_dir().join(format!("atrium-mods-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let start = || {
-        let (outbox, up, sent) = Outbox::kept();
+        let (outbox, _, sent) = Outbox::kept();
         let (_, none) = unbounded();
         let mut atrium = Atrium::new(outbox, none, None, None::<Part>);
         atrium.remember(&folder);
-        let mut bench = started_as(atrium, up, sent, (1500.0, 900.0));
+        let mut bench = started_as(atrium, sent, (1500.0, 900.0));
         bench.hears(&hello(&json!([a_mod("clock", json!({})), a_mod("coins", json!({}))])));
         bench
     };
@@ -562,54 +559,11 @@ fn a_new_version_loads_the_page_again_and_the_same_one_does_not() {
     assert_ne!(load(&bench), first);
 }
 
-// ---- the dialog
-
-#[test]
-fn a_mod_is_asked_for_and_the_words_stay_when_they_cannot_leave() {
-    let mut bench = Bench::new();
-    bench.rt.window_focus(true);
-    bench.act(|desk| desk.open_mods_panel(true));
-    bench.press("mods-request");
-    bench.types("A clock");
-    bench.up.store(false, Ordering::SeqCst);
-    bench.rt.update(|app, tx| app.hear(atrium_core::net::link::News::Gone, tx));
-    bench.draw();
-    bench.press("mods-create");
-    assert!(bench.says("A clock"), "kept");
-    bench.up.store(true, Ordering::SeqCst);
-    bench.hears(&hello(&json!([a_mod("clock", json!({}))])));
-    bench.said();
-    bench.press("mods-create");
-    let said = bench.said();
-    assert!(said.iter().any(|one| one["t"] == "createMod" && one["text"] == "A clock"), "{said:?}");
-    assert!(!bench.rt.state.state.desk.ui().mods_open);
-}
-
-#[test]
-fn a_card_opens_its_mod_and_deletes_it_in_two_presses() {
-    let mut bench = Bench::sized((1500.0, 900.0), json!([a_mod("clock", json!({ "unread": true })), a_mod("draft", json!({ "draft": true }))]));
-    bench.act(|desk| desk.open_mods_panel(true));
-    assert!(bench.says("Your mods") && bench.says("new") && bench.says("being built"));
-    bench.press("mods-open-clock");
-    let ui = bench.rt.state.state.desk.ui();
-    assert!(!ui.mods_open && ui.open_mods == ["clock"]);
-    bench.act(|desk| desk.open_mods_panel(true));
-    bench.said();
-    bench.press("mods-remove-clock");
-    assert!(bench.said().is_empty(), "asked first");
-    // the pointer goes elsewhere: it is no longer asked
-    bench.rt.pointer_move(4.0, 4.0);
-    bench.draw();
-    assert!(!bench.drawn("mods-confirm-clock"));
-    bench.press("mods-remove-clock");
-    bench.press("mods-confirm-clock");
-    assert_eq!(bench.said(), [json!({ "t": "deleteMod", "id": "clock" })]);
-    assert!(bench.open().is_empty());
-}
+// ---- its settings
 
 fn with_settings() -> Bench {
     let env = json!({ "env": [{ "name": "TOKEN", "label": "Of your account" }], "envSet": ["TOKEN", "EXTRA"], "refresh": 300 });
-    let mut bench = Bench::sized((1500.0, 900.0), json!([a_mod("clock", env)]));
+    let mut bench = Bench::sized((1500.0, 1400.0), json!([a_mod("clock", env)]));
     bench.rt.window_focus(true);
     bench.act(|desk| desk.open_mod_settings(Some("clock")));
     bench
@@ -621,7 +575,7 @@ fn the_settings_send_what_was_changed_and_keep_the_variables_given() {
     assert!(bench.says("Clock settings") && bench.says("Of your account") && bench.says("EXTRA"));
     // the name has the keyboard
     bench.types("!");
-    bench.press("mod-set-icon-star");
+    bench.press("mod-icon-star");
     bench.press("mod-set-pace-60");
     bench.press("mod-set-save");
     let said = bench.said();
@@ -630,7 +584,7 @@ fn the_settings_send_what_was_changed_and_keep_the_variables_given() {
     assert_eq!((settings["name"].as_str(), settings["icon"].as_str(), settings["refresh"].as_u64()), (Some("Clock!"), Some("star"), Some(60)));
     assert_eq!(settings["env"], json!([{ "name": "TOKEN", "value": "" }, { "name": "EXTRA", "value": "" }]), "a value of nothing keeps the one given");
     let ui = bench.rt.state.state.desk.ui();
-    assert!(ui.mods_open && ui.mod_settings.is_none(), "back to the list");
+    assert!(ui.addons == Some(AddonsPage::Mods) && ui.mod_settings.is_none(), "back to the page of the mods");
 }
 
 #[test]

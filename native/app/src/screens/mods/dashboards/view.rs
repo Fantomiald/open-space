@@ -4,6 +4,7 @@ use atrium_core::help::format;
 use atrium_core::protocol::Mod;
 use atrium_core::rules::dashboard_grid::TileBox;
 use atrium_core::rules::js;
+use atrium_core::state::desk::AddonsPage;
 use atrium_core::state::list::labels::Words;
 use atrium_core::words::{language, t};
 use rune::tok::TextStyle;
@@ -51,7 +52,7 @@ pub(super) fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let mut layer = vec![];
     let ui = app.state.desk.ui();
-    let set = ui.mod_settings.as_deref().filter(|_| ui.mods_open).and_then(|id| find(app, id));
+    let set = ui.mod_settings.as_deref().and_then(|id| find(app, id));
     let main = col().w_full().h_full().gap(sizes::GAP).child(head(app, cx, &mut layer)).child(grid(app, cx));
     let mut page = el().w_full().h_full().role("region").label(t().mods.dashboards.label).child(main);
     if let Some(of) = set {
@@ -131,7 +132,7 @@ fn manage(app: &Atrium, of: Option<&str>) -> MenuItems {
     } else {
         menu = make.into_iter().fold(menu, MenuItems::item).item(name);
         let list = Item::new(words.all_mods).key("dash-mods").icon(icons::mods()).apart(true);
-        menu = menu.item(list.on_select(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_mods_panel(true))));
+        menu = menu.item(list.on_select(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_addons(Some(AddonsPage::Mods)))));
     }
     menu.item(away)
 }

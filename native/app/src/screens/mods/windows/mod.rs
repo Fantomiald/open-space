@@ -1,11 +1,9 @@
 //! The mods' windows over the sessions (`src/command/ModWindows.tsx`): one each, left free, docked in the grid over the
-//! slot the stack lays out for it, or on the whole page; and the dialog that lists them (`ModsPanel.tsx`: `panel`,
-//! `settings`). They are drawn by the `overlay`, in one tree wherever each one is, so that a page is never loaded again
+//! slot the stack lays out for it, or on the whole page; and the settings of one (`settings`). They are drawn by the `overlay`, in one tree wherever each one is, so that a page is never loaded again
 //! because its window moved. What a page shows and is told is in `page`.
 
 mod look;
 mod page;
-mod panel;
 /// What a headless picture cannot hold, tried on real pages: `examples/mod_hidden.rs`.
 #[cfg(all(target_os = "macos", debug_assertions))]
 mod proof;
@@ -30,8 +28,8 @@ use atrium_core::words::t;
 use rune::{Anim, Cursor, Cx, Drag, El, Phase, PointerButton, PointerEvent, Tx, col, el, row, text};
 use serde_json::json;
 
-pub use self::page::{Shown, page, refresh, shown};
-pub use self::settings::settings;
+pub use self::page::{Shown, page, preview, refresh, shown};
+pub use self::settings::{picker, settings, takes_escape};
 use crate::kit::shown::skeleton;
 use crate::kit::{Button, Dialog, Tone, icon_button};
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
@@ -75,7 +73,6 @@ pub struct ModWindows {
     opened: Vec<String>,
     /// the size a window of its own had when it was last asked to be no taller than its content
     fitted: BTreeMap<String, (Drawn, f64)>,
-    panel: panel::Panel,
     form: settings::Form,
     #[cfg(all(target_os = "macos", debug_assertions))]
     proof: Option<proof::Proof>,
@@ -422,7 +419,6 @@ impl Place for ModWindows {
         if key == MAIN && app.part.is_none() {
             let seats = seats(app);
             over = over.child(el().key("mods").absolute(0.0, 0.0).w_full().h_full().children(seats.iter().map(|seat| seated(app, seat, cx)).collect::<Vec<_>>()));
-            over = over.children(panel::dialog(app, cx));
         }
         page::window_drawn(app, cx.window_key());
         Some(over.children(question(app, cx)))
@@ -438,10 +434,7 @@ impl Place for ModWindows {
                     app.act(tx, |desk| desk.close_mod(&id));
                 }
             }
-            Change::Desk(desk::Change::Dialogs) => {
-                panel::follow(app);
-                settings::follow(app, tx);
-            }
+            Change::Desk(desk::Change::Dialogs | desk::Change::Pages) => settings::follow(app, tx),
             _ => {}
         }
     }
@@ -456,7 +449,7 @@ impl Place for ModWindows {
             Some(key) if key != MAIN => fit(app, &key, tx),
             _ => note(app, tx),
         }
-        driven | changed
+        driven | changed | app.mod_windows.form.poll(tx)
     }
 }
 

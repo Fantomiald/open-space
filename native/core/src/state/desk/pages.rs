@@ -508,11 +508,14 @@ impl Click<'_> {
     pub fn toggle_mod(&mut self, id: &str, window_width: f64) {
         match mods::toggle_mod(&self.desk.ui.open_mods, self.desk.ui.mod_page.as_deref(), id) {
             Some(step) => self.mod_step(id, step),
-            None => {
-                let kept = self.desk.kept(&mods::opening_key(id)).and_then(Value::as_str);
-                self.open_mod_as(id, mods::mod_opening(kept), window_width);
-            }
+            None => self.open_mod_as_usual(id, window_width),
         }
+    }
+
+    /// Opens a mod the way the user chose for it before.
+    pub fn open_mod_as_usual(&mut self, id: &str, window_width: f64) {
+        let kept = self.desk.kept(&mods::opening_key(id)).and_then(Value::as_str);
+        self.open_mod_as(id, mods::mod_opening(kept), window_width);
     }
 
     /// One step of what opening or closing the mod `id` does.
