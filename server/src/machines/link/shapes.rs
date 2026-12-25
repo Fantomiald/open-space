@@ -788,6 +788,8 @@ const BROWSER: Shape = Object(&[
     ("size", Must, Nullable(&SIZE)),
     ("pointer", Must, Nullable(&POINTER)),
     ("typing", Must, Bool),
+    ("password", May, Bool),
+    ("typingChecks", May, Num),
 ]);
 const TERMINAL_TAB: Shape =
     Object(&[("id", Must, Id), ("sessionId", Must, Id), ("title", Must, Str), ("exitCode", May, Num), ("shell", May, Word(&["cmd", "powershell", "posix"]))]);

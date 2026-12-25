@@ -9,6 +9,23 @@ type Point = { x: number; y: number };
 /** The view zoomed into the page: scaled from its top left corner, then moved by x and y (pixels of the view). */
 export interface Zoom { scale: number; x: number; y: number }
 export const NO_ZOOM: Zoom = { scale: 1, x: 0, y: 0 };
+
+export function keyboardLift(point: number, lift: number, visible: number, height: number): number {
+  const room = Math.min(64, visible / 3);
+  const kept = Math.min(Math.max(lift, point - visible + room), point - room);
+  return Math.round(Math.min(Math.max(kept, 0), Math.max(0, height - visible)));
+}
+
+export const KEYS_GUARD = '\u200b';
+const letters = (text: string) => [...new Intl.Segmenter().segment(text)].map((each) => each.segment);
+
+export function typedSince(before: string, after: string): { erased: number; text: string } {
+  const old = letters(before.replace(KEYS_GUARD, '')), now = letters(after.replace(KEYS_GUARD, ''));
+  if (!after && !old.length) return { erased: 1, text: '' };
+  let same = 0;
+  while (same < old.length && old[same] === now[same]) same++;
+  return { erased: old.length - same, text: now.slice(same).join('') };
+}
 const MAX_ZOOM = 5;
 
 /** `zoom` brought to `scale` around `at` (a point of the view), then moved by `pan`: the page always covers the view. */

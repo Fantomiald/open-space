@@ -639,6 +639,7 @@ export const session: Dictionary['session'] = {
     closed: 'Browser closed.',
     reopen: 'Reopen',
     resetZoom: 'Back to normal size',
+    paste: 'Paste',
     missing: 'No Chrome on this computer: install Google Chrome (or Chromium, Edge, Brave) to get the built-in browser.',
     actions: {
       click: 'Clicking', type: 'Typing', fill_form: 'Filling the form', press_key: 'Pressing a key', hover: 'Hovering',

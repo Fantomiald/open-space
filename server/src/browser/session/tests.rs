@@ -260,6 +260,8 @@ fn state(size: Option<(f64, f64)>) -> BrowserState {
         size: size.map(|(width, height)| PageSize { width: Num(width), height: Num(height) }),
         pointer: None,
         typing: false,
+        password: None,
+        typing_checks: None,
     }
 }
 

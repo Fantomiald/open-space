@@ -31,6 +31,11 @@ pub struct BrowserState {
     pub size: Option<PageSize>,
     pub pointer: Option<BrowserPointer>,
     pub typing: bool,
+    /// absent from a computer that runs an older version
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<bool>,
+    #[serde(default, rename = "typingChecks", skip_serializing_if = "Option::is_none")]
+    pub typing_checks: Option<Num>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

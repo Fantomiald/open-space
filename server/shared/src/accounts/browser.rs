@@ -367,6 +367,8 @@ mod tests {
             size: width.map(|width| PageSize { width: Num(width), height: Num(800.0) }),
             pointer: None,
             typing: false,
+            password: None,
+            typing_checks: None,
         };
         assert_eq!(shown_format(&state(Some(390.0))), BrowserFormat::Mobile);
         assert_eq!(shown_format(&state(Some(768.0))), BrowserFormat::Desktop);

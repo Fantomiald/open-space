@@ -279,7 +279,7 @@ fn scope() -> Value {
 #[test]
 fn tells_its_sessions_and_what_it_is_at_each_connection() {
     let preferences = with(&preferences_of(json!({})), json!({ "model": "opus" }));
-    let browser = json!({ "tabs": [{ "id": "T", "url": "u", "title": "t" }], "active": "T", "format": "desktop", "size": { "width": 1, "height": 2 }, "pointer": { "x": 0, "y": 0, "clicks": 1 }, "typing": false });
+    let browser = json!({ "tabs": [{ "id": "T", "url": "u", "title": "t" }], "active": "T", "format": "desktop", "size": { "width": 1, "height": 2 }, "pointer": { "x": 0, "y": 0, "clicks": 1 }, "typing": false, "password": true, "typingChecks": 3 });
     let hello = json!({
         "t": "hello", "claude": { "found": true, "version": "2", "path": "/usr/bin/claude" }, "roots": ["/home/x"], "sessions": [session("s1", json!({})), { "id": "broken" }],
         "commands": [{ "name": "a" }], "folderCommands": { "/home/x": [{ "name": "b" }] },

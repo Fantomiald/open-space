@@ -109,6 +109,9 @@ struct Shown {
     format: BrowserFormat,
     pointer: Option<BrowserPointer>,
     typing: bool,
+    password: bool,
+    /// how often the focus was looked at, so that a view sees each new answer
+    typing_checks: u32,
     watchers: Vec<Watcher>,
     relays: u32,
     idle_since: Instant,
@@ -150,6 +153,8 @@ impl View {
             size: shown.frame.as_ref().map(|frame| PageSize { width: Num(frame.width), height: Num(frame.height) }),
             pointer: shown.pointer.clone(),
             typing: shown.typing,
+            password: Some(shown.password),
+            typing_checks: Some(Num(shown.typing_checks.into())),
         }
     }
 
@@ -484,6 +489,8 @@ impl Browsers {
             format,
             pointer: None,
             typing: false,
+            password: false,
+            typing_checks: 0,
             watchers: Vec::new(),
             relays: 0,
             idle_since: Instant::now(),
@@ -884,7 +891,12 @@ impl Browsers {
         if typing {
             let answer = cdp.send("Runtime.evaluate", json!({ "expression": FOCUSED_FIELD, "returnByValue": true }), Some(&page)).await?;
             let focused = answer.get("result").and_then(|result| result.get("value")).and_then(Value::as_str);
-            view.shown.borrow_mut().typing = matches!(focused, Some("text" | "password" | "frame"));
+            {
+                let mut shown = view.shown.borrow_mut();
+                shown.typing = matches!(focused, Some("text" | "password" | "frame"));
+                shown.password = focused == Some("password");
+                shown.typing_checks += 1;
+            }
             self.emit(id);
         }
         Ok(())

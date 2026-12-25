@@ -60,6 +60,8 @@ export interface BrowserState {
   pointer: BrowserPointer | null;
   /** a field to type in has focus in the shown page, after the user's last click: a phone then shows its keyboard */
   typing: boolean;
+  password?: boolean;
+  typingChecks?: number;
 }
 
 /** `clicks` counts the agent's presses since the browser started, so that a view sees each new one. */

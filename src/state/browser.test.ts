@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { accountsBrowserOfLane, accountsLanes, usedAccountsLane, browserActionOf, browserLanes, browserTool, drivesBrowser, floatsOutOfSight, isBrowserTool, launchedByLooking, modifiersOf, NO_ZOOM, pagePixels, pictureFraction, shownLane, testersAtWork, zoomAt } from './browser.ts';
+import { accountsBrowserOfLane, accountsLanes, usedAccountsLane, browserActionOf, browserLanes, browserTool, drivesBrowser, floatsOutOfSight, isBrowserTool, keyboardLift, KEYS_GUARD, launchedByLooking, modifiersOf, NO_ZOOM, pagePixels, pictureFraction, shownLane, testersAtWork, typedSince, zoomAt } from './browser.ts';
 import { CHROME_LANE, SHARED_LANE } from '../../shared/browser.ts';
 
 describe('the picture of a session’s browser', () => {
@@ -23,6 +23,25 @@ describe('the picture of a session’s browser', () => {
     assert.equal(isBrowserTool('mcp__web__browser_navigate'), true);
     assert.equal(isBrowserTool('Bash'), false);
     assert.equal(isBrowserTool('mcp__posthog__exec'), false);
+  });
+
+  it('turns what a phone’s keyboard did to its field into letters and erasures', () => {
+    const typed = (before: string, after: string) => { const { erased, text } = typedSince(KEYS_GUARD + before, after); return [erased, text]; };
+    assert.deepEqual(typed('', `${KEYS_GUARD}a`), [0, 'a']);
+    assert.deepEqual(typed('e', `${KEYS_GUARD}é`), [1, 'é']);
+    assert.deepEqual(typed('helo', `${KEYS_GUARD}hello `), [1, 'lo ']);
+    assert.deepEqual(typed('a👨‍👩‍👧', `${KEYS_GUARD}a`), [1, '']);
+    assert.deepEqual(typed('', ''), [1, '']);
+    assert.deepEqual(typed('ab', ''), [2, '']);
+    assert.deepEqual(typed('', 'saved by a manager'), [0, 'saved by a manager']);
+  });
+
+  it('moves the page up by as little as keeps the tapped point over the keyboard', () => {
+    assert.equal(keyboardLift(100, 0, 300, 700), 0);
+    assert.equal(keyboardLift(600, 0, 300, 700), 364);
+    assert.equal(keyboardLift(690, 0, 300, 700), 400);
+    assert.equal(keyboardLift(400, 364, 300, 700), 336);
+    assert.equal(keyboardLift(600, 0, 700, 700), 0);
   });
 
   it('sums the modifier keys as CDP counts them', () => {

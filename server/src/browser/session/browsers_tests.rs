@@ -26,8 +26,19 @@ use crate::base::json::Json;
 /// What Open Space asked Chrome: the method, its parameters, the session.
 type Call = (String, Value, Option<String>);
 
+/// What the page says has the focus.
+#[derive(Clone)]
+struct Focused(Rc<Cell<&'static str>>);
+
+impl Default for Focused {
+    fn default() -> Self {
+        Self(Rc::new(Cell::new("text")))
+    }
+}
+
 #[derive(Clone, Default)]
 struct Fake {
+    focused: Focused,
     calls: Rc<RefCell<Vec<Call>>>,
     /// one per connection, the first Open Space's own
     peers: Rc<RefCell<Vec<mpsc::UnboundedSender<Message>>>>,
@@ -121,7 +132,7 @@ impl Fake {
                 json!({})
             }
             "Page.getNavigationHistory" => json!({ "currentIndex": 1, "entries": [{ "id": 10 }, { "id": 11 }, { "id": 12 }] }),
-            "Runtime.evaluate" => json!({ "result": { "value": "text" } }),
+            "Runtime.evaluate" => json!({ "result": { "value": self.focused.0.get() } }),
             _ => json!({}),
         };
         let mut answer = json!({ "id": command["id"], "result": result });
@@ -419,6 +430,12 @@ fn passes_clicks_and_keys_on_to_the_page() {
         assert!(!rig.browsers.state("s1").unwrap().typing);
         rig.browsers.input("s1", mouse(MouseEvent::Released, 0.5, 0.25)).await.unwrap();
         assert!(rig.browsers.state("s1").unwrap().typing);
+        // a view learns that the field was looked at again, and whether it takes a password
+        let told = || serde_json::to_value(rig.browsers.state("s1").unwrap()).unwrap();
+        assert_eq!((&told()["password"], &told()["typingChecks"]), (&json!(false), &json!(1)));
+        rig.fake.focused.0.set("password");
+        rig.browsers.input("s1", mouse(MouseEvent::Released, 0.5, 0.25)).await.unwrap();
+        assert_eq!((&told()["typing"], &told()["password"], &told()["typingChecks"]), (&json!(true), &json!(true), &json!(2)));
         rig.browsers.input("s1", BrowserInput::Wheel { x: Num(0.0), y: Num(1.0), dx: Num(3.0), dy: Num(-4.0) }).await.unwrap();
         assert_eq!(rig.fake.last("Input.dispatchMouseEvent"), json!({ "type": "mouseWheel", "x": 0, "y": 1080, "deltaX": 3, "deltaY": -4 }));
         let checked = rig.fake.count("Runtime.evaluate");

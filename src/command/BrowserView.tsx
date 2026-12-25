@@ -6,13 +6,14 @@ import { isRunning } from '../state/labels.ts';
 import { darkEnoughForWhite, tagColor } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
 import { IS_WINDOWS } from '../lib/platform.ts';
-import { accountsBrowserOfLane, accountsLanes, browserActionOf, browserLanes, browserTool, launchedByLooking, usedAccountsLane, modifiersOf, NO_ZOOM, pagePixels, pictureFraction, shownLane, testersAtWork, zoomAt, type Zoom } from '../state/browser.ts';
+import { accountsBrowserOfLane, accountsLanes, browserActionOf, browserLanes, browserTool, keyboardLift, launchedByLooking, usedAccountsLane, modifiersOf, NO_ZOOM, pagePixels, pictureFraction, shownLane, testersAtWork, zoomAt, type Zoom } from '../state/browser.ts';
 import { fileUrl, homeOf } from '../state/machines.ts';
 import { formatClock } from '../lib/format.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { MoreIcon, PhoneIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, GlobeIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
 import { AwayNote, useReach } from './MachineBadge.tsx';
+import { BrowserKeys, closePhoneKeyboard, type KeysHandle, typesInBrowser } from './BrowserKeys.tsx';
 import { MenuButton, PreviewBar } from './PreviewBar.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 
@@ -229,8 +230,11 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
   const picture = useRef<HTMLImageElement>(null);
   const lastMove = useRef(0);
   const pressed = useRef<MouseButton>('none');
-  const keys = useRef<HTMLTextAreaElement>(null);
+  const keys = useRef<KeysHandle>(null);
   const screen = useRef<HTMLDivElement>(null);
+  const [hold, setHold] = useState<{ height: number; point: number } | null>(null);
+  const [lift, setLift] = useState(0);
+  const typingHere = hold !== null;
   const [zoom, setZoom] = useState<Zoom>(NO_ZOOM);
   const zoomNow = useRef(zoom);
   zoomNow.current = zoom;
@@ -247,36 +251,16 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
   };
   const local = (at: { x: number; y: number }) => {
     const box = screen.current?.getBoundingClientRect();
-    return box ? { x: at.x - box.left, y: at.y - box.top } : at;
+    return box ? { x: at.x - box.left, y: at.y - box.top + lift } : at;
   };
-  const viewSize = () => { const box = screen.current?.getBoundingClientRect(); return { width: box?.width ?? 0, height: box?.height ?? 0 }; };
+  const viewSize = () => { const box = screen.current?.getBoundingClientRect(); return { width: box?.width ?? 0, height: hold?.height ?? box?.height ?? 0 }; };
   const mouse = (event: { clientX: number; clientY: number; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, type: 'mousePressed' | 'mouseReleased' | 'mouseMoved', button: MouseButton, clicks: number) => {
     const at = point(event);
     if (at) input({ kind: 'mouse', type, ...at, button, clicks, modifiers: modifiersOf(event) });
   };
   const press = (name: string) => { for (const type of ['keyDown', 'keyUp'] as const) input({ kind: 'key', type, key: name, code: name, modifiers: 0 }); };
-  const typeKeys = (field: HTMLTextAreaElement) => { if (field.value) input({ kind: 'text', text: field.value }); field.value = ''; };
-
-  // a phone's keyboard comes up only for a real field: a tap focuses this one, kept while the page has a field in focus
-  useEffect(() => {
-    const field = keys.current;
-    if (field && document.activeElement === field && !browser?.typing) field.blur();
-  }, [browser]);
-  useEffect(() => {
-    const field = keys.current;
-    if (!field) return;
-    const edit = (event: InputEvent) => {
-      const named = event.inputType.startsWith('delete') ? 'Backspace' : ['insertLineBreak', 'insertParagraph'].includes(event.inputType) ? 'Enter' : null;
-      if (!named) return;
-      event.preventDefault();
-      press(named);
-    };
-    field.addEventListener('beforeinput', edit);
-    return () => field.removeEventListener('beforeinput', edit);
-  });
 
   const key = (event: KeyboardEvent<HTMLDivElement>, type: 'keyDown' | 'keyUp') => {
-    // a phone's keyboard often names no key: its text comes through the field's input events
     if (event.key === 'Unidentified' || event.nativeEvent.isComposing) return;
     // ⌘V (Ctrl+V on Windows) comes as a paste event, with the text of the computer's clipboard
     if ((event.metaKey || (IS_WINDOWS && event.ctrlKey)) && event.key.toLowerCase() === 'v') return;
@@ -311,6 +295,23 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
     view.addEventListener('wheel', pinch, { passive: false });
     return () => view.removeEventListener('wheel', pinch);
   });
+
+  useEffect(() => {
+    const view = screen.current;
+    if (!view || !hold) { setLift(0); return; }
+    const visual = window.visualViewport;
+    const measure = () => {
+      const box = view.getBoundingClientRect();
+      const visible = Math.min(box.bottom, visual ? visual.offsetTop + visual.height : window.innerHeight) - box.top;
+      if (visible > 0) setLift((now) => keyboardLift(hold.point, now, visible, hold.height));
+    };
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(view);
+    visual?.addEventListener('resize', measure);
+    visual?.addEventListener('scroll', measure);
+    return () => { sizes.disconnect(); visual?.removeEventListener('resize', measure); visual?.removeEventListener('scroll', measure); };
+  }, [hold]);
+  const paste = () => { void navigator.clipboard.readText().then((text) => { if (text) input({ kind: 'text', text }); }, () => {}); };
 
   const touchDown = (event: PointerEvent<HTMLDivElement>) => {
     fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -350,7 +351,11 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
     if (state.mode === 'tap' && !cancelled) {
       mouse(event, 'mousePressed', 'left', 1);
       mouse(event, 'mouseReleased', 'left', 1);
-      if (drives) keys.current?.focus({ preventScroll: true });
+      if (!drives || !point(event)) closePhoneKeyboard();
+      else {
+        keys.current?.open();
+        if (typesInBrowser()) setHold({ height: viewSize().height, point: local({ x: event.clientX, y: event.clientY }).y });
+      }
     }
     state.mode = 'done';
   };
@@ -365,7 +370,7 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
       {note ?? (
           <>
             <div
-              className="cp-browser__zoom" style={{ '--zoom': zoom.scale, '--zoom-x': `${zoom.x}px`, '--zoom-y': `${zoom.y}px` } as CSSProperties}
+              className="cp-browser__zoom" style={{ '--zoom': zoom.scale, '--zoom-x': `${zoom.x}px`, '--zoom-y': `${zoom.y - lift}px`, ...(hold ? { '--held-height': `${hold.height}px` } : {}) } as CSSProperties}
               onPointerDown={(event) => {
                 event.preventDefault();
                 event.currentTarget.setPointerCapture(event.pointerId);
@@ -387,17 +392,15 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
                 mouse(event, 'mouseMoved', pressed.current, 0);
               }}
               onWheel={(event) => { if (event.ctrlKey) return; const at = point(event); if (at) input({ kind: 'wheel', ...at, dx: event.deltaX, dy: event.deltaY }); }}
+              onTouchEnd={(event) => event.preventDefault()}
               onContextMenu={(event) => event.preventDefault()}
             >
               <img key={stream} ref={picture} className="cp-browser__picture" src={fileUrl(session.id, `/browser/${session.id}/view?lane=${lane}&v=${stream}`)} alt={tab?.title ?? ''} draggable={false} />
               {driver && cursorShown && <DriverOverlay driver={driver} browser={browser} />}
             </div>
+            {typingHere && !!navigator.clipboard?.readText && <button type="button" className="cp-button cp-browser__paste" onMouseDown={(event) => event.preventDefault()} onClick={paste}>{words.paste}</button>}
             {zoom.scale > 1 && <button type="button" className="cp-button cp-browser__unzoom" aria-label={words.resetZoom} title={words.resetZoom} onClick={() => setZoom(NO_ZOOM)}>{Math.round(zoom.scale * 100)} %</button>}
-            <textarea
-              ref={keys} className="cp-browser__keys" tabIndex={-1} aria-hidden autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false}
-              onInput={(event) => { if (!(event.nativeEvent as InputEvent).isComposing) typeKeys(event.currentTarget); }}
-              onCompositionEnd={(event) => typeKeys(event.currentTarget)}
-            />
+            {drives && <BrowserKeys ref={keys} browser={browser} onPress={press} onText={(text) => input({ kind: 'text', text })} onOpen={(open) => { if (!open) setHold(null); }} />}
             {!browser && <div className="cp-browser__blank"><EmptyState halo="busy" icon={<GlobeIcon />} title={words.starting} /></div>}
             {browser && (!tab || tab.url === 'about:blank') && <div className="cp-browser__blank"><EmptyState halo="calm" icon={<GlobeIcon />} title={words.blankTitle} text={words.blankText} /></div>}
           </>
