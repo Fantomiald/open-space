@@ -344,14 +344,16 @@ test('the page that links a phone is served to anyone, with a policy of its own'
 
 test("the mobile app's updates are served as published, without a cookie", LIMIT, async (t) => {
   const asset = 'the bundle';
-  const manifest = '{"id":"u1","assets":[]}';
+  const manifest = '{"id":"u1","runtimeVersion":"1.0.0","assets":[]}';
+  // what the base64 of an RSA signature looks like
+  const signedAs = `${'A'.repeat(342)}==`;
   const server = await start(t, {
     prepare: ({ office }) => {
       const folder = path.join(office, 'mobile-updates');
       for (const sub of ['runtimes/1.0.0', 'updates/u1', 'assets']) mkdirSync(path.join(folder, sub), { recursive: true });
       writeFileSync(path.join(folder, 'runtimes', '1.0.0', 'latest.json'), '{"id":"u1"}');
       writeFileSync(path.join(folder, 'updates', 'u1', 'manifest.json'), manifest);
-      writeFileSync(path.join(folder, 'updates', 'u1', 'signature.txt'), 'signed\n');
+      writeFileSync(path.join(folder, 'updates', 'u1', 'signature.txt'), `${signedAs}\n`);
       writeFileSync(path.join(folder, 'assets', sha256(asset)), asset);
     },
   });
@@ -359,7 +361,7 @@ test("the mobile app's updates are served as published, without a cookie", LIMIT
   const protocol = { 'expo-protocol-version': '1', 'expo-sfv-version': '0' };
   const expo = (answer: { headers: Record<string, unknown> }) => ({ 'expo-protocol-version': answer.headers['expo-protocol-version'], 'expo-sfv-version': answer.headers['expo-sfv-version'] });
 
-  for (const [signature, signed] of [['sig', 'expo-signature: sig="signed", keyid="main"\r\n'], [undefined, '']] as const) {
+  for (const [signature, signed] of [['sig', `expo-signature: sig="${signedAs}", keyid="main"\r\n`], [undefined, '']] as const) {
     const answer = await get(signature ? { 'expo-expect-signature': signature } : {});
     const boundary = /^multipart\/mixed; boundary=(.+)$/.exec(String(answer.headers['content-type']))![1];
     assert.deepEqual([answer.status, expo(answer), answer.headers['cache-control']], [200, protocol, 'private, max-age=0']);

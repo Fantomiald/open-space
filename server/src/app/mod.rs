@@ -60,7 +60,6 @@ fn not_yet(message: &ClientMessage) -> bool {
         M::Pr { .. }
             | M::PrFiles { .. }
             | M::PrAct { .. }
-            | M::LinkTriggerKeys { .. }
             | M::Simulator { .. }
             | M::SimulatorInput { .. }
             | M::SimulatorApp { .. }

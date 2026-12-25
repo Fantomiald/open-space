@@ -137,7 +137,6 @@ async fn what_the_server_cannot_do_yet_is_refused_out_loud() {
             json!({ "t": "pr", "sessionId": "s1", "url": url }),
             json!({ "t": "prFiles", "sessionId": "s1", "url": url }),
             json!({ "t": "prAct", "sessionId": "s1", "url": url, "id": "a", "action": { "kind": "ready" } }),
-            json!({ "t": "linkTriggerKeys", "id": "abcdef1234", "keys": ["a1"] }),
             json!({ "t": "simulator", "sessionId": "s1", "action": { "kind": "start", "udid": udid } }),
             json!({ "t": "simulatorInput", "sessionId": "s1", "input": { "kind": "text", "text": "a" } }),
             json!({ "t": "simulatorApp", "sessionId": "s1", "action": { "kind": "launch" } }),
