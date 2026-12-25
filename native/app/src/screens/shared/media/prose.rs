@@ -49,13 +49,14 @@ pub struct Prose<'a> {
     run_in: Option<&'a str>,
     marks: Vec<Mark>,
     note: bool,
+    small: bool,
     paths: bool,
     colors: Option<Colors>,
 }
 
 impl<'a> Prose<'a> {
     pub fn new(key: &'a str, source: &'a str) -> Self {
-        Self { key, source, names: &[], writing: false, run_in: None, marks: vec![], note: false, paths: false, colors: None }
+        Self { key, source, names: &[], writing: false, run_in: None, marks: vec![], note: false, small: false, paths: false, colors: None }
     }
 
     /// What "@" can name here besides the sessions.
@@ -79,6 +80,12 @@ impl<'a> Prose<'a> {
     /// The words a search found.
     pub fn marks(mut self, marks: impl IntoIterator<Item = Mark>) -> Self {
         self.marks = marks.into_iter().collect();
+        self
+    }
+
+    /// Smaller than in a conversation, whatever size was chosen for it: the card of a session in the list.
+    pub fn small(mut self) -> Self {
+        self.small = true;
         self
     }
 
@@ -645,7 +652,7 @@ impl Draw<'_> {
 
     fn words(&mut self, key: &str, source: &str, ink: Color, title: bool) -> El {
         let c = *self.colors();
-        let mut font = if self.prose.note { sizes::BODY } else { self.app.look.choice().thread_text() };
+        let mut font = if self.prose.note || self.prose.small { sizes::BODY } else { self.app.look.choice().thread_text() };
         if title {
             font.weight = sizes::MEDIUM;
         }

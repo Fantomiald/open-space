@@ -312,7 +312,7 @@ pub fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
 pub fn card(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
     let Some(session) = session(app, id) else { return el() };
     let c = &app.look.theme.colors;
-    let who = |name: String| text(name).font(sizes::LABEL).color(c.text_secondary).truncate().mb(sizes::SPACE_1);
+    let who = |name: String| text(name).font(sizes::LABEL).color(c.text_secondary).truncate().mb(sizes::SPACE_4);
     let body = |key: String| col().key(key).w_full().min_h(0.0).shrink().padding(sizes::SPACE_3).scroll(ScrollSpec::default());
     if let Some(asked) = questions::in_card(app, session) {
         let name = session.team.as_ref().map(|_| who(display_name(&session.name, session.title.as_deref()).to_owned()));
@@ -330,7 +330,7 @@ pub fn card(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
         }
         _ => None,
     });
-    let read = body(format!("card-said-{id}")).children(name.map(who)).child(Prose::new(&key, words).build(app)).children(made);
+    let read = body(format!("card-said-{id}")).children(name.map(who)).child(Prose::new(&key, words).small().build(app)).children(made);
     let ended = run.is_some_and(|run| run.ended == Some(true));
     let unread = run.is_none() && attention_kind(session, app.state.store.seen()).is_some();
     col().w_full().min_h(0.0).shrink().child(read).children((!ended).then(|| reply(app, session, unread, c)))
