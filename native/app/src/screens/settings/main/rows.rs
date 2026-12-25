@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use atrium_core::help::format::{dollars, home_relative};
-use atrium_core::protocol::{ClaudeSettings, ClaudeUpdate, ClientMessage, Preferences, SavedTag};
+use atrium_core::protocol::{ClaudeSettings, ClaudeUpdate, ClientMessage, ComputerApp, Preferences, SavedTag, SessionLayout};
 use atrium_core::rules::js;
 use atrium_core::rules::places::{DEFAULT_MAX_LIVE, MAX_MAX_LIVE, MIN_MAX_LIVE, SESSION_MEMORY_MB, heavy_for};
 use atrium_core::state::accounts::agents::agent_name;
@@ -21,7 +21,8 @@ use super::look::{CONTROL, HINT, NARROW, PHONE, PHONE_SIDE, Row, heavier, quiet,
 use super::{Fields, Page, change, close, folders, frame, go_to, style};
 use crate::desktop::files::open_link;
 use crate::kit::shown::{Copied, copy_button, copyable};
-use crate::kit::{Button, Choice, Field, NumberField, Opt, ring, segmented, select, switch};
+use crate::kit::{Button, Choice, Field, NumberField, Opt, Tone, ring, segmented, select, switch};
+use crate::screens::computer::{IconSize, app_icon};
 use crate::screens::settings::tags;
 use crate::screens::{notices, onboarding};
 use crate::theme::{Theme, sizes};
@@ -34,7 +35,9 @@ const RUN_MINUTES: [u64; 5] = [0, 5, 10, 30, 60];
 const CACHE_LEADS: [u64; 5] = [0, 1, 2, 5, 10];
 const CACHE_COSTS: [f64; 6] = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0];
 const AGENT_NOTE: usize = 600;
-const TAG_RULE: usize = 300;
+/// A rule for the tags, the commits or the pull requests.
+const RULE: usize = 300;
+const QUIET_DAYS: [u64; 3] = [0, 1, 7];
 const LANGUAGE: usize = 40;
 
 /// The title and the hint of a row.
@@ -365,14 +368,66 @@ pub fn one(page: &mut Page, id: &str, in_claude: bool, cx: &mut Cx<Atrium>) -> O
             }
             let words = &rows.auto_tag_rule;
             let draw = draw!("autoTagRule", words.title);
-            let field = draw.field(
-                words.placeholder,
-                |fields| &mut fields.auto_tag_rule,
-                &app.settings.fields.auto_tag_rule,
-                TAG_RULE,
-                |now, said| now.auto_tag_rule = Some(said.to_owned()),
-            );
+            let field =
+                draw.field(words.placeholder, |fields| &mut fields.auto_tag_rule, &app.settings.fields.auto_tag_rule, RULE, |now, said| now.auto_tag_rule = Some(said.to_owned()));
             draw.end(draw.row(words.hint).wide().control(field.rows(2, 8).build(draw.theme())))
+        }
+        "sessionLayout" => {
+            let draw = draw!("sessionLayout", rows.session_layout.title);
+            let chosen = written(now.session_layout.as_ref().map(|layout| layout.as_str()));
+            draw.choice(draw.row(rows.session_layout.hint), options!(session_layout: "windows", "tabs"), &chosen, &[], false, |now, id| now.session_layout = Some(id.into()))
+        }
+        "tabsBySection" | "quietTabs" | "restoreTabs" if now.session_layout != Some(SessionLayout::Tabs) => return None,
+        "tabsBySection" => toggle!("tabsBySection" tabs_by_section),
+        "quietTabs" => {
+            let words = &rows.quiet_tabs;
+            let draw = draw!("quietTabs", words.title);
+            let options = QUIET_DAYS.map(|days| (days.to_string(), if days == 0 { words.never.to_owned() } else { (words.after)(days as f64) })).to_vec();
+            let chosen = now.quiet_tabs.unwrap_or_default().to_string();
+            draw.choice(draw.row(words.hint), options, &chosen, &[], false, |now, id| now.quiet_tabs = id.parse().ok())
+        }
+        "restoreTabs" => toggle!("restoreTabs" restore_tabs),
+        "nextAfterAnswer" => toggle!("nextAfterAnswer" next_after_answer),
+        "keepCheckpoints" => {
+            let draw = draw!("keepCheckpoints", rows.keep_checkpoints.title);
+            // an older server says nothing of it, and keeps them
+            draw.switch(draw.row(rows.keep_checkpoints.hint), now.keep_checkpoints.unwrap_or(true), |now, on| now.keep_checkpoints = Some(on))
+        }
+        "computerApps" => {
+            if is_device(scope) {
+                return None;
+            }
+            agreed_apps(&draw!("computerApps", rows.computer_apps.title))
+        }
+        "gitSuggest" => toggle!("gitSuggest" git_suggest),
+        "gitStyle" => {
+            let words = &rows.git_style;
+            let draw = draw!("gitStyle", words.title);
+            let chosen = written(now.git_style.as_ref().map(|style| style.as_str()));
+            let hint = words.hints.get(&chosen).unwrap_or_default();
+            draw.choice(draw.row(hint), options!(git_style: "repo", "conventional", "short"), &chosen, &[], false, |now, id| now.git_style = Some(id.into()))
+        }
+        "gitRule" => {
+            let words = &rows.git_rule;
+            let draw = draw!("gitRule", words.title);
+            let field = draw.field(words.placeholder, |fields| &mut fields.git_rule, &app.settings.fields.git_rule, RULE, |now, said| now.git_rule = Some(said.to_owned()));
+            draw.end(draw.row(words.hint).wide().control(field.rows(2, 8).build(draw.theme())))
+        }
+        "gitReview" => toggle!("gitReview" git_review),
+        "gitPullRule" => {
+            let words = &rows.git_pull_rule;
+            let draw = draw!("gitPullRule", words.title);
+            let set: Set = |now, said| now.git_pull_rule = Some(said.to_owned());
+            let field = draw.field(words.placeholder, |fields| &mut fields.git_pull_rule, &app.settings.fields.git_pull_rule, RULE, set);
+            draw.end(draw.row(words.hint).wide().control(field.rows(2, 8).build(draw.theme())))
+        }
+        "gitMerge" => {
+            let words = &rows.git_merge;
+            let draw = draw!("gitMerge", words.title);
+            let methods = ["squash", "merge", "rebase"].map(|method| (method.to_owned(), t().git.pr.methods.get(method).unwrap_or(method).to_owned()));
+            let options = std::iter::once((String::new(), words.repository.to_owned())).chain(methods).collect();
+            let chosen = written(now.git_merge.as_ref().map(|method| method.as_str()));
+            draw.choice(draw.row(words.hint), options, &chosen, &[], false, |now, id| now.git_merge = Some(id.into()))
         }
         "thinking" => claude!("thinking" thinking always_thinking_enabled),
         "autoCompact" => claude!("autoCompact" auto_compact auto_compact_enabled),
@@ -520,6 +575,46 @@ fn claude_select(draw: &mut Drawer, hint: &str, options: Vec<(String, String)>, 
     let control = menu.build(theme, layer);
     let control = if phone { col().w_full().child(control) } else { col().w(width).child(control) };
     draw.end(row.control(control))
+}
+
+/// The apps of the Mac every session may use without asking, each to take back (`src/command/AgreedAppsRow.tsx`).
+fn agreed_apps(draw: &Drawer) -> El {
+    let words = &t().settings.prefs.rows.computer_apps;
+    let (app, c) = (draw.page.app, &draw.theme().colors);
+    let apps = &app.settings.computer_apps;
+    let row = draw.row(words.hint);
+    if apps.is_empty() {
+        return draw.end(row.beside().control(text(words.none).key("computerApps-none").font(sizes::BODY).color(c.text_muted)));
+    }
+    let mut list = col().key("computerApps-list").w_full().role("list").label(draw.title);
+    for (at, one) in apps.iter().enumerate() {
+        if at > 0 {
+            list = list.child(el().w_full().h(1.0).fill(c.tint_2));
+        }
+        list = list.child(agreed_app(draw, one));
+    }
+    draw.end(row.wide().control(list))
+}
+
+fn agreed_app(draw: &Drawer, one: &ComputerApp) -> El {
+    let words = &t().settings.prefs.rows.computer_apps;
+    let id = one.bundle_id.clone();
+    let forget = Button::new(format!("computerApps-remove-{id}"), words.remove).tone(Tone::Quiet).small();
+    let forget = forget.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        app.act(tx, |desk| desk.send(&ClientMessage::ComputerForget { bundle_id: id.clone() }));
+    });
+    let name = text(one.name.clone()).font(sizes::BODY).color(draw.theme().colors.text).truncate().grow(1.0).min_w(0.0);
+    row()
+        .key(format!("computerApps-{}", one.bundle_id))
+        .w_full()
+        .min_h(40.0)
+        .gap(8.0)
+        .items_center()
+        .role("listitem")
+        .child(app_icon(draw.page.app, "apps", Some(one), IconSize::Small))
+        .child(name)
+        // its words are the same on every line: what is read out says which app
+        .child(forget.build(draw.theme()).label((words.remove_label)(&one.name)))
 }
 
 /// The permission a session starts with: a word each, a sentence when pointed at.

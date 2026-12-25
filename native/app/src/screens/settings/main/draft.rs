@@ -19,7 +19,7 @@ const MAX_ADDRESS: usize = 300;
 
 /// The settings that are typed. While something is being typed, the server's writing of them (a slash less, a space less)
 /// waits: the text must not move under the cursor.
-const TYPED: [&str; 8] = ["agentNote", "autoTagRule", "keptSites", "hooksAddress", "journalFolder", "automataFolder", "claude", "customStyles"];
+const TYPED: [&str; 10] = ["agentNote", "autoTagRule", "gitRule", "gitPullRule", "keptSites", "hooksAddress", "journalFolder", "automataFolder", "claude", "customStyles"];
 
 /// One for all the sections: they are saved together, and only what changed is sent.
 pub struct Draft {

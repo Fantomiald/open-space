@@ -15,7 +15,7 @@ mod style;
 #[cfg(test)]
 mod tests;
 
-use atrium_core::protocol::{self, ClientMessage, Message, PlaceWait, Preferences, TerminalChoice};
+use atrium_core::protocol::{self, ClientMessage, ComputerApp, Message, PlaceWait, Preferences, TerminalChoice};
 use atrium_core::state::desk::{self, SettingsSection, ToastKind};
 use atrium_core::state::list::settings_index::{self, SettingsSection as Listed};
 use atrium_core::state::store::scope::is_limited;
@@ -55,6 +55,8 @@ pub struct Settings {
     terminals: Vec<TerminalChoice>,
     /// how many are linked
     devices: usize,
+    /// the apps of the Mac agreed to for good
+    computer_apps: Vec<ComputerApp>,
     /// "Add an account" was pressed: the accounts' screen draws the dialog, and closes it here
     pub adding: bool,
 }
@@ -68,6 +70,8 @@ pub struct Fields {
     live: Typed,
     agent_note: TextEdit,
     auto_tag_rule: TextEdit,
+    git_rule: TextEdit,
+    git_pull_rule: TextEdit,
     kept_sites: TextEdit,
     response_language: TextEdit,
     hooks_address: TextEdit,
@@ -92,6 +96,8 @@ impl Fields {
         for (edit, value) in [
             (&mut self.agent_note, now.agent_note.clone()),
             (&mut self.auto_tag_rule, now.auto_tag_rule.clone()),
+            (&mut self.git_rule, now.git_rule.clone()),
+            (&mut self.git_pull_rule, now.git_pull_rule.clone()),
             (&mut self.kept_sites, sites),
             (&mut self.response_language, claude),
             (&mut self.hooks_address, now.hooks_address.clone()),
@@ -351,13 +357,14 @@ impl Place for Settings {
     }
 
     fn heard(app: &mut Atrium, text: &str, _: &mut Tx) {
-        if !["places", "terminals", "devices"].iter().any(|kind| text.contains(&format!("\"t\":\"{kind}\""))) {
+        if !["places", "terminals", "devices", "computerApps"].iter().any(|kind| text.contains(&format!("\"t\":\"{kind}\""))) {
             return;
         }
         match protocol::parse(text) {
             Some(Message::Places { live, max, shared, locked, memory, waiting }) => app.settings.places = Some(Places { live, max, shared, locked, memory, waiting }),
             Some(Message::Terminals { choices }) => app.settings.terminals = choices,
             Some(Message::Devices { state }) => app.settings.devices = state.devices.len(),
+            Some(Message::ComputerApps { apps }) => app.settings.computer_apps = apps,
             _ => {}
         }
     }

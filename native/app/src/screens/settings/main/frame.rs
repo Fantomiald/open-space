@@ -33,10 +33,10 @@ pub const SCROLLER: &str = "settings-page";
 
 /// The menu, by group.
 const MENU: [(Option<&str>, &[SettingsSection]); 4] = {
-    use SettingsSection::{About, Accounts, Claude, Connections, Devices, Folders, General, Keys, Logs, Office, Sessions, Shortcuts, Tags, Usage};
+    use SettingsSection::{About, Accounts, Claude, Connections, Devices, Folders, General, Git, Keys, Logs, Office, Sessions, Shortcuts, Tags, Usage};
     [
         (None, &[General, Office, Shortcuts]),
-        (Some("sessions"), &[Sessions, Tags, Claude, Folders]),
+        (Some("sessions"), &[Sessions, Tags, Git, Claude, Folders]),
         (Some("access"), &[Accounts, Keys, Devices, Connections]),
         (Some("follow"), &[Usage, Logs, About]),
     ]
@@ -44,6 +44,9 @@ const MENU: [(Option<&str>, &[SettingsSection]); 4] = {
 
 /// Only Windows has terminals to choose from.
 const SYSTEM: &[&str] = if cfg!(windows) { &["terminalMode", "terminal"] } else { &["terminalMode"] };
+
+/// Only a Mac has its apps: elsewhere the group has no row, and is not shown.
+const COMPUTER: &[&str] = if cfg!(target_os = "macos") { &["computerApps"] } else { &[] };
 
 /// The rows of each section by group, in the order shown.
 fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'static str])] {
@@ -57,12 +60,15 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
         ],
         S::Sessions => &[
             ("defaults", &["maxLive", "model", "effort", "permissions", "remoteByDefault"]),
-            ("agents", &["agentNote", "absenceRecap", "pipelineNews"]),
+            ("agents", &["agentNote", "nextAfterAnswer", "absenceRecap", "pipelineNews"]),
             ("branches", &["isolate"]),
+            ("checkpoints", &["keepCheckpoints"]),
             ("browser", &["accountsBrowser", "keptSites", "autoPip", "agentCursor"]),
+            ("computer", COMPUTER),
             ("cache", &["cacheTimer", "cacheTtl", "cacheLead", "cacheCostLimit", "cacheCostStyle"]),
         ],
         S::Tags => &[("rules", &["tagRules"]), ("yourTags", &["savedTags"]), ("autoTag", &["autoTag", "autoTagFallback", "autoTagRule"]), ("byTag", &["sectionsByTag"])],
+        S::Git => &[("commits", &["gitSuggest", "gitStyle", "gitRule"]), ("pullRequests", &["gitReview", "gitPullRule", "gitMerge"])],
         S::Claude => &[
             ("reasoning", &["thinking", "outputStyle", "responseLanguage", "promptSuggestions"]),
             ("autonomy", &["autoCompact", "idleCompact", "autoContinue", "autoModeInPlan"]),
@@ -70,7 +76,10 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
             ("together", &["inbound", "artifacts"]),
         ],
         S::Folders => &[("places", &["roots", "defaultFolder"]), ("files", &["journalFolder"])],
-        S::Office => &[("appearance", &["windowStyle", "threadFont", "terminalThread", "aquarium", "reduceMotion"])],
+        S::Office => &[
+            ("openSessions", &["sessionLayout", "tabsBySection", "quietTabs", "restoreTabs"]),
+            ("appearance", &["windowStyle", "threadFont", "terminalThread", "aquarium", "reduceMotion"]),
+        ],
         S::Connections => &[("automata", &["automata", "automataPaused", "runPermissionMinutes", "hooksAddress", "automataFolder"]), ("phone", &["phoneAccess", "tailscaleTrust"])],
         S::About => &[("appearance", &["version", "claude", "links", "star"])],
         _ => &[],
@@ -257,7 +266,7 @@ fn menu_item(page: &Page, id: SettingsSection, searching: bool) -> El {
     let count = match id {
         SettingsSection::Accounts => state.accounts.accounts().len() + state.store.home(None).worker_status.len(),
         SettingsSection::Keys => state.accounts.keys().map_or(0, |keys| keys.keys.len()),
-        SettingsSection::Devices => app.settings.devices,
+        SettingsSection::Devices => app.settings.devices + state.store.machines().count(),
         _ => 0,
     };
     let news =
