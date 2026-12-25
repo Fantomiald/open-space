@@ -3,11 +3,13 @@
 //! This file: the files a session (or one of its sub-agents) wrote with Edit, Write, MultiEdit or
 //! NotebookEdit, found in Claude Code's transcripts (an agent's session: in the server's own log), and what git says of
 //! each against the last commit. Like Claude Code's /diff, a file whose changes were committed shows nothing any more. A
-//! file changed by a shell command (sed, a generator) is not seen: only the editing tools leave its path.
+//! file changed by a shell command (sed, a generator) is not seen here: only the editing tools leave its path (the Git
+//! panel finds it: git/panel/shell_writes.rs).
 
 pub mod forges;
 pub mod pull_requests;
 pub mod run;
+pub mod shell_runs;
 #[cfg(test)]
 mod tests;
 
@@ -23,6 +25,7 @@ use shared::types::{FileChange, FileStatus, LoggedEvent, Num, OfficeEvent, Sessi
 
 use crate::base::config;
 use crate::base::json::{self, as_array, as_string};
+use self::shell_runs::{OpenRuns, ShellRun, read_shell_runs};
 use crate::sessions::store::conversations::project_folder;
 
 const EDITING_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
@@ -90,6 +93,8 @@ struct Scanned {
     size: u64,
     offset: u64,
     files: Vec<String>,
+    open: OpenRuns,
+    runs: Vec<ShellRun>,
 }
 
 fn scanned() -> MutexGuard<'static, HashMap<PathBuf, Scanned>> {
@@ -97,20 +102,24 @@ fn scanned() -> MutexGuard<'static, HashMap<PathBuf, Scanned>> {
     SCANNED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The files written according to a transcript, reading only what it added since the last look.
-fn scan(file: &Path) -> io::Result<Vec<String>> {
+/// What a transcript says was written and run, reading only what it added since the last look.
+fn scan(file: &Path, home: &str) -> io::Result<Scanned> {
     let size = fs::metadata(file)?.len();
     let known = scanned().get(file).cloned();
     if let Some(known) = &known
         && known.size == size
     {
-        return Ok(known.files.clone());
+        return Ok(known.clone());
     }
     let mut entry = known.filter(|known| known.offset <= size).unwrap_or_default();
     let mut transcript = File::open(file)?;
     transcript.seek(SeekFrom::Start(entry.offset))?;
     let mut reader = BufReader::with_capacity(64 * 1024, transcript.take(size - entry.offset));
-    let found = |line: &[u8], files: &mut Vec<String>| edited_files(&String::from_utf8_lossy(line)).into_iter().for_each(|file| remember(files, file));
+    let found = |line: &[u8], entry: &mut Scanned| {
+        let line = String::from_utf8_lossy(line);
+        edited_files(&line).into_iter().for_each(|file| remember(&mut entry.files, file));
+        read_shell_runs(&line, home, &mut entry.open, &mut entry.runs);
+    };
     let (mut line, mut skipping, mut read) = (Vec::new(), false, entry.offset);
     loop {
         let piece = reader.fill_buf()?;
@@ -125,7 +134,7 @@ fn scan(file: &Path) -> io::Result<Vec<String>> {
         read += length as u64;
         reader.consume(length);
         if end.is_some() {
-            found(&line, &mut entry.files);
+            found(&line, &mut entry);
             line.clear();
             skipping = false;
             entry.offset = read;
@@ -143,8 +152,8 @@ fn scan(file: &Path) -> io::Result<Vec<String>> {
     cache.insert(file.to_owned(), entry.clone());
     drop(cache);
     // a last line not ended yet counts now and is read again next time
-    found(&line, &mut entry.files);
-    Ok(entry.files)
+    found(&line, &mut entry);
+    Ok(entry)
 }
 
 pub(crate) async fn apart<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> T {
@@ -159,6 +168,28 @@ fn transcripts(cwd: &str, session_id: &str, home: &Path) -> Vec<PathBuf> {
     names.retain(|path| path.file_name().is_some_and(|name| name.to_string_lossy().ends_with(".jsonl")));
     names.sort();
     [vec![folder.join(format!("{session_id}.jsonl"))], names].concat()
+}
+
+/// What each transcript of a conversation and of its sub-agents says, those that can be read.
+async fn scanned_of(cwd: &str, session_id: &str, home: &Path) -> Vec<Scanned> {
+    let mut found = Vec::new();
+    for file in transcripts(cwd, session_id, home) {
+        let home = home.to_string_lossy().into_owned();
+        found.extend(apart(move || scan(&file, &home).ok()).await);
+    }
+    found
+}
+
+/// The files a session and its sub-agents wrote with their editing tools, the last written last; `logged` those of an
+/// agent's log.
+pub async fn written_files(cwd: &str, session_id: &str, home: &Path, logged: &[String]) -> Vec<String> {
+    let written = scanned_of(cwd, session_id, home).await.into_iter().flat_map(|scanned| scanned.files);
+    unique(written.chain(logged.iter().cloned()))
+}
+
+/// The commands a session and its sub-agents ran, finished ones only.
+pub async fn shell_runs(cwd: &str, session_id: &str, home: &Path) -> Vec<ShellRun> {
+    scanned_of(cwd, session_id, home).await.into_iter().flat_map(|scanned| scanned.runs).collect()
 }
 
 /// What git printed; None when it failed, took too long or said too much.
@@ -344,11 +375,7 @@ pub struct SessionFiles<'a> {
 /// The changes of a session's files. `allowed`: whether a folder may be read (inside the roots); a file outside them is
 /// left out, one outside any git repository is listed without its diff.
 pub async fn session_changes(asked: &SessionFiles<'_>, allowed: impl Fn(&Path) -> bool) -> SessionChanges {
-    let mut written = Vec::new();
-    for file in transcripts(asked.cwd, asked.session_id, asked.home) {
-        written.extend(apart(move || scan(&file).unwrap_or_default()).await);
-    }
-    let edited = unique(written.into_iter().chain(asked.logged.iter().cloned()));
+    let edited = written_files(asked.cwd, asked.session_id, asked.home, asked.logged).await;
     let branch = match asked.base {
         Some(base) => branch_work(asked.cwd, base).await,
         None => None,
