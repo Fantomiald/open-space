@@ -134,6 +134,7 @@ fn mentioned(sessions: &[&str], tools: &[(&str, &str)], paths: bool) -> Mentione
     Mentioned { names: Names::new(&names), tools: tools.iter().map(|(name, logo)| ((*name).to_owned(), (*logo).to_owned())).collect(), paths }
 }
 
+/// shows the tools with their logo, and the files of a message the user wrote
 #[test]
 fn a_tool_and_a_file_are_named_with_their_logo() {
     let text = "ask @Linear about @src/, @\"my notes.txt\" and @Alpha/plan.md, not ana@linear";

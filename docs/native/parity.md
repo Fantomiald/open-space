@@ -25,10 +25,15 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Tags, tag editor, suggested tag | src/command/TagChips.tsx, TagEditor.tsx | screens/rail/tags.rs, shared/marks | same |
 | Provider, agent, machine, cache, pull request, branch marks | src/command/ProviderChip.tsx, AgentBadge.tsx, AgentMark.tsx, MachineBadge.tsx, CacheDot.tsx, PullRequestBadge.tsx, BranchCard.tsx | screens/shared/marks, icons/marks.rs | same |
 | Session pane: head, chips, views, split, zoom | src/command/Detail.tsx, SessionTabs.tsx | screens/window/session/ | same (the back button is the phone page's only) |
+| Head of a session, its chips and tools | SessionHead.tsx, SessionTabs.tsx, useToolTabs.tsx, TerminalSlot.tsx | screens/window/session/ | same |
+| Pages of the rail and the hidden sessions | RailPages.tsx | screens/rail/pages.rs | same |
 | Sessions side by side, handles | src/command/Stack.tsx, GridHandles.tsx, FreeHandles.tsx, ResizeHandle.tsx | screens/window/stack/ | same |
 | Sessions as tabs: the bar, its menus, the closed tabs | src/command/OpenTabs.tsx | screens/window/tabs/ | same |
 | Pipeline bar of an agent's session | src/command/TeamBar.tsx | screens/pipelines/room | same |
 | Conversation | src/command/Feed.tsx | screens/conversation/thread/ | same |
+| Its scrolling, checkpoints, rewind, fork, retry | ThreadScroller.tsx, RewindDialog.tsx | screens/conversation/thread/, message/ | same |
+| Menu of a message, what is selected, quotes | MessageLayer.tsx, SelectionBubble.tsx, Quotes.tsx | screens/conversation/message/ | same |
+| Result cards and sent files | ResultCard.tsx, ThreadFiles.tsx | screens/conversation/result/ | same |
 | Search in a conversation | src/command/FeedSearch.tsx | screens/conversation/thread/find.rs | same |
 | Tool actions, diffs | src/command/ActionBlock.tsx, DiffBlock.tsx | screens/conversation/blocks/action.rs, thread/ | same |
 | Background tasks | src/command/BackgroundTasks.tsx | screens/conversation/blocks/tasks.rs | same |
@@ -37,6 +42,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Copy on select | src/command/CopyOnSelect.tsx | screens/conversation/thread/list.rs | same |
 | Search snippets, copy buttons | src/command/Snippet.tsx, Copyable.tsx | kit, screens/shared | same |
 | Message box, queue, banners, stop/send | src/command/Composer.tsx | screens/composer/box/ | same |
+| Plan strip, tools of the box | PlanStrip.tsx, ComposerTools.tsx | screens/composer/box/ | same |
 | Suggestions "/", "@", paths, prompt suggestion | src/command/CommandField.tsx | screens/composer/box/offers.rs | same |
 | Attachments | src/command/Attachments.tsx | screens/composer/box/files.rs | same |
 | Cache band | src/command/CacheBand.tsx | screens/shared/marks | same |
@@ -48,7 +54,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Context menus | src/command/ContextMenu.tsx, MenuItems.tsx, Submenu.tsx | screens/menus/items.rs | same |
 | Project menu | src/command/ProjectMenu.tsx | screens/menus/project.rs | not in the window: the page renders it nowhere |
 | Windows taken out | src/command/OutApp.tsx, OutControls.tsx | screens/window/out/ | same |
-| Shared controls and parts, drawn inside the screens above | Modal.tsx, Switch.tsx, Segmented.tsx, PageHead.tsx, PanelFrame.tsx, QrCode.tsx, SaveNote.tsx, Skeleton.tsx, ScrollingName.tsx, Marquee.tsx, QuotaMeter.tsx, Icons.tsx | kit/, icons/, screens/shared/ | same |
+| Shared controls and parts, drawn inside the screens above | Modal.tsx, Switch.tsx, Segmented.tsx, PageHead.tsx, PanelFrame.tsx, QrCode.tsx, SaveNote.tsx, Skeleton.tsx, ScrollingName.tsx, Marquee.tsx, QuotaMeter.tsx, PreviewBar.tsx, Halo.tsx, design/Tooltip.tsx, ToolLogo.tsx, ModLogo.tsx, OwnToolLogo.tsx, Icons.tsx | kit/, icons/, screens/shared/ | same |
 
 ## Settings, automations, mods and the rest
 
@@ -56,6 +62,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | --- | --- | --- | --- |
 | Settings and its search | SettingsDialog.tsx | screens/settings/main/{frame,rows,mod,draft}.rs | same |
 | Settings rows | PrefsRow.tsx | screens/settings/main/rows.rs | same |
+| Apps of the Mac a session may use without asking | AgreedAppsRow.tsx | screens/settings/main/rows.rs | same |
 | Sessions alive at once | LiveSessions.tsx | screens/settings/main/rows.rs | same |
 | What becomes of the sessions started | SpawnedRow.tsx | screens/automations/editor/view.rs, screens/pipelines/page/detail.rs | same |
 | Folders, language, habits fields | PreferenceFields.tsx | screens/settings/main/folders.rs, rows.rs, screens/onboarding/setup.rs | same (HabitsFields is used by nothing in the page) |
@@ -115,8 +122,15 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Terminal panel | TerminalPanel.tsx | screens/terminal/ | same |
 | Browser view | BrowserView.tsx | screens/browser/ | same |
 | Browser picture in picture | BrowserPip.tsx | screens/browser/pip.rs | same |
-| Mac apps: bar, card, guide, view | ComputerBar.tsx, ComputerCard.tsx, ComputerGuide.tsx, ComputerView.tsx | screens/computer/ | same |
-| Changes and line comments | Changes.tsx, DiffBlock.tsx | screens/changes/ | same; a blank line of a diff is named for a screen reader by what a press on it does |
+| Mac apps: bar, card, guide, view | ComputerBar.tsx, ComputerCard.tsx, ComputerGuide.tsx, ComputerView.tsx, ComputerPhase.tsx, AppIcon.tsx | screens/computer/ | same |
+| Changes and line comments | GitCode.tsx, DiffBlock.tsx | screens/git/code/, screens/changes/ | same; a blank line of a diff is named for a screen reader by what a press on it does |
+| Git panel | GitPanel.tsx, GitParts.tsx, GitSteps.tsx, LineCounts.tsx | screens/git/panel/ | same |
+| Pull request | GitPullRequest.tsx | screens/git/pull_request/ | same |
+| Tools page | AddonsPage.tsx, ToolsTab.tsx, ToolPanel.tsx, ToolConnections.tsx, ToolsMap.tsx, ServerDialog.tsx | screens/tools/ | same |
+| Simulators: the devices and their screen | SimulatorView.tsx, SimulatorDevices.tsx | screens/simulator/view/, android/ | same |
+| What is seen and set on a simulator | SimulatorEyes.tsx, SimulatorSettings.tsx | screens/simulator/eyes/, settings/ | same |
+| An app on the simulator | SimulatorApp.tsx | screens/simulator/app/ | same |
+| Sharp or light picture of a phone | SimulatorQuality.tsx | none | page only: a choice for a linked phone, this computer always has the sharp one |
 | Branches and what to clean | BranchesDialog.tsx, BranchCard.tsx | screens/branches/ | same |
 | Files and code editor | FilesView.tsx, CodeEditor.tsx | screens/files/ | same |
 | File viewer, markdown, pictures, audio | Viewer.tsx, Prose.tsx, Pictures.tsx, AudioPlayer.tsx | screens/shared/media/ | same |
@@ -127,6 +141,73 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Search palette | SearchPalette.tsx | screens/palette/ | same |
 | Shortcuts help and global keys | Shortcuts.tsx, App.tsx | screens/palette/keys.rs, keys.rs | same |
 | Find in a conversation | FeedSearch.tsx | screens/conversation/thread/find.rs, pipelines/room/thread.rs | same |
+
+## What main brought
+
+What changed on main while the window was written, up to 2.14.3, file by file. Paths of the window are from `native/`. Later commits of main are not merged yet.
+
+| What | Files of main | Window | Carried over, with its test, or why not |
+| --- | --- | --- | --- |
+| Messages, rules and shared types | shared/activity.ts, shared/capabilities.ts, shared/computer.ts, shared/cut-markdown.test.ts, shared/cut-markdown.ts, shared/cuts.test.ts, shared/cuts.ts, shared/file-mentions.test.ts, shared/file-mentions.ts, shared/git.test.ts, shared/git.ts, shared/mods-sort.test.ts, shared/mods.test.ts, shared/mods.ts, shared/protocol.ts, shared/rail.test.ts, shared/rail.ts, shared/secrets.ts, shared/shortcuts.test.ts, shared/shortcuts.ts, shared/simulator-app.test.ts, shared/simulator-app.ts, shared/simulator-settings.ts, shared/simulator.ts, shared/teams.ts, shared/tools.test.ts, shared/tools.ts, shared/triggers.ts, src/lib/format.ts, src/lib/markdown.ts, src/net/connection.ts | core/src/protocol, core/src/rules | carried over: core/src/protocol/tests.rs, tools/protocol-samples.test.ts |
+| The words | src/i18n/en/addons.ts, src/i18n/en/automata.ts, src/i18n/en/common.ts, src/i18n/en/composer.ts, src/i18n/en/computer.ts, src/i18n/en/focus.ts, src/i18n/en/git.ts, src/i18n/en/index.ts, src/i18n/en/link.ts, src/i18n/en/mods.ts, src/i18n/en/search.ts, src/i18n/en/session.ts, src/i18n/en/settings.ts, src/i18n/en/showcase.ts, src/i18n/en/teams.ts, src/i18n/fr/addons.ts, src/i18n/fr/automata.ts, src/i18n/fr/common.ts, src/i18n/fr/composer.ts, src/i18n/fr/computer.ts, src/i18n/fr/focus.ts, src/i18n/fr/git.ts, src/i18n/fr/index.ts, src/i18n/fr/link.ts, src/i18n/fr/mods.ts, src/i18n/fr/search.ts, src/i18n/fr/session.ts, src/i18n/fr/settings.ts, src/i18n/fr/showcase.ts, src/i18n/fr/teams.ts | core/src/words | carried over: tools/convert-words.test.ts |
+| Icons and tool logos | public/tools/airtable.svg, public/tools/algolia.svg, public/tools/amplitude.svg, public/tools/appium.svg, public/tools/asana.svg, public/tools/atlassian.svg, public/tools/bitbucket.svg, public/tools/brave.svg, public/tools/circleci.svg, public/tools/clickup.svg, public/tools/cloudflare.svg, public/tools/datadog.svg, public/tools/discord.svg, public/tools/docker.svg, public/tools/elasticsearch.svg, public/tools/expo.svg, public/tools/figma.svg, public/tools/file.svg, public/tools/firebase.svg, public/tools/folder.svg, public/tools/github.svg, public/tools/gitlab.svg, public/tools/gmail.svg, public/tools/googleanalytics.svg, public/tools/googlecalendar.svg, public/tools/googlechrome.svg, public/tools/googledrive.svg, public/tools/googletagmanager.svg, public/tools/grafana.svg, public/tools/growthbook.svg, public/tools/hubspot.svg, public/tools/huggingface.svg, public/tools/intercom.svg, public/tools/jenkins.svg, public/tools/kubernetes.svg, public/tools/linear.svg, public/tools/miro.svg, public/tools/mixpanel.svg, public/tools/mongodb.svg, public/tools/mysql.svg, public/tools/n8n.svg, public/tools/neon.svg, public/tools/netlify.svg, public/tools/notion.svg, public/tools/obsidian.svg, public/tools/paypal.svg, public/tools/perplexity.svg, public/tools/playwright.svg, public/tools/postgresql.svg, public/tools/posthog.svg, public/tools/prisma.svg, public/tools/puppeteer.svg, public/tools/railway.svg, public/tools/redis.svg, public/tools/resend.svg, public/tools/revenuecat.svg, public/tools/sanity.svg, public/tools/scrapegraph.svg, public/tools/sentry.svg, public/tools/server.svg, public/tools/shopify.svg, public/tools/slack.svg, public/tools/snowflake.svg, public/tools/sonarqube.svg, public/tools/stripe-small.svg, public/tools/stripe.svg, public/tools/supabase.svg, public/tools/telegram.svg, public/tools/todoist.svg, public/tools/trello.svg, public/tools/vercel.svg, public/tools/webflow.svg, public/tools/wordpress.svg, public/tools/zapier.svg, shared/tool-logos.test.ts, shared/tool-logos.ts, src/command/Icons.tsx, src/command/ModLogo.tsx, src/command/ToolLogo.tsx, src/lib/logo-picture.ts, src/lib/mod-icon-search.test.ts, src/lib/mod-icon-search.ts, src/lib/tool-mark.ts | app/src/icons, app/assets | carried over: app/src/icons/tests.rs, tools_tests.rs, search_tests.rs |
+| Points of light, halo and shared controls | src/command/AgentMark.tsx, src/command/Halo.tsx, src/command/PictureField.tsx, src/command/PrefsRow.tsx, src/command/PreviewBar.tsx, src/command/Segmented.tsx, src/command/SessionFace.tsx, src/command/dot-field.test.ts, src/command/dot-field.ts, src/design/agent-light.css, src/design/components.css, src/design/fibre.css, src/design/themes.ts, src/design/tokens.css, src/state/agent-light.ts, src/state/agent-mark.test.ts, src/state/agent-mark.ts | app/src/kit, theme, screens/decoration | carried over: app/src/theme/tests.rs |
+| The frame of the new screens | src/App.tsx, src/lib/preferences.ts, src/state/sessions.test.ts, src/state/sessions.ts | core/src/state/desk | carried over: core/src/state/desk/tests.rs |
+| Sessions as tabs, the rules | src/state/out-tabs.test.ts, src/state/saved-tabs.test.ts, src/state/session-tabs.test.ts, src/state/tabs.test.ts, src/state/tabs.ts | core/src/state/tabs | carried over: core/src/state/tabs/tests.rs |
+| The header of a session and its tools | src/command/Detail.tsx, src/command/SessionHead.tsx, src/command/SessionTabs.tsx, src/command/TerminalSlot.tsx, src/command/useSessionDiff.ts, src/command/useToolTabs.tsx, src/design/redesign-focus.css, src/design/work-panel.css, src/state/left-off.ts | app/src/screens/window/session | carried over: app/src/screens/window/session/tests.rs |
+| The rail, its pages and the hidden list | src/command/Header.tsx, src/command/RailMods.tsx, src/command/RailPages.tsx, src/command/RailShortcuts.tsx, src/command/SearchPalette.tsx, src/command/Shortcuts.tsx, src/command/TitleBar.tsx, src/lib/media.ts, src/lib/platform.ts, src/lib/title-bar.ts, src/main.tsx, src/state/dashboards-shown.test.ts, src/state/dashboards-shown.ts, src/state/rail.test.ts, src/state/rail.ts | app/src/screens/rail, window/root, palette | carried over: app/src/screens/rail/tests.rs |
+| Sessions as tabs, the bar | src/command/OpenTabs.tsx, src/command/OutApp.tsx, src/command/Stack.tsx, src/command/focusSession.ts, src/command/stopOnEscape.ts, src/design/open-tabs.css, src/lib/typing.ts, src/state/out.ts | app/src/screens/window/tabs, stack, out | carried over: app/src/screens/window/tabs/tests.rs |
+| The Git panel | src/command/GitPanel.tsx, src/command/GitParts.tsx, src/command/GitSteps.tsx, src/command/LineCounts.tsx, src/design/git.css, src/state/git-steps.test.ts, src/state/git-steps.ts, src/state/git.test.ts, src/state/git.ts | app/src/screens/git/panel | carried over: app/src/screens/git/panel/tests.rs |
+| The code of a change | src/command/Changes.tsx, src/command/GitCode.tsx | app/src/screens/git/code, changes | carried over: app/src/screens/git/code/tests.rs |
+| Pull requests | src/command/GitPullRequest.tsx | app/src/screens/git/pull_request | carried over: app/src/screens/git/pull_request/tests.rs |
+| Result cards and sent files | src/command/Pictures.tsx, src/command/Prose.tsx, src/command/ResultCard.tsx, src/command/ThreadFiles.tsx, src/command/Viewer.tsx, src/command/proseActions.ts, src/state/result-versions.ts | app/src/screens/conversation/result, shared/media | carried over: app/src/screens/conversation/result/tests.rs |
+| Checkpoints, rewind, fork, retry | src/command/AsidePanel.tsx, src/command/Feed.tsx, src/command/PendingStrip.tsx, src/command/ThreadScroller.tsx, src/command/useFeedSearch.ts, src/command/useReturnedFiles.ts, src/state/drafts.test.ts, src/state/drafts.ts, src/state/feed.ts, src/state/thread-place.test.ts, src/state/thread-place.ts | app/src/screens/conversation/thread | carried over: app/src/screens/conversation/thread/tests.rs |
+| The menu of a message and quotes | src/command/MessageLayer.tsx, src/command/Quotes.tsx, src/command/RewindDialog.tsx, src/command/SelectionBubble.tsx, src/design/messages.css, src/state/message-points.test.ts, src/state/message-points.ts, src/state/quotes.test.ts, src/state/quotes.ts, src/state/retry-models.test.ts, src/state/retry-models.ts, src/state/thread-message.test.ts, src/state/thread-message.ts | app/src/screens/conversation/message | carried over: app/src/screens/conversation/message/tests.rs |
+| Accounts signed out | src/command/AccountAction.tsx, src/command/Accounts.tsx, src/command/AgentCatalog.tsx, src/command/LimitQuestion.tsx, src/command/NoticeCards.tsx, src/command/Notices.tsx, src/command/QuestionPrompt.tsx, src/command/RelayOrder.tsx, src/command/TuneMenu.tsx, src/state/notice-cards.test.ts, src/state/notice-cards.ts | app/src/screens/accounts, menus/tune, questions, notices | carried over: app/src/screens/accounts/claude/tests.rs |
+| Saved keys for automations | src/command/AutomataBoard.tsx, src/command/AutomataDialog.tsx, src/command/KeysPanel.tsx, src/command/SecretPrompt.tsx, src/state/keys.test.ts, src/state/keys.ts | app/src/screens/automations, settings/links | carried over: app/src/screens/automations/editor/tests.rs |
+| Unread, menus and the list | src/command/ContextMenu.tsx, src/command/MenuItems.tsx, src/command/SessionList.tsx, src/command/SessionMenu.tsx, src/command/Submenu.tsx, src/state/labels.ts, src/state/list-groups.test.ts, src/state/list-groups.ts, src/state/logic.test.ts, src/state/pending.ts, src/state/queue.ts, src/state/status.test.ts, src/state/status.ts | app/src/screens/sessions, menus, core/src/state/list | carried over: app/src/screens/sessions/tests.rs |
+| Computer use with Cua Driver | src/command/AppIcon.tsx, src/command/ComputerBar.tsx, src/command/ComputerCard.tsx, src/command/ComputerGuide.tsx, src/command/ComputerPhase.tsx, src/command/ComputerView.tsx, src/design/computer.css, src/state/computer.test.ts, src/state/computer.ts | app/src/screens/computer | carried over: app/src/screens/computer/tests.rs |
+| The new settings | src/command/AgreedAppsRow.tsx, src/command/SettingsDialog.tsx, src/design/redesign-settings.css, src/state/settings-index.test.ts, src/state/settings-index.ts | app/src/screens/settings/main | carried over: app/src/screens/settings/main/tests.rs |
+| Linked computers and devices | src/command/AccessStatus.tsx, src/command/DeviceTiles.tsx, src/command/DevicesPanel.tsx, src/command/LinkDialog.tsx, src/command/MachineBadge.tsx, src/command/MachinesPanel.tsx, src/design/devices.css, src/state/machines.test.ts, src/state/machines.ts | app/src/screens/settings/links | carried over: app/src/screens/settings/links/tests.rs |
+| The Tools page | src/command/AddonsPage.tsx, src/command/OwnToolLogo.tsx, src/command/ServerDialog.tsx, src/command/ToolConnections.tsx, src/command/ToolPanel.tsx, src/command/ToolsMap.tsx, src/command/ToolsTab.tsx, src/design/addons.css, src/state/tools.test.ts, src/state/tools.ts | app/src/screens/tools | carried over: app/src/screens/tools/tests.rs |
+| The Mods page | src/command/DescribeField.tsx, src/command/MakingMod.tsx, src/command/ModIconPicker.tsx, src/command/ModsPanel.tsx, src/command/ModsTab.tsx, src/state/mod-making.test.ts, src/state/mod-making.ts | app/src/screens/mods/page | carried over: app/src/screens/mods/page/tests.rs |
+| Official mods and their services | public/mod-kit/kit.css, public/mod-kit/kit.js, src/command/Dashboards.tsx, src/command/ModConnect.tsx, src/command/ModSettings.tsx, src/command/ModWindows.tsx, src/command/useModPage.tsx, src/design/redesign-dashboards.css, src/state/mod-services.test.ts, src/state/mod-services.ts, src/state/mods.ts | app/src/screens/mods/windows, connect, dashboards | carried over: app/src/screens/mods/connect/tests.rs |
+| The message box and the new session | src/command/CommandField.tsx, src/command/Composer.tsx, src/command/ComposerTools.tsx, src/command/Launcher.tsx, src/command/PlanStrip.tsx, src/command/useAttachments.ts, src/command/useDraft.ts, src/command/useNamedTools.ts, src/design/redesign-launcher.css, src/state/waiting-files.test.ts, src/state/waiting-files.ts | app/src/screens/composer, new_session | carried over: app/src/screens/composer/box/tests.rs |
+| New agent tools and pipeline fixes | src/command/TeamSalon.tsx, src/command/TeamsDialog.tsx, src/design/redesign-pipelines.css, src/state/team-writer.ts, src/state/teams.test.ts, src/state/teams.ts | app/src/screens/pipelines, core/src/state/teams | carried over: app/src/screens/pipelines/room/tests.rs |
+| IOS simulator devices | src/command/BrowserPip.tsx, src/command/SimulatorDevices.tsx, src/command/SimulatorView.tsx, src/command/useSimulator.ts, src/state/pip.test.ts, src/state/pip.ts, src/state/simulator.test.ts, src/state/simulator.ts | app/src/screens/simulator/view, browser/pip.rs | carried over: app/src/screens/simulator/view/tests.rs |
+| See and set a simulator | src/command/SimulatorEyes.tsx, src/command/SimulatorSettings.tsx | app/src/screens/simulator/eyes, settings | carried over: app/src/screens/simulator/eyes/tests.rs |
+| IOS apps on the simulator | src/command/SimulatorApp.tsx, src/state/simulator-app.test.ts, src/state/simulator-app.ts | app/src/screens/simulator/app | carried over: app/src/screens/simulator/app/tests.rs |
+| The live video of a phone | src/lib/live-video.test.ts, src/lib/live-video.ts | app/src/screens/simulator/video, core/src/net/video.rs | carried over: app/src/screens/simulator/video/tests.rs |
+| The simulator process beside the server | desktop/main.ts | package/port.mjs | carried over: tools/port.test.ts |
+| Files at a line, browser bar, pages | src/command/BrowserView.tsx, src/command/ClaudeViews.tsx, src/command/CodeEditor.tsx, src/command/FilesView.tsx, src/command/Onboarding.tsx, src/command/PagesView.tsx, src/command/RecapPage.tsx, src/command/useClaudePageLinks.ts, src/state/files.test.ts, src/state/files.ts | app/src/screens/files, browser, pages, board, claude_views, onboarding | carried over: app/src/screens/files/tests.rs |
+| What is new in 2.14 | CHANGELOG.md, public/whats-new/2.14.webp, public/whats-new/2.7.webp, src/command/WhatsNewDialog.tsx, src/state/whats-new.ts | app/src/screens/onboarding, core/src/state/accounts/whats_new.rs | carried over: app/src/screens/onboarding/tests.rs, core/src/state/accounts/tests.rs |
+| The mod kit | public/mod-kit/GUIDE.md, public/mod-kit/gallery.html | core/src/state/workspace | carried over: core/src/state/workspace/modpage/tests.rs |
+| The mods of the catalogue | public/mod-catalog/costs/index.html, public/mod-catalog/costs/mod.json, public/mod-catalog/costs/preview.en.webp, public/mod-catalog/costs/preview.fr.webp, public/mod-catalog/jira/index.html, public/mod-catalog/jira/mod.json, public/mod-catalog/jira/preview.en.webp, public/mod-catalog/jira/preview.fr.webp, public/mod-catalog/jira/source.js, public/mod-catalog/kanban/index.html, public/mod-catalog/kanban/mod.json, public/mod-catalog/kanban/preview.en.webp, public/mod-catalog/kanban/preview.fr.webp, public/mod-catalog/linear/index.html, public/mod-catalog/linear/mod.json, public/mod-catalog/linear/preview.en.webp, public/mod-catalog/linear/preview.fr.webp, public/mod-catalog/linear/source.js, public/mod-catalog/sentry/account.js, public/mod-catalog/sentry/index.html, public/mod-catalog/sentry/mod.json, public/mod-catalog/sentry/preview.en.webp, public/mod-catalog/sentry/preview.fr.webp, public/mod-catalog/sentry/source.js | none | not needed: the server serves them |
+| Scripts, model prices | scripts/machine-words.ts, scripts/mod-catalog.test.ts, scripts/orphans-allow.json, shared/model-prices-data.ts | none | not needed in the window: taken as they are, the prices are read from shared/ when it is built |
+| The rail counts a pipeline run once (2.14.3) | src/command/Header.tsx, src/state/list-groups.ts, src/state/list-groups.test.ts | app/src/screens/rail/pages.rs, core/src/state/list/list_groups.rs | carried over: core/src/state/list/tests/list_groups.rs |
+| The simulators in the packages | .github/workflows/ci.yml, .github/workflows/mac.yml, CLAUDE.md, desktop/licenses/serve-sim.LICENSE, docs/ARCHITECTURE.md, docs/DESIGN.md, docs/design/reference.md, docs/guide/automations.fr.md, docs/guide/automations.md, docs/guide/machines.fr.md, docs/guide/machines.md, docs/guide/mcp.fr.md, docs/guide/mcp.md, docs/guide/secrets.fr.md, docs/guide/secrets.md, docs/guide/sessions.fr.md, docs/guide/sessions.md, electron-builder.yml, package-lock.json, package.json | native/package, the workflows, the guides | not yet: the packages do not carry the simulators |
+
+| Not needed | Why |
+| --- | --- |
+| scripts/copy-desktop-assets.mjs | it copied files for Electron's build, which is gone; the licence goes to native/package |
+| src/command/SimulatorQuality.tsx | the choice between a sharp and a light picture is for a linked phone: on this computer main always shows the sharp one (App: the page keeps it) |
+| src/command/usePresence.ts | presence `inBrowser` tells the server a page is in a web browser: the window never is |
+| src/design/cut-rules.test.ts | tests of the page's own style sheets: the window has none |
+| src/design/has-rules.test.ts | tests of the page's own style sheets: the window has none |
+| src/design/redesign-mobile.css | the page on a phone: the window is never that narrow |
+| src/state/picture-quality.test.ts | the choice between a sharp and a light picture is for a linked phone: on this computer main always shows the sharp one (App: the page keeps it) |
+| src/state/picture-quality.ts | the choice between a sharp and a light picture is for a linked phone: on this computer main always shows the sharp one (App: the page keeps it) |
+| vite.desktop.config.ts | it copied files for Electron's build, which is gone; the licence goes to native/package |
+
+| Cases with no twin in Rust | How many | Why |
+| --- | --- | --- |
+| shared/access.test.ts | 11 | the server watches Tailscale; the window shows the state it is told |
+| shared/account-colors.test.ts | 2 | the server gives each account its colour |
+| shared/agent-options.test.ts | 3 | the server keeps and filters the options of the agents; the window reads them (core/src/state/teams/agents.rs) |
+| shared/agent-usage.test.ts | 4 | the server adds the turns up; the window sums a period (core/src/state/accounts/usage.rs, its own tests) |
+| shared/devices.test.ts | 2 | the code and the name a browser gives itself when it links: the page of a phone |
+| shared/pwa.test.ts | 5 | the service worker of a browser |
+| src/state/picture-quality.test.ts | 2 | the choice between a sharp and a light picture is for a linked phone |
 
 ## Tests only the page has
 

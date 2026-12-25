@@ -507,6 +507,7 @@ fn actions_stay_in_one_run_when_not_detailed() {
     assert_eq!(entries(&worked(), None, false), ["user", "tools"]);
 }
 
+/// numbers the cards of a title and folds the older ones
 #[test]
 fn a_result_card_made_again_folds_the_one_before() {
     let card = |title: &str| json!({ "k": "files", "who": "chef", "files": [], "result": { "title": title, "labels": [], "checks": [] } });
@@ -526,6 +527,7 @@ fn a_result_card_made_again_folds_the_one_before() {
     assert_eq!(seen, [Some(("Export button", 1, true)), None, Some(("Login", 1, false)), Some(("Other", 1, false)), Some(("export BUTTON", 2, false)), Some(("New", 1, false))]);
 }
 
+/// leaves out the calls that make the card, one refused too: the agent does it again or answers without
 #[test]
 fn the_call_that_shows_a_result_is_its_card_and_nothing_else() {
     let events = [
@@ -540,6 +542,8 @@ fn the_call_that_shows_a_result_is_its_card_and_nothing_else() {
     assert_eq!(entries(&feed, None, false), ["files", "tools"]);
     assert_eq!(entries(&feed, None, true), ["files", "action"], "only another search is a call of its own");
     assert_eq!(entries(&feed, Some("w1"), false), ["tools"], "its own thread says what it did");
+    let refused = built(&[act("chef", "t1", "mcp__open-space__show_result", "Export button"), json!({ "k": "act_done", "who": "chef", "id": "t1", "ok": false })]);
+    assert!(entries(&refused, None, false).is_empty() && entries(&refused, None, true).is_empty());
 }
 
 #[test]
