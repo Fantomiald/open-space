@@ -57,10 +57,7 @@ fn not_yet(message: &ClientMessage) -> bool {
     use ClientMessage as M;
     matches!(
         message,
-        M::Pr { .. }
-            | M::PrFiles { .. }
-            | M::PrAct { .. }
-            | M::Simulator { .. }
+        M::Simulator { .. }
             | M::SimulatorInput { .. }
             | M::SimulatorApp { .. }
             | M::SimulatorSettings { .. }
