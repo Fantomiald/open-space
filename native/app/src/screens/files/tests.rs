@@ -161,6 +161,22 @@ impl Bench {
         self.tree().to_string().contains(words)
     }
 
+    /// Opens a file at a line, as an error of an app does.
+    fn goes(&mut self, path: &str, line: u64) -> bool {
+        let mut opened = false;
+        self.rt.update(|app, tx| super::act(app, tx, |files, store, effects| opened = files.open_at("a", path, line, store, effects)));
+        self.draw();
+        opened
+    }
+
+    /// The line the caret is on, from 1, and whether it is in sight, under the space above the text.
+    fn line(&self) -> (usize, bool) {
+        let editor = self.rt.state.files.views["a"].editor.as_ref().expect("an editor");
+        let top = editor.layout.scroll_offset()[1];
+        let seen = editor.layout.position_for_byte(editor.edit.focus).is_some_and(|[_, y]| y + 8.0 >= top && y < top + editor.size.1);
+        (editor.edit.line_of_byte(editor.edit.focus) + 1, seen)
+    }
+
     fn text(&self) -> &str {
         &self.rt.state.files.views["a"].editor.as_ref().expect("an editor").edit.text
     }
@@ -395,13 +411,12 @@ fn a_file_the_server_refuses_does_not_stay_on_its_way() {
     assert!(bench.names("status").iter().any(|name| name == "Loading…"), "{:?}", bench.names("status"));
     bench.says(json!({ "t": "toast", "kind": "error", "text": "This path leaves the folder." }));
     assert!(!bench.names("status").iter().any(|name| name == "Loading…"));
-    assert!(bench.reads("Pick a file"), "{}", bench.tree());
+    assert!(bench.rt.find("files-a-file").is_none(), "{}", bench.tree());
 }
 
 #[test]
 fn a_narrow_window_shows_the_tree_or_the_file() {
     let mut bench = Bench::with(500.0, json!({}));
-    assert!(!bench.reads("Pick a file"));
     bench.opens("main.rs", "one", "v1");
     assert!(bench.all("tree-item").is_empty() && bench.reads("Contents of main.rs"), "{}", bench.tree());
     bench.click("files-a-back");
@@ -518,6 +533,7 @@ fn a_block_folds_and_opens_again_when_something_is_found_in_it() {
 #[test]
 fn the_width_of_the_tree_is_kept() {
     let mut bench = Bench::new();
+    bench.opens("main.rs", "one", "v1");
     bench.focus("files-a-split");
     bench.key(Key::Right, NONE);
     assert_eq!(bench.rt.state.state.desk.kept("filesTree"), Some(&json!(256.0)));
@@ -553,4 +569,68 @@ fn a_picture_and_a_pdf_are_shown_in_place_and_a_lost_one_says_so() {
     bench.click(&row("gone.png"));
     bench.gives(binary("gone.png"), "read");
     waits(&mut bench, "the reason", &|bench| bench.reads("No preview"));
+}
+
+fn long() -> String {
+    (1..=400).map(|line| format!("line {line}")).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn a_file_opens_at_the_line_asked_for_with_the_keyboard_there() {
+    for (asked, line) in [(1, 1), (240, 240), (400, 400), (9000, 400)] {
+        let mut bench = Bench::new();
+        assert!(bench.goes("main.rs", asked));
+        assert_eq!(bench.sent().last(), Some(&json!({ "t": "readFile", "sessionId": "a", "path": "main.rs" })));
+        bench.gives(file("main.rs", &long(), "v1"), "read");
+        assert_eq!(bench.line(), (line, true), "line {asked}");
+        bench.types("x");
+        assert!(bench.text().contains(&format!("xline {line}")), "the keys go there");
+    }
+}
+
+#[test]
+fn the_same_line_asked_twice_is_shown_twice_and_a_new_reading_does_not_go_back_to_it() {
+    let mut bench = Bench::new();
+    bench.opens("main.rs", &long(), "v1");
+    assert!(bench.goes("main.rs", 240));
+    assert_eq!(bench.line(), (240, true));
+    bench.focus("files-a-tree");
+    bench.click("input");
+    bench.key(Key::Home, CMD);
+    assert_eq!(bench.line(), (1, true));
+    assert!(bench.goes("main.rs", 240));
+    assert_eq!(bench.line(), (240, true));
+    bench.key(Key::Home, CMD);
+    bench.gives(file("main.rs", &format!("new\n{}", long()), "v2"), "read");
+    assert_eq!(bench.line().0, 1);
+}
+
+#[test]
+fn a_line_asked_from_a_narrow_window_or_before_the_panel_shows_waits_for_it() {
+    let mut bench = Bench::with(500.0, json!({}));
+    bench.opens("main.rs", &long(), "v1");
+    bench.click("files-a-back");
+    bench.goes("main.rs", 240);
+    assert!(bench.all("tree-item").is_empty(), "the file, not the tree");
+    assert_eq!(bench.line(), (240, true));
+}
+
+#[test]
+fn a_line_of_an_svg_waits_for_its_code_to_show() {
+    let mut bench = Bench::new();
+    bench.lists("", &[("logo.svg", false)]);
+    bench.goes("logo.svg", 240);
+    bench.gives(file("logo.svg", &long(), "v1"), "read");
+    assert_eq!(bench.line().0, 1);
+    bench.click("files-a-code");
+    assert_eq!(bench.line(), (240, true));
+}
+
+#[test]
+fn without_a_file_the_tree_has_the_whole_width() {
+    let mut bench = Bench::new();
+    let width = |bench: &Bench| bench.rt.presented("files-a-tree").expect("the tree").0[2];
+    assert!(width(&bench) > 900.0 && bench.rt.find("files-a-split").is_none());
+    bench.opens("main.rs", "one", "v1");
+    assert!(width(&bench) < 300.0 && bench.rt.find("files-a-split").is_some());
 }

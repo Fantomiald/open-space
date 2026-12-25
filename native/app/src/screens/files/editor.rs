@@ -55,7 +55,7 @@ pub(super) struct Editor {
     pub folds: Vec<FoldRange>,
     /// how many lines there were when the folds were read
     lines: usize,
-    layout: CodeLayoutHandle,
+    pub layout: CodeLayoutHandle,
     pub size: (f32, f32),
     pointed: bool,
     bar: Option<Bar>,
@@ -69,6 +69,8 @@ pub(super) struct Editor {
     typed: Option<char>,
     /// to scroll to, and for how many frames more: a fold just opened is laid out first
     reveal: Option<(usize, u8)>,
+    /// it goes to the middle even when it is in sight
+    centred: bool,
 }
 
 impl Editor {
@@ -94,6 +96,7 @@ impl Editor {
             proposed: None,
             typed: None,
             reveal: None,
+            centred: false,
         };
         editor.edit.set_selection(0, 0);
         editor.named(path);
@@ -138,6 +141,16 @@ impl Editor {
         tx.wake_after(Duration::ZERO);
     }
 
+    /// Shows a line from 1, or the last one when there are fewer, in the middle, with the keyboard.
+    pub fn go_to(&mut self, line: u64, tx: &mut Tx) {
+        let at = find::go_to(&self.edit.text, 0, &line.to_string()).unwrap_or(0);
+        self.edit.clear_extra_carets();
+        self.select((at, at), tx);
+        // one just opened is drawn a few frames later
+        (self.reveal, self.centred) = (Some((at, 8)), true);
+        tx.focus_when_shown_in(self.key.clone(), "input", false);
+    }
+
     fn unfold(&mut self) {
         let line = self.edit.line_of_byte(self.edit.focus);
         for fold in self.folds.iter_mut().filter(|fold| fold.contains_body_line(line)) {
@@ -148,15 +161,18 @@ impl Editor {
     /// Scrolls to what was just selected.
     pub fn settle(&mut self, tx: &mut Tx) {
         let Some((byte, left)) = self.reveal else { return };
+        let place = self.layout.position_for_byte(byte).filter(|_| self.size.1 > 0.0);
+        let left = if place.is_some() { left.min(2) } else { left };
         self.reveal = (left > 1).then_some((byte, left - 1));
         if self.reveal.is_some() {
             tx.wake_after(Duration::ZERO);
         }
-        let Some([_, y]) = self.layout.position_for_byte(byte) else { return };
+        let Some([_, y]) = place else { return };
         let [_, top] = self.layout.scroll_offset();
-        if y < top + LINE || y + 3.0 * LINE > top + self.size.1 {
+        if self.centred || y < top + LINE || y + 3.0 * LINE > top + self.size.1 {
             tx.scroll_to_y(format!("{}/scroll-scroll-area/scroll", self.key), (y - self.size.1 / 2.0).max(0.0));
         }
+        self.centred &= self.reveal.is_some();
     }
 
     /// Does this to the text, as one step to undo.

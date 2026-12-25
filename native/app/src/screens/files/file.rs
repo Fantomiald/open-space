@@ -37,16 +37,6 @@ pub(super) fn said(words: &str, theme: &Theme) -> El {
     text(words.to_owned()).font(sizes::BODY).color(theme.colors.text_muted).wrap().max_w(216.0).align(rune::Align::Center)
 }
 
-/// No file open yet: what to do, and the keys worth knowing.
-fn placeholder(theme: &Theme) -> El {
-    let c = &theme.colors;
-    let words = &t().session.explorer;
-    let small = |words: &str| text(words.to_owned()).font(sizes::SMALL).color(c.text_muted);
-    let keys = row().flex_wrap().items_center().justify_center().gap(sizes::SPACE_2);
-    let keys = keys.child(kbd(&shortcut("S"), false, theme)).child(small(words.key_save)).child(kbd(&shortcut("F"), false, theme).ml(sizes::SPACE_2)).child(small(words.key_find));
-    middle().child(tile(icons::sized(icons::folder_open(), sizes::ICON_LG).color(c.text_muted), theme)).child(said(words.pick, theme)).child(keys)
-}
-
 /// Lines of uneven length where the text will be, while it comes.
 fn loading(theme: &Theme) -> El {
     let lines = [62.0, 84.0, 45.0, 70.0, 30.0, 76.0, 52.0].map(|part| row().w_frac(part / 100.0).child(skeleton(0.0, 8.8, 4.4, theme).w_full()));
@@ -175,19 +165,29 @@ pub(super) fn unreadable(app: &Atrium, id: &str, file: &OpenFile) -> El {
     middle().child(tile(kind_icon(name, sizes::ICON_LG, theme), theme)).child(said(words, theme)).children(weight).children(reveals)
 }
 
+/// An SVG is a text and a picture: shown as a picture, its code a press away, and while it is edited.
+fn is_svg(file: &OpenFile) -> bool {
+    preview_of(&file.disk.path) == Some(Kind::Image) && file.disk.text.is_some()
+}
+
+/// What shows is the preview of the file, not its text.
+pub(super) fn pictured(view: &View, file: &OpenFile) -> bool {
+    let as_code = is_svg(file) && (view.code_of.as_ref() == Some(&file.disk.path) || file.draft.is_some());
+    view.preview.is_some() && !as_code
+}
+
 pub(super) fn pane(app: &Atrium, id: &str, view: &View, narrow: bool, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let whole = col().key(format!("files-{id}-file")).w_full().h_full().min_h(0.0);
-    let Some(file) = &explorer(app, id).file else { return whole.child(placeholder(theme)) };
-    // an SVG is a text and a picture: shown as a picture, its code a press away, and while it is edited
-    let svg = preview_of(&file.disk.path) == Some(Kind::Image) && file.disk.text.is_some();
-    let as_code = svg && (view.code_of.as_ref() == Some(&file.disk.path) || file.draft.is_some());
+    let Some(file) = &explorer(app, id).file else { return whole };
+    let svg = is_svg(file);
+    let as_code = svg && !pictured(view, file);
     let head = head(app, id, file, svg, as_code, narrow);
     let whole = whole.child(head).child(el().w_full().h(sizes::BORDER).fill(theme.colors.border));
     let whole = whole.children(file.conflict.is_some().then(|| conflict(id, narrow, theme)));
     whole.child(match (&view.preview, &view.editor) {
         _ if file.loading => loading(theme),
-        (Some(preview), _) if file.disk.text.is_none() || !as_code => preview.view(app, id, file),
+        (Some(preview), _) if pictured(view, file) => preview.view(app, id, file),
         (_, Some(editor)) => editor::pane(app, id, editor, cx),
         _ => unreadable(app, id, file),
     })

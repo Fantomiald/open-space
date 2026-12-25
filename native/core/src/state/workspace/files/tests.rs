@@ -240,3 +240,47 @@ fn what_a_machine_does_not_take_is_refused_with_its_reason() {
     assert!(notices(&effects).contains(&Notice::NotOnMachine("Studio".into())), "{:?}", notices(&effects));
     assert!(!asked(&effects).contains(&"listFolder"));
 }
+
+fn asked_line(state: &State) -> Option<&GoTo> {
+    state.workspace.files.explorer("here").go_to.as_ref()
+}
+
+fn open_at(state: &mut State, path: &str, line: u64) -> bool {
+    let mut opened = false;
+    click(state, |files, store, effects| opened = files.open_at("here", path, line, store, effects));
+    opened
+}
+
+/// opens a file at a line, asked again too, and never over changes not saved
+#[test]
+fn opens_a_file_at_a_line_asked_again_too_and_never_over_changes_not_saved() {
+    let mut state = connected();
+    assert!(open_at(&mut state, "src/a.swift", 24));
+    assert!(open_at(&mut state, "src/a.swift", 24));
+    let first = asked_line(&state).cloned().expect("a line to show");
+    assert_eq!((file(&state, "here").unwrap().disk.path.as_str(), first.path.as_str(), first.line), ("src/a.swift", "src/a.swift", 24));
+    click(&mut state, |files, _, effects| files.line_shown("here", effects));
+    assert_eq!(asked_line(&state), None, "a file read again later does not go back to it");
+    assert!(open_at(&mut state, "src/a.swift", 24));
+    assert_ne!(asked_line(&state).unwrap().asked, first.asked);
+    read(&mut state, "here", "src/a.swift", "one", "v1", "read");
+    click(&mut state, |files, _, effects| files.edit("here", "typed", effects));
+    assert!(!open_at(&mut state, "src/b.swift", 1));
+    assert_eq!(file(&state, "here").unwrap().draft.as_deref(), Some("typed"));
+    assert!(open_at(&mut state, "src/a.swift", 30), "the one being changed itself");
+    assert_eq!(file(&state, "here").unwrap().draft.as_deref(), Some("typed"));
+}
+
+#[test]
+fn a_line_is_forgotten_with_the_file_it_was_asked_in() {
+    let mut state = connected();
+    open_at(&mut state, "a.ts", 3);
+    click(&mut state, |files, store, effects| files.open("here", "b.ts", store, effects));
+    assert_eq!(asked_line(&state), None, "another file was opened meanwhile");
+    open_at(&mut state, "a.ts", 3);
+    click(&mut state, |files, _, effects| files.close("here", effects));
+    assert_eq!(asked_line(&state), None);
+    state.lost();
+    assert!(!open_at(&mut state, "a.ts", 3), "nothing could be asked: nothing opens later by itself");
+    assert_eq!((asked_line(&state), file(&state, "here")), (None, None));
+}

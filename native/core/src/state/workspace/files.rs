@@ -36,6 +36,16 @@ pub struct Explorer {
     pub expanded: Vec<String>,
     /// none open
     pub file: Option<OpenFile>,
+    /// the line to show in the file opened for it, until it is shown
+    pub go_to: Option<GoTo>,
+}
+
+/// A line asked for, from 1; `asked` tells one from the next.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GoTo {
+    pub path: String,
+    pub line: u64,
+    pub asked: u64,
 }
 
 /// A line of the tree as shown: a folder or a file at some depth under the session's folder.
@@ -197,6 +207,8 @@ static NOTHING: LazyLock<Explorer> = LazyLock::new(Explorer::default);
 #[derive(Debug, Default)]
 pub struct Files {
     explorers: BTreeMap<String, Explorer>,
+    /// how many lines were asked for
+    asked: u64,
 }
 
 impl Files {
@@ -250,6 +262,7 @@ impl Files {
         let loaded = explorer.file.as_ref().map_or(0, |file| file.loaded) + 1;
         let disk = SessionFile { path, ..SessionFile::default() };
         explorer.file = Some(OpenFile { disk, draft: None, conflict: None, loaded, saving: false, loading: true });
+        explorer.go_to = None;
     }
 
     pub fn toggle(&mut self, session: &str, folder: &str, store: &Store, effects: &mut Effects) {
@@ -286,8 +299,30 @@ impl Files {
         }
     }
 
+    /// Opens a file at a line, from 1. False when it is not opened: nothing could be asked, or another one holds changes
+    /// not saved yet, which would be lost.
+    pub fn open_at(&mut self, session: &str, path: &str, line: u64, store: &Store, effects: &mut Effects) -> bool {
+        if self.explorer(session).file.as_ref().is_some_and(|file| file.draft.is_some() && file.disk.path != path) {
+            return false;
+        }
+        self.open(session, path, store, effects);
+        let opened = self.explorer(session).file.as_ref().is_some_and(|file| file.disk.path == path);
+        if opened {
+            self.asked += 1;
+            let asked = self.asked;
+            self.change(session, effects).go_to = Some(GoTo { path: path.to_owned(), line, asked });
+        }
+        opened
+    }
+
+    /// The line asked for is shown: the file read again later stays where the user is.
+    pub fn line_shown(&mut self, session: &str, effects: &mut Effects) {
+        self.change(session, effects).go_to = None;
+    }
+
     pub fn close(&mut self, session: &str, effects: &mut Effects) {
-        self.change(session, effects).file = None;
+        let explorer = self.change(session, effects);
+        (explorer.file, explorer.go_to) = (None, None);
     }
 
     pub fn edit(&mut self, session: &str, text: &str, effects: &mut Effects) {

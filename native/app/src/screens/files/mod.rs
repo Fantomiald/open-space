@@ -49,13 +49,16 @@ pub struct Files {
 /// What the panel of a session keeps.
 #[derive(Default)]
 struct View {
-    /// drawn, with this width
+    /// drawn, in this window, with this width
     shown: bool,
+    window: Option<String>,
     width: f32,
     /// the width of the tree while its edge is dragged
     tree: Option<f32>,
     /// in a narrow panel: the file, not the tree
     file_side: bool,
+    /// the last line asked for that brought the file
+    line: u64,
     /// the connection and the turn it was last read at
     read: Option<(u64, u64)>,
     lines: Vec<tree::Line>,
@@ -130,8 +133,11 @@ fn follow(app: &mut Atrium, id: &str, tx: &mut Tx) {
     tree::list(app, id);
     let waker = app.waker.clone();
     let (link, readable) = (app.link.clone(), may(app, id, "writeFile"));
-    let file = explorer(app, id).file.clone();
+    let (file, line) = (explorer(app, id).file.clone(), explorer(app, id).go_to.as_ref().map(|go_to| go_to.asked));
     let view = view(app, id);
+    if let Some(line) = line.filter(|line| view.line != *line) {
+        (view.line, view.file_side) = (line, true);
+    }
     let Some(file) = file else {
         (view.editor, view.preview, view.file_side) = (None, None, false);
         return;
@@ -191,6 +197,22 @@ fn read(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
+/// Shows the line asked for once its file is read and its text drawn in this window, and puts the keyboard there.
+fn go_to(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let explorer = explorer(app, id);
+    let Some((file, asked)) = explorer.file.as_ref().zip(explorer.go_to.as_ref()).filter(|(file, asked)| !file.loading && file.disk.path == asked.path) else { return };
+    let Some(shown) = app.files.views.get(id).filter(|view| view.shown && view.window.as_deref() == tx.window_key()) else { return };
+    let drawn = shown.editor.is_some() && !file::pictured(shown, file) && (shown.width > NARROW || shown.file_side);
+    let line = asked.line;
+    if !drawn {
+        return;
+    }
+    if let Some(editor) = &mut view(app, id).editor {
+        editor.go_to(line, tx);
+    }
+    act(app, tx, |files, _, effects| files.line_shown(id, effects));
+}
+
 fn tree_width(app: &Atrium, view: &View) -> f32 {
     let kept = view.tree.or_else(|| app.state.desk.kept("filesTree").and_then(Value::as_f64).map(|width| width as f32));
     kept.unwrap_or(TREE.1).clamp(TREE.0, (view.width * MOST).max(TREE.0))
@@ -227,10 +249,15 @@ impl Place for Files {
     }
 
     fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+        let asked: Vec<String> = app.files.views.keys().filter(|id| explorer(app, id).go_to.is_some()).cloned().collect();
+        for id in asked {
+            go_to(app, &id, tx);
+        }
         let mut changed = false;
         for (id, view) in &mut app.files.views {
             changed |= view.preview.as_mut().is_some_and(|preview| preview.poll(id, tx));
-            if let Some(editor) = &mut view.editor {
+            // the scroll is one of the window it is drawn in
+            if let Some(editor) = view.editor.as_mut().filter(|_| view.window.as_deref() == tx.window_key()) {
                 editor.settle(tx);
             }
         }
@@ -264,7 +291,7 @@ impl Panel for Files {
             .on_mount(move |app: &mut Atrium, tx: &mut Tx| {
                 let file = explorer(app, &opened).file.is_some();
                 let view = self::view(app, &opened);
-                (view.shown, view.file_side) = (true, file);
+                (view.shown, view.file_side, view.window) = (true, file, tx.window_key().map(str::to_owned));
                 follow(app, &opened, tx);
                 read(app, &opened, tx);
             })
@@ -280,6 +307,11 @@ impl Panel for Files {
         if view.width <= NARROW {
             return whole.child(if view.file_side && explorer(app, id).file.is_some() { file::pane(app, id, view, true, cx) } else { tree::pane(app, session, view, true) });
         }
+        // no file open: the tree alone, in the same place so that it keeps the keyboard
+        let side = col().key(format!("files-{id}-side")).h_full().min_h(0.0);
+        if explorer(app, id).file.is_none() {
+            return whole.child(side.grow(1.0).child(tree::pane(app, session, view, true)));
+        }
         let width = tree_width(app, view);
         let (moved, ended) = (id.to_owned(), id.to_owned());
         let edge = ResizeHandle::new(&format!("files-{id}-split"), words.resize, width, TREE.0..=(view.width * MOST).max(TREE.0))
@@ -291,7 +323,7 @@ impl Panel for Files {
             })
             .on_reset(|app: &mut Atrium, tx| app.act(tx, |desk| desk.keep("filesTree", json!(TREE.1))));
         whole
-            .child(col().w(width).h_full().min_h(0.0).child(tree::pane(app, session, view, false)))
+            .child(side.w(width).child(tree::pane(app, session, view, false)))
             .child(el().w(sizes::BORDER).h_full().fill(c.border))
             .child(col().grow(1.0).min_w(0.0).h_full().child(file::pane(app, id, view, false, cx)))
             .child(edge.build(theme).absolute(width - 4.0, 0.0))
