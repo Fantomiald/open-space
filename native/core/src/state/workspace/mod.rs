@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::Effects;
+use super::list::machines::offline_name;
 use super::store::{Connection, Store, scope};
 use crate::protocol::{ClientMessage, DeviceScope, MachineState, Message};
 use crate::rules::machines::{QUIET, named_machine};
@@ -94,10 +95,6 @@ fn quiet_send(message: &ClientMessage, store: &Store, effects: &mut Effects) -> 
 pub(super) fn send(message: &ClientMessage, store: &Store, effects: &mut Effects) -> bool {
     let message = serde_json::to_value(message).unwrap_or_default();
     let kind = message["t"].as_str().unwrap_or_default();
-    let away = || {
-        let machine = store.machine(&named_machine(&message)?)?;
-        (machine.listed.state != MachineState::Online).then(|| machine.listed.name.clone())
-    };
     // what that machine lets this computer do, on top of the window's own scope
     let not_there = || {
         let machine = store.machine(&named_machine(&message)?)?;
@@ -109,7 +106,7 @@ pub(super) fn send(message: &ClientMessage, store: &Store, effects: &mut Effects
         Notice::NotFromPhone
     } else if store.connection() != Connection::Live {
         Notice::NotConnected
-    } else if let Some(name) = away() {
+    } else if let Some(name) = offline_name(store, &message).map(str::to_owned) {
         if QUIET.contains(&kind) {
             return false;
         }

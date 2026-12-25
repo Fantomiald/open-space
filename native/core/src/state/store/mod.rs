@@ -444,6 +444,13 @@ impl Store {
                 self.set_preferences(preferences, effects);
             }
             Message::Machines { machines, linking } => self.machines_listed(machines, linking.as_ref(), effects),
+            // its sessions stay: nothing is sent to it until it speaks again
+            Message::MachineCut { id } => {
+                if let Some(machine) = self.machines.get_mut(id) {
+                    machine.heard = None;
+                    effects.changed(Change::Machines);
+                }
+            }
             Message::Machine { id, sessions, hello } => {
                 self.adopt_seen(sessions, effects);
                 let theirs: HashSet<&str> = sessions.iter().map(|session| session.id.as_str()).collect();

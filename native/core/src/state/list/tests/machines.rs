@@ -9,12 +9,12 @@ use serde_json::{Value, json};
 
 use super::{read, with};
 use crate::help::format::{ClockFormat, Locale};
-use crate::protocol::{MachineState, Session, parse};
+use crate::protocol::{ClientMessage, MachineState, Session, parse};
 use crate::state::list::machines::*;
 use crate::state::list::projects::projects_of;
 use crate::state::list::queue::Seen;
 use crate::state::store::machines::place_of;
-use crate::state::{Effects, State};
+use crate::state::{Change, Effects, State, store};
 
 const M: &str = "abcd1234";
 const THERE: &str = "abcd1234_s1";
@@ -83,6 +83,10 @@ fn ids(state: &State) -> Vec<&str> {
 
 fn find<'a>(state: &'a State, id: &str) -> &'a Session {
     state.sessions().iter().find(|session| session.id == id).expect("a session")
+}
+
+fn hi() -> Value {
+    json!({ "t": "send", "sessionId": THERE, "text": "hi" })
 }
 
 fn think(seq: u64) -> Value {
@@ -339,7 +343,51 @@ fn a_message_for_a_machine_that_is_away_names_it() {
     assert_eq!(offline_name(&state.store, &json!({ "t": "folderInfo", "cwd": "/srv", "machine": M })), Some("Studio"));
     assert_eq!(offline_name(&state.store, &json!({ "t": "send", "sessionId": "here", "text": "hi" })), None);
     said(&mut state, listed("online"));
-    assert_eq!(offline_name(&state.store, &json!({ "t": "send", "sessionId": THERE, "text": "hi" })), None);
+    assert_eq!(offline_name(&state.store, &hi()), Some("Studio"), "online for this computer, not for this window yet");
+    said(&mut state, snapshot(vec![there()]));
+    assert_eq!(offline_name(&state.store, &hi()), None);
+}
+
+/// counts this page’s own link, whatever the list of machines says
+#[test]
+fn counts_this_windows_own_link_whatever_the_list_says() {
+    let mut state = linked();
+    let effects = said(&mut state, json!({ "t": "machineCut", "id": M }));
+    assert!(effects.changes.contains(&Change::Store(store::Change::Machines)), "what is greyed is drawn again");
+    assert_eq!(offline_name(&state.store, &hi()), Some("Studio"));
+    assert_eq!(reach_of(&state.store, Some(M)), None);
+    assert_eq!(ids(&state), [THERE, "here"], "its sessions stay in the list");
+    let send = ClientMessage::Send { session_id: THERE.into(), text: "hi".into(), images: None, files: None };
+    let (sent, effects) = state.act(|desk| desk.send(&send));
+    assert!(!sent && effects.send.is_empty(), "nothing goes to it: the text stays in its field");
+    said(&mut state, snapshot(vec![there()]));
+    assert_eq!(offline_name(&state.store, &hi()), None);
+    let (sent, effects) = state.act(|desk| desk.send(&send));
+    assert!(sent && effects.send.len() == 1);
+}
+
+/// keeps what did not reach it for the field of its session, all of it, once
+#[test]
+fn keeps_what_did_not_reach_it_for_the_field_of_its_session() {
+    let mut state = linked();
+    for text in ["first", "second"] {
+        said(&mut state, json!({ "t": "toast", "kind": "error", "text": "x", "machine": M, "back": [{ "sessionId": THERE, "text": text }] }));
+    }
+    assert_eq!(state.act(|desk| desk.take_back(THERE)).0.as_deref(), Some("first\nsecond"));
+    assert_eq!(state.act(|desk| desk.take_back(THERE)).0, None);
+}
+
+/// stops waiting for a copy the machine refused
+#[test]
+fn stops_waiting_for_a_copy_the_machine_refused() {
+    let mut state = linked();
+    let mut lets = snapshot(vec![there()]);
+    lets["hello"]["device"]["scope"]["messages"] = json!(["duplicate"]);
+    said(&mut state, lets);
+    state.act(|desk| desk.duplicate(THERE));
+    assert!(state.desk.ui().awaiting_new);
+    said(&mut state, json!({ "t": "toast", "kind": "error", "text": "no", "machine": M }));
+    assert!(!state.desk.ui().awaiting_new);
 }
 
 /// 22 December 2026, 14:32 UTC.

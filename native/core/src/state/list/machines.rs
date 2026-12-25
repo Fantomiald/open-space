@@ -86,8 +86,9 @@ pub fn away_since(machine: &Listed, now: i64, locale: Locale, clock: ClockFormat
     Some(if date_of(seen_at, zone) == date_of(now, zone) { time } else { format!("{} {time}", format::day(locale, zone, seen_at)) })
 }
 
-/// The name of the machine a message is for while that one cannot take it; none when it may leave.
+/// The name of the machine a message is for while that one, or this window's own link to it, cannot take it; none when it
+/// may leave.
 pub fn offline_name<'a>(store: &'a Store, message: &Value) -> Option<&'a str> {
     let machine = store.machine(&named_machine(message)?)?;
-    (machine.listed.state != MachineState::Online).then_some(machine.listed.name.as_str())
+    (machine.listed.state != MachineState::Online || machine.heard.is_none()).then_some(machine.listed.name.as_str())
 }
