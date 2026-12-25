@@ -706,7 +706,7 @@ const claudeDefaults = { current: fullPreferences.claude, outputStyles: ['defaul
 const workerDetails = { codex: { models: [{ id: 'gpt-5', name: 'GPT-5' }], limits: [{ percent: 40, windowMinutes: 300, resetsAt: at }], plan: 'plus', options: fullSession.agentOptions } };
 const limitQuestion = { id: 'limit-1', account: 'work', direction: 'away' as const, resetsAt: at, sessions: [sessionId], answer: 'codex' as const, agent: 'codex' as const };
 const browserState = {
-  tabs: [{ id: 'tab-1', url: 'https://example.com/', title: 'Example' }], active: 'tab-1', format: 'desktop' as const, size: { width: 1280, height: 720 }, pointer: { x: 10, y: 20, clicks: 1 }, typing: true,
+  tabs: [{ id: 'tab-1', url: 'https://example.com/', title: 'Example' }], active: 'tab-1', format: 'desktop' as const, size: { width: 1280, height: 720 }, pointer: { x: 10, y: 20, clicks: 1 }, typing: true, password: false, typingChecks: 1,
 };
 const mod = {
   name: 'Sales', description: 'Today', icon: 'chart' as const, width: 380, height: 320, draft: false, refresh: 300, env: [{ name: 'API_KEY', label: 'The key', url: 'https://example.com/keys', example: 'sk-123', plain: true as const }], trigger: triggerId,

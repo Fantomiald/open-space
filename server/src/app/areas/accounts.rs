@@ -16,9 +16,8 @@ use shared::accounts::providers::{account_relay, added_agent, is_built_in};
 use shared::lists::list_sections::{keep_open_sessions, rename_tag_sections};
 use shared::lists::tags::renamed_saved_tags;
 use shared::types::{
-    MachineKnown, MachineState,
-    AccountInfo, AgentProgram, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret, SecretEntry, WorkerCli,
-    WorkerDetails, WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
+    AccountInfo, AgentProgram, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, MachineKnown, MachineState, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret,
+    SecretEntry, WorkerCli, WorkerDetails, WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
 };
 
 use super::{Area, Asker};

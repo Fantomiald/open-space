@@ -20,8 +20,8 @@ use shared::automation::teams::{LEAD, repo_matches};
 use shared::automation::triggers::MCP_SERVER_NAME;
 use shared::lists::tag_rules::home_relative_path;
 use shared::types::{
-    AttentionKind, ClientMessage, Hello, LaunchChoice, ListSections, Messenger, Num, OwnMessage, PartialPreferences, PermissionMode, PullRequestLink, RunTune, Secret,
-    SecretEntry, SentFile, ServerMessage, SessionInfo, SessionOptions, SessionState, TagRules, TeamRun, TeamTag, ToastKind, Trigger, TriggerAuthor, TriggerRun, TriggerRunOutcome,
+    AttentionKind, ClientMessage, Hello, LaunchChoice, ListSections, Messenger, Num, OwnMessage, PartialPreferences, PermissionMode, PullRequestLink, RunTune, Secret, SecretEntry,
+    SentFile, ServerMessage, SessionInfo, SessionOptions, SessionState, TagRules, TeamRun, TeamTag, ToastKind, Trigger, TriggerAuthor, TriggerRun, TriggerRunOutcome,
     TriggerRunSource, TriggerTag, TriggersState, Unreachable,
 };
 use tokio::task::{AbortHandle, spawn_local};
