@@ -66,7 +66,7 @@ impl DroppedApps {
             if dropped.len() >= MAX_UPLOADS {
                 return Ok(None);
             }
-            dropped.insert(upload.to_owned(), Dropped { folder: own_folder()?, bytes: 0, files: 0 });
+            dropped.insert(upload.to_owned(), Dropped { folder: own_folder("atrium-app-")?, bytes: 0, files: 0 });
             let (kept, upload) = (Rc::downgrade(&self.dropped), upload.to_owned());
             spawn_local(async move {
                 sleep(KEPT).await;
@@ -103,9 +103,9 @@ impl DroppedApps {
 }
 
 /// A temporary folder the user's account alone reaches: `tempfile` leaves it to the umask.
-pub(super) fn own_folder() -> io::Result<tempfile::TempDir> {
+pub(super) fn own_folder(prefix: &str) -> io::Result<tempfile::TempDir> {
     let mut folder = tempfile::Builder::new();
-    folder.prefix("atrium-app-");
+    folder.prefix(prefix);
     #[cfg(unix)]
     folder.permissions(<std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700));
     folder.tempdir()

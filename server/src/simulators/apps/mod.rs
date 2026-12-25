@@ -980,7 +980,7 @@ impl SimulatorApps {
         let scheme = build::scheme_for(&app.target, &schemes).ok_or_else(|| Halt::Failed("tool", listed.stderr.clone()))?;
         Self::current(held, turn)?;
         let what: Vec<String> = container.into_iter().chain(words(&["-scheme", scheme, "-configuration", configuration.as_str(), "-destination", &format!("id={udid}")])).collect();
-        let results = dropped::own_folder().map_err(|why| Halt::Failed("tool", why.to_string()))?;
+        let results = dropped::own_folder("atrium-build-").map_err(|why| Halt::Failed("tool", why.to_string()))?;
         let bundle = results.path().join("build.xcresult").to_string_lossy().into_owned();
         let output = Rc::new(RefCell::new(String::new()));
         let count = Rc::new(Cell::new(0_u64));
