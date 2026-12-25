@@ -34,7 +34,7 @@ impl Rgb {
     }
 
     /// The three channels of a colour of the theme, however see-through.
-    pub(super) fn of(color: Color) -> Self {
+    pub fn of(color: Color) -> Self {
         Self([color.r, color.g, color.b].map(|channel| (srgb_encode(channel) * 255.0).round() as u8))
     }
 

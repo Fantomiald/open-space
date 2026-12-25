@@ -15,7 +15,7 @@ use crate::Atrium;
 use crate::testing::{Window, nowhere};
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    atrium_core::ahead::page_root().to_owned()
 }
 
 fn read(path: &str) -> String {
@@ -702,7 +702,7 @@ fn less_motion_is_asked_for_in_the_settings() {
 
 #[test]
 fn every_font_has_its_licence_beside_it() {
-    let licence = read("native/app/assets/fonts/OFL.txt");
+    let licence = include_str!("../../assets/fonts/OFL.txt");
     let (owners, terms) = licence.split_once("\n\n").expect("the owners, then the licence");
     assert_eq!(owners.lines().filter(|line| line.starts_with("Copyright")).count(), sizes::FONTS.len());
     assert!(terms.contains("SIL OPEN FONT LICENSE Version 1.1"));

@@ -43,6 +43,8 @@ colors! {
     canvas: "--theme-canvas" "--color-surface-sunken" "--float-canvas",
     /// a flat tile in a card
     node: "--theme-node" "--float-node",
+    /// the tab shown, over the tray it is in
+    tab_raised: "--tab-raised",
     /// the edge of a card
     border: "--theme-edge" "--color-border" "--glass-edge" "--float-edge" "--float-nav-edge",
     /// the edge of a menu or a field
@@ -225,6 +227,7 @@ impl Colors {
             field: paint(field),
             canvas: paint(canvas),
             node: paint(node),
+            tab_raised: paint(if light { work } else { work.mix(text, 0.11) }),
             border: paint(style.border),
             line: paint(style.border.mix(text, either(0.06, 0.1))),
 
