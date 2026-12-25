@@ -1,17 +1,23 @@
 //! The films of a device's screen: the one being made with its time, and the last one, played, saved or thrown away.
 //! `Filming`, `FilmCard` and `FilmPlayer` of `src/command/SimulatorEyes.tsx`.
 
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use atrium_core::help::format::{Locale, size};
+use atrium_core::net::files::Answer;
 use atrium_core::protocol::{FilmPhase, SimulatorAction, SimulatorVideo};
 use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, NativeView, Tx, col, el, row, text};
 use rune_kit::headless;
 
-use super::act;
+use super::{Attach, Draft, act};
 use crate::desktop::files::save_as;
 use crate::desktop::webview::{Heard, why_not};
 use crate::kit::frames::line;
-use crate::kit::{Button, digits, icon_button};
+use crate::kit::{Button, Tone, digits, icon_button};
+use crate::screens::menus::Item;
 use crate::screens::shared::marks::can;
 use crate::screens::shared::media::{Fetch, Holds, Shelf, Web, What};
 use crate::theme::sizes;
@@ -34,6 +40,102 @@ fn address(id: &str, video: &SimulatorVideo) -> String {
 
 fn file_name() -> String {
     format!("{}.mp4", t().session.simulator.film.name)
+}
+
+/// A film on its way to a message box: it comes from the server, then is written in a file of its own.
+pub(super) struct Attaching {
+    draft: String,
+    attach: Attach,
+    step: Step,
+}
+
+enum Step {
+    Coming(Answer<Vec<u8>>),
+    Written(Receiver<std::io::Result<PathBuf>>),
+}
+
+/// How often what is awaited is looked for.
+const LOOK: Duration = Duration::from_millis(30);
+
+/// The film in a new folder nobody else on the computer can read. It stays there: the message box reads it from there,
+/// again when its message changes computer.
+fn write(bytes: &[u8], name: &str) -> std::io::Result<PathBuf> {
+    let unique = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_nanos());
+    let folder = std::env::temp_dir().join(format!("atrium-film-{}-{unique}", std::process::id()));
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&folder)?;
+    let file = folder.join(name);
+    if let Err(error) = std::fs::write(&file, bytes) {
+        // half a film is of no use
+        let _ = std::fs::remove_dir_all(&folder);
+        return Err(error);
+    }
+    Ok(file)
+}
+
+fn attach(app: &mut Atrium, id: &str, video: &SimulatorVideo, draft: (&str, Attach), tx: &mut Tx) {
+    let Some(link) = &app.link else {
+        app.warn(t().session.simulator.film.failed, tx);
+        return;
+    };
+    let step = Step::Coming(link.fetch(address(id, video)));
+    app.simulator_eyes.attaching.insert(id.to_owned(), Attaching { draft: draft.0.to_owned(), attach: draft.1, step });
+    tx.wake_after(LOOK);
+}
+
+/// Hands over the films that came; true when one did, or could not be read.
+pub(super) fn take_attached(app: &mut Atrium, tx: &mut Tx) -> bool {
+    let mut over = vec![];
+    app.simulator_eyes.attaching.retain(|_, film| {
+        if let Step::Coming(answer) = &mut film.step {
+            match answer.try_recv() {
+                Ok(None) => return true,
+                Ok(Some(Ok(bytes))) => {
+                    let (done, written) = channel();
+                    let name = file_name();
+                    // a long film is not written while the window waits
+                    std::thread::spawn(move || done.send(write(&bytes, &name)));
+                    film.step = Step::Written(written);
+                }
+                _ => {
+                    over.push(None);
+                    return false;
+                }
+            }
+        }
+        let Step::Written(written) = &film.step else { return true };
+        match written.try_recv() {
+            Err(TryRecvError::Empty) => return true,
+            Ok(Ok(file)) => over.push(Some((film.attach, std::mem::take(&mut film.draft), file))),
+            _ => over.push(None),
+        }
+        false
+    });
+    let changed = !over.is_empty();
+    for film in over {
+        match film {
+            Some((attach, draft, file)) => attach(app, &draft, file, tx),
+            None => app.warn(t().session.simulator.film.failed, tx),
+        }
+    }
+    if !app.simulator_eyes.attaching.is_empty() {
+        tx.wake_after(LOOK);
+    }
+    changed
+}
+
+/// Films the screen of the device `id`.
+pub(super) fn start(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    act(app, id, SimulatorAction::Film, tx);
+}
+
+pub(super) fn item(app: &Atrium, id: &str) -> Option<Item> {
+    app.state.simulators.all().get(id).filter(|device| device.film.is_none())?;
+    let of = id.to_owned();
+    Some(Item::new(t().session.simulator.film.start).key("simulator-film-start").icon(icons::film()).on_select(move |app, tx| start(app, &of, tx)))
 }
 
 /// The film being played, in the system's web view.
@@ -187,8 +289,8 @@ pub(super) fn filming(app: &Atrium, id: &str, width: f32, cx: &mut Cx<Atrium>) -
     Some(row().absolute(0.0, 12.0).w(width).justify_center().child(bar))
 }
 
-/// The film just made: played, saved, or thrown away.
-pub(super) fn card(app: &Atrium, id: &str) -> Option<El> {
+/// The film just made: played, given to the next message, saved, or thrown away.
+pub(super) fn card(app: &Atrium, id: &str, draft: Option<Draft>) -> Option<El> {
     let video = app.state.simulators.all().get(id)?.video.as_ref()?;
     let (theme, words) = (&app.look.theme, &t().session.simulator.film);
     let c = &theme.colors;
@@ -199,6 +301,11 @@ pub(super) fn card(app: &Atrium, id: &str) -> Option<El> {
     let play = headless::Button::new(body).label(words.play).on_press(move |app: &mut Atrium, tx: &mut Tx| play(app, &of, &played, tx)).build();
     let about = digits(text(format!("{} · {}", film_time(video.ms), size(locale, video.size))).font(sizes::SMALL)).color(c.text_muted).nowrap();
     let named = col().grow(1.0).flex_basis(96.0).min_w(0.0).gap(2.0).child(text(words.title).font(sizes::BODY).color(c.text).truncate()).child(about);
+    let attach = draft.map(|draft| {
+        let (of, film, to, how) = (id.to_owned(), video.clone(), draft.id.to_owned(), draft.attach);
+        let button = Button::new("simulator-film-attach", words.attach).icon(icons::paperclip()).tone(Tone::Primary).disabled(app.simulator_eyes.attaching.contains_key(id));
+        button.on_press(move |app: &mut Atrium, tx: &mut Tx| attach(app, &of, &film, (&to, how), tx)).build(theme)
+    });
     let from = address(id, video);
     let save = Button::new("simulator-film-save", words.save).icon(icons::download()).on_press(move |_: &mut Atrium, tx: &mut Tx| save_as(from.clone(), &file_name(), tx));
     let of = id.to_owned();
@@ -206,7 +313,7 @@ pub(super) fn card(app: &Atrium, id: &str) -> Option<El> {
         act(app, &of, SimulatorAction::DropVideo, tx);
         tx.focus_when_shown(film_key(&of), tx.by_keys());
     });
-    let body = row().w_full().flex_wrap().px(12.0).py(10.0).gap(12.0).items_center().child(play).child(named).child(save.build(theme)).child(drop.build(theme));
+    let body = row().w_full().flex_wrap().px(12.0).py(10.0).gap(12.0).items_center().child(play).child(named).children(attach).child(save.build(theme)).child(drop.build(theme));
     Some(col().key("simulator-film").w_full().shrink_by(0.0).role("region").label(words.title).child(line(theme)).child(body))
 }
 

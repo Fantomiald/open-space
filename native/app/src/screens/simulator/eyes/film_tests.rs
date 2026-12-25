@@ -142,3 +142,14 @@ fn a_film_is_saved_where_the_user_says() {
     }
     std::fs::remove_file(file).unwrap();
 }
+
+#[test]
+fn the_menu_films_the_screen_until_it_is_filmed() {
+    let mut desk = Desk::new(None, device(json!({})));
+    let offered = |desk: &Desk| super::film_item(&desk.rt.state, "a").is_some();
+    assert!(offered(&desk));
+    desk.rt.update(|app, tx| super::film::start(app, "a", tx));
+    assert_eq!(desk.said(), [json!({ "kind": "film" })]);
+    desk.device(filmed("starting"));
+    assert!(!offered(&desk));
+}

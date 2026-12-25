@@ -4,15 +4,16 @@
 use atrium_core::protocol::{ScreenElement, SimulatorAction, SimulatorOrientation};
 use atrium_core::rules::session_names::display_name;
 use atrium_core::rules::simulator::session_of_simulator;
+use atrium_core::state::simulator::pick::chosen_app;
 use atrium_core::state::store::Connection;
 use atrium_core::words::t;
 use rune::{Color, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 
-use super::{Sheet, act};
+use super::{Draft, Sheet, act};
 use crate::kit::frames::{empty, line};
 use crate::kit::shown::skeleton_rows;
-use crate::kit::{digits, icon_button};
+use crate::kit::{Button, digits, icon_button};
 use crate::screens::simulator::view;
 use crate::theme::{sizes, tags};
 use crate::{Atrium, icons};
@@ -138,7 +139,7 @@ fn mark(app: &mut Atrium, id: &str, at: usize) {
 }
 
 /// The elements by name; those a screen reader has no name for are told, and the session asked to name them.
-pub(super) fn list(app: &Atrium, id: &str) -> El {
+pub(super) fn list(app: &Atrium, id: &str, draft: Option<Draft>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.elements);
     let c = &theme.colors;
     let (on, off, left) = (id.to_owned(), id.to_owned(), id.to_owned());
@@ -160,7 +161,17 @@ pub(super) fn list(app: &Atrium, id: &str) -> El {
         let reader = if app.state.simulators.all().get(id).is_some_and(|device| device.platform.is_some()) { "TalkBack" } else { "VoiceOver" };
         let said = text((words.warning)(unnamed.len() as f64, reader)).font(TextStyle::new(sizes::TEXT_XS, sizes::REGULAR).lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).wrap();
         let said = col().grow(1.0).min_w(0.0).child(said);
-        let foot = row().w_full().px(12.0).pt(8.0).pb(10.0).gap(8.0).items_center().child(icons::sized(icons::alert(), sizes::ICON_SM).color(c.permission)).child(said);
+        let ask = draft.map(|draft| {
+            // as Math.round
+            let percent = |part: f64| (part * 100.0 + 0.5).floor();
+            let all = unnamed.iter().map(|element| (words.place)(role_of(element), percent(element.x), percent(element.y))).collect::<Vec<_>>().join("\n");
+            let name = chosen_app(app.state.simulators.apps.of(session_of_simulator(id))).map_or("", |(_, name)| name);
+            let (asked, to, fill) = ((words.ask)(name, &all, reader), draft.id.to_owned(), draft.fill);
+            let button = Button::new("simulator-elements-ask", words.ask_session).icon(icons::send_up());
+            button.on_press(move |app: &mut Atrium, tx: &mut Tx| fill(app, &to, &asked, tx)).build(theme)
+        });
+        let foot =
+            row().w_full().px(12.0).pt(8.0).pb(10.0).gap(8.0).items_center().child(icons::sized(icons::alert(), sizes::ICON_SM).color(c.permission)).child(said).children(ask);
         col().w_full().shrink_by(0.0).child(line(theme)).child(foot)
     });
     col()
