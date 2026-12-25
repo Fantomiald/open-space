@@ -673,3 +673,13 @@ fn a_file_left_out_is_written_in_the_muted_colour() {
     assert_eq!(inks(&bench.rt, "notes.md"), [(c.text, 1.0)]);
     assert_eq!(inks(&bench.rt, "+8"), [(c.reply, 1.0)]);
 }
+
+#[test]
+fn the_point_of_a_pull_request_stays_a_point_among_the_places() {
+    let mut bench = Bench::new(vec![session(json!({ "pullRequests": [link(json!({}))] }))]);
+    bench.state(json!({ "repos": [two_and_one(), repo(json!({ "root": "/w/api", "name": "api" }))] }));
+    let [x, y, w, h] = bench.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("git-places-/w/web")).expect("the choice").rect;
+    // the only rounded square inside the choice is its point
+    let points: Vec<_> = bench.rt.elements().into_iter().filter(|one| one.radius == 3.0 && one.rect[0] >= x && one.rect[1] >= y && one.rect[0] < x + w && one.rect[1] < y + h).map(|one| (one.rect[2], one.rect[3])).collect();
+    assert_eq!(points, [(6.0, 6.0)]);
+}

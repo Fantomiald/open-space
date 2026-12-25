@@ -14,6 +14,7 @@ pub struct Choice {
     id: String,
     name: String,
     icon: Option<El>,
+    mark: Option<El>,
     count: Option<(String, bool)>,
     help: Option<String>,
     disabled: bool,
@@ -21,11 +22,17 @@ pub struct Choice {
 
 impl Choice {
     pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
-        Self { id: id.into(), name: name.into(), icon: None, count: None, help: None, disabled: false }
+        Self { id: id.into(), name: name.into(), icon: None, mark: None, count: None, help: None, disabled: false }
     }
 
     pub fn icon(mut self, icon: El) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A point before its name, drawn at its own size where an icon takes the size of the icons.
+    pub fn mark(mut self, mark: El) -> Self {
+        self.mark = Some(mark);
         self
     }
 
@@ -103,6 +110,7 @@ impl Segmented {
                 body = body.cursor(Cursor::Pointer);
             }
             body = body.children(choice.icon.map(|icon| icons::sized(icon, sizes::ICON_SM).color(ink).group_color(hover)));
+            body = body.children(choice.mark);
             body = body.child(text(choice.name.clone()).key("words").font(sizes::LABEL).color(ink).group_color(hover).truncate().shrink().a11y_hidden());
             if let Some((count, warns)) = choice.count {
                 let ink = if warns { c.permission } else { c.text_muted };

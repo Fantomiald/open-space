@@ -498,7 +498,7 @@ fn picker(app: &Atrium, on: &On) -> El {
             let help = place.repo.map(|repo| home_relative(&repo.root)).or(place.link.map(|link| link.title.clone())).unwrap_or_default();
             let choice = kit::Choice::new(place.key, place.name.clone()).help(help);
             match mark(place) {
-                Some(tone) => choice.icon(parts::dot(tone, theme)),
+                Some(tone) => choice.mark(parts::dot(tone, theme)),
                 None => choice,
             }
         });
