@@ -234,7 +234,7 @@ pub fn open(app: &mut Atrium, id: &str) {
     }
 }
 
-/// The draft of `id` was written by a rewind or its undo: its field shows it, with the files that came back.
+/// The draft of `id` was written by a rewind, its undo or the panel of the simulator: its field shows it, with the files that came back.
 fn read_again(app: &mut Atrium, id: &str, tx: &mut Tx) {
     let words = app.state.store.drafts().read(id).to_owned();
     write(app, id, &words, tx);
@@ -243,7 +243,7 @@ fn read_again(app: &mut Atrium, id: &str, tx: &mut Tx) {
         files::add(app, id, attached.into_iter().map(files::From::Server).collect(), tx);
     }
     // not when the user has gone to another one meanwhile
-    if app.state.opened() == Some(id) {
+    if app.state.opened() == Some(id) || is_run(app, id) {
         focus(app, id, tx);
     }
 }

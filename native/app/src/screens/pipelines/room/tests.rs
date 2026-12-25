@@ -1283,3 +1283,26 @@ fn the_terminal_of_the_lead_is_under_the_room() {
     desk.draw();
     assert!(desk.there("terminal-lead") && desk.there("message"));
 }
+
+#[test]
+fn what_the_simulator_asks_of_the_agent_is_written_in_the_field_of_the_room() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
+    desk.press("message");
+    desk.types("Hello");
+    desk.opens_the_simulator();
+    let error = json!({ "file": "src/App.swift", "line": 15, "message": "Cannot find x", "code": "let y = x" });
+    let app = json!({
+        "apps": [{ "id": ".:Hikes", "name": "Hikes", "kind": "expo" }], "chosen": ".:Hikes", "configuration": "Debug", "bundleId": null, "relaunch": false, "outdated": false,
+        "phase": "failed", "step": null, "file": "", "since": 5000, "took": 61_000, "failure": "build", "errors": [error], "output": "", "metro": null, "beside": {}, "warned": 0, "failed": 0
+    });
+    desk.hears(json!({ "t": "simulatorApp", "sessionId": "lead", "app": app }));
+    desk.press("simulator-app-fix-lead");
+    let written = desk.rt.state.message_box.text(BOX).to_owned();
+    assert!(written.starts_with("Hello\n\n") && written.contains("src/App.swift:15 Cannot find x"), "{written}");
+    assert_eq!(desk.rt.state.message_box.text("lead"), "", "not in the field of its lead");
+    desk.types("!");
+    assert!(desk.rt.state.message_box.text(BOX).ends_with('!'), "the field has the keyboard");
+    // nothing is asked where nothing can be written
+    desk.runs(run(&at_work(), &[], json!({ "ended": true })));
+    assert!(!desk.there("simulator-app-fix-lead"));
+}
