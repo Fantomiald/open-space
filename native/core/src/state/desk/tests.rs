@@ -1265,6 +1265,15 @@ fn a_mod_installed_for_the_dashboard_is_put_there_and_an_error_ends_the_wait() {
 }
 
 #[test]
+fn an_install_the_server_was_cut_from_is_not_waited_for() {
+    let mut state = greeted(&["a"]);
+    state.act(|desk| desk.install_mod("pulls", false));
+    state.lost();
+    hear(&mut state, hello(&[session("a")]));
+    assert!(state.desk.ui().mods_installing.is_empty(), "it can be asked for again");
+}
+
+#[test]
 fn one_more_copy_of_a_mod_opens_beside_it() {
     let mut state = greeted(&["a"]);
     hear(&mut state, json!({ "t": "mods", "mods": [a_mod("m1", Some("pulls"))] }));

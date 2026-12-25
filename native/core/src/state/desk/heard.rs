@@ -99,6 +99,9 @@ impl Click<'_> {
                 if self.desk.ui.pip.as_ref().is_some_and(|pip| pip.lane == SIMULATOR_LANE && !running(&pip.session_id)) {
                     self.close_pip();
                 }
+                // what was asked before the link broke gets no answer any more: the catalogue offers it again
+                self.desk.ui.mods_installing.clear();
+                self.desk.ui.mods_asked = 0;
                 self.hello();
             }
             Message::Machine { id, .. } => self.machine_spoke(id),
