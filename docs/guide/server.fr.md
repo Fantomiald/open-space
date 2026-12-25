@@ -212,6 +212,7 @@ Pas le serveur. Ceci, oui, et se sert du Node.js de l'ordinateur. Atrium n'en li
 |---|---|---|
 | Codex | Son adaptateur est un script pour Node.js 18 ou plus récent. La commande `codex` est nécessaire aussi. | Codex n'est pas proposé. |
 | Le navigateur d'une session | Il passe par le [serveur MCP de Playwright](https://github.com/microsoft/playwright-mcp), lancé avec `npx`. Chrome ou Chromium est nécessaire aussi. | La session n'a pas de navigateur. |
+| Le simulateur iOS (Mac avec puce Apple et Xcode) | [serve-sim](https://github.com/EvanBacon/serve-sim), qui montre un appareil et le touche, est un paquet pour Node.js 20 ou plus récent. L'archive de ces Mac le contient. L'app Atrium n'a pas besoin de Node.js pour ça. | L'appareil ne s'affiche pas, et Atrium dit pourquoi. Le reste marche. |
 | Un script à toi (d'un déclencheur ou d'une étape de pipeline) qui appelle `node` ou `npm` | C'est ta commande. | Il échoue, avec le message du shell. |
 
 De même pour un serveur MCP ou un agent à toi lancé avec `node` ou `npx`. Claude Code, installé avec son propre installeur, n'en demande pas.
