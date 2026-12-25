@@ -10,6 +10,9 @@ use super::{Mark, Mentioned, Prose, Segment, hex_color, segments, texts};
 use crate::Atrium;
 use crate::screens::shared::media::Paste;
 use crate::screens::shared::media::testing::{click, draw, window};
+use crate::testing::inks;
+use crate::theme::Choice;
+use crate::theme::style::Rgb;
 
 std::thread_local! {
     static SOURCE: RefCell<String> = const { RefCell::new(String::new()) };
@@ -349,4 +352,21 @@ fn a_bare_address_is_a_link_and_an_email_names_no_session() {
     click_text(&mut rt, "https://a.example/x?y=1");
     assert_eq!(rt.take_url_requests().iter().map(|url| url.as_str().to_owned()).collect::<Vec<_>>(), ["https://a.example/x?y=1"]);
     assert_eq!(mentioned(&["Alpha"], &[], false).find("@Alpha, ana@Alpha.example").len(), 1);
+}
+
+/// Nothing is left in a colour the style was not given: on a light theme it would be written in white on white.
+#[test]
+fn every_form_reads_on_a_light_theme() {
+    let mut rt = shown(EVERY_FORM);
+    rt.update(|app, tx| app.look.choose(Choice::read(&serde_json::json!({ "windowStyle": "light" })), tx));
+    draw(&mut rt);
+    let c = rt.state.look.theme.colors;
+    let dim: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter_map(|one| Some((one.text.filter(|words| !words.trim().is_empty())?, one.text_color.filter(|ink| ink.a > 0.0)?)))
+        .filter(|(_, ink)| Rgb::of(*ink).contrast(Rgb::of(c.work)) < 4.5)
+        .collect();
+    assert!(dim.is_empty(), "{dim:?}");
+    assert_eq!(inks(&rt, "A"), [(c.text, 1.0)], "the head of a table");
 }

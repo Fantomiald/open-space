@@ -729,7 +729,10 @@ impl Draw<'_> {
 /// `.cp-prose` (`src/design/components.css`), as a conversation shows it.
 fn style(c: &Colors, body: TextStyle, ink: Color) -> MarkdownStyle {
     let heading = |size: f32| TextStyle { size, weight: sizes::SEMIBOLD, line_height: size * 1.25, ..body };
-    let mut style = MarkdownStyle::from_kit(&Kit::neutral(true))
+    // what has no setter below takes these: the head of a table, the boxes of a diagram
+    let mut kit = Kit::neutral(true);
+    (kit.c.text_base, kit.c.text_muted) = (ink, c.text_muted);
+    let mut style = MarkdownStyle::from_kit(&kit)
         .text(ink)
         // the marks of the lists; the small headings are muted below
         .muted(ink)
