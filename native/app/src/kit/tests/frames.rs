@@ -1,7 +1,7 @@
 use super::{Bench, Desk, page};
 use crate::icons;
-use crate::kit::frames::{Column, PageHead, PanelFrame, ResizeHandle, Setting, Tab, card, empty, table, tabs};
-use crate::kit::{Button, switch};
+use crate::kit::frames::{Column, PageHead, PanelFrame, ResizeHandle, Setting, Tab, card, empty, table, tabs, view_bar};
+use crate::kit::{Button, icon_button, switch};
 use rune::{Cx, El, Key, col, row, text};
 
 #[test]
@@ -92,6 +92,24 @@ fn a_table_says_its_rows_and_columns() {
         assert!(heard.contains(words), "{words}: {heard}");
     }
     assert_eq!(heard.matches("\"role\":\"row\"").count(), 3);
+}
+
+#[test]
+fn the_bar_of_a_view_is_one_line_with_its_controls_in_order() {
+    let mut bench = Bench::of(Desk::default(), |desk, _| {
+        let button = |key: &str| icon_button(key, key, icons::refresh()).build(&desk.theme);
+        page([col().w(400.0).child(view_bar([button("back"), text("a page".to_owned()).grow(1.0), button("more")], &desk.theme).key("bar"))])
+    });
+    let [x, y, w, h] = bench.element("bar").rect;
+    assert_eq!((w, h), (400.0, 44.0));
+    let [left, top, side, _] = bench.element("back").rect;
+    assert_eq!((left, side, top + side / 2.0), (x + 12.0, 28.0, y + 21.5), "in the middle, over its hairline");
+    let [end, _, side, _] = bench.element("more").rect;
+    assert_eq!(end + side, x + 400.0 - 8.0);
+    bench.key(Key::Tab);
+    assert_eq!(bench.focused().as_deref(), Some("back"));
+    bench.key(Key::Tab);
+    assert_eq!(bench.focused().as_deref(), Some("more"));
 }
 
 #[test]

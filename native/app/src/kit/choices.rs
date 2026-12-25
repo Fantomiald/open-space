@@ -112,7 +112,7 @@ impl Segmented {
                 Some(help) => body.help(help),
                 None => body.help_when_descendant_truncated("words", choice.name.clone(), None),
             };
-            if choice.disabled && !self.disabled {
+            if choice.disabled || self.disabled {
                 body = body.opacity(0.4);
             }
             // inside its own edge: beside another, a ring outside would be cut
@@ -121,7 +121,7 @@ impl Segmented {
         }
         let ground = row().key(self.key).padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2).max_w_full();
         let ground = if self.spread { ground.w_full() } else { ground.w_fit().shrink() };
-        control.container(if self.disabled { ground.opacity(0.4) } else { ground }).build()
+        control.container(ground).build()
     }
 }
 

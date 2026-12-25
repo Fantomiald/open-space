@@ -122,11 +122,12 @@ cargo build --example theme_plate && sandbox-exec -f no-window.sb target/debug/e
 
 ## The shared controls
 
-`app/src/kit` has each control of the page once: buttons, segmented choices, switch, select, slider, fields, number field, badges, cards, dialog, popover, tooltip, tabs, table, meters, skeletons, page head, panel frame, row of a setting, save note, copy button, scrolling name, resize handle, bar chart, QR code. A screen does not draw one again. Their roles, keys and focus come from `rune_kit::headless`, their look from [docs/DESIGN.md](../docs/DESIGN.md).
+`app/src/kit` has each control of the page once: buttons, segmented choices, switch, select, slider, fields, number field, badges, cards, dialog, popover, tooltip, tabs, table, meters, skeletons, page head, panel frame, bar of a view, row of a setting, save note, copy button, scrolling name, resize handle, bar chart, QR code. A screen does not draw one again. Their roles, keys and focus come from `rune_kit::headless`, their look from [docs/DESIGN.md](../docs/DESIGN.md).
 
 - A control takes the theme and keeps nothing: `Button::new("save", words.save).tone(Tone::Primary).on_press(..).build(&app.look.theme)`. What it needs from one frame to the next is a field of the screen: whether it is open, a `TextEdit`, a `Typed` for a number, a `Copied` (whose `poll` the screen calls).
 - The key given to a control is the one of the element that has the keyboard; its parts add to it (`<key>-box`, `<key>-close`, `<key>-option-<id>`).
 - `Popover` and `select` give their button back and push what is open in a `layer`; `over(page, layer)` puts it over the page. A `Dialog` is an element for the `overlay` hook of `Place`, drawn only while it is open. Mark the action it should start on with `.autofocus()`.
+- A view that is empty as a whole, or that waits, is `screens::decoration::ground::empty_in_halo`: the dots move, so they need the window (`app`, `cx`). A row, a box or a search without a match is `kit::frames::empty`.
 - `Button::busy` for what is under way (it keeps the keyboard, a press does nothing), `refused(why)` for what cannot act yet, `disabled` for the rest.
 - `Autosave` saves an editor by itself. Answer `Saving::Away` when the server is not there: the draft is kept, the note says so, and it is sent when the server is back. `flush` returns false when the editor closes on a draft that is not saved: do not drop it. `Undo` keeps the steps of a value.
 

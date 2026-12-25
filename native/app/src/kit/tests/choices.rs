@@ -129,3 +129,12 @@ fn a_control_is_as_wide_as_its_words_in_a_column() {
         assert!(bench.element(key).rect[2] < 120.0, "{key}: {:?}", bench.element(key).rect);
     }
 }
+
+#[test]
+fn choices_that_cannot_be_made_are_faint_in_a_tray_that_is_not() {
+    let bench = Bench::of(Desk { off: true, ..Desk::default() }, |desk, _| {
+        page([segmented("kinds", "Sorte", vec![Choice::new("a", "Une"), Choice::new("b", "Deux")], Some(0)).disabled(desk.off).build(&desk.theme)])
+    });
+    let faint = |key: &str| bench.element(key).opacity * bench.element(key).layer_opacity;
+    assert_eq!((faint("kinds"), faint("kinds-a"), faint("kinds-b")), (1.0, 0.4, 0.4));
+}

@@ -1,8 +1,12 @@
 //! The dots that shimmer in the frame of a picture while an agent draws it (`src/command/PictureField.tsx`), and the
-//! light of the hour, which the aquarium is lit by.
+//! light of the hour, which the aquarium is lit by. The same dots make the halo around the icon of a view that is empty or
+//! waits (`src/command/Halo.tsx`).
 
 pub mod daylight;
 mod dots;
+mod halo;
+
+pub use halo::{Halo, empty_in_halo};
 
 #[cfg(test)]
 mod tests;
@@ -38,6 +42,8 @@ struct Field {
     /// the window it is shown in
     window: Option<String>,
     offset: f64,
+    /// how wide what they are around is: a halo
+    around: Option<f64>,
     /// what makes the dots drawn again, and nothing else
     rev: LiveRev,
     /// how much of the picture shows on the dots
@@ -144,6 +150,16 @@ static PICTURE_ON_DOTS: LazyLock<ShaderSpec> = LazyLock::new(|| {
 pub fn picture_field(app: &Atrium, key: &str, seed: u64, drawing: bool, picture: Option<&Pixels>, cx: &mut Cx<Atrium>) -> Option<El> {
     let colors = &app.look.theme.colors;
     let palette = dots::palette(colors.text, colors.working);
+    field(app, key, Seed { offset: dots::offset(seed), around: None }, drawing, palette, picture, cx)
+}
+
+/// What sets a field apart as long as it lives.
+struct Seed {
+    offset: f64,
+    around: Option<f64>,
+}
+
+fn field(app: &Atrium, key: &str, seed: Seed, drawing: bool, palette: [Color; LEVELS], picture: Option<&Pixels>, cx: &mut Cx<Atrium>) -> Option<El> {
     let (still, awake) = (cx.is_reduced_motion(), cx.window_focused());
     let mut fields = app.ground.fields.borrow_mut();
     let known = fields.iter().filter_map(Weak::upgrade).find(|field| field.key == key && field.window.as_deref() == cx.window_key());
@@ -155,7 +171,7 @@ pub fn picture_field(app: &Atrium, key: &str, seed: u64, drawing: bool, picture:
             let moment = Moment { seconds: app.ground.clock, energy, progress: 0.0 };
             let state = State { palette, moment, drawing, still, shown: false, awake, last: None, reveal: Reveal::Waiting };
             let window = cx.window_key().map(str::to_owned);
-            let field = Field { key: key.to_owned(), window, offset: dots::offset(seed), rev: LiveRev::new(), picture: Live::new(0.0), state: RefCell::new(state) };
+            let field = Field { key: key.to_owned(), window, offset: seed.offset, around: seed.around, rev: LiveRev::new(), picture: Live::new(0.0), state: RefCell::new(state) };
             let field = Rc::new(field);
             fields.push(Rc::downgrade(&field));
             field
@@ -182,7 +198,12 @@ pub fn picture_field(app: &Atrium, key: &str, seed: u64, drawing: bool, picture:
     let canvas = canvas_with_live(&field.rev, move |size, _, shape| {
         let state = drawn.state.borrow();
         let moment = if state.still { POSED } else { state.moment };
-        dots::draw(shape, size, drawn.offset, moment, &state.palette)
+        let size = size.map(f64::from);
+        let dots = match drawn.around {
+            Some(around) => dots::halo_dots(size, drawn.offset, moment, around),
+            None => dots::dots(size, drawn.offset, moment),
+        };
+        dots::draw(shape, dots, moment.progress, &state.palette)
     });
     let canvas = canvas.key(key.to_owned()).absolute(0.0, 0.0).w_full().h_full().inert().a11y_hidden().on_visible_any(move |on, tx| {
         seen.state.borrow_mut().shown = on;

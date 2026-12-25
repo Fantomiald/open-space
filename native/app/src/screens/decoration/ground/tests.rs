@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::process::Command;
 
 use rune::time::LocalTime;
@@ -6,12 +5,12 @@ use rune::{Color, Env, Pixels, Runtime, el};
 use serde_json::{Value, json};
 
 use super::daylight::{DAY, Stage, daylight, hour_of};
-use super::dots::{LEVELS, Moment, dots, offset, palette};
+use super::dots::{LEVELS, Moment, dots, halo_dots, halo_light, offset, palette};
 use super::{Ground, Place};
 
 /// What the page's own code answers: `script` reads `process.argv[1]` and prints JSON.
 fn page(script: &str, given: &Value) -> Value {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = atrium_core::ahead::page_root();
     let done = Command::new("node").current_dir(root).args(["--input-type=module", "-e", script, &given.to_string()]).output().expect("Node runs the page's code");
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     serde_json::from_slice(&done.stdout).expect("JSON")
@@ -148,6 +147,92 @@ fn the_dots_are_where_the_page_puts_them() {
             }
         }
     }
+}
+
+/// How lit a point is, 20 points around an icon in a circle of 120.
+fn halo_at(x: f64, y: f64, time: f64) -> f64 {
+    halo_light([x, y], [5, 3], 120.0, 20.0, time)
+}
+
+/// starts square, right around the icon
+#[test]
+fn a_halo_starts_square() {
+    for [x, y] in [[20.0, 0.0], [20.0, 20.0], [0.0, 20.0], [22.0, 22.0]] {
+        assert_eq!(halo_at(x, y, 0.0), 0.0);
+    }
+    for [x, y] in [[28.0, 0.0], [28.0, 14.0], [28.0, 28.0], [0.0, 28.0]] {
+        assert!(halo_at(x, y, 0.0) > 0.0);
+    }
+}
+
+/// ends round, before the edge
+#[test]
+fn a_halo_ends_round() {
+    for turn in 0..8 {
+        let (y, x) = (f64::from(turn) * std::f64::consts::FRAC_PI_4).sin_cos();
+        assert_eq!(halo_at(x * 121.0, y * 121.0, 0.0), 0.0);
+        assert!(halo_at(x * 95.0, y * 95.0, 0.0) > 0.0);
+    }
+}
+
+/// stays within what the dots can draw, whatever the moment
+#[test]
+fn a_halo_stays_within_what_is_drawn() {
+    for time in 0..40 {
+        for x in 0..19 {
+            assert!((0.0..=1.0).contains(&halo_at(f64::from(x) * 7.0, 10.0, f64::from(time) / 2.0)));
+        }
+    }
+}
+
+#[test]
+fn the_dots_of_a_halo_are_where_the_page_puts_them() {
+    let cases = json!([
+        { "size": [240, 240], "around": 40, "seconds": 3, "energy": 1 },
+        { "size": [240, 240], "around": 40, "seconds": 812.3, "energy": 0.55 },
+        { "size": [320, 320], "around": 80, "seconds": 47.75, "energy": 0.8 },
+        { "size": [300, 180], "around": 40, "seconds": 0, "energy": 1 },
+        { "size": [13, 13], "around": 40, "seconds": 12, "energy": 1 },
+    ]);
+    let script = "import { createDotField, haloLight } from './src/command/dot-field.ts';
+        const all = JSON.parse(process.argv[1]).map(({ size, around, seconds, energy }) => {
+          const drawn = [];
+          let arcs = [];
+          const context = {
+            setTransform() {}, clearRect() {}, moveTo() {}, beginPath() { arcs = []; }, arc(x, y, r) { arcs.push([x, y, r]); },
+            fill() { for (const arc of arcs) drawn.push([...arc, this.globalAlpha]); },
+          };
+          const field = createDotField({ getContext: () => context }, around, { around });
+          field.setColors({ rest: 'rest', glow: 'glow', crest: 'rest' });
+          field.resize(size[0], size[1], 1);
+          field.frame(seconds, energy);
+          return drawn;
+        });
+        const lights = [];
+        for (let x = -130; x <= 130; x += 13) for (let y = -130; y <= 130; y += 17) lights.push([x, y, haloLight({ x, y, column: 4, row: 9, reach: 120, half: 20, time: x + y / 3 })]);
+        console.log(JSON.stringify({ all, lights }));";
+    let theirs = page(script, &cases);
+    for light in theirs["lights"].as_array().unwrap() {
+        let [x, y] = [0, 1].map(|at| light[at].as_f64().unwrap());
+        assert!(near(halo_light([x, y], [4, 9], 120.0, 20.0, x + y / 3.0), &light[2]), "{light}");
+    }
+    let mut seen = 0;
+    for (case, theirs) in cases.as_array().unwrap().iter().zip(theirs["all"].as_array().unwrap()) {
+        let number = |name: &str| case[name].as_f64().unwrap();
+        let size = [0, 1].map(|at| case["size"][at].as_f64().unwrap());
+        let moment = Moment { seconds: number("seconds"), energy: number("energy"), progress: 0.0 };
+        let mut ours = halo_dots(size, offset(case["around"].as_u64().unwrap()), moment, number("around"));
+        ours.sort_by_key(|dot| dot.level);
+        let theirs = theirs.as_array().unwrap();
+        assert_eq!(ours.len(), theirs.len(), "{case}");
+        seen += ours.len();
+        let colors = palette(Color::WHITE, Color::BLACK);
+        for (ours, theirs) in ours.iter().zip(theirs) {
+            assert!(near(ours.x, &theirs[0]) && near(ours.y, &theirs[1]) && near(ours.radius, &theirs[2]), "{case}: {ours:?} {theirs}");
+            assert!((f64::from(colors[ours.level].a) - theirs[3].as_f64().unwrap()).abs() < 1e-6, "{ours:?} {theirs}");
+        }
+    }
+    assert!(seen > 500, "{seen}");
 }
 
 #[test]
@@ -360,5 +445,112 @@ mod field {
     fn it_says_nothing_in_the_accessibility_tree() {
         let rt = window();
         assert!(!rt.accessibility_json().to_string().contains("image"));
+    }
+}
+
+mod halo {
+    use super::*;
+    use crate::screens::decoration::ground::{Halo, empty_in_halo};
+    use crate::testing::nowhere;
+    use crate::{Atrium, icons};
+    use futures::channel::mpsc::unbounded;
+    use rune::{AppSpec, col};
+    use std::cell::Cell;
+
+    thread_local! {
+        static BUSY: Cell<bool> = const { Cell::new(false) };
+        static REDUCED: Cell<bool> = const { Cell::new(false) };
+    }
+
+    fn window(busy: bool, reduced: bool) -> Runtime<Atrium> {
+        BUSY.set(busy);
+        REDUCED.set(reduced);
+        let mut spec = AppSpec::<Atrium>::without_init("Halo", (400., 400.), |app, cx| {
+            cx.reduced_motion(REDUCED.get());
+            col().w_full().h_full().child(empty_in_halo(app, "none", icons::globe(), "Nothing here", Some("Open a page"), BUSY.get(), cx))
+        });
+        spec.poll = Some(Ground::poll);
+        spec.setup = Some(|app, waker| app.waker = Some(waker));
+        let (_, news) = unbounded();
+        let mut rt = spec.with_state(Atrium::new(nowhere().0, news, None, None)).headless_runtime((400., 400.), Env { system_dark: true, scale: 1.0 });
+        rt.window_focus(true);
+        run(&mut rt, 0.5);
+        rt
+    }
+
+    fn run(rt: &mut Runtime<Atrium>, seconds: f64) {
+        for _ in 0..(seconds * 60.0).round() as usize {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    fn drawn(rt: &Runtime<Atrium>) -> String {
+        format!("{:?}", rt.instances())
+    }
+
+    fn rect(rt: &Runtime<Atrium>, key: &str) -> [f32; 4] {
+        rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} is not drawn")).rect
+    }
+
+    #[test]
+    fn it_is_centred_on_the_icon_and_takes_less_room_than_it_covers() {
+        let rt = window(false, false);
+        let ([x, y, w, h], [left, top, side, _]) = (rect(&rt, "none-dots"), rect(&rt, "none-inside"));
+        assert_eq!((w, h, side), (240.0, 240.0, 40.0));
+        assert_eq!((x + w / 2.0, y + h / 2.0), (left + side / 2.0, top + side / 2.0));
+        assert_eq!(rect(&rt, "none-halo")[3], 240.0 - 24.0 - 12.0);
+    }
+
+    #[test]
+    fn it_moves_at_rest_and_while_busy_in_another_colour() {
+        let (mut calm, mut busy) = (window(false, false), window(true, false));
+        assert_ne!(drawn(&calm), drawn(&busy));
+        for rt in [&mut calm, &mut busy] {
+            let before = drawn(rt);
+            run(rt, 0.5);
+            assert_ne!(before, drawn(rt));
+        }
+    }
+
+    #[test]
+    fn nothing_moves_with_reduced_motion() {
+        let mut rt = window(true, true);
+        let posed = drawn(&rt);
+        run(&mut rt, 5.0);
+        assert_eq!((posed, rt.next_wake(), rt.animating()), (drawn(&rt), None, false));
+        REDUCED.set(false);
+        rt.update(|_, _| {});
+        let before = drawn(&rt);
+        run(&mut rt, 0.5);
+        assert_ne!(before, drawn(&rt), "it starts again");
+    }
+
+    #[test]
+    fn a_view_that_waits_says_so_and_an_empty_one_is_read_as_words() {
+        let heard = |busy: bool| window(busy, false).accessibility_json().to_string();
+        let waits = r#""name":"Nothing here Open a page","role":"status""#;
+        assert!(heard(true).contains(waits) && !heard(false).contains(waits), "{}", heard(true));
+        assert!(heard(false).contains("Nothing here") && heard(false).contains("Open a page"));
+        assert!(!heard(true).contains("none-") && !heard(true).contains("image"), "the halo is only looked at");
+    }
+
+    #[test]
+    fn it_may_be_larger_and_of_the_colour_of_what_is_waited_for() {
+        thread_local!(static TONED: Cell<bool> = const { Cell::new(false) });
+        let large = |toned: bool| {
+            TONED.set(toned);
+            let mut spec = AppSpec::<Atrium>::without_init("Halo", (400., 400.), |app, cx| {
+                let halo = Halo::new("app", 80.0, true).side(320.0);
+                let halo = if TONED.get() { halo.tone(app.look.theme.colors.permission) } else { halo };
+                col().items_start().child(halo.build(app, el().size(80.0, 80.0), cx))
+            });
+            spec.poll = Some(Ground::poll);
+            let (_, news) = unbounded();
+            let mut rt = spec.with_state(Atrium::new(nowhere().0, news, None, None)).headless_runtime((400., 400.), Env { system_dark: true, scale: 1.0 });
+            run(&mut rt, 0.1);
+            assert_eq!(rect(&rt, "app-halo")[2..], [320.0, 320.0]);
+            drawn(&rt)
+        };
+        assert_ne!(large(true), large(false));
     }
 }

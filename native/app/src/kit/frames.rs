@@ -22,13 +22,34 @@ pub fn line(theme: &Theme) -> El {
     el().w_full().h(1.0).fill(theme.colors.tint_2)
 }
 
-/// Nothing here yet: an icon, a title, and what to do about it.
+/// The bar of a view beside the conversation: a browser, a page, the Mac's apps. What takes the room left grows; a
+/// button there that opens a menu is a `screens::menus::menu_under`.
+pub fn view_bar(controls: impl IntoIterator<Item = El>, theme: &Theme) -> El {
+    let controls = row().w_full().grow(1.0).pl(12.0).pr(8.0).gap(4.0).items_center().children(controls);
+    col().w_full().h(44.0).shrink_by(0.0).child(controls).child(line(theme))
+}
+
+/// Nothing here yet: an icon, a title, and what to do about it. For a view that is empty as a whole, or that waits:
+/// `screens::decoration::ground::empty_in_halo`.
 pub fn empty(icon: El, title: &str, words: Option<&str>, theme: &Theme) -> El {
+    empty_under(empty_mark(icon, theme), title, words, theme)
+}
+
+/// How wide the tile of an empty place is.
+pub(crate) const EMPTY_MARK: f32 = 40.0;
+
+/// The icon of an empty place, in its tile.
+pub(crate) fn empty_mark(icon: El, theme: &Theme) -> El {
     let c = &theme.colors;
     let icon = icons::sized(icon, sizes::ICON_LG).color(c.text_secondary);
-    let tile = row().size(40.0, 40.0).items_center().justify_center().radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.line).child(icon);
+    row().size(EMPTY_MARK, EMPTY_MARK).items_center().justify_center().radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.line).child(icon)
+}
+
+/// The words of an empty place, under its `mark`.
+pub(crate) fn empty_under(mark: El, title: &str, words: Option<&str>, theme: &Theme) -> El {
+    let c = &theme.colors;
     let words = words.map(|words| text(words.to_owned()).font(sizes::SMALL).color(c.text_muted).wrap().max_w(288.0).align(rune::Align::Center));
-    col().w_full().shrink().padding(16.0).gap(6.0).items_center().child(tile).child(text(title.to_owned()).font(sizes::STRONG).color(c.text).wrap()).children(words)
+    col().w_full().shrink().padding(16.0).gap(6.0).items_center().child(mark).child(text(title.to_owned()).font(sizes::STRONG).color(c.text).wrap()).children(words)
 }
 
 /// The head of a page: its picture, its title and what it is, then what can be done with it. Going back is on the left,

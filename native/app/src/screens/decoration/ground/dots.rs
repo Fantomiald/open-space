@@ -1,5 +1,6 @@
 //! Where the dots are, how large and how lit: `src/command/dot-field.ts`. Three hills of light wander over a grid; a
 //! dot grows and brightens under them. When the picture comes, the dots grow from the middle until they cover it all.
+//! Around an icon, a wave leaves the middle and fades before the edge.
 
 use rune::theme::srgb_encode;
 use rune::{Color, Shape};
@@ -11,6 +12,13 @@ const LARGEST: f64 = 3.0;
 const COVERING: f64 = SPACING * 1.45;
 /// How many steps of light are told apart.
 pub const LEVELS: usize = 14;
+/// how far from the icon a halo starts
+const NEAREST: f64 = 4.0;
+/// the part of its reach over which a halo fades
+const FADE: f64 = 0.3;
+const HALO_LARGEST: f64 = 4.0;
+/// what is less lit than this is not drawn
+const FAINTEST: f64 = 0.03;
 /// how much later than the middle the corners start to grow
 const SPREAD: f64 = 0.55;
 
@@ -85,6 +93,37 @@ pub fn dots([width, height]: [f64; 2], offset: f64, moment: Moment) -> Vec<Dot> 
     (0..rows as u32).flat_map(|row| (0..columns as u32).map(move |column| (column, row))).map(|(column, row)| dot(column, row)).collect()
 }
 
+/// A value of its own for each dot, from 0 to 1.
+fn grain([column, row]: [u32; 2]) -> f64 {
+    let mixed = (f64::from(row) * 12.9898 + f64::from(column) * 78.233).sin() * 43_758.545_3;
+    mixed - mixed.floor()
+}
+
+/// How lit the dot of a halo is, from 0 to 1, `x` and `y` from its middle: square against an icon `half` wide on each
+/// side, round where it ends, at `reach`.
+pub fn halo_light([x, y]: [f64; 2], cell: [u32; 2], reach: f64, half: f64, time: f64) -> f64 {
+    let (near, far) = ((x.abs() - half).max(0.0).hypot((y.abs() - half).max(0.0)), x.hypot(y));
+    let open = smooth((near - NEAREST) / NEAREST);
+    let fade = smooth((1.0 - far / reach) / FADE) * between(1.0, 0.45, (near / (reach - half)).clamp(0.0, 1.0));
+    let away = between(near, far - half, (near / (SPACING * 3.0)).clamp(0.0, 1.0));
+    let wave = 0.5 + 0.5 * (away * 0.075 - time * 1.5 + 0.9 * (y.atan2(x) * 2.0 + time * 0.35).sin()).sin();
+    open * fade * (0.4 + 0.6 * wave) * between(0.6, 1.0, grain(cell))
+}
+
+/// The dots around an icon `around` points wide, in the middle of an area.
+pub fn halo_dots([width, height]: [f64; 2], offset: f64, moment: Moment, around: f64) -> Vec<Dot> {
+    let [columns, rows] = [width, height].map(|side| (side / SPACING).floor() as u32);
+    let reach = width.min(height) / 2.0;
+    let from_middle = |at: u32, of: u32| (f64::from(at) - (f64::from(of) - 1.0) / 2.0) * SPACING;
+    let dot = |column: u32, row: u32| {
+        let (x, y) = (from_middle(column, columns), from_middle(row, rows));
+        let lit = halo_light([x, y], [column, row], reach, around / 2.0, moment.seconds + offset) * moment.energy;
+        let level = ((lit * LEVELS as f64) as usize).min(LEVELS - 1);
+        (lit >= FAINTEST).then(|| Dot { x: width / 2.0 + x, y: height / 2.0 + y, radius: between(0.4, HALO_LARGEST, lit), level })
+    };
+    (0..rows).flat_map(|row| (0..columns).map(move |column| (column, row))).filter_map(|(column, row)| dot(column, row)).collect()
+}
+
 /// The colour of each level, from the ink at rest to `glow`, its crests mixed with ink again.
 pub fn palette(ink: Color, glow: Color) -> [Color; LEVELS] {
     let channels = |color: Color| [color.r, color.g, color.b].map(srgb_encode);
@@ -100,10 +139,9 @@ pub fn palette(ink: Color, glow: Color) -> [Color; LEVELS] {
     })
 }
 
-/// Draws the dots into `shape`, the brightest last. They turn opaque as the picture comes.
-pub fn draw(mut shape: Shape, size: [f32; 2], offset: f64, moment: Moment, palette: &[Color; LEVELS]) -> Shape {
-    let opaque = (moment.progress * 2.2).min(1.0) as f32;
-    let mut dots = dots(size.map(f64::from), offset, moment);
+/// Draws the dots into `shape`, the brightest last. They turn opaque as the picture comes: `progress`.
+pub fn draw(mut shape: Shape, mut dots: Vec<Dot>, progress: f64, palette: &[Color; LEVELS]) -> Shape {
+    let opaque = (progress * 2.2).min(1.0) as f32;
     dots.sort_by_key(|dot| dot.level);
     for dot in dots {
         let color = palette[dot.level];

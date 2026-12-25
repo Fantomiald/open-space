@@ -1,4 +1,6 @@
 use super::{Bench, Desk, page};
+use crate::icons;
+use crate::kit::Button;
 use crate::kit::autosave::Status;
 use crate::kit::shown::{THERE_AND_BACK, copy_button, count, meter, progress, save_note, scrolling_name, skeleton_rows};
 use crate::theme::sizes;
@@ -108,6 +110,23 @@ fn a_meter_and_a_progress_say_how_far_they_are() {
     assert_eq!(bench.element("over-part").rect[2], 200.0, "never past its end");
     bench.heard("progress-indicator", "Mise à jour");
     bench.heard("progress-indicator", "Mise en route");
+}
+
+/// A window that is not the active one is often still in sight: what loads would look stuck.
+#[test]
+fn what_loads_keeps_moving_behind_another_window() {
+    let mut bench = Bench::of(Desk::default(), |desk, _| {
+        let busy = Button::new("busy", "Envoyer").busy(true).build(&desk.theme);
+        page([skeleton_rows("wait", "Chargement", 1, None, &desk.theme), icons::starting().key("circle"), progress("start", "Mise en route", None, &desk.theme), busy])
+    });
+    bench.rt.window_focus(false);
+    bench.wait(0.5);
+    let moving = |bench: &Bench| bench.rt.elements().into_iter().filter_map(|one| one.loop_phase).collect::<Vec<_>>();
+    let before = moving(&bench);
+    bench.wait(0.2);
+    let after = moving(&bench);
+    assert_eq!(before.len(), after.len());
+    assert!(before.len() >= 5 && before.iter().zip(&after).all(|(before, after)| before != after), "{before:?} {after:?}");
 }
 
 #[test]
