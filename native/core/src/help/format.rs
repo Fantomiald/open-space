@@ -7,6 +7,7 @@
 use std::sync::LazyLock;
 
 use fancy_regex::Regex;
+use crate::rules::js;
 pub use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 
@@ -128,6 +129,21 @@ pub fn duration(words: &dyn TimeWords, span: i64) -> String {
 pub fn minutes(words: &dyn TimeWords, minutes: f64) -> String {
     let rounded = minutes.round().max(0.0) as u64;
     if rounded < 60 { words.minutes(rounded) } else { words.hours(rounded / 60, &format!("{:02}", rounded % 60)) }
+}
+
+/// How long something has been going on: to the second under an hour (`formatElapsed`).
+pub fn elapsed(words: &dyn TimeWords, span: i64) -> String {
+    let seconds = span.max(0) / 1000;
+    match seconds / 60 {
+        0 => format!("{seconds} s"),
+        minutes @ ..60 => format!("{minutes} min {:02}", seconds % 60),
+        _ => duration(words, span),
+    }
+}
+
+/// A rough time, never under a minute.
+pub fn rounded_minutes(span: i64) -> String {
+    format!("{} min", js::round(span as f64 / 60_000.0).max(1.0))
 }
 
 /// A countdown, minutes and seconds: "4:32", "59:07".

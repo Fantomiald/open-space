@@ -1,6 +1,10 @@
 //! "@path" in a message: a file or a folder of the session's folder, written the way Claude Code reads it
 //! (shared/file-mentions.ts). The server lists the folder and ranks its paths here.
 
+use std::sync::LazyLock;
+
+use fancy_regex::Regex;
+
 use super::js;
 use super::search::fold;
 use crate::protocol::PathEntry;
@@ -56,6 +60,34 @@ pub fn rank_paths<'a>(entries: &'a [PathEntry], query: &str, limit: usize) -> Ve
         ranked.extend(tier.into_iter().take(room).map(|(entry, _)| entry));
     }
     ranked
+}
+
+/// A file or a folder written after an "@", its place in UTF-16 units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WrittenPath {
+    pub start: usize,
+    pub end: usize,
+    pub folder: bool,
+}
+
+/// The files and folders written after an "@", as [`path_mention`] writes them: a folder ends with "/", a file's name has
+/// its extension.
+pub fn find_path_mentions(text: &str) -> Vec<WrittenPath> {
+    static WRITTEN: LazyLock<Regex> = LazyLock::new(|| js::regex(&format!(r#"(?<=^|[{0}(])@(?:"([^"\n]+)"|([^{0}"@]+))"#, js::SPACES)));
+    static FILE_NAME: LazyLock<Regex> = LazyLock::new(|| js::regex(r"(?:^|/)[^/]*\.[A-Za-z0-9]{1,8}$"));
+    let (mut found, mut counted, mut units) = (Vec::new(), 0, 0);
+    for written in WRITTEN.captures_iter(text).map_while(Result::ok) {
+        let quoted = written.get(1);
+        let path = quoted.map_or_else(|| written.get(2).map_or("", |path| path.as_str().trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']'])), |path| path.as_str());
+        let folder = path.len() > 1 && path.ends_with('/');
+        if folder || FILE_NAME.is_match(path).unwrap_or(false) {
+            let at = written.get(0).map_or(0, |all| all.start());
+            units += js::len(&text[counted..at]);
+            counted = at;
+            found.push(WrittenPath { start: units, end: units + js::len(path) + if quoted.is_some() { 3 } else { 1 }, folder });
+        }
+    }
+    found
 }
 
 /// What completing a path writes in the message: `caret`, where the caret goes in it; `whole`, what is typed once it is
@@ -160,6 +192,24 @@ mod tests {
         assert_eq!(written(file("docs/my notes.txt")), json!({ "insert": "@\"docs/my notes.txt\" ", "caret": 21, "whole": "@\"docs/my notes.txt\"" }));
         // the caret stays inside the quotes, before the closing one, to type on into the folder
         assert_eq!(written(folder("my docs")), json!({ "insert": "@\"my docs/\"", "caret": 10, "whole": "@\"my docs/" }));
+    }
+
+    fn found(text: &str) -> Vec<(String, bool)> {
+        find_path_mentions(text).into_iter().map(|one| (js::slice(text, one.start, one.end), one.folder)).collect()
+    }
+
+    /// finds files and folders, quoted or not, without the punctuation after them
+    #[test]
+    fn finds_files_and_folders_written() {
+        let said = found("lis @src/app.ts, @README.md et (@docs/) puis @\"mes notes/le plan.md\".");
+        let wanted = [("@src/app.ts", false), ("@README.md", false), ("@docs/", true), ("@\"mes notes/le plan.md\"", false)];
+        assert_eq!(said, wanted.map(|(text, folder)| (text.to_owned(), folder)));
+    }
+
+    /// takes neither a name, a package nor an email for one
+    #[test]
+    fn takes_neither_a_name_nor_an_email() {
+        assert!(found("@Ana @types/node lou@example.com @ @/ @...").is_empty());
     }
 
     /// tells the folder an entry is in, the root as ""

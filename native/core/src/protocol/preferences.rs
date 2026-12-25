@@ -284,3 +284,25 @@ partial!(Preferences {
     /// the pictures chosen for the user's own servers
     tool_logos: BTreeMap<String, String>,
 });
+
+impl Preferences {
+    /// What main starts the settings it added with (`DEFAULT_PREFERENCES`, server/settings.ts): what a screen takes for
+    /// those not said. `modSort` and the lists and maps have none: left out, they are empty.
+    pub fn added_by_main() -> Self {
+        Self {
+            git_suggest: Some(true),
+            git_style: Some(GitStyle::Repo),
+            git_rule: Some(String::new()),
+            git_pull_rule: Some(String::new()),
+            git_review: Some(true),
+            git_merge: Some(MergeMethod::default()),
+            session_layout: Some(SessionLayout::Windows),
+            tabs_by_section: Some(true),
+            quiet_tabs: Some(0),
+            restore_tabs: Some(true),
+            next_after_answer: Some(false),
+            keep_checkpoints: Some(true),
+            ..Self::default()
+        }
+    }
+}

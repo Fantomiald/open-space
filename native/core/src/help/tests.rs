@@ -716,3 +716,13 @@ fn a_save_cut_short_leaves_nothing_behind() {
     preferences.write("sound", &true, false).unwrap();
     assert_eq!(folder.names(), ["preferences.json"]);
 }
+
+#[test]
+fn a_time_gone_by_is_told_to_the_second_then_to_the_minute() {
+    assert_eq!(format::elapsed(&Words, -5), "0 s");
+    assert_eq!(format::elapsed(&Words, 59_999), "59 s");
+    assert_eq!(format::elapsed(&Words, 61_000), "1 min 01");
+    assert_eq!(format::elapsed(&Words, 3_600_000), format::duration(&Words, 3_600_000));
+    assert_eq!(format::rounded_minutes(0), "1 min");
+    assert_eq!(format::rounded_minutes(150_000), "3 min");
+}

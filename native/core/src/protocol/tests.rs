@@ -346,3 +346,24 @@ fn no_key_is_printed() {
         assert!(!format!("{read:?}").contains(KEY), "{read:?}");
     }
 }
+
+/// A session, settings and an account kept before main still read; what they lack is what main starts it with.
+#[test]
+fn what_was_saved_before_main_still_reads_with_mains_defaults() {
+    let session: super::Session = serde_json::from_value(json!({ "id": "a", "name": "A", "state": "wait" })).expect("a session");
+    assert!(!session.unread && !session.signed_out && session.versions.is_none() && session.rewound.is_none() && session.checkpoint_from.is_none());
+    let account: super::AccountInfo = serde_json::from_value(json!({ "id": "", "name": "Main", "loggedIn": true })).expect("an account");
+    assert!(!account.expired && !account.needs_sign_in() && account.claude.signed_in_until.is_none());
+    assert!(super::AccountInfo { expired: true, ..account }.needs_sign_in());
+    let saved: super::Preferences = serde_json::from_value(json!({ "autoTag": true, "shortcuts": { "search": "Mod+j" } })).expect("settings");
+    assert_eq!((saved.session_layout, saved.keep_checkpoints), (None, None));
+
+    // the defaults are those main's server writes
+    let source = [page("server/settings.ts"), protocol_ts()].concat();
+    let Value::Object(defaults) = serde_json::to_value(super::Preferences::added_by_main()).expect("written") else { panic!("an object") };
+    assert_eq!(defaults.len(), 12);
+    for (key, value) in defaults {
+        let written = value.as_str().map_or_else(|| value.to_string(), |word| format!("'{word}'"));
+        assert!(source.contains(&format!("{key}: {written}")), "{key}: {written}");
+    }
+}

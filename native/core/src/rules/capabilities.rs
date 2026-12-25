@@ -10,8 +10,9 @@
 /// - `mobile-updates-1`: the native app's updates, served from this computer.
 /// - `device-allow-1`: "Autoriser" from the native app's Live Activity (`POST /device/allow`, once, never always).
 /// - `activity-push-1`: the native app's Live Activity and widget kept right once it is closed (`apnsActivity`).
+/// - `rewind-1`: going back before a message or on from it in a new session, and the versions of the last answer.
 /// - `computer-1`: another computer linked here: `unlinkMe`, `hello.version` and `hello.boot`.
-pub const CAPABILITIES: [&str; 7] = ["protocol-1", "seen-1", "apns-1", "mobile-updates-1", "device-allow-1", "activity-push-1", "computer-1"];
+pub const CAPABILITIES: [&str; 8] = ["protocol-1", "seen-1", "apns-1", "mobile-updates-1", "device-allow-1", "activity-push-1", "computer-1", "rewind-1"];
 
 #[cfg(test)]
 mod tests {
@@ -45,7 +46,7 @@ mod tests {
 
     #[test]
     fn lists_what_the_server_of_today_lists() {
-        let source = include_str!("../../../../shared/capabilities.ts");
+        let source = crate::ahead::page("shared/capabilities.ts");
         let listed = source.split("export const CAPABILITIES = [").nth(1).and_then(|rest| rest.split(']').next()).expect("the list");
         let words: Vec<&str> = listed.split(',').map(|word| word.trim().trim_matches('\'')).collect();
         assert_eq!(words, CAPABILITIES);

@@ -21,6 +21,8 @@ pub enum ShortcutAction {
     NewSession,
     QuickSession,
     TagSession,
+    NextWaiting,
+    LastTab,
     WindowLeft,
     WindowRight,
     WindowZoom,
@@ -37,6 +39,8 @@ impl ShortcutAction {
             Self::NewSession => "newSession",
             Self::QuickSession => "quickSession",
             Self::TagSession => "tagSession",
+            Self::NextWaiting => "nextWaiting",
+            Self::LastTab => "lastTab",
             Self::WindowLeft => "windowLeft",
             Self::WindowRight => "windowRight",
             Self::WindowZoom => "windowZoom",
@@ -53,13 +57,14 @@ pub struct KeyNames {
     pub mac: bool,
 }
 
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 11] = {
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 13] = {
     use ShortcutAction::*;
-    [Search, Settings, Usage, Terminal, ThreadSearch, NewSession, QuickSession, TagSession, WindowLeft, WindowRight, WindowZoom]
+    [Search, Settings, Usage, Terminal, ThreadSearch, NewSession, QuickSession, TagSession, NextWaiting, LastTab, WindowLeft, WindowRight, WindowZoom]
 };
 
 /// The combo of each action of SHORTCUT_ACTIONS, in its order, until the user changes it.
-const DEFAULTS: [&str; 11] = ["Mod+k", "Mod+,", "Mod+Shift+u", "Mod+Alt+t", "Mod+f", "n", "Shift+n", "t", "Mod+Alt+ArrowLeft", "Mod+Alt+ArrowRight", "Mod+Alt+ArrowUp"];
+const DEFAULTS: [&str; 13] =
+    ["Mod+k", "Mod+,", "Mod+Shift+u", "Mod+Alt+t", "Mod+f", "n", "Shift+n", "t", "Mod+j", "Mod+Alt+ArrowDown", "Mod+Alt+ArrowLeft", "Mod+Alt+ArrowRight", "Mod+Alt+ArrowUp"];
 
 pub fn default_shortcuts() -> BTreeMap<String, String> {
     SHORTCUT_ACTIONS.iter().zip(DEFAULTS).map(|(action, combo)| (action.as_str().to_owned(), combo.to_owned())).collect()
@@ -250,11 +255,20 @@ pub fn parse_shortcuts(raw: &Value) -> BTreeMap<String, String> {
     found
 }
 
+/// These came after the others: a combo the user had already given elsewhere stays there, and they have none.
+const LATECOMERS: [ShortcutAction; 2] = [ShortcutAction::NextWaiting, ShortcutAction::LastTab];
+
 /// Every action's combo: the user's own, the default for the others.
 pub fn resolve_shortcuts(overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut all = default_shortcuts();
     for (action, combo) in overrides.iter() {
         all.insert(action.to_owned(), combo.clone());
+    }
+    for late in LATECOMERS.map(ShortcutAction::as_str) {
+        let own = all.get(late);
+        if !overrides.contains_key(late) && all.iter().any(|(action, combo)| action != late && Some(combo) == own) {
+            all.insert(late.to_owned(), String::new());
+        }
     }
     all
 }
@@ -300,6 +314,10 @@ pub fn with_shortcut(overrides: &BTreeMap<String, String>, action: &ShortcutActi
 
 /// The keys of a combo as shown, one `<kbd>` each; on a Mac the modifiers come in Apple's order (⌥⇧⌘).
 pub fn combo_keys(combo: &str, names: &KeyNames) -> Vec<String> {
+    // an action left without a combo
+    if combo.is_empty() {
+        return vec!["—".to_owned()];
+    }
     let parts = parts_of(combo);
     let (command, alt, shift) = ((parts.command, &names.r#mod), (parts.alt, &names.alt), (parts.shift, &names.shift));
     let order = if names.mac { [alt, shift, command] } else { [command, alt, shift] };
@@ -488,5 +506,25 @@ mod tests {
         assert_eq!(combo_keys("Mod+Alt+Shift+ArrowUp", &mac), ["⌥", "⇧", "⌘", "↑"]);
         assert_eq!(combo_keys("Mod+Alt+Shift+k", &other), ["Ctrl", "Alt", "Shift", "K"]);
         assert_eq!(combo_keys("Mod++", &mac), ["⌘", "+"]);
+    }
+
+    /// a combo given to another action before the next session had it stays there
+    #[test]
+    fn a_combo_given_before_the_next_session_stays_there() {
+        assert_eq!(parse_shortcuts(&json!({ "search": "Mod+j" })), overrides(json!({ "search": "Mod+j" })));
+        let taken = resolve_shortcuts(&overrides(json!({ "search": "Mod+j" })));
+        assert_eq!(action_of("Mod+j", &taken), Some(ShortcutAction::Search));
+        assert_eq!(action_of("Mod+j", &resolve_shortcuts(&overrides(json!({})))), Some(ShortcutAction::NextWaiting));
+        // the one that lost its default shows as none
+        let names = KeyNames { r#mod: "⌘".into(), alt: "⌥".into(), shift: "⇧".into(), mac: true };
+        assert_eq!(combo_keys(&taken["nextWaiting"], &names), ["—"]);
+    }
+
+    #[test]
+    fn has_the_actions_of_main_in_its_order() {
+        let source = crate::ahead::page("shared/shortcuts.ts");
+        let listed = source.split("export const SHORTCUT_ACTIONS = [").nth(1).and_then(|rest| rest.split(']').next()).expect("the list");
+        let words: Vec<&str> = listed.split(',').map(|word| word.trim().trim_matches('\'')).collect();
+        assert_eq!(words, SHORTCUT_ACTIONS.map(ShortcutAction::as_str));
     }
 }
