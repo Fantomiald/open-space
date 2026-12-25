@@ -8,15 +8,21 @@ use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::future::LocalBoxFuture;
+#[cfg(unix)]
 use serde_json::json;
+#[cfg(unix)]
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 use tokio::net::TcpListener;
 
-use crate::base::environment::{self, Environment};
+#[cfg(unix)]
+use crate::base::environment;
+use crate::base::environment::Environment;
 
 use super::install::{Fetched, address, fetch, proxy_of, release_for};
-use super::tests::{FAKE, Sandbox, fails, replaced, run, sandbox, text};
+#[cfg(unix)]
+use super::tests::{FAKE, text};
+use super::tests::{Sandbox, fails, replaced, run, sandbox};
 use super::*;
 
 /// A download that hands out `answer`, and keeps what it was asked.
@@ -38,11 +44,13 @@ impl Download for Fake {
     }
 }
 
+#[cfg(unix)]
 fn sha256(content: &[u8]) -> String {
     Sha256::digest(content).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// A release of the test's: the fake driver as its program, in an archive laid out as the real one is.
+#[cfg(unix)]
 struct Released {
     options: DriverOptions,
     asked: Rc<Fake>,
@@ -50,6 +58,7 @@ struct Released {
     program: String,
 }
 
+#[cfg(unix)]
 fn released(at: &Sandbox) -> Released {
     let fake = format!("file://{FAKE}");
     let program = format!("#!{}\nprocess.env.FAKE_COMPUTER = {};\nimport({});\n", node(&environment::current()), json!(text(&at.fake)), json!(fake));
