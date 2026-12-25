@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use atrium_core::help::format::without_trailing_separator;
 use atrium_core::protocol::{ClientMessage, Isolate, Language, Message, PermissionMode, Preferences, parse};
+use atrium_core::rules::app_preferences::AppPreferences;
 use atrium_core::rules::paths::is_full_path;
 use atrium_core::rules::providers::{AskMode, agent_clis, ask_modes, is_built_in, provider_order};
 use atrium_core::state::accounts::agents::agent_name;
@@ -357,7 +358,7 @@ pub fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
         return;
     }
     match parse(message) {
-        Some(Message::Setup { git }) => {
+        Some(Message::Setup { git, .. }) => {
             app.onboarding.setup.git = Some(git);
             answered(&mut app.onboarding.setup, tx.clock());
         }
@@ -524,7 +525,10 @@ fn wishes(app: &Atrium, draft: &Draft) -> Option<Preferences> {
     let facts = facts(app, draft);
     let agent = facts.agent();
     let agents = now.agents.as_deref().unwrap_or_default();
-    let mut wishes: Preferences = serde_json::from_str(START).ok()?;
+    // the settings of the app start as main starts them
+    let mut start: serde_json::Value = serde_json::from_str(START).ok()?;
+    start.as_object_mut()?.extend(serde_json::to_value(AppPreferences::default()).ok()?.as_object()?.clone());
+    let mut wishes: Preferences = serde_json::from_value(start).ok()?;
     wishes.default_folder = Some(facts.home.clone());
     wishes.model = Some(draft.model.clone());
     wishes.permission_mode = Some(PermissionMode::from(mode_name(facts.mode)));

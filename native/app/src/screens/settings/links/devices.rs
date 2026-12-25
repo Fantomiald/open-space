@@ -79,7 +79,6 @@ pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     body = body.child(look.title(words.push_detail.title, false, None)).child(look.card([detail(app, look)]));
     if !on_device(app) {
         body = body.child(look.title(words.permissions.title, false, None)).child(look.card(look.rows(permissions(app, look))));
-        body = body.child(foot(words.permissions.always));
     }
     body
 }

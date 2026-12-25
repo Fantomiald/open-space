@@ -17,6 +17,7 @@ mod pick;
 mod rules;
 mod shortcuts;
 mod tags;
+pub(crate) use tags::saved as saved_tags;
 #[cfg(test)]
 mod tests;
 

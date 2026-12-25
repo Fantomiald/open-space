@@ -6,11 +6,9 @@ use atrium_core::help::format::{dollars, home_relative};
 use atrium_core::protocol::{ClaudeSettings, ClaudeUpdate, ClientMessage, ComputerApp, Preferences, SavedTag, SessionLayout};
 use atrium_core::rules::js;
 use atrium_core::rules::places::{DEFAULT_MAX_LIVE, MAX_MAX_LIVE, MIN_MAX_LIVE, SESSION_MEMORY_MB, heavy_for};
-use atrium_core::state::accounts::agents::agent_name;
 use atrium_core::state::accounts::star::{ended, parse_prompt};
 use atrium_core::state::desk::SettingsSection;
 use atrium_core::state::list::labels::{locale, mode_label, models};
-use atrium_core::state::list::queue::agent_on;
 use atrium_core::state::list::settings_index::{SettingEntry, config_label, row_shown};
 use atrium_core::state::store::scope::{can, is_device, is_limited};
 use atrium_core::words::{language, t};
@@ -532,12 +530,6 @@ pub fn one(page: &mut Page, id: &str, in_claude: bool, cx: &mut Cx<Atrium>) -> O
             draw.select(draw.row(words.hint), options, &chosen, false, |now, id| now.run_permission_minutes = id.parse().ok())
         }
         "hooksAddress" => hooks_address(&draw!("hooksAddress", rows.hooks_address.title)),
-        "phoneAccess" => {
-            let draw = draw!("phoneAccess", rows.phone_access.title);
-            let row = draw.row(rows.phone_access.hint);
-            let open = Button::new("phone-open", rows.phone_access.open).on_press(|app: &mut Atrium, tx: &mut Tx| go_to(app, SettingsSection::Devices, tx));
-            draw.end(if is_limited(scope) { row } else { row.control(open.build(draw.theme())) })
-        }
         "version" => {
             let draw = draw!("version", rows.version.title);
             let row = draw.row(if is_limited(scope) { "" } else { rows.version.hint }).mark(icons::marks::atrium(24.0)).badge(frame::version());
@@ -737,22 +729,8 @@ fn claude_code(draw: &Drawer) -> El {
     let muted = |parts: &[(&str, bool)]| words(parts, HINT, theme).color(theme.colors.text_muted);
     let mark = icons::marks::agent_logo("claude", 24.0);
     let Some(claude) = store.home(None).claude.as_ref().filter(|claude| claude.found) else {
-        let said = &t().settings.prefs.rows.claude;
-        let preferences = store.preferences().cloned().unwrap_or_default();
-        let ready: Vec<String> = store
-            .home(None)
-            .worker_status
-            .iter()
-            .filter(|(cli, status)| status.as_str() == "ready" && agent_on(cli, &preferences))
-            .map(|(cli, _)| agent_name(cli, &preferences))
-            .collect();
-        let row = draw.row("").mark(mark);
-        if ready.is_empty() {
-            return draw.end(row.hint(said.missing, theme));
-        }
-        let parts = (said.missing_agents)(&ready.join(", "));
-        let part = |at: usize| parts.get(at).map_or("", String::as_str);
-        return draw.end(row.extra(muted(&[(part(0), false), ("npm install -g @anthropic-ai/claude-code", true), (part(1), false), ("claude", true), (part(2), false)]).wrap()));
+        // what About says of the programs, until its checkup is drawn
+        return draw.end(draw.row("").mark(mark).hint(t().settings.prefs.rows.checkup.missing, theme));
     };
     let mut row = draw.row("").mark(mark);
     if let Some(version) = &claude.version {
@@ -779,14 +757,17 @@ fn claude_code(draw: &Drawer) -> El {
     draw.end(row)
 }
 
+/// The repository of Atrium, named as its button on the page.
+const SOURCE: &str = "GitHub";
+
 fn links(draw: &Drawer) -> El {
     let theme = draw.theme();
     let c = &theme.colors;
     let said = &t().settings.prefs.rows.links;
-    let words = text(said.source).font(sizes::BODY).color(c.text_secondary).group_color(c.text).a11y_hidden();
+    let words = text(SOURCE).font(sizes::BODY).color(c.text_secondary).group_color(c.text).a11y_hidden();
     let icon = icons::sized(icons::external_link(), sizes::ICON_SM).color(c.text_secondary).group_color(c.text);
     let source = row().key("links-source").gap(4.0).items_center().radius(sizes::RADIUS_XS).hover_group().cursor(Cursor::Pointer).child(words).child(icon);
-    let source = headless::Button::new(ring(source, theme)).label(said.source).on_press(|_: &mut Atrium, tx: &mut Tx| {
+    let source = headless::Button::new(ring(source, theme)).label(SOURCE).on_press(|_: &mut Atrium, tx: &mut Tx| {
         open_link(REPOSITORY, tx);
     });
     let news = Button::new("links-news", t().showcase.whats_new.reopen).on_press(|app: &mut Atrium, tx: &mut Tx| {

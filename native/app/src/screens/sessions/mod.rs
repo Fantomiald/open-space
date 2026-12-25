@@ -4,6 +4,7 @@
 //! It is one stop of Tab. In it the arrows go from line to line, Left and Right to the buttons of a line, Enter does
 //! what a click does, and the menu key opens the menu of the line.
 
+pub mod card;
 mod leaving;
 mod lines;
 mod menus;

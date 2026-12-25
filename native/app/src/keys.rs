@@ -178,6 +178,8 @@ fn run(app: &mut Atrium, action: ShortcutAction, tx: &mut Tx) -> bool {
             }
             focus_opened(app, tx);
         }
+        // the dictation of the field with the keyboard comes with the part "Main: dictation in every field"
+        ShortcutAction::Dictate => return false,
         ShortcutAction::TagSession => {
             let Some(id) = selected(app, tx) else { return false };
             app.shortcuts.tag = Some(id);

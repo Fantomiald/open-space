@@ -32,7 +32,7 @@ fn add_usual(app: &mut Atrium, tx: &mut Tx) {
     let lists = app.state.sessions().iter().map(|session| session.tags.as_deref().unwrap_or_default());
     let room = USUAL.1.min(MAX_SAVED_TAGS.saturating_sub(tags.len()));
     let found: Vec<SavedTag> =
-        usual_tags(lists, tags).into_iter().filter(|(_, count)| *count >= USUAL.0).take(room).map(|(name, _)| SavedTag { name, hint: String::new() }).collect();
+        usual_tags(lists, tags).into_iter().filter(|(_, count)| *count >= USUAL.0).take(room).map(|(name, _)| SavedTag { name, hint: String::new(), hue: None }).collect();
     app.tags.no_usual = found.is_empty();
     if !found.is_empty() {
         change(app, tx, |kept| kept.tags.extend(found));
@@ -75,7 +75,7 @@ fn tag_row(app: &Atrium, at: usize, tag: &SavedTag) -> El {
     let words = &t().settings.prefs.rows.saved_tags;
     let count = app.state.sessions().iter().filter(|session| has_tag(session.tags.as_deref().unwrap_or_default(), &tag.name)).count();
     let count = if js::trim(&tag.name).is_empty() { String::new() } else { count.to_string() };
-    let dot = el().size(7.0, 7.0).radius(2.0).fill(theme.tag_dot(tags::hue(&tag.name)));
+    let dot = el().size(7.0, 7.0).radius(2.0).fill(theme.tag_dot(tags::hue(&tag.name, std::slice::from_ref(tag))));
     let up = (at > 0).then(|| {
         icon_button(format!("tag-up-{at}"), (words.up)(&tag.name), icons::chevron_up()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
             name_left(app, tx);

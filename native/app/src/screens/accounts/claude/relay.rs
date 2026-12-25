@@ -124,7 +124,7 @@ pub fn section(app: &Atrium, look: RowLook, cx: &mut Cx<Atrium>) -> Option<El> {
     rows.extend(visible(app, &order.first).then(|| line(app, &order, &order.first, true, look)));
     rows.extend(order.shown.iter().map(|relay| carried(app, &order, relay, &heights, line(app, &order, relay, true, look))));
     rows.extend(order.unused.iter().map(|relay| line(app, &order, relay, false, look)));
-    Some(look.group("providerFallbackOrder", Some(t().common.accounts.agents.relays), rows, &app.look.theme))
+    Some(look.group("providerFallbackOrder", Some(t().common.accounts.agents.relay), rows, &app.look.theme))
 }
 
 fn key(relay: &str) -> String {
@@ -146,13 +146,13 @@ fn line(app: &Atrium, order: &Order, relay: &str, used: bool, look: RowLook) -> 
     };
     let first = relay == order.first;
     let paid = account.is_some_and(|account| account.api.is_some());
-    let hint = match (first, account.is_some()) {
-        (true, _) => words.relay_first,
-        _ if missing => words.relay_signed_out,
-        _ if paid && used => words.relay_paid,
-        _ if paid => words.relay_paid_off,
-        (_, true) if preferences.account_fallback == Some(false) => words.relay_accounts_off,
-        _ => words.relay_ready,
+    let ready = (words.ready)(None);
+    let hint: &str = match (first, account.is_some()) {
+        (true, _) => words.relay_note,
+        _ if missing => words.signed_out,
+        _ if paid => t().common.accounts.api_keys,
+        (_, true) if preferences.account_fallback == Some(false) => words.off,
+        _ => &ready,
     };
     let mut controls = row().gap(2.0).items_center();
     if !first {

@@ -132,8 +132,8 @@ pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         };
         Button::new("bots-add", words.add).small().icon(icons::plus()).on_press(start).build(look.theme)
     });
-    let title = look.title(if first { "Telegram" } else { words.bots }, false, more);
-    let mine = col().w_full().role("group").label(words.bots).child(title).child(slot(first.then(|| look.note(words.intro))));
+    let title = look.title(if first { "Telegram" } else { words.title }, false, more);
+    let mine = col().w_full().role("group").label(words.title).child(title).child(slot(first.then(|| look.note(words.intro))));
     let mine = mine.child(slot((first || open.adding).then(|| look.card([adding(app, first, look)]))));
     let mine = mine.children(bots.iter().map(|bot| look.card([one(app, bot, look, &mut layer)]).key(format!("bot-{}-card", bot.id))));
 
@@ -142,7 +142,8 @@ pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         pill.child(chat_app(brand, 20.0)).child(text(name).font(sizes::BODY).color(c.text_muted))
     });
     let soon = row().w_full().flex_wrap().gap(8.0).py(12.0).px(look.side()).children(soon);
-    let soon = col().w_full().role("group").label(words.soon).child(look.title(words.soon, false, None)).child(soon);
+    let coming = (words.soon)(&["Slack".to_owned(), "Discord".to_owned()]);
+    let soon = col().w_full().role("group").label(coming.clone()).child(look.title(&coming, false, None)).child(soon);
     over(col().key("links-bots").w_full().child(mine).child(soon).child(forges(app, look)).child(access(app, look)), layer)
 }
 
@@ -157,36 +158,35 @@ fn adding(app: &Atrium, first: bool, look: Look) -> El {
         row().w_full().pl(2.0).gap(3.0).child(number).child(said.color(c.text_secondary).shrink().min_w(0.0))
     };
     let steps = || {
-        let father = look.linked(&format!("{} ", words.steps[0]), words.open_father, "", FATHER.to_owned());
-        let plain = |at: usize| look.small(words.steps[at]);
-        col().w_full().gap(8.0).child(step("1", father)).child(step("2", plain(1))).child(step("3", plain(2)))
+        let father = look.linked(&format!("{} ", words.steps.create_text), words.open_father, "", FATHER.to_owned());
+        col().w_full().gap(8.0).child(step("1", father)).child(step("2", look.small(words.steps.token))).child(step("3", look.small(words.steps.phone)))
     };
     let head = row().gap(12.0).items_center().child(chat_app(ChatApp::Telegram, 20.0));
-    let head = head.child(text(words.add_telegram).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text));
+    let head = head.child(text(words.add).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text));
     let toggle = move |app: &mut Atrium, _: &mut Tx| app.links.open.bots.guide = Some(!guided);
-    let guide = look.fold("bot-guide", words.guide, guided, toggle, steps);
+    let guide = look.fold("bot-guide", words.steps.create, guided, toggle, steps);
     let token = Field::new("bot-token", words.token, &open.token)
         .secret()
         .placeholder(words.token_placeholder)
         .on_edit(|app: &mut Atrium| &mut app.links.open.bots.token)
         .on_change(|app: &mut Atrium, _: &mut Tx| app.links.open.bots.problem = None)
         .on_submit(add);
-    let name = name_field("bot-name", words.name, &open.name, |app: &mut Atrium| &mut app.links.open.bots.name).placeholder(words.name_placeholder).on_submit(add);
+    let name = name_field("bot-name", words.name, &open.name, |app: &mut Atrium| &mut app.links.open.bots.name).placeholder(words.name).on_submit(add);
     let rows = [
         Row::new("bot-token", words.token).hint(words.token_hint, look.theme).wide().control(token.build(look.theme)),
-        Row::new("bot-name", words.name).hint(words.name_hint, look.theme).control(sized(look, name.build(look.theme))),
+        Row::new("bot-name", words.name).control(sized(look, name.build(look.theme))),
     ];
     let quit = |app: &mut Atrium, _: &mut Tx| {
         app.links.open.bots = Open { cards: std::mem::take(&mut app.links.open.bots.cards), ..Open::default() };
     };
-    let cancel = (!first).then(|| Button::new("bot-cancel", words.cancel).on_press(quit).build(look.theme));
-    let go = Button::new("bot-save", words.save).tone(Tone::Primary).disabled(js::trim(&open.token.text).is_empty()).on_press(add).build(look.theme);
+    let cancel = (!first).then(|| Button::new("bot-cancel", t().common.accounts.cancel).on_press(quit).build(look.theme));
+    let go = Button::new("bot-save", words.next).tone(Tone::Primary).disabled(js::trim(&open.token.text).is_empty()).on_press(add).build(look.theme);
     let problem = open.problem.map(|said| row().w_full().px(16.0).pb(12.0).child(look.error("bot-problem", said)));
     col()
         .key("bot-adding")
         .w_full()
         .role("group")
-        .label(words.add_telegram)
+        .label(words.add)
         .child(col().w_full().px(16.0).pt(16.0).pb(12.0).gap(8.0).items_start().child(head).child(guide))
         .children(look.rows(rows))
         .children(problem)
@@ -223,7 +223,7 @@ fn one(app: &Atrium, bot: &Messenger, look: Look, layer: &mut Vec<El>) -> El {
             tx.focus_when_shown(format!("bot-{id}-no"), false);
         }
     };
-    let bin = icon_button(key("remove"), words.remove, icons::remove()).tone(Tone::Danger).on_press(ask).build(look.theme).fill(rune::Color::TRANSPARENT);
+    let bin = icon_button(key("remove"), words.confirm_remove, icons::remove()).tone(Tone::Danger).on_press(ask).build(look.theme).fill(rune::Color::TRANSPARENT);
     let name = text(bot.name.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(sizes::TEXT_MD * sizes::LEADING)).color(c.text).truncate();
     let at = bot.username.as_ref().map(|username| text(format!("@{username}")).font(sizes::SMALL.lh(18.0)).color(c.text_muted).truncate());
     let head = row().w_full().px(look.side()).pt(16.0).pb(8.0).gap(12.0).items_center().child(chat_app(ChatApp::Telegram, 20.0));
@@ -303,7 +303,7 @@ fn confirming(bot: &Messenger, look: Look) -> El {
     let words = &t().automata.connections;
     let c = &look.theme.colors;
     let (kept, removed) = (bot.id.clone(), bot.id.clone());
-    let no = Button::new(format!("bot-{kept}-no"), words.cancel).on_press(move |app: &mut Atrium, _: &mut Tx| card(app, &kept).confirming = false);
+    let no = Button::new(format!("bot-{kept}-no"), t().common.accounts.cancel).on_press(move |app: &mut Atrium, _: &mut Tx| card(app, &kept).confirming = false);
     let yes = Button::new(format!("bot-{removed}-yes"), words.confirm_remove).icon(icons::remove()).tone(Tone::Danger);
     let yes = yes.on_press(move |app: &mut Atrium, tx: &mut Tx| {
         send(app, &ClientMessage::DeleteMessenger { id: removed.clone() }, tx);
@@ -325,7 +325,7 @@ fn linking(app: &Atrium, bot: &Messenger, code: &str, own: Option<&Card>, look: 
             // refused by the system: the code by hand is just below
             let _ = tx.open_url(&url);
         };
-        Button::new(format!("bot-{}-open", bot.id), (words.open)(username)).icon(icons::external_link()).tone(Tone::Primary).on_press(go).build(look.theme)
+        Button::new(format!("bot-{}-open", bot.id), format!("{} @{username}", words.open_here)).icon(icons::external_link()).tone(Tone::Primary).on_press(go).build(look.theme)
     });
     let shown = own.is_some_and(|own| own.by_hand);
     let id = bot.id.clone();
@@ -335,8 +335,8 @@ fn linking(app: &Atrium, bot: &Messenger, code: &str, own: Option<&Card>, look: 
         col().w_full().gap(8.0).child(said).child(copyable(app, &format!("bot-{}-copy", bot.id), &format!("/start {code}"), false))
     };
     step(look, c.permission)
-        .child(text(words.link_title).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).wrap())
-        .child(text(words.link_text).font(BODY).color(c.text_muted).wrap())
+        .child(text(words.link_phone).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).wrap())
+        .child(text(words.waiting_phone).font(BODY).color(c.text_muted).wrap())
         .children(open)
         .child(look.fold(&format!("bot-{}-hand", bot.id), words.by_hand, shown, toggle, by_hand))
 }
@@ -366,7 +366,7 @@ fn replacing(bot: &Messenger, own: Option<&Card>, look: Look) -> El {
         .on_edit(move |app: &mut Atrium| &mut card(app, &edited).token)
         .on_change(move |app: &mut Atrium, _: &mut Tx| card(app, &typed).wrong = false)
         .on_submit(replace.clone());
-    let go = Button::new(format!("bot-{}-replace", bot.id), words.replace).tone(Tone::Primary).disabled(js::trim(&token.text).is_empty()).on_press(replace);
+    let go = Button::new(format!("bot-{}-replace", bot.id), words.replace_token).tone(Tone::Primary).disabled(js::trim(&token.text).is_empty()).on_press(replace);
     let line = row().w_full().gap(8.0).child(row().grow(1.0).min_w(0.0).child(field.build(look.theme))).child(go.build(look.theme));
     let said = text(words.problems.token).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).wrap().role("alert");
     let body = step(look, c.error).child(said).child(line);
@@ -428,10 +428,10 @@ fn access(app: &Atrium, look: Look) -> El {
     });
     let enabled = switch("access-enabled", words.enable, url.is_some()).on_change(set).build(look.theme);
     let mut rows =
-        vec![Row::new("access-enabled", if url.is_some() { t().automata.triggers.fields.enabled } else { words.off }).hint(words.local, look.theme).beside().control(enabled)];
+        vec![Row::new("access-enabled", if url.is_some() { t().automata.triggers.fields.enabled } else { words.title }).hint(words.secret, look.theme).beside().control(enabled)];
     if let Some(url) = url {
         let config = external_mcp_config(url);
-        let values = [("url", words.url, url.to_string(), false), ("config", words.config, config, true), ("command", words.command, claude_mcp_command(url), false)];
+        let values = [("url", words.url, url.to_string(), false), ("config", "JSON", config, true), ("command", "Claude Code", claude_mcp_command(url), false)];
         rows.extend(values.map(|(id, title, value, block)| Row::new(&format!("access-{id}"), title).wide().control(copyable(app, &format!("access-{id}-copy"), &value, block))));
     }
     let body = col().w_full().role("group").label(title).child(look.title(title, false, renew)).child(look.note(words.intro));

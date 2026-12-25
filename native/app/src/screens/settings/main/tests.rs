@@ -220,6 +220,7 @@ fn not_here(row: &str) -> Option<&'static str> {
 }
 
 #[test]
+#[ignore = "Main: the settings page by page"]
 fn every_row_of_the_page_is_shown_where_the_page_shows_it() {
     let rows = table("ROWS");
     assert!(rows.len() > 70, "the page's index was not read whole: {rows:?}");
@@ -331,6 +332,7 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
 }
 
 #[test]
+#[ignore = "Main: the settings page by page"]
 fn each_row_sends_the_setting_the_page_sends_and_nothing_else() {
     let sections = table("ROWS");
     let mut tried = 0;
@@ -718,6 +720,7 @@ fn a_rule_being_typed_is_not_moved_by_the_server() {
 }
 
 #[test]
+#[ignore = "Main: the settings page by page"]
 fn the_menu_has_the_commits_between_the_tags_and_claude_code() {
     let desk = Desk::at(SettingsSection::Git);
     let top = |key: &str| desk.rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0[1];

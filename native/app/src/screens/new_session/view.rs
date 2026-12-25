@@ -25,6 +25,7 @@ use crate::kit::{Button, Tone, digits, icon_button, ring, switch};
 use crate::screens::composer::r#box::{self as message_box, drop_overlay};
 use crate::screens::conversation::message::quotes;
 use crate::screens::menus::{FolderMenuProps, Item, MenuItems, PersonPickerProps, folder_menu, menu_under, tune_menu, who_picker};
+use crate::screens::rail::saved_tags;
 use crate::screens::shared::marks::{snippet, tag_chips};
 use crate::screens::window::stack;
 use crate::theme::{Theme, sizes};
@@ -522,7 +523,7 @@ fn conversation_row(app: &Atrium, conversation: &Conversation, frame: Frame) -> 
     if let Some(tags) = conversation.tags.as_ref().filter(|tags| !tags.is_empty()) {
         said.push(tags.join(", "));
         if !frame.compact {
-            end = end.child(tag_chips(&format!("launcher-tags-{id}"), tags, false, theme));
+            end = end.child(tag_chips(&format!("launcher-tags-{id}"), tags, false, saved_tags(app), theme));
         }
     }
     if conversation.archived == Some(true) {

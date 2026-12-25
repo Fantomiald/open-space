@@ -721,9 +721,9 @@ fn an_account_claude_refuses_is_passed_over_until_it_signs_in_again() {
     let mut bench = relaying();
     bench.hears(&json!({ "t": "workerStatus", "workers": { "codex": "ready" } }));
     bench.accounts(&[main_account(), refused(work()), paid()]);
-    assert!(bench.reads(t().common.accounts.agents.relay_signed_out), "{}", bench.tree());
+    assert!(bench.reads(t().common.accounts.agents.signed_out), "{}", bench.tree());
     bench.accounts(&[main_account(), work(), paid()]);
-    assert!(!bench.reads(t().common.accounts.agents.relay_signed_out));
+    assert!(!bench.reads(t().common.accounts.agents.signed_out));
 }
 
 #[test]
@@ -758,7 +758,7 @@ fn what_happens_at_a_limit_is_chosen() {
     let mut bench = relaying();
     bench.click("account-fallback");
     assert_eq!(preferences(&bench.said()), [&json!({ "accountFallback": false })]);
-    bench.click("provider-fallback-go");
+    bench.click("provider-fallback");
     assert_eq!(preferences(&bench.said()), [&json!({ "providerFallback": true })]);
     bench.click("automata-account-trigger");
     bench.click("automata-account-item-work");

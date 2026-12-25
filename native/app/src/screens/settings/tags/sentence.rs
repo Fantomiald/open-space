@@ -1,6 +1,6 @@
 //! A rule as a sentence: "If the branch contains PROJ- → Acme + section Work".
 
-use atrium_core::protocol::{RuleAction, RuleActionKind, RuleCondition, RulePrState};
+use atrium_core::protocol::{RuleAction, RuleActionKind, RuleCondition, RulePrState, SavedTag};
 use atrium_core::words::t;
 use rune::{El, TextStyle, row, text};
 
@@ -93,8 +93,8 @@ fn pieces(when: &[RuleCondition], actions: &[RuleAction]) -> Vec<Piece> {
     pieces
 }
 
-pub fn tag(key: &str, name: &str, theme: &Theme) -> El {
-    tag_chip(key, name, tags::hue(name), theme).h(HEIGHT)
+pub fn tag(key: &str, name: &str, saved: &[SavedTag], theme: &Theme) -> El {
+    tag_chip(key, name, tags::hue(name, saved), theme).h(HEIGHT)
 }
 
 pub fn section(name: &str, theme: &Theme) -> El {
@@ -105,7 +105,7 @@ pub fn section(name: &str, theme: &Theme) -> El {
 }
 
 /// The sentence drawn, and as it is read.
-pub fn sentence(when: &[RuleCondition], actions: &[RuleAction], theme: &Theme) -> (El, String) {
+pub fn sentence(when: &[RuleCondition], actions: &[RuleAction], saved: &[SavedTag], theme: &Theme) -> (El, String) {
     let c = &theme.colors;
     let mut line = row().w_full().min_w(0.0).flex_wrap().gap(6.0).items_center();
     let mut said = vec![];
@@ -119,7 +119,7 @@ pub fn sentence(when: &[RuleCondition], actions: &[RuleAction], theme: &Theme) -
                 let value = text(words.clone()).font(TextStyle::new(sizes::TEXT_XS, sizes::REGULAR).mono()).color(c.text).truncate().shrink().min_w(0.0);
                 (row().h(HEIGHT).px(7.0).items_center().radius(sizes::RADIUS_SM).fill(c.shade_2).border(1.0, c.tint_2).max_w_full().child(value), words)
             }
-            Piece::Tag(name) => (tag(&format!("piece-{at}"), &name, theme).max_w_full(), name),
+            Piece::Tag(name) => (tag(&format!("piece-{at}"), &name, saved, theme).max_w_full(), name),
             Piece::Section(name) => (section(&name, theme), name),
         };
         line = line.child(drawn);

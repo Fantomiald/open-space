@@ -20,6 +20,7 @@ use super::{act, choose_filter, close, from_the_top, key, typed};
 use crate::kit::shown::kbd;
 use crate::kit::{Choice, digits, icon_button, segmented};
 use crate::screens::rail::mod_mark;
+use crate::screens::rail::saved_tags;
 use crate::screens::shared::marks::{machine_badge, session_pin, session_title, snippet, tag_chips};
 use crate::theme::sizes;
 use crate::{Atrium, icons};
@@ -181,7 +182,7 @@ impl Page<'_, '_> {
                 let (before, mut first) = self.session(at, session, active);
                 let tags = session.tags.as_deref().unwrap_or_default();
                 if !tags.is_empty() {
-                    first.push(tag_chips(&format!("palette-tags-{at}"), tags, false, theme));
+                    first.push(tag_chips(&format!("palette-tags-{at}"), tags, false, saved_tags(self.app), theme));
                 }
                 let since = self.since(session.state_since);
                 first.push(self.end(&since));

@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use atrium_core::protocol::{LibraryAgent, Preferences, Session, TeamMember};
+use atrium_core::protocol::{LibraryAgent, Preferences, SavedTag, Session, TeamMember};
 use atrium_core::rules::js;
 use atrium_core::rules::tags::room_tags;
 use atrium_core::state::list::labels::state_label;
@@ -161,7 +161,6 @@ fn provider_color(cli: &str, theme: &Theme) -> Color {
 pub fn provider_chip(key: &str, session: &Session, preferences: Option<&Preferences>, theme: &Theme) -> Option<El> {
     let cli = session.provider.as_deref()?;
     let name = atrium_core::state::teams::agents::agent_name(cli, preferences);
-    let said = (t().composer.composer.on_provider)(&name);
     let c = &theme.colors;
     let dot = el().size(6.0, 6.0).radius(3.0).fill(provider_color(cli, theme));
     let words = text(name.clone()).key(format!("{key}-name")).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_secondary).truncate().shrink().min_w(0.0);
@@ -179,8 +178,8 @@ pub fn provider_chip(key: &str, session: &Session, preferences: Option<&Preferen
             .border(1.0, c.tint_2)
             .shrink_by(100_000.0)
             .role("img")
-            .label(said.clone())
-            .help(said)
+            .label(name.clone())
+            .help(name)
             .child(dot)
             .child(words),
     )
@@ -216,8 +215,8 @@ fn more_chip(key: &str, count: usize, names: String, set_apart: bool, theme: &Th
 }
 
 /// Tags on one line. `short` keeps the first two of a room name tag, then "+N" with all the hidden names on hover.
-pub fn tag_chips(key: &str, tags: &[String], short: bool, theme: &Theme) -> El {
-    let hues = session_hues(tags);
+pub fn tag_chips(key: &str, tags: &[String], short: bool, saved: &[SavedTag], theme: &Theme) -> El {
+    let hues = session_hues(tags, saved);
     let (shown, more) = if short { room_tags(tags) } else { (tags, 0) };
     let mut line = row().key(key.to_owned()).gap(4.0).items_center().role("group").label(tags.join(", "));
     for (at, tag) in shown.iter().enumerate() {
@@ -251,16 +250,18 @@ fn hidden_in(widths: &[f32], more: f32, room: f32) -> usize {
 }
 
 /// Tags that fit whole on one line, then "+N". The screen keeps `hidden` and `cut_short`; `measure` receives their next values.
+#[allow(clippy::too_many_arguments)]
 pub fn fit_tags<S: 'static>(
     key: &str,
     tags: &[String],
     hidden: usize,
     cut_short: &[String],
+    saved: &[SavedTag],
     theme: &Theme,
     cx: &Cx<S>,
     measure: impl Fn(&mut S, usize, Vec<String>, &mut Tx) + 'static,
 ) -> El {
-    let hues = session_hues(tags);
+    let hues = session_hues(tags, saved);
     let widths: Vec<f32> = tags.iter().enumerate().map(|(at, tag)| cx.layout_size(&format!("{key}-measure-{at}")).map_or_else(|| estimated_tag(tag), |size| size[0])).collect();
     let more_width = cx.layout_size(&format!("{key}-measure-more")).map_or(32.0, |size| size[0]);
     let shown = tags.len().saturating_sub(hidden);

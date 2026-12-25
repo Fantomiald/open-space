@@ -11,7 +11,7 @@ use rune::{Cx, El, Key, KeyEvent, LiveRegion, TextStyle, Tx, col, row, text};
 
 use super::menu::{self, Kind};
 use super::{AccountField, account_field, keep, read, relay, sign_in_button, tell};
-use crate::kit::{Button, Choice, Field, icon_button, segmented, switch};
+use crate::kit::{Button, Field, icon_button, switch};
 use crate::screens::settings::main::look;
 use crate::screens::shared::marks::account_meter;
 use crate::theme::{Theme, sizes};
@@ -249,11 +249,10 @@ fn at_limit(app: &Atrium, size: RowLook, cx: &mut Cx<Atrium>) -> Option<El> {
     if ready {
         let words = &words.agents;
         let on = preferences.provider_fallback == Some(true);
-        let choice = segmented("provider-fallback", words.at_limit, vec![Choice::new("ask", words.ask), Choice::new("go", words.go)], Some(usize::from(on)));
-        let choice = choice.on_choose(|app: &mut Atrium, at, tx| {
-            keep(app, Preferences { provider_fallback: Some(at == 1), ..Preferences::default() }, tx);
+        let choice = switch("provider-fallback", words.at_limit, on).on_change(|app: &mut Atrium, on, tx| {
+            keep(app, Preferences { provider_fallback: Some(on), ..Preferences::default() }, tx);
         });
-        rows.push(setting("providerFallback", words.at_limit, words.at_limit_hint, choice.build(theme)).build(theme, size.phone, false));
+        rows.push(setting("providerFallback", words.at_limit, words.at_limit_hint, choice.build(theme)).beside().build(theme, size.phone, false));
     }
     if several {
         let value = preferences.automata_account.clone().unwrap_or_default();

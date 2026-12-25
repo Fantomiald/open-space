@@ -665,7 +665,7 @@ fn a_bot_with_a_bad_token_says_why_and_a_good_one_is_sent_and_forgotten() {
     assert!(!desk.reads(TOKEN));
     desk.hears(&triggers(&[bot(ONE, json!({ "linked": false, "linkCode": "abcd1234" }))], Value::Null));
     assert_eq!(desk.rt.state.links.open.bots.typed(), "", "the token is not kept");
-    assert!(desk.reads(words.link_title) && !desk.reads("abcd1234"));
+    assert!(desk.reads(words.link_phone) && !desk.reads("abcd1234"));
     desk.click(&format!("bot-{ONE}-hand"));
     assert!(desk.reads("/start abcd1234"));
 }

@@ -15,6 +15,7 @@ use super::sentence::sentence;
 use super::{Subject, cut, last_part, relative, seen};
 use crate::kit::frames::line;
 use crate::kit::{Button, Field, Opt, Tone, digits, icon_button};
+use crate::screens::rail::saved_tags;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
@@ -592,7 +593,7 @@ pub fn editor(page: &mut Page, editing: &Editing, title: &str, saves: &str) -> E
         edit(app, |editing| editing.actions.push(RuleAction { kind: RuleActionKind::Add, value: String::new() }));
     });
     let then = col().w_full().gap(8.0).child(step("2.", words.outcome)).child(then).child(row().child(add.build(theme)));
-    let (drawn, said) = sentence(&editing.when(), &editing.actions, theme);
+    let (drawn, said) = sentence(&editing.when(), &editing.actions, saved_tags(page.app), theme);
     let whole = row().key("rule-sentence").w_full().px(12.0).py(10.0).radius(sizes::RADIUS_MD).fill(c.shade_2).border(1.0, c.tint_2).role("group").label(said);
     let form = col().min_w(0.0).px(16.0).pt(14.0).pb(16.0).gap(14.0).child(when).child(then).child(whole.child(drawn.a11y_hidden()));
     let tried = preview(page, editing);

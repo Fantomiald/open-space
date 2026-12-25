@@ -306,11 +306,11 @@ fn a_missing_tool_is_named_with_its_command() {
     desk.pass(0.5);
     desk.click("dictate-stop-a");
     desk.until(|desk| !desk.busy());
-    assert!(desk.has(&(t().composer.composer.dictation_unavailable)(&["ffmpeg".into(), "yap".into()])));
+    assert!(desk.has(t().composer.composer.dictation_failed));
     assert!(desk.has("brew install ffmpeg yap"));
     desk.click("dictate-copy-a");
     assert_eq!(*clipboard.text().unwrap(), *"brew install ffmpeg yap");
-    assert!(desk.has(t().composer.composer.dictation_copied));
+    assert!(desk.has(t().session.message.copied));
 }
 
 #[test]

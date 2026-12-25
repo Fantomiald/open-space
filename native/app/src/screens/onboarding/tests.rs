@@ -486,7 +486,7 @@ fn page_sends(given: &Value) -> Value {
         const { readFileSync } = await import('node:fs');
         const [literal] = /(?<=const preferences: Preferences = )\{[\s\S]*?\n    \}(?=;)/.exec(readFileSync('src/command/Onboarding.tsx', 'utf8'));
         const known = JSON.parse(process.argv[1]);
-        for (const file of ['protocol', 'devices', 'push', 'providers', 'cache']) Object.assign(known, await import(`./shared/${file}.ts`));
+        for (const file of ['protocol', 'devices', 'push', 'providers', 'cache', 'app-preferences']) Object.assign(known, await import(`./shared/${file}.ts`));
         console.log(JSON.stringify(new Function(...Object.keys(known), `return (${literal})`)(...Object.values(known))));
     ";
     let done = std::process::Command::new("node")

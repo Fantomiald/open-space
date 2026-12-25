@@ -145,7 +145,7 @@ fn faces(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     provider_session.provider = Some("acp-long".into());
     let tags = vec!["a-very-long-tag-that-must-be-cut".to_owned(), "PDF".into(), "Urgent".into(), "Review".into()];
     let title = session_title("title", session, sizes::STRONG, theme.colors.text, desk.lit, cx);
-    let fitted = fit_tags("fit", &tags, desk.hidden, &desk.cut_short, theme, cx, |desk: &mut Desk, hidden, cut, tx| {
+    let fitted = fit_tags("fit", &tags, desk.hidden, &desk.cut_short, &[], theme, cx, |desk: &mut Desk, hidden, cut, tx| {
         if (desk.hidden, &desk.cut_short) != (hidden, &cut) {
             desk.hidden = hidden;
             desk.cut_short = cut;
@@ -166,7 +166,7 @@ fn faces(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .child(session_pin("session-pin", session, &seen, false, None, true, theme))
         .child(row().key("title-row").w(220.0).child(title))
         .children(provider_chip("provider", &provider_session, Some(&preferences), theme))
-        .child(tag_chips("tags", &tags, true, theme))
+        .child(tag_chips("tags", &tags, true, &[], theme))
         .child(row().key("fit-row").w(220.0).child(fitted))
         .child(snippet("snippet", "A😀foundZ", 3, 5, sizes::BODY, theme.colors.text, theme))
 }
@@ -238,7 +238,7 @@ fn status_marks_say_working_waiting_and_resting() {
 fn a_provider_chip_uses_the_custom_name_and_gives_way_at_220_points() {
     let bench = Bench::sized(Desk { session: session(), ..Desk::default() }, (220.0, 800.0), faces);
     let name = "a-very-long-agent-name-that-must-be-cut";
-    bench.heard("image", &(t().composer.composer.on_provider)(name));
+    bench.heard("image", name);
     let [_, _, width, _] = bench.element("provider").rect;
     assert!((36.0..=144.0).contains(&width), "{width}");
     let mut claude = session();
@@ -294,7 +294,7 @@ fn a_long_snippet_runs_on_as_one_paragraph() {
 fn tags_in(room: f32) -> Bench {
     fn page(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         let tags = ["a-very-long-tag-that-must-be-cut".to_owned(), "PDF".into(), "Urgent".into()];
-        let fitted = fit_tags("fit", &tags, desk.hidden, &desk.cut_short, &desk.theme, cx, |desk: &mut Desk, hidden, cut, tx| {
+        let fitted = fit_tags("fit", &tags, desk.hidden, &desk.cut_short, &[], &desk.theme, cx, |desk: &mut Desk, hidden, cut, tx| {
             (desk.hidden, desk.cut_short) = (hidden, cut);
             tx.instant();
         });

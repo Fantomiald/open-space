@@ -75,6 +75,7 @@ icons! {
     person "user",
     pipeline "workflow",
     lock_open "lock-open",
+    laptop "laptop",
     remove "trash-2",
     its_me "circle-user-round",
     turn_left "corner-up-left",

@@ -226,6 +226,35 @@ fn start(app: &mut Atrium, id: &str, by_keyboard: bool, tx: &mut Tx) {
     tx.request_poll();
 }
 
+/// Writes the whole text in a field.
+pub type Write = Rc<dyn Fn(&mut Atrium, String, &mut Tx)>;
+/// Changes what a field's draft keeps: given what is kept, what to keep instead.
+pub type Keep = Rc<dyn Fn(&mut Atrium, &dyn Fn(&str) -> String)>;
+
+/// What dictation writes into (`DictationField` of useDictation.ts). Part "Main: dictation in every field" gives it the
+/// fields beyond the message box.
+pub struct Field {
+    /// the id of the field, and of its dictation
+    pub id: String,
+    /// what it holds now
+    pub text: String,
+    pub write: Write,
+    /// keeps what was heard in the field's draft once the field is gone
+    pub keep: Keep,
+}
+
+/// The button of a field, and what takes its place while it listens.
+pub fn control(app: &Atrium, field: &Field, cx: &mut Cx<Atrium>) -> El {
+    view::control(app, &field.id, cx)
+}
+
+/// The shortcut in this field (`toggleDictation`): stops the dictation that runs, else starts one here. Whether it did
+/// anything.
+pub fn toggle(app: &mut Atrium, field: &Field, tx: &mut Tx) -> bool {
+    let _ = (app, field, tx);
+    false
+}
+
 /// Transcribes what is being said. Before the microphone is open there is nothing to: it is given up.
 fn stop(app: &mut Atrium, id: &str, tx: &mut Tx) {
     let now = tx.clock();

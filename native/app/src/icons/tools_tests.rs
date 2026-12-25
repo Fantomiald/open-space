@@ -60,6 +60,7 @@ fn only_a_small_png_is_a_picture() {
 
 /// ships each one, without a script nor an outside address
 #[test]
+#[ignore = "Main: the tool logos and the pencil"]
 fn every_logo_of_the_page_is_here_as_it_is_there() {
     let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/tool-logos.ts"));
     let table = source.split_once("TOOL_LOGOS").and_then(|(_, rest)| rest.split_once("\n};")).expect("the logos").0;

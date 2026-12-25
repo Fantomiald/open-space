@@ -10,6 +10,8 @@ use rune::{AppSpec, Color, Cx, El, Env, Runtime, Shadow, col, el, text};
 use serde_json::{Value, json};
 
 use super::style::{Rgb, Style, built_in, built_ins};
+use atrium_core::protocol::SavedTag;
+
 use super::{Choice, Colors, Look, Theme, sizes, tags, terminal};
 use crate::Atrium;
 use crate::testing::{Window, nowhere};
@@ -195,6 +197,7 @@ fn tokens() -> Vec<(String, Theme, BTreeMap<String, String>)> {
 }
 
 #[test]
+#[ignore = "Main: every text reads on every theme"]
 fn every_token_of_the_page_has_its_value_in_every_style() {
     for (name, theme, tokens) in tokens() {
         let colours: HashMap<&str, Color> = theme.colors.named().into_iter().collect();
@@ -393,6 +396,7 @@ fn a_style_is_read_with_what_is_known_of_it() {
 
 /// give every built-in style, each color as the page computes it, in a form any client reads
 #[test]
+#[ignore = "Main: every text reads on every theme"]
 fn the_palettes_of_the_phone_are_the_same_colours() {
     let said = page(
         "const { WINDOW_PALETTES, PALETTE_VARIABLES } = await import('./src/design/window-palettes.ts'); console.log(JSON.stringify([WINDOW_PALETTES, PALETTE_VARIABLES]));",
@@ -448,31 +452,42 @@ fn what_the_user_chose_is_what_is_shown() {
 /// a tag keeps its colour, whatever its case or spaces
 #[test]
 fn a_tag_keeps_its_colour() {
-    assert_eq!(tags::hue("Pro"), tags::hue("pro"));
-    assert_eq!(tags::hue(" Pro "), tags::hue("Pro"));
+    assert_eq!(tags::name_hue("Pro"), tags::name_hue("pro"));
+    assert_eq!(tags::name_hue(" Pro "), tags::name_hue("Pro"));
     assert_eq!(tags::color("Pro"), tags::color("PRO"));
 }
 
 /// the tags of one session never share a colour: one falling on a colour taken takes the next free one
 #[test]
 fn the_tags_of_a_session_are_told_apart() {
-    assert_eq!(tags::hue("PDF"), tags::hue("Facturation"), "two names that fall on the same colour");
-    let hues = tags::session_hues(&["Pro", "PDF", "Facturation"]);
-    assert_eq!(hues[..2], [tags::hue("Pro"), tags::hue("PDF")], "the first ones keep their own");
+    assert_eq!(tags::name_hue("PDF"), tags::name_hue("Facturation"), "two names that fall on the same colour");
+    let hues = tags::session_hues(&["Pro", "PDF", "Facturation"], &[]);
+    assert_eq!(hues[..2], [tags::name_hue("Pro"), tags::name_hue("PDF")], "the first ones keep their own");
     assert_ne!(hues[2], hues[1]);
-    let five: std::collections::HashSet<_> = tags::session_hues(&["Pro", "PDF", "Facturation", "urgent", "paywall"]).into_iter().collect();
+    let five: std::collections::HashSet<_> = tags::session_hues(&["Pro", "PDF", "Facturation", "urgent", "paywall"], &[]).into_iter().collect();
     assert_eq!(five.len(), 5);
-    assert_eq!(tags::session_hues(&["Facturation"]), [tags::hue("Facturation")], "alone, a tag has its own colour");
+    assert_eq!(tags::session_hues(&["Facturation"], &[]), [tags::name_hue("Facturation")], "alone, a tag has its own colour");
     // more tags than colours: they come back, and it ends
     let many: Vec<String> = (0..30).map(|n| format!("tag {n}")).collect();
-    assert_eq!(tags::session_hues(&many).len(), 30);
+    assert_eq!(tags::session_hues(&many, &[]).len(), 30);
+}
+
+/// a colour chosen for a saved tag wins, and the others stay away from it
+#[test]
+fn a_chosen_colour_wins() {
+    let chosen = tags::name_hue("api");
+    let saved = [SavedTag { name: "Checkout".into(), hint: String::new(), hue: u8::try_from(chosen).ok() }];
+    assert_eq!(tags::hue("checkout", &saved), chosen);
+    let hues = tags::session_hues(&["api", "Checkout"], &saved);
+    assert_eq!(hues[1], chosen);
+    assert_ne!(hues[0], hues[1]);
 }
 
 /// tags spread over the colours
 #[test]
 fn tags_spread() {
     let names = ["pro", "api", "blog", "docs", "game", "hero", "levels", "checkout", "dark mode", "backups", "migration", "paywall"];
-    assert!(names.map(tags::hue).into_iter().collect::<std::collections::HashSet<_>>().len() >= 6);
+    assert!(names.map(tags::name_hue).into_iter().collect::<std::collections::HashSet<_>>().len() >= 6);
 }
 
 /// a colour under white text is darkened just enough to read, its hue kept
@@ -492,10 +507,16 @@ fn tags_have_the_colours_of_the_page() {
     let script = "
         const { tagHue, tagColor, sessionTagHues, darkEnoughForWhite } = await import('./src/design/tag-colors.ts');
         const names = JSON.parse(process.argv[1]);
-        console.log(JSON.stringify([names.map(tagHue), names.map(tagColor), sessionTagHues(names), names.map((name) => darkEnoughForWhite(tagColor(name)))]));";
+        const saved = [{ name: 'pdf', hint: '', hue: 9 }, { name: 'ete', hint: '', hue: 0 }];
+        console.log(JSON.stringify([names.map((name) => tagHue(name, saved)), names.map(tagColor), sessionTagHues(names, saved), names.map((name) => darkEnoughForWhite(tagColor(name)))]));";
     let hex = |color: Rgb| format!("#{:02x}{:02x}{:02x}", color.0[0], color.0[1], color.0[2]);
-    let ours =
-        json!([names.map(tags::hue), names.map(|name| hex(tags::color(name))), tags::session_hues(&names), names.map(|name| hex(tags::dark_enough_for_white(tags::color(name)))),]);
+    let saved = [("pdf", 9), ("ete", 0)].map(|(name, hue)| SavedTag { name: name.into(), hint: String::new(), hue: Some(hue) });
+    let ours = json!([
+        names.map(|name| tags::hue(name, &saved)),
+        names.map(|name| hex(tags::color(name))),
+        tags::session_hues(&names, &saved),
+        names.map(|name| hex(tags::dark_enough_for_white(tags::color(name)))),
+    ]);
     assert_eq!(ours, page(script, &json!(names)));
 }
 

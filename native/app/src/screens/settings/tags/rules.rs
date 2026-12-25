@@ -12,6 +12,7 @@ use super::sentence::{section, sentence, tag};
 use super::{Kept, Subject, Template, change, kept, leave, relative, seen, subjects};
 use crate::kit::frames::line;
 use crate::kit::{Button, Opt, Tone, digits, icon_button, over, ring, select, switch};
+use crate::screens::rail::saved_tags;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
@@ -71,7 +72,7 @@ pub fn keep(app: &mut Atrium, tx: &mut Tx, actions: &[RuleAction], edit: impl Fn
         edit(kept);
         for action in actions.iter().filter(|action| action.kind == RuleActionKind::Add) {
             if kept.tags.len() < MAX_SAVED_TAGS && !is_saved_tag(&kept.tags, &action.value) {
-                kept.tags.push(SavedTag { name: action.value.clone(), hint: String::new() });
+                kept.tags.push(SavedTag { name: action.value.clone(), hint: String::new(), hue: None });
             }
         }
     });
@@ -152,7 +153,7 @@ fn template(page: &mut Page, template: &Template) -> El {
     });
     let rows = status_rows(template.sections);
     let lines = rows.iter().enumerate().map(|(at, rule)| {
-        let (drawn, said) = sentence(&rule.when, &rule.actions, theme);
+        let (drawn, said) = sentence(&rule.when, &rule.actions, saved_tags(page.app), theme);
         let rank = row().w(RANK).child(digits(page.small((at + 1).to_string())));
         row().w_full().gap(6.0).items_center().role("group").label(said).child(rank).child(row().grow(1.0).min_w(0.0).child(drawn.a11y_hidden()))
     });
@@ -213,7 +214,7 @@ fn rule_row(page: &Page, rule: &TagRule, rank: Option<usize>, off: bool, hits: u
     let words = &t().settings.rules;
     let key = format!("rule-{}", rule.id);
     let on = switch(format!("{key}-on"), words.toggle, rule.on).on_change(move |app: &mut Atrium, on, tx| change(app, tx, |kept| toggle(kept, on))).build(theme);
-    let (drawn, said) = sentence(&rule.when, &rule.actions, theme);
+    let (drawn, said) = sentence(&rule.when, &rule.actions, saved_tags(page.app), theme);
     let drawn = row().key(key.clone()).w_full().min_w(0.0).radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).child(drawn);
     let drawn = if off { drawn.opacity(0.45) } else { drawn };
     let at = if rank.is_some() { At::Row(rule.id.clone()) } else { At::Rule(rule.id.clone()) };
@@ -326,7 +327,9 @@ fn columns(page: &Page, group: &StatusGroup, in_row: &[Vec<&Subject>]) -> El {
     let cards = group.rows.iter().zip(in_row).map(|(each, sessions)| {
         let named = |kind: RuleActionKind| each.actions.iter().find(|action| action.kind == kind);
         let (put, filed) = (named(RuleActionKind::Add), named(RuleActionKind::Section));
-        let name = put.map(|put| tag(&format!("column-{}", each.id), &put.value, page.theme).shrink()).or_else(|| filed.map(|filed| section(&filed.value, page.theme).shrink()));
+        let name = put
+            .map(|put| tag(&format!("column-{}", each.id), &put.value, saved_tags(page.app), page.theme).shrink())
+            .or_else(|| filed.map(|filed| section(&filed.value, page.theme).shrink()));
         let count = digits(page.small(sessions.len().to_string()));
         let head = row().w_full().pb(4.0).gap(6.0).items_center().children(name).child(el().grow(1.0)).child(count);
         let also = put.and(filed).map(|filed| text((words.and_section)(&filed.value)).font(sizes::CAPTION).color(c.text_muted).truncate());

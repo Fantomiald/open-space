@@ -139,7 +139,8 @@ fn offers(tags: &[String], suggested: Option<&str>, saved: &[SavedTag], query: &
     offers
 }
 
-fn saved(app: &Atrium) -> &[SavedTag] {
+/// The tags the user saved, whose chosen colours win.
+pub fn saved(app: &Atrium) -> &[SavedTag] {
     app.state.store.preferences().and_then(|preferences| preferences.saved_tags.as_deref()).unwrap_or_default()
 }
 
@@ -173,7 +174,7 @@ fn pick(app: &mut Atrium, offer: &Offer, tx: &mut Tx) {
 fn keep_tag(app: &mut Atrium, name: &str, tx: &mut Tx) {
     let saved = saved(app);
     if saved.len() < MAX_SAVED_TAGS && !is_saved_tag(saved, name) {
-        let all = saved.iter().cloned().chain([SavedTag { name: name.to_owned(), hint: String::new() }]).collect();
+        let all = saved.iter().cloned().chain([SavedTag { name: name.to_owned(), hint: String::new(), hue: None }]).collect();
         keep(app, Preferences { saved_tags: Some(all), ..Preferences::default() }, tx);
     }
     tx.focus("tag-pick-search", false);
@@ -351,7 +352,7 @@ pub fn session_tags(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
-    let hues = tags::session_hues(tags);
+    let hues = tags::session_hues(tags, saved(app));
     let width = cx.layout_size(&format!("s-{id}")).map_or(f32::INFINITY, |[width, _]| width);
     let edited = app.rail.tags.field.as_ref().filter(|(of, tag, _)| of == id && tags.contains(tag));
     // in a narrow head the first tag alone, in a very narrow one none: how many there are says the rest
@@ -405,7 +406,7 @@ pub(super) fn pile_overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
-    let hues = tags::session_hues(tags);
+    let hues = tags::session_hues(tags, saved(app));
     let line = |at: usize, tag: &String| {
         let of = || (id.to_owned(), tag.clone());
         let (edits, removes) = (of(), of());
@@ -439,7 +440,7 @@ struct Line<'a> {
 }
 
 impl Line<'_> {
-    fn build(self, theme: &Theme) -> El {
+    fn build(self, saved: &[SavedTag], theme: &Theme) -> El {
         let c = &theme.colors;
         let words = &t().session.detail;
         let Self { offer, index, active, ticked, digit, full } = self;
@@ -453,7 +454,7 @@ impl Line<'_> {
         } else {
             let tick = row().size(16.0, 16.0).center().radius(sizes::RADIUS_XS);
             let tick = if ticked { tick.fill(c.accent).child(icons::sized(icons::check(), sizes::ICON_SM).color(c.accent_text)) } else { tick.border(1.5, c.tint_4) };
-            body = body.child(tick).child(dot(tags::hue(&offer.name), theme));
+            body = body.child(tick).child(dot(tags::hue(&offer.name, saved), theme));
         }
         let name = text(said.clone()).font(sizes::SMALL).color(if create { c.text_secondary } else { c.text }).truncate().grow(1.0).min_w(0.0);
         body = body.child(name).children(digit.map(|digit| kbd(&digit.to_string(), false, theme)));
@@ -535,7 +536,8 @@ pub fn tag_editor(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
             });
         }
         let digit = saved.iter().position(|tag| offer.kind == Kind::Saved && tag.name == offer.name).map(|at| at + 1).filter(|digit| bare && *digit <= 9);
-        list = list.child(Line { offer, index, active: index == active, ticked: has_tag(tagged.tags, &offer.name), digit, full: saved.len() >= MAX_SAVED_TAGS }.build(theme));
+        list =
+            list.child(Line { offer, index, active: index == active, ticked: has_tag(tagged.tags, &offer.name), digit, full: saved.len() >= MAX_SAVED_TAGS }.build(saved, theme));
     }
 
     let manage = row().key("tag-pick-manage").h(sizes::HEIGHT).px(8.0).items_center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer);

@@ -1,5 +1,6 @@
 //! The side of the system: a file a subject.
 
+pub mod awake;
 pub mod background;
 pub mod claude_pages;
 pub mod files;

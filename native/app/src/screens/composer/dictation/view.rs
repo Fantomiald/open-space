@@ -51,7 +51,8 @@ fn microphone(id: &str, under: bool, theme: &Theme) -> El {
     let icon = icons::sized(icons::mic(), sizes::ICON_MD).color(c.text_muted).group_color(c.text);
     let face = row().size(sizes::HEIGHT, sizes::HEIGHT).items_center().justify_center().radius(sizes::RADIUS_MD).hover_group().hover_fill(c.tint_2).cursor(Cursor::Pointer);
     let face = ring(face.child(icon), theme).key(format!("dictate-{id}")).on_pressing_change(move |app: &mut Atrium, on, tx: &mut Tx| pressing(app, &down, on, tx));
-    let face = if under { face.absolute(0.0, 0.0).opacity(0.0).a11y_hidden() } else { face.help(words.dictate_hint) };
+    // the keys come with the shortcut (part "Main: dictation in every field")
+    let face = if under { face.absolute(0.0, 0.0).opacity(0.0).a11y_hidden() } else { face.help((words.dictate_hint)("").replace("  ", " ")) };
     headless::Button::new(face).label(words.dictate).on_press(move |app: &mut Atrium, tx: &mut Tx| pressed(app, &press, tx)).build()
 }
 
@@ -126,7 +127,7 @@ pub(super) fn note(app: &Atrium, id: &str) -> El {
         Note::Denied => (icons::mic_off(), c.permission, words.dictation_denied.to_owned(), words.dictation_denied_help),
         Note::Failed(_) => (icons::failed(), c.error, words.dictation_failed.to_owned(), ""),
         Note::Empty => (icons::mic(), c.permission, words.dictation_empty.to_owned(), words.dictation_empty_help),
-        Note::Missing(missing) => (icons::alert(), c.error, (words.dictation_unavailable)(missing), words.dictation_on_mac),
+        Note::Missing(_) => (icons::alert(), c.error, words.dictation_failed.to_owned(), ""),
     };
     let more = if command.is_empty() {
         text(detail).font(sizes::BODY).color(c.text_muted)
@@ -135,7 +136,8 @@ pub(super) fn note(app: &Atrium, id: &str) -> El {
     };
     let title = text(title).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text).nowrap();
     let said = row().key("said").grow(1.0).min_w(0.0).gap(6.0).items_baseline().child(title);
-    let said = if detail.is_empty() { said } else { said.child(more.truncate().shrink().min_w(0.0)).help(format!("{detail} {command}").trim_end().to_owned()) };
+    let detail = format!("{detail} {command}");
+    let said = if detail.trim().is_empty() { said } else { said.child(more.truncate().shrink().min_w(0.0)).help(detail.trim().to_owned()) };
     let act = match note {
         Note::Failed(_) => {
             let id = id.to_owned();
@@ -144,7 +146,8 @@ pub(super) fn note(app: &Atrium, id: &str) -> El {
         }
         Note::Missing(_) => {
             let id = id.to_owned();
-            let (name, icon) = if one.copied { (words.dictation_copied, icons::check()) } else { (words.dictation_copy, icons::copy()) };
+            let copy = &t().session.message;
+            let (name, icon) = if one.copied { (copy.copied, icons::check()) } else { (copy.copy, icons::copy()) };
             Some(Button::new(format!("dictate-copy-{id}"), name).icon(icon).on_press(move |_: &mut Atrium, tx: &mut Tx| {
                 let id = id.clone();
                 tx.copy_then(command.clone(), move |app: &mut Atrium, copied, tx| {
@@ -152,7 +155,7 @@ pub(super) fn note(app: &Atrium, id: &str) -> El {
                         && let Some(one) = app.dictation.boxes.get_mut(&id)
                     {
                         one.copied = true;
-                        tx.announce(t().composer.composer.dictation_copied, LiveRegion::Polite);
+                        tx.announce(t().session.message.copied, LiveRegion::Polite);
                     }
                 });
             }))

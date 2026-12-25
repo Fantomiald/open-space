@@ -18,7 +18,7 @@ use rune_kit::headless;
 
 use super::{actions, badge, command_error, hold, make_default, muted, now, preferences, set, stack, status, tag};
 use crate::kit::frames::line;
-use crate::kit::{Button, Choice, Dialog, Field, Opt, Popover, Tone, icon_button, over, segmented, select, switch};
+use crate::kit::{Button, Dialog, Field, Opt, Popover, Tone, icon_button, over, select, switch};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::account_meter;
 use crate::theme::{Theme, sizes};
@@ -471,9 +471,8 @@ pub fn limit_row(app: &Atrium) -> Option<El> {
         return None;
     }
     let go = known.provider_fallback == Some(true);
-    let choices = vec![Choice::new("ask", words.ask), Choice::new("go", words.go)];
-    let choice = segmented("agent-limit", words.at_limit, choices, Some(usize::from(go))).on_choose(|app: &mut Atrium, at, tx| {
-        set(app, Preferences { provider_fallback: Some(at == 1), ..Preferences::default() }, tx);
+    let choice = switch("agent-limit", words.at_limit, go).on_change(|app: &mut Atrium, on, tx| {
+        set(app, Preferences { provider_fallback: Some(on), ..Preferences::default() }, tx);
     });
     Some(setting("setting-providerFallback", words.at_limit, words.at_limit_hint, choice.build(theme), theme))
 }
@@ -583,16 +582,12 @@ pub fn image_section(app: &Atrium) -> El {
     let who = Popover::new("agent-images-menu", words.who, button, open).on_close(|app: &mut Atrium, _| app.agents.images = false).content(menu).build(theme, &mut layer);
 
     let fixed = chosen == "auto" || chosen == "off";
-    let on = if fixed { chosen == "auto" } else { known.image_relay != Some(false) };
-    let relay = switch("agent-images-relay", words.relay, on).disabled(fixed).on_change(|app: &mut Atrium, on, tx| {
+    let relay = switch("agent-images-relay", words.relay, known.image_relay != Some(false)).on_change(|app: &mut Atrium, on, tx| {
         set(app, Preferences { image_relay: Some(on), ..Preferences::default() }, tx);
     });
-    let hint = match chosen {
-        "off" => words.relay_off,
-        "auto" => words.relay_auto,
-        _ => words.relay_hint,
-    };
-    let rows = vec![setting("setting-imageAgent", words.who, words.who_hint, who, theme), setting("setting-imageRelay", words.relay, hint, relay.build(theme), theme)];
+    let mut rows = vec![setting("setting-imageAgent", words.who, words.who_hint, who, theme)];
+    // automatic always hands over, and with none there is nothing to
+    rows.extend((!fixed).then(|| setting("setting-imageRelay", words.relay, words.relay_hint, relay.build(theme), theme)));
     over(group("agents-images", words.title, rows, theme), layer)
 }
 

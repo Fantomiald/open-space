@@ -247,7 +247,7 @@ fn a_name_changed_elsewhere_is_not_written_back() {
 fn who_draws_the_images_and_who_goes_on_at_a_limit() {
     let mut bench = Bench::accounts(&json!({ "imageAgent": "auto", "imageRelay": true }));
     let words = &t().common.accounts.agents;
-    bench.click("agent-limit-go");
+    bench.click("agent-limit");
     assert_eq!(bench.asked(), [json!({ "providerFallback": true })]);
     bench.click("agent-images");
     assert!(bench.reads(words.images.not_found), "OpenCode is not there");
@@ -257,9 +257,9 @@ fn who_draws_the_images_and_who_goes_on_at_a_limit() {
     bench.click("agent-images-codex");
     assert_eq!(bench.asked(), [json!({ "imageAgent": "codex" })]);
     assert!(!bench.there("agent-images-codex"), "picked: it closes");
-    bench.click("agent-images-relay");
-    assert_eq!(bench.asked(), Vec::<Value>::new(), "always so in automatic");
+    assert!(!bench.there("agent-images-relay"), "always so in automatic");
     bench.hears(&json!({ "t": "preferences", "preferences": { "imageAgent": "codex", "imageRelay": true } }));
+    assert!(bench.there("agent-images-relay"));
     bench.click("agent-images-relay");
     assert_eq!(bench.asked(), [json!({ "imageRelay": false })]);
 }

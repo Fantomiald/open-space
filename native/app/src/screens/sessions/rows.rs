@@ -22,6 +22,7 @@ use crate::icons;
 use crate::kit::{digits, icon_button};
 use crate::screens::branches;
 use crate::screens::menus::context_menu;
+use crate::screens::rail::saved_tags;
 use crate::screens::sessions::naming::Named;
 use crate::screens::shared::marks::{cache_dot, can_set, fit_tags, machine_badge, machine_offline, provider_chip, pull_request_mark, session_pin, session_title, status_pin};
 use crate::theme::{Theme, sizes};
@@ -102,7 +103,7 @@ fn fitted(app: &Atrium, key: &str, session: &Session, run: Option<&str>, resting
     let tags = (!resting && !tags.is_empty()).then(|| {
         let (hidden, cut) = app.sessions.fits.get(key).cloned().unwrap_or_default();
         let owner = key.to_owned();
-        fit_tags(&format!("{key}-tags"), &tags, hidden.min(tags.len().saturating_sub(1)), &cut, theme, cx, move |app: &mut Atrium, hidden, cut, _| {
+        fit_tags(&format!("{key}-tags"), &tags, hidden.min(tags.len().saturating_sub(1)), &cut, saved_tags(app), theme, cx, move |app: &mut Atrium, hidden, cut, _| {
             app.sessions.fits.insert(owner.clone(), (hidden, cut));
         })
     });
@@ -465,7 +466,7 @@ fn answers(app: &Atrium, line: &Line, session: &Session, two: bool) -> Option<El
         let key = part_key(&line.key, at + 1);
         let name = text(option.label.clone()).font(sizes::LABEL).color(c.text_secondary).group_color(c.text).truncate().shrink().min_w(0.0);
         let button = row().key(key).w_fit().max_w(160.0).h(22.0).px(8.0).items_center().radius(sizes::RADIUS_SM).fill(c.tint_1).hover_fill(c.tint_2).hover_group();
-        let button = button.box_shadow(edge(c.tint_2)).cursor(Cursor::Pointer).help((t().focus.quick_answer)(&option.label)).child(name);
+        let button = button.box_shadow(edge(c.tint_2)).cursor(Cursor::Pointer).help(option.label.clone()).child(name);
         let press = move |app: &mut Atrium, tx: &mut Tx| super::answer(app, &id, &request, &label, tx);
         let button = headless::Button::new(button).label(option.label.clone()).on_press(press).build().focusable(false);
         choices = choices.child(ringed(button, app, &line.key, at + 1, 2.0));

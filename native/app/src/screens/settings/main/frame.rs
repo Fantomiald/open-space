@@ -33,10 +33,12 @@ pub const SCROLLER: &str = "settings-page";
 
 /// The menu, by group.
 const MENU: [(Option<&str>, &[SettingsSection]); 4] = {
-    use SettingsSection::{About, Accounts, Claude, Connections, Devices, Folders, General, Git, Keys, Logs, Office, Sessions, Shortcuts, Tags, Usage};
+    use SettingsSection::{
+        About, Accounts, Browser, Claude, Connections, Devices, Folders, General, Git, Keys, Logs, Office, Sessions, Shortcuts, Snippets, Tags, Usage, Worktrees,
+    };
     [
         (None, &[General, Office, Shortcuts]),
-        (Some("sessions"), &[Sessions, Tags, Git, Claude, Folders]),
+        (Some("sessions"), &[Sessions, Claude, Browser, Snippets, Tags, Folders, Worktrees, Git]),
         (Some("access"), &[Accounts, Keys, Devices, Connections]),
         (Some("follow"), &[Usage, Logs, About]),
     ]
@@ -80,15 +82,14 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
             ("openSessions", &["sessionLayout", "tabsBySection", "quietTabs", "restoreTabs"]),
             ("appearance", &["windowStyle", "threadFont", "terminalThread", "aquarium", "reduceMotion"]),
         ],
-        S::Connections => &[("automata", &["automata", "automataPaused", "runPermissionMinutes", "hooksAddress", "automataFolder"]), ("phone", &["phoneAccess", "tailscaleTrust"])],
+        S::Connections => &[("automata", &["automata", "automataPaused", "runPermissionMinutes", "hooksAddress", "automataFolder"]), ("phone", &["tailscaleTrust"])],
         S::About => &[("appearance", &["version", "claude", "links", "star"])],
         _ => &[],
     }
 }
 
-/// The rows of the search that no window of a computer shows: what is about a linked phone, the page's advice to install
-/// the app (this is the app), and one the page has no row for either.
-const NOT_HERE: [&str; 3] = ["pushPhone", "dockApp", "account"];
+/// The rows of the search that no window of a computer shows: what is about a linked phone.
+const NOT_HERE: [&str; 1] = ["pushPhone"];
 
 fn icon_of(section: SettingsSection) -> El {
     use SettingsSection as S;
@@ -108,6 +109,9 @@ fn icon_of(section: SettingsSection) -> El {
         S::Shortcuts => icons::keyboard(),
         S::Logs => icons::logs(),
         S::About => icons::info(),
+        S::Browser => icons::globe(),
+        S::Snippets => icons::notes(),
+        S::Worktrees => icons::folder_open(),
     }
 }
 
