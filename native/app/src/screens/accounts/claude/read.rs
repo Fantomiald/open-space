@@ -39,6 +39,12 @@ pub fn stored(id: &str) -> &str {
     if id.is_empty() { "main" } else { id }
 }
 
+/// Why it cannot answer, in the words of its place in a list; none while it can.
+pub fn signed_out(account: &AccountInfo) -> Option<&'static str> {
+    let words = &t().common.accounts;
+    account.needs_sign_in().then_some(if account.expired { words.expired } else { words.signed_out })
+}
+
 /// Signed in as another email than the one it had.
 pub fn moved(account: &AccountInfo) -> bool {
     let email = |email: &Option<String>| email.as_deref().filter(|email| !email.is_empty()).map(str::to_lowercase);

@@ -415,6 +415,12 @@ fn asks_about_a_limit_first() {
     assert_eq!(notice_shown(&NoticeFacts { limit: true, blocked: true, ..quiet() }), Some(Notice::Limit));
 }
 
+/// asks to sign in again before anything else, even over a limit or a waiting permission
+#[test]
+fn asks_to_sign_in_again_first() {
+    assert_eq!(notice_shown(&NoticeFacts { signed_out: true, limit: true, blocked: true, ..quiet() }), Some(Notice::SignedOut));
+}
+
 /// shows nothing else while a session waits for a permission or an answer
 #[test]
 fn shows_nothing_over_a_permission() {

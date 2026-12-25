@@ -26,6 +26,11 @@ pub(super) fn clock() -> Instant {
     CLOCK.get()
 }
 
+thread_local! {
+    /// the session that shows, none for both
+    static SHOWN: Cell<Option<&'static str>> = const { Cell::new(None) };
+}
+
 const KEY: &str = "sk-made-up-1234567890";
 
 fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
@@ -33,8 +38,13 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         .w_full()
         .h_full()
         .gap(8.0)
-        .child(col().key("s-a").w_full().child(Questions::of(app, "a", cx)))
-        .child(col().key("s-b").w_full().child(Questions::of(app, "b", cx)))
+        .children(
+            ["a", "b"]
+                .into_iter()
+                .filter(|id| SHOWN.get().is_none_or(|shown| shown == *id))
+                .map(|id| col().key(format!("s-{id}")).w_full().child(Questions::of(app, id, cx)))
+                .collect::<Vec<_>>(),
+        )
         .child(secret_rows(app, "mod", cx))
 }
 
@@ -596,6 +606,18 @@ fn at_a_limit_the_sessions_ticked_go_on_with_who_is_chosen() {
 }
 
 #[test]
+fn an_account_claude_refuses_takes_over_no_session_at_a_limit() {
+    let mut bench = limited("away", json!({}));
+    let account = |id: &str, name: &str, expired: bool| json!({ "id": id, "name": name, "loggedIn": true, "expired": expired });
+    bench.says(json!({ "t": "accounts", "accounts": [account("two", "Second", false), account("three", "Third", true)] }));
+    assert!(bench.has("complementary", "Third is signed out") && !bench.has("complementary", "Claude hit its limit"), "one card at a time");
+    bench.press("button", "Later");
+    assert!(bench.has("complementary", "Claude hit its limit") && bench.has("button", "Second") && !bench.has("button", "Third"));
+    bench.says(json!({ "t": "accounts", "accounts": [account("two", "Second", false), account("three", "Third", false)] }));
+    assert!(bench.has("button", "Third"));
+}
+
+#[test]
 fn once_the_limit_resets_they_go_back_or_stay() {
     let mut bench = limited("back", json!({ "agent": "codex" }));
     assert!(bench.has("complementary", "Codex is back") && bench.reads("2 sessions go on with Claude."));
@@ -639,6 +661,41 @@ fn what_was_typed_and_chosen_outlives_a_cut_with_the_server() {
     assert_eq!(answers[0]["entries"], json!([{ "name": "TOKEN", "value": "hunter2" }]));
     assert_eq!(answers[0].get("stored"), None);
     assert_eq!(answers[1]["answers"], json!({ "Which one?": "Blue" }));
+}
+
+#[test]
+fn answers_begun_are_there_when_the_user_comes_back_and_forgotten_once_given() {
+    let list = [question("Colour?", "Colour", &["Red", "Blue"], false), question("Sizes?", "Sizes", &["S", "M"], true), question("Name?", "Name", &["Ada"], false)];
+    let asks = session("a", &[questions("q1", &list)]);
+    SHOWN.set(Some("a"));
+    let mut bench = Bench::asked_by(&[asks.clone(), session("b", &[])]);
+    bench.press("button", "Blue");
+    bench.pass(0.3);
+    bench.press("button", "M");
+    bench.click("ask-a-other");
+    bench.types("XL");
+    SHOWN.set(Some("b"));
+    bench.pass(1.0);
+    assert!(!bench.reads("Sizes?"));
+    // it says something meanwhile, and the server is cut and back
+    bench.told(with(asks.clone(), json!({ "title": "Renamed" })));
+    bench.says(json!({ "t": "hello", "sessions": [asks.clone(), session("b", &[])], "preferences": { "language": "en" } }));
+    SHOWN.set(Some("a"));
+    bench.draw();
+    bench.pass(0.5);
+    assert!(bench.reads("Sizes?") && bench.reads("2 of 3") && bench.reads("XL"), "where they were: {}", bench.tree());
+    bench.press("tab", "Send");
+    assert!(bench.reads("Blue") && bench.reads("M, XL") && bench.reads("1 question still unanswered"), "{}", bench.tree());
+    assert!(bench.answered().is_empty(), "nothing leaves by itself");
+    bench.press("tab", "Name");
+    bench.press("button", "Ada");
+    bench.pass(0.3);
+    bench.press("button", "Send answers");
+    assert_eq!(bench.answered()[0]["answers"], json!({ "Colour?": "Blue", "Sizes?": "M, XL", "Name?": "Ada" }));
+    bench.told(session("a", &[]));
+    bench.told(session("a", &[questions("q2", &list)]));
+    bench.pass(0.5);
+    assert!(bench.reads("1 of 3") && !bench.reads("XL"), "another request starts anew");
 }
 
 #[test]

@@ -678,8 +678,14 @@ impl Panel<'_> {
             };
             let mut menu = MenuItems::new(words.runs_on).group_label(words.runs_on).item(row(words.runs_on_pipeline.to_owned(), String::new()));
             for account in app.state.accounts.accounts() {
-                let about = if account.claude.logged_in { account.claude.email.clone().unwrap_or_default() } else { t().common.accounts.signed_out.to_owned() };
-                let mut item = row(account_name(account), stored(account)).disabled(!account.claude.logged_in);
+                let about = if account.expired {
+                    t().common.accounts.expired.to_owned()
+                } else if account.claude.logged_in {
+                    account.claude.email.clone().unwrap_or_default()
+                } else {
+                    t().common.accounts.signed_out.to_owned()
+                };
+                let mut item = row(account_name(account), stored(account)).disabled(account.needs_sign_in());
                 if !about.is_empty() {
                     item = item.description(about);
                 }

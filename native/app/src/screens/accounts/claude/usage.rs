@@ -131,7 +131,7 @@ fn account_row(account: &AccountInfo, checked: bool, now: f64, theme: &Theme) ->
         badge: read::account_badge(account, 24.0, theme),
         choice: Choice::Account(account.id.clone()),
         checked,
-        disabled: !account.claude.logged_in,
+        disabled: account.needs_sign_in(),
         uncounted: None,
         said: String::new(),
         meta: menu::known(account),
@@ -161,8 +161,8 @@ fn account_row(account: &AccountInfo, checked: bool, now: f64, theme: &Theme) ->
         }
         return row;
     }
-    if row.disabled {
-        (row.note, row.hint) = (Some(words.signed_out.to_owned()), Some(words.sign_in_hint));
+    if let Some(why) = read::signed_out(account) {
+        (row.note, row.hint) = (Some(why.to_owned()), Some(words.sign_in_hint));
         return row;
     }
     if let Some(quota) = &account.quota {

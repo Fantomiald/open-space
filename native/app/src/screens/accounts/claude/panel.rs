@@ -10,7 +10,7 @@ use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, LiveRegion, TextStyle, Tx, col, row, text};
 
 use super::menu::{self, Kind};
-use super::{AccountField, account_field, keep, read, relay, tell};
+use super::{AccountField, account_field, keep, read, relay, sign_in_button, tell};
 use crate::kit::{Button, Choice, Field, icon_button, segmented, switch};
 use crate::screens::settings::main::look;
 use crate::screens::shared::marks::account_meter;
@@ -101,9 +101,10 @@ fn account_row(app: &Atrium, account: &AccountInfo, size: RowLook, cx: &mut Cx<A
     let key = row_key(&account.id);
     let name = read::name(account);
     let known = &account.claude;
-    let usage = if account.api.is_none() { read::usage_of(account, read::now()) } else { None };
+    let signed_out = account.api.is_none() && account.needs_sign_in();
+    let usage = if account.api.is_none() && !signed_out { read::usage_of(account, read::now()) } else { None };
 
-    let sessions = app.state.sessions().iter().filter(|session| session.account.as_deref().unwrap_or_default() == account.id).count();
+    let sessions = app.state.sessions().iter().filter(|session| session.machine.is_none() && session.account.as_deref().unwrap_or_default() == account.id).count();
     let sessions = (sessions > 0).then(|| (words.sessions)(sessions as f64));
     let hint: Vec<String> = match &account.api {
         Some(api) => {
@@ -111,6 +112,7 @@ fn account_row(app: &Atrium, account: &AccountInfo, size: RowLook, cx: &mut Cx<A
             [if known.logged_in { words.kinds.api } else { words.no_key }, paid].map(str::to_owned).into_iter().chain(sessions).collect()
         }
         None if known.busy == Some(LoginStep::Login) => vec![words.signing_in.to_owned()],
+        None if account.expired => known.email.clone().filter(|email| !email.is_empty()).into_iter().chain([words.expired_hint.to_owned()]).collect(),
         None if known.logged_in => {
             let plan = known.plan.as_deref().filter(|plan| !plan.is_empty()).map(|plan| (words.plan)(&capitalized(plan)));
             plan.into_iter().chain(known.email.clone().filter(|email| !email.is_empty())).chain(sessions).collect()
@@ -131,12 +133,16 @@ fn account_row(app: &Atrium, account: &AccountInfo, size: RowLook, cx: &mut Cx<A
             chip.child(text(provider).font(sizes::LABEL).color(c.text_muted).truncate())
         }));
         tags.extend((is_default(app, &account.id) && known.logged_in).then(|| tag(words.is_default, false, theme)));
+        tags.extend(account.expired.then(|| tag(words.expired, true, theme)));
         let near = usage.is_some_and(|(five, longer)| five.unwrap_or(0.0).max(longer.unwrap_or(0.0)) >= 90.0);
         tags.extend(near.then(|| tag(words.near_limit, true, theme)));
         said(&key, name, false, tags, &hint, more, theme)
     };
 
-    let meters = if let Some(api) = &account.api {
+    let meters = if signed_out {
+        let button = sign_in_button(app, &account.id, &format!("{key}-sign-in"), true, cx);
+        Some(if size.narrow { row().w_full().child(button) } else { row().w_full().justify_end().child(button) })
+    } else if let Some(api) = &account.api {
         let used = (api.budget > 0.0).then(|| js::round(account.spent.unwrap_or(0.0) / api.budget * 100.0).min(100.0));
         Some(account_meter(&format!("{key}-spent"), &amount_text(account), used, used.is_none().then_some(""), false, theme))
     } else if let Some((five, longer)) = usage {
@@ -144,7 +150,7 @@ fn account_row(app: &Atrium, account: &AccountInfo, size: RowLook, cx: &mut Cx<A
         let five = half(account_meter(&format!("{key}-five"), words.five_hour, five, None, false, theme));
         Some(row().w_full().gap(16.0).child(five).child(half(account_meter(&format!("{key}-week"), words.week, longer, None, true, theme))))
     } else {
-        known.logged_in.then(|| text(words.no_usage).font(sizes::SMALL).color(c.text_faint).wrap())
+        Some(text(words.no_usage).font(sizes::SMALL).color(c.text_faint).wrap())
     };
 
     let trigger = format!("{key}-more");

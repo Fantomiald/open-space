@@ -138,7 +138,7 @@ fn line(app: &Atrium, order: &Order, relay: &str, used: bool, look: RowLook) -> 
     let account = account_of(app, relay);
     let status = app.state.store.home(None).worker_status.get(relay);
     let (name, badge, missing) = match account {
-        Some(account) => (read::name(account).to_owned(), read::account_badge(account, 36.0, theme), !account.claude.logged_in),
+        Some(account) => (read::name(account).to_owned(), read::account_badge(account, 36.0, theme), account.needs_sign_in()),
         None => {
             let missing = status != Some(&WorkerSignIn::Ready);
             (agent_name(relay, preferences), read::cli_badge(relay, missing, 36.0, theme), missing)

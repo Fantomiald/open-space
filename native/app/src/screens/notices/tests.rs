@@ -462,6 +462,16 @@ fn only_a_newly_waiting_session_is_announced() {
 }
 
 #[test]
+fn a_session_that_comes_up_by_itself_is_announced() {
+    let mut window = fresh_window();
+    live(&mut window, json!({ "t": "hello", "sessions": [card_session("a", "wait", 1)] }));
+    super::went_on(&mut window.rt.state, "gone");
+    super::went_on(&mut window.rt.state, "a");
+    window.frame();
+    assert_eq!(a11y(&window, "attention-announcer")["name"], (atrium_core::words::t().common.notices.went_on)("a"));
+}
+
+#[test]
 fn the_notice_layer_does_not_block_the_session_list() {
     let mut window = fresh_window();
     live(&mut window, json!({ "t": "hello", "sessions": [card_session("a", "wait", 1), card_session("b", "wait", 1)] }));

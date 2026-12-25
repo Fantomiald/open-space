@@ -2,6 +2,7 @@
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Notice {
+    SignedOut,
     Limit,
     Update,
     Phone,
@@ -10,6 +11,8 @@ pub enum Notice {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoticeFacts<'a> {
+    /// Claude refused an account's sign-in: its sessions fail until the user signs in again, so it comes before all
+    pub signed_out: bool,
     /// a usage limit stopped sessions and asks what they do: first, even over a waiting permission, and on a phone
     pub limit: bool,
     /// a session waits for a permission or the answer to a question: nothing else covers it
@@ -26,6 +29,9 @@ pub struct NoticeFacts<'a> {
 }
 
 pub fn notice_shown(facts: &NoticeFacts) -> Option<Notice> {
+    if facts.signed_out {
+        return Some(Notice::SignedOut);
+    }
     if facts.limit {
         return Some(Notice::Limit);
     }

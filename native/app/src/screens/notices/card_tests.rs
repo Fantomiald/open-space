@@ -153,3 +153,71 @@ fn a_computer_with_no_phone_linked_is_told_of_it_once_a_finished_turn_was_looked
     offer_phone(&mut rt);
     assert!(!drawn(&rt, "phone-card") && drawn(&rt, "star-card"), "one is linked already");
 }
+
+fn refused(id: &str, name: &str) -> Value {
+    json!({ "id": id, "name": name, "loggedIn": true, "expired": true })
+}
+
+fn accounts(rt: &mut Runtime<Atrium>, accounts: &[Value]) {
+    said(rt, json!({ "t": "accounts", "accounts": accounts }));
+}
+
+fn reads(rt: &Runtime<Atrium>, words: &str) -> bool {
+    rt.accessibility_json().to_string().contains(words)
+}
+
+/// Two sessions stopped on the account Work, one on that of this computer, one elsewhere on a Work of its own, and one
+/// that waits for a permission.
+fn stopped() -> Vec<Value> {
+    let on = |id: &str, more: Value| {
+        let mut session = json!({ "id": id, "name": id, "state": "wait", "turns": 1, "lastSeq": 1, "signedOut": true, "subagents": [], "permissions": [] });
+        for (key, one) in more.as_object().expect("fields") {
+            session[key] = one.clone();
+        }
+        session
+    };
+    vec![
+        on("a", json!({ "account": "work" })),
+        on("b", json!({ "account": "work" })),
+        on("c", json!({})),
+        on("m:d", json!({ "account": "work", "machine": "m" })),
+        on("e", json!({ "account": "work", "signedOut": false, "state": "perm", "permissions": [{ "requestId": "r", "who": "chef", "tool": "Bash", "detail": "ls" }] })),
+    ]
+}
+
+#[test]
+fn an_account_claude_refuses_is_said_with_the_sessions_it_stopped_and_its_button() {
+    let mut rt = runtime(view, 1200.0, 900.0);
+    said(&mut rt, json!({ "t": "hello", "sessions": stopped(), "preferences": { "language": "en" } }));
+    assert!(!drawn(&rt, "signed-out-card"));
+    accounts(&mut rt, &[json!({ "id": "", "name": "", "loggedIn": true }), refused("work", "Work")]);
+    let card = a11y(&rt, "signed-out-card");
+    assert_eq!((&card["role"], &card["name"]), (&json!("complementary"), &json!("Work is signed out")));
+    assert!(reads(&rt, "2 sessions are stopped and go on as soon as you sign in again."), "{}", rt.accessibility_json());
+    assert_eq!(a11y(&rt, "signed-out-card-sign-in")["name"], "Sign in again");
+    // the server says why it did not work, then the account is back
+    let mut failed = refused("work", "Work");
+    failed["failed"] = json!("The browser said no");
+    accounts(&mut rt, &[failed]);
+    assert!(reads(&rt, "The browser said no") && drawn(&rt, "signed-out-card"));
+    accounts(&mut rt, &[json!({ "id": "work", "name": "Work", "loggedIn": true })]);
+    assert!(!drawn(&rt, "signed-out-card"));
+}
+
+#[test]
+fn an_account_signed_out_put_off_is_said_again_only_the_next_time() {
+    let mut rt = runtime(view_without_update, 1200.0, 900.0);
+    said(&mut rt, json!({ "t": "hello", "sessions": stopped(), "preferences": { "language": "en" } }));
+    let both = [refused("", ""), refused("work", "Work")];
+    accounts(&mut rt, &both);
+    assert!(reads(&rt, "One session is stopped and goes on"), "that of this computer first");
+    click(&mut rt, "signed-out-card-later");
+    assert_eq!(a11y(&rt, "signed-out-card")["name"], "Work is signed out", "then the next one");
+    click(&mut rt, "signed-out-card-close");
+    assert!(!drawn(&rt, "signed-out-card"));
+    accounts(&mut rt, &both);
+    assert!(!drawn(&rt, "signed-out-card"), "still put off");
+    accounts(&mut rt, &[json!({ "id": "", "name": "", "loggedIn": true }), refused("work", "Work")]);
+    accounts(&mut rt, &both);
+    assert!(drawn(&rt, "signed-out-card") && !reads(&rt, "Work is signed out"), "refused again since: said again");
+}

@@ -1,12 +1,14 @@
 //! The Claude accounts and their usage (`src/command/Accounts.tsx`): the switch of the header, the accounts in the
 //! settings, the dialog that adds one, and who takes over at a limit.
 
-use atrium_core::protocol::{AccountInfo, ClientMessage, Preferences, WorkerCli};
+use atrium_core::protocol::{AccountInfo, ClientMessage, LoginStep, Preferences, WorkerCli};
 use atrium_core::state::{Change, accounts};
+use atrium_core::words::t;
 use rune::{Cx, El, TextEdit, Tx, el};
 
 use crate::kit::over::helped_beside;
-use crate::{Atrium, Place};
+use crate::kit::{Button, Tone};
+use crate::{Atrium, Place, icons};
 
 mod api;
 mod dialog;
@@ -139,14 +141,26 @@ pub fn account_field(app: &Atrium, field: AccountField, pick: impl Fn(&mut Atriu
 
 /// A menu of accounts with `picked` shown; `pick` is told the one chosen. For more than one on a screen, [`account_field`].
 pub fn picker(app: &Atrium, picked: &str, pick: fn(&mut Atrium, &str, &mut Tx), cx: &mut Cx<Atrium>) -> El {
-    let heading = atrium_core::words::t().common.accounts.session.to_owned();
+    let heading = t().common.accounts.session.to_owned();
     account_field(app, AccountField { key: "account-picker".into(), value: picked.to_owned(), inherit: None, heading }, pick, cx)
 }
 
 /// The button that signs an account in again, wherever that account cannot answer: `key`, of its element; `primary`: it is
-/// what is to be done there.
-pub fn sign_in_button(_: &Atrium, _account: &str, _key: &str, _primary: bool, _: &mut Cx<Atrium>) -> El {
-    el()
+/// what is to be done there. While the browser waits it opens its page again.
+pub fn sign_in_button(app: &Atrium, account: &str, key: &str, primary: bool, _: &mut Cx<Atrium>) -> El {
+    let Some(account) = read::find(app, account) else { return el() };
+    let words = &t().common.accounts;
+    let main = account.id.is_empty();
+    let busy = if main { app.state.accounts.claude().and_then(|claude| claude.busy.as_ref()) } else { account.claude.busy.as_ref() };
+    let (name, help) = match busy {
+        Some(LoginStep::Login) => (words.reopen_sign_in, words.signing_in),
+        _ => (if account.expired { words.sign_in_again } else { words.login }, words.add_hint),
+    };
+    let message = if main { ClientMessage::ClaudeLogin } else { ClientMessage::AccountLogin { id: account.id.clone() } };
+    let button = Button::new(key, name).icon(icons::login()).help(help).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        tell(app, &message, tx);
+    });
+    if primary { button.tone(Tone::Primary) } else { button.small() }.build(&app.look.theme)
 }
 
 /// The mark of an account.

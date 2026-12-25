@@ -197,6 +197,11 @@ impl Bench {
     }
 }
 
+/// Signed in as far as Claude Code knows, but Claude refuses it.
+fn refused(account: Value) -> Value {
+    with(account, &json!({ "expired": true }))
+}
+
 fn alt() -> Mods {
     Mods { alt: true, ..Mods::default() }
 }
@@ -459,9 +464,10 @@ fn a_subscription_is_added_signed_in_and_signed_out() {
     bench.accounts(&[main_account(), with(out.clone(), &json!({ "busy": "login" }))]);
     assert!(bench.reads("Signing in in the browser"));
     bench.click("account-work-more");
-    bench.click("account-work-login");
     bench.click("account-work-remove");
-    assert!(bench.said().is_empty(), "both wait for the browser");
+    assert!(bench.said().is_empty(), "it waits for the browser");
+    bench.click("account-work-login");
+    assert_eq!(bench.said(), [json!({ "t": "accountLogin", "id": "work" })], "the page may have been closed");
     bench.key(Key::Escape);
     // given up, or refused in the browser
     bench.accounts(&[main_account(), with(out, &json!({ "failed": "Login was cancelled" }))]);
@@ -498,6 +504,84 @@ fn the_account_of_this_computer_signs_in_and_out() {
     assert!(bench.reads("Waiting for the browser"));
     bench.click("account-main-login");
     assert!(bench.said().is_empty());
+}
+
+#[test]
+fn an_account_claude_refuses_says_it_in_the_settings_with_its_button() {
+    for width in [970.0, 1200.0] {
+        let mut bench = Bench::sized(&[refused(main_account()), refused(work())], &json!({}), (width, 1400.0));
+        bench.hears(&json!({ "t": "claudeAccount", "account": { "loggedIn": true, "email": "me@example.com" } }));
+        assert!(bench.reads("work@example.com · Claude refuses its sign-in: sign in again") && bench.reads("Signed out"), "{}", bench.tree());
+        assert!(!bench.reads("Pro plan") && !bench.reads("Almost at the limit") && !bench.there("account-main-five"), "nothing of what it used");
+        let ([x, _, w, _], [more, ..]) = (bench.rt.presented("account-work-sign-in").expect("its button").0, bench.rt.presented("account-work-more").expect("its menu").0);
+        assert!(w < 200.0 && (width < 1160.0 || x + w <= more), "the button is as wide as its words: {x} {w} {more}");
+        bench.focus("account-work-sign-in");
+        bench.key(Key::Enter);
+        assert_eq!(bench.said(), [json!({ "t": "accountLogin", "id": "work" })]);
+        bench.click("account-main-sign-in");
+        assert_eq!(bench.said(), [json!({ "t": "claudeLogin" })], "the account of this computer has its own sign-in");
+        // the browser's page was closed: the button opens it again
+        bench.accounts(&[refused(main_account()), with(refused(work()), &json!({ "busy": "login" }))]);
+        assert!(!bench.rt.find_all_by_role("button", "Open the page again").is_empty(), "{}", bench.tree());
+        bench.click("account-work-sign-in");
+        assert_eq!(bench.said(), [json!({ "t": "accountLogin", "id": "work" })]);
+        bench.accounts(&[main_account(), work()]);
+        assert!(!bench.there("account-work-sign-in") && !bench.there("account-main-sign-in") && !bench.reads("Signed out"));
+        assert!(bench.reads("Pro plan · work@example.com") && bench.there("account-main-five"));
+    }
+}
+
+#[test]
+fn an_account_never_signed_in_has_the_button_too_and_a_key_has_none() {
+    let out = with(work(), &json!({ "loggedIn": false, "email": null }));
+    let bench = Bench::new(&[main_account(), out, with(paid(), &json!({ "loggedIn": false }))], &json!({}));
+    assert!(!bench.rt.find_all_by_role("button", "Sign in").is_empty(), "{}", bench.tree());
+    assert!(!bench.there("account-deep-sign-in") && !bench.there("account-main-sign-in"));
+}
+
+#[test]
+fn an_account_claude_refuses_is_no_choice_anywhere() {
+    let mut bench = Bench::new(&[main_account(), refused(work())], &json!({}));
+    bench.click("account-switcher");
+    assert!(bench.reads("Work · Signed out"), "{}", bench.tree());
+    bench.click("usage-row-work");
+    assert!(bench.said().is_empty() && bench.there("accounts-usage-menu"), "greyed");
+    bench.key(Key::Escape);
+    bench.click("automata-account-trigger");
+    assert!(bench.reads("Work, Signed out"), "{}", bench.tree());
+    bench.click("automata-account-item-work");
+    assert!(bench.said().is_empty() && bench.there("automata-account-menu"), "greyed");
+    bench.key(Key::Escape);
+    // the one in use says it on its button
+    bench.hears(&json!({ "t": "preferences", "preferences": { "language": "en", "defaultAccount": "work", "automataAccount": "work" } }));
+    assert!(bench.reads("Account for new sessions: Work · Signed out"), "{}", bench.tree());
+    assert!(bench.reads(": Work · Signed out") && bench.there("automata-account-trigger"));
+}
+
+#[test]
+fn the_menu_of_an_account_signs_it_in_again_at_any_time() {
+    let mut bench = Bench::new(&[main_account(), refused(work())], &json!({}));
+    bench.click("account-work-more");
+    assert!(!bench.there("account-work-default"), "it cannot be the default one");
+    bench.click("account-work-login");
+    assert_eq!(bench.said(), [json!({ "t": "accountLogin", "id": "work" })]);
+    bench.accounts(&[main_account(), work()]);
+    bench.click("account-work-more");
+    assert!(bench.there("account-work-default") && bench.reads("Sign in again"), "signed in, it can sign in as another");
+    bench.key(Key::Escape);
+    bench.accounts(&[refused(main_account()), work()]);
+    bench.hears(&json!({ "t": "claudeAccount", "account": { "loggedIn": true, "email": "me@example.com" } }));
+    bench.click("account-main-more");
+    assert!(!bench.rt.find_all_by_role("menuitem", "Log in").is_empty(), "not to switch: {}", bench.tree());
+}
+
+#[test]
+fn a_session_of_another_computer_is_not_counted_on_an_account_of_this_one() {
+    let mut bench = Bench::new(&[main_account(), work()], &json!({}));
+    for (id, machine) in [("a", Value::Null), ("m:b", json!("m"))] {
+        bench.hears(&json!({ "t": "session", "session": { "id": id, "name": id, "account": "work", "machine": machine, "state": "wait", "cwd": "/code/app", "createdAt": 1 } }));
+    }
+    assert!(bench.reads("work@example.com · 1 session"), "{}", bench.tree());
 }
 
 // a key account
@@ -630,6 +714,16 @@ fn the_order_changes_with_the_buttons_the_keys_and_the_pointer() {
     assert_eq!(order_of(&bench.said()), ["gemini", "account:work", "codex"]);
     bench.click("relay-account:work-up");
     assert!(bench.said().is_empty(), "already the first");
+}
+
+#[test]
+fn an_account_claude_refuses_is_passed_over_until_it_signs_in_again() {
+    let mut bench = relaying();
+    bench.hears(&json!({ "t": "workerStatus", "workers": { "codex": "ready" } }));
+    bench.accounts(&[main_account(), refused(work()), paid()]);
+    assert!(bench.reads(t().common.accounts.agents.relay_signed_out), "{}", bench.tree());
+    bench.accounts(&[main_account(), work(), paid()]);
+    assert!(!bench.reads(t().common.accounts.agents.relay_signed_out));
 }
 
 #[test]

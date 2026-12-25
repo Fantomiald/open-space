@@ -285,6 +285,25 @@ fn a_signed_out_account_cannot_be_chosen_and_a_search_narrows_the_list() {
 }
 
 #[test]
+fn an_account_claude_refuses_is_greyed_until_it_signs_in_again() {
+    let mut desk = Desk::open(json!({}), json!({}));
+    let accounts = |expired: bool| {
+        let quota = json!({"fiveHour":0.2,"resetsAt":null,"windows":[]});
+        json!({"t":"accounts","accounts":[{"id":"","name":"","loggedIn":true},{"id":"other","name":"Other","loggedIn":true,"expired":expired,"quota":quota}]})
+    };
+    desk.hears(accounts(true));
+    desk.hover("tune-account");
+    let said = |desk: &Desk, words: &str| desk.rt.accessibility_json().to_string().contains(words);
+    assert!(said(&desk, &format!("Other, {}", t().common.accounts.expired)) && !desk.shows("tune-meter-other"));
+    desk.click("tune-account-other");
+    assert_eq!(desk.asked(), Vec::<Value>::new());
+    desk.hears(accounts(false));
+    assert!(!said(&desk, t().common.accounts.expired) && desk.shows("tune-meter-other"));
+    desk.click("tune-account-other");
+    assert_eq!(desk.asked(), [json!({"t":"sessionAccount","sessionId":"a","account":"other"})]);
+}
+
+#[test]
 fn an_agent_is_not_offered_in_a_folder_that_is_not_trusted() {
     let mut desk = Desk::open(json!({"untrusted":true}), codex(json!({})));
     desk.hears(three_accounts());

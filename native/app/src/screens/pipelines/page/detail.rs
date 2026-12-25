@@ -429,8 +429,14 @@ fn account_menu(app: &Atrium, key: &str, picked: &str, heading: &'static str, ch
         let menu = MenuItems::new(heading).group_label(heading).item(row("", inherit));
         let menu = accounts.into_iter().fold(menu, |menu, account| {
             let known = &account.claude;
-            let said = if known.logged_in { [&known.plan, &known.email].into_iter().flatten().cloned().collect::<Vec<_>>().join(" · ") } else { words.signed_out.to_owned() };
-            let row = row(kept(account), account_name(account)).disabled(!known.logged_in);
+            let said = if account.expired {
+                words.expired.to_owned()
+            } else if known.logged_in {
+                [&known.plan, &known.email].into_iter().flatten().cloned().collect::<Vec<_>>().join(" · ")
+            } else {
+                words.signed_out.to_owned()
+            };
+            let row = row(kept(account), account_name(account)).disabled(account.needs_sign_in());
             menu.item(if said.is_empty() { row } else { row.description(said) })
         });
         let manage = |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(atrium_core::state::desk::SettingsSection::Accounts), None));

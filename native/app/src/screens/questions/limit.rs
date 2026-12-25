@@ -104,7 +104,7 @@ fn accounts<'a>(app: &'a Atrium, question: &LimitQuestion, now: f64) -> Vec<&'a 
         return vec![];
     }
     let free = |account: &&AccountInfo| {
-        account.claude.logged_in && (account.api.is_some() || account.id != question.account && claude_can_resume(true, account.quota.as_ref(), None, now as i64))
+        !account.needs_sign_in() && (account.api.is_some() || account.id != question.account && claude_can_resume(true, account.quota.as_ref(), None, now as i64))
     };
     app.state.accounts.accounts().iter().filter(free).collect()
 }

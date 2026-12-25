@@ -794,13 +794,14 @@ fn accounts(open: &OpenTune, tuning: &Tuning, own: &AccountChoice, read: &Read, 
     for account in read::ordered_accounts(read.accounts, &read.default_account).into_iter().filter(|account| read::account_matches(account, &wanted)) {
         let name = read::account_name(account);
         let on = read.agent.is_none() && account.id == own.id;
-        let disabled = !account.claude.logged_in || !read::account_allowed(account, read.own_account, own.started, &own.id);
+        let disabled = account.needs_sign_in() || !read::account_allowed(account, read.own_account, own.started, &own.id);
         let marks: Vec<&str> = read::account_moved(account).then_some(t().common.accounts.moved_short).into_iter().chain(uncounted_mark(account)).collect();
         let level = read::usage_of(account, read.now).and_then(|(five, week)| five.or(week));
         let (gauge, said) = if account.api.is_some() {
             (None, amount_text(account))
-        } else if !account.claude.logged_in {
-            (None, t().common.accounts.signed_out.to_owned())
+        } else if account.needs_sign_in() {
+            let words = &t().common.accounts;
+            (None, if account.expired { words.expired } else { words.signed_out }.to_owned())
         } else {
             (level.map(|level| used(&account.id, &name, level)), level.map_or_else(|| "-".to_owned(), t().common.percent))
         };

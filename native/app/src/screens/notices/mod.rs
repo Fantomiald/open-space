@@ -4,9 +4,10 @@ use std::collections::HashSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atrium_core::help::format::{self, home_relative};
-use atrium_core::protocol::{AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, SwitchOff, Trust, WorkerSignIn};
+use atrium_core::protocol::{AccountInfo, AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, SwitchOff, Trust, WorkerSignIn};
 use atrium_core::rules::providers::agent_clis;
 use atrium_core::state::Change;
+use atrium_core::state::accounts;
 use atrium_core::state::accounts::agents::{agent_default, agent_name};
 use atrium_core::state::accounts::notices::{Notice, NoticeFacts, notice_shown};
 use atrium_core::state::accounts::star::{DAYS_NEEDED, StarPrompt, ended, parse_prompt, postponed, star_due, with_finished};
@@ -24,6 +25,7 @@ use rune_kit::headless::{self, Toast};
 use crate::desktop::update as updater;
 use crate::kit::shown::progress;
 use crate::kit::{Button, Dialog, Tone, icon_button};
+use crate::screens::accounts::claude::sign_in_button;
 use crate::screens::questions::{first_limit, limit_card};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, MAIN, Place, icons};
@@ -63,6 +65,8 @@ pub struct Notices {
     /// today is in the star's record: once for each start, as the page does when it opens
     day_counted: bool,
     working: HashSet<String>,
+    /// the accounts signed out whose card was put off, until they are signed in again
+    put_off: HashSet<String>,
     armed: Option<String>,
     attention_known: Option<HashSet<String>>,
     announcement: String,
@@ -81,6 +85,10 @@ impl Place for Notices {
         // `poll` gives a new toast its time, and starts or stops looking at the caches
         if matches!(change, Change::Desk(desk::Change::Toasts) | Change::Store(store::Change::Preferences)) {
             tx.wake_after(Duration::ZERO);
+        }
+        if *change == Change::Accounts(accounts::Change::Accounts) {
+            let known = app.state.accounts.accounts();
+            app.notices.put_off.retain(|id| known.iter().any(|account| account.expired && account.id == *id));
         }
         if app.notices.switch_off.is_some() && switch_off_session(app).is_none() {
             app.notices.switch_off = None;
@@ -199,6 +207,12 @@ fn announce_attention(app: &mut Atrium) {
         }
     }
     app.notices.attention_known = Some(ids);
+}
+
+/// Says which session came up by itself, once another was answered.
+pub fn went_on(app: &mut Atrium, session: &str) {
+    let Some(session) = app.state.sessions().iter().find(|each| each.id == session) else { return };
+    app.notices.announcement = (t().common.notices.went_on)(display_name(&session.name, session.title.as_deref()));
 }
 
 fn attention_announcer(app: &Atrium) -> Option<El> {
@@ -464,7 +478,9 @@ fn cards_with_ready(app: &Atrium, ready: Option<String>, cx: &mut Cx<Atrium>) ->
     let phone_done = app.state.desk.kept("phone-card").and_then(serde_json::Value::as_bool).unwrap_or(false);
     let prompt = star_prompt(app);
     let limit = first_limit(app);
+    let expired = app.state.accounts.accounts().iter().find(|account| account.expired && !app.notices.put_off.contains(&account.id));
     let facts = NoticeFacts {
+        signed_out: expired.is_some(),
         limit: limit.is_some(),
         blocked,
         ready: ready.as_deref(),
@@ -477,11 +493,36 @@ fn cards_with_ready(app: &Atrium, ready: Option<String>, cx: &mut Cx<Atrium>) ->
         star_due: app.state.store.device().is_none() && star_due(&prompt, wall_now()),
     };
     match notice_shown(&facts)? {
+        Notice::SignedOut => expired.map(|account| signed_out_card(app, account, cx)),
         Notice::Update => ready.as_ref().map(|version| update_card(app, version, cx)),
         Notice::Star => Some(star_card(app, cx)),
         Notice::Limit => limit.map(|id| limit_card(app, &id, cx)),
         Notice::Phone => Some(phone_card(app, cx)),
     }
+}
+
+/// An account Claude refuses: how many sessions it stopped, and its sign-in.
+fn signed_out_card(app: &Atrium, account: &AccountInfo, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let words = &t().common.signed_out_card;
+    let name = if account.name.is_empty() { t().common.accounts.main } else { &account.name };
+    let on_it = |session: &&Session| session.machine.is_none() && session.signed_out && session.account.as_deref().unwrap_or_default() == account.id;
+    let stopped = app.state.sessions().iter().filter(on_it).count();
+    let id = account.id.clone();
+    let later = TxHandler::new(move |app: &mut Atrium, _: &mut Tx| {
+        app.notices.put_off.insert(id.clone());
+    });
+    notice_card(
+        app,
+        "signed-out-card",
+        icons::sized(icons::alert(), sizes::ICON_SM).color(theme.colors.permission),
+        &(words.title)(name),
+        account.claude.failed.clone().unwrap_or_else(|| (words.text)(stopped as f64)),
+        Some((words.close, later.clone())),
+        vec![sign_in_button(app, &account.id, "signed-out-card-sign-in", true, cx), Button::new("signed-out-card-later", words.later).on_press(later).build(theme)],
+        None,
+        cx,
+    )
 }
 
 fn end_phone(app: &mut Atrium, tx: &mut Tx) {

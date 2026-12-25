@@ -309,7 +309,7 @@ fn choices(app: &Atrium, field: &AccountField, pick: &Pick) -> Sheet {
             let window = five.or(longer)?;
             Some(quota_ring(&format!("{key}-ring-{id}"), &window.name, window.utilization, None, theme))
         });
-        let disabled = !account.claude.logged_in;
+        let disabled = account.needs_sign_in();
         let value = if field.inherit.is_some() { id.to_owned() } else { account.id.clone() };
         body = body.child(item(id, read::account_badge(account, 24.0, theme), read::name(account), &about(account), ring, on, disabled, value));
     }
@@ -328,6 +328,9 @@ fn about(account: &AccountInfo) -> String {
     let words = &t().common.accounts;
     if read::moved(account) {
         return words.moved_short.to_owned();
+    }
+    if account.expired {
+        return words.expired.to_owned();
     }
     if let Some(api) = &account.api {
         let provider = words.providers.get(api.provider.as_str()).filter(|provider| *provider != read::name(account));
@@ -355,11 +358,11 @@ pub fn field_button(app: &Atrium, field: AccountField, pick: Pick, cx: &mut Cx<A
     let c = &theme.colors;
     let current = field.current(app);
     let name = current.map_or_else(|| field.inherit.clone().unwrap_or_default(), |account| read::name(account).to_owned());
-    let signed_out = current.is_some_and(|account| !account.claude.logged_in);
-    let badge = current.map_or_else(|| inherit_badge(20.0, theme), |account| signed_in_mark(read::account_badge(account, 20.0, theme), signed_out, theme));
+    let signed_out = current.and_then(read::signed_out);
+    let badge = current.map_or_else(|| inherit_badge(20.0, theme), |account| signed_in_mark(read::account_badge(account, 20.0, theme), signed_out.is_some(), theme));
     let mut said = format!("{}: {name}", field.heading);
-    if signed_out {
-        said = format!("{said} · {}", t().common.accounts.signed_out);
+    if let Some(why) = signed_out {
+        said = format!("{said} · {why}");
     }
     let trigger = format!("{}-trigger", field.key);
     let open = is_open(app, &trigger, cx.window_key());
@@ -409,7 +412,7 @@ fn actions(app: &Atrium, account: &AccountInfo, removing: bool) -> Sheet {
             tell(app, &message, tx);
         })
     };
-    if account.claude.logged_in && !panel::is_default(app, &id) {
+    if !account.needs_sign_in() && !panel::is_default(app, &id) {
         let default = id.clone();
         rows.push(item(
             "default",
@@ -453,7 +456,7 @@ fn actions(app: &Atrium, account: &AccountInfo, removing: bool) -> Sheet {
     if main && let Some(claude) = app.state.accounts.claude() {
         let said = match (&claude.busy, claude.logged_in) {
             (Some(LoginStep::Login), _) => own.waiting,
-            (_, true) => own.switch,
+            (_, true) if !account.needs_sign_in() => own.switch,
             _ => own.login,
         };
         rows.push(item("login", icons::login(), said, false, claude.busy.is_some(), sends(ClientMessage::ClaudeLogin)));
@@ -473,8 +476,9 @@ fn actions(app: &Atrium, account: &AccountInfo, removing: bool) -> Sheet {
     }
     let busy = account.claude.busy.is_some();
     if !main {
-        if account.api.is_none() && !account.claude.logged_in {
-            rows.push(item("login", icons::login(), words.login, false, busy, sends(ClientMessage::AccountLogin { id: id.clone() })));
+        if account.api.is_none() {
+            let said = if account.claude.logged_in { words.sign_in_again } else { words.login };
+            rows.push(item("login", icons::login(), said, false, false, sends(ClientMessage::AccountLogin { id: id.clone() })));
         }
         let remove = if removing {
             item("remove", icons::remove(), words.confirm_remove, true, false, sends(ClientMessage::RemoveAccount { id: id.clone() }))
@@ -534,11 +538,11 @@ pub fn header_button(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         let account = read::find(app, read::default_account(app)).or(app.state.accounts.accounts().first());
         account.map_or_else(el, |account| {
             said.push((words.button)(read::name(account)));
-            said.extend((!account.claude.logged_in).then(|| words.signed_out.to_owned()));
+            said.extend(read::signed_out(account).map(str::to_owned));
             said.extend(read::usage_of(account, now).map(|(five, longer)| (words.usage)(five, longer)));
             let (five, longer) = account.quota.as_ref().filter(|_| account.api.is_none()).map_or((None, None), |quota| read::windows_of(&live_quota(quota, now)));
             let badge = usage::ringed(read::account_badge(account, 22.0, theme), five.or(longer).map(|window| window.utilization), theme);
-            signed_in_mark(badge, !account.claude.logged_in, theme)
+            signed_in_mark(badge, account.needs_sign_in(), theme)
         })
     };
     let said = said.join(" · ");
