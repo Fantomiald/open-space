@@ -187,6 +187,8 @@ fn media_type(path: &Path) -> Option<&'static str> {
 }
 
 fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
+    // a file added keeps its tab
+    app.act(tx, |desk| desk.keep_tab(id));
     let words = &t().composer.attachments;
     let mut said = vec![];
     let on = computer(app, id);
@@ -327,6 +329,9 @@ fn picture(bytes: Arc<[u8]>, media: &str) -> Option<What> {
 
 /// Takes what is ready; true when something is.
 pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+    // a tab with a file waiting is not one left alone
+    let holding = app.message_box.drafts.iter().filter(|(_, draft)| !draft.files.is_empty() || draft.files.preparing());
+    app.state.desk.holds_files(holding.map(|(id, _)| id.clone()).collect());
     let mut settled = vec![];
     let mut waits = false;
     for (id, draft) in &mut app.message_box.drafts {
