@@ -2,7 +2,7 @@ use atrium_core::net::link::{Link, News, Outbox};
 use atrium_core::protocol;
 use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
-use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{AppSpec, Cx, El, Env, Runtime};
 use serde_json::{Value, json};
 
 use super::Pages;
@@ -78,18 +78,6 @@ impl Bench {
         let (x, y) = self.rt.find(key).unwrap_or_else(|| panic!("no {key} in {}", self.tree()));
         self.rt.pointer_down(x, y);
         self.rt.pointer_up(x, y);
-        self.draw();
-    }
-
-    fn key(&mut self, key: Key) {
-        self.rt.key(KeyEvent { key, mods: Mods::default() });
-        self.draw();
-    }
-
-    fn types(&mut self, words: &str) {
-        for letter in words.chars() {
-            self.rt.key(KeyEvent { key: Key::Text(letter.to_string()), mods: Mods::default() });
-        }
         self.draw();
     }
 

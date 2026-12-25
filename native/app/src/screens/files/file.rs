@@ -101,7 +101,7 @@ fn head(app: &Atrium, id: &str, file: &OpenFile, svg: bool, as_code: bool, narro
         .child(text(name.to_owned()).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text).truncate());
     crumbs = crumbs.child(name).children(dirty.then(|| row().pl(sizes::SPACE_2).pr(3.0).child(dirty_dot(theme))));
 
-    let mut line = row().w_full().h(39.0).pr(sizes::SPACE_2).pl(if narrow { sizes::SPACE_1 } else { sizes::SPACE_3 }).gap(sizes::SPACE_1).items_center();
+    let mut line = row().w_full().h(43.0).pr(sizes::SPACE_2).pl(if narrow { sizes::SPACE_1 } else { sizes::SPACE_3 }).gap(sizes::SPACE_1).items_center();
     if narrow {
         let of = id.to_owned();
         let back = icon_button(format!("files-{id}-back"), words.back_to_tree, icons::back()).small();

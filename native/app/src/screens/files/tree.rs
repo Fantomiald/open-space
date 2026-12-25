@@ -295,7 +295,7 @@ pub(super) fn pane(app: &Atrium, session: &Session, view: &View, alone: bool) ->
     let words = &t().session.explorer;
     let id = session.id.as_str();
     let root = folder_name(without_trailing_separator(&session.cwd));
-    let mut tools = row().gap(2.0).group_opacity(0.55, 1.0).group_focus_within(tree_key(id));
+    let mut tools = row().gap(2.0);
     if may(app, id, "fileAction") {
         for (key, words, icon, folder) in [("new-file", words.new_file, icons::new_file(), false), ("new-folder", words.new_folder, icons::new_folder(), true)] {
             let of = id.to_owned();
@@ -306,8 +306,8 @@ pub(super) fn pane(app: &Atrium, session: &Session, view: &View, alone: bool) ->
     tools = tools.child(tool(format!("files-{id}-refresh"), t().session.panel.refresh.to_owned(), icons::refresh(), theme, move |app, tx| {
         act(app, tx, |files, store, effects| files.refresh(&of, store, effects));
     }));
-    let name = text(root.to_owned()).font(TextStyle { weight: sizes::SEMIBOLD, ..sizes::SMALL }).color(c.text).truncate();
-    let head = row().w_full().h(39.0).pl(sizes::SPACE_3).pr(sizes::SPACE_2).gap(sizes::SPACE_2).items_center();
+    let name = text(root.to_owned()).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text).truncate();
+    let head = row().w_full().h(43.0).pl(sizes::SPACE_3).pr(sizes::SPACE_2).gap(sizes::SPACE_2).items_center();
     let head = head.child(name.grow(1.0).min_w(0.0).help(session.cwd.clone())).child(tools);
 
     let store = &app.state.store;
