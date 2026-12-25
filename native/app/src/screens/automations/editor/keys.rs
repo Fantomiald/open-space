@@ -1,16 +1,21 @@
-//! The keys an automation gives its runs: the names of those saved, never shown again, and the rows new ones are typed
-//! in (`TriggerKeys` and `SecretRows` of `src/command/SecretPrompt.tsx`).
+//! The keys an automation gives its runs, names only: the saved ones linked to it (Settings > Keys), those pasted here,
+//! and the rows new ones are typed in (`TriggerKeys`, `BrokenLinks`, `SavedKeys` and `SecretRows` of
+//! `src/command/SecretPrompt.tsx`).
 
-use atrium_core::protocol::{ClientMessage, SecretEntry};
+use atrium_core::help::format::folder_name;
+use atrium_core::protocol::{ClientMessage, KeyLink, KeyLinkProblem, KeyScope, KeysStorage, SecretEntry};
 use atrium_core::rules::js;
+use atrium_core::state::accounts::keys::{is_linked, linkable_keys};
+use atrium_core::state::desk::SettingsSection;
 use atrium_core::words::t;
-use rune::{ClipboardContent, El, InputPasteHandler, TextEdit, Tx, col, row, text};
+use rune::{ClipboardContent, Cursor, El, InputPasteHandler, Shadow, TextEdit, Tx, col, row, text};
+use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 
 use super::kept;
 use super::script::is_key;
 use super::view::Form;
-use crate::kit::{Button, Tone, icon_button};
+use crate::kit::{Button, Tone, icon_button, ring};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
@@ -123,43 +128,132 @@ fn field(at: usize, value: bool, edit: &TextEdit, label: &str, hint: &str, wrong
     col().key(format!("{key}-box")).min_w(0.0).flex_basis(0.0).radius(sizes::RADIUS_MD).focus_within_ring(3.0, 0.0, lit.alpha(0.14)).child(body)
 }
 
+/// What is wrong with the keys of an automation, on one line or more.
+fn warning(key: &str, said: String, theme: &Theme) -> El {
+    let ink = theme.colors.permission;
+    let icon = icons::sized(icons::alert(), sizes::ICON_SM).color(ink);
+    let words = text(said).font(sizes::SMALL).color(ink).wrap().grow(1.0).min_w(0.0);
+    row().key(key.to_owned()).w_full().gap(8.0).items_start().role("status").child(icon).child(words)
+}
+
+/// The saved keys linked to an automation that its runs cannot get any more; nothing when all can be given.
+pub fn broken_links(app: &Atrium, id: &str) -> Option<El> {
+    let links = app.state.teams.automations().links.get(id)?;
+    let broken: Vec<String> = links.iter().filter(|link| link.problem.is_some()).map(|link| link.name.clone()).collect();
+    (!broken.is_empty()).then(|| warning("auto-keys-broken", (t().automata.triggers.fields.link_broken)(&broken), &app.look.theme))
+}
+
+/// Whom a saved key is for: every session, or a project by the name of its folder.
+fn scope_words(scope: &KeyScope, project: Option<&str>) -> String {
+    if *scope == KeyScope::All { t().settings.keys.everywhere.to_owned() } else { folder_name(project.unwrap_or_default()).to_owned() }
+}
+
+fn problem_words(problem: &KeyLinkProblem) -> &'static str {
+    let words = &t().automata.triggers.fields.link_problems;
+    match problem {
+        KeyLinkProblem::Unreadable => words.unreadable,
+        KeyLinkProblem::OtherProject => words.other_project,
+        _ => words.gone,
+    }
+}
+
+fn forget(app: &mut Atrium, id: &str, name: &str, tx: &mut Tx) {
+    app.act(tx, |desk| desk.send(&ClientMessage::ForgetTriggerKey { id: id.to_owned(), name: name.to_owned() }));
+}
+
+/// A key it has: pasted here, or `link`ed to a saved one.
+fn held_key(id: &str, name: &str, link: Option<&KeyLink>, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let label = if link.is_some() { (t().automata.triggers.fields.unlink)(name) } else { (t().composer.secrets.forget)(name) };
+    let (of, gone) = (id.to_owned(), name.to_owned());
+    let button = icon_button(format!("auto-key-forget-{name}"), label, icons::remove()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| forget(app, &of, &gone, tx));
+    let said = text(name.to_owned()).font(sizes::SMALL.mono()).color(c.text).truncate().shrink();
+    let key = format!("auto-key-{}-{name}", if link.is_some() { "link" } else { "held" });
+    let body = row().key(key).role("listitem").max_w_full().pl(10.0).pr(2.0).py(2.0).gap(4.0).items_center().radius(sizes::RADIUS_MD).fill(c.canvas).border(1.0, c.border);
+    let body = match link {
+        Some(link) => {
+            let (icon, ink, state) = match &link.problem {
+                Some(problem) => (icons::alert(), c.permission, problem_words(problem).to_owned()),
+                None => (icons::link(), c.text_muted, scope_words(&link.scope, link.project.as_deref())),
+            };
+            let icon = icons::sized(icon, sizes::ICON_SM).color(ink);
+            body.child(icon).child(said).child(text(state).font(sizes::SMALL).color(ink).truncate().shrink())
+        }
+        None => body.child(said),
+    };
+    body.child(button.build(theme))
+}
+
+/// The saved keys it may have: a press links one to it, another takes it back.
+fn saved_keys(form: &Form, id: &str, held: &[String], links: &[KeyLink]) -> El {
+    let theme = form.theme;
+    let c = &theme.colors;
+    let fields = &t().automata.triggers.fields;
+    let project = form.app.state.teams.automations().projects.get(id).map(String::as_str);
+    let offered = linkable_keys(form.app.state.accounts.keys().map_or(&[][..], |keys| &keys.keys), project);
+    let hint = text(if offered.is_empty() { fields.pick_none } else { fields.pick_hint }).font(sizes::SMALL).color(c.text_muted).wrap().w_full();
+    let choices = offered.iter().map(|key| {
+        let on = is_linked(key, links);
+        let mut state = scope_words(&key.scope, key.owner.as_deref());
+        if held.contains(&key.name) {
+            state = format!("{state}, {}", fields.pick_replaces);
+        }
+        let (of, saved, name) = (id.to_owned(), key.id.clone(), key.name.clone());
+        let press = move |app: &mut Atrium, tx: &mut Tx| {
+            if on {
+                forget(app, &of, &name, tx);
+            } else {
+                app.act(tx, |desk| desk.send(&ClientMessage::LinkTriggerKeys { id: of.clone(), keys: vec![saved.clone()] }));
+            }
+        };
+        let label = format!("{} {state}", key.name);
+        let ink = if on { c.accent } else { c.text };
+        let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: if on { c.accent.alpha(0.5) } else { c.tint_2 }, inset: true };
+        let body = row().max_w_full().min_h(sizes::HEIGHT_SMALL).px(8.0).gap(6.0).items_center().radius(sizes::RADIUS_SM).fill(c.tint_2).hover_fill(c.tint_3).box_shadow(edge);
+        let body = body
+            .children(on.then(|| icons::sized(icons::check(), sizes::ICON_SM).color(ink)))
+            .child(text(key.name.clone()).font(sizes::SMALL.mono()).color(ink).truncate().shrink().a11y_hidden())
+            .child(text(state).font(sizes::SMALL).color(c.text_muted).truncate().shrink().a11y_hidden());
+        let body = ring(body.cursor(Cursor::Pointer).help(label.clone()), theme).key(format!("auto-saved-key-{}", key.id));
+        headless::Button::new(body).label(label).pressed(on).on_press(press).build()
+    });
+    let choices = (!offered.is_empty()).then(|| row().key("auto-saved-keys").role("group").label(fields.pick_saved).w_full().flex_wrap().gap(8.0).children(choices));
+    let manage = t().composer.secrets.manage;
+    let go = |app: &mut Atrium, tx: &mut Tx| {
+        app.act(tx, |desk| {
+            desk.open_automata(false, None, None, false);
+            desk.open_settings(true, Some(SettingsSection::Keys), None);
+        });
+    };
+    let link = row().key("auto-keys-manage").cursor(Cursor::Pointer).radius(sizes::RADIUS_XS).child(text(manage).font(sizes::SMALL).color(c.accent).a11y_hidden());
+    let link = headless::Button::new(ring(link, theme)).label(manage).on_press(go).build();
+    col().key("auto-keys-saved").w_full().gap(8.0).items_start().child(hint).children(choices).child(link)
+}
+
 pub fn panel(form: &Form, id: &str) -> El {
     let theme = form.theme;
     let c = &theme.colors;
     let words = &t().composer.secrets;
+    let fields = &t().automata.triggers.fields;
     let held = form.app.state.teams.automations().keys.get(id).map(Vec::as_slice).unwrap_or_default();
+    let links = form.app.state.teams.automations().links.get(id).map(Vec::as_slice).unwrap_or_default();
+    let lasting = form.app.state.accounts.keys().is_some_and(|keys| keys.storage != KeysStorage::Memory);
     let elsewhere = form.app.state.accounts.keys().and_then(|keys| keys.unreachable.as_ref()?.triggers.get(id)).filter(|names| !names.is_empty());
     let mut body = col().key("auto-keys").w_full().gap(8.0);
     if let Some(names) = elsewhere {
-        let said = (t().settings.keys.trigger_unreachable)(names);
-        let icon = icons::sized(icons::alert(), sizes::ICON_SM).color(c.permission);
-        let said = text(said).font(sizes::SMALL).color(c.permission).wrap().grow(1.0).min_w(0.0);
-        body = body.child(row().key("auto-keys-warning").w_full().gap(8.0).items_start().role("status").child(icon).child(said));
+        body = body.child(warning("auto-keys-warning", (t().settings.keys.trigger_unreachable)(names), theme));
     }
-    if !held.is_empty() {
+    body = body.children(broken_links(form.app, id));
+    if !held.is_empty() || !links.is_empty() {
         let list = row().key("auto-keys-held").w_full().flex_wrap().gap(8.0).role("list").label(words.held);
-        body = body.child(list.children(held.iter().map(|name| {
-            let (id, gone) = (id.to_owned(), name.clone());
-            let forget = move |app: &mut Atrium, tx: &mut Tx| {
-                app.act(tx, |desk| desk.send(&ClientMessage::ForgetTriggerKey { id: id.clone(), name: gone.clone() }));
-            };
-            let forget = icon_button(format!("auto-key-forget-{name}"), (words.forget)(name), icons::remove()).small().on_press(forget).build(theme);
-            let said = text(name.clone()).font(sizes::SMALL.mono()).color(c.text).truncate().shrink();
-            row()
-                .key(format!("auto-key-held-{name}"))
-                .role("listitem")
-                .max_w_full()
-                .pl(10.0)
-                .pr(2.0)
-                .py(2.0)
-                .gap(4.0)
-                .items_center()
-                .radius(sizes::RADIUS_MD)
-                .fill(c.canvas)
-                .border(1.0, c.border)
-                .child(said)
-                .child(forget)
-        })));
+        let linked = links.iter().map(|link| held_key(id, &link.name, Some(link), theme));
+        body = body.child(list.children(linked.chain(held.iter().map(|name| held_key(id, name, None, theme)))));
+    }
+    if lasting {
+        let open = form.ui.picking;
+        let pick = Button::new("auto-keys-pick", if open { fields.pick_close } else { fields.pick_saved }).small().icon(icons::key());
+        let pick = pick.on_press(move |app: &mut Atrium, _: &mut Tx| kept(app).picking = !open).build(theme).expanded(open);
+        body = body.child(row().w_full().child(pick)).children(open.then(|| saved_keys(form, id, held, links)));
     }
     let rows = &form.ui.keys;
     body = body.child(col().key("auto-key-rows").w_full().gap(8.0).children(rows.iter().enumerate().map(|(at, one)| {
@@ -199,10 +293,7 @@ pub fn panel(form: &Form, id: &str) -> El {
     })));
     let add = Button::new("auto-key-add", words.add_row).icon(icons::plus()).tone(Tone::Quiet).on_press(|app: &mut Atrium, _: &mut Tx| kept(app).keys.push(Row::default()));
     let id = id.to_owned();
-    let save = Button::new("auto-keys-save", t().automata.triggers.fields.keys_save)
-        .small()
-        .disabled(entries(rows).is_none())
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| save(app, &id, tx));
+    let save = Button::new("auto-keys-save", fields.keys_save).small().disabled(entries(rows).is_none()).on_press(move |app: &mut Atrium, tx: &mut Tx| save(app, &id, tx));
     body.child(add.build(theme)).child(row().w_full().justify_end().child(save.build(theme)))
 }
 

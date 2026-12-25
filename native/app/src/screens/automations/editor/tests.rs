@@ -399,6 +399,110 @@ fn the_value_of_a_key_is_gone_once_saved() {
     assert!(page.there("auto-key-value-0") && page.tree().contains("OTHER"), "not sent: the row stays");
 }
 
+/// The keys of the vault: two for everywhere, one of them unreadable, one of the project of the automations, and one of
+/// another.
+fn vault(storage: &str) -> Value {
+    let key = |id: &str, name: &str, scope: &str, more: Value| with(json!({ "id": id, "name": name, "scope": scope, "usedIn": [] }), more);
+    let keys = [
+        key("k1", "SHOP_KEY", "all", json!({})),
+        key("k2", "WORK_KEY", "project", json!({ "owner": "/work" })),
+        key("k3", "OTHER_KEY", "project", json!({ "owner": "/elsewhere" })),
+        key("k4", "SHUT_KEY", "all", json!({ "unreadable": true })),
+    ];
+    json!({ "t": "keys", "state": { "storage": storage, "keys": keys } })
+}
+
+fn linked(name: &str, scope: &str, more: Value) -> Value {
+    with(json!({ "name": name, "scope": scope }), more)
+}
+
+#[test]
+fn a_saved_key_is_linked_and_taken_back() {
+    let mut page = Page::editing(Some(NIGHTLY));
+    let fields = &t().automata.triggers.fields;
+    page.hears(&vault("keychain"));
+    let held = json!({ NIGHTLY: ["WORK_KEY"] });
+    page.triggers(&three(), json!({ "projects": { NIGHTLY: "/work" }, "keys": held }));
+    page.click("auto-keys-pick");
+    assert!(page.tree().contains(fields.pick_hint) && page.tree().contains(fields.pick_close));
+    assert!(page.there("auto-saved-key-k1") && page.there("auto-saved-key-k2"));
+    assert!(!page.there("auto-saved-key-k3"), "of another project");
+    assert!(!page.there("auto-saved-key-k4"), "it cannot be read");
+    assert!(page.tree().contains(&format!("WORK_KEY work, {}", fields.pick_replaces)));
+
+    // from the keyboard: the first one is after the button
+    page.key(Key::Tab);
+    page.key(Key::Enter);
+    assert_eq!(page.said(), [json!({ "t": "linkTriggerKeys", "id": NIGHTLY, "keys": ["k1"] })]);
+    let links = json!({ NIGHTLY: [linked("SHOP_KEY", "all", json!({}))] });
+    page.triggers(&three(), json!({ "projects": { NIGHTLY: "/work" }, "keys": held, "links": links }));
+    assert!(page.there("auto-key-link-SHOP_KEY") && page.there("auto-key-held-WORK_KEY"));
+    assert!(page.tree().contains(t().settings.keys.everywhere) && page.tree().contains(&(fields.unlink)("SHOP_KEY")));
+    page.key(Key::Enter);
+    let back = json!({ "t": "forgetTriggerKey", "id": NIGHTLY, "name": "SHOP_KEY" });
+    assert_eq!(page.said(), std::slice::from_ref(&back), "pressed again, it takes it back");
+    page.click("auto-key-forget-SHOP_KEY");
+    assert_eq!(page.said(), [back]);
+
+    page.cut();
+    page.click("auto-saved-key-k2");
+    assert!(page.said().is_empty() && !page.toasts().is_empty(), "not sent: it is said");
+}
+
+#[test]
+fn a_linked_key_that_no_longer_works_says_why() {
+    let mut page = Page::editing(Some(NIGHTLY));
+    let fields = &t().automata.triggers.fields;
+    let links = [
+        linked("SHOP_KEY", "all", json!({ "problem": "gone" })),
+        linked("SHUT_KEY", "all", json!({ "problem": "unreadable" })),
+        linked("OTHER_KEY", "project", json!({ "project": "/elsewhere", "problem": "otherProject" })),
+        linked("WORK_KEY", "project", json!({ "project": "/work" })),
+    ];
+    page.triggers(&three(), json!({ "links": { NIGHTLY: links } }));
+    let tree = page.tree();
+    for why in [fields.link_problems.gone, fields.link_problems.unreadable, fields.link_problems.other_project] {
+        assert!(tree.contains(why), "{why}");
+    }
+    assert!(tree.contains(&(fields.link_broken)(&["SHOP_KEY", "SHUT_KEY", "OTHER_KEY"].map(str::to_owned))), "the one that works is not named");
+    page.triggers(&three(), json!({ "links": { NIGHTLY: [linked("WORK_KEY", "project", json!({ "project": "/work" }))] } }));
+    assert!(!page.there("auto-keys-broken") && page.there("auto-key-link-WORK_KEY"));
+}
+
+#[test]
+fn a_saved_key_is_chosen_only_where_the_vault_lasts() {
+    let mut page = Page::editing(Some(NIGHTLY));
+    assert!(!page.there("auto-keys-pick"), "the keys are not said yet");
+    page.hears(&vault("memory"));
+    assert!(!page.there("auto-keys-pick"));
+    page.hears(&vault("keychain"));
+    page.click("auto-keys-pick");
+    page.hears(&vault("memory"));
+    assert!(!page.there("auto-keys-pick") && !page.there("auto-saved-key-k1"), "nor is a list left open");
+
+    page.hears(&json!({ "t": "keys", "state": { "storage": "keychain", "keys": [] } }));
+    assert!(page.tree().contains(t().automata.triggers.fields.pick_none));
+    page.click("auto-keys-manage");
+    let ui = page.rt.state.state.desk.ui();
+    assert!(ui.settings_open && !ui.automata_open);
+}
+
+#[test]
+fn the_keys_of_a_script_are_named_with_the_linked_ones_first() {
+    let mut page = Page::editing(Some(CHECKS));
+    page.triggers(&three(), json!({ "keys": { CHECKS: ["PASTED"] }, "links": { CHECKS: [linked("SHOP_KEY", "all", json!({}))] } }));
+    assert!(page.tree().contains("SHOP_KEY, PASTED"));
+}
+
+#[test]
+fn an_automation_wears_its_light_but_a_script_does_not() {
+    let light = |id: &str| format!("auto-light-{id}");
+    let mut page = Page::editing(Some(NIGHTLY));
+    assert!(page.there(&light(NIGHTLY)));
+    page.edit(Some(CHECKS));
+    assert!(!page.there(&light(CHECKS)));
+}
+
 #[test]
 fn a_webhook_shows_its_address_and_is_tried() {
     let mut page = Page::editing(Some(HOOK));

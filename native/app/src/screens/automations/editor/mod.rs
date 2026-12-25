@@ -30,6 +30,8 @@ use crate::screens::automations::board::{self, Editing};
 use crate::screens::shared::marks::can;
 use crate::{Atrium, MAIN, Place};
 
+pub use keys::broken_links;
+
 use draft::{Draft, NEW};
 use fields::{Text, Typing};
 use view::Section;
@@ -58,6 +60,8 @@ struct Ui {
     removing: bool,
     copied: Copied,
     keys: Vec<keys::Row>,
+    /// the saved keys it may have are shown
+    picking: bool,
     /// the versions whose first message is shown
     unfolded: HashSet<u64>,
     /// when the roles of the folder are to be asked
@@ -272,8 +276,8 @@ fn told(app: &mut Atrium, tx: &mut Tx) {
             }
             (None, Some(lost)) => {
                 if shown && let Some(draft) = app.editor.drafts.get(&key) {
-                    let Ui { at, tries, keys, body, .. } = std::mem::take(&mut app.editor.ui);
-                    app.editor.ui = Ui { at, tries, keys, body, roles_at: Some(tx.clock()), ..Ui::of(&draft.input) };
+                    let Ui { at, tries, keys, picking, body, .. } = std::mem::take(&mut app.editor.ui);
+                    app.editor.ui = Ui { at, tries, keys, picking, body, roles_at: Some(tx.clock()), ..Ui::of(&draft.input) };
                 }
                 if lost {
                     unsaved(app, &name, tx);

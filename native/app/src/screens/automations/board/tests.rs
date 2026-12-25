@@ -427,3 +427,27 @@ fn without_its_folder_the_outside_view_says_why() {
     page.click("auto-view-outside");
     assert!(page.tells(&(t().automata.runs.missing)("~/runs")));
 }
+
+#[test]
+fn a_linked_key_that_no_longer_works_is_said_on_its_automation() {
+    let mut page = Page::open(|_| vec![]);
+    let link = |more| with(json!({ "name": "SHOP_KEY", "scope": "all" }), more);
+    page.triggers(&three(), &[], json!({ "links": { NIGHTLY: [link(json!({}))] } }));
+    assert!(!page.there("auto-keys-broken"));
+    page.triggers(&three(), &[], json!({ "links": { NIGHTLY: [link(json!({ "problem": "gone" }))] } }));
+    assert!(page.there("auto-keys-broken") && page.tells(&(t().automata.triggers.fields.link_broken)(&["SHOP_KEY".to_owned()])));
+    page.click(&format!("auto-{HOOK}-name"));
+    assert!(!page.there("auto-keys-broken"), "the other one has all its keys");
+}
+
+#[test]
+fn the_rows_wear_their_points_of_light() {
+    let mut page = Page::open(|_| vec![]);
+    let light = |id: &str| format!("auto-light-{id}");
+    assert!(page.there(&light(NIGHTLY)) && page.there(&light(HOOK)));
+    assert!(!page.there(&light(CHECKS)), "a script alone has the terminal");
+    page.hears(&json!({ "t": "mods", "mods": [{ "id": "m1", "name": "Coffee", "icon": "coffee", "trigger": HOOK }] }));
+    assert!(!page.there(&light(HOOK)), "one of a mod has the mod's own mark");
+    page.triggers(&[], &[], json!({}));
+    assert!(page.there("auto-empty-halo") && page.there("auto-first"));
+}

@@ -26,6 +26,8 @@ mod inspector;
 mod list;
 mod outside;
 mod runs;
+
+pub use list::trigger_tile;
 #[cfg(test)]
 mod tests;
 

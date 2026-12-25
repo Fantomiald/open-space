@@ -16,10 +16,13 @@ use super::{
     Board, DISMISSED, Editing, View, asks, cancel, copy_hook, edit, filter, follow, inspector, interrupt, outside, pause_all, pick, remove, restore, run_now, show_view, toggle,
 };
 use crate::icons::fibre::fibre;
+use crate::icons::marks::MarkSize;
+use crate::icons::tools::mod_mark;
 use crate::kit::{Button, Choice, Tone, digits, frames, icon_button, segmented, switch};
 use crate::screens::automations::editor::Editor;
+use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
-use crate::screens::shared::marks::can_set;
+use crate::screens::shared::marks::{can_set, session_face};
 use crate::theme::{Colors, sizes};
 use crate::{Atrium, Place, icons};
 
@@ -52,28 +55,42 @@ pub(super) fn kind_icon(trigger: &Trigger) -> El {
     if trigger.input.kind == TriggerKind::Webhook { icons::webhook() } else { icons::clock() }
 }
 
-fn picture(board: &Board, trigger: &Trigger) -> El {
+fn is_large(side: f32) -> bool {
+    side > 30.0
+}
+
+fn radius_of(side: f32) -> f32 {
+    if is_large(side) { 10.0 } else { sizes::RADIUS_MD }
+}
+
+fn icon_size(side: f32) -> f32 {
+    if is_large(side) { sizes::ICON_MD } else { sizes::ICON_SM }
+}
+
+/// The face of an automation (`TriggerFace`): the mark of its mod, the terminal of a script alone, or its points of light.
+fn face(app: &Atrium, trigger: &Trigger, side: f32, ink: Color) -> El {
     let mine = |id: &Option<String>| id.as_ref() == Some(&trigger.id);
-    if let Some(one) = board.app.state.mods().iter().find(|one| mine(&one.trigger) || mine(&one.refresh_trigger)) {
-        return icons::mod_icon(one.icon.as_str());
+    if let Some(one) = app.state.mods().iter().find(|one| mine(&one.trigger) || mine(&one.refresh_trigger)) {
+        return mod_mark(one.catalog.as_ref().map(|from| from.id.as_str()), one.icon.as_str(), one.logo.as_deref(), icon_size(side), ink);
     }
     if trigger.input.script.as_ref().is_some_and(|script| script.only) {
-        return icons::terminal();
+        return icons::sized(icons::terminal(), icon_size(side)).color(ink);
     }
-    if trigger.input.team.is_empty() { kind_icon(trigger) } else { icons::pipeline() }
+    let size = if is_large(side) { MarkSize::Lg } else { MarkSize::Md };
+    session_face(&format!("auto-light-{}", trigger.id), &trigger.input.name, &[&trigger.input.prompt], size, false, None, &app.look.theme).radius(radius_of(side))
 }
 
-pub(super) fn tile(icon: El, side: f32, ink: Color, live: Option<Color>, c: &Colors) -> El {
-    let radius = if side > 30.0 { 10.0 } else { sizes::RADIUS_MD };
+/// `picture`, whose size is its own, on the ground of a tile.
+fn tile(picture: El, side: f32, live: Option<Color>, c: &Colors) -> El {
+    let radius = radius_of(side);
     let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
-    let icon = icons::sized(icon, if side > 30.0 { sizes::ICON_MD } else { sizes::ICON_SM }).color(ink);
     let light =
         live.map(|tone| fibre(&[(0.0, tone.alpha(0.0)), (0.62, tone.alpha(0.0)), (0.82, tone.alpha(0.9)), (0.96, tone.alpha(0.0)), (1.0, tone.alpha(0.0))], 1.0, radius, 2.4));
-    row().size(side, side).center().radius(radius).fill(c.node).box_shadow(edge).child(icon).children(light)
+    row().size(side, side).center().radius(radius).fill(c.node).box_shadow(edge).child(picture).children(light)
 }
 
-pub(super) fn trigger_tile(board: &Board, trigger: &Trigger, side: f32, ink: Color, live: Option<Color>) -> El {
-    tile(picture(board, trigger), side, ink, live, &board.theme.colors)
+pub fn trigger_tile(app: &Atrium, trigger: &Trigger, side: f32, ink: Color, live: Option<Color>) -> El {
+    tile(face(app, trigger, side, ink), side, live, &app.look.theme.colors)
 }
 
 /// The dot of what is at work.
@@ -111,7 +128,7 @@ pub(super) fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         match page.view {
             View::Outside => main.child(outside::draw(&board)),
             View::History => main.child(runs::history(&board)),
-            View::List => main.children(watch(&board, narrow)).child(automations(&board, inspected.map(|trigger| trigger.id.as_str()), cx.window_width() > ROOMY)),
+            View::List => main.children(watch(&board, narrow)).child(automations(&board, inspected.map(|trigger| trigger.id.as_str()), cx)),
         }
     };
     if narrow {
@@ -350,7 +367,7 @@ fn watched(board: &Board, kind: WatchKind, trigger: &Trigger, alone: bool) -> El
     let said = digits(text(said.clone()).font(sizes::SMALL).color(c.text_muted).truncate().w_full()).help_when_truncated(said);
     let mut told = col().grow(1.0).min_w(0.0).gap(2.0).child(row().w_full().child(name)).child(said);
     let mut item = row().key(key("item")).grow(1.0).flex_basis(0.0).min_w(0.0).px(16.0).py(14.0).gap(12.0).role("listitem").label(trigger.input.name.clone()).hover_group();
-    item = item.child(trigger_tile(board, trigger, 28.0, c.text_secondary, None));
+    item = item.child(trigger_tile(board.app, trigger, 28.0, c.text_secondary, None));
     if alone {
         item = item.items_center().child(told).children(actions);
     } else {
@@ -366,7 +383,8 @@ fn watched(board: &Board, kind: WatchKind, trigger: &Trigger, alone: bool) -> El
     item
 }
 
-fn automations(board: &Board, shown: Option<&str>, roomy: bool) -> El {
+fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Atrium>) -> El {
+    let roomy = cx.window_width() > ROOMY;
     let state = board.state;
     let words = &t().automata;
     let app = board.app;
@@ -398,7 +416,7 @@ fn automations(board: &Board, shown: Option<&str>, roomy: bool) -> El {
         (_, false) => body.child(frames::empty(icons::search(), empty.automata_filtered.title, Some(empty.automata_filtered.text), board.theme)),
         _ => {
             let first = manages.then(|| Button::new("auto-first", words.room.add).icon(icons::plus()).tone(Tone::Primary).on_press(create).build(board.theme));
-            let blank = frames::empty(icons::automaton(), empty.automata.title, Some(empty.automata.text), board.theme).children(first);
+            let blank = empty_in_halo(app, "auto-empty", icons::automaton(), empty.automata.title, Some(empty.automata.text), false, cx).children(first);
             body.child(blank)
         }
     };
@@ -503,7 +521,7 @@ fn line(board: &Board, trigger: &Trigger, on: bool, roomy: bool, manages: bool) 
     let mut body = row().w_full().min_h(50.0).pl(10.0).pr(12.0).gap(14.0).items_center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer);
     body = if on { body.fill(c.tint_2).current(Current::True) } else { body.hover_fill(c.tint_1) };
     body = body.role("listitem").label([input.name.as_str(), &starts, &schedule, &next_said].into_iter().filter(|each| !each.is_empty()).collect::<Vec<_>>().join(", "));
-    body = body.child(faded(trigger_tile(board, trigger, 28.0, c.text_secondary, live))).child(named);
+    body = body.child(faded(trigger_tile(board.app, trigger, 28.0, c.text_secondary, live))).child(named);
     if roomy {
         let when = text(schedule.clone()).font(sizes::SMALL).color(c.text_secondary).truncate().shrink();
         let when = row().grow(1.0).flex_basis(0.0).min_w(128.0).gap(6.0).items_center().child(icons::sized(kind_icon(trigger), sizes::ICON_SM).color(c.text_muted)).child(when);
@@ -614,7 +632,7 @@ fn deleted(board: &Board) -> Option<El> {
             .gap(14.0)
             .items_center()
             .role("listitem")
-            .child(tile(kind_icon(&one.trigger), 32.0, c.text_faint, None, c))
+            .child(tile(icons::sized(kind_icon(&one.trigger), icon_size(32.0)).color(c.text_faint), 32.0, None, c))
             .child(said)
             .child(button)
     });

@@ -316,7 +316,10 @@ impl Form<'_> {
             }
             Section::When => self.clock.schedule(input),
             Section::How => joined(vec![self.runs_on(), input.effort.as_str().to_owned(), mode_label(input.permission_mode.clone(), true).to_owned()], " · "),
-            Section::Rules if !agentic(input) => self.trigger.and_then(|trigger| state.keys.get(&trigger.id)).map(|names| names.join(", ")).unwrap_or_default(),
+            Section::Rules if !agentic(input) => self.trigger.map_or_else(String::new, |trigger| {
+                let linked = state.links.get(&trigger.id).into_iter().flatten().map(|link| link.name.clone());
+                linked.chain(state.keys.get(&trigger.id).into_iter().flatten().cloned()).collect::<Vec<_>>().join(", ")
+            }),
             Section::Rules => (words.detail.tools_count)(input.allowed_tools.len() as f64),
             Section::Restrict => {
                 let off = &input.restrict;
@@ -382,22 +385,11 @@ impl Form<'_> {
         let note = self.trigger.map(|_| save_note("auto-saved", &self.draft.status(error), self.draft.just_saved(), self.theme));
         let line = row().key("auto-head").w_full().h(48.0).pl(6.0).pr(10.0).gap(10.0).items_center().fill(c.head).border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2);
         line.child(back.build(self.theme))
-            .child(tile(self.trigger.map_or_else(icons::plus, |trigger| self.picture(trigger)), self.theme))
+            .child(self.trigger.map_or_else(|| tile(icons::plus(), self.theme), |trigger| board::trigger_tile(self.app, trigger, 28.0, c.text_secondary, None)))
             .child(name)
             .child(text(self.title(self.ui.at)).font(sizes::SMALL).color(c.text_faint))
             .child(el().grow(1.0))
             .children(note)
-    }
-
-    fn picture(&self, trigger: &Trigger) -> El {
-        let mine = |id: &Option<String>| id.as_ref() == Some(&trigger.id);
-        if let Some(one) = self.app.state.mods().iter().find(|one| mine(&one.trigger) || mine(&one.refresh_trigger)) {
-            return icons::mod_icon(one.icon.as_str());
-        }
-        if only(&trigger.input) {
-            return icons::terminal();
-        }
-        if trigger.input.team.is_empty() { kind_icon(&trigger.input.kind) } else { icons::pipeline() }
     }
 
     fn body(&mut self, parts: &[Section], cx: &mut Cx<Atrium>) -> El {

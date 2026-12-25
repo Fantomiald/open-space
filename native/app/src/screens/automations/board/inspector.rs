@@ -11,6 +11,7 @@ use super::list::{card, family_of, folder_name, kind_icon, more_button, point, s
 use super::runs::{self, MEDIUM, tone_color};
 use super::{Board, Editing, asks, cancel, copy_hook, edit, follow, interrupt, relist, remove, run_now, toggle};
 use crate::kit::{Button, Tone, digits, frames, icon_button, switch};
+use crate::screens::automations::editor::broken_links;
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::theme::sizes;
 use crate::{Atrium, icons};
@@ -70,7 +71,7 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
         .child(point(c))
         .child(small(what));
     let name = text(input.name.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).truncate().role("heading").help_when_truncated(input.name.clone());
-    title = title.child(trigger_tile(board, trigger, 36.0, c.text_secondary, live)).child(col().grow(1.0).min_w(0.0).gap(2.0).child(name).child(facts));
+    title = title.child(trigger_tile(board.app, trigger, 36.0, c.text_secondary, live)).child(col().grow(1.0).min_w(0.0).gap(2.0).child(name).child(facts));
     if manages {
         let id = id.clone();
         let on = switch("auto-side-on", if input.enabled { words.pause } else { words.resume }, input.enabled);
@@ -105,7 +106,7 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
         }
         _ => idle_strip(board, trigger, hook),
     };
-    col().w_full().px(14.0).pt(14.0).pb(12.0).gap(12.0).border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2).child(title).child(actions).child(strip)
+    col().w_full().px(14.0).pt(14.0).pb(12.0).gap(12.0).border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2).child(title).child(actions).child(strip).children(broken_links(board.app, id))
 }
 
 fn some(words: &str, there: bool) -> Option<&str> {

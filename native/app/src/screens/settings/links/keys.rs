@@ -19,7 +19,8 @@ use crate::{Atrium, icons};
 
 /// In the choices of who a key is for.
 const ALL: &str = "*";
-const MAX_PROJECTS: usize = 3;
+/// More projects, or more automations, are counted.
+const MAX_NAMED: usize = 3;
 
 /// The key being added, or the one being replaced.
 struct Form {
@@ -121,6 +122,12 @@ fn owner(app: &Atrium, state: &KeysState, key: &StoredKey) -> String {
     named.unwrap_or_else(|| words.gone.to_owned())
 }
 
+/// The names of the automations a key is linked to.
+fn automations<'a>(app: &'a Atrium, key: &'a StoredKey) -> impl Iterator<Item = &'a str> {
+    let linked = key.triggers.as_deref().unwrap_or_default();
+    app.state.teams.automations().triggers.iter().filter(|trigger| linked.contains(&trigger.id)).map(|trigger| trigger.input.name.as_str())
+}
+
 fn used_by(app: &Atrium, state: &KeysState, key: &StoredKey, owner: &str) -> String {
     let words = &t().settings.keys;
     let id = key.owner.as_deref().unwrap_or_default();
@@ -130,9 +137,13 @@ fn used_by(app: &Atrium, state: &KeysState, key: &StoredKey, owner: &str) -> Str
             words.mod_in_trash.to_owned()
         }
         KeyScope::Mod => (words.r#mod)(owner),
-        _ if key.used_in.len() > MAX_PROJECTS => (words.projects)(key.used_in.len() as f64),
-        _ if key.used_in.is_empty() => words.unused.to_owned(),
-        _ => key.used_in.iter().map(|folder| folder_name(folder)).collect::<Vec<_>>().join(", "),
+        _ => {
+            let shown = |names: Vec<String>, many: fn(f64) -> String| if names.len() > MAX_NAMED { many(names.len() as f64) } else { names.join(", ") };
+            let projects = shown(key.used_in.iter().map(|folder| folder_name(folder).to_owned()).collect(), words.projects);
+            let automations = shown(automations(app, key).map(words.trigger).collect(), words.automata);
+            let used: Vec<String> = [projects, automations].into_iter().filter(|each| !each.is_empty()).collect();
+            if used.is_empty() { words.unused.to_owned() } else { used.join(", ") }
+        }
     }
 }
 
@@ -154,7 +165,11 @@ fn list(app: &Atrium, state: &KeysState, keys: &[StoredKey], look: Look) -> El {
             };
             let yes = Button::new(format!("{line}-yes"), words.remove).small().tone(Tone::Danger).on_press(remove);
             let no = Button::new(format!("{line}-no"), words.cancel).small().on_press(to(Mode::Show));
-            return (line.clone(), vec![look.question(&line, &(words.remove_ask)(&key.name), yes, no)]);
+            let ask = match automations(app, key).count() {
+                0 => (words.remove_ask)(&key.name),
+                count => (words.remove_linked)(&key.name, count as f64),
+            };
+            return (line.clone(), vec![look.question(&line, &ask, yes, no)]);
         }
         let owner = owner(app, state, key);
         let name = text(key.name.clone()).font(BODY.mono()).color(c.text).truncate().max_w(224.0).shrink().help_when_truncated(key.name.clone());
@@ -226,3 +241,83 @@ fn draw_form(app: &Atrium, form: &Form, look: Look, layer: &mut Vec<El>) -> El {
 
 /// How wide the list of the projects is.
 const CHOICES: f32 = 320.0;
+
+#[cfg(test)]
+mod tests {
+    use atrium_core::net::link::{Outbox, news};
+    use atrium_core::state::desk::SettingsSection;
+    use atrium_core::words;
+    use futures::channel::mpsc::unbounded;
+    use rune::{AppSpec, Env, Runtime};
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        crate::frame(panel, app, cx)
+    }
+
+    fn draw(rt: &mut Runtime<Atrium>) {
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+        }
+    }
+
+    fn click(rt: &mut Runtime<Atrium>, key: &str) {
+        let found = rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key) && !one.exiting);
+        let [x, y, w, h] = found.unwrap_or_else(|| panic!("{key} is not drawn")).rect;
+        rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        draw(rt);
+    }
+
+    /// The panel, with the automations `named` and one key they use.
+    fn used(named: &[&str], used_in: &[&str]) -> Runtime<Atrium> {
+        words::follow(Some("en"));
+        let (outbox, _, _) = Outbox::kept();
+        let (_, inbox) = unbounded();
+        let size = (1440.0, 900.0);
+        let mut spec = AppSpec::<Atrium>::without_init("Keys", size, view);
+        spec.poll = Some(crate::poll);
+        spec.fonts = crate::theme::sizes::FONTS;
+        spec.families = crate::theme::sizes::FAMILIES;
+        let mut rt = spec.with_state(Atrium::new(outbox, inbox, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let triggers: Vec<Value> = named.iter().map(|name| json!({ "id": name, "token": "made-up", "createdAt": 1, "name": name, "cwd": "/work", "prompt": "Go", "kind": "cron", "cron": "0 8 * * *", "enabled": true })).collect();
+        // one that was deleted since is not counted
+        let ids: Vec<&str> = named.iter().copied().chain(["gone"]).collect();
+        let key = json!({ "id": "k1", "name": "SHOP_KEY", "scope": "all", "usedIn": used_in, "triggers": ids });
+        for message in [
+            json!({ "t": "hello", "sessions": [], "roots": ["/work"], "onboarded": true }),
+            json!({ "t": "triggers", "state": { "triggers": triggers, "runs": [], "hookBase": "" } }),
+            json!({ "t": "keys", "state": { "storage": "keychain", "keys": [key] } }),
+        ] {
+            let text = message.to_string();
+            rt.update(|app, tx| news(&text).for_each(|one| app.hear(one, tx)));
+        }
+        rt.update(|app, tx| app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Keys), None)));
+        draw(&mut rt);
+        rt
+    }
+
+    #[test]
+    fn a_key_says_which_automations_use_it_and_what_its_removal_breaks() {
+        let reads = |rt: &Runtime<Atrium>, words: &str| rt.accessibility_json().to_string().contains(words);
+        let mut rt = used(&["Nightly", "Checks"], &["/work/shop"]);
+        let said = &t().settings.keys;
+        assert!(reads(&rt, "shop, automaton Nightly, automaton Checks"));
+        click(&mut rt, "key-k1-remove");
+        assert!(reads(&rt, &(said.remove_linked)("SHOP_KEY", 2.0)));
+
+        let mut rt = used(&["A", "B", "C", "D"], &[]);
+        assert!(reads(&rt, &(said.automata)(4.0)) && !reads(&rt, "automaton A"));
+        click(&mut rt, "key-k1-remove");
+        assert!(reads(&rt, &(said.remove_linked)("SHOP_KEY", 4.0)));
+
+        let mut rt = used(&[], &[]);
+        assert!(reads(&rt, said.unused));
+        click(&mut rt, "key-k1-remove");
+        assert!(reads(&rt, &(said.remove_ask)("SHOP_KEY")));
+    }
+}
