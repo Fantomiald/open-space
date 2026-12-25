@@ -88,6 +88,10 @@ ATRIUM_CONTRACT_RECORD=1 node --test contract/mcp.test.ts   # writes mcp/*.json 
 It needs `npm run build` (a mod starts from the kit of the build), `openssl` and Node 22.21 or later: the server is
 given a Telegram of its own behind a proxy named in its environment, with a `gh` and an OpenCode first on its `PATH`.
 
+## The big files
+
+GitHub folds them in a pull request (`.gitattributes`): `samples/*.jsonl` are made-up messages (`node contract/samples.ts` writes them again), `mcp/*.json` what the MCP tools list and answer (the command above), `../server/fixtures/*.json*` cleaned outputs of the agents, recorded by hand, but `device-rules.json` (`ATRIUM_RECORD=1 cargo test --manifest-path server/Cargo.toml device_rules`), and `../server/shared/src/automation/cron-runs.json`, the next runs of 260 cron expressions as `shared/cron.ts` gives them.
+
 ## Writing one
 
 ```ts

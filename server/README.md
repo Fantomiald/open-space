@@ -65,23 +65,6 @@ request's checks can run it.
 
 ## Tests
 
-A test carried from the TypeScript server, which this one replaced, keeps that test's title as a line of its doc comment,
-word for word:
-
-```rust
-/// refuses a wrong host
-#[test]
-fn refuses_a_wrong_host() {}
-```
-
-`node scripts/tests-carried.ts <file.test.ts>` says which titles of a test file have no such line: for a test of the old
-server that arrives from a branch started before it went. One that cannot apply here is excused, with its reason:
-
-```rust
-// not carried: the exact title
-// because: why it cannot apply
-```
-
 `fixtures/` holds real outputs of `claude -p` and of the agents (cleaned), the stand-ins the tests run, and
 `device-rules.json`: what each kind of device may send and is sent. A change of those rules made on purpose is written
 there with `ATRIUM_RECORD=1 cargo test device_rules`, and read in the diff.
