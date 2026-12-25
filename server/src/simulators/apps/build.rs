@@ -32,7 +32,7 @@ const SYSTEM_APPS: [&str; 6] = ["com.apple.Preferences", "com.apple.mobilesafari
 /// where React Native's console goes in the system's log
 const JS_CONSOLE: &str = "com.facebook.react.log";
 /// what React Native says as it runs the app's code
-const CODE_STARTS: &str = "Running \"";
+pub(crate) const CODE_STARTS: &str = "Running \"";
 
 fn pattern(text: &str) -> Regex {
     Regex::new(text).expect("a fixed pattern")

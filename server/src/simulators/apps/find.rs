@@ -1,4 +1,5 @@
-//! The apps a session's folder can run on a simulator: its Expo and React Native apps, the targets of its Xcode projects.
+//! The apps a session's folder can run on a simulator or an emulator: its Expo and React Native apps, the targets of its
+//! Xcode projects, the modules of its Gradle ones.
 
 use std::fs::{self, FileType};
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use serde_json::Value;
 use shared::types::{AppKind, FoundApp};
 
 use crate::base::json;
+use crate::simulators::android::apps::app_modules;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct IosApp {
@@ -17,7 +19,7 @@ pub struct IosApp {
     pub root: PathBuf,
     /// the folder of its Xcode project: `root`, or its `ios`, maybe not written yet (Expo)
     pub native: PathBuf,
-    /// the target Xcode builds; "" until the project is written
+    /// the target Xcode builds, or Gradle's module; "" until the project is written
     pub target: String,
 }
 
@@ -123,7 +125,7 @@ fn script_app(root: &Path, entries: &[(String, FileType)]) -> Option<IosApp> {
     let has_project = project.as_ref().is_some_and(|project| !project.targets.is_empty());
     let kind = if depends("expo") && configured {
         AppKind::Expo
-    } else if depends("react-native") && (native.join("Podfile").exists() || has_project) {
+    } else if depends("react-native") && (native.join("Podfile").exists() || has_project || !app_modules(&root.join("android")).is_empty()) {
         AppKind::ReactNative
     } else {
         return None;
@@ -161,6 +163,12 @@ pub fn find_apps(folder: &Path) -> Vec<IosApp> {
                 for target in project_in(root).map(|project| project.targets).unwrap_or_default() {
                     let found = FoundApp { id: id_of(root, &target), name: target.clone(), kind: AppKind::Xcode };
                     apps.push(IosApp { found, root: root.clone(), native: root.clone(), target });
+                }
+                for module in app_modules(root) {
+                    let base = || root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                    let name = if module.is_empty() || module == "app" { base() } else { module.clone() };
+                    let found = FoundApp { id: id_of(root, &format!("gradle:{module}")), name, kind: AppKind::Gradle };
+                    apps.push(IosApp { found, root: root.clone(), native: root.clone(), target: module });
                 }
             }
             for (name, kind) in entries {
