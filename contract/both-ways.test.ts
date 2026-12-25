@@ -108,8 +108,8 @@ async function folder(t: TestContext, count = 0, damage: Record<string, string> 
 
 type Folder = Awaited<ReturnType<typeof folder>>;
 
-/** Made new by each server at its start, or its own: not the user's data. */
-const NOT_DATA = /\.tmp$|^bin\/|\/\.address$|\.lock$/;
+/** Made new by each server at its start, or its own: not the user's data. Nor what the screen driver of before left in computer/. */
+const NOT_DATA = /\.tmp$|^bin\/|\/\.address$|\.lock$|^computer\/(?:pictures|home)\//;
 
 const parsed = (text: string): unknown => {
   try {
