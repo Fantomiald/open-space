@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use rune::{TextStyle, Cursor, El, Shadow, Tx, el, row, text};
+use rune::{Cursor, El, Shadow, TextStyle, Tx, el, row, text};
 use rune_kit::headless;
 
 use super::{digits, ring};
@@ -118,7 +118,7 @@ impl Segmented {
             }
             body = body.children(choice.icon.map(|icon| icons::sized(icon, sizes::ICON_SM).color(ink).group_color(hover)));
             body = body.children(choice.mark);
-            let font = if self.mono { TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM).mono() } else { sizes::LABEL.into() };
+            let font = if self.mono { TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM).mono() } else { sizes::LABEL };
             body = body.child(text(choice.name.clone()).key("words").font(font).color(ink).group_color(hover).truncate().shrink().a11y_hidden());
             if let Some((count, warns)) = choice.count {
                 let ink = if warns { c.permission } else { c.text_muted };
