@@ -20,6 +20,10 @@ pub trait TagRuleDeps {
         Vec::new()
     }
     fn set_run_tags(&self, _run_id: &str, _tags: Vec<String>) {}
+    /// One run, without copying the others.
+    fn run(&self, run_id: &str) -> Option<TeamRun>;
+    /// The sessions of one run, without copying the others.
+    fn members(&self, run_id: &str) -> Vec<SessionInfo>;
     fn sections(&self) -> Option<ListSections>;
     fn save_sections(&self, sections: ListSections) -> LocalBoxFuture<'_, Result<(), String>>;
     fn relative(&self, folder: &str) -> String;
@@ -133,8 +137,9 @@ impl TagRuleRunner {
     }
 
     pub fn consider_run(&self, run_id: &str) {
-        let Some(run) = self.0.deps.runs().into_iter().find(|each| each.id == run_id) else { return };
-        if self.changed(run_key(run_id), facts_of(&run_subject(&run, &self.0.deps.sessions()))) {
+        // at every step of a member: this run and its sessions alone
+        let Some(run) = self.0.deps.run(run_id) else { return };
+        if self.changed(run_key(run_id), facts_of(&run_subject(&run, &self.0.deps.members(run_id)))) {
             let (runner, id) = (self.clone(), run_id.to_owned());
             spawn_local(async move { runner.apply_run(&id) });
         }
@@ -157,8 +162,8 @@ impl TagRuleRunner {
     fn apply_run(&self, run_id: &str) {
         let deps = &self.0.deps;
         let Some(rules) = some_rules(deps.rules()) else { return };
-        let Some(run) = deps.runs().into_iter().find(|each| each.id == run_id && each.ended != Some(true)) else { return };
-        let sessions = deps.sessions();
+        let Some(run) = deps.run(run_id).filter(|run| run.ended != Some(true)) else { return };
+        let sessions = deps.members(run_id);
         let tags = run.tags.clone().unwrap_or_default();
         let outcome = rule_outcome(&rules, &run_subject(&run, &sessions), &tags, &|folder| deps.relative(folder));
         if outcome.tags != tags {

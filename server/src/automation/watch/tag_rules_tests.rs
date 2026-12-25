@@ -19,6 +19,8 @@ struct Fake {
     saving: Cell<Duration>,
     refusing: Cell<bool>,
     logged: RefCell<Vec<String>>,
+    /// how many times every session or every run was copied
+    copied: Cell<usize>,
 }
 
 impl TagRuleDeps for Fake {
@@ -26,13 +28,21 @@ impl TagRuleDeps for Fake {
         Some(self.rules.clone())
     }
     fn sessions(&self) -> Vec<SessionInfo> {
+        self.copied.set(self.copied.get() + 1);
         self.list.borrow().clone()
+    }
+    fn run(&self, run_id: &str) -> Option<TeamRun> {
+        self.runs.borrow().iter().find(|each| each.id == run_id).cloned()
+    }
+    fn members(&self, run_id: &str) -> Vec<SessionInfo> {
+        self.list.borrow().iter().filter(|each| each.team.as_ref().is_some_and(|team| team.run_id == run_id)).cloned().collect()
     }
     fn set_tags(&self, session_id: &str, tags: Vec<String>) {
         self.tagged.borrow_mut().push(format!("{session_id} {}", tags.join("|")));
         self.list.borrow_mut().iter_mut().filter(|each| each.id == session_id).for_each(|found| found.tags = Some(tags.clone()));
     }
     fn runs(&self) -> Vec<TeamRun> {
+        self.copied.set(self.copied.get() + 1);
         self.runs.borrow().clone()
     }
     fn set_run_tags(&self, run_id: &str, tags: Vec<String>) {
@@ -90,6 +100,7 @@ fn runner(rules: TagRules, list: Vec<SessionInfo>, runs: Value) -> (TagRuleRunne
         saving: Cell::default(),
         refusing: Cell::default(),
         logged: RefCell::default(),
+        copied: Cell::default(),
     });
     (TagRuleRunner::new(fake.clone()), fake)
 }
@@ -218,6 +229,24 @@ async fn files_one_after_the_other_and_goes_on_after_a_save_refused() {
             assert_eq!(*fake.logged.borrow(), ["cannot file a session by its rules: disk full"]);
             let made = fake.section("Clients").expect("made by the next one");
             assert_eq!(fake.placed(), json!({ "b": made, "c": made }));
+        })
+        .await;
+}
+
+/// a pipeline's member is published at every step it takes: looking at it must cost its run, not all there is
+#[tokio::test(start_paused = true)]
+async fn looking_at_a_member_of_a_pipeline_copies_its_run_alone() {
+    LocalSet::new()
+        .run_until(async {
+            let member = session("lead", json!({ "team": { "runId": "r1", "teamId": "t", "name": "Ticket", "member": "lead" } }));
+            let kept = json!({ "id": "r1", "teamId": "t", "teamName": "Ticket", "task": "PROJ-1", "at": 0, "members": [] });
+            let (run, fake) = runner(rules(json!({ "rules": [acme()] })), vec![member.clone()], json!([kept]));
+            run.consider(&member);
+            settle().await;
+            run.consider(&member);
+            settle().await;
+            assert_eq!(*fake.tagged.borrow(), ["run r1 Acme"]);
+            assert_eq!(fake.copied.get(), 0);
         })
         .await;
 }

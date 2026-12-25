@@ -1250,6 +1250,14 @@ impl TagRuleDeps for Host {
         self.app().map(|app| app.automation.teams.all_runs().iter().map(|run| run.borrow().clone()).collect()).unwrap_or_default()
     }
 
+    fn run(&self, run_id: &str) -> Option<TeamRun> {
+        self.app()?.automation.teams.run(run_id).map(|run| run.borrow().clone())
+    }
+
+    fn members(&self, run_id: &str) -> Vec<SessionInfo> {
+        self.app().map(|app| app.sessions.manager.list_of_run(run_id)).unwrap_or_default()
+    }
+
     fn set_run_tags(&self, run_id: &str, tags: Vec<String>) {
         if let Some(app) = self.app() {
             app.automation.teams.set_tags(run_id, &tags, false);

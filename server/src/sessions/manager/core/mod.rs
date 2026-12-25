@@ -306,6 +306,12 @@ impl SessionManager {
         self.all().iter().map(|session| session.snapshot()).collect()
     }
 
+    /// `list`, of the sessions of one pipeline run alone: the others are not copied.
+    pub fn list_of_run(&self, run_id: &str) -> Vec<SessionInfo> {
+        let member = |session: &Rc<Session>| session.get().info.team.as_ref().is_some_and(|team| team.run_id == run_id);
+        self.all().iter().filter(|session| member(session)).map(|session| session.snapshot()).collect()
+    }
+
     // ── persistence ──
     /// Writes sessions.json a little later, once for all that changed meanwhile.
     pub(crate) fn save(&self) {
