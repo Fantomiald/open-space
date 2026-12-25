@@ -605,4 +605,9 @@ fn a_menu_left_open_never_colours_another_tag_nor_undoes_what_changed_elsewhere(
     desk.click("tag-hue-0-6");
     assert!(desk.asked().is_empty());
     assert_eq!(desk.hues("tag-hue-0"), [6]);
+    desk.up.store(true, Ordering::Relaxed);
+    let before = settings(json!({ "rules": [] }), json!([{ "name": "Acme", "hint": "", "hue": 5 }]));
+    desk.hears(json!({ "t": "hello", "sessions": sessions(), "roots": [], "preferences": before }));
+    assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Acme", "hint": "", "hue": 6 }] }));
+    assert_eq!(desk.hues("tag-hue-0"), [6]);
 }
