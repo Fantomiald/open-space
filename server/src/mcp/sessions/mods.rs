@@ -2,18 +2,20 @@
 
 use serde_json::{Value, json};
 use shared::accounts::app::KEPT_PLACES;
-use shared::accounts::mods::{MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH};
+use shared::accounts::mods::{MAX_MOD_CALL, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, is_mod_store_name};
+use shared::accounts::tools::TOOL_LOGOS;
 use shared::automation::triggers::is_trigger_id;
 use shared::lists::dashboard_grid::{arrange_tiles, tile_size_of};
 use shared::lists::dashboards::{MAX_DASHBOARD_NAME, MAX_DASHBOARDS};
-use shared::types::{AskedTile, Dashboard, ModEnvValue, ModIcon, ModInfo, ModSettings, Num};
+use shared::types::{AskedTile, Dashboard, ModEnvValue, ModIcon, ModInfo, ModSettings, Num, PermissionMode};
 
 use super::{merged, random_hex, squeezed};
 use crate::automation::watch::session_agent::from_automation;
-use crate::base::json::{as_array, as_json, as_string};
+use crate::base::json::{Json, as_array, as_json, as_string, stringify, stringify_pretty};
 use crate::base::text::{slice, trim};
 use crate::i18n::st;
 use crate::mcp::server::{ToolCall, ToolResult, failure, json_text, text};
+use crate::mods::actions::{SAVE, SAVED, actions_of, is_reached, told_actions};
 
 const BUILD_IT_YOURSELF: &str = "Write the mod yourself in `folder`, following `guide` (the CLAUDE.md of the mods folder): mod.json, index.html, then draft: false. \
 Its address, to test it in your browser, is in `.address` there. If you cannot write in that folder, ask the user to allow it.";
@@ -39,7 +41,11 @@ pub(super) async fn list(call: ToolCall<'_>) -> ToolResult {
         .into_iter()
         .map(|each| {
             let manifest = each.manifest;
-            json!({ "id": each.id, "name": manifest.name, "description": manifest.description, "icon": manifest.icon, "folder": each.folder, "draft": manifest.draft })
+            let mut shown = json!({ "id": each.id, "name": manifest.name, "description": manifest.description, "icon": manifest.icon, "folder": each.folder, "draft": manifest.draft });
+            if let Some(service) = manifest.connection {
+                shown["service"] = json!(service);
+            }
+            shown
         })
         .collect();
     Ok(json_text(&shown))
@@ -67,7 +73,7 @@ pub(super) async fn create(call: ToolCall<'_>) -> ToolResult {
 /// The settings asked of a mod over those it has; the error is the refusal.
 fn asked_settings(call: &ToolCall<'_>, current: &ModInfo) -> Result<ModSettings, String> {
     let mcp = &st().triggers.mcp;
-    if ["name", "icon", "refresh", "refreshTrigger"].iter().all(|key| !call.args.contains_key(*key)) {
+    if ["name", "icon", "logo", "refresh", "refreshTrigger"].iter().all(|key| !call.args.contains_key(*key)) {
         return Err(mcp.no_mod_change.to_owned());
     }
     let manifest = &current.manifest;
@@ -77,6 +83,18 @@ fn asked_settings(call: &ToolCall<'_>, current: &ModInfo) -> Result<ModSettings,
             let icons: Vec<String> = MOD_ICONS.iter().map(|icon| icon.as_str().to_owned()).collect();
             (mcp.bad_icon)(&icons)
         })?,
+    };
+    // a logo asked; a new icon alone takes the logo off
+    let logo = match call.args.get("logo") {
+        None => call.args.contains_key("icon").then_some(None),
+        Some(Value::String(none)) if none.is_empty() => Some(None),
+        Some(asked) => {
+            let shipped = asked.as_str().filter(|logo| TOOL_LOGOS.contains(logo)).ok_or_else(|| {
+                let logos: Vec<String> = TOOL_LOGOS.iter().map(|logo| (*logo).to_owned()).collect();
+                (mcp.bad_icon)(&logos)
+            })?;
+            Some(Some(shipped.to_owned()))
+        }
     };
     let refresh = match call.args.get("refresh") {
         None => manifest.refresh,
@@ -99,7 +117,7 @@ fn asked_settings(call: &ToolCall<'_>, current: &ModInfo) -> Result<ModSettings,
     }
     // a name with "" keeps its value
     let env = current.env_set.iter().map(|name| ModEnvValue { name: name.clone(), value: String::new().into() }).collect();
-    Ok(ModSettings { name, description: manifest.description.clone(), icon, refresh, refresh_trigger, env, logo: None })
+    Ok(ModSettings { name, description: manifest.description.clone(), icon, refresh, refresh_trigger, env, logo })
 }
 
 pub(super) async fn configure(call: ToolCall<'_>) -> ToolResult {
@@ -209,4 +227,103 @@ pub(super) async fn delete_dashboard(call: ToolCall<'_>) -> ToolResult {
     dashboards.retain(|each| each.id != id);
     call.api.save_dashboards(dashboards).await?;
     Ok(text("deleted"))
+}
+
+/// The catalogue, or one of its mods installed.
+pub(super) async fn install(call: ToolCall<'_>) -> ToolResult {
+    let catalog = call.api.catalog();
+    let entry = trim(call.string("entry"));
+    if entry.is_empty() {
+        let installed = call.api.mods();
+        let shown: Vec<Value> = catalog
+            .iter()
+            .map(|each| {
+                let copies: Vec<&str> = installed.iter().filter(|made| made.manifest.catalog.as_ref().is_some_and(|from| from.id == each.id)).map(|made| made.id.as_str()).collect();
+                json!({ "entry": each.id, "name": each.name.en, "description": each.description.en, "installed": copies })
+            })
+            .collect();
+        return Ok(json_text(&shown));
+    }
+    let another = call.arg("another").as_bool() == Some(true);
+    let made = if catalog.iter().any(|each| each.id == entry) { call.api.install_mod(entry, another)? } else { None };
+    Ok(match made {
+        Some(made) => json_text(&json!({ "id": made.id, "name": made.manifest.name })),
+        None => {
+            let ids: Vec<String> = catalog.iter().map(|each| each.id.clone()).collect();
+            failure((st().triggers.mcp.no_catalog_mod)(entry, &ids))
+        }
+    })
+}
+
+/// What a mod's page saved, read or replaced.
+fn saved(call: &ToolCall<'_>, id: &str, writing: bool, given: &Json) -> ToolResult {
+    let words = &st().mods.mcp;
+    let name = given.get("name");
+    if !writing && name.is_none() {
+        return Ok(json_text(&call.api.saved_names(id)));
+    }
+    let Some(name) = name.and_then(Value::as_str).filter(|name| is_mod_store_name(name)) else { return Ok(failure(words.bad_name)) };
+    if !writing {
+        return Ok(text(stringify(&call.api.saved_in_mod(id, name))));
+    }
+    let too_big = || Ok(failure((words.bad_save)((MAX_MOD_STORE / 1024) as f64)));
+    let Some(value) = given.get("value").filter(|value| stringify(value).len() <= MAX_MOD_STORE) else { return too_big() };
+    if call.api.save_in_mod(id, name, value.clone()) { Ok(text("saved")) } else { too_big() }
+}
+
+async fn through(call: ToolCall<'_>, writing: bool) -> ToolResult {
+    let words = &st().mods.mcp;
+    let mods = call.api.mods();
+    let Some(current) = mods.iter().find(|each| each.id == call.string("id")) else { return Ok(failure(unknown_mod(&mods))) };
+    // a session whose caller is not listed could be anything
+    let calling = call.calling();
+    if writing && calling.as_ref().is_some_and(|session| session.permission_mode == PermissionMode::Plan) {
+        return Ok(failure(st().triggers.mcp.planning));
+    }
+    let actions = actions_of(current);
+    let asked = trim(call.string("action"));
+    let given = as_json(call.arg("args"));
+    let unreached = (current.manifest.connection.is_some() && !is_reached(current)).then(|| (words.unreached)(current.connected));
+    if asked.is_empty() && !writing {
+        let mut shown = json!({ "id": current.id, "name": current.manifest.name, "service": current.manifest.connection });
+        if let Some(note) = unreached {
+            shown["note"] = json!(note);
+        }
+        shown["read_mod"] = json!(told_actions(&actions, false));
+        shown["act_on_mod"] = json!(told_actions(&actions, true));
+        shown["saved"] = json!(call.api.saved_names(&current.id));
+        return Ok(json_text(&shown));
+    }
+    let Some(action) = actions.iter().find(|each| each.name == asked && each.writes == writing) else {
+        let names: Vec<String> = actions.iter().filter(|each| each.writes == writing).map(|each| each.name.to_owned()).collect();
+        let none = (words.no_action)(asked, &names);
+        return Ok(failure(unreached.map_or(none.clone(), |note| format!("{note} {none}"))));
+    };
+    if action.name == SAVED || action.name == SAVE {
+        return saved(&call, &current.id, writing, given);
+    }
+    if stringify(&Value::Object(given.clone())).len() > MAX_MOD_CALL {
+        return Ok(failure((words.bad_save)((MAX_MOD_CALL / 1024) as f64)));
+    }
+    let answer = call.api.call_mod(current, action.name, given.clone(), writing).await?;
+    if answer.ok {
+        return Ok(match answer.value {
+            Some(Value::String(said)) => text(said),
+            None | Some(Value::Null) => text("done"),
+            Some(value) => json_text(&value),
+        });
+    }
+    let message = answer.message.unwrap_or_default();
+    Ok(failure(match answer.fields.filter(|fields| !fields.is_empty()) {
+        Some(fields) => format!("{message}\n{}\n{}", words.to_fill, stringify_pretty(&fields)),
+        None => message,
+    }))
+}
+
+pub(super) async fn read(call: ToolCall<'_>) -> ToolResult {
+    through(call, false).await
+}
+
+pub(super) async fn act(call: ToolCall<'_>) -> ToolResult {
+    through(call, true).await
 }

@@ -1,17 +1,25 @@
 //! What the tools reach of Atrium, and the values only they exchange. The server is
 //! given one by the part that plugs it in; a test gives it `fake::FakeApi`.
 
+use std::rc::Rc;
+use std::time::Duration;
+
 use futures_util::future::LocalBoxFuture;
 use serde::Serialize;
 use shared::types::{
-    AccountInfo, AccountsBrowser, Agent, AgentRole, Dashboard, Effort, FollowMode, LaunchChoice, LibraryAgent, ListSections, ModInfo, ModSettings, PermissionDecision, Preferences,
-    PullRequestLink, RunTune, SessionInfo, SpawnedPolicy, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TuneChange, WorkerCli, WorkerInfo,
-    WorkerKind,
+    AccountInfo, AccountsBrowser, Agent, AgentRole, AppLog, CatalogMod, Dashboard, Effort, FollowMode, LaunchChoice, LibraryAgent, ListSections, MachineKnown, ModAnswer,
+    ModInfo, ModSettings, PermissionDecision, Preferences, PullRequestLink, ResultCheck, RunTune, SessionInfo, SessionOptions, SimulatorApp, SimulatorDevice, SimulatorFold,
+    SimulatorSettings, SimulatorSettingsAction, SimulatorState, SpawnedPolicy, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TuneChange,
+    WorkerCli, WorkerInfo, WorkerKind,
 };
 
 use super::Caller;
 use crate::agents::acp::types::WorkerScope;
 use crate::base::json::{Json, Value};
+use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
+use crate::sessions::manager::RewindPreview;
+use crate::simulators::Error as SimulatorError;
+use crate::simulators::manager::Picture;
 
 /// What an `async` method answers: `Err` holds the words of what went wrong, which the agent reads.
 pub type ApiFuture<'a, T> = LocalBoxFuture<'a, Result<T, String>>;
@@ -145,6 +153,66 @@ pub struct LostTags {
     pub names: Vec<String>,
 }
 
+/// What use_mac_apps came to, the user's yes given.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MacApps {
+    /// the yes was not given at the Mac: nothing is turned on
+    Unconfirmed,
+    /// the session has them
+    Same,
+    /// turned on, with the permissions of macOS still missing
+    Missing(Vec<String>),
+}
+
+/// Why show_result shows nothing; `Missing`: the files the session may not send, or that are not there.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CardRefused {
+    Refused(ResultRefusal),
+    Missing(Vec<String>),
+}
+
+/// A simulator's own call, which goes on when the agent's answer does not wait for it.
+pub type Device<T> = LocalBoxFuture<'static, Result<T, SimulatorError>>;
+
+/// The phones of the sessions, iOS and Android, and the app of a session's folder run on them (crate::simulators), as the
+/// sessions' agent drives them.
+pub trait SimulatorApi {
+    fn states(&self) -> Vec<(String, SimulatorState)>;
+    fn devices(&self) -> Device<Vec<SimulatorDevice>>;
+    fn start(&self, id: &str, udid: &str) -> Device<()>;
+    /// None: the session has no place left
+    fn start_beside(&self, id: &str, udid: &str) -> Device<Option<String>>;
+    fn stop(&self, id: &str) -> Device<()>;
+    fn touch(&self, id: &str, x: f64, y: f64, held: Duration) -> Device<()>;
+    fn swipe(&self, id: &str, from: (f64, f64), to: (f64, f64), over: Duration) -> Device<()>;
+    fn write(&self, id: &str, text: &str) -> Device<()>;
+    fn home(&self, id: &str) -> Device<()>;
+    fn back(&self, id: &str) -> Device<()>;
+    fn rotate(&self, id: &str) -> Device<()>;
+    fn fold(&self, id: &str, to: SimulatorFold) -> Device<()>;
+    fn look(&self, id: &str) -> Device<Picture>;
+    /// the size of the picture the agent is given
+    fn agent_size(&self, id: &str) -> Result<(u32, u32), SimulatorError>;
+    fn list_elements(&self, id: &str) -> Device<String>;
+    fn touch_element(&self, id: &str, element: &str, long: bool) -> Device<String>;
+    /// waits until the screen is still, and says what changed
+    fn settle(&self, id: &str) -> Device<String>;
+
+    /// the app as it runs, else the apps of the folder; None for a session that may not run the code of its folder
+    fn app_state(&self, session_id: &str) -> Option<SimulatorApp>;
+    fn app_look(&self, session_id: &str) -> Option<SimulatorApp>;
+    fn app_choose(&self, session_id: &str, app: &str) -> LocalBoxFuture<'static, Result<(), String>>;
+    fn app_launch(&self, session_id: &str) -> LocalBoxFuture<'static, Result<(), String>>;
+    fn app_reload(&self, session_id: &str) -> LocalBoxFuture<'static, Result<(), String>>;
+    /// ends once no launch is under way
+    fn app_ended(&self, session_id: &str) -> LocalBoxFuture<'static, ()>;
+    fn app_stop(&self, session_id: &str);
+    fn app_logs(&self, session_id: &str) -> Vec<AppLog>;
+
+    fn settings_act(&self, id: &str, action: SimulatorSettingsAction) -> LocalBoxFuture<'static, Result<(), String>>;
+    fn settings_read(&self, id: &str) -> LocalBoxFuture<'static, Result<SimulatorSettings, String>>;
+}
+
 /// What the tools reach of Atrium (index.ts). A method that answers a `Result` fails where today's throws, such as for a
 /// session that is unknown.
 pub trait OpenSpaceApi {
@@ -253,6 +321,50 @@ pub trait OpenSpaceApi {
     fn list_workers(&self, session_id: &str) -> Vec<WorkerInfo>;
     /// false when the session has no such worker
     fn stop_worker(&self, session_id: &str, id: &str) -> bool;
+
+    // going back in a conversation, as the actions on a message do
+    /// what the user asked in the conversation as it stands: the `seq` a fork or a rewind names it by, when, the text
+    fn messages<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, Vec<(f64, f64, String)>>;
+    fn fork<'a>(&'a self, session_id: &'a str, before: Option<f64>) -> ApiFuture<'a, SessionInfo>;
+    fn preview_rewind<'a>(&'a self, session_id: &'a str, before: f64) -> ApiFuture<'a, RewindPreview>;
+    fn rewind<'a>(&'a self, session_id: &'a str, before: f64, files: bool) -> ApiFuture<'a, ()>;
+    fn undo_rewind<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, ()>;
+    fn retry<'a>(&'a self, session_id: &'a str, model: Option<&'a str>) -> ApiFuture<'a, ()>;
+    fn mark_unread(&self, session_id: &str);
+
+    /// the other computers this one drives, each with its sessions
+    fn machines(&self) -> Vec<MachineKnown>;
+    fn start_on_machine<'a>(&'a self, machine: &'a str, options: SessionOptions) -> ApiFuture<'a, SessionInfo>;
+
+    /// whether the session may be given the Mac's apps
+    fn mac_apps_offered(&self, session_id: &str) -> bool;
+    /// use_mac_apps, the user's yes given
+    fn turn_on_mac_apps<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, MacApps>;
+    /// connect_tool, the user's yes given: true when it is connected already, else its sign-in is opened and the session
+    /// goes on by itself once it is over
+    fn connect_tool(&self, session_id: &str, tool: &str) -> Result<bool, String>;
+
+    /// shows a result card in the session's thread: its checks as the session's commands really ended
+    fn show_result<'a>(&'a self, session_id: &'a str, request: ResultRequest) -> ApiFuture<'a, Result<Vec<ResultCheck>, CardRefused>>;
+    /// what a session thinks of a pull request's points; how many were kept
+    fn report_points(&self, session_id: &str, url: &str, points: &Value) -> Result<usize, String>;
+    /// what its review points at, of a pull request or with "" of its own changes; how many were kept
+    fn report_review<'a>(&'a self, session_id: &'a str, url: &'a str, points: &'a Value) -> ApiFuture<'a, usize>;
+
+    fn catalog(&self) -> Vec<CatalogMod>;
+    /// None: no such mod in the catalogue
+    fn install_mod(&self, entry: &str, another: bool) -> Result<Option<ModInfo>, String>;
+    /// asks a mod's service for one of its operations, as its page does; `acts`: the mod's windows then refresh
+    fn call_mod<'a>(&'a self, r#mod: &'a ModInfo, operation: &'a str, args: Json, acts: bool) -> ApiFuture<'a, ModAnswer>;
+    /// the names a mod's page saved something under, and what is there
+    fn saved_names(&self, id: &str) -> Vec<String>;
+    fn saved_in_mod(&self, id: &str, name: &str) -> Value;
+    /// false when the mod keeps too many names already
+    fn save_in_mod(&self, id: &str, name: &str, value: Value) -> bool;
+
+    /// whether the session is offered the simulator tools: its folder holds an app for a phone, or it has a device
+    fn simulator_offered(&self, session_id: &str) -> bool;
+    fn simulator(&self) -> Rc<dyn SimulatorApi>;
 
     // pipelines
     fn teams(&self) -> Vec<Team>;

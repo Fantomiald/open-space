@@ -18,6 +18,11 @@ use crate::devices::linked::computer_scope::shown_to;
 use crate::machines::link::{Dial, Machine, Machines as Store, Timing, Tls};
 use crate::machines::relays::{Linked, MachineFilesOptions, MachineRelays, POLL, PageRelay, RelayOptions, machine_files};
 use crate::web::http::sides::MachineFiles;
+use crate::i18n::st;
+use crate::machines::relays::START;
+use futures_util::FutureExt;
+use futures_util::future::{LocalBoxFuture, ready};
+use shared::types::{MachineKnown, SessionOptions};
 
 pub struct Machines {
     hub: Rc<Hub>,
@@ -41,6 +46,19 @@ impl Machines {
     /// A message about a machine or a session of one is passed on to it: true, and it is not handled here.
     pub fn route(&self, message: &ClientMessage, from: &Asker) -> bool {
         self.pages.borrow().get(&from.page.id).is_some_and(|relay| relay.route(message, from.from_phone()))
+    }
+
+    /// The machines this computer drives, with the sessions known of each, for the sessions' tools.
+    pub fn list(&self) -> Vec<MachineKnown> {
+        self.relays.get().map(MachineRelays::list).unwrap_or_default()
+    }
+
+    /// Starts a session on a machine for an agent of this computer.
+    pub fn start_on(&self, id: &str, options: SessionOptions) -> LocalBoxFuture<'static, Result<SessionInfo, String>> {
+        match self.relays.get() {
+            Some(relays) => relays.start(id, options, START).boxed_local(),
+            None => ready(Err((st().machines.offline)(""))).boxed_local(),
+        }
     }
 
     /// A session of a machine as its notifications name it; None when no machine has it.

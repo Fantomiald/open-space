@@ -13,13 +13,15 @@ use shared::automation::scripts::same_script;
 use shared::automation::teams::{keeps_scripts, parse_team_input};
 use shared::automation::triggers::{changed_fields, default_trigger, is_role_name, parse_trigger_input};
 use shared::types::{
-    AccountsBrowser, Agent, AgentRole, Dashboard, FollowMode, LaunchChoice, LibraryAgent, ListSections, ModInfo, ModSettings, PartialPreferences, PermissionDecision,
+    OwnMessage, AccountsBrowser, Agent, AgentRole, Dashboard, FollowMode, LaunchChoice, LibraryAgent, ListSections, ModInfo, ModSettings, PartialPreferences, PermissionDecision,
     PermissionMode, Preferences, PullRequestLink, RunTune, SessionInfo, SessionOptions, SessionState, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun,
     TriggerRunSource, TuneChange, WorkerCli, WorkerInfo,
 };
+use shared::types::{CatalogMod, MachineKnown, ModAnswer, ResultCheck};
 
 use crate::agents::specs::labels::agent_label;
 use crate::app::App;
+use crate::app::areas::sessions::NotShown;
 use crate::app::hub::Hub;
 use crate::automation::teams::{SendBackError, VerdictError};
 use crate::automation::watch::session_agent::from_automation;
@@ -30,13 +32,16 @@ use crate::files::guard::paths::{resolve_allowed_directory, resolve_inside};
 use crate::files::guard::uploads::uploads_folder;
 use crate::git::changes::pull_requests::Asked;
 use crate::i18n::{TriggerAuthor as Author, st};
+use crate::claude::stream::result_card::ResultRequest;
 use crate::mcp::server::{
-    Accounts, ApiFuture, Bot, BrowserSwitch, Caller, CreatedMod, DelegateRequest, Delegated, LostTags, OpenSpaceApi, Places, PullRequestAsked, SendBackRefusal, SessionAgent,
-    StartOptions, TeamGone, TeamSaid, VerdictRefusal, mcp_settings,
+    Accounts, ApiFuture, Bot, BrowserSwitch, Caller, CardRefused, CreatedMod, DelegateRequest, Delegated, LostTags, MacApps, OpenSpaceApi, Places, PullRequestAsked,
+    SendBackRefusal, SessionAgent, SimulatorApi, StartOptions, TeamGone, TeamSaid, VerdictRefusal, mcp_settings,
 };
+use crate::sessions::manager::RewindPreview;
 use crate::sessions::manager::{Refused, SessionManager, Started};
 use crate::settings::agent_roles::roles_for;
 use crate::settings::preferences::parse_preferences;
+use crate::tools::catalog::TOOLS;
 
 pub(super) struct Api {
     pub hub: Rc<Hub>,
@@ -518,6 +523,143 @@ impl OpenSpaceApi for Api {
 
     fn stop_worker(&self, session_id: &str, id: &str) -> bool {
         self.app().accounts.workers().is_some_and(|workers| workers.stop(session_id, id))
+    }
+
+    fn messages<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, Vec<(f64, f64, String)>> {
+        let manager = self.manager();
+        async move { Ok(manager.messages_of(session_id).await) }.boxed_local()
+    }
+
+    fn fork<'a>(&'a self, session_id: &'a str, before: Option<f64>) -> ApiFuture<'a, SessionInfo> {
+        let manager = self.manager();
+        async move { manager.fork(session_id, before, false).await }.boxed_local()
+    }
+
+    fn preview_rewind<'a>(&'a self, session_id: &'a str, before: f64) -> ApiFuture<'a, RewindPreview> {
+        let manager = self.manager();
+        async move { manager.preview_rewind(session_id, before).await }.boxed_local()
+    }
+
+    fn rewind<'a>(&'a self, session_id: &'a str, before: f64, files: bool) -> ApiFuture<'a, ()> {
+        let manager = self.manager();
+        async move { manager.rewind(session_id, before, files).await }.boxed_local()
+    }
+
+    fn undo_rewind<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, ()> {
+        let manager = self.manager();
+        async move { manager.undo_rewind(session_id).await }.boxed_local()
+    }
+
+    fn retry<'a>(&'a self, session_id: &'a str, model: Option<&'a str>) -> ApiFuture<'a, ()> {
+        let manager = self.manager();
+        async move { manager.retry(session_id, model).await }.boxed_local()
+    }
+
+    fn mark_unread(&self, session_id: &str) {
+        self.manager().mark_unread(session_id);
+    }
+
+    fn machines(&self) -> Vec<MachineKnown> {
+        self.app().machines.list()
+    }
+
+    fn start_on_machine<'a>(&'a self, machine: &'a str, options: SessionOptions) -> ApiFuture<'a, SessionInfo> {
+        self.app().machines.start_on(machine, options)
+    }
+
+    fn mac_apps_offered(&self, session_id: &str) -> bool {
+        self.app().computer.offered_to(session_id)
+    }
+
+    fn turn_on_mac_apps<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, MacApps> {
+        let app = self.app();
+        async move {
+            let Some(missing) = app.computer.turn_on_agreed(session_id).await? else { return Ok(MacApps::Unconfirmed) };
+            Ok(match app.sessions.manager.mac_apps_on_request(session_id) {
+                BrowserSwitch::Same => MacApps::Same,
+                BrowserSwitch::Switching => MacApps::Missing(missing),
+            })
+        }
+        .boxed_local()
+    }
+
+    fn connect_tool(&self, session_id: &str, tool: &str) -> Result<bool, String> {
+        let app = self.app();
+        let connections = app.tools.connections().ok_or_else(gone)?;
+        if connections.connected(tool) {
+            return Ok(true);
+        }
+        let name = TOOLS.iter().find(|each| each.id == tool).map_or(tool, |each| each.name).to_owned();
+        let asked = connections.connect(tool)?;
+        let session_id = session_id.to_owned();
+        tokio::task::spawn_local(async move {
+            let note = if connections.signed_in(&asked).await { (st().prompt.tool_connected)(&name) } else { (st().prompt.tool_not_connected)(&name) };
+            app.sessions.manager.go_on_relaunched(&session_id, &note);
+        });
+        Ok(false)
+    }
+
+    fn show_result<'a>(&'a self, session_id: &'a str, request: ResultRequest) -> ApiFuture<'a, Result<Vec<ResultCheck>, CardRefused>> {
+        let app = self.app();
+        async move {
+            match app.sessions.show_result(session_id, request).await {
+                Ok(checks) => Ok(Ok(checks)),
+                Err(NotShown::Refused(why)) => Ok(Err(CardRefused::Refused(why))),
+                Err(NotShown::Missing(files)) => Ok(Err(CardRefused::Missing(files))),
+                Err(NotShown::Gone(why)) => Err(why),
+            }
+        }
+        .boxed_local()
+    }
+
+    fn report_points(&self, session_id: &str, url: &str, points: &Value) -> Result<usize, String> {
+        self.app().branches.git().2.report(session_id, url, points)
+    }
+
+    fn report_review<'a>(&'a self, session_id: &'a str, url: &'a str, points: &'a Value) -> ApiFuture<'a, usize> {
+        let app = self.app();
+        async move {
+            let (panel, _, pilots) = app.branches.git();
+            if url.is_empty() { Ok(panel.report(session_id, points).await) } else { pilots.report_review(session_id, url, points) }
+        }
+        .boxed_local()
+    }
+
+    fn catalog(&self) -> Vec<CatalogMod> {
+        self.mods_kept().map(|mods| mods.catalog()).unwrap_or_default()
+    }
+
+    fn install_mod(&self, entry: &str, another: bool) -> Result<Option<ModInfo>, String> {
+        self.app().mods.install_mod(entry, another)
+    }
+
+    fn call_mod<'a>(&'a self, r#mod: &'a ModInfo, operation: &'a str, args: Json, acts: bool) -> ApiFuture<'a, ModAnswer> {
+        let app = self.app();
+        async move { app.mods.call_for_agent(r#mod, operation, args, acts).await }.boxed_local()
+    }
+
+    fn saved_names(&self, id: &str) -> Vec<String> {
+        self.mods_kept().map(|mods| mods.stored_names(id)).unwrap_or_default()
+    }
+
+    fn saved_in_mod(&self, id: &str, name: &str) -> Value {
+        self.mods_kept().map(|mods| mods.stored(id, name)).unwrap_or_default()
+    }
+
+    fn save_in_mod(&self, id: &str, name: &str, value: Value) -> bool {
+        let kept = self.mods_kept().is_ok_and(|mods| mods.store(id, name, value.clone()));
+        if kept {
+            self.hub.broadcast(OwnMessage::ModStore { id: id.to_owned(), name: name.to_owned(), value });
+        }
+        kept
+    }
+
+    fn simulator_offered(&self, session_id: &str) -> bool {
+        self.app().simulator.offered_to(session_id)
+    }
+
+    fn simulator(&self) -> Rc<dyn SimulatorApi> {
+        self.app().simulator.for_agents()
     }
 
     fn teams(&self) -> Vec<Team> {

@@ -10,7 +10,8 @@ use bytes::Bytes;
 use futures_util::future::{LocalBoxFuture, join_all};
 use futures_util::{FutureExt, StreamExt};
 use shared::types::{
-    ClientMessage, Hello, OwnMessage, SessionInfo, SessionState, SimulatorAction, SimulatorAppAction, SimulatorOrientation, SimulatorPhase, SimulatorSettingsAction, SimulatorState,
+    AppLog, ClientMessage, Hello, OwnMessage, SessionInfo, SessionState, SimulatorAction, SimulatorApp, SimulatorAppAction, SimulatorDevice, SimulatorFold, SimulatorOrientation,
+    SimulatorPhase, SimulatorSettings, SimulatorSettingsAction, SimulatorState,
 };
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
@@ -20,6 +21,7 @@ use crate::app::hub::{Hub, Page};
 use crate::base::environment::{Environment, build_claude_environment, without_claude_only};
 use crate::files::guard::uploads::{upload_path, uploads_folder};
 use crate::i18n::st;
+use crate::mcp::server::{Device, SimulatorApi};
 use crate::simulators::android::control::EmulatorControl;
 use crate::simulators::android::emulators::{Deps as AndroidDeps, Emulators, launch};
 use crate::simulators::android::sdk::android_home;
@@ -31,7 +33,7 @@ use crate::simulators::apps::{Deps as AppsDeps, OnLine, Program, SimulatorApps, 
 use crate::simulators::devices::{place_of_simulator, session_of_simulator};
 use crate::simulators::film::film_screen;
 use crate::simulators::host::{AppHost, Host, NodeHost};
-use crate::simulators::manager::Quality;
+use crate::simulators::manager::{Picture, Quality};
 use crate::simulators::phones::Phones;
 use crate::simulators::settings::{SettingsControl, SettingsDeps};
 use crate::simulators::{Deps, Run, RunOptions, Simulators, run, run_detached, run_in, shot_in};
@@ -361,6 +363,154 @@ impl sides::Simulators for Screens {
     }
 }
 
+/// What the sessions' agent asks of the simulators (mcp/simulators): each call goes on by itself once asked.
+struct Driven(Rc<Plugged>);
+
+impl Driven {
+    fn phones<T: 'static, F: Future<Output = Result<T, crate::simulators::Error>>>(&self, call: impl FnOnce(Rc<Phones>) -> F + 'static) -> Device<T> {
+        let phones = self.0.phones.clone();
+        async move { call(phones).await }.boxed_local()
+    }
+
+    fn apps<T: 'static, F: Future<Output = T>>(&self, call: impl FnOnce(Rc<SimulatorApps>) -> F + 'static) -> LocalBoxFuture<'static, T> {
+        let apps = self.0.apps.clone();
+        async move { call(apps).await }.boxed_local()
+    }
+}
+
+impl SimulatorApi for Driven {
+    fn states(&self) -> Vec<(String, SimulatorState)> {
+        self.0.phones.states()
+    }
+
+    fn devices(&self) -> Device<Vec<SimulatorDevice>> {
+        self.phones(async |phones| phones.devices().await)
+    }
+
+    fn start(&self, id: &str, udid: &str) -> Device<()> {
+        let (id, udid) = (id.to_owned(), udid.to_owned());
+        self.phones(async move |phones| phones.start(&id, &udid).await)
+    }
+
+    fn start_beside(&self, id: &str, udid: &str) -> Device<Option<String>> {
+        let (id, udid) = (id.to_owned(), udid.to_owned());
+        self.phones(async move |phones| phones.start_beside(&id, &udid).await)
+    }
+
+    fn stop(&self, id: &str) -> Device<()> {
+        let id = id.to_owned();
+        self.phones(async move |phones| {
+            phones.stop(&id).await;
+            Ok(())
+        })
+    }
+
+    fn touch(&self, id: &str, x: f64, y: f64, held: Duration) -> Device<()> {
+        let id = id.to_owned();
+        self.phones(async move |phones| phones.touch(&id, x, y, held).await)
+    }
+
+    fn swipe(&self, id: &str, from: (f64, f64), to: (f64, f64), over: Duration) -> Device<()> {
+        let id = id.to_owned();
+        self.phones(async move |phones| phones.swipe(&id, from, to, over).await)
+    }
+
+    fn write(&self, id: &str, text: &str) -> Device<()> {
+        let (id, text) = (id.to_owned(), text.to_owned());
+        self.phones(async move |phones| phones.write(&id, &text).await)
+    }
+
+    fn home(&self, id: &str) -> Device<()> {
+        let id = id.to_owned();
+        self.phones(async move |phones| phones.home(&id))
+    }
+
+    fn back(&self, id: &str) -> Device<()> {
+        let id = id.to_owned();
+        self.phones(async move |phones| phones.back(&id))
+    }
+
+    fn rotate(&self, id: &str) -> Device<()> {
+        let id = id.to_owned();
+        self.phones(async move |phones| phones.rotate(&id).await)
+    }
+
+    fn fold(&self, id: &str, to: SimulatorFold) -> Device<()> {
+        let id = id.to_owned();
+        self.phones(async move |phones| phones.fold_and_wait(&id, to).await)
+    }
+
+    fn look(&self, id: &str) -> Device<Picture> {
+        let id = id.to_owned();
+        self.phones(async move |phones| phones.look(&id).await)
+    }
+
+    fn agent_size(&self, id: &str) -> Result<(u32, u32), crate::simulators::Error> {
+        self.0.phones.agent_size(id)
+    }
+
+    fn list_elements(&self, id: &str) -> Device<String> {
+        let id = id.to_owned();
+        self.phones(async move |phones| phones.list_elements(&id).await)
+    }
+
+    fn touch_element(&self, id: &str, element: &str, long: bool) -> Device<String> {
+        let (id, element) = (id.to_owned(), element.to_owned());
+        self.phones(async move |phones| phones.touch_element(&id, &element, long).await)
+    }
+
+    fn settle(&self, id: &str) -> Device<String> {
+        let id = id.to_owned();
+        self.phones(async move |phones| phones.settle(&id).await)
+    }
+
+    fn app_state(&self, session_id: &str) -> Option<SimulatorApp> {
+        self.0.apps.state(session_id)
+    }
+
+    fn app_look(&self, session_id: &str) -> Option<SimulatorApp> {
+        self.0.apps.look(session_id)
+    }
+
+    fn app_choose(&self, session_id: &str, app: &str) -> LocalBoxFuture<'static, Result<(), String>> {
+        let (session_id, app) = (session_id.to_owned(), app.to_owned());
+        self.apps(async move |apps| apps.act(&session_id, SimulatorAppAction::Choose { app: Some(app), configuration: None, relaunch: None }).await)
+    }
+
+    fn app_launch(&self, session_id: &str) -> LocalBoxFuture<'static, Result<(), String>> {
+        let session_id = session_id.to_owned();
+        self.apps(async move |apps| apps.launch(&session_id).await)
+    }
+
+    fn app_reload(&self, session_id: &str) -> LocalBoxFuture<'static, Result<(), String>> {
+        let session_id = session_id.to_owned();
+        self.apps(async move |apps| apps.reload(&session_id).await)
+    }
+
+    fn app_ended(&self, session_id: &str) -> LocalBoxFuture<'static, ()> {
+        let session_id = session_id.to_owned();
+        self.apps(async move |apps| apps.ended(&session_id).await)
+    }
+
+    fn app_stop(&self, session_id: &str) {
+        self.0.apps.stop(session_id);
+    }
+
+    fn app_logs(&self, session_id: &str) -> Vec<AppLog> {
+        self.0.apps.logs(session_id)
+    }
+
+    fn settings_act(&self, id: &str, action: SimulatorSettingsAction) -> LocalBoxFuture<'static, Result<(), String>> {
+        let (settings, id) = (self.0.settings.clone(), id.to_owned());
+        async move { settings.act(&id, action).await.map(drop) }.boxed_local()
+    }
+
+    fn settings_read(&self, id: &str) -> LocalBoxFuture<'static, Result<SimulatorSettings, String>> {
+        let (settings, id) = (self.0.settings.clone(), id.to_owned());
+        async move { settings.read(&id, None).await }.boxed_local()
+    }
+}
+
 impl Simulator {
     pub fn new(hub: &Rc<Hub>) -> Self {
         Self { hub: hub.clone(), plugged: OnceCell::new(), ios: Rc::default() }
@@ -377,6 +527,21 @@ impl Simulator {
     /// Makes the simulators, once, on a computer of this kind.
     pub fn plug(&self, os: &'static str, arch: &'static str, run: Run, start: Start, hosts: (Rc<dyn Host>, Rc<dyn Host>)) {
         self.plugged.get_or_init(|| Rc::new(Plugged::new(&self.hub, os, arch, (run.clone(), run, start), hosts)));
+    }
+
+    /// Whether a session is offered the simulator tools: its folder holds an app for a phone, or it has a device.
+    pub fn offered_to(&self, session_id: &str) -> bool {
+        let phones = self.phones();
+        let Some(app) = self.hub.app() else { return false };
+        let Some(session) = app.sessions.manager.list().into_iter().find(|session| session.id == session_id) else { return false };
+        let home = PathBuf::from(&self.hub.home);
+        phones.ready()
+            && (self.ios.projects.has(Path::new(&session.cwd), crate::base::now_ms(), |folder| is_ios_project(folder, &home)) || phones.states().iter().any(|(id, _)| id == session_id))
+    }
+
+    /// The devices and the apps as the sessions' agent drives them.
+    pub fn for_agents(&self) -> Rc<dyn SimulatorApi> {
+        Rc::new(Driven(self.plugged().clone()))
     }
 
     /// The apps of the sessions' folders, as the sessions' agent launches them too.
@@ -562,6 +727,7 @@ mod tests {
     use crate::app::areas::{Area, Asker};
     use crate::app::hub::Page;
     use crate::i18n::st;
+use crate::mcp::server::{Device, SimulatorApi};
     use crate::simulators::apps::{Start, Started};
     use crate::simulators::host::{Gone, Host};
     use crate::simulators::{Ran, Run};

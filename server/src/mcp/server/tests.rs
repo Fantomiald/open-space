@@ -151,7 +151,7 @@ async fn never_runs_a_tool_the_caller_is_not_given() {
 /// gives a messenger's agent only the tools it needs
 #[test]
 fn gives_a_messengers_agent_only_the_tools_it_needs() {
-    let names: Vec<String> = tools_for(&bot(), &[], false, &[]).iter().map(|tool| tool["name"].as_str().unwrap().to_owned()).collect();
+    let names: Vec<String> = tools_for(&bot(), &[], false, &[], Offered::default()).iter().map(|tool| tool["name"].as_str().unwrap().to_owned()).collect();
     let expected = [
         "list_triggers",
         "run_trigger",
@@ -177,7 +177,7 @@ fn gives_a_messengers_agent_only_the_tools_it_needs() {
 fn gives_the_worker_tools_to_a_session_only() {
     let workers = |caller: &Caller, clis: &[&str]| {
         let clis: Vec<String> = clis.iter().map(|cli| (*cli).to_owned()).collect();
-        tools_for(caller, &clis, false, &[]).into_iter().filter(|tool| ["delegate", "list_workers", "stop_worker"].contains(&tool["name"].as_str().unwrap())).collect::<Vec<_>>()
+        tools_for(caller, &clis, false, &[], Offered::default()).into_iter().filter(|tool| ["delegate", "list_workers", "stop_worker"].contains(&tool["name"].as_str().unwrap())).collect::<Vec<_>>()
     };
     assert!(workers(&me(), &[]).is_empty());
     let given = workers(&me(), &["codex"]);
@@ -203,7 +203,7 @@ async fn lists_the_worker_tools_from_what_is_available() {
 /// is given to a session only, and only while the settings have an agent draw
 #[test]
 fn gives_generate_image_to_a_session_only_while_an_agent_draws() {
-    let has = |caller: &Caller, images: &[String]| tools_for(caller, &["codex".into()], false, images).iter().any(|tool| tool["name"] == "generate_image");
+    let has = |caller: &Caller, images: &[String]| tools_for(caller, &["codex".into()], false, images, Offered::default()).iter().any(|tool| tool["name"] == "generate_image");
     let images = ["codex".to_owned()];
     assert!(has(&me(), &images));
     assert!(!has(&me(), &[]));
@@ -214,7 +214,7 @@ fn gives_generate_image_to_a_session_only_while_an_agent_draws() {
 // the refusals are the sessions tools' (mcp/sessions), which carry the old test's title
 #[test]
 fn offers_no_tool_claude_code_alone_asks_about_to_another_agent() {
-    let names = |on_agent| tools_for(&me(), &[], on_agent, &[]).iter().map(|tool| tool["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    let names = |on_agent| tools_for(&me(), &[], on_agent, &[], Offered::default()).iter().map(|tool| tool["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
     for asked in ["switch_browser", "keep_signed_in", "with_approval"] {
         assert!(names(false).contains(&asked.to_owned()), "{asked}");
         assert!(!names(true).contains(&asked.to_owned()), "{asked}");
@@ -270,7 +270,7 @@ async fn leaves_every_other_caller_the_whole_list() {
     for (label, caller, provider) in callers {
         let (_, server) = short_api(provider.map_or_else(|| json!({}), |provider| json!({ "provider": provider })));
         let session = matches!(caller, Caller::Session(_));
-        assert_eq!(listed(&server, &caller).await, tools_for(&caller, &[], session && provider.is_some(), &[]), "{label}");
+        assert_eq!(listed(&server, &caller).await, tools_for(&caller, &[], session && provider.is_some(), &[], Offered::default()), "{label}");
         assert_eq!(capabilities(&server, &caller).await, json!({ "tools": { "listChanged": false } }), "{label}");
         let refused = find(&server, &caller, json!(["notify"])).await;
         assert_eq!(answer_of(&refused)["isError"], true, "{label}");
@@ -283,7 +283,7 @@ async fn leaves_every_other_caller_the_whole_list() {
 async fn lists_the_tools_every_session_uses_and_find_tools() {
     let (_, server) = opencode();
     let short = listed(&server, &me()).await;
-    let everything = tools_for(&me(), &[], true, &[]);
+    let everything = tools_for(&me(), &[], true, &[], Offered::default());
     let used = ["rename_session", "tag_session", "move_to_section", "list_section", "set_pending", "finish_run", "link_pull_request", "watch_pull_request", "unwatch_pull_request"];
     assert_eq!(short.iter().map(|tool| tool["name"].as_str().unwrap()).collect::<Vec<_>>(), [&used[..], &["find_tools"]].concat());
     assert!(json!(short).to_string().len() < json!(everything).to_string().len() / 5);
@@ -323,7 +323,7 @@ async fn adds_what_find_tools_is_given_and_answers_once_the_list_is_read() {
     assert!(!settled(&mut ready), "not before the list is read");
     let again = rpc(&server, &me(), "tools/list", json!({})).await;
     let tools = answer_of(&again)["tools"].as_array().unwrap();
-    let whole = tools_for(&me(), &[], true, &[]);
+    let whole = tools_for(&me(), &[], true, &[], Offered::default());
     for name in ["delete_trigger", "list_triggers"] {
         assert_eq!(tools.iter().find(|tool| tool["name"] == name), whole.iter().find(|tool| tool["name"] == name), "{name}");
     }

@@ -1,14 +1,16 @@
 //! External agents, pull requests and files.
 
 use serde_json::Value;
-use shared::types::WorkerKind;
+use shared::types::{CheckStatus, WorkerKind};
 
 use crate::agents::acp::types::WorkerScope;
 use crate::agents::tasks::registry::parse_delegate;
 use crate::automation::watch::session_agent::is_model_name;
 use crate::base::text::trim;
+use crate::claude::stream::result_card::{ResultRefusal, read_result};
+use crate::git::words::words as git_words;
 use crate::i18n::st;
-use crate::mcp::server::{Caller, DelegateRequest, PullRequestAsked, ToolCall, ToolResult, chosen_bot, failure, json_text, text};
+use crate::mcp::server::{Caller, CardRefused, DelegateRequest, PullRequestAsked, ToolCall, ToolResult, chosen_bot, failure, json_text, text};
 
 /// Hands work to an external agent for the calling session.
 fn hand_over(call: &ToolCall<'_>, own: &str, request: DelegateRequest) -> ToolResult {
@@ -89,4 +91,54 @@ pub(super) async fn send_file(call: ToolCall<'_>) -> ToolResult {
     };
     call.api.send_file(&bot, call.string("path"), call.string("caption")).await?;
     Ok(text("sent"))
+}
+
+/// What the agent is told of a card not shown.
+fn card_refusal(why: &ResultRefusal) -> &'static str {
+    let words = &st().triggers.mcp.result;
+    match why {
+        ResultRefusal::NoTitle => words.no_title,
+        ResultRefusal::NoItems => words.no_items,
+        ResultRefusal::TooMany => words.too_many,
+        ResultRefusal::NotVisual => words.not_visual,
+        ResultRefusal::OneCard => words.one_card,
+        ResultRefusal::NotFound => words.not_found,
+        ResultRefusal::NoProof => words.no_proof,
+        ResultRefusal::SameImage => words.same_image,
+    }
+}
+
+pub(super) async fn show_result(call: ToolCall<'_>) -> ToolResult {
+    let Some(own) = call.own_id() else { return call.unknown() };
+    let request = match read_result(&Value::Object(call.args.clone())) {
+        Ok(request) => request,
+        Err(why) => return Ok(failure(card_refusal(&why))),
+    };
+    let shown = match call.api.show_result(own, request).await? {
+        Ok(shown) => shown,
+        Err(CardRefused::Refused(why)) => return Ok(failure(card_refusal(&why))),
+        Err(CardRefused::Missing(files)) => return Ok(failure(format!("{} {}", st().triggers.mcp.result.not_found, files.join(", ")))),
+    };
+    let doubtful: Vec<String> = shown.iter().filter(|check| check.status != CheckStatus::Passed).map(|check| format!("{} ({})", check.command, check.status.as_str())).collect();
+    Ok(text(if doubtful.is_empty() {
+        "shown".to_owned()
+    } else {
+        format!("shown; checks not passed: {}. unseen: not run by you, or its exit code was hidden by a pipe or \";\"; stale: files changed since", doubtful.join(", "))
+    }))
+}
+
+pub(super) async fn pull_request_points(call: ToolCall<'_>) -> ToolResult {
+    let Some(own) = call.own_id() else { return call.unknown() };
+    let url = trim(call.string("url"));
+    if url.is_empty() {
+        return Ok(failure(git_words().points.no_url));
+    }
+    let kept = call.api.report_points(own, url, call.arg("points"))?;
+    Ok(if kept == 0 { failure(git_words().points.none) } else { text((git_words().points.kept)(kept)) })
+}
+
+pub(super) async fn review_points(call: ToolCall<'_>) -> ToolResult {
+    let Some(own) = call.own_id() else { return call.unknown() };
+    let kept = call.api.report_review(own, trim(call.string("url")), call.arg("points")).await?;
+    Ok(text((git_words().points.kept)(kept)))
 }

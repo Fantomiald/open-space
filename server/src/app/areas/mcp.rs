@@ -31,6 +31,7 @@ use crate::keys::vault::read_vault_owners;
 use crate::mcp::automation::AutomationTools;
 use crate::mcp::server::{self, ApiFuture, Bot, ExternalKey, McpServer, open_space_mcp_config};
 use crate::mcp::sessions::SessionTools;
+use crate::mcp::simulators::SimulatorTools;
 use crate::web::http::sides;
 use crate::web::security::{messenger_mcp_key, secrets_key, session_mcp_key};
 
@@ -109,7 +110,7 @@ pub struct Mcp {
 impl Mcp {
     pub fn new(hub: &Rc<Hub>) -> Self {
         let api = Rc::new(api::Api { hub: hub.clone() });
-        let server = McpServer::new(api, vec![Box::new(AutomationTools), Box::new(SessionTools)], hub.version.clone());
+        let server = McpServer::new(api, vec![Box::new(AutomationTools), Box::new(SessionTools), Box::new(SimulatorTools)], hub.version.clone());
         Self {
             hub: hub.clone(),
             server: Rc::new(server),

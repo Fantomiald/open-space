@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use shared::automation::triggers::{KEEP_SIGNED_IN, SWITCH_BROWSER, WITH_APPROVAL};
+use shared::automation::triggers::{CONNECT_TOOL, KEEP_SIGNED_IN, SWITCH_BROWSER, USE_MAC_APPS, WITH_APPROVAL};
 use shared::types::WorkerCli;
 
 use crate::agents::specs::labels::agent_label;
@@ -30,7 +30,20 @@ enum Audience {
 enum Needs {
     Workers,
     Images,
+    Simulator,
+    Mac,
 }
+
+/// What this session alone is offered: the simulator tools where its folder holds an app for a phone, use_mac_apps where
+/// it may have the Mac's apps.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Offered {
+    pub simulator: bool,
+    pub mac: bool,
+}
+
+/// The tools Claude Code always asks the user about before they run, by a rule of its settings that an agent does not read.
+const ALWAYS_ASKED: [&str; 5] = [SWITCH_BROWSER, KEEP_SIGNED_IN, WITH_APPROVAL, USE_MAC_APPS, CONNECT_TOOL];
 
 /// A tool as tools/list shows it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,7 +90,7 @@ pub fn mcp_settings() -> &'static [String] {
 }
 
 impl Tool {
-    fn given_to(&self, caller: &Caller, workers: &[WorkerCli], images: &[WorkerCli]) -> bool {
+    fn given_to(&self, caller: &Caller, workers: &[WorkerCli], images: &[WorkerCli], offered: Offered) -> bool {
         let audience = match caller {
             Caller::Session(_) => Audience::Session,
             Caller::External => Audience::External,
@@ -86,6 +99,8 @@ impl Tool {
         let there = match self.needs {
             Some(Needs::Workers) => !workers.is_empty(),
             Some(Needs::Images) => !images.is_empty(),
+            Some(Needs::Simulator) => offered.simulator,
+            Some(Needs::Mac) => offered.mac,
             None => true,
         };
         self.audiences.contains(&audience) && there
@@ -103,23 +118,22 @@ impl Tool {
 }
 
 /// Whether the caller is given this tool.
-pub(super) fn given(name: &str, caller: &Caller, workers: &[WorkerCli], images: &[WorkerCli]) -> bool {
-    CATALOG.tools.iter().any(|tool| tool.shown.name == name && tool.given_to(caller, workers, images))
+pub(super) fn given(name: &str, caller: &Caller, workers: &[WorkerCli], images: &[WorkerCli], offered: Offered) -> bool {
+    CATALOG.tools.iter().any(|tool| tool.shown.name == name && tool.given_to(caller, workers, images, offered))
 }
 
 /// The tools a caller is given: a session never gets those that follow or answer the sessions, nor the worker tools without
-/// a worker. A session on another agent than Claude (`on_agent`) has no switch_browser nor keep_signed_in: Claude Code
-/// always asks the user before they run, by a rule of its settings that an agent does not read.
-pub(super) fn shown_to(caller: &Caller, workers: &[WorkerCli], on_agent: bool, images: &[WorkerCli]) -> Vec<Shown> {
+/// a worker. A session on another agent than Claude (`on_agent`) has none of [`ALWAYS_ASKED`].
+pub(super) fn shown_to(caller: &Caller, workers: &[WorkerCli], on_agent: bool, images: &[WorkerCli], offered: Offered) -> Vec<Shown> {
     CATALOG
         .tools
         .iter()
-        .filter(|tool| tool.given_to(caller, workers, images) && !(on_agent && [SWITCH_BROWSER, KEEP_SIGNED_IN, WITH_APPROVAL].contains(&tool.shown.name.as_str())))
+        .filter(|tool| tool.given_to(caller, workers, images, offered) && !(on_agent && ALWAYS_ASKED.contains(&tool.shown.name.as_str())))
         .map(|tool| tool.described_for(workers))
         .collect()
 }
 
 /// [`shown_to`] as tools/list writes them.
-pub fn tools_for(caller: &Caller, workers: &[WorkerCli], on_agent: bool, images: &[WorkerCli]) -> Vec<Value> {
-    shown_to(caller, workers, on_agent, images).iter().map(|tool| serde_json::json!(tool)).collect()
+pub fn tools_for(caller: &Caller, workers: &[WorkerCli], on_agent: bool, images: &[WorkerCli], offered: Offered) -> Vec<Value> {
+    shown_to(caller, workers, on_agent, images, offered).iter().map(|tool| serde_json::json!(tool)).collect()
 }

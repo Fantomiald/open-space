@@ -1,11 +1,13 @@
 //! Following the sessions, answering them, and tidying them.
 
 use serde_json::{Value, json};
+use shared::automation::teams::LEAD;
 use shared::lists::pending::MAX_PENDING;
 use shared::lists::tags::{MAX_TAG, MAX_TAGS, with_tags, without_tag};
 use shared::types::{Effort, OrEmpty, PermissionDecision, PermissionMode, PermissionPrompt, SessionInfo, SessionState, TuneChange};
 
 use super::{merged, one_tag, squeezed};
+use crate::automation::watch::session_agent::from_automation;
 use crate::automation::watch::spawned::{RestRefusal, rest_refusal};
 use crate::base::json::{as_array, as_boolean, as_json};
 use crate::base::text::{slice, trim};
@@ -89,12 +91,41 @@ pub(super) async fn send(call: ToolCall<'_>) -> ToolResult {
         return Ok(failure(st().triggers.mcp.no_text));
     }
     let session = call.session(call.string("sessionId"))?;
-    let words = match call.caller {
-        Caller::Messenger(bot) => call.api.relay(bot, words),
-        _ => words.to_owned(),
+    let Some(own) = call.own_id() else {
+        let words = match call.caller {
+            Caller::Messenger(bot) => call.api.relay(bot, words),
+            _ => words.to_owned(),
+        };
+        call.api.send(&session.id, &words, call.caller)?;
+        return Ok(text("sent"));
     };
-    call.api.send(&session.id, &words, call.caller)?;
-    Ok(text("sent"))
+    let Some(calling) = call.calling() else { return Ok(failure((st().triggers.mcp.no_session)(own))) };
+    if let Some(refusal) = write_refusal(&calling, &session) {
+        return Ok(failure(refusal));
+    }
+    let from = calling.title.as_deref().unwrap_or(&calling.name);
+    call.api.send(&session.id, &format!("{}{words}", (st().prompt.from_session)(from, own)), call.caller)?;
+    Ok(text("sent: its answer, if any, comes back to you as a message"))
+}
+
+/// Why a session may not write to another: what runs without the user never reaches a session of theirs, nor does a
+/// session have one do what its own permission mode would not let it.
+fn write_refusal(from: &SessionInfo, to: &SessionInfo) -> Option<String> {
+    let mcp = &st().triggers.mcp;
+    if to.id == from.id {
+        return Some(mcp.send_self.to_owned());
+    }
+    if to.spawned_by.as_deref() == Some(&from.id) {
+        return None;
+    }
+    if from_automation(Some(from)) {
+        return Some(mcp.send_from_run.to_owned());
+    }
+    if to.team.as_ref().is_some_and(|team| team.member != LEAD) {
+        return Some(mcp.send_to_lead.to_owned());
+    }
+    let freer = mode_rank(&to.permission_mode) > mode_rank(&from.permission_mode);
+    freer.then(|| (mcp.send_freer)(to.title.as_deref().unwrap_or(&to.name)))
 }
 
 pub(super) async fn answer(call: ToolCall<'_>) -> ToolResult {

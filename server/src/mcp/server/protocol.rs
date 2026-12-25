@@ -13,7 +13,7 @@ use shared::automation::triggers::MCP_SERVER_NAME;
 use tokio::sync::oneshot;
 use tokio::time::{Instant, sleep, sleep_until, timeout_at};
 
-use super::tools::{CATALOG, Shown, given, shown_to};
+use super::tools::{CATALOG, Offered, Shown, given, shown_to};
 use super::{Caller, OpenSpaceApi, ToolCall, ToolGroup, ToolResult, calling_session, failure, on_agent, text};
 use crate::agents::specs::agents::{FIND_TOOLS, spec_of};
 use crate::base::json::{self, Json, as_array, as_json, as_string};
@@ -138,7 +138,7 @@ impl McpServer {
     /// Runs a tool the caller is given; `approved`: the user said yes to it.
     pub async fn call_tool(&self, caller: &Caller, name: &str, args: &Json, approved: bool) -> ToolResult {
         let unknown = || Ok(failure((st().triggers.mcp.unknown_tool)(name)));
-        if !given(name, caller, &self.api.workers_available(), &self.api.image_workers()) {
+        if !given(name, caller, &self.api.workers_available(), &self.api.image_workers(), self.offered(caller)) {
             return unknown();
         }
         let call = || ToolCall { server: self, api: self.api(), caller, name, args, approved };
@@ -148,6 +148,11 @@ impl McpServer {
         }
     }
 
+    fn offered(&self, caller: &Caller) -> Offered {
+        let Caller::Session(id) = caller else { return Offered::default() };
+        Offered { simulator: self.api.simulator_offered(id), mac: self.api.mac_apps_offered(id) }
+    }
+
     /// The caller's short list when it has one (AgentSpec.short_tool_list): else it is given the whole list.
     fn short_list(&self, caller: &Caller) -> Option<Short> {
         let session = calling_session(self.api(), caller)?;
@@ -155,7 +160,9 @@ impl McpServer {
         if !spec_of(provider).short_tool_list {
             return None;
         }
-        let given = shown_to(caller, &self.api.workers_available(), true, &self.api.image_workers());
+        // never the Mac's apps: that tool is always asked about, which an agent does not do
+        let offered = Offered { mac: false, ..self.offered(caller) };
+        let given = shown_to(caller, &self.api.workers_available(), true, &self.api.image_workers(), offered);
         // listed from the start: what every session uses, and what its trigger or pipeline allows
         let prefix = format!("mcp__{MCP_SERVER_NAME}__");
         let rules = run_tools().into_iter().chain(session.allowed_tools.unwrap_or_default());
@@ -166,7 +173,7 @@ impl McpServer {
 
     fn list_tools(&self, caller: &Caller, id: &Value) -> McpReply {
         let Some(short) = self.short_list(caller) else {
-            let tools = shown_to(caller, &self.api.workers_available(), on_agent(self.api(), caller), &self.api.image_workers());
+            let tools = shown_to(caller, &self.api.workers_available(), on_agent(self.api(), caller), &self.api.image_workers(), self.offered(caller));
             return result(id, json!({ "tools": tools }));
         };
         // those it has, and find_tools, which names the others

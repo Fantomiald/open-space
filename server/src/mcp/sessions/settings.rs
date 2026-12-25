@@ -3,13 +3,16 @@
 use serde_json::{Value, json};
 use shared::accounts::app::{MAX_MAX_LIVE, MIN_MAX_LIVE};
 use shared::accounts::browser::{MAX_KEPT_SITES, kept_site_of};
-use shared::types::AccountsBrowser;
+use shared::lists::rail::{parse_rail_hidden, parse_rail_shortcuts};
+use shared::types::{AccountsBrowser, RailPage};
 
 use crate::base::json::{Json, as_array, as_json};
 use crate::base::text::trim;
 use crate::browser::shared::is_kept;
 use crate::i18n::st;
-use crate::mcp::server::{BrowserSwitch, ToolCall, ToolResult, failure, json_text, mcp_settings, on_agent, places_refusal, text};
+use crate::automation::watch::session_agent::from_automation;
+use crate::mcp::server::{BrowserSwitch, MacApps, ToolCall, ToolResult, failure, json_text, mcp_settings, on_agent, places_refusal, text};
+use crate::tools::catalog::{CatalogTool, TOOLS};
 
 /// The settings as they are written, those left out not there.
 fn written(call: &ToolCall<'_>) -> Value {
@@ -59,7 +62,22 @@ fn update_refusal(call: &ToolCall<'_>, asked: &Json) -> Option<String> {
     {
         return Some(refusal);
     }
-    unknown_mods(call, asked.get("railMods")?)
+    if let Some(refusal) = asked.get("railMods").and_then(|mods| unknown_mods(call, mods)) {
+        return Some(refusal);
+    }
+    rail_refusal(asked)
+}
+
+/// A rail setting is taken whole or not at all: what would be left out is refused.
+fn rail_refusal(asked: &Json) -> Option<String> {
+    let mcp = &st().triggers.mcp;
+    let whole = |value: &Value, kept: Option<usize>| kept == Some(as_array(value).len());
+    if asked.get("railShortcuts").is_some_and(|value| !whole(value, parse_rail_shortcuts(value).map(|kept| kept.len()))) {
+        return Some(mcp.bad_shortcuts.to_owned());
+    }
+    let pages = [RailPage::Pipelines, RailPage::Automata, RailPage::Tools, RailPage::Mods, RailPage::Dashboards];
+    let pages: Vec<String> = pages.iter().map(|page| page.as_str().to_owned()).collect();
+    asked.get("railHidden").is_some_and(|value| !whole(value, parse_rail_hidden(value).map(|kept| kept.len()))).then(|| (mcp.bad_rail_hidden)(&pages))
 }
 
 pub(super) async fn update(call: ToolCall<'_>) -> ToolResult {
@@ -109,4 +127,35 @@ pub(super) async fn keep_signed_in(call: ToolCall<'_>) -> ToolResult {
     }
     call.api.keep_site(&site).await?;
     Ok(text((mcp.site_kept)(&site)))
+}
+
+pub(super) async fn use_mac_apps(call: ToolCall<'_>) -> ToolResult {
+    let mcp = &st().triggers.mcp;
+    let Some(own) = call.own_id().filter(|_| !on_agent(call.api, call.caller)) else { return call.unknown() };
+    Ok(match call.api.turn_on_mac_apps(own).await? {
+        MacApps::Unconfirmed => failure(mcp.mac_not_confirmed),
+        MacApps::Same => text(mcp.mac_already_on),
+        MacApps::Missing(missing) => text((mcp.mac_turning_on)(&missing)),
+    })
+}
+
+/// The tools connect_tool signs in to: the others are Claude Code's own to connect, or go through a command.
+fn connectable() -> Vec<&'static CatalogTool> {
+    TOOLS.iter().filter(|tool| tool.url.is_some() && !tool.claude_only).collect()
+}
+
+pub(super) async fn connect_tool(call: ToolCall<'_>) -> ToolResult {
+    let mcp = &st().triggers.mcp;
+    let Some(own) = call.own_id().filter(|_| !on_agent(call.api, call.caller)) else { return call.unknown() };
+    if from_automation(call.calling().as_ref()) {
+        return Ok(failure(mcp.not_from_automation));
+    }
+    let asked = call.string("tool");
+    let tools = connectable();
+    let Some(wanted) = tools.iter().find(|tool| tool.id == asked) else {
+        let ids: Vec<String> = tools.iter().map(|tool| tool.id.to_owned()).collect();
+        return Ok(failure((mcp.tool_not_offered)(asked, &ids)));
+    };
+    let connected = call.api.connect_tool(own, wanted.id)?;
+    Ok(text(if connected { (mcp.tool_already)(wanted.name) } else { (mcp.tool_opened)(wanted.name) }))
 }

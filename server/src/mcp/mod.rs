@@ -3,3 +3,4 @@
 pub mod automation;
 pub mod server;
 pub mod sessions;
+pub mod simulators;

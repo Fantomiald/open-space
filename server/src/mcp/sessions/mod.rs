@@ -5,7 +5,7 @@ use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{Value, json};
-use shared::automation::triggers::{KEEP_SIGNED_IN, SWITCH_BROWSER};
+use shared::automation::triggers::{CONNECT_TOOL, KEEP_SIGNED_IN, SWITCH_BROWSER, USE_MAC_APPS};
 use shared::types::{ListSection, ListSections, SessionInfo};
 
 use crate::base::json::{Json, as_string};
@@ -13,6 +13,7 @@ use crate::base::text::trim;
 use crate::i18n::st;
 use crate::mcp::server::{Caller, ToolCall, ToolGroup, ToolResult, calling_session, failure};
 
+mod back;
 mod create;
 mod live;
 mod mods;
@@ -75,6 +76,21 @@ impl ToolGroup for SessionTools {
             "delete_tag_rule" => rules::delete(call).boxed_local(),
             "move_tag_rule" => rules::move_rule(call).boxed_local(),
             "set_status_rules" => rules::status(call).boxed_local(),
+            "session_messages" => back::messages(call).boxed_local(),
+            "fork_session" => back::fork(call).boxed_local(),
+            "rewind_session" => back::rewind(call).boxed_local(),
+            "retry_session" => back::retry(call).boxed_local(),
+            "mark_unread" => back::unread(call).boxed_local(),
+            "list_machines" => back::machines(call).boxed_local(),
+            "start_on_machine" => back::start_on_machine(call).boxed_local(),
+            USE_MAC_APPS => settings::use_mac_apps(call).boxed_local(),
+            CONNECT_TOOL => settings::connect_tool(call).boxed_local(),
+            "show_result" => work::show_result(call).boxed_local(),
+            "pull_request_points" => work::pull_request_points(call).boxed_local(),
+            "review_points" => work::review_points(call).boxed_local(),
+            "install_mod" => mods::install(call).boxed_local(),
+            "read_mod" => mods::read(call).boxed_local(),
+            "act_on_mod" => mods::act(call).boxed_local(),
             _ => return None,
         })
     }

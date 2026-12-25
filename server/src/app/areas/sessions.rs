@@ -19,6 +19,8 @@ use tokio::task::spawn_local;
 use tokio::time::sleep;
 
 use super::{Area, Asker};
+use shared::lists::activity::USE_MAC_APPS_TOOL;
+use shared::types::PermissionDecision;
 use crate::app::App;
 use crate::app::hub::{Hub, Page};
 use crate::automation::triggers::run_first_message;
@@ -217,7 +219,16 @@ impl Area for Sessions {
                 manager.take_over(&session_id);
                 manager.send(&session_id, &text, images.unwrap_or_default(), files.unwrap_or_default(), false)?;
             }
-            M::Answer { session_id, request_id, decision } => manager.answer(&session_id, &request_id, &decision)?,
+            M::Answer { session_id, request_id, decision } => {
+                // the yes to the Mac's apps counts only when clicked at this computer
+                let at_the_mac = from.page.is_master() && decision == PermissionDecision::Allow;
+                let asks_mac_apps = at_the_mac
+                    && manager.list().iter().any(|session| session.id == session_id && session.permissions.iter().any(|each| each.request_id == request_id && each.tool == USE_MAC_APPS_TOOL));
+                if asks_mac_apps && let Some(app) = self.hub.app() {
+                    app.computer.agreed_here(&session_id);
+                }
+                manager.answer(&session_id, &request_id, &decision)?;
+            }
             M::Reply { session_id, request_id, answers } => {
                 let answers = serde_json::to_value(&answers).ok().and_then(|value| value.as_object().cloned()).unwrap_or_default();
                 manager.reply(&session_id, &request_id, &answers)?;

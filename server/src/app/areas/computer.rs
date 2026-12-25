@@ -19,11 +19,15 @@ use crate::devices::linked::computer_scope::To;
 use crate::i18n::st;
 use crate::web::http::sides::{self, McpReply};
 use crate::web::security::computer_key;
+use crate::computer::tools::may_use_computer;
+use shared::types::ComputerCommand;
 
 pub struct Computer {
     hub: Rc<Hub>,
     /// made at the start, on the server's LocalSet: it starts tasks of its own
     plugged: OnceCell<Rc<Plugged>>,
+    /// the sessions whose use_mac_apps question was just answered yes at this computer
+    agreed: RefCell<HashSet<String>>,
 }
 
 struct Plugged {
@@ -66,7 +70,7 @@ fn release() -> String {
 
 impl Computer {
     pub fn new(hub: &Rc<Hub>) -> Self {
-        Self { hub: hub.clone(), plugged: OnceCell::new() }
+        Self { hub: hub.clone(), plugged: OnceCell::new(), agreed: RefCell::default() }
     }
 
     fn plugged(&self) -> &Rc<Plugged> {
@@ -99,6 +103,26 @@ impl Computer {
         })
     }
 
+    /// Whether a session may be given the Mac's apps: use_mac_apps is offered to it.
+    pub fn offered_to(&self, session_id: &str) -> bool {
+        self.plugged().support == ComputerSupport::Yes && session(&self.hub, session_id).is_some_and(|session| may_use_computer(&session))
+    }
+
+    /// The user's yes to use_mac_apps, clicked on this computer's own page: a phone's or a chat's turns nothing on.
+    pub fn agreed_here(&self, session_id: &str) {
+        self.agreed.borrow_mut().insert(session_id.to_owned());
+    }
+
+    /// Turns the apps on for a session whose yes was given here, once for that yes. Ok(None): it was not.
+    pub async fn turn_on_agreed(&self, session_id: &str) -> Result<Option<Vec<String>>, String> {
+        let agreed = self.agreed.borrow_mut().remove(session_id);
+        let Some(session) = session(&self.hub, session_id).filter(|_| agreed) else { return Ok(None) };
+        let plugged = self.plugged();
+        plugged.switch.command(plugged.support.clone(), &session, ComputerCommand::On)?.await;
+        let missing = plugged.computers.state(session_id).map(|state| state.missing).unwrap_or_default();
+        Ok(Some(missing.iter().map(|permission| permission.as_str().to_owned()).collect()))
+    }
+
     /// A session changed: whether it may still use the Mac's apps.
     pub fn session_changed(&self, session: &SessionInfo) {
         // not made: none has them on
@@ -108,12 +132,14 @@ impl Computer {
     }
 
     pub fn session_forgotten(&self, session_id: &str) {
+        self.agreed.borrow_mut().remove(session_id);
         if let Some(plugged) = self.plugged.get() {
             plugged.computers.forget(session_id);
         }
     }
 
     pub fn turn_ended(&self, session_id: &str) {
+        self.agreed.borrow_mut().remove(session_id);
         if let Some(plugged) = self.plugged.get() {
             plugged.computers.turn_ended(session_id);
         }

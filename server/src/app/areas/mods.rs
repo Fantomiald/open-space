@@ -21,6 +21,9 @@ use crate::mods::services::{Connected, Deps, Gh, Kept, ServiceError, call_servic
 use crate::mods::{ModsOptions, mods_folder};
 use crate::sessions::manager::{Refused, Started};
 use crate::tools::http::Web;
+use crate::base::json::{Json, Value};
+use shared::accounts::mods::MOD_ACTED;
+use shared::types::ModAnswer;
 use crate::web::http::sides;
 use crate::web::security::mod_key;
 
@@ -198,6 +201,17 @@ impl Mods {
             mods.announce();
         }
         Ok(made)
+    }
+
+    /// Asks a mod's service for one of its operations for an agent, as its page does; `acts`: the mod's windows then read
+    /// again, as a refused move may have filled a field first.
+    pub async fn call_for_agent(&self, mod_: &ModInfo, operation: &str, args: Json, acts: bool) -> Result<ModAnswer, String> {
+        let reached = Reached { hub: self.hub.clone(), mods: self.mods()?, web: self.web.clone(), kept: self.kept.clone() };
+        let answer = call_service(Some(mod_), operation, &args, &reached).await;
+        if acts {
+            self.hub.broadcast(OwnMessage::ModStore { id: mod_.id.clone(), name: MOD_ACTED.to_owned(), value: Value::from(crate::base::now_ms()) });
+        }
+        Ok(answer)
     }
 
     /// A mod and the session that writes it, for the page and the MCP tools.
