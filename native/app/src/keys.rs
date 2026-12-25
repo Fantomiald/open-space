@@ -52,7 +52,7 @@ pub(crate) fn combo(event: &KeyEvent, tx: &Tx) -> Option<String> {
 }
 
 /// A real dialog, not the launcher or a page that replaces the sessions.
-fn dialog(app: &Atrium) -> bool {
+pub fn dialog(app: &Atrium) -> bool {
     let ui = app.state.desk.ui();
     ui.palette.is_some()
         || ui.usage_open
