@@ -47,8 +47,11 @@ pub fn raw() -> Value {
         { "__typename": "StatusContext", "context": "deploy", "state": "SUCCESS", "targetUrl": "https://x.test" },
     ]);
     let threads = json!([
-        thread("T1", said(1, "nadia", "MEMBER", "why?", "User")), thread("T2", said(2, "coderabbitai", "NONE", "escape", "Bot")), third,
-        thread("T4", said(4, "intern", "MEMBER", "hm", "User")), thread("T5", said(5, "other-app", "NONE", "x", "Bot")),
+        thread("T1", said(1, "nadia", "MEMBER", "why?", "User")),
+        thread("T2", said(2, "coderabbitai", "NONE", "escape", "Bot")),
+        third,
+        thread("T4", said(4, "intern", "MEMBER", "hm", "User")),
+        thread("T5", said(5, "other-app", "NONE", "x", "Bot")),
     ]);
     let review = json!({ "id": "R1", "databaseId": 1, "state": "APPROVED", "body": "Nice, one thing", "submittedAt": "2026-01-03T00:00:00Z", "authorAssociation": "MEMBER", "author": person("nadia", "User") });
     let mut pr = json!({
@@ -80,15 +83,25 @@ fn a_pull_request_read_tells_its_checks_who_may_be_trusted_and_how_it_merges() {
     let checks: Vec<_> = detail.checks.iter().map(|check| (check.name.as_str(), check.state.clone(), check.red_on_base, check.job.as_deref())).collect();
     assert_eq!(
         checks,
-        [("CI / e2e", CheckState::Failure, true, Some("3")), ("CI / lint", CheckState::Pending, false, Some("4")), ("CI / tests", CheckState::Success, false, Some("5")), ("deploy", CheckState::Success, false, None)]
+        [
+            ("CI / e2e", CheckState::Failure, true, Some("3")),
+            ("CI / lint", CheckState::Pending, false, Some("4")),
+            ("CI / tests", CheckState::Success, false, Some("5")),
+            ("deploy", CheckState::Success, false, None)
+        ]
     );
-    let threads: Vec<_> = detail.threads.iter().map(|each| (each.id.as_str(), each.trusted, each.resolved, each.line.map(|line| line.0), each.side.clone(), each.path.as_str())).collect();
+    let threads: Vec<_> =
+        detail.threads.iter().map(|each| (each.id.as_str(), each.trusted, each.resolved, each.line.map(|line| line.0), each.side.clone(), each.path.as_str())).collect();
     assert_eq!(
         threads,
         [
-            ("T1", true, false, Some(4.0), DiffSide::New, "src/a.ts"), ("T2", true, false, Some(4.0), DiffSide::New, "src/a.ts"), ("T3", false, true, Some(9.0), DiffSide::Old, "src/a.ts"),
-            ("T4", false, false, Some(4.0), DiffSide::New, "src/a.ts"), ("T5", false, false, Some(4.0), DiffSide::New, "src/a.ts"),
-            ("C2", true, false, None, DiffSide::New, ""), ("R1", true, false, None, DiffSide::New, ""),
+            ("T1", true, false, Some(4.0), DiffSide::New, "src/a.ts"),
+            ("T2", true, false, Some(4.0), DiffSide::New, "src/a.ts"),
+            ("T3", false, true, Some(9.0), DiffSide::Old, "src/a.ts"),
+            ("T4", false, false, Some(4.0), DiffSide::New, "src/a.ts"),
+            ("T5", false, false, Some(4.0), DiffSide::New, "src/a.ts"),
+            ("C2", true, false, None, DiffSide::New, ""),
+            ("R1", true, false, None, DiffSide::New, ""),
         ]
     );
     let reviewers: Vec<_> = detail.reviewers.iter().map(|each| (each.login.as_str(), each.state.clone())).collect();

@@ -20,8 +20,8 @@ use fancy_regex::Regex;
 use futures_util::future::{LocalBoxFuture, join_all};
 use ring::rand::{SecureRandom, SystemRandom};
 use shared::types::{
-    FixStatus, GitFile, GitOutcome, MergeMethod, Num, PilotBusy, PilotMode, PilotOption, PilotOptions, PilotStop, PointVerdict, PrAction, PrCheck, PrDetail, PrFix, PrPilot, PrThread,
-    PrVerdict, PullRequestLink, PullRequestState, Record, ReviewComment, ReviewEvent, ReviewPoint,
+    FixStatus, GitFile, GitOutcome, MergeMethod, Num, PilotBusy, PilotMode, PilotOption, PilotOptions, PilotStop, PointVerdict, PrAction, PrCheck, PrDetail, PrFix, PrPilot,
+    PrThread, PrVerdict, PullRequestLink, PullRequestState, Record, ReviewComment, ReviewEvent, ReviewPoint,
 };
 
 use self::board::{CONFLICT, Point, Stage, auto_items, board_of, check_id, checks_state, fixable, new_pilot, stage_of};
@@ -49,8 +49,22 @@ pub trait Github {
     fn log<'a>(&'a self, link: &'a PullRequestLink, check: &'a PrCheck) -> LocalBoxFuture<'a, Result<String, String>>;
     fn reply<'a>(&'a self, link: &'a PullRequestLink, thread: &'a PrThread, text: &'a str, resolve: bool) -> LocalBoxFuture<'a, Result<(), String>>;
     fn rerun<'a>(&'a self, link: &'a PullRequestLink, check: &'a PrCheck) -> LocalBoxFuture<'a, Result<(), String>>;
-    fn review<'a>(&'a self, link: &'a PullRequestLink, event: &'a ReviewEvent, body: &'a str, points: &'a [ReviewComment], head_sha: &'a str) -> LocalBoxFuture<'a, Result<(), String>>;
-    fn merge<'a>(&'a self, link: &'a PullRequestLink, method: &'a MergeMethod, head_sha: &'a str, title: Option<&'a str>, body: Option<&'a str>) -> LocalBoxFuture<'a, Result<(), String>>;
+    fn review<'a>(
+        &'a self,
+        link: &'a PullRequestLink,
+        event: &'a ReviewEvent,
+        body: &'a str,
+        points: &'a [ReviewComment],
+        head_sha: &'a str,
+    ) -> LocalBoxFuture<'a, Result<(), String>>;
+    fn merge<'a>(
+        &'a self,
+        link: &'a PullRequestLink,
+        method: &'a MergeMethod,
+        head_sha: &'a str,
+        title: Option<&'a str>,
+        body: Option<&'a str>,
+    ) -> LocalBoxFuture<'a, Result<(), String>>;
     fn ready<'a>(&'a self, link: &'a PullRequestLink) -> LocalBoxFuture<'a, Result<(), String>>;
     fn reopen<'a>(&'a self, link: &'a PullRequestLink) -> LocalBoxFuture<'a, Result<(), String>>;
     fn ask_review<'a>(&'a self, link: &'a PullRequestLink, login: &'a str) -> LocalBoxFuture<'a, Result<(), String>>;
@@ -69,10 +83,24 @@ impl Github for GithubPullRequests {
     fn rerun<'a>(&'a self, link: &'a PullRequestLink, check: &'a PrCheck) -> LocalBoxFuture<'a, Result<(), String>> {
         Box::pin(self.rerun(link, check))
     }
-    fn review<'a>(&'a self, link: &'a PullRequestLink, event: &'a ReviewEvent, body: &'a str, points: &'a [ReviewComment], head_sha: &'a str) -> LocalBoxFuture<'a, Result<(), String>> {
+    fn review<'a>(
+        &'a self,
+        link: &'a PullRequestLink,
+        event: &'a ReviewEvent,
+        body: &'a str,
+        points: &'a [ReviewComment],
+        head_sha: &'a str,
+    ) -> LocalBoxFuture<'a, Result<(), String>> {
         Box::pin(self.review(link, event, body, points, head_sha))
     }
-    fn merge<'a>(&'a self, link: &'a PullRequestLink, method: &'a MergeMethod, head_sha: &'a str, title: Option<&'a str>, body: Option<&'a str>) -> LocalBoxFuture<'a, Result<(), String>> {
+    fn merge<'a>(
+        &'a self,
+        link: &'a PullRequestLink,
+        method: &'a MergeMethod,
+        head_sha: &'a str,
+        title: Option<&'a str>,
+        body: Option<&'a str>,
+    ) -> LocalBoxFuture<'a, Result<(), String>> {
         Box::pin(self.merge(link, method, head_sha, title, body))
     }
     fn ready<'a>(&'a self, link: &'a PullRequestLink) -> LocalBoxFuture<'a, Result<(), String>> {
@@ -225,7 +253,11 @@ fn read_pilot(raw: &Value) -> Option<PrPilot> {
             _ => None,
         }),
         problem: word("problem"),
-        verdicts: json::as_json(&raw["verdicts"]).iter().filter_map(|(id, verdict)| Some((id.clone(), serde_json::from_value(verdict.clone()).ok()?))).filter(|(_, verdict): &(String, PrVerdict)| verdict_of(verdict.verdict.as_str()).is_some()).collect(),
+        verdicts: json::as_json(&raw["verdicts"])
+            .iter()
+            .filter_map(|(id, verdict)| Some((id.clone(), serde_json::from_value(verdict.clone()).ok()?)))
+            .filter(|(_, verdict): &(String, PrVerdict)| verdict_of(verdict.verdict.as_str()).is_some())
+            .collect(),
         choices: strings(&raw["choices"]),
         busy: None,
         fix,
@@ -238,7 +270,6 @@ fn read_pilot(raw: &Value) -> Option<PrPilot> {
             _ => None,
         }),
         told_ready: word("toldReady"),
-        ..new_pilot()
     })
 }
 

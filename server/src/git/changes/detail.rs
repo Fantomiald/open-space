@@ -30,8 +30,21 @@ const RIGHTS_FOR_MS: f64 = 3_600_000.0;
 
 /// Review apps whose comments count as a reviewer's: their words come from their own reading of the code.
 const REVIEW_BOTS: [&str; 15] = [
-    "coderabbitai", "copilot-pull-request-reviewer", "copilot", "cursor", "greptile-apps", "sourcery-ai", "claude", "chatgpt-codex-connector", "gemini-code-assist",
-    "sonarqubecloud", "codacy-production", "github-advanced-security", "graphite-app", "ellipsis-dev", "qodo-merge-pro",
+    "coderabbitai",
+    "copilot-pull-request-reviewer",
+    "copilot",
+    "cursor",
+    "greptile-apps",
+    "sourcery-ai",
+    "claude",
+    "chatgpt-codex-connector",
+    "gemini-code-assist",
+    "sonarqubecloud",
+    "codacy-production",
+    "github-advanced-security",
+    "graphite-app",
+    "ellipsis-dev",
+    "qodo-merge-pro",
 ];
 const TRUSTED: [&str; 2] = ["OWNER", "COLLABORATOR"];
 

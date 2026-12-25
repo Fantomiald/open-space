@@ -16,6 +16,7 @@ use shared::types::{ClientMessage, FollowMode, Hello, KeysCard, KeysState, KeysS
 use tokio::task::spawn_local;
 use tokio::time::sleep;
 
+use super::branches::show_news;
 use super::{Area, Asker};
 use crate::app::hub::{Hub, Page};
 use crate::automation::watch::tag_rules::uses_pull_requests;
@@ -23,6 +24,7 @@ use crate::base::environment::{Environment, build_claude_environment};
 use crate::base::now_ms;
 use crate::files::guard::paths::resolve_allowed_directory;
 use crate::git::changes::pull_requests::{Linked, PULL_REQUEST_POLL, PullRequests, PullRequestsDeps};
+use crate::git::panel::autopilot::PullRequestPilots;
 use crate::git::worktrees::project_of;
 use crate::keys::secrets::{AccountKey, Cookie, KeyPlace, Login, SecretStore, SecretsDeps, SecretsReply, StoreOptions, TypeInput, answer_secrets, install_script};
 use crate::keys::vault::read_vault_owners;
@@ -397,6 +399,31 @@ impl PullRequestsDeps for Links {
 
     fn follows_all(&self) -> bool {
         uses_pull_requests(self.hub.settings.borrow().preferences.tag_rules.as_ref())
+    }
+
+    fn driven(&self, session_id: &str, url: &str) -> bool {
+        self.hub.app().is_some_and(|app| app.branches.git().2.is_auto(session_id, url))
+    }
+
+    fn drive<'a>(&'a self, session_id: &'a str, url: &'a str) -> LocalBoxFuture<'a, Result<(), String>> {
+        async move {
+            match self.hub.app() {
+                Some(app) => app.branches.git().2.drive(session_id, url).await,
+                None => Ok(()),
+            }
+        }
+        .boxed_local()
+    }
+
+    // a computer or a phone is there for the news of any linked pull request
+    fn shows(&self) -> bool {
+        true
+    }
+
+    fn show(&self, session_id: &str, text: &str) {
+        if let Some(app) = self.hub.app() {
+            show_news(&app, session_id, text);
+        }
     }
 }
 

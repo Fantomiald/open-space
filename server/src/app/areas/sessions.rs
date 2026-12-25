@@ -12,8 +12,8 @@ use std::time::Duration;
 use shared::lists::list_sections::section_tags;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{
-    AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Relay, ResultCheck, SavedTag, SentFile,
-    ServerMessage, SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
+    AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Relay, ResultCheck, SavedTag,
+    SentFile, ServerMessage, SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
 };
 use tokio::task::spawn_local;
 use tokio::time::sleep;
@@ -68,7 +68,13 @@ impl Sessions {
         let session = self.manager.session(session_id).map_err(NotShown::Gone)?;
         let config = self.hub.config();
         let mut allowed = config.roots.clone();
-        allowed.extend([PathBuf::from(session.snapshot().cwd), attachments_folder(&config.data_dir), uploads_folder(&config.data_dir), std::env::temp_dir(), PathBuf::from("/tmp")]);
+        allowed.extend([
+            PathBuf::from(session.snapshot().cwd),
+            attachments_folder(&config.data_dir),
+            uploads_folder(&config.data_dir),
+            std::env::temp_dir(),
+            PathBuf::from("/tmp"),
+        ]);
         let mut hidden = hidden_paths(&config.data_dir);
         hidden.extend(self.hub.app().map(|app| app.mcp.hidden_files()).unwrap_or_default());
         let (mut files, mut missing) = (Vec::new(), Vec::new());
@@ -677,7 +683,10 @@ mod tests {
             assert_eq!(show(&app, card("Screen", "npm test")).await, Err(NotShown::Refused(ResultRefusal::OneCard)));
             let log = app.sessions.manager.read_log("kept", 0.0).await.events;
             let shown = serde_json::to_value(&log.last().unwrap().ev).unwrap();
-            assert_eq!((&shown["k"], &shown["caption"], &shown["result"]["checks"][0]["status"], &shown["result"]["checks"][0]["label"]), (&json!("files"), &json!("api"), &json!("passed"), &json!("Tests")));
+            assert_eq!(
+                (&shown["k"], &shown["caption"], &shown["result"]["checks"][0]["status"], &shown["result"]["checks"][0]["label"]),
+                (&json!("files"), &json!("api"), &json!("passed"), &json!("Tests"))
+            );
             // a new turn takes a new subject
             app.sessions.manager.session("kept").unwrap().on_event(serde_json::from_value(json!({ "k": "start", "who": "chef", "text": "go" })).unwrap());
             assert_eq!(show(&app, card("Screen", "npm test")).await, Ok(vec![CheckStatus::Passed]));

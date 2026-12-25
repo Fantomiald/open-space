@@ -7,8 +7,8 @@ use std::rc::Rc;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 use shared::types::{
-    CheckState, FixStatus, GitFile, GitOutcome, MergeMethod, PilotMode, PilotOption, PilotOptions, PilotStop, PrAction, PrCheck, PrDetail, PrThread, PullRequestLink, ReviewComment,
-    ReviewEvent,
+    CheckState, FixStatus, GitFile, GitOutcome, MergeMethod, PilotMode, PilotOption, PilotOptions, PilotStop, PrAction, PrCheck, PrDetail, PrThread, PullRequestLink,
+    ReviewComment, ReviewEvent,
 };
 
 use super::board::*;
@@ -97,11 +97,25 @@ impl Github for World {
         self.did(format!("rerun {}", check.name));
         now(Ok(()))
     }
-    fn review<'a>(&'a self, _link: &'a PullRequestLink, event: &'a ReviewEvent, _body: &'a str, points: &'a [ReviewComment], _head_sha: &'a str) -> LocalBoxFuture<'a, Result<(), String>> {
+    fn review<'a>(
+        &'a self,
+        _link: &'a PullRequestLink,
+        event: &'a ReviewEvent,
+        _body: &'a str,
+        points: &'a [ReviewComment],
+        _head_sha: &'a str,
+    ) -> LocalBoxFuture<'a, Result<(), String>> {
         self.did(format!("review {} {}", event.as_str(), points.len()));
         now(Ok(()))
     }
-    fn merge<'a>(&'a self, _link: &'a PullRequestLink, method: &'a MergeMethod, head_sha: &'a str, _title: Option<&'a str>, _body: Option<&'a str>) -> LocalBoxFuture<'a, Result<(), String>> {
+    fn merge<'a>(
+        &'a self,
+        _link: &'a PullRequestLink,
+        method: &'a MergeMethod,
+        head_sha: &'a str,
+        _title: Option<&'a str>,
+        _body: Option<&'a str>,
+    ) -> LocalBoxFuture<'a, Result<(), String>> {
         self.did(format!("merge {} {}", method.as_str(), &head_sha[..2]));
         now(Ok(()))
     }
@@ -264,7 +278,11 @@ async fn manual_the_fix_is_written_held_shown_then_leaves_with_its_answers_after
     assert_eq!(set.world.held.borrow().last(), Some(&true));
     let asked = set.asked();
     assert!(asked[0].contains("expected 1, got 2") && asked[0].contains("[T1] src/a.ts:3") && !asked[0].contains("[T3]"), "{}", asked[0]);
-    let kept = set.pilots.report(S, URL, &json!([{ "id": "T1", "verdict": "fix", "reply": "Added." }, { "id": "T2", "verdict": "leave", "reply": "On purpose." }, { "id": "nope", "verdict": "fix" }]));
+    let kept = set.pilots.report(
+        S,
+        URL,
+        &json!([{ "id": "T1", "verdict": "fix", "reply": "Added." }, { "id": "T2", "verdict": "leave", "reply": "On purpose." }, { "id": "nope", "verdict": "fix" }]),
+    );
     assert_eq!(kept, Ok(2));
     set.turn(&["fix export"], Some("b"), &["src/b.ts"]).await;
     assert_eq!(set.world.take_done(), Vec::<String>::new());
@@ -426,12 +444,19 @@ fn ids(points: &[Point]) -> Vec<&str> {
 fn every_point_goes_to_one_group() {
     let more = json!([{ "id": 1, "author": "nadia", "body": "a", "at": 1 }, { "id": 2, "author": "nadia", "body": "b", "at": 2 }]);
     let told = json!([{ "id": 1, "author": "nadia", "body": "a", "at": 1 }, { "id": 3, "author": "alex", "body": "ok", "at": 3 }]);
-    let pilot = pilot_with(json!({ "verdicts": verdicts(&[("ask", "ask"), ("chosen", "ask"), ("fix", "fix"), ("leave", "leave"), ("old", "leave")]), "choices": { "chosen": "Yes" } }));
+    let pilot =
+        pilot_with(json!({ "verdicts": verdicts(&[("ask", "ask"), ("chosen", "ask"), ("fix", "fix"), ("leave", "leave"), ("old", "leave")]), "choices": { "chosen": "Yes" } }));
     let mut given = detail();
     given.conflicts = true;
     given.checks = vec![check("tests", CheckState::Failure), PrCheck { red_on_base: true, ..check("e2e", CheckState::Failure) }, check("lint", CheckState::Success)];
     given.threads = vec![
-        thread("ask"), thread("chosen"), thread("fix"), thread("leave"), thread_with("old", json!({ "comments": more })), thread("new"), thread_with("done", json!({ "resolved": true })),
+        thread("ask"),
+        thread("chosen"),
+        thread("fix"),
+        thread("leave"),
+        thread_with("old", json!({ "comments": more })),
+        thread("new"),
+        thread_with("done", json!({ "resolved": true })),
         thread_with("told", json!({ "comments": told })),
     ];
     let board = board_of(&given, &pilot);
