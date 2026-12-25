@@ -34,6 +34,18 @@ At a load average of 30, one run had a single drawing of 79 ms: the test fails a
 - Leaving the picture, or the view, lets go of the buttons and keys still held on the page.
 - Cmd+Q, W, H and M stay the app's. Cmd+V sends the text of the clipboard.
 
+## The screen of a simulator
+
+The panel of the simulator reads `/simulator/<device>/view` through the same thread and decoder (`Source::Simulator`), for iOS and Android alike. What differs, in [screens/simulator/view/screen.rs](../../native/app/src/screens/simulator/view/screen.rs):
+
+- The device draws a picture for whoever asks, so none is asked for a screen nobody sees: another view of the session, a window covered, minimised or hidden.
+- A picture that ends, or does not come within 10 seconds, is asked again by itself three times, a second apart. Then the panel says it was cut and offers to start it again.
+- Touches are fractions of the screen as shown; the server turns them. An iPhone held sideways sends its picture upright, so the window turns it; an Android device turns its own.
+- A finger still down when the screen leaves the window is lifted. Keys are sent whole: none is ever held.
+- A pasted text longer than the server takes at once goes in pieces.
+
+Tried against a made up server, not a real simulator: Xcode is needed for one.
+
 ## What is missing or not tried
 
 - Not built: the pointer taking the shape the page gives it (the page in a browser does not do it either).

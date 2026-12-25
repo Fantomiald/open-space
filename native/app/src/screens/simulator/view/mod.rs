@@ -297,7 +297,8 @@ fn name_tag(app: &Atrium, session: &str, id: &str, current: bool, drives: bool) 
     let said = state.map(|state| text(state).font(sizes::CAPTION).color(if wrong { c.error } else { c.text_muted }).truncate());
     let whole = [simulator.name.as_str(), simulator.version.as_str(), state.unwrap_or_default()].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(" · ");
     let body = row().key(format!("simulator-name-{id}")).min_w(0.0).shrink().px(8.0).py(2.0).gap(6.0).items_center().radius(sizes::RADIUS_MD);
-    let body = body.hover_fill(c.tint_1).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).help(whole.clone()).child(dot).child(col().min_w(0.0).shrink().child(name).children(said));
+    let body =
+        body.hover_fill(c.tint_1).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).help(whole.clone()).child(dot).child(col().min_w(0.0).shrink().child(name).children(said));
     let of = id.to_owned();
     let tag = headless::Button::new(body).label(whole).on_press(move |app: &mut Atrium, _: &mut Tx| chooses(app, &of)).pressed(current).build();
     let remove = (drives && !own).then(|| {

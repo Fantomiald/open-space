@@ -137,13 +137,12 @@ pub(super) fn starting(app: &Atrium, spot: &Spot, simulator: &SimulatorState, cx
         let said = text(name).font(sizes::SMALL).color(ink).grow(1.0).min_w(0.0);
         row().key(key.to_owned()).w_full().gap(10.0).items_center().role("listitem").label(name).child(el().size(16.0, 16.0).center().child(mark)).child(said).children(time)
     };
-    let steps = col()
-        .w(240.0)
-        .pt(6.0)
-        .gap(8.0)
-        .role("list")
-        .child(step("boot", if android { words.android.boot } else { words.steps.boot }, booting, !booting))
-        .child(step("picture", words.steps.picture, !booting, false));
+    let steps = col().w(240.0).pt(6.0).gap(8.0).role("list").child(step("boot", if android { words.android.boot } else { words.steps.boot }, booting, !booting)).child(step(
+        "picture",
+        words.steps.picture,
+        !booting,
+        false,
+    ));
     let text = if android { words.android.starts_text } else { words.starts_text };
     let said = empty_in_halo(app, &key, icons::phone(), &(words.starts_title)(&simulator.name), Some(text), false, cx);
     let cancel = can(&app.state.store, "simulator", None).then(|| {
@@ -165,7 +164,11 @@ fn failure(app: &Atrium, simulator: &SimulatorState, reason: &SimulatorFailure) 
         _ => words.failed_title.picture,
     };
     let word = reason.as_str();
-    let text = if simulator.platform.is_some() { words.android.failed_text.get(word).or(Some(words.android.failed_text.picture)) } else { words.failed_text.get(word).or(Some(words.failed_text.picture)) };
+    let text = if simulator.platform.is_some() {
+        words.android.failed_text.get(word).or(Some(words.android.failed_text.picture))
+    } else {
+        words.failed_text.get(word).or(Some(words.failed_text.picture))
+    };
     empty(icons::failed(), &title(&simulator.name), text, &app.look.theme)
 }
 
@@ -177,7 +180,8 @@ pub(super) fn failed(app: &Atrium, spot: &Spot, simulator: &SimulatorState) -> E
     let problem = simulator.failure.clone().unwrap_or_default();
     let detail = (!problem.detail.is_empty()).then(|| {
         let detail = text(problem.detail).font(sizes::CODE).color(c.text_secondary).wrap().selectable(true);
-        let detail = col().w_full().max_w(416.0).max_h(144.0).px(12.0).py(10.0).radius(sizes::RADIUS_MD).fill(c.canvas).border(1.0, c.tint_2).scroll(ScrollSpec::default()).child(detail);
+        let detail =
+            col().w_full().max_w(416.0).max_h(144.0).px(12.0).py(10.0).radius(sizes::RADIUS_MD).fill(c.canvas).border(1.0, c.tint_2).scroll(ScrollSpec::default()).child(detail);
         detail.key(format!("{key}-detail"))
     });
     let mut buttons = vec![];
@@ -189,10 +193,14 @@ pub(super) fn failed(app: &Atrium, spot: &Spot, simulator: &SimulatorState) -> E
         if spot.seat == super::screen::Seat::Panel {
             let id = spot.id.clone();
             let other = button(&format!("{key}-other"), words.choose_other);
-            buttons.push(other.on_press(move |app: &mut Atrium, tx: &mut Tx| {
-                super::chooses(app, &id);
-                picker::open(app, session_of_simulator(&id), tx);
-            }).build(theme));
+            buttons.push(
+                other
+                    .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+                        super::chooses(app, &id);
+                        picker::open(app, session_of_simulator(&id), tx);
+                    })
+                    .build(theme),
+            );
         }
     }
     note(&key, failure(app, simulator, &problem.reason), detail, buttons)

@@ -84,9 +84,10 @@ pub(super) fn view(app: &Atrium, session: &str, beside: bool, cx: &mut Cx<Atrium
             open.picking = None;
         }
     });
-    let search = Field::new(SEARCH, words.search, &open.query).placeholder(words.search).icon(icons::search()).on_edit(move |app: &mut Atrium| {
-        &mut app.simulator.panels.entry(typed.clone()).or_default().query
-    });
+    let search = Field::new(SEARCH, words.search, &open.query)
+        .placeholder(words.search)
+        .icon(icons::search())
+        .on_edit(move |app: &mut Atrium| &mut app.simulator.panels.entry(typed.clone()).or_default().query);
     let mut all = col().key("simulator-picker").w_full().grow(1.0).min_h(0.0);
     all = all.child(view_bar([back.build(theme), row().grow(1.0).min_w(0.0).child(search.build(theme))], theme));
     let ios = app.state.simulators.support() == SimulatorSupport::Ready;
@@ -114,14 +115,26 @@ pub(super) fn view(app: &Atrium, session: &str, beside: bool, cx: &mut Cx<Atrium
         None => col().w_full().grow(1.0).min_h(0.0).padding(6.0).child(skeleton_rows("simulator-looking", words.looking, 5, None, theme)),
         Some([]) => {
             let both = format!("{} {}", words.no_devices_text, words.no_emulators_text);
-            let said = if ios && android { both.as_str() } else if ios { words.no_devices_text } else { words.no_emulators_text };
+            let said = if ios && android {
+                both.as_str()
+            } else if ios {
+                words.no_devices_text
+            } else {
+                words.no_emulators_text
+            };
             notes::note("simulator-no-devices", empty_in_halo(app, "simulator-no-devices", icons::phone(), words.no_devices, Some(said), false, cx), None, vec![again()])
         }
         Some(devices) => {
             let groups = device_groups(devices, query, open.platform);
             if groups.is_empty() {
                 let nothing = (words.no_match_text)(&open.query.text);
-                let said = if !query.is_empty() { nothing.as_str() } else if open.platform == Some(Phone::Android) { words.no_emulators_text } else { words.no_devices_text };
+                let said = if !query.is_empty() {
+                    nothing.as_str()
+                } else if open.platform == Some(Phone::Android) {
+                    words.no_emulators_text
+                } else {
+                    words.no_devices_text
+                };
                 notes::note("simulator-no-match", empty(icons::search(), words.no_match, Some(said), theme), None, if query.is_empty() { vec![again()] } else { vec![] })
             } else {
                 let list = col().w_full().px(6.0).pt(6.0).pb(16.0).children(groups.iter().map(|group| section(app, session, beside, group)));

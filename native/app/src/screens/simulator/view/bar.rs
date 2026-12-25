@@ -52,9 +52,17 @@ pub(super) fn several(app: &Atrium, session: &str) -> El {
         let of = session.to_owned();
         let choices = vec![Choice::new("apart", words.apart), Choice::new("together", words.together)];
         let switch = segmented("simulator-gestures", words.gestures, choices, Some(usize::from(together(app, session))));
-        controls.push(switch.on_choose(move |app: &mut Atrium, at, _: &mut Tx| {
-            if at == 0 { app.simulator.apart.insert(of.clone()) } else { app.simulator.apart.remove(&of) };
-        }).build(theme));
+        controls.push(
+            switch
+                .on_choose(move |app: &mut Atrium, at, _: &mut Tx| {
+                    if at == 0 {
+                        app.simulator.apart.insert(of.clone())
+                    } else {
+                        app.simulator.apart.remove(&of)
+                    };
+                })
+                .build(theme),
+        );
     }
     if may_add(app, session) {
         let of = session.to_owned();
@@ -112,7 +120,8 @@ fn picked(app: &Atrium, id: &str, simulator: &SimulatorState, opens: bool, cx: &
         return body.key("simulator-picked");
     }
     let of = session.to_owned();
-    let body = body.key("simulator-picked").child(small(icons::chevron_down())).hover_fill(c.tint_2).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).help(words.choose_other);
+    let body =
+        body.key("simulator-picked").child(small(icons::chevron_down())).hover_fill(c.tint_2).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).help(words.choose_other);
     let label = format!("{}, {}. {}", simulator.name, simulator.version, words.choose_other);
     headless::Button::new(body).label(label).on_press(move |app: &mut Atrium, tx: &mut Tx| picker::open(app, &of, tx)).build()
 }

@@ -292,7 +292,12 @@ fn send(app: &mut Atrium, spot: &Spot, input: SimulatorInput, tx: &mut Tx) {
         return;
     }
     if app.state.store.connection() != Connection::Live {
-        if !matches!(input, SimulatorInput::Wheel { .. } | SimulatorInput::Touch { r#type: TouchType::Move | TouchType::End, .. } | SimulatorInput::Pinch { r#type: TouchType::Move | TouchType::End, .. }) {
+        if !matches!(
+            input,
+            SimulatorInput::Wheel { .. }
+                | SimulatorInput::Touch { r#type: TouchType::Move | TouchType::End, .. }
+                | SimulatorInput::Pinch { r#type: TouchType::Move | TouchType::End, .. }
+        ) {
             app.warn(t().common.notices.not_connected, tx);
         }
         return;
@@ -465,13 +470,23 @@ fn screen(app: &Atrium, spot: &Spot, simulator: &SimulatorState, alone: bool, cx
     // what an iPhone turned shows still comes upright; an Android device turns its own
     let lies = turned && simulator.platform.is_none();
     let (wide, high) = if lies { (tall, long) } else { (long, tall) };
-    let picture = el().key("picture").absolute((long - wide) / 2.0, (tall - high) / 2.0).size(wide, high).rotate(if lies { FRAC_PI_2 } else { 0.0 }).instant_changes().a11y_hidden();
+    let picture =
+        el().key("picture").absolute((long - wide) / 2.0, (tall - high) / 2.0).size(wide, high).rotate(if lies { FRAC_PI_2 } else { 0.0 }).instant_changes().a11y_hidden();
     let picture = match (video::live(app, &spot.id, cx), view) {
         (Some(video), _) => picture.child(video),
         (None, Some(view)) => picture.pixels(&view.pixels),
         (None, None) => picture,
     };
-    let mut shown = el().key(spot.stage()).absolute(0.0, 0.0).size(long, tall).radius(round).clip_rounded(round).fill(Color::srgb(FRAME)).role("image").label(simulator.name.clone()).child(picture);
+    let mut shown = el()
+        .key(spot.stage())
+        .absolute(0.0, 0.0)
+        .size(long, tall)
+        .radius(round)
+        .clip_rounded(round)
+        .fill(Color::srgb(FRAME))
+        .role("image")
+        .label(simulator.name.clone())
+        .child(picture);
     if player.is_none() {
         let (touched, scrolled) = (spot.clone(), spot.clone());
         shown = shown

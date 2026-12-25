@@ -576,3 +576,39 @@ fn every_control_of_the_panel_has_a_name() {
     walk(&serde_json::from_str(&desk.rt.accessibility_json().to_string()).unwrap(), &mut unnamed);
     assert_eq!(unnamed, Vec::<String>::new());
 }
+
+#[test]
+fn a_device_in_a_window_of_its_own_is_touched_there_and_outlives_its_simulator() {
+    let words = &t().session.simulator;
+    let (mut desk, _stream) = Desk::live(json!({}));
+    let target = OutTarget::Browser { session_id: "a".into(), lane: SIMULATOR_LANE as u8 };
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.pop_out(&target)));
+    desk.settled();
+    let key = atrium_core::state::layout::out::out_key(&target);
+    let shown = |desk: &mut Desk| {
+        desk.rt.with_window(&key, |out| {
+            for _ in 0..3 {
+                out.frame(1.0 / 60.0);
+                out.settle_all();
+            }
+            (out.presented("simulator-out-a-stage").map(|stage| stage.0), out.accessibility_json().to_string())
+        })
+    };
+    let (stage, tree) = shown(&mut desk).expect("the window");
+    let [x, y, w, h] = stage.expect("its screen");
+    assert!(tree.contains(&(words.pip_label)("Ada")) && !tree.contains(t().session.browser.address), "{tree}");
+    assert_eq!(desk.asked().0, "/simulator/a/view");
+    desk.rt.with_window(&key, |out| {
+        out.pointer_down(x + w / 4.0, y + h / 2.0);
+        out.frame(1.0 / 60.0);
+        out.pointer_up(x + w / 4.0, y + h / 2.0);
+        out.frame(1.0 / 60.0);
+    });
+    assert_eq!(desk.said(), ["a touch begin 0.25 0.5", "a touch end 0.25 0.5"]);
+    // its panel does not show it twice
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.set_panel("a", PanelView::Simulator)));
+    desk.settled();
+    assert!(desk.reads(words.elsewhere_title.out));
+    desk.says(&simulator("a", Value::Null));
+    assert!(shown(&mut desk).expect("still there").1.contains(words.none_here));
+}
