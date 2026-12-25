@@ -10,8 +10,10 @@ use crate::theme::{Theme, sizes};
 
 /// The widest a window is to be laid out as on a phone: one thing at a time.
 pub const PHONE: f32 = 640.0;
-/// The widest without what is on this page, on the right.
+/// The widest with a narrow menu.
 pub const NARROW: f32 = 960.0;
+/// The widest without what is on this page, on the right.
+pub const NO_CONTENTS: f32 = 1248.0;
 /// On each side of what is written, in a narrow window: the lines go to the edges.
 pub const PHONE_SIDE: f32 = 24.0;
 /// A field, a menu of a row.
@@ -41,10 +43,8 @@ pub struct Row {
     hint: Vec<El>,
     icon: Option<El>,
     badge: Option<String>,
-    config: Option<&'static str>,
     controls: Vec<El>,
     wide: bool,
-    sub: bool,
     /// its control stays beside it in a narrow window
     beside: bool,
 }
@@ -52,7 +52,7 @@ pub struct Row {
 impl Row {
     /// Keyed `setting-<id>`: what a search leads to.
     pub fn new(id: &str, title: &str) -> Self {
-        Self { id: id.to_owned(), title: title.to_owned(), hint: vec![], icon: None, badge: None, config: None, controls: vec![], wide: false, sub: false, beside: false }
+        Self { id: id.to_owned(), title: title.to_owned(), hint: vec![], icon: None, badge: None, controls: vec![], wide: false, beside: false }
     }
 
     pub fn hint(self, said: &str, theme: &Theme) -> Self {
@@ -76,12 +76,6 @@ impl Row {
         self
     }
 
-    /// Its name in Claude Code's own /config.
-    pub fn config(mut self, name: Option<&'static str>) -> Self {
-        self.config = name;
-        self
-    }
-
     pub fn control(mut self, control: El) -> Self {
         self.controls.push(control);
         self
@@ -97,26 +91,15 @@ impl Row {
         self
     }
 
-    /// It depends on the one before.
-    pub fn under(mut self, sub: bool) -> Self {
-        self.sub = sub;
-        self
-    }
-
     pub fn build(self, theme: &Theme, phone: bool, lit: bool) -> El {
         let c = &theme.colors;
         let key = format!("setting-{}", self.id);
-        let chip = |said: String, radius: f32| {
-            let said = text(said).font(sizes::CAPTION.mono().lh(sizes::TEXT_2XS)).color(c.text_faint);
-            row().h(sizes::HEIGHT_TAG).px(4.0).items_center().radius(radius).fill(c.tint_1).child(said)
-        };
         let title = text(self.title).key(format!("{key}-title")).font(if phone { heavier(sizes::READING, sizes::MEDIUM) } else { TITLE }).color(c.text).wrap().shrink();
         let title = row().w_full().gap(8.0).items_center().child(title);
         let title = title.children(self.badge.map(|badge| {
             let said = text(badge).font(sizes::SMALL.mono().lh(sizes::TEXT_XS * 1.4)).color(c.text_muted);
             row().px(8.0).py(1.0).radius(9.0).fill(c.tint_1).child(said)
         }));
-        let title = title.children(self.config.map(|name| chip("/config".into(), sizes::RADIUS_XS).help(format!("/config: {name}"))));
         let said = col().grow(1.0).min_w(0.0).max_w(736.0).gap(2.0).child(title).children(self.hint.into_iter().map(|hint| hint.max_w(640.0)));
         let mark = self.icon.map(|icon| {
             let icon = icons::sized(icon, sizes::ICON_MD).color(c.text_secondary);
@@ -126,7 +109,6 @@ impl Row {
         let light = el().absolute(0.0, 0.0).w_full().h_full().fill(c.flash).opacity(if lit { 1.0 } else { 0.0 }).opacity_motion(sizes::ease(if lit { 0.0 } else { 0.96 }));
         let body = col().key(key).w_full().min_h(56.0).justify_center().child(light);
         let body = if phone { body.px(PHONE_SIDE).py(12.0) } else { body.py(14.0) };
-        let body = if self.sub { body.pl(if phone { PHONE_SIDE + 16.0 } else { 16.0 }) } else { body };
         let line = row()
             .w_full()
             .items_center()

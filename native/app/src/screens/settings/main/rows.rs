@@ -3,25 +3,27 @@
 use std::rc::Rc;
 
 use atrium_core::help::format::{dollars, home_relative};
-use atrium_core::protocol::{ClaudeSettings, ClaudeUpdate, ClientMessage, ComputerApp, Preferences, SavedTag, SessionLayout};
+use atrium_core::protocol::{ClaudeSettings, ClientMessage, ComputerApp, Preferences, SavedTag, SessionLayout};
+use atrium_core::rules::app_preferences::{AppPreferences, CLEAN_WORKTREES_DAYS, MAX_BRANCH_PREFIX};
 use atrium_core::rules::js;
 use atrium_core::rules::places::{DEFAULT_MAX_LIVE, MAX_MAX_LIVE, MIN_MAX_LIVE, SESSION_MEMORY_MB, heavy_for};
+use atrium_core::rules::worktrees::worktree_names;
 use atrium_core::state::accounts::star::{ended, parse_prompt};
 use atrium_core::state::desk::SettingsSection;
 use atrium_core::state::list::labels::{locale, mode_label, models};
-use atrium_core::state::list::settings_index::{SettingEntry, config_label, row_shown};
-use atrium_core::state::store::scope::{can, is_device, is_limited};
+use atrium_core::state::list::settings_index::{SettingEntry, row_shown};
+use atrium_core::state::store::scope::{is_device, is_limited};
 use atrium_core::words::{language, t};
-use rune::{Cursor, Cx, El, Key, TextEdit, Tx, col, el, row, text};
-use rune_kit::headless;
+use rune::{Cx, El, Key, TextEdit, Tx, col, el, row, text};
 
+use super::look;
 use super::look::{CONTROL, HINT, NARROW, PHONE, PHONE_SIDE, Row, heavier, quiet, words};
 use super::{Fields, Page, change, close, folders, frame, go_to, style};
 use crate::desktop::files::open_link;
 use crate::kit::shown::{Copied, copy_button, copyable};
-use crate::kit::{Button, Choice, Field, NumberField, Opt, Tone, ring, segmented, select, switch};
+use crate::kit::{Button, Choice, Field, NumberField, Opt, Tone, segmented, select, switch};
 use crate::screens::computer::{IconSize, app_icon};
-use crate::screens::settings::tags;
+use crate::screens::settings::{programs, saved, tags};
 use crate::screens::{notices, onboarding};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
@@ -58,8 +60,6 @@ struct Drawer<'a, 'p> {
     page: &'a mut Page<'p>,
     id: &'static str,
     title: &'static str,
-    /// `/config` beside its title, but in the section that is all about it
-    config: bool,
 }
 
 impl Drawer<'_, '_> {
@@ -68,7 +68,7 @@ impl Drawer<'_, '_> {
     }
 
     fn row(&self, hint: &str) -> Row {
-        Row::new(self.id, self.title).config(config_label(self.id).filter(|_| self.config)).hint(hint, self.page.theme)
+        Row::new(self.id, self.title).hint(hint, self.page.theme)
     }
 
     fn end(&self, row: Row) -> El {
@@ -115,10 +115,15 @@ impl Drawer<'_, '_> {
 
     /// What is typed goes to the draft as it is, `most` letters at the most.
     fn field(&self, placeholder: &str, edit: fn(&mut Fields) -> &mut TextEdit, shown: &TextEdit, most: usize, set: Set) -> Field {
+        self.field_of(placeholder, edit, shown, move |typed| js::head(typed, most), set)
+    }
+
+    /// The same, `clean` saying what is kept of what is typed.
+    fn field_of(&self, placeholder: &str, edit: fn(&mut Fields) -> &mut TextEdit, shown: &TextEdit, clean: impl Fn(&str) -> String + 'static, set: Set) -> Field {
         let field = Field::new(format!("{}-field", self.id), self.title, shown).placeholder(placeholder).on_edit(move |app: &mut Atrium| edit(&mut app.settings.fields));
         let field = field.on_change(move |app: &mut Atrium, tx| {
             let edit = edit(&mut app.settings.fields);
-            let kept = js::head(&edit.text, most);
+            let kept = clean(&edit.text);
             if kept != edit.text {
                 edit.replace_text(&kept);
             }
@@ -132,6 +137,27 @@ impl Drawer<'_, '_> {
             leaves
         })
     }
+}
+
+/// What another screen draws, under what it is for (`Block` of `src/command/PrefsRow.tsx`).
+fn block(page: &Page, id: &str, title: &str, hint: &str, body: El) -> El {
+    let c = &page.theme.colors;
+    let hint = text(hint.to_owned()).font(HINT).color(c.text_muted).wrap().max_w(640.0);
+    let lit = page.app.settings.lit.as_ref().is_some_and(|(lit, _)| lit == id);
+    let all = col().key(format!("setting-{id}")).w_full().py(14.0).px(if page.width <= PHONE { PHONE_SIDE } else { 0.0 }).gap(12.0).role("group").label(title.to_owned());
+    let all = if lit { all.fill(c.flash) } else { all };
+    all.child(hint).child(body)
+}
+
+/// Awake with its lid closed too: the server asks for the password of the Mac first, so it is on once the server says so
+/// (never when the password is refused), and it is not one of the settings saved together.
+fn lid_awake(draw: &Drawer, awake: bool) -> El {
+    let on = awake && draw.page.app.state.store.preferences().is_some_and(|told| told.lid_awake.unwrap_or_default());
+    let control = switch("lidAwake-switch", draw.title, on).disabled(!awake).on_change(|app: &mut Atrium, on, tx| {
+        let preferences = Preferences { lid_awake: Some(on), ..Preferences::default() };
+        app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences: Box::new(preferences) }));
+    });
+    draw.end(draw.row(t().settings.prefs.rows.lid_awake.hint).beside().control(control.build(draw.theme())))
 }
 
 /// How wide a menu is: in a window with less room, no wider than its longest choice asks.
@@ -163,7 +189,7 @@ fn claude_switch(draw: &Drawer, hint: &str, field: fn(&mut ClaudeSettings) -> &m
     let mut own = draw.page.app.state.store.claude_defaults().map(|defaults| defaults.current.clone()).unwrap_or_default();
     let mut now = draw.page.now.claude.clone().unwrap_or_default();
     let (own, here) = (*field(&mut own), *field(&mut now));
-    let mut row = draw.row(hint).under(draw.id == "ultracodeKeyword");
+    let mut row = draw.row(hint);
     if here.is_some() {
         let shown = (prefs.inherit)(if own == Some(false) { prefs.off } else { prefs.on });
         let back = move |app: &mut Atrium, tx: &mut Tx| set_claude(app, tx, |now, _| *field(now) = None);
@@ -178,19 +204,37 @@ fn claude_switch(draw: &Drawer, hint: &str, field: fn(&mut ClaudeSettings) -> &m
     draw.end(row.beside().control(control.build(draw.theme())))
 }
 
+/// Whether a row waits for the one it depends on: a search, or what leads to it, shows it all the same.
+fn is_folded(page: &Page, id: &str) -> bool {
+    let (app, now) = (page.app, page.now);
+    if page.searching || app.state.desk.ui().settings_row.as_deref() == Some(id) {
+        return false;
+    }
+    let workflows = || {
+        let own = app.state.store.claude_defaults().and_then(|defaults| defaults.current.enable_workflows);
+        now.claude.as_ref().and_then(|claude| claude.enable_workflows).or(own).unwrap_or(true)
+    };
+    match id {
+        "cacheTtl" | "cacheLead" | "cacheCostLimit" | "cacheCostStyle" => !now.cache_timer.unwrap_or_default(),
+        "ultracodeKeyword" | "workflowSize" => !workflows(),
+        "lidAwake" => !AppPreferences::of(now).keep_awake,
+        _ => false,
+    }
+}
+
 /// A row, none for one this window does not show now.
 #[allow(clippy::too_many_lines)] // one arm a row, as the page
-pub fn one(page: &mut Page, id: &str, in_claude: bool, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Atrium>) -> Option<El> {
     let (app, now) = (page.app, page.now);
     let scope = app.state.store.scope();
-    if !row_shown(scope, id) {
+    if !row_shown(scope, id) || is_folded(page, id) {
         return None;
     }
     let rows = &t().settings.prefs.rows;
     let prefs = &t().settings.prefs;
     macro_rules! draw {
         ($id:literal, $title:expr) => {
-            Drawer { page, id: $id, title: $title, config: !in_claude }
+            Drawer { page, id: $id, title: $title }
         };
     }
     // a switch of the settings: its row, and the field of the same name
@@ -199,6 +243,22 @@ pub fn one(page: &mut Page, id: &str, in_claude: bool, cx: &mut Cx<Atrium>) -> O
             let (title, hint) = said!($field);
             let draw = draw!($id, title);
             draw.switch(draw.row(hint), now.$field.unwrap_or_default(), |now, on| now.$field = Some(on))
+        }};
+    }
+    // the same for a setting of the app, on or off as main starts it when the server says nothing of it
+    let of_app = AppPreferences::of(now);
+    macro_rules! app_toggle {
+        ($id:literal $field:ident) => {{
+            let (title, hint) = said!($field);
+            let draw = draw!($id, title);
+            draw.switch(draw.row(hint), of_app.$field, |now, on| now.$field = Some(on))
+        }};
+    }
+    macro_rules! app_choice {
+        ($id:literal $field:ident: $($key:literal),*) => {{
+            let (title, hint) = said!($field);
+            let draw = draw!($id, title);
+            draw.choice(draw.row(hint), options!($field: $($key),*), of_app.$field.as_str(), &[], false, |now, id| now.$field = Some(id.into()))
         }};
     }
     macro_rules! claude {
@@ -245,14 +305,55 @@ pub fn one(page: &mut Page, id: &str, in_claude: bool, cx: &mut Cx<Atrium>) -> O
         "turnDuration" => toggle!("turnDuration" turn_duration),
         "detailedActions" => toggle!("detailedActions" detailed_actions),
         "copyOnSelect" => toggle!("copyOnSelect" copy_on_select),
+        "sendKey" => app_choice!("sendKey" send_key: "enter", "mod"),
+        "notifyAsks" => app_toggle!("notifyAsks" notify_asks),
+        "notifyDone" => app_toggle!("notifyDone" notify_done),
+        "notifyErrors" => app_toggle!("notifyErrors" notify_errors),
+        "keepAwake" => app_toggle!("keepAwake" keep_awake),
+        "lidAwake" if cfg!(target_os = "macos") => lid_awake(&draw!("lidAwake", rows.lid_awake.title), of_app.keep_awake),
+        "confirmQuit" => app_toggle!("confirmQuit" confirm_quit),
+        "autoUpdate" => app_toggle!("autoUpdate" auto_update),
+        "threadSize" => app_choice!("threadSize" thread_size: "small", "medium", "large", "larger"),
+        "threadWidth" => app_choice!("threadWidth" thread_width: "narrow", "medium", "full"),
+        "gitModel" => app_choice!("gitModel" git_model: "haiku", "sonnet", "opus"),
+        "gitDraft" => app_toggle!("gitDraft" git_draft),
+        "branchPrefix" => {
+            let words = &rows.branch_prefix;
+            let draw = draw!("branchPrefix", words.title);
+            let branch = worktree_names("", "apple pay", 1, js::trim(&of_app.branch_prefix)).branch;
+            let hint = look::words(&[(words.hint, false), (" ", false), (&branch, true)], HINT, draw.theme()).color(draw.theme().colors.text_muted);
+            let clean = |typed: &str| js::trim(&js::head(typed, MAX_BRANCH_PREFIX)).to_owned();
+            let field = draw.field_of("", |fields| &mut fields.branch_prefix, &app.settings.fields.branch_prefix, clean, |now, said| now.branch_prefix = Some(said.to_owned()));
+            let field = field.build(draw.theme());
+            let field = if draw.page.width <= PHONE { field } else { col().w(CONTROL).child(field) };
+            draw.end(draw.row("").extra(hint).control(field))
+        }
+        "worktreesFolder" => {
+            let words = &rows.worktrees_folder;
+            let draw = draw!("worktreesFolder", words.title);
+            let set: Set = |now, said| now.worktrees_folder = Some(said.to_owned());
+            let field = draw.field(words.placeholder, |fields| &mut fields.worktrees_folder, &app.settings.fields.worktrees_folder, usize::MAX, set);
+            draw.end(draw.row(words.hint).wide().control(field.build(draw.theme())))
+        }
+        "cleanWorktreesDays" => {
+            let words = &rows.clean_worktrees_days;
+            let draw = draw!("cleanWorktreesDays", words.title);
+            let options = CLEAN_WORKTREES_DAYS.map(|days| (days.to_string(), if days == 0 { words.never.to_owned() } else { (words.after)(days as f64) })).to_vec();
+            let chosen = of_app.clean_worktrees_days.to_string();
+            draw.choice(draw.row(words.hint), options, &chosen, &[], false, |now, id| now.clean_worktrees_days = id.parse().ok())
+        }
+        "projectScripts" => block(page, "projectScripts", rows.project_scripts.title, rows.project_scripts.hint, saved::scripts(app, cx)),
+        "snippets" => block(page, "snippets", rows.snippets.title, rows.snippets.hint, saved::prompts(app, cx)),
+        "tagRules" => block(page, "tagRules", rows.tag_rules.title, t().settings.rules.intro, tags::rules(app, cx)),
+        "savedTags" => block(page, "savedTags", rows.saved_tags.title, rows.saved_tags.hint, tags::saved(app, cx)),
         "terminalMode" => {
             let words = &rows.terminal_mode;
             let draw = draw!("terminalMode", words.title);
             let available = app.state.workspace.tabs.available();
             let chosen = now.terminal_mode.as_ref().map_or("external", |mode| mode.as_str()).to_owned();
-            let hint = if available { words.hint.to_owned() } else { format!("{} {}", words.hint, words.unavailable) };
+            let hint = if available { words.hint } else { words.unavailable };
             let off: &[&str] = if available || chosen == "internal" { &[] } else { &["internal"] };
-            draw.choice(draw.row(&hint), options!(terminal_mode: "external", "internal"), &chosen, off, false, |now, id| now.terminal_mode = Some(id.into()))
+            draw.choice(draw.row(hint), options!(terminal_mode: "external", "internal"), &chosen, off, false, |now, id| now.terminal_mode = Some(id.into()))
         }
         "terminal" => {
             let mut draw = draw!("terminal", rows.terminal.title);
@@ -317,38 +418,26 @@ pub fn one(page: &mut Page, id: &str, in_claude: bool, cx: &mut Cx<Atrium>) -> O
             let draw = draw!("cacheTtl", rows.cache_ttl.title);
             let chosen = written(now.cache_ttl.as_ref().map(|ttl| ttl.as_str()));
             let off = !now.cache_timer.unwrap_or_default();
-            draw.choice(draw.row(rows.cache_ttl.hint).under(true), options!(cache_ttl: "auto", "5m", "1h"), &chosen, &[], off, |now, id| now.cache_ttl = Some(id.into()))
+            draw.choice(draw.row(rows.cache_ttl.hint), options!(cache_ttl: "auto", "5m", "1h"), &chosen, &[], off, |now, id| now.cache_ttl = Some(id.into()))
         }
         "cacheLead" => {
             let words = &rows.cache_lead;
             let mut draw = draw!("cacheLead", words.title);
             let options = CACHE_LEADS.map(|minutes| (minutes.to_string(), if minutes == 0 { words.auto.to_owned() } else { (words.before)(minutes as f64) })).to_vec();
             let (chosen, off) = (now.cache_lead.unwrap_or_default().to_string(), !now.cache_timer.unwrap_or_default());
-            draw.select(draw.row(words.hint).under(true), options, &chosen, off, |now, id| now.cache_lead = id.parse().ok())
+            draw.select(draw.row(words.hint), options, &chosen, off, |now, id| now.cache_lead = id.parse().ok())
         }
         "cacheCostLimit" => {
             let mut draw = draw!("cacheCostLimit", rows.cache_cost_limit.title);
             let options = CACHE_COSTS.map(|limit| (limit.to_string(), dollars(locale(), limit, false))).to_vec();
             let (chosen, off) = (now.cache_cost_limit.unwrap_or(0.5).to_string(), !now.cache_timer.unwrap_or_default());
-            draw.select(draw.row(rows.cache_cost_limit.hint).under(true), options, &chosen, off, |now, id| now.cache_cost_limit = id.parse().ok())
+            draw.select(draw.row(rows.cache_cost_limit.hint), options, &chosen, off, |now, id| now.cache_cost_limit = id.parse().ok())
         }
         "cacheCostStyle" => {
             let draw = draw!("cacheCostStyle", rows.cache_cost_style.title);
             let chosen = written(now.cache_cost_style.as_ref().map(|style| style.as_str()));
             let off = !now.cache_timer.unwrap_or_default();
-            draw.choice(draw.row(rows.cache_cost_style.hint).under(true), options!(cache_cost_style: "usd", "times"), &chosen, &[], off, |now, id| {
-                now.cache_cost_style = Some(id.into())
-            })
-        }
-        "tagRules" | "savedTags" => {
-            // each title has its own part of the tags' screen
-            let (id, title, hint) =
-                if id == "tagRules" { ("tagRules", rows.tag_rules.title, t().settings.rules.intro) } else { ("savedTags", rows.saved_tags.title, rows.saved_tags.hint) };
-            let hint = text(hint).font(HINT).color(page.theme.colors.text_muted).wrap().max_w(704.0);
-            let lit = app.settings.lit.as_ref().is_some_and(|(lit, _)| lit == id);
-            let body = col().key(format!("setting-{id}")).w_full().py(14.0).px(if page.width <= PHONE { PHONE_SIDE } else { 0.0 }).gap(12.0).role("group").label(title).child(hint);
-            let body = if lit { body.fill(page.theme.colors.flash) } else { body };
-            body.child(if id == "tagRules" { tags::rules(app, cx) } else { tags::saved(app, cx) })
+            draw.choice(draw.row(rows.cache_cost_style.hint), options!(cache_cost_style: "usd", "times"), &chosen, &[], off, |now, id| now.cache_cost_style = Some(id.into()))
         }
         "autoTagFallback" => {
             if !now.auto_tag.unwrap_or_default() || now.saved_tags.as_ref().is_none_or(Vec::<SavedTag>::is_empty) {
@@ -535,7 +624,8 @@ pub fn one(page: &mut Page, id: &str, in_claude: bool, cx: &mut Cx<Atrium>) -> O
             let row = draw.row(if is_limited(scope) { "" } else { rows.version.hint }).mark(icons::marks::atrium(24.0)).badge(frame::version());
             draw.end(if is_device(scope) { row } else { row.control(notices::update_action(app, cx)) })
         }
-        "claude" => claude_code(&draw!("claude", rows.claude.title)),
+        "claude" => programs::agents(app, cx),
+        "checkup" => programs::tools(app, cx),
         "links" => links(&draw!("links", rows.links.title)),
         "star" => {
             let draw = draw!("star", rows.star.title);
@@ -556,7 +646,7 @@ type SetClaude = fn(&mut ClaudeSettings, &ClaudeSettings, Option<String>);
 /// One of a list, the first being what Claude Code does anyway.
 fn claude_select(draw: &mut Drawer, hint: &str, options: Vec<(String, String)>, chosen: &str, set: SetClaude) -> El {
     let key = draw.id;
-    let row = draw.row(hint).under(key == "workflowSize");
+    let row = draw.row(hint);
     let width = menu_width(&options, draw.page.width);
     let options = options.into_iter().map(|(id, name)| Opt::new(id, name)).collect();
     let menu = select(key, draw.title, options, Some(chosen), draw.page.is_open(key)).list_width(CONTROL);
@@ -655,7 +745,7 @@ fn live_sessions(draw: &Drawer) -> El {
     let field = NumberField::new("maxLive-field", draw.title, &app.settings.fields.live, value, bounds, DEFAULT_MAX_LIVE.into()).disabled(fixed.is_some());
     let field = field.on_change(|app: &mut Atrium| &mut app.settings.fields.live, |app: &mut Atrium, value, tx| change(app, tx, |now| now.max_live = value));
     let field = field.build(draw.theme());
-    draw.end(row.control(if draw.page.width <= PHONE { field.w_full() } else { field.w(CONTROL) }))
+    draw.end(row.control(field.w(80.0)))
 }
 
 fn row_of(icon: El, words: El) -> El {
@@ -722,59 +812,14 @@ fn hooks_address(draw: &Drawer) -> El {
     draw.end(row.control(col().w_full().pt(8.0).child(note(&[(&(said.guide)(port as f64), false)]))).control(list))
 }
 
-/// Claude Code: where it is and its version, or how to add it when it is not there.
-fn claude_code(draw: &Drawer) -> El {
-    let app = draw.page.app;
-    let (theme, store) = (draw.theme(), &app.state.store);
-    let muted = |parts: &[(&str, bool)]| words(parts, HINT, theme).color(theme.colors.text_muted);
-    let mark = icons::marks::agent_logo("claude", 24.0);
-    let Some(claude) = store.home(None).claude.as_ref().filter(|claude| claude.found) else {
-        // what About says of the programs, until its checkup is drawn
-        return draw.end(draw.row("").mark(mark).hint(t().settings.prefs.rows.checkup.missing, theme));
-    };
-    let mut row = draw.row("").mark(mark);
-    if let Some(version) = &claude.version {
-        row = row.badge(version);
-    }
-    if let Some(path) = &claude.path {
-        row = row.extra(muted(&[(&home_relative(path), true)]));
-    }
-    if can(store.scope(), "updateClaude", None) {
-        let words = &t().settings.prefs.update;
-        let (name, icon, busy, why) = match app.state.accounts.claude_update() {
-            Some(ClaudeUpdate::Checking) => (words.check, icons::refresh(), true, None),
-            Some(ClaudeUpdate::UpToDate { .. }) => (words.up_to_date, icons::check(), false, None),
-            Some(ClaudeUpdate::Updated { .. }) => (words.updated, icons::check(), false, None),
-            Some(ClaudeUpdate::Failed { text }) => (words.retry, icons::refresh(), false, Some((words.failed)(text))),
-            _ => (words.check, icons::refresh(), false, None),
-        };
-        let check = Button::new("claude-check", name).icon(icon).busy(busy).on_press(|app: &mut Atrium, tx: &mut Tx| {
-            app.act(tx, |desk| desk.send(&ClientMessage::UpdateClaude));
-        });
-        let check = if let Some(why) = why { check.help(why) } else { check };
-        row = row.control(check.build(theme));
-    }
-    draw.end(row)
-}
-
-/// The repository of Atrium, named as its button on the page.
-const SOURCE: &str = "GitHub";
-
 fn links(draw: &Drawer) -> El {
     let theme = draw.theme();
-    let c = &theme.colors;
     let said = &t().settings.prefs.rows.links;
-    let words = text(SOURCE).font(sizes::BODY).color(c.text_secondary).group_color(c.text).a11y_hidden();
-    let icon = icons::sized(icons::external_link(), sizes::ICON_SM).color(c.text_secondary).group_color(c.text);
-    let source = row().key("links-source").gap(4.0).items_center().radius(sizes::RADIUS_XS).hover_group().cursor(Cursor::Pointer).child(words).child(icon);
-    let source = headless::Button::new(ring(source, theme)).label(SOURCE).on_press(|_: &mut Atrium, tx: &mut Tx| {
-        open_link(REPOSITORY, tx);
-    });
     let news = Button::new("links-news", t().showcase.whats_new.reopen).on_press(|app: &mut Atrium, tx: &mut Tx| {
         close(app, tx);
         app.act(tx, |desk| desk.open_whats_new(true));
     });
     let intro = Button::new("links-intro", said.intro).on_press(|app: &mut Atrium, tx: &mut Tx| onboarding::replay(app, tx));
-    let all = row().gap(16.0).flex_wrap().items_center().child(source.build().role("link")).child(news.build(theme)).child(intro.build(theme));
+    let all = row().gap(8.0).flex_wrap().items_center().child(news.build(theme)).child(intro.build(theme));
     draw.end(draw.row("").control(all))
 }

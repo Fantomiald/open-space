@@ -37,7 +37,6 @@ fn shown(scope: Option<&DeviceScope>) -> Vec<SettingsSection> {
 
 /// are General, Appearance (its window style and thread font), Usage and About only, whatever the computer allows it
 #[test]
-#[ignore = "Main: the settings page by page"]
 fn a_linked_phone_shows_general_appearance_usage_and_about() {
     assert_eq!(shown(Some(&everything())), [General, Office, Usage, About]);
 }
@@ -94,35 +93,74 @@ fn stays_absent_when_nothing_was_set() {
 }
 
 #[test]
-#[ignore = "Main: the settings page by page"]
 fn every_row_has_its_words_and_those_of_claude_code_are_found_by_config() {
     let entries = setting_entries(None, true, false);
     assert!(entries.iter().all(|entry| !entry.label.is_empty() && !entry.section_label.is_empty()));
     let of = |row: &str, entries: &[SettingEntry]| entries.iter().find(|entry| entry.row == row).cloned();
     assert!(of("thinking", &entries).unwrap().words.ends_with("Thinking mode /config"));
-    // the Mac's Dock and the terminal of Windows are on their own system only
-    assert!(of("dockApp", &entries).is_some() && of("terminal", &entries).is_none());
+    // the lid of a Mac and the terminal of Windows are on their own system only
+    assert!(of("lidAwake", &entries).is_some() && of("terminal", &entries).is_none());
     let windows = setting_entries(None, false, true);
-    assert!(of("dockApp", &windows).is_none() && of("terminal", &windows).is_some());
+    assert!(of("lidAwake", &windows).is_none() && of("terminal", &windows).is_some());
     // the sections without rows come first
     assert_eq!(entries.iter().take(5).map(|entry| entry.row).collect::<Vec<_>>(), ["devices", "keys", "usage", "shortcuts", "logs"]);
 }
 
+/// fits on one line of the page, in both languages
+#[test]
+fn what_a_setting_says_of_itself_fits_on_one_line() {
+    for language in ["fr", "en"] {
+        crate::words::follow(Some(language));
+        for entry in setting_entries(None, true, true).iter().skip(5) {
+            let hint = entry.words.trim_end_matches(&config_label(entry.row).map_or_else(String::new, |label| format!("{label} /config"))).trim();
+            assert!(crate::rules::js::len(hint) <= 100, "{language} {}: {hint}", entry.row);
+        }
+    }
+}
+
+/// The app's own rows are found: the window is the app. A linked phone has neither.
+#[test]
+fn quitting_and_updating_are_found_on_the_computer_alone() {
+    let has = |scope: Option<&DeviceScope>, row: &str| setting_entries(scope, true, false).iter().any(|entry| entry.row == row);
+    for row in ["confirmQuit", "autoUpdate"] {
+        assert!(has(None, row) && !has(Some(&everything()), row), "{row}");
+    }
+}
+
 /// Rows a search leads to, each in its section.
-const NEW: [(&str, SettingsSection); 13] = [
+const NEW: [(&str, SettingsSection); 32] = [
     ("sessionLayout", Office),
     ("tabsBySection", Office),
     ("quietTabs", Office),
     ("restoreTabs", Office),
-    ("nextAfterAnswer", SettingsSection::Sessions),
+    ("nextAfterAnswer", General),
     ("keepCheckpoints", SettingsSection::Sessions),
-    ("computerApps", SettingsSection::Sessions),
+    ("computerApps", SettingsSection::Browser),
     ("gitSuggest", SettingsSection::Git),
     ("gitStyle", SettingsSection::Git),
     ("gitRule", SettingsSection::Git),
     ("gitReview", SettingsSection::Git),
     ("gitPullRule", SettingsSection::Git),
     ("gitMerge", SettingsSection::Git),
+    ("sendKey", General),
+    ("notifyAsks", General),
+    ("notifyDone", General),
+    ("notifyErrors", General),
+    ("keepAwake", General),
+    ("lidAwake", General),
+    ("confirmQuit", General),
+    ("threadSize", Office),
+    ("threadWidth", Office),
+    ("gitModel", SettingsSection::Git),
+    ("gitDraft", SettingsSection::Git),
+    ("branchPrefix", SettingsSection::Worktrees),
+    ("worktreesFolder", SettingsSection::Worktrees),
+    ("cleanWorktreesDays", SettingsSection::Worktrees),
+    ("projectScripts", SettingsSection::Worktrees),
+    ("snippets", SettingsSection::Snippets),
+    ("autoUpdate", About),
+    ("checkup", About),
+    ("tailscaleTrust", Devices),
 ];
 
 /// The rows of the page's index, in its order.
@@ -142,23 +180,25 @@ fn page_rows() -> Vec<String> {
 }
 
 #[test]
-#[ignore = "Main: the settings page by page"]
 fn the_index_has_every_row_of_the_page() {
     let rows = page_rows();
     assert!(rows.len() > 70, "the page's index was not read whole: {rows:?}");
-    for row in rows {
-        assert!(section_of(&row).is_some(), "{row}");
-    }
+    let sections = |rows: &[String]| rows.iter().map(|row| section_of(row).unwrap_or_else(|| panic!("no {row}"))).collect::<Vec<_>>();
+    sections(&rows);
+    // found in the page's own order
+    let entries = setting_entries(None, true, true);
+    let at = |row: &String| entries.iter().position(|entry| entry.row == row);
+    let order: Vec<usize> = rows.iter().filter_map(at).collect();
+    assert!(order.is_sorted(), "{order:?}");
 }
 
 #[test]
-#[ignore = "Main: the settings page by page"]
 fn the_new_rows_are_found_by_their_words_in_both_languages() {
     for (language, words) in [
         (
             "en",
             [
-                "several open",
+                "side by side",
                 "group tabs",
                 "quiet",
                 "bring tabs back",
@@ -171,12 +211,31 @@ fn the_new_rows_are_found_by_their_words_in_both_languages() {
                 "review before",
                 "rule for pull",
                 "default merge",
+                "send a message",
+                "waits for you",
+                "is done",
+                "failed",
+                "keep the computer awake",
+                "lid closed",
+                "confirm before quitting",
+                "text size",
+                "thread width",
+                "writing model",
+                "as a draft",
+                "branch prefix",
+                "location",
+                "finished worktrees",
+                "scripts",
+                "saved prompts",
+                "automatic updates",
+                "tools",
+                "tailscale",
             ],
         ),
         (
             "fr",
             [
-                "sessions ouvertes",
+                "côte à côte",
                 "onglets par section",
                 "onglets calmes",
                 "retrouver les onglets",
@@ -189,6 +248,25 @@ fn the_new_rows_are_found_by_their_words_in_both_languages() {
                 "relire avant",
                 "pour les pull",
                 "fusion par",
+                "envoyer un message",
+                "attend",
+                "a fini",
+                "planté",
+                "éveillé",
+                "capot",
+                "avant de quitter",
+                "taille du texte",
+                "largeur du fil",
+                "modèle de rédaction",
+                "brouillon",
+                "préfixe",
+                "emplacement",
+                "worktrees finis",
+                "scripts",
+                "prompts enregistrés",
+                "mises à jour automatiques",
+                "outils",
+                "tailscale",
             ],
         ),
     ] {

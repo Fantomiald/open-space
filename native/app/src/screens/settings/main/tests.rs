@@ -49,7 +49,10 @@ fn preferences() -> Value {
         "roots": ["/Users/me/code", "/Users/me/work"], "defaultFolder": "/Users/me/code", "journalFolder": "/Users/me/Journal", "automataFolder": "",
         "automataPaused": false, "runPermissionMinutes": 0, "hooksAddress": "", "tailscaleTrust": false,
         "sessionLayout": "tabs", "tabsBySection": false, "quietTabs": 0, "restoreTabs": false, "nextAfterAnswer": false, "keepCheckpoints": false,
-        "gitSuggest": false, "gitStyle": "repo", "gitRule": "", "gitReview": false, "gitPullRule": "", "gitMerge": ""
+        "gitSuggest": false, "gitStyle": "repo", "gitRule": "", "gitReview": false, "gitPullRule": "", "gitMerge": "",
+        "sendKey": "enter", "notifyAsks": false, "notifyDone": false, "notifyErrors": false, "keepAwake": false, "lidAwake": false, "confirmQuit": false, "autoUpdate": false,
+        "threadSize": "medium", "threadWidth": "full", "gitModel": "haiku", "gitDraft": false, "branchPrefix": "os/", "worktreesFolder": "", "cleanWorktreesDays": 0,
+        "projectScripts": {}, "snippets": []
     }"#;
     serde_json::from_str(all).expect("settings")
 }
@@ -213,14 +216,15 @@ fn not_here(row: &str) -> Option<&'static str> {
         "pushPhone" => Some("only a linked phone shows it"),
         "dockApp" => Some("the page's advice to install the app: the app itself never shows it"),
         "account" => Some("found by the page's search, drawn by none of its sections"),
-        "computerApps" if !cfg!(target_os = "macos") => Some("only a Mac has its apps"),
+        "computerApps" | "lidAwake" if !cfg!(target_os = "macos") => Some("only a Mac has its apps and its lid"),
+        "tailscaleTrust" => Some("in Devices, drawn by its own screen (settings::links)"),
+        "claude" | "checkup" => Some("the programs, drawn by their own screen (settings::programs)"),
         "terminal" if !cfg!(windows) => Some("only Windows has terminals to choose from"),
         _ => None,
     }
 }
 
 #[test]
-#[ignore = "Main: the settings page by page"]
 fn every_row_of_the_page_is_shown_where_the_page_shows_it() {
     let rows = table("ROWS");
     assert!(rows.len() > 70, "the page's index was not read whole: {rows:?}");
@@ -241,8 +245,18 @@ fn every_row_of_the_page_is_shown_where_the_page_shows_it() {
             assert!(desk.shows(&format!("setting-found-{row}")), "{row} is not found");
             continue;
         }
+        if section == "about" && row != "autoUpdate" {
+            // the top of the section says it, and a search has its row
+            let entries = atrium_core::state::list::settings_index::setting_entries(None, false, false);
+            let label = entries.iter().find(|entry| entry.row == row).unwrap_or_else(|| panic!("{row} is not searched")).label;
+            desk.rt.update(|app, _| app.settings.fields.query.replace_text(label));
+            desk.frame();
+            assert!(desk.shows(&format!("setting-{row}")), "{row} is not found");
+            continue;
+        }
         desk.open(super::desked(at), Some(&row));
         assert!(desk.shows(&format!("setting-{row}")), "{row} is not shown in {section}");
+        assert!(desk.rt.state.settings.lit.as_ref().is_some_and(|(lit, _)| *lit == row), "{row} is not lit");
     }
 }
 
@@ -277,6 +291,11 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
         ("quietTabs", "7", json!(7)),
         ("gitStyle", "short", json!("short")),
         ("gitMerge", "squash", json!("squash")),
+        ("sendKey", "mod", json!("mod")),
+        ("threadSize", "large", json!("large")),
+        ("threadWidth", "narrow", json!("narrow")),
+        ("gitModel", "opus", json!("opus")),
+        ("cleanWorktreesDays", "14", json!(14)),
     ];
     if let Some((_, id, value)) = choices.iter().find(|(id, ..)| *id == row) {
         desk.click(&if row == "windowStyle" { format!("style-{id}") } else { format!("{row}-{id}") });
@@ -310,6 +329,8 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
         ("automataFolder", "~/Runs", json!("~/Runs")),
         ("gitRule", "Start with the ticket", json!("Start with the ticket")),
         ("gitPullRule", "Say how to test it", json!("Say how to test it")),
+        ("branchPrefix", "me", json!("os/me")),
+        ("worktreesFolder", "~/trees", json!("~/trees")),
     ];
     if let Some((_, words, value)) = typed.iter().find(|(id, ..)| *id == row) {
         desk.click(&format!("{row}-field"));
@@ -332,7 +353,6 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
 }
 
 #[test]
-#[ignore = "Main: the settings page by page"]
 fn each_row_sends_the_setting_the_page_sends_and_nothing_else() {
     let sections = table("ROWS");
     let mut tried = 0;
@@ -341,8 +361,8 @@ fn each_row_sends_the_setting_the_page_sends_and_nothing_else() {
     for (row, need) in table("ROW_NEEDS") {
         let section = sections[&row].trim_matches('\'').to_owned();
         let Some(set) = need.strip_prefix("{ set: '").and_then(|set| set.strip_suffix("' }")).or((need == "CLAUDE").then_some("claude")) else { continue };
-        // the tags' screen changes its own two, the accounts' theirs
-        if not_here(&row).is_some() || section == "accounts" || ["tagRules", "savedTags"].contains(&row.as_str()) {
+        // drawn by another screen, which changes it; the lid goes on its own, below
+        if not_here(&row).is_some() || section == "accounts" || ["tagRules", "savedTags", "snippets", "projectScripts", "lidAwake"].contains(&row.as_str()) {
             continue;
         }
         let at = super::Listed::ALL.into_iter().find(|one| one.key() == section).expect("a section");
@@ -361,12 +381,17 @@ fn each_row_sends_the_setting_the_page_sends_and_nothing_else() {
     desk.open(SettingsSection::General, None);
     do_on(&mut desk, "terminalMode");
     assert_eq!(desk.changes(), [json!({ "terminalMode": "internal" })]);
-    assert!(tried > 57, "only {tried} rows were tried");
+    for (section, row) in [(SettingsSection::General, "confirmQuit"), (SettingsSection::About, "autoUpdate")] {
+        desk.open(section, None);
+        do_on(&mut desk, row);
+        assert_eq!(desk.changes(), [json!({ row: true })]);
+    }
+    assert!(tried > 67, "only {tried} rows were tried");
 }
 
 #[test]
 fn a_change_is_saved_a_moment_after_the_last_one() {
-    let mut desk = Desk::at(SettingsSection::General);
+    let mut desk = Desk::at(SettingsSection::Office);
     desk.click("timestamps-switch");
     desk.click("turnDuration-switch");
     assert_eq!(desk.saved(), Vec::<Value>::new(), "not at each click");
@@ -377,7 +402,7 @@ fn a_change_is_saved_a_moment_after_the_last_one() {
 
 #[test]
 fn closing_the_settings_saves_what_was_waiting() {
-    let mut desk = Desk::at(SettingsSection::General);
+    let mut desk = Desk::at(SettingsSection::Office);
     desk.click("timestamps-switch");
     desk.close();
     assert_eq!(desk.saved(), [json!({ "timestamps": true })]);
@@ -414,7 +439,7 @@ fn a_wrong_value_is_kept_with_its_reason_until_it_is_right() {
 /// The server keeps its own value, and says so with a notice of its own.
 #[test]
 fn a_value_the_server_refused_comes_back() {
-    let mut desk = Desk::at(SettingsSection::General);
+    let mut desk = Desk::at(SettingsSection::Office);
     desk.click("timestamps-switch");
     assert_eq!(desk.changes(), [json!({ "timestamps": true })]);
     desk.hears(&json!({ "t": "toast", "kind": "error", "text": "Not that one" }));
@@ -426,7 +451,7 @@ fn a_value_the_server_refused_comes_back() {
 
 #[test]
 fn without_the_server_a_change_waits_and_leaves_once_it_is_back() {
-    let mut desk = Desk::at(SettingsSection::General);
+    let mut desk = Desk::at(SettingsSection::Office);
     desk.gone();
     desk.click("timestamps-switch");
     assert_eq!(desk.changes(), Vec::<Value>::new());
@@ -519,26 +544,29 @@ fn escape_leaves_a_field_then_the_settings() {
 #[test]
 fn opened_on_a_row_it_is_in_sight_and_lit_for_a_moment() {
     let mut desk = Desk::new((1440.0, 700.0), json!({}));
-    desk.open(SettingsSection::Sessions, Some("cacheCostStyle"));
+    desk.open(SettingsSection::Claude, Some("cacheCostStyle"));
     let [_, y, _, h] = desk.rt.presented("setting-cacheCostStyle").expect("the row").0;
     assert!(y > 0.0 && y + h < 700.0, "the row is at {y}");
     assert!(desk.rt.state.settings.lit.is_some());
     desk.wait(1.0);
     assert!(desk.rt.state.settings.lit.is_none());
     // another section starts at its top
-    desk.click("settings-to-claude");
-    let [_, y, ..] = desk.rt.presented("setting-thinking").expect("the first row").0;
+    desk.click("settings-to-sessions");
+    let [_, y, ..] = desk.rt.presented("setting-model").expect("the first row").0;
     assert!((0.0..400.0).contains(&y), "the first row is at {y}");
 }
 
 #[test]
 fn on_this_page_leads_to_a_group_and_follows_the_scroll() {
     let mut desk = Desk::new((1440.0, 700.0), json!({}));
-    desk.open(SettingsSection::Sessions, None);
-    desk.click("contents-browser");
-    let [_, y, ..] = desk.rt.presented("group-browser").expect("the group").0;
+    desk.open(SettingsSection::Claude, None);
+    desk.click("contents-workflows");
+    let [_, y, ..] = desk.rt.presented("group-workflows").expect("the group").0;
     assert!((0.0..200.0).contains(&y), "the group is at {y}");
-    assert_eq!(desk.rt.state.settings.at, 4);
+    assert_eq!(desk.rt.state.settings.at, Some("workflows"));
+    // another section starts at its first
+    desk.click("settings-to-git");
+    assert!(desk.rt.state.settings.at.is_none_or(|at| at == "commits"));
 }
 
 #[test]
@@ -641,11 +669,11 @@ fn the_sound_is_this_windows_own() {
 
 #[test]
 fn a_linked_device_has_its_own_rows_only() {
-    let device = json!({ "id": "phone", "name": "Phone", "scope": { "messages": ["preferences"], "preferences": ["timestamps", "windowStyle"], "full": false } });
+    let device = json!({ "id": "phone", "name": "Phone", "scope": { "messages": ["preferences"], "preferences": ["language", "windowStyle"], "full": false } });
     let mut desk = Desk::new(TALL, json!({ "device": device }));
     desk.open(SettingsSection::Keys, None);
     assert_eq!(desk.rt.state.state.desk.ui().settings_section, SettingsSection::General, "a section it has not gives way to the first");
-    assert!(desk.shows("setting-timestamps") && !desk.shows("setting-language") && !desk.shows("settings-to-keys"));
+    assert!(desk.shows("setting-language") && !desk.shows("setting-timeFormat") && !desk.shows("settings-to-keys"));
 }
 
 /// The preferences with some changed, as a window that starts again is told them.
@@ -685,8 +713,9 @@ fn the_new_rows_show_their_setting_after_a_restart() {
     let desk = restarted(SettingsSection::Office, &json!({ "tabsBySection": true, "quietTabs": 1, "restoreTabs": true }));
     assert!(on(&desk, "radio-button", rows.session_layout.options.tabs) && on(&desk, "radio-button", &(rows.quiet_tabs.after)(1.0)));
     assert!(on(&desk, "switch", rows.tabs_by_section.title) && on(&desk, "switch", rows.restore_tabs.title));
-    let desk = restarted(SettingsSection::Sessions, &json!({ "nextAfterAnswer": true, "keepCheckpoints": null }));
+    let desk = restarted(SettingsSection::General, &json!({ "nextAfterAnswer": true }));
     assert!(on(&desk, "switch", rows.next_after_answer.title));
+    let desk = restarted(SettingsSection::Sessions, &json!({ "keepCheckpoints": null }));
     assert!(on(&desk, "switch", rows.keep_checkpoints.title), "kept unless told not to");
 }
 
@@ -719,13 +748,173 @@ fn a_rule_being_typed_is_not_moved_by_the_server() {
     assert_eq!(desk.changes()[0]["gitRule"].as_str().map(str::len), Some(300));
 }
 
+/// The keys of the page's own table, group by group: `NAV` or `LAYOUT` of its dialog.
+fn listed_by_the_page(name: &str) -> Vec<Vec<String>> {
+    let page = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/command/SettingsDialog.tsx"));
+    let text = &page[page.find(&format!("const {name}:")).expect("the table")..];
+    let text = &text[text.find("= ").expect("a table")..text.find("\n\n").expect("its end")];
+    let lines = text.lines().filter(|line| !line.trim().starts_with("//")).collect::<Vec<_>>().join(" ");
+    let lines = lines.replace("...(IS_WINDOWS ? ['terminal'] as const : [])", "");
+    let quoted = |text: &str| text.split('\'').skip(1).step_by(2).map(str::to_owned).collect::<Vec<_>>();
+    // the innermost lists
+    lines.split(']').filter_map(|part| part.rsplit_once('[')).map(|(_, inside)| quoted(inside)).filter(|keys| !keys.is_empty()).collect()
+}
+
 #[test]
-#[ignore = "Main: the settings page by page"]
-fn the_menu_has_the_commits_between_the_tags_and_claude_code() {
-    let desk = Desk::at(SettingsSection::Git);
-    let top = |key: &str| desk.rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0[1];
-    assert!(top("settings-to-tags") < top("settings-to-git") && top("settings-to-git") < top("settings-to-claude"));
-    assert!(top("setting-gitRule") < top("setting-gitReview") && top("setting-gitReview") < top("setting-gitPullRule"));
+fn the_menu_and_the_rows_are_in_the_order_of_the_page() {
+    let mut desk = Desk::at(SettingsSection::General);
+    let mut above = 0.0;
+    for key in listed_by_the_page("NAV").concat() {
+        let top = desk.rt.presented(&format!("settings-to-{key}")).unwrap_or_else(|| panic!("no {key}")).0[1];
+        assert!(top > above, "{key} is not where the page has it");
+        above = top;
+    }
+    let mut tried = 0;
+    for rows in listed_by_the_page("LAYOUT") {
+        let section = atrium_core::state::list::settings_index::section_of(&rows[0]).expect("a section");
+        desk.hears(&hello(json!({})));
+        desk.open(super::desked(section), None);
+        let mut above = 0.0;
+        for row in rows.iter().filter(|row| not_here(row).is_none() && *row != "lidAwake") {
+            let top = desk.rt.presented(&format!("setting-{row}")).unwrap_or_else(|| panic!("no {row}")).0[1];
+            assert!(top > above, "{row} is not where the page has it");
+            above = top;
+            tried += 1;
+        }
+    }
+    assert!(tried > 60, "only {tried} rows were looked at");
+}
+
+#[test]
+fn a_wrong_prefix_or_folder_of_the_worktrees_is_said_and_not_sent() {
+    atrium_core::words::follow(Some("en"));
+    let rows = &t().settings.prefs.rows;
+    for (field, wrong, title, why) in [
+        ("branchPrefix-field", "..", rows.branch_prefix.title, rows.branch_prefix.invalid),
+        ("worktreesFolder-field", "trees", rows.worktrees_folder.title, rows.worktrees_folder.invalid),
+        ("worktreesFolder-field", "~/", rows.worktrees_folder.title, rows.worktrees_folder.invalid),
+    ] {
+        let mut desk = Desk::at(SettingsSection::Worktrees);
+        desk.click(field);
+        desk.key(Key::End, Mods::default());
+        desk.key(Key::Text(wrong.into()), Mods::default());
+        assert_eq!(desk.changes(), Vec::<Value>::new(), "{wrong}");
+        assert!(desk.heard().contains(&format!("{title}: {why}")), "{wrong}: the reason is not said");
+        desk.close();
+        assert_eq!(desk.toasts(), [format!("{title}: {why}")]);
+    }
+}
+
+#[test]
+fn the_prefix_shows_the_branch_it_makes_and_takes_no_space() {
+    let mut desk = Desk::at(SettingsSection::Worktrees);
+    assert!(desk.heard().contains("os/apple-pay"));
+    desk.click("branchPrefix-field");
+    desk.key(Key::End, Mods::default());
+    desk.key(Key::Text("jo/ ".into()), Mods::default());
+    assert_eq!(desk.rt.state.settings.fields.branch_prefix.text, "os/jo/");
+    assert!(desk.heard().contains("os/jo/apple-pay"));
+    assert_eq!(desk.changes(), [json!({ "branchPrefix": "os/jo/" })]);
+}
+
+/// The server says the folder in full; it is shown from the home, and not sent back.
+#[test]
+fn the_folder_of_the_worktrees_is_shown_from_the_home() {
+    let mut desk = restarted(SettingsSection::Worktrees, &json!({ "worktreesFolder": "/Users/me/trees" }));
+    assert_eq!(desk.rt.state.settings.fields.worktrees_folder.text, "~/trees");
+    assert_eq!(desk.changes(), Vec::<Value>::new());
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn the_lid_follows_keep_awake_and_what_the_server_says() {
+    let lid = |desk: &Desk| {
+        let tree: Value = serde_json::from_str(&desk.heard()).expect("a tree");
+        node(&tree, "switch", t().settings.prefs.rows.lid_awake.title).map(|node| node["states"].to_string())
+    };
+    let mut desk = Desk::at(SettingsSection::General);
+    assert_eq!(lid(&desk), None, "nothing to keep awake: no row");
+    // a search shows it all the same, but it cannot be turned on
+    desk.rt.update(|app, _| app.settings.fields.query.replace_text(t().settings.prefs.rows.lid_awake.title));
+    desk.frame();
+    assert!(lid(&desk).is_some_and(|states| states.contains("\"disabled\"")));
+    desk.click("lidAwake-switch");
+    assert_eq!(desk.changes(), Vec::<Value>::new());
+
+    let mut desk = restarted(SettingsSection::General, &json!({ "keepAwake": true }));
+    desk.asked();
+    desk.click("lidAwake-switch");
+    assert_eq!(desk.saved(), [json!({ "lidAwake": true })], "at once: the server asks for the password");
+    // refused: the server never says it is on
+    desk.wait(1.0);
+    assert!(lid(&desk).is_some_and(|states| !states.contains("\"checked\"")));
+    // typed: it says so
+    let mut told = preferences();
+    (told["keepAwake"], told["lidAwake"]) = (json!(true), json!(true));
+    desk.hears(&json!({ "t": "preferences", "preferences": told, "roots": ["/Users/me/code"], "onboarded": true, "claudeDefaults": {} }));
+    assert!(lid(&desk).is_some_and(|states| states.contains("\"checked\"")));
+    // the computer may sleep again: so may it with its lid closed, and the row goes
+    desk.click("keepAwake-switch");
+    assert_eq!(lid(&desk), None);
+    assert_eq!(desk.changes(), [json!({ "keepAwake": false })]);
+    // without the server it is said
+    let mut desk = restarted(SettingsSection::General, &json!({ "keepAwake": true }));
+    desk.gone();
+    desk.click("lidAwake-switch");
+    assert!(!desk.toasts().is_empty() && lid(&desk).is_some_and(|states| !states.contains("\"checked\"")));
+}
+
+#[test]
+fn the_rows_that_depend_on_another_show_with_it_or_when_looked_for() {
+    let mut desk = restarted(SettingsSection::Claude, &json!({ "cacheTimer": false, "claude": { "enableWorkflows": false } }));
+    let under = ["cacheTtl", "cacheLead", "cacheCostLimit", "cacheCostStyle", "ultracodeKeyword", "workflowSize"];
+    assert!(under.iter().all(|row| !desk.shows(&format!("setting-{row}"))));
+    desk.open(SettingsSection::Claude, Some("cacheLead"));
+    assert!(desk.shows("setting-cacheLead") && !desk.shows("setting-cacheTtl"), "the one asked for, alone");
+    desk.open(SettingsSection::Claude, None);
+    desk.click("cacheTimer-switch");
+    desk.click("workflows-switch");
+    assert!(under.iter().all(|row| desk.shows(&format!("setting-{row}"))), "at once");
+}
+
+#[test]
+fn the_new_settings_are_kept_after_a_restart() {
+    atrium_core::words::follow(Some("en"));
+    let rows = &t().settings.prefs.rows;
+    let changed = json!({
+        "sendKey": "mod", "notifyAsks": true, "notifyErrors": true, "keepAwake": true, "confirmQuit": true, "autoUpdate": true, "threadSize": "larger", "threadWidth": "narrow",
+        "gitModel": "sonnet", "gitDraft": true, "branchPrefix": "jo/", "worktreesFolder": "/srv/trees", "cleanWorktreesDays": 30
+    });
+    let on = |desk: &Desk, role: &str, name: &str| {
+        let tree: Value = serde_json::from_str(&desk.heard()).expect("a tree");
+        let node = node(&tree, role, name).unwrap_or_else(|| panic!("no {role} named {name}"));
+        node["states"].as_array().is_some_and(|states| states.iter().any(|state| state == "checked" || state == "selected"))
+    };
+    let mut desk = restarted(SettingsSection::General, &changed);
+    for name in [rows.notify_asks.title, rows.notify_errors.title, rows.keep_awake.title, rows.confirm_quit.title] {
+        assert!(on(&desk, "switch", name), "{name}");
+    }
+    assert!(!on(&desk, "switch", rows.notify_done.title) && on(&desk, "radio-button", rows.send_key.options.r#mod));
+    desk.open(SettingsSection::Office, None);
+    assert!(on(&desk, "radio-button", rows.thread_size.options.larger) && on(&desk, "radio-button", rows.thread_width.options.narrow));
+    desk.open(SettingsSection::Git, None);
+    assert!(on(&desk, "radio-button", rows.git_model.options.sonnet) && on(&desk, "switch", rows.git_draft.title));
+    desk.open(SettingsSection::Worktrees, None);
+    assert!(on(&desk, "radio-button", &(rows.clean_worktrees_days.after)(30.0)));
+    let fields = &desk.rt.state.settings.fields;
+    assert_eq!((fields.branch_prefix.text.as_str(), fields.worktrees_folder.text.as_str()), ("jo/", "/srv/trees"));
+    desk.open(SettingsSection::About, None);
+    assert!(on(&desk, "switch", rows.auto_update.title));
+    assert_eq!(desk.changes(), Vec::<Value>::new(), "shown, not sent back");
+}
+
+#[test]
+fn on_this_page_is_there_from_a_wide_window_on() {
+    for (width, shown) in [(1440.0, true), (1249.0, true), (1240.0, false), (900.0, false)] {
+        let mut desk = Desk::new((width, 900.0), json!({}));
+        desk.open(SettingsSection::Office, None);
+        assert_eq!(desk.shows("settings-contents"), shown, "{width}");
+    }
 }
 
 #[test]
@@ -753,7 +942,7 @@ fn the_devices_count_the_computers_too() {
 fn the_apps_agreed_to_for_good_are_taken_back_one_by_one() {
     atrium_core::words::follow(Some("en"));
     let words = &t().settings.prefs.rows.computer_apps;
-    let mut desk = Desk::at(SettingsSection::Sessions);
+    let mut desk = Desk::at(SettingsSection::Browser);
     assert!(desk.shows("setting-computerApps") && desk.heard().contains(words.none));
     desk.hears(&json!({ "t": "computerApps", "apps": [{ "bundleId": "com.example.notes", "name": "Notes" }, { "bundleId": "com.example.maps", "name": "Maps" }] }));
     assert!(!desk.shows("computerApps-none"));
@@ -776,7 +965,7 @@ fn the_apps_agreed_to_for_good_are_taken_back_one_by_one() {
 #[test]
 #[cfg(not(target_os = "macos"))]
 fn the_apps_of_the_mac_are_not_offered_elsewhere() {
-    let mut desk = Desk::at(SettingsSection::Sessions);
+    let mut desk = Desk::at(SettingsSection::Browser);
     assert!(!desk.shows("setting-computerApps") && !desk.shows("group-computer"));
     desk.rt.update(|app, _| app.settings.fields.query.replace_text(t().settings.prefs.rows.computer_apps.title));
     desk.frame();

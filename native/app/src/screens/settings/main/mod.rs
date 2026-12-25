@@ -45,8 +45,8 @@ pub struct Settings {
     in_section: bool,
     /// the row a search led to, and until when it is lit
     lit: Option<(String, f64)>,
-    /// where "On this page" is
-    at: usize,
+    /// the group "On this page" is at, none for the first
+    at: Option<&'static str>,
     /// the top of what scrolls, in the window
     top: f32,
     /// the logs were asked for on this connection
@@ -77,6 +77,8 @@ pub struct Fields {
     hooks_address: TextEdit,
     journal_folder: TextEdit,
     automata_folder: TextEdit,
+    branch_prefix: TextEdit,
+    worktrees_folder: TextEdit,
     other_folder: TextEdit,
     style_name: TextEdit,
     more_colors: bool,
@@ -103,6 +105,8 @@ impl Fields {
             (&mut self.hooks_address, now.hooks_address.clone()),
             (&mut self.journal_folder, now.journal_folder.clone()),
             (&mut self.automata_folder, now.automata_folder.clone()),
+            (&mut self.branch_prefix, now.branch_prefix.clone()),
+            (&mut self.worktrees_folder, now.worktrees_folder.clone()),
             (&mut self.style_name, own),
         ] {
             let value = value.unwrap_or_default();
@@ -132,6 +136,8 @@ struct Page<'a> {
     width: f32,
     /// what a wide row has, about
     room: f32,
+    /// a search shows what it found, whatever it depends on
+    searching: bool,
     /// what is open over the page
     layer: Vec<El>,
 }
@@ -254,7 +260,7 @@ fn turned(app: &mut Atrium, tx: &mut Tx) {
             None if !same => tx.scroll_to_instant(frame::SCROLLER, 0.0, 0.0),
             None => {}
         }
-        (app.settings.at, app.settings.fields.open) = (0, None);
+        (app.settings.at, app.settings.fields.open) = (None, None);
         // what was asked for is shown, not what an earlier search found
         app.settings.fields.query.clear();
         app.settings.shown = Some(now);

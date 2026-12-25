@@ -13,14 +13,14 @@ use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Key, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 
-use super::look::{self, NARROW, PHONE};
+use super::look::{self, NARROW, NO_CONTENTS, PHONE};
 use super::{Page, close, go_to, listed, logs, rows, sections};
 use crate::kit::autosave::Status;
 use crate::kit::frames::empty;
 use crate::kit::shown::{kbd, save_note};
 use crate::kit::{Button, Field, Tone, digits, icon_button, over, ring};
 use crate::screens::accounts::{agents, claude};
-use crate::screens::settings::links;
+use crate::screens::settings::{links, programs};
 use crate::screens::usage::Usage;
 use crate::screens::{notices, palette};
 use crate::theme::{Theme, sizes};
@@ -32,20 +32,22 @@ pub const SEARCH: &str = "settings-search";
 pub const SCROLLER: &str = "settings-page";
 
 /// The menu, by group.
-const MENU: [(Option<&str>, &[SettingsSection]); 4] = {
+const MENU: [(Option<&str>, &[SettingsSection]); 5] = {
     use SettingsSection::{
         About, Accounts, Browser, Claude, Connections, Devices, Folders, General, Git, Keys, Logs, Office, Sessions, Shortcuts, Snippets, Tags, Usage, Worktrees,
     };
     [
         (None, &[General, Office, Shortcuts]),
-        (Some("sessions"), &[Sessions, Claude, Browser, Snippets, Tags, Folders, Worktrees, Git]),
+        (Some("agents"), &[Sessions, Claude, Browser, Snippets, Tags]),
+        (Some("code"), &[Folders, Worktrees, Git]),
         (Some("access"), &[Accounts, Keys, Devices, Connections]),
         (Some("follow"), &[Usage, Logs, About]),
     ]
 };
 
 /// Only Windows has terminals to choose from.
-const SYSTEM: &[&str] = if cfg!(windows) { &["terminalMode", "terminal"] } else { &["terminalMode"] };
+const SYSTEM: &[&str] =
+    if cfg!(windows) { &["keepAwake", "lidAwake", "confirmQuit", "terminalMode", "terminal"] } else { &["keepAwake", "lidAwake", "confirmQuit", "terminalMode"] };
 
 /// Only a Mac has its apps: elsewhere the group has no row, and is not shown.
 const COMPUTER: &[&str] = if cfg!(target_os = "macos") { &["computerApps"] } else { &[] };
@@ -55,36 +57,69 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
     use SettingsSection as S;
     match section {
         S::General => &[
-            ("appearance", &["language", "timeFormat"]),
+            ("locale", &["language", "timeFormat"]),
+            ("input", &["sendKey", "copyOnSelect", "nextAfterAnswer"]),
+            ("news", &["notifyAsks", "notifyDone", "notifyErrors"]),
+            ("alerts", &["notifications", "sound", "absenceRecap"]),
             ("system", SYSTEM),
-            ("text", &["timestamps", "turnDuration", "detailedActions", "copyOnSelect"]),
-            ("alerts", &["sound", "notifications"]),
         ],
-        S::Sessions => &[
-            ("defaults", &["maxLive", "model", "effort", "permissions", "remoteByDefault"]),
-            ("agents", &["agentNote", "nextAfterAnswer", "absenceRecap", "pipelineNews"]),
-            ("branches", &["isolate"]),
-            ("checkpoints", &["keepCheckpoints"]),
-            ("browser", &["accountsBrowser", "keptSites", "autoPip", "agentCursor"]),
-            ("computer", COMPUTER),
-            ("cache", &["cacheTimer", "cacheTtl", "cacheLead", "cacheCostLimit", "cacheCostStyle"]),
+        S::Office => &[
+            ("theme", &["windowStyle"]),
+            ("text", &["threadFont", "threadSize", "threadWidth", "terminalThread", "timestamps", "turnDuration", "detailedActions"]),
+            ("openSessions", &["sessionLayout", "tabsBySection", "quietTabs", "restoreTabs"]),
+            ("motion", &["reduceMotion", "aquarium"]),
         ],
-        S::Tags => &[("rules", &["tagRules"]), ("yourTags", &["savedTags"]), ("autoTag", &["autoTag", "autoTagFallback", "autoTagRule"]), ("byTag", &["sectionsByTag"])],
-        S::Git => &[("commits", &["gitSuggest", "gitStyle", "gitRule"]), ("pullRequests", &["gitReview", "gitPullRule", "gitMerge"])],
+        S::Sessions => &[("defaults", &["model", "effort", "permissions", "agentNote"]), ("running", &["maxLive", "keepCheckpoints", "pipelineNews"])],
         S::Claude => &[
             ("reasoning", &["thinking", "outputStyle", "responseLanguage", "promptSuggestions"]),
             ("autonomy", &["autoCompact", "idleCompact", "autoContinue", "autoModeInPlan"]),
             ("workflows", &["workflows", "ultracodeKeyword", "workflowSize"]),
-            ("together", &["inbound", "artifacts"]),
+            ("together", &["inbound", "remoteByDefault", "artifacts"]),
+            ("cache", &["cacheTimer", "cacheTtl", "cacheLead", "cacheCostLimit", "cacheCostStyle"]),
         ],
+        S::Browser => &[("browser", &["accountsBrowser", "keptSites", "autoPip", "agentCursor"]), ("computer", COMPUTER)],
+        S::Snippets => &[("snippets", &["snippets"])],
+        S::Tags => &[("rules", &["tagRules"]), ("yourTags", &["savedTags"]), ("autoTag", &["autoTag", "autoTagFallback", "autoTagRule", "sectionsByTag"])],
         S::Folders => &[("places", &["roots", "defaultFolder"]), ("files", &["journalFolder"])],
-        S::Office => &[
-            ("openSessions", &["sessionLayout", "tabsBySection", "quietTabs", "restoreTabs"]),
-            ("appearance", &["windowStyle", "threadFont", "terminalThread", "aquarium", "reduceMotion"]),
-        ],
-        S::Connections => &[("automata", &["automata", "automataPaused", "runPermissionMinutes", "hooksAddress", "automataFolder"]), ("phone", &["tailscaleTrust"])],
-        S::About => &[("appearance", &["version", "claude", "links", "star"])],
+        S::Worktrees => &[("creation", &["isolate", "branchPrefix", "worktreesFolder"]), ("scripts", &["projectScripts"]), ("cleanup", &["cleanWorktreesDays"])],
+        S::Git => &[("commits", &["gitSuggest", "gitModel", "gitStyle", "gitRule"]), ("pullRequests", &["gitDraft", "gitReview", "gitMerge", "gitPullRule"])],
+        // what starts sessions without the user at the keyboard, between the chat bots and the programs that reach Atrium
+        S::Connections => &[("automata", &["automata", "automataPaused", "runPermissionMinutes", "hooksAddress", "automataFolder"])],
+        S::About => &[("app", &["autoUpdate"])],
         _ => &[],
+    }
+}
+
+/// The groups other screens draw in a section, before and after its own: each id is the key of its title (`group-<id>`),
+/// listed on this page once it is there.
+fn drawn_elsewhere(section: SettingsSection) -> [&'static [&'static str]; 2] {
+    use SettingsSection as S;
+    match section {
+        S::Accounts => [&["accounts", "atLimit", "uses"], &[]],
+        S::Devices => [&["yours", "access", "push", "permissions"], &[]],
+        S::Connections => [&["bots"], &["programs"]],
+        S::Git => [&[], &["forges"]],
+        S::About => [&["agents", "checkup"], &[]],
+        S::Shortcuts => [&palette::GROUPS, &[]],
+        _ => [&[], &[]],
+    }
+}
+
+/// The title of a group, as it is written above it.
+fn group_name(section: SettingsSection, id: &str) -> &'static str {
+    let (words, devices) = (t(), &t().settings.devices);
+    match (section, id) {
+        (SettingsSection::Accounts, "atLimit") => words.common.accounts.at_limit,
+        (SettingsSection::Accounts, "uses") => words.common.accounts.uses,
+        (SettingsSection::Devices, "yours") => devices.yours,
+        (SettingsSection::Devices, "access") => devices.access,
+        (SettingsSection::Devices, "push") => devices.push_detail.title,
+        (SettingsSection::Devices, "permissions") => devices.permissions.title,
+        (SettingsSection::Connections, "bots") => words.automata.connections.title,
+        (SettingsSection::Connections, "programs") => words.automata.tabs.access,
+        (SettingsSection::Git, "forges") => words.automata.forges.title,
+        (SettingsSection::Shortcuts, _) => palette::group_name(id).unwrap_or_default(),
+        _ => words.settings.prefs.groups.get(id).unwrap_or_default(),
     }
 }
 
@@ -162,7 +197,7 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let section = app.state.desk.ui().settings_section;
     let side_width = if width <= NARROW { 216.0 } else { 256.0 };
     let room = if phone { width - 32.0 } else { width - side_width - 400.0 }.max(240.0);
-    let mut page = Page { app, theme, now: super::draft(app).unwrap_or(&nothing), width, room, layer: vec![] };
+    let mut page = Page { app, theme, now: super::draft(app).unwrap_or(&nothing), width, room, searching: found.is_some(), layer: vec![] };
 
     let root = if phone { col() } else { row() }.padding(sizes::GAP).gap(sizes::GAP);
     let searching = found.is_some();
@@ -241,9 +276,7 @@ fn side(page: &Page, searching: bool, width: f32) -> El {
         let version = digits(text(version.to_owned()).font(sizes::LABEL)).color(c.text_muted);
         row().gap(4.0).child(text(name.to_owned()).font(sizes::SMALL).color(c.text_faint)).child(version)
     };
-    let claude = app.state.store.home(None).claude.as_ref().filter(|claude| claude.found).and_then(|claude| claude.version.as_deref());
-    let mut foot = row().w_full().flex_wrap().justify_between().gaps(4.0, 12.0).px(if phone { 16.0 } else { 6.0 }).pt(10.0);
-    foot = foot.child(versions(words.rows.version.title, version())).children(claude.map(|version| versions(words.rows.claude.title, version)));
+    let foot = row().w_full().px(if phone { 16.0 } else { 6.0 }).pt(10.0).child(versions(words.rows.version.title, version()));
 
     if phone {
         let leave = icon_button("settings-close", words.close, icons::close()).on_press(close).build(theme);
@@ -290,7 +323,7 @@ fn menu_item(page: &Page, id: SettingsSection, searching: bool) -> El {
     let body = if on && !phone { body.fill(c.tint_2) } else { body };
     let size = if phone { sizes::ICON_MD } else { sizes::ICON_SM };
     let body = body.child(icons::sized(icon_of(id), size).color(picture)).child(words);
-    let body = body.children((count > 0).then(|| digits(text(count.to_string()).font(sizes::SMALL)).color(c.text_faint).a11y_hidden()));
+    let body = body.children((count > 0).then(|| digits(text(count.to_string()).font(sizes::SMALL)).color(c.text_muted).a11y_hidden()));
     let body = body.children(news.then(|| el().size(12.0, 12.0).center().radius(6.0).fill(c.working.alpha(0.16)).child(el().size(6.0, 6.0).radius(3.0).fill(c.working))));
     let body = body.children(phone.then(|| icons::sized(icons::chevron_right(), sizes::ICON_MD).color(c.text_faint)));
     let said = if count > 0 { format!("{name} {count}") } else { name.to_owned() };
@@ -303,9 +336,9 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
     let c = &theme.colors;
     let words = &t().settings.prefs;
     let phone = page.width <= PHONE;
-    let narrow = page.width <= NARROW;
+    let narrow = page.width <= NO_CONTENTS;
     let title = if found.is_some() { words.search } else { name_of(section) };
-    let action = if found.is_some() { None } else { head_action(app, section) };
+    let action = if found.is_some() { None } else { head_action(app, section, cx) };
 
     let mut body = vec![];
     if found.is_none() {
@@ -320,7 +353,7 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
     }
     let content = col().key("settings-content").w_full().children(body);
     let intro = found.is_none().then(|| text(intro_of(section)).font(TextStyle::new(12.5, sizes::REGULAR).lh(12.5 * 1.55)).color(c.text_muted).wrap().max_w(704.0));
-    let toc = if found.is_some() || is_wide(section) || narrow { None } else { contents(app, section, theme) };
+    let toc = if found.is_some() || is_wide(section) || narrow { None } else { contents(app, section, cx) };
 
     let scroller = col().key(SCROLLER).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).on_scroll_offset_state(|app: &mut Atrium, _, tx| follow(app, tx));
     let ground = col().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border);
@@ -360,12 +393,13 @@ fn saving(app: &Atrium) -> Option<El> {
     Some(save_note("settings-saved", draft.save.status(), draft.save.just_saved(), &app.look.theme))
 }
 
-fn head_action(app: &Atrium, section: SettingsSection) -> Option<El> {
+fn head_action(app: &Atrium, section: SettingsSection, cx: &mut Cx<Atrium>) -> Option<El> {
     match section {
         SettingsSection::Accounts if !is_limited(app.state.store.scope()) => {
             let add = Button::new("settings-add-account", t().common.accounts.add).tone(Tone::Primary).icon(icons::plus());
             Some(add.on_press(|app: &mut Atrium, _: &mut Tx| app.settings.adding = true).build(&app.look.theme))
         }
+        SettingsSection::About if !is_limited(app.state.store.scope()) => Some(programs::check_again(app, cx)),
         SettingsSection::Logs => Some(logs::tools(app)),
         _ => None,
     }
@@ -432,17 +466,27 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Atrium>) 
         S::Accounts => return vec![claude::panel(app, cx), agents::signed_in(app, cx)],
         _ => {}
     }
+    let whole = !is_limited(scope);
     let mut body = vec![];
+    match section {
+        S::Connections if whole => body.push(links::section(app, "bots", cx)),
+        S::About => {
+            body.extend([programs::hero(app, cx), programs::agents(app, cx)]);
+            body.extend(whole.then(|| programs::tools(app, cx)));
+        }
+        _ => {}
+    }
     for (id, ids) in layout(section) {
         if !ids.iter().any(|id| row_shown(scope, id)) {
             continue;
         }
-        let drawn: Vec<El> = ids.iter().filter_map(|id| rows::one(page, id, section == S::Claude, cx)).collect();
-        let title = (section != S::About).then(|| t().settings.prefs.groups.get(id).unwrap_or_default());
-        body.push(look::group(id, title, look::rows(drawn, page.theme, phone), body.is_empty(), page.theme, phone));
+        let drawn: Vec<El> = ids.iter().filter_map(|id| rows::one(page, id, cx)).collect();
+        body.push(look::group(id, Some(group_name(section, id)), look::rows(drawn, page.theme, phone), body.is_empty(), page.theme, phone));
     }
-    if section == S::Connections && !is_limited(scope) {
-        body.push(links::section(app, "bots", cx));
+    match section {
+        S::Connections if whole => body.push(links::section(app, "access", cx)),
+        S::Git if whole => body.push(links::section(app, "forges", cx)),
+        _ => {}
     }
     body
 }
@@ -467,7 +511,7 @@ fn results(page: &mut Page, found: &[SettingEntry], cx: &mut Cx<Atrium>) -> Vec<
             let open = Button::new(format!("settings-open-{key}"), words.open).on_press(move |app: &mut Atrium, tx: &mut Tx| go_to(app, id, tx)).build(theme);
             vec![look::Row::new(key, name_of(id)).hint(intro_of(id), theme).control(open).build(theme, phone, false)]
         } else {
-            here.iter().filter_map(|entry| if at == listed(SettingsSection::Accounts) { Some(rows::account(page, entry)) } else { rows::one(page, entry.row, false, cx) }).collect()
+            here.iter().filter_map(|entry| if at == listed(SettingsSection::Accounts) { Some(rows::account(page, entry)) } else { rows::one(page, entry.row, cx) }).collect()
         };
         body.push(look::group(key, Some(name_of(id)), look::rows(drawn, theme, phone), body.is_empty(), theme, phone));
     }
@@ -475,8 +519,11 @@ fn results(page: &mut Page, found: &[SettingEntry], cx: &mut Cx<Atrium>) -> Vec<
 }
 
 /// "On this page": the groups of the section, and the one that is read.
-fn contents(app: &Atrium, section: SettingsSection, theme: &Theme) -> Option<El> {
-    let groups = heads(app, section);
+fn contents(app: &Atrium, section: SettingsSection, cx: &Cx<Atrium>) -> Option<El> {
+    let theme = &app.look.theme;
+    let [before, after] = drawn_elsewhere(section);
+    let there = |id: &&str| cx.layout_with(&format!("group-{id}"), |_| ()).is_some();
+    let groups: Vec<_> = before.iter().copied().filter(there).chain(own_groups(app, section)).chain(after.iter().copied().filter(there)).collect();
     if groups.is_empty() {
         return None;
     }
@@ -484,15 +531,16 @@ fn contents(app: &Atrium, section: SettingsSection, theme: &Theme) -> Option<El>
     let words = &t().settings.prefs;
     let mut list = col().key("settings-contents").w(184.0).gap(2.0).role("navigation").label(words.on_this_page);
     list = list.child(row().h(24.0).items_center().child(text(words.on_this_page).font(sizes::LABEL).color(c.text_faint)));
-    for (at, id) in groups.into_iter().enumerate() {
-        let on = at == app.settings.at;
-        let name = words.groups.get(id).or_else(|| palette::group_name(id)).unwrap_or_default();
+    let read = app.settings.at.filter(|at| groups.contains(at)).or(groups.first().copied());
+    for id in groups {
+        let on = read == Some(id);
+        let name = group_name(section, id);
         let dot = el().size(4.0, 4.0).radius(2.0).fill(if on { c.text } else { c.tint_4 });
         let said = text(name).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.35)).color(if on { c.text } else { c.text_muted }).group_color(c.text).wrap().shrink().a11y_hidden();
         let body = row().key(format!("contents-{id}")).w_full().min_h(26.0).px(8.0).py(4.0).gap(8.0).items_center().radius(sizes::RADIUS_SM);
         let body = body.hover_fill(c.tint_1).hover_group().cursor(Cursor::Pointer).child(dot).child(said);
         let go = move |app: &mut Atrium, tx: &mut Tx| {
-            app.settings.at = at;
+            app.settings.at = Some(id);
             tx.scroll_key_to(format!("group-{id}"), 0.0);
         };
         let button = headless::Button::new(ring(body, theme)).label(name).on_press(go).build().ml(-8.0);
@@ -502,26 +550,25 @@ fn contents(app: &Atrium, section: SettingsSection, theme: &Theme) -> Option<El>
 }
 
 /// The groups of a section that have a row here.
-fn heads(app: &Atrium, section: SettingsSection) -> Vec<&'static str> {
-    match section {
-        SettingsSection::About => return vec![],
-        SettingsSection::Shortcuts => return palette::GROUPS.to_vec(),
-        _ => {}
-    }
-    layout(section).iter().filter(|(_, ids)| ids.iter().any(|id| row_shown(app.state.store.scope(), id))).map(|(id, _)| *id).collect()
+fn own_groups(app: &Atrium, section: SettingsSection) -> impl Iterator<Item = &'static str> {
+    let scope = app.state.store.scope();
+    layout(section).iter().filter(move |(_, ids)| ids.iter().any(|id| row_shown(scope, id))).map(|(id, _)| *id)
 }
 
 /// The section scrolled: the last group whose title is above a line near its top is the one read.
 fn follow(app: &mut Atrium, tx: &mut Tx) {
     const LINE: f32 = 96.0;
-    let groups = heads(app, app.state.desk.ui().settings_section);
+    let section = app.state.desk.ui().settings_section;
+    let [before, after] = drawn_elsewhere(section);
+    let groups: Vec<_> = before.iter().copied().chain(own_groups(app, section)).chain(after.iter().copied()).collect();
     tx.read_presented(SCROLLER, |app: &mut Atrium, scroller, _: &mut Tx| {
         app.settings.top = scroller.map_or(0.0, |([_, top, ..], _)| top);
+        app.settings.at = None;
     });
-    for (at, id) in groups.into_iter().enumerate() {
+    for id in groups {
         tx.read_presented(format!("group-{id}"), move |app: &mut Atrium, title, _: &mut Tx| {
-            if at == 0 || title.is_some_and(|([_, y, ..], _)| y < app.settings.top + LINE) {
-                app.settings.at = at;
+            if title.is_some_and(|([_, y, ..], _)| y < app.settings.top + LINE) {
+                app.settings.at = Some(id);
             }
         });
     }

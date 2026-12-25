@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use atrium_core::help::format::home_relative;
 use atrium_core::protocol::{DeviceScope, Preferences};
+use atrium_core::rules::app_preferences::{is_branch_prefix, is_worktrees_folder};
 use atrium_core::rules::paths::is_full_path;
 use atrium_core::state::store::Store;
 use atrium_core::state::store::scope::changed_settings;
@@ -19,7 +20,22 @@ const MAX_ADDRESS: usize = 300;
 
 /// The settings that are typed. While something is being typed, the server's writing of them (a slash less, a space less)
 /// waits: the text must not move under the cursor.
-const TYPED: [&str; 10] = ["agentNote", "autoTagRule", "gitRule", "gitPullRule", "keptSites", "hooksAddress", "journalFolder", "automataFolder", "claude", "customStyles"];
+const TYPED: [&str; 14] = [
+    "agentNote",
+    "autoTagRule",
+    "gitRule",
+    "gitPullRule",
+    "keptSites",
+    "hooksAddress",
+    "journalFolder",
+    "automataFolder",
+    "claude",
+    "customStyles",
+    "branchPrefix",
+    "worktreesFolder",
+    "projectScripts",
+    "snippets",
+];
 
 /// One for all the sections: they are saved together, and only what changed is sent.
 pub struct Draft {
@@ -35,7 +51,7 @@ fn shown(store: &Store) -> Option<Preferences> {
     if store.roots_locked() {
         preferences.roots = Some(store.home(None).roots.clone());
     }
-    for folder in [&mut preferences.journal_folder, &mut preferences.automata_folder] {
+    for folder in [&mut preferences.journal_folder, &mut preferences.automata_folder, &mut preferences.worktrees_folder] {
         *folder = folder.as_deref().map(home_relative);
     }
     Some(preferences)
@@ -98,6 +114,13 @@ pub fn refusal(next: &Preferences) -> Option<String> {
     let automata = text(&next.automata_folder);
     if !automata.is_empty() && !is_full_path(&automata) {
         return Some(words.automata_folder_invalid.to_owned());
+    }
+    let rows = &t().settings.prefs.rows;
+    if !is_branch_prefix(next.branch_prefix.as_deref().unwrap_or_default()) {
+        return Some(format!("{}: {}", rows.branch_prefix.title, rows.branch_prefix.invalid));
+    }
+    if !is_worktrees_folder(next.worktrees_folder.as_deref().unwrap_or_default()) {
+        return Some(format!("{}: {}", rows.worktrees_folder.title, rows.worktrees_folder.invalid));
     }
     if !is_hooks_address(&text(&next.hooks_address)) {
         return Some(words.hooks_address_invalid.to_owned());
@@ -175,6 +198,10 @@ mod tests {
         assert_eq!(refusal(&settings(json!({ "journalFolder": "notes" }))).as_deref(), Some(words.journal_folder_invalid));
         assert_eq!(refusal(&settings(json!({ "automataFolder": "runs" }))).as_deref(), Some(words.automata_folder_invalid));
         assert_eq!(refusal(&settings(json!({ "hooksAddress": "hooks.example.com" }))).as_deref(), Some(words.hooks_address_invalid));
+        for (key, wrong) in [("branchPrefix", "-a"), ("branchPrefix", "a b"), ("worktreesFolder", "trees"), ("worktreesFolder", "/")] {
+            assert!(refusal(&settings(json!({ key: wrong }))).is_some(), "{key}: {wrong}");
+        }
+        assert_eq!(refusal(&settings(json!({ "branchPrefix": "", "worktreesFolder": "~/trees" }))), None);
         assert_eq!(refusal(&settings(json!({ "keptSites": ["example.com", " ", "not a site"] }))), Some((words.kept_site_invalid)("not a site")));
     }
 
