@@ -297,7 +297,8 @@ async fn answers_mcp_to_each_key() {
         assert_eq!(call("/mcp").await.status, 200, "no MCP address: the page");
         let other = site.get("/mcp/s1/key-of-s1").await;
         assert_eq!((other.status, other.header("allow")), (405, "POST"));
-        assert_eq!(site.post("/mcp/s1/key-of-s1", &[("Content-Length", "300000")], vec![b' '; 300_000]).await.status, 413);
+        // one byte over, so that the server leaves none unread: Windows drops an answer on a connection closed with some
+        assert_eq!(site.post("/mcp/s1/key-of-s1", &[], vec![b' '; 256 * 1024 + 1]).await.status, 413);
         assert_eq!(site.post("/mcp/s1/key-of-s1", &[], "note").await.body.len(), 0);
     })
     .await;

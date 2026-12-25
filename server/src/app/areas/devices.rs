@@ -904,9 +904,25 @@ impl Area for Devices {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::app::tests::app;
+
+    /// The program that stands in for Claude Code, contract/fake-claude.ts. Windows runs no script: there it is laid out in
+    /// `folder` as npm lays Claude Code out, a .cmd with its package beside it (see `claude_command`).
+    pub(crate) fn fake_claude(folder: &std::path::Path) -> String {
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../contract/fake-claude.ts");
+        if !cfg!(windows) {
+            return script.to_owned();
+        }
+        let package = folder.join("node_modules").join("@anthropic-ai").join("claude-code");
+        std::fs::create_dir_all(&package).unwrap();
+        let load = format!("import(require('node:url').pathToFileURL({}).href);\n", serde_json::to_string(script).unwrap());
+        std::fs::write(package.join("cli.js"), load).unwrap();
+        let shim = folder.join("claude.cmd");
+        std::fs::write(&shim, "@node \"%~dp0node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n").unwrap();
+        shim.to_string_lossy().into_owned()
+    }
 
     async fn on_app<F: std::future::Future<Output = ()>>(test: impl FnOnce(Rc<App>) -> F) {
         let folder = tempfile::tempdir().unwrap();
@@ -931,7 +947,9 @@ mod tests {
 
     fn app_with(folder: &std::path::Path, extra: (&str, String)) -> Rc<App> {
         let home = folder.to_string_lossy().into_owned();
-        let env = Environment::from([("OFFICE_DIR".to_owned(), home.clone()), (extra.0.to_owned(), extra.1)]);
+        let mut env = Environment::from([("OFFICE_DIR".to_owned(), home.clone()), (extra.0.to_owned(), extra.1)]);
+        // Node, which runs the stand-ins, does not start on Windows without it
+        env.extend(std::env::var("SystemRoot").map(|root| ("SystemRoot".to_owned(), root)));
         let config = load_config(&env, &home, std::path::Path::exists);
         let mut settings = Settings::new(folder.join("settings.json"), home.clone());
         settings.preferences.notifications = false;
@@ -1352,7 +1370,10 @@ mod tests {
         let (phone, _screen) = page(app, Principal::Device { device_id: id }, false).await;
         phone.presence.set(Some(Presence { active: true, input_at: 0 }));
         devices.push_attention(AttentionKind::Permission, session);
-        tokio::time::sleep(PUSH_DEBOUNCE + Duration::from_millis(1)).await;
+        // moved by hand, once the push waits on it: on Windows the output of the session's Claude is read on a blocking
+        // thread, and a paused clock does not move by itself while one runs
+        settle().await;
+        tokio::time::advance(PUSH_DEBOUNCE + Duration::from_millis(1)).await;
         settle().await;
         assert!(web.0.borrow().is_empty(), "the phone in front draws the request itself");
         phone
@@ -1365,7 +1386,7 @@ mod tests {
         app.hub.settings.borrow_mut().preferences.roots = vec![work.to_string_lossy().into_owned()];
         app.hub.apply_settings();
         Area::start(&app.sessions).await.unwrap();
-        app.hub.set_claude(ClaudeBinary { path: concat!(env!("CARGO_MANIFEST_DIR"), "/../contract/fake-claude.ts").to_owned(), version: "2.1.337".to_owned() });
+        app.hub.set_claude(ClaudeBinary { path: fake_claude(&config.data_dir), version: "2.1.337".to_owned() });
         let info =
             app.sessions.manager.create(serde_json::from_value(json!({ "cwd": work, "name": "Alpha", "text": "ask permission" })).unwrap(), Default::default()).await.unwrap();
         let until = std::time::Instant::now() + Duration::from_secs(5);

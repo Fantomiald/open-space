@@ -7,6 +7,7 @@ use shared::types::{ClientMessage, MemberStep, MessengerInput, SessionInfo, Sess
 
 use super::super::Area;
 use crate::app::App;
+use crate::app::areas::devices::tests::fake_claude;
 use crate::app::hub::Page;
 use crate::app::tests::app_from;
 use crate::base::environment::Environment;
@@ -29,7 +30,9 @@ async fn started(office: PathBuf, claude: &str) -> Server {
     let bot = json!([{ "id": BOT, "kind": "telegram", "name": "Phone", "token": TOKEN, "chatId": 42, "username": "office_bot", "allSessions": true, "model": "" }]);
     std::fs::write(office.join("messengers.json"), bot.to_string()).unwrap();
     // the stand-in of Claude Code is a Node script: it is found through the PATH
-    let env = Environment::from([("OFFICE_DIR".to_owned(), office.to_string_lossy().into_owned()), ("PATH".to_owned(), std::env::var("PATH").unwrap())]);
+    let mut env = Environment::from([("OFFICE_DIR".to_owned(), office.to_string_lossy().into_owned()), ("PATH".to_owned(), std::env::var("PATH").unwrap())]);
+    // Node does not start on Windows without it
+    env.extend(std::env::var("SystemRoot").map(|root| ("SystemRoot".to_owned(), root)));
     let app = app_from(&office, env, None, Vec::new());
     app.hub.settings.borrow_mut().preferences.roots = vec![office.join("work").to_string_lossy().into_owned()];
     app.hub.apply_settings();
@@ -43,13 +46,11 @@ async fn started(office: PathBuf, claude: &str) -> Server {
     Server { app, fake, office, project }
 }
 
-const STAND_IN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../contract/fake-claude.ts");
-
 async fn on_a_server<F: Future<Output = ()>>(test: impl FnOnce(Server) -> F) {
     let folder = tempfile::tempdir().unwrap();
     let office = std::fs::canonicalize(folder.path()).unwrap();
     local(async move {
-        let server = started(office, STAND_IN).await;
+        let server = started(office.clone(), &fake_claude(folder.path())).await;
         let app = server.app.clone();
         test(server).await;
         app.messengers.shutdown().await;
@@ -144,7 +145,7 @@ async fn a_usage_limit_is_told_and_answered_from_the_chat() {
     let question = json!({ "id": "limit-1", "account": "", "direction": "back", "sessions": ["moved-1"] });
     std::fs::write(office.join("sessions.json"), json!({ "version": 1, "sessions": [took_over], "limitQuestions": [question] }).to_string()).unwrap();
     local(async move {
-        let server = started(office, STAND_IN).await;
+        let server = started(office.clone(), &fake_claude(folder.path())).await;
         server.app.sessions.manager.init().await.unwrap();
         let manager = server.app.sessions.manager.clone();
         let question = manager.open_limit_questions().pop().expect("the saved question");

@@ -5,6 +5,7 @@ use shared::automation::automata::{automaton_person_id, is_automata_folder, role
 use shared::types::{AutomatonAgent, ClientMessage, LoggedEvent, OfficeEvent, RunStatus};
 
 use super::automata::{RunThread, agents_at_work, automata_state, parse_run, prompt_of, records_of, task_notification, with_liveness};
+use crate::base::config::resolve;
 use crate::base::fixture;
 use crate::settings::preferences::{default_preferences, parse_preferences};
 
@@ -123,7 +124,7 @@ fn keeps_the_setting_off_by_default() {
     let folder = |raw: Value| parse_preferences(&raw, "/home/me").automata_folder;
     // a settings file from before has none: the defaults fill it
     assert_eq!(folder(json!({ "notifications": true })), None);
-    assert_eq!(folder(json!({ "automataFolder": "~/agents" })), Some(std::path::Path::new("/home/me").join("agents").to_string_lossy().into_owned()));
+    assert_eq!(folder(json!({ "automataFolder": "~/agents" })), Some(resolve("/home/me/agents").to_string_lossy().into_owned()));
     assert_eq!(folder(json!({ "automataFolder": "relative" })), None);
     // what the page asks for a run's thread; refusing a run id that leaves the folder is the reading of the messages' (no
     // thread is found for one here either: see the watch's test)
