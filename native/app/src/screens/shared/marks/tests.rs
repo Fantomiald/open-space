@@ -178,6 +178,37 @@ fn faces_name_the_agent_and_a_script_step() {
     bench.heard("image", "Run");
 }
 
+#[test]
+fn an_agent_is_lit_as_its_name_says_and_a_script_keeps_its_icon() {
+    let drawn = |name: &'static str, script: bool| {
+        thread_local!(static ASKED: std::cell::Cell<(&'static str, bool)> = const { std::cell::Cell::new(("", false)) });
+        ASKED.set((name, script));
+        let bench = Bench::of(Desk::default(), |_, _| {
+            let (name, script) = ASKED.get();
+            row().items_start().child(session_face("face", name, &[], MarkSize::Md, script, None, &Theme::default()))
+        });
+        assert_eq!(bench.element("face").rect[2..], [28.0, 28.0]);
+        format!("{:?}", bench.rt.instances())
+    };
+    // one role and one colour: only the side of the light tells them apart
+    assert_ne!(drawn("Docs link check", false), drawn("Nightly end-to-end tests", false));
+    assert_eq!(drawn("Pico", false), drawn("Pico", false));
+    assert_eq!(drawn("Docs link check", true), drawn("Pico", true));
+}
+
+#[test]
+fn a_status_alone_is_an_icon_with_its_words() {
+    let bench = Bench::of(Desk::default(), |_, _| {
+        let theme = Theme::default();
+        let all = [Status::Working, Status::Compacting, Status::Paused, Status::Permission, Status::Question, Status::Finished, Status::Error];
+        row().children(all.into_iter().enumerate().map(|(at, status)| status_mark(&format!("mark-{at}"), status, &format!("state {at}"), &theme)))
+    });
+    for at in 0..7 {
+        bench.heard("image", &format!("state {at}"));
+        assert_eq!(bench.element(&format!("mark-{at}")).rect[2..], [14.0, 14.0]);
+    }
+}
+
 fn team_page(_: &Desk, _: &mut Cx<Desk>) -> El {
     let member: TeamMember =
         serde_json::from_value(json!({ "name": "Reviewer", "agent": "a", "job": "Quality", "command": "review", "script": { "command": "npm test" } })).expect("a member");

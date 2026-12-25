@@ -9,44 +9,23 @@ use atrium_core::rules::tags::room_tags;
 use atrium_core::state::list::labels::state_label;
 use atrium_core::state::list::queue::{Seen, attention_kind, display_name};
 use atrium_core::state::list::status::{Status, session_status};
-use atrium_core::state::teams::agents::{MarkKind, mark_hue, mark_kind};
+use atrium_core::state::teams::agents::mark_kind;
 use atrium_core::words::t;
 use rune::{Color, Cx, El, LoopSpec, Shadow, Span, TextStyle, Tx, col, el, rich, row, text};
 
 use crate::icons;
-use crate::icons::marks::{MarkSize, agent_mark, kind_icon};
+use crate::icons::marks::{MarkSize, agent_mark};
 use crate::kit::shown::scrolling_name;
+use crate::screens::decoration::agent_light::agent_light;
 use crate::theme::tags::session_hues;
 use crate::theme::{Theme, sizes};
 
-fn kind_name(kind: MarkKind) -> &'static str {
-    match kind {
-        MarkKind::Lead => "lead",
-        MarkKind::Code => "code",
-        MarkKind::Design => "design",
-        MarkKind::Test => "test",
-        MarkKind::Review => "review",
-        MarkKind::Deploy => "deploy",
-        MarkKind::Merge => "merge",
-        MarkKind::Health => "health",
-        MarkKind::Write => "write",
-        MarkKind::Data => "data",
-        MarkKind::Store => "store",
-        MarkKind::Research => "research",
-        MarkKind::Translate => "translate",
-        MarkKind::Money => "money",
-        MarkKind::Legal => "legal",
-        MarkKind::Plan => "plan",
-        MarkKind::Grow => "grow",
-        MarkKind::Agent => "agent",
-    }
-}
-
-/// The mark of an agent of a pipeline or of the crew, read from its name, job, role and command.
+/// The mark of an agent of a pipeline or of the crew, read from its name, job, role and command: points of light, or the
+/// terminal for a script's step.
 pub fn session_face(key: &str, name: &str, about: &[&str], size: MarkSize, script: bool, title: Option<&str>, theme: &Theme) -> El {
     let kind = mark_kind(std::iter::once(name).chain(about.iter().copied()));
-    let icon = if script { icons::terminal() } else { kind_icon(kind_name(kind)) };
-    agent_mark(icon, theme.tag_dot(mark_hue(name)), size, title).key(key.to_owned())
+    let mark = if script { agent_mark(icons::terminal(), theme.colors.text_secondary, size, title) } else { agent_light(kind, name, size, title, theme) };
+    mark.key(key.to_owned())
 }
 
 /// The face of one member of a pipeline, with the role of the library agent it uses.
@@ -98,6 +77,12 @@ fn status_icon(status: Status) -> El {
         Status::Finished => icons::ready(),
         Status::Error => icons::failed(),
     }
+}
+
+/// A session's state as an icon alone, in its colour, for a tab or a menu. `label` is for assistive technology.
+pub fn status_mark(key: &str, status: Status, label: &str, theme: &Theme) -> El {
+    let icon = icons::sized(status_icon(status), sizes::ICON_SM).color(status_color(Some(status), theme));
+    el().key(key.to_owned()).size(sizes::ICON_SM, sizes::ICON_SM).center().role("img").label(label.to_owned()).child(icon)
 }
 
 /// A session's state as a dot, or as the 36 point tile of a list row. Its words are for assistive technology and the pointer.
