@@ -308,7 +308,7 @@ const client = {
   switchProvider: [{ t: 'switchProvider', sessionId, to: 'claude' }],
   aside: [{ t: 'aside', sessionId, question: 'Why?', follow: true }, { t: 'aside', sessionId, question: 'Why?' }],
   asideClose: [{ t: 'asideClose', sessionId }],
-  presence: [{ t: 'presence', active: true, input: true }, { t: 'presence', active: false }],
+  presence: [{ t: 'presence', active: true, input: true, inBrowser: true }, { t: 'presence', active: false }],
   pushSubscribe: [{
     t: 'pushSubscribe',
     subscription: {

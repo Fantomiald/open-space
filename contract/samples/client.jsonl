@@ -21,7 +21,7 @@
 {"t":"aside","sessionId":"11111111-2222-4333-8444-555555555555","question":"Why?","follow":true}
 {"t":"aside","sessionId":"11111111-2222-4333-8444-555555555555","question":"Why?"}
 {"t":"asideClose","sessionId":"11111111-2222-4333-8444-555555555555"}
-{"t":"presence","active":true,"input":true}
+{"t":"presence","active":true,"input":true,"inBrowser":true}
 {"t":"presence","active":false}
 {"t":"pushSubscribe","subscription":{"endpoint":"https://fcm.googleapis.com/fcm/send/made-up","keys":{"p256dh":"BPF8vf_QPc5Yc05eKoDhlxPEied9fQFSvwxdlpelIhJ45gdf74ToI8xCwHTXWROYixAEp7RhI3-SE4T9N5mmadM","auth":"UCRxlid5AnQErWaxBbxDnA"}}}
 {"t":"pushUnsubscribe"}

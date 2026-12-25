@@ -1031,7 +1031,7 @@ export type ClientMessage =
    * whether this tab is in front (visible and focused): no macOS notification while one is. `input`: its user just
    * touched it (a browser of this computer only, every 30 s at most): no notification to the phones either (server/src/devices/push/)
    */
-  | { t: 'presence'; active: boolean; input?: true }
+  | { t: 'presence'; active: boolean; input?: true; /** a page in a web browser, on screen or not */ inBrowser?: true }
   /** a linked device's notifications (server/src/devices/push/): its browser's subscription (PushSubscription.toJSON()), or none any more */
   | { t: 'pushSubscribe'; subscription: { endpoint: string; keys: { p256dh: string; auth: string } } }
   | { t: 'pushUnsubscribe' }
