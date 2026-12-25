@@ -27,6 +27,8 @@ use futures_util::future::LocalBoxFuture;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
+use crate::base::environment::Environment;
+
 pub use manager::{Deps, Error, Simulators};
 
 const COMMAND: Duration = Duration::from_secs(30);
@@ -55,6 +57,15 @@ pub type Tell<T> = Box<dyn Fn(&str, T)>;
 
 /// How the programs of the simulators are run; a test gives its own.
 pub type Run = Rc<dyn Fn(&str, &[String], RunOptions) -> LocalBoxFuture<'static, Ran>>;
+
+/// The same with this environment and no other: what runs the code of a project never gets the server's own.
+pub fn run_in(environment: Environment) -> Run {
+    Rc::new(move |program: &str, args: &[String], options: RunOptions| {
+        let mut command = Command::new(program);
+        command.args(args).env_clear().envs(&environment).envs(options.env.iter().copied()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+        async move { ran(command, options.input, options.timeout.unwrap_or(COMMAND)).await }.boxed_local()
+    })
+}
 
 /// The programs as they are on this computer.
 pub fn run() -> Run {

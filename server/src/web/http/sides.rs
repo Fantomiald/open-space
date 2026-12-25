@@ -162,6 +162,20 @@ pub trait Tools {
     fn answer(&self, state: &str, code: Option<&str>, issuer: Option<&str>) -> SignInAnswer;
 }
 
+/// The iOS simulators: their live picture, the last film of one, and the files of an app dropped on one.
+pub trait Simulators {
+    /// the live screen as pictures, with their content type; None without a live device. `device_id`: the phone that
+    /// watches, cut off once unlinked.
+    fn watch(&self, session_id: String, device_id: Option<String>) -> LocalBoxFuture<'static, Result<Option<(String, Pictures)>, String>>;
+    /// the same as a video over a WebSocket, until the device leaves or the page does
+    fn stream(&self, session_id: String, device_id: Option<String>, socket: ClientSocket, quality: Option<String>) -> LocalBoxFuture<'static, ()>;
+    /// its screen now, as a PNG
+    fn capture(&self, session_id: String) -> LocalBoxFuture<'static, Option<Vec<u8>>>;
+    fn film(&self, session_id: &str) -> Option<PathBuf>;
+    /// keeps a file of a dropped app; false when it is refused
+    fn drop_app(&self, upload: String, name: String, bytes: Vec<u8>) -> LocalBoxFuture<'static, std::io::Result<bool>>;
+}
+
 /// The apps of the Mac, for the sessions that have them on.
 pub trait Computer {
     fn key(&self, session_id: &str) -> Secret;

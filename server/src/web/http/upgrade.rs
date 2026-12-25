@@ -29,12 +29,12 @@ pub(super) fn asked(headers: &HeaderMap) -> bool {
     upgrading && headers.contains_key(UPGRADE)
 }
 
-fn refused(status: StatusCode) -> Response<Body> {
+pub(super) fn refused(status: StatusCode) -> Response<Body> {
     closing(reply::empty(status))
 }
 
 /// The answer that opens the WebSocket, then `then` with it; or why the handshake is none.
-fn accept(call: &Call, size: usize, then: impl AsyncFnOnce(WebSocketStream<TokioIo<Upgraded>>) + 'static) -> Response<Body> {
+pub(super) fn accept(call: &Call, size: usize, then: impl AsyncFnOnce(WebSocketStream<TokioIo<Upgraded>>) + 'static) -> Response<Body> {
     if call.method() != "GET" {
         return refused(StatusCode::METHOD_NOT_ALLOWED);
     }
@@ -108,6 +108,17 @@ impl Server {
         Some((socket, Box::new(move |client, upstream| browser.connect(client, upstream, &session, lane))))
     }
 
+    /// Who opens one of the page's WebSockets: the app's own page, or a device that proves itself.
+    pub(super) fn upgrading(&self, call: &Call) -> Option<Principal> {
+        let device_of = |cookie: &str, via| self.options.devices.as_ref()?.authenticate(cookie, via);
+        let caller = self.policy(|policy| check_upgrade(policy, &call.parts.headers, &device_of)).ok();
+        // a device's cookie is not enough: the nonce it was just given, signed by the key its browser keeps
+        caller.filter(|caller| match caller {
+            Principal::Master => true,
+            Principal::Device { device_id } => self.options.devices.as_ref().is_some_and(|devices| devices.proof_valid(device_id, call.query("proof").as_deref())),
+        })
+    }
+
     pub(super) fn upgrade(self: &Rc<Self>, call: &mut Call) -> Response<Body> {
         if let Some((launching, connect)) = self.relay(call) {
             let log = self.options.log.clone();
@@ -119,13 +130,10 @@ impl Server {
                 }
             });
         }
-        let device_of = |cookie: &str, via| self.options.devices.as_ref()?.authenticate(cookie, via);
-        let caller = call.url.as_ref().filter(|url| url.path() == "/ws").and_then(|_| self.policy(|policy| check_upgrade(policy, &call.parts.headers, &device_of)).ok());
-        // a device's cookie is not enough: the nonce it was just given, signed by the key its browser keeps
-        let caller = caller.filter(|caller| match caller {
-            Principal::Master => true,
-            Principal::Device { device_id } => self.options.devices.as_ref().is_some_and(|devices| devices.proof_valid(device_id, call.query("proof").as_deref())),
-        });
+        if let Some(answer) = self.simulator_live(call) {
+            return answer;
+        }
+        let caller = call.url.as_ref().filter(|url| url.path() == "/ws").and_then(|_| self.upgrading(call));
         let Some(caller) = caller else { return refused(StatusCode::FORBIDDEN) };
         let address = self.policy(|policy| client_address(policy, &call.parts.headers, Some(call.remote)));
         let server = self.clone();

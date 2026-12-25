@@ -16,6 +16,7 @@ mod pages;
 pub mod reply;
 pub mod served;
 pub mod sides;
+mod simulators;
 pub mod socket;
 #[cfg(test)]
 mod tests;
@@ -46,7 +47,7 @@ use url::Url;
 
 use crate::messengers::telegram::voice::Transcriber;
 use crate::web::security::{AccessPolicy, HostKind, Principal, host_allowed, host_kind, origin_allowed, parse_request_url, principal_of};
-use sides::{Browsers, Computer, Devices, Hooks, MachineCaller, MachineFiles, Mcp, Mods, Secrets, Tools};
+use sides::{Browsers, Computer, Devices, Hooks, MachineCaller, MachineFiles, Mcp, Mods, Secrets, Simulators, Tools};
 
 pub use socket::{Client, Connection};
 
@@ -95,6 +96,7 @@ pub struct Options {
     pub mcp: Option<Rc<dyn Mcp>>,
     pub tools: Option<Rc<dyn Tools>>,
     pub computer: Option<Rc<dyn Computer>>,
+    pub simulators: Option<Rc<dyn Simulators>>,
     pub browser: Option<Rc<dyn Browsers>>,
 }
 
@@ -123,6 +125,7 @@ impl Options {
             mcp: None,
             tools: None,
             computer: None,
+            simulators: None,
             browser: None,
         }
     }
@@ -374,6 +377,8 @@ impl Server {
             _ if under("/pages/") => self.published_page(call).await,
             _ if under("/browser/") => self.browser(call).await,
             _ if under("/computer/") => self.computer(call).await,
+            "/simulator-app" => self.simulator_app(call).await,
+            _ if under("/simulator/") => self.simulator(call).await,
             _ if under("/secrets/") => self.secrets(call).await,
             _ if under("/sounds/") => self.sound(call).await,
             _ => self.dist(call).await,

@@ -51,6 +51,12 @@ impl SessionManager {
         info.worktree.as_ref().is_some_and(|worktree| self.folder_trusted(&worktree.home) && code_of(&info.cwd) == code_of(&worktree.home))
     }
 
+    /// The folder of a session whose code may be run for it: one still trusted now, not only when it started.
+    pub fn code_folder(&self, id: &str) -> Option<String> {
+        let info = self.list().into_iter().find(|info| info.id == id)?;
+        (info.untrusted != Some(true) && self.session_trusted(&info)).then_some(info.cwd)
+    }
+
     /// Why a session cannot start on this agent now (not installed, signed out), or None when it can.
     pub fn agent_refused(&self, provider: &str) -> Option<String> {
         let factory = self.deps.spawn_acp_process().is_some();
