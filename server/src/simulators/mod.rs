@@ -59,6 +59,22 @@ pub type Tell<T> = Box<dyn Fn(&str, T)>;
 /// How the programs of the simulators are run; a test gives its own.
 pub type Run = Rc<dyn Fn(&str, &[String], RunOptions) -> LocalBoxFuture<'static, Ran>>;
 
+/// What a program printed, byte for byte, or why it failed: a screen's picture is no text.
+pub type Shot = Rc<dyn Fn(&str, &[String], RunOptions) -> LocalBoxFuture<'static, Result<Vec<u8>, String>>>;
+
+/// As [`run_in`], for what is not text.
+pub fn shot_in(environment: Environment) -> Shot {
+    Rc::new(move |program: &str, args: &[String], options: RunOptions| {
+        let mut command = Command::new(program);
+        command.args(args).env_clear().envs(&environment).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+        async move {
+            let (code, stdout, stderr) = ran_bytes(command, options.input, options.timeout.unwrap_or(COMMAND)).await;
+            if code == 0 { Ok(stdout) } else { Err(stderr) }
+        }
+        .boxed_local()
+    })
+}
+
 /// The same with this environment and no other: what runs the code of a project never gets the server's own.
 pub fn run_in(environment: Environment) -> Run {
     Rc::new(move |program: &str, args: &[String], options: RunOptions| {
@@ -77,8 +93,13 @@ pub fn run() -> Run {
     })
 }
 
-async fn ran(mut command: Command, input: Option<String>, limit: Duration) -> Ran {
-    let failed = |stderr: String| Ran { code: 1, stdout: String::new(), stderr };
+async fn ran(command: Command, input: Option<String>, limit: Duration) -> Ran {
+    let (code, stdout, stderr) = ran_bytes(command, input, limit).await;
+    Ran { code, stdout: String::from_utf8_lossy(&stdout).into_owned(), stderr }
+}
+
+async fn ran_bytes(mut command: Command, input: Option<String>, limit: Duration) -> (i32, Vec<u8>, String) {
+    let failed = |stderr: String| (1, Vec::new(), stderr);
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => return failed(error.to_string()),
@@ -107,8 +128,7 @@ async fn ran(mut command: Command, input: Option<String>, limit: Duration) -> Ra
         let ((), read, heard) = tokio::join!(write, read, hear);
         read.and(heard)?;
         let status = child.wait().await?;
-        let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
-        Ok::<_, std::io::Error>(Ran { code: status.code().unwrap_or(1), stdout: text(said), stderr: text(complained).trim().to_owned() })
+        Ok::<_, std::io::Error>((status.code().unwrap_or(1), said, String::from_utf8_lossy(&complained).trim().to_owned()))
     })
     .await;
     match ended {

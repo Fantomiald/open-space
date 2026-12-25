@@ -11,6 +11,7 @@ use super::Ran;
 pub mod apps;
 pub mod control;
 pub mod elements;
+pub mod emulators;
 pub mod sdk;
 pub mod settings;
 pub mod video;

@@ -138,8 +138,9 @@ pub enum Quality {
 
 /// The screen as shown, small enough for the agent.
 pub struct Picture {
-    /// a JPEG, in base64
+    /// in base64
     pub data: String,
+    pub media_type: &'static str,
     pub width: u32,
     pub height: u32,
 }
@@ -1096,7 +1097,7 @@ impl Simulators {
         let side = format!("{AGENT_PICTURE}");
         let data = self.picture(&live, &["-Z", &side, "-s", "format", "jpeg", "-s", "formatOptions", "80"], "jpg").await?;
         let (width, height) = self.agent_size(id)?;
-        Ok(Picture { data: STANDARD.encode(data), width, height })
+        Ok(Picture { data: STANDARD.encode(data), media_type: "image/jpeg", width, height })
     }
 
     /// What is on the screen, for the page; None while iOS does not tell.
