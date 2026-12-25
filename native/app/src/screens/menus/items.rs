@@ -2,9 +2,10 @@
 
 use std::rc::Rc;
 
-use rune::{Cx, El, Side, Tx, col, el, row, text};
+use rune::{Cx, El, PointerPress, Side, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Menu, MenuEntry, MenuItem as RuneItem, Placement};
 
+use super::{Items, Menus};
 use crate::kit::shown::kbd;
 use crate::kit::{digits, switch};
 use crate::theme::{Theme, sizes};
@@ -18,6 +19,11 @@ pub struct Item {
     pub(crate) key: Option<String>,
     pub(crate) label: String,
     pub(crate) lead: Option<El>,
+    /// the lead keeps its own colours
+    pub(crate) marked: bool,
+    /// read out in place of the label
+    pub(crate) said: Option<String>,
+    pub(crate) context: Option<(String, Items)>,
     pub(crate) shortcut: Option<String>,
     pub(crate) badge: Option<String>,
     pub(crate) waits: bool,
@@ -43,6 +49,9 @@ impl Item {
             key: None,
             label: label.into(),
             lead: None,
+            marked: false,
+            said: None,
+            context: None,
             shortcut: None,
             badge: None,
             waits: false,
@@ -72,6 +81,24 @@ impl Item {
     /// An icon or mark before the label.
     pub fn icon(mut self, icon: El) -> Self {
         self.lead = Some(icon);
+        self
+    }
+
+    /// A mark before the label, in its own colours.
+    pub fn mark(mut self, mark: El) -> Self {
+        self.marked = true;
+        self.icon(mark)
+    }
+
+    /// What is read out, where the label does not say it all.
+    pub fn said(mut self, said: impl Into<String>) -> Self {
+        self.said = Some(said.into());
+        self
+    }
+
+    /// The menu this row has of its own, which takes the place of the one it is in. `return_to`: what has the keyboard then.
+    pub fn context(mut self, return_to: String, items: impl Fn(&Atrium) -> MenuItems + 'static) -> Self {
+        self.context = Some((return_to, Rc::new(items)));
         self
     }
 
@@ -251,7 +278,11 @@ impl MenuItems {
             menu = match entry {
                 Entry::Item(item) => menu.item(rows.item(*item, cx)),
                 Entry::Separator => menu.separator(),
-                Entry::Label(label) => menu.group_label(label),
+                // Rune's own is in the colour of its chevrons, which are not drawn
+                Entry::Label(label) => {
+                    let words = text(label.clone()).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(theme.colors.text_muted);
+                    menu.custom(row().role("heading").label(label).h(28.0).px(10.0).items_center().child(words.a11y_hidden()))
+                }
                 Entry::Custom(row) => menu.custom(row),
             };
         }
@@ -280,9 +311,10 @@ struct Rows<'a> {
 impl Rows<'_> {
     fn item(&self, item: Item, cx: &Cx<Atrium>) -> RuneItem {
         let looks = self.looks(&item, cx);
-        let Item { key, label, description, help, disabled, aria_disabled, checked, radio, selected, close, action, children, .. } = item;
+        let Item { key, label, said, description, help, disabled, aria_disabled, checked, radio, selected, close, action, children, .. } = item;
         let tall = description.is_some();
-        let mut row = RuneItem::new("").a11y_label(label).lead(looks).disabled(disabled).aria_disabled(aria_disabled).selected(selected).wrap(tall).close_on_select(close);
+        let mut row =
+            RuneItem::new("").a11y_label(said.unwrap_or(label)).lead(looks).disabled(disabled).aria_disabled(aria_disabled).selected(selected).wrap(tall).close_on_select(close);
         if let Some(checked) = checked {
             row = if radio { row.radio(checked) } else { row.checked(checked) };
         }
@@ -339,11 +371,21 @@ impl Rows<'_> {
             let left = item.key.as_ref().and_then(|key| cx.anchor_placement(&format!("{key}-sub-menu"))).is_some_and(|(side, _)| side == Side::Left);
             end.push(small(if left { icons::chevron_left() } else { icons::chevron_right() }));
         }
-        let lead = item.lead.clone().map(|icon| if item.aria_disabled { small(icon).opacity(0.45) } else { small(icon) });
+        let lead = item.lead.clone().map(|icon| {
+            if item.marked {
+                icon
+            } else if item.aria_disabled {
+                small(icon).opacity(0.45)
+            } else {
+                small(icon)
+            }
+        });
         let mut looks = row().gap(8.0).items_center().min_h(20.0).children(lead).child(col().child(name).children(note)).child(el().grow(1.0));
         looks = looks.children((!end.is_empty()).then(|| row().pl(4.0).gap(8.0).items_center().children(end)));
         // Rune's own padding is 12 and 6 points, then come its empty label and its marks, unseen: 8 points on both sides
         let after = if self.slots > 0 { 8.0 + 8.0 + 24.0 * f32::from(self.slots) } else { 8.0 };
-        looks.min_w(self.width - 16.0).ml(-4.0).mr(2.0 - after)
+        let looks = looks.min_w(self.width - 16.0).ml(-4.0).mr(2.0 - after);
+        let Some((return_to, items)) = item.context.clone() else { return looks };
+        looks.on_secondary_press(move |app: &mut Atrium, point: PointerPress, tx: &mut Tx| Menus::open_from_row(app, point, return_to.clone(), items.clone(), tx))
     }
 }

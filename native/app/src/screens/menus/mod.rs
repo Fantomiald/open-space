@@ -87,6 +87,11 @@ impl Menus {
         Self::set(app, key, anchor, return_to, items, tx);
     }
 
+    /// The menu of a row, in the place of the menu the row is in.
+    fn open_from_row(app: &mut Atrium, at: PointerPress, return_to: String, items: Items, tx: &mut Tx) {
+        Self::set(app, "row-context".to_owned(), Anchor::At(at.x, at.y), return_to, items, tx);
+    }
+
     fn set(app: &mut Atrium, key: String, anchor: Anchor, return_to: String, items: Items, tx: &mut Tx) {
         let focus = format!("{key}-menu");
         app.menus.open = Some(Open::Menu(OpenMenu { key, window: tx.window_key().map(str::to_owned), anchor, return_to, items, state: MenuState::with_open(true) }));
