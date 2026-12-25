@@ -419,6 +419,8 @@ pub struct Desk {
     tabs: Tabs,
     /// the sessions that were in a window since the start: their conversation may still be in memory
     followed: BTreeSet<String>,
+    /// the session whose last answer is read without opening it
+    peeked: Option<String>,
     /// while a message is heard: the sessions of the tabs as they were before it, for those it drops
     leaving: Vec<Session>,
     /// the run of each session of a pipeline, still known once the session is gone

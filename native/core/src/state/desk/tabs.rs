@@ -101,13 +101,14 @@ impl Desk {
         Some((columns, next))
     }
 
-    /// The sessions whose conversations stay in memory: those drawn, and in tabs the last ones seen.
+    /// The sessions whose conversations stay in memory: those drawn, in tabs the last ones seen, and the one of the card.
     pub(in crate::state) fn logs_kept(&self) -> Vec<String> {
         let mut kept = self.held.clone();
         if self.tabs.on {
             let recent = self.tabs.recent(&self.held, usize::MAX).into_iter().filter(|id| self.followed.contains(id)).take(RECENT);
             kept.extend(recent);
         }
+        kept.extend(self.peeked.clone().filter(|id| !kept.contains(id)));
         kept
     }
 }
