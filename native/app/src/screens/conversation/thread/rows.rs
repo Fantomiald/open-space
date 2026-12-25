@@ -17,7 +17,7 @@ use super::list::{At, End, Plan};
 use super::{Spot, card, entries, files, list, session, speaker};
 use crate::kit::{digits, icon_button, ring};
 use crate::screens::branches::{self, Branches};
-use crate::screens::conversation::blocks;
+use crate::screens::conversation::{blocks, result};
 use crate::screens::shared::marks::can_now;
 use crate::screens::shared::media::{self, Mark, Prose};
 use crate::theme::{Colors, sizes};
@@ -235,7 +235,7 @@ fn item_pieces(app: &Atrium, spot: &Spot, item: &Item, key: String) -> Vec<Piece
             })]
         }
         Kind::Notice(notice) => vec![words(notice.text())],
-        Kind::Files { author, caption, files, generated: None, .. } => {
+        Kind::Files { author, caption, files, generated: None, result: None, .. } => {
             [words(author_name(author.as_deref()).unwrap_or_default()), words(caption.clone())].into_iter().chain(files.iter().map(|file| words(file.title.clone()))).collect()
         }
         Kind::Artifact { author, title, url, .. } => vec![words(author_name(author.as_deref()).unwrap_or_default()), words(files::page_title(title, url))],
@@ -385,6 +385,10 @@ impl<'a> Pen<'a> {
     }
 
     fn prose(&self, at: usize, writing: bool) -> El {
+        self.prose_with(at, |prose| prose.writing(writing))
+    }
+
+    fn prose_with(&self, at: usize, how: impl FnOnce(Prose) -> Prose) -> El {
         let Some(Piece::Prose(key, source)) = self.pieces.get(at) else { return el() };
         let marks: Vec<Mark> = match self.starts.get(at) {
             Some(&start) => {
@@ -393,7 +397,7 @@ impl<'a> Pen<'a> {
             }
             None => vec![],
         };
-        col().w_full().min_w(0.0).child(Prose::new(key, source).writing(writing).run_in(&self.spot.session).marks(marks).build(self.app))
+        col().w_full().min_w(0.0).child(how(Prose::new(key, source).run_in(&self.spot.session).marks(marks)).build(self.app))
     }
 
     /// Who said it, and when, over a message.
@@ -711,6 +715,9 @@ fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Atrium>) -> El {
         Kind::Files { files, generated: Some(generated), .. } => {
             article(speaker(app, &spot.session)).child(media::sent_pictures(app, cx, &format!("{}-{key}", spot.list()), &spot.session, files, generated))
         }
+        Kind::Files { files, result: Some(card), .. } => {
+            article(card.0.title.clone()).child(attached(pen, result::card(app, &spot.session, &format!("{}-{key}", spot.list()), files, &card.0, card.1)))
+        }
         Kind::Files { files, caption, .. } => sent(pen, key, files, caption),
         Kind::Artifact { url, stored, bundle, .. } => {
             let copy = page_copy(bundle.as_deref(), stored.as_deref(), &spot.session);
@@ -766,7 +773,7 @@ fn user(pen: &Pen, key: &str, images: &[String], given: &[atrium_core::protocol:
             .corners([radius, radius, 4.0, radius])
             .fill(c.field)
             .border(1.0, c.tint_2);
-        let prose = pen.prose(2 + given.len(), false);
+        let prose = pen.prose_with(2 + given.len(), |prose| prose.paths(true));
         if terminal {
             let mark = text("❯").font(app.look.choice().thread_text()).color(c.text_muted).a11y_hidden();
             bubble.w_full().pl(9.0).items_start().child(row().w(24.0).child(mark)).child(prose.grow(1.0))
@@ -828,7 +835,13 @@ fn sent(pen: &Pen, key: &str, sent: &[atrium_core::protocol::SentFile], caption:
     });
     let all = if many { row().flex_wrap().items_start() } else { col() };
     let said = pen.words(1).map(|said| said.font(sizes::BODY).color(c.text_secondary).selectable(true).wrap().wrap_anywhere());
-    let inside = col().w_full().min_w(0.0).gap(sizes::SPACE_1).children(pen.who_alone()).children(said).child(all.w_full().gap(sizes::SPACE_2).children(cards));
+    // what the viewer can show, sent together, is a card without a title: its arrows go from one to the next
+    let shown = if sent.len() > 1 && sent.iter().all(result::is_visual) {
+        result::strip(app, &spot.session, &format!("{}-{key}", spot.list()), sent, &[])
+    } else {
+        all.w_full().gap(sizes::SPACE_2).children(cards)
+    };
+    let inside = col().w_full().min_w(0.0).gap(sizes::SPACE_1).children(pen.who_alone()).children(said).child(shown);
     let who = Some(pen.said(0)).filter(|who| !who.is_empty()).map_or_else(|| speaker(app, &spot.session), str::to_owned);
     article(who).child(attached(pen, inside))
 }
