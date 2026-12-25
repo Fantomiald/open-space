@@ -396,6 +396,6 @@ fn said(board: &Board, at: usize) -> El {
             note(icons::paperclip(), if caption.is_empty() { names } else { format!("{caption} · {names}") }, c.text_secondary)
         }
         Kind::Artifact { title, .. } => note(icons::pages(), title.clone(), c.text_secondary),
-        Kind::Turn { .. } | Kind::Branch { .. } => el(),
+        Kind::Turn { .. } | Kind::Branch { .. } | Kind::Rewound { .. } | Kind::Forked { .. } => el(),
     }
 }

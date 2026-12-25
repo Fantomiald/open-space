@@ -7,9 +7,15 @@ use serde_json::{Value, json};
 
 type Window = Runtime<Atrium>;
 
+mod back;
+
 /// The window on session "a", with `events` as its log.
 fn window(events: Vec<Value>) -> Window {
     let (outbox, _) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
+    window_on(outbox, events)
+}
+
+fn window_on(outbox: link::Outbox, events: Vec<Value>) -> Window {
     let (_, news) = unbounded();
     let mut rt = app(Atrium::new(outbox, news, None, None)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
     rt.set_wheel_glide(false);

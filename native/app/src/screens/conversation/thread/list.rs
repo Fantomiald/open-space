@@ -8,7 +8,7 @@ use atrium_core::words::t;
 use rune::{Cx, El, GrowthSpec, Key, KeyEvent, PointerEvent, ScrollSpec, SelectionChange, TextSelection, Tx, col, el, row, text};
 use rune_kit::{Kit, scroll_bar};
 
-use super::{Copied, Spot, card, find, rows, session, working};
+use super::{Copied, Spot, back, card, find, rows, session, working};
 use crate::kit::shown::skeleton;
 use crate::kit::{Button, Tone, ring};
 use crate::screens::shared::media;
@@ -214,7 +214,7 @@ fn scroll_key(list: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
 /// To the end, which it then follows.
 fn to_bottom(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
     if let Some(view) = app.thread.views.get_mut(spot) {
-        view.unread = 0;
+        view.unread.clear();
     }
     if app.look.choice().reduce_motion {
         tx.scroll_to_bottom_instant(spot.list());
@@ -239,8 +239,8 @@ fn latest(app: &Atrium, spot: &Spot) -> Option<El> {
         .fill(c.field)
         .on_press(move |app: &mut Atrium, tx: &mut Tx| to_bottom(app, &spot, tx));
     let button = theme.overlay.iter().fold(button, |button, &shadow| button.box_shadow(shadow));
-    let button = if view.unread > 0 {
-        let said = (words.unread)(view.unread as f64);
+    let button = if !view.unread.is_empty() {
+        let said = (words.unread)(view.unread.len() as f64);
         button
             .label(said.clone())
             .px(sizes::SPACE_3)
@@ -351,7 +351,7 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
             let changed = view.away == at;
             view.away = !at;
             if at {
-                view.unread = 0;
+                view.unread.clear();
             }
             noted(app, &here, changed)
         })
@@ -362,6 +362,9 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
         .on_layout_tx(move |app: &mut Atrium, rect, tx| {
             if let Some(view) = app.thread.views.get_mut(&sized) {
                 view.height = rect[3];
+                if view.returning.is_some() {
+                    return back::find_place(app, &sized, tx);
+                }
             }
             tx.live_only();
         })

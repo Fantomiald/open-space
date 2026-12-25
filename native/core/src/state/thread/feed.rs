@@ -670,6 +670,12 @@ pub fn current_turn(items: &[Item]) -> Option<Turn> {
     items[after..].iter().find(|item| !matches!(item.kind, Kind::Shell(_))).map(|first| Turn { start_id: first.id, at: first.at })
 }
 
+/// The end of the last turn, while nothing was asked since (`lastTurnOf`, `src/state/message-points.ts`).
+pub fn last_turn_of(items: &[Item]) -> Option<u64> {
+    let last = items.iter().rev().find(|item| matches!(item.kind, Kind::User { .. } | Kind::Turn { .. }))?;
+    matches!(last.kind, Kind::Turn { .. }).then_some(last.id)
+}
+
 /// What the session's own agent is doing in the turn under way: the tool still running, else (none) thinking.
 pub fn turn_phase(items: &[Item]) -> Option<&str> {
     let last = items.iter().rev().find(|item| match &item.kind {

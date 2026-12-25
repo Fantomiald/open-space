@@ -9,10 +9,11 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use atrium_core::help::images::{MAX_IMAGES, PNG_LIMIT_BYTES, fit};
-use atrium_core::net::files::{Answer, Failure, Uploaded};
+use atrium_core::net::files::{Answer, Failure, Uploaded, attachment, uploaded};
 use atrium_core::protocol::{ImageUpload, MachineState};
 use atrium_core::rules::machines::machine_of;
 use atrium_core::state::desk::ToastKind;
+use atrium_core::state::rewind::Attached;
 use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::state::workspace::files::{Preview, preview_of};
 use atrium_core::words::t;
@@ -96,6 +97,8 @@ struct Coming {
 }
 
 enum Step {
+    /// one sent before, read again from the server: its number there when it is no picture
+    Read(Answer<Vec<u8>>, Option<String>),
     Picture(Receiver<Option<What>>),
     Upload(Answer<Uploaded>),
 }
@@ -167,10 +170,17 @@ impl Files {
 }
 
 /// Where a file to add comes from.
-enum From {
+pub(super) enum From {
     Path(PathBuf),
+    /// it was sent with a message that comes back in the field
+    Server(Attached),
     /// a picture that is no file
     Png(Arc<[u8]>),
+}
+
+/// What a picture the server kept is, by its name.
+fn picture_type(name: &str) -> &'static str {
+    media_type(Path::new(name)).unwrap_or("image/png")
 }
 
 /// Whether a browser takes a file of this name for a picture it can redraw. The others (a camera's RAW, an SVG) go as files.
@@ -186,7 +196,7 @@ fn media_type(path: &Path) -> Option<&'static str> {
     })
 }
 
-fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
+pub(super) fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
     // a file added keeps its tab
     app.act(tx, |desk| desk.keep_tab(id));
     let words = &t().composer.attachments;
@@ -194,8 +204,8 @@ fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
     let on = computer(app, id);
     let waiting = &app.message_box.draft(id).files;
     let (coming_pictures, coming_files) = waiting.coming.iter().fold((0, 0), |(pictures, files), one| match one.step {
-        Step::Picture(_) => (pictures + 1, files),
-        Step::Upload(_) => (pictures, files + 1),
+        Step::Picture(_) | Step::Read(_, None) => (pictures + 1, files),
+        Step::Upload(_) | Step::Read(_, Some(_)) => (pictures, files + 1),
     });
     let here = waiting.items.iter().filter(|item| matches!(item.what, What::Picture { .. })).count();
     let mut picture_room = MAX_IMAGES.saturating_sub(here + coming_pictures);
@@ -207,29 +217,47 @@ fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
         let (name, path) = match &from {
             From::Path(path) => (path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), Some(path.clone())),
             From::Png(_) => (words.screenshot_name.to_owned(), None),
+            From::Server(Attached::Picture(name) | Attached::File { name, .. }) => (name.clone(), None),
         };
         let media = match &from {
             From::Path(path) => media_type(path),
             From::Png(_) => Some("image/png"),
+            From::Server(Attached::Picture(name)) => Some(picture_type(name)),
+            From::Server(Attached::File { .. }) => None,
         };
+        let read = match &from {
+            From::Server(Attached::Picture(name)) => Some((attachment(id, name), None)),
+            From::Server(Attached::File { id: upload, .. }) => Some((uploaded(id, upload), Some(upload.clone()))),
+            _ => None,
+        };
+        // read again whole, as the page does: a file the server no longer has is said now, not once it was sent
+        let read = read.map(|(address, upload)| app.link.as_ref().map(|link| Step::Read(link.fetch(address), upload)));
         let step = if let Some(media) = media {
             if picture_room == 0 {
                 many = true;
                 continue;
             }
             picture_room -= 1;
-            Step::Picture(prepare(from, media.to_owned(), app.waker.clone()))
+            match read {
+                Some(Some(read)) => read,
+                Some(None) => {
+                    said.push((words.unreadable)(&name));
+                    continue;
+                }
+                None => Step::Picture(prepare(from, media.to_owned(), app.waker.clone())),
+            }
         } else {
             if file_room == 0 {
                 many_files = true;
                 continue;
             }
             file_room -= 1;
-            let Some(upload) = path.clone().and_then(|path| upload(app, on.as_deref(), path)) else {
+            let sending = read.unwrap_or_else(|| path.clone().and_then(|path| upload(app, on.as_deref(), path)).map(Step::Upload));
+            let Some(sending) = sending else {
                 said.push((words.unreadable)(&name));
                 continue;
             };
-            Step::Upload(upload)
+            sending
         };
         app.message_box.draft(id).files.coming.push(Coming { id: number, name, path, step, again: None, on: on.clone() });
     }
@@ -292,6 +320,7 @@ fn prepare(from: From, media: String, waker: Option<Waker>) -> Receiver<Option<W
         let bytes = match from {
             From::Path(path) => std::fs::read(path).ok().map(Into::into),
             From::Png(bytes) => Some(bytes),
+            From::Server(_) => None,
         };
         // the window may be closed since: nobody waits any more
         let _ = done.send(bytes.and_then(|bytes| picture(bytes, &media)));
@@ -336,7 +365,20 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
     let mut waits = false;
     for (id, draft) in &mut app.message_box.drafts {
         for mut coming in std::mem::take(&mut draft.files.coming) {
+            let mut picture = None;
             let answer = match &mut coming.step {
+                Step::Read(answer, upload) => match answer.try_recv() {
+                    Ok(None) => None,
+                    Ok(Some(Ok(bytes))) => match upload.take() {
+                        Some(upload) => Some(Ok(What::Sent { upload, path: PathBuf::new(), on: coming.on.clone() })),
+                        None => {
+                            picture = Some(bytes);
+                            None
+                        }
+                    },
+                    Ok(Some(Err(failure))) => Some(Err(Some(failure))),
+                    Err(_) => Some(Err(Some(Failure::Unreachable))),
+                },
                 Step::Picture(done) => match done.try_recv() {
                     Err(TryRecvError::Empty) => None,
                     done => Some(done.ok().flatten().ok_or(None)),
@@ -348,6 +390,9 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
                     Err(_) => Some(Err(Some(Failure::Unreachable))),
                 },
             };
+            if let Some(bytes) = picture {
+                coming.step = Step::Picture(prepare(From::Png(bytes.into()), picture_type(&coming.name).to_owned(), app.waker.clone()));
+            }
             match answer {
                 None => {
                     waits = true;
@@ -373,7 +418,8 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
                     tx.wake_after(LOOK);
                     continue;
                 }
-                let why = not_taken(app, coming.on.as_deref(), &coming.name, failure.as_ref());
+                let sent_to = coming.on.as_deref().filter(|_| !matches!(coming.step, Step::Read(..)));
+                let why = not_taken(app, sent_to, &coming.name, failure.as_ref());
                 app.act(tx, |desk| desk.toast(ToastKind::Error, &why));
             }
         }
@@ -486,7 +532,7 @@ pub fn strip(app: &Atrium, id: &str) -> Option<El> {
                 None,
             )
         };
-        tile().key(format!("{key}-tile")).role("listitem").child(opened(shown, key, item, theme)).child(cross)
+        tile().key(format!("{key}-tile")).role("listitem").child(opened(id, shown, key, item, theme)).child(cross)
     });
     let coming = files.preparing().then(|| {
         let tile = tile().key("file-coming").w(SIDE).role("listitem").label(words.preparing);
@@ -507,7 +553,7 @@ fn named(item: &File, theme: &Theme) -> El {
 }
 
 /// A press on what the viewer can show opens it large.
-fn opened(shown: El, key: String, item: &File, theme: &Theme) -> El {
+fn opened(id: &str, shown: El, key: String, item: &File, theme: &Theme) -> El {
     let kind = match (&item.what, preview_of(&item.name)) {
         (What::Picture { .. }, _) => Kind::Picture,
         (_, Some(Preview::Pdf)) => Kind::Pdf,
@@ -517,16 +563,21 @@ fn opened(shown: El, key: String, item: &File, theme: &Theme) -> El {
     let (name, back) = (item.name.clone(), key.clone());
     let from = match &item.what {
         What::Picture { bytes, .. } => Ok(bytes.clone()),
-        What::Sent { path, .. } => Err(path.clone()),
+        What::Sent { path, upload, .. } => Err((path.clone(), uploaded(id, upload))),
     };
     let label = if kind == Kind::Picture { t().session.feed.image_title.to_owned() } else { item.name.clone() };
     let press = move |app: &mut Atrium, tx: &mut Tx| {
         // ponytail: read whole on the drawing thread, 200 MB at most from this computer's disk; a thread if that shows
-        let Ok(bytes) = from.clone().or_else(|path| std::fs::read(path).map(Arc::<[u8]>::from)) else {
-            app.act(tx, |desk| desk.toast(ToastKind::Error, &(t().composer.attachments.unreadable)(&name)));
-            return;
+        let source = match from.clone() {
+            Ok(bytes) => Source::Here(bytes),
+            // it came back with its message: only the server has it
+            Err((path, there)) if path.as_os_str().is_empty() => Source::Server(there),
+            Err((path, _)) => match std::fs::read(path) {
+                Ok(bytes) => Source::Here(bytes.into()),
+                Err(_) => return app.act(tx, |desk| desk.toast(ToastKind::Error, &(t().composer.attachments.unreadable)(&name))),
+            },
         };
-        let viewed = Viewed { source: Source::Here(bytes), name: name.clone(), kind, caption: name.clone(), original: Original::Itself, back: back.clone() };
+        let viewed = Viewed { source, name: name.clone(), kind, caption: name.clone(), original: Original::Itself, back: back.clone() };
         open(app, viewed, tx);
     };
     headless::Button::new(ring(shown.cursor(Cursor::ZoomIn), theme).help(label.clone()).key(key)).label(label).on_press(press).build()

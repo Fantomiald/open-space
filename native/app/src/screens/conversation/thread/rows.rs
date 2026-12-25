@@ -14,7 +14,7 @@ use rune::time::LocalTime;
 use rune::{Cursor, Cx, El, ScrollSpec, Shadow, TextHighlight, TextStyle, Tx, col, el, row, text};
 
 use super::list::{At, End, Plan};
-use super::{Spot, card, entries, files, list, session, speaker};
+use super::{Spot, back, card, entries, files, list, session, speaker};
 use crate::kit::{digits, icon_button, ring};
 use crate::screens::branches::{self, Branches};
 use crate::screens::conversation::{blocks, result};
@@ -226,7 +226,10 @@ fn item_pieces(app: &Atrium, spot: &Spot, item: &Item, key: String) -> Vec<Piece
         Kind::Peer { from, text, .. } => vec![words(from.clone()), words(speaker(app, &spot.session)), Piece::Prose(key, text.clone())],
         Kind::Turn { ok, stopped, ms, start_id } => {
             let (lasted, at) = (lasted(*ms), clock(app, item.at));
-            vec![words(if *stopped {
+            let failed = !ok && !stopped;
+            vec![words(if !failed && !super::says_turns(app) {
+                String::new()
+            } else if *stopped {
                 (feed.turn_stopped)(&lasted, &at)
             } else if *ok {
                 (feed.turn_done)(turn_word(*start_id, feed.turn_words).map_or("", |word| word.done), &lasted, &at)
@@ -235,6 +238,8 @@ fn item_pieces(app: &Atrium, spot: &Spot, item: &Item, key: String) -> Vec<Piece
             })]
         }
         Kind::Notice(notice) => vec![words(notice.text())],
+        Kind::Rewound { exchanges, files } => vec![words((t().session.message.rewind.done)(*exchanges as f64, files.map(|files| files as f64)))],
+        Kind::Forked { name, .. } => vec![words((t().session.message.forked_from)(name))],
         Kind::Files { author, caption, files, generated: None, result: None, .. } => {
             [words(author_name(author.as_deref()).unwrap_or_default()), words(caption.clone())].into_iter().chain(files.iter().map(|file| words(file.title.clone()))).collect()
         }
@@ -703,7 +708,10 @@ fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Atrium>) -> El {
             } else {
                 line.pb(sizes::SPACE_2).border_sides([0.0, 0.0, 1.0, 0.0], c.border)
             };
-            article(pen.said(0).to_owned()).child(line)
+            let versions = back::versions(app, spot, item.id);
+            // the arrows stay when the settings hide what the line says
+            let line = if versions.is_some() { line.min_h(26.0) } else { line };
+            article(pen.said(0).to_owned()).child(line).children(versions)
         }
         Kind::Notice(notice) => {
             let font = if is_terminal(app) { sizes::BODY } else { sizes::BODY.italic() };
@@ -711,6 +719,8 @@ fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Atrium>) -> El {
             let place = if matches!(notice, Notice::Error(_)) { format!("failed-{}", number(key)) } else { format!("note-{}", number(key)) };
             article(pen.said(0).to_owned()).child(col().key(place).w_full().min_w(0.0).children(said))
         }
+        Kind::Rewound { .. } => article(pen.said(0).to_owned()).child(back::rewound(app, spot, item.id, pen.words(0))),
+        Kind::Forked { from, .. } => article(pen.said(0).to_owned()).child(back::forked(app, spot, item.id, from, pen.words(0))),
         Kind::Branch { .. } => article(String::new()).child(branches_news(app, spot, item.id, cx)),
         Kind::Files { files, generated: Some(generated), .. } => {
             article(speaker(app, &spot.session)).child(media::sent_pictures(app, cx, &format!("{}-{key}", spot.list()), &spot.session, files, generated))

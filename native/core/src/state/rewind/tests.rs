@@ -23,8 +23,17 @@ const THERE: &str = "abcd1234_x";
 fn open() -> State {
     let mut state = State::default();
     let team = json!({ "team": { "runId": "r", "member": "dev" } });
-    let sessions = [session("a", json!({})), session("b", json!({})), session("teamed", team), session("codex", json!({ "provider": "codex" })), session("new", json!({ "resumable": false }))];
-    said(&mut state, json!({ "t": "hello", "sessions": sessions, "machines": [{ "id": "abcd1234", "name": "Studio", "state": "online", "sessions": [session(THERE, json!({ "machine": "abcd1234" }))] }] }));
+    let sessions = [
+        session("a", json!({})),
+        session("b", json!({})),
+        session("teamed", team),
+        session("codex", json!({ "provider": "codex" })),
+        session("new", json!({ "resumable": false })),
+    ];
+    said(
+        &mut state,
+        json!({ "t": "hello", "sessions": sessions, "machines": [{ "id": "abcd1234", "name": "Studio", "state": "online", "sessions": [session(THERE, json!({ "machine": "abcd1234" }))] }] }),
+    );
     state.show("a");
     state
 }
@@ -178,7 +187,10 @@ fn a_pipeline_another_agent_and_a_conversation_not_kept_do_not_go_back() {
 fn what_was_sent_with_a_message_comes_back_with_it() {
     let file = json!({ "id": "0123456789abcdef/a b.csv", "name": "a b.csv" });
     let mut state = open();
-    said(&mut state, json!({ "t": "log", "sessionId": "a", "events": [{ "seq": 1, "ev": { "k": "start", "text": "ask again", "images": ["p.png"], "files": [file] } }, { "seq": 2, "ev": { "k": "say", "who": "chef", "text": "yes" } }] }));
+    said(
+        &mut state,
+        json!({ "t": "log", "sessionId": "a", "events": [{ "seq": 1, "ev": { "k": "start", "text": "ask again", "images": ["p.png"], "files": [file] } }, { "seq": 2, "ev": { "k": "say", "who": "chef", "text": "yes" } }] }),
+    );
     assert_eq!(OwnMessage::of(&state.items("a")[0]), Some(message("ask again")));
     assert_eq!(OwnMessage::of(&state.items("a")[1]), None);
 }

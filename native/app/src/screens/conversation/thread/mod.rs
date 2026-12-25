@@ -3,6 +3,7 @@
 //!
 //! Only the rows in view are built. Each conversation keeps its own place, search and selection.
 
+mod back;
 mod files;
 mod find;
 mod list;
@@ -19,6 +20,7 @@ use atrium_core::protocol::{SentFile, Session, SessionState};
 use atrium_core::rules::session_names::display_name;
 use atrium_core::state::list::labels::is_running;
 use atrium_core::state::thread::feed::{Subagent, SubagentStatus, thread_of};
+use atrium_core::state::workspace::left_off;
 use atrium_core::state::{Change, Kind, Row, desk, store, thread};
 use rune::{Cx, El, Key, KeyEvent, Tx, col};
 
@@ -91,8 +93,14 @@ struct View {
     holding: bool,
     /// there is more than a glimpse hidden under what is shown
     below: bool,
-    /// what came since the user went away
-    unread: usize,
+    /// what came since the user went away, by the items
+    unread: Vec<u64>,
+    /// the last item there ever was: one before it that comes back is not new
+    last: u64,
+    /// where it was left, until its rows are there to go back to
+    returning: Option<left_off::Place>,
+    /// what the session let the thread offer the last time: undoing a rewind, other versions of its last answer
+    offers: back::Offers,
     /// how tall the list is on the screen
     height: f32,
     find: Option<Find>,
@@ -172,7 +180,7 @@ pub fn show_agent(app: &mut Atrium, session: &str, agent: Option<&str>) {
     // another thread is read from its end
     for spot in [Spot::new(session, before.as_deref()), Spot::new(session, agent)] {
         if let Some(view) = app.thread.views.get_mut(&spot) {
-            (view.away, view.held, view.below, view.unread) = (false, None, false, 0);
+            (view.away, view.held, view.below, view.unread) = (false, None, false, vec![]);
         }
     }
     let (left, spot) = (Spot::new(session, before.as_deref()), Spot::new(session, agent));
@@ -235,9 +243,15 @@ fn counts_as_news(app: &Atrium, session: &str, row: &Row) -> bool {
 fn is_shown(app: &Atrium, session: &str, row: &Row) -> bool {
     let Row::Item(at) = row else { return true };
     match &app.state.items(session)[*at].kind {
-        Kind::Turn { ok, stopped, .. } if *ok || *stopped => app.state.store.preferences().and_then(|preferences| preferences.turn_duration).unwrap_or(true),
+        Kind::Turn { ok, stopped, .. } if *ok || *stopped => says_turns(app) || back::versions_at(app, session, app.state.items(session)[*at].id).is_some(),
+        Kind::Rewound { .. } => back::undoable(app, session) == Some(app.state.items(session)[*at].id),
         _ => true,
     }
+}
+
+/// Whether the settings show how long a turn took.
+fn says_turns(app: &Atrium) -> bool {
+    app.state.store.preferences().and_then(|preferences| preferences.turn_duration).unwrap_or(true)
 }
 
 /// Brings a list up to date: the entries from `from` on changed. True when the user said something new.
@@ -262,13 +276,14 @@ fn follow(app: &mut Atrium, spot: &Spot, from: usize) -> bool {
         }
         let item = &items[row.first()];
         let name = known.remove(&item.id).unwrap_or_else(|| {
-            let said = matches!(&item.kind, Kind::Assistant { agent, .. } if *agent == spot.agent);
+            let new = item.id > view.last;
+            let said = new && matches!(&item.kind, Kind::Assistant { agent, .. } if *agent == spot.agent);
             // the message takes the place of what was shown of it: nothing blinks and a selection stays
             let replaced = view.draft.take_if(|_| said);
-            sent |= matches!(item.kind, Kind::User { .. });
+            sent |= new && matches!(item.kind, Kind::User { .. });
             // one that was being read as it grew is no news
-            if view.away && counts_as_news(app, &spot.session, row) && (replaced.is_none() || replaced != view.held) {
-                view.unread += 1;
+            if new && view.away && counts_as_news(app, &spot.session, row) && (replaced.is_none() || replaced != view.held) {
+                view.unread.push(item.id);
             }
             replaced.unwrap_or_else(|| {
                 view.next += 1;
@@ -280,6 +295,12 @@ fn follow(app: &mut Atrium, spot: &Spot, from: usize) -> bool {
     if before != view.lines[start..] {
         view.version += 1;
     }
+    if !known.is_empty() {
+        // what was cut is no longer to be read
+        view.unread.retain(|id| view.lines.iter().any(|line| line.item == *id));
+    }
+    view.last = items.iter().map(|item| item.id).max().unwrap_or(0).max(view.last);
+    view.offers = back::offers(app, &spot.session);
     app.thread.views.insert(spot.clone(), view);
     if first {
         // it may be opened while a message is written
@@ -345,11 +366,13 @@ impl Place for Thread {
             // the search is of the conversation left behind: it closes with it
             Change::Desk(desk::Change::Shown) => {
                 let held = app.state.desk.held().to_vec();
+                back::leave(app, &held, tx);
                 app.thread.keep(&held);
                 for id in &held {
                     let spot = Spot::new(id, None);
                     if app.thread.view(&spot).is_none() {
                         follow(app, &spot, 0);
+                        back::come_back(app, &spot, tx);
                     }
                 }
             }
@@ -365,7 +388,14 @@ impl Place for Thread {
                     if follow(app, &spot, *from) && !looking {
                         tx.scroll_to_bottom(spot.list());
                     }
+                    back::find_place(app, &spot, tx);
                     find::settle(app, &spot, tx);
+                }
+            }
+            Change::Store(store::Change::Session(_) | store::Change::Sessions) => {
+                let other: Vec<Spot> = app.thread.views.iter().filter(|(spot, view)| view.offers != back::offers(app, &spot.session)).map(|(spot, _)| spot.clone()).collect();
+                for spot in other {
+                    follow(app, &spot, 0);
                 }
             }
             Change::Store(store::Change::Writing(id)) => {

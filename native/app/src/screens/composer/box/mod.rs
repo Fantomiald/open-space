@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use atrium_core::protocol::{ImageUpload, Session};
 use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::state::thread::dictation::with_dictated;
-use atrium_core::state::{Change, desk, store, teams};
+use atrium_core::state::{Change, desk, rewind, store, teams};
 use rune::{Cx, El, TextEdit, Tx, col, el};
 
 use crate::screens::composer::dictation;
@@ -204,6 +204,20 @@ fn open(app: &mut Atrium, id: &str) {
     }
 }
 
+/// The draft of `id` was written by a rewind or its undo: its field shows it, with the files that came back.
+fn read_again(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let words = app.state.store.drafts().read(id).to_owned();
+    write(app, id, &words, tx);
+    let attached = app.state.rewind.take_files(id);
+    if !attached.is_empty() {
+        files::add(app, id, attached.into_iter().map(files::From::Server).collect(), tx);
+    }
+    // not when the user has gone to another one meanwhile
+    if app.state.opened() == Some(id) {
+        focus(app, id, tx);
+    }
+}
+
 fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
@@ -250,6 +264,7 @@ impl Place for MessageBox {
             Change::Store(store::Change::Server) if app.state.gone() => send::give_back(app, None, tx),
             Change::Store(store::Change::Server) => send::again(app),
             Change::Desk(desk::Change::Shown) => follow(app, tx),
+            Change::Rewind(rewind::Change::Field(id)) => read_again(app, id, tx),
             _ => {}
         }
     }
