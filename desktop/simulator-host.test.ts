@@ -19,7 +19,9 @@ test('the process of the simulators gets enough for xcrun and none of the userâ€
 test('serves a deviceâ€™s picture, size, input and elements alone, behind an address nobody knows, until its stdin closes', { skip, timeout: 30_000 }, async (t) => {
   const child = spawn(process.execPath, [HOST], { stdio: ['pipe', 'pipe', 'inherit'] });
   t.after(() => child.kill('SIGKILL'));
-  const [line] = await once(createInterface({ input: child.stdout }), 'line') as [string];
+  // 'close' comes after the output is read, so an address printed just before the end still wins
+  const ended = once(child, 'close').then(([code, signal]) => assert.fail(`the host ended before its address, exit ${code ?? signal}`));
+  const [line] = await Promise.race([once(createInterface({ input: child.stdout }), 'line'), ended]) as [string];
   const { address } = JSON.parse(line) as { address: string };
   assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{48}$/);
   const udid = '00000000-0000-0000-0000-000000000000';
