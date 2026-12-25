@@ -106,6 +106,8 @@ pub struct Sessions {
     /// the lines in sight
     seen: Range<usize>,
     seen_resting: Range<usize>,
+    /// how far down the list is
+    scrolled: f32,
     /// while its edge is dragged
     width: Option<f32>,
 }
@@ -445,6 +447,10 @@ fn make(app: &mut Atrium, tx: &mut Tx) {
     // a run is one line, whichever of its agents is opened
     let cursor = app.sessions.cursor.as_deref().and_then(|id| session(app, id)).map(key_of);
     let list = &mut app.sessions;
+    // what a new first line pushes down is held still where it is read, but not at the top: the line would come unseen
+    if list.scrolled <= 0.0 && list.lines.first().map(|line| &line.key) != lines.first().map(|line| &line.key) {
+        tx.scroll_to_instant("list-body", 0.0, 0.0);
+    }
     (list.lines, list.resting, list.places) = (lines, resting, places);
     if let Some(cursor) = cursor {
         list.cursor = Some(cursor);

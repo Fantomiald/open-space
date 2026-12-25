@@ -357,7 +357,6 @@ fn the_same_four_steps_are_made_by_the_keys_alone() {
     desk.tab_to(":edge-label:m1>m2");
     desk.mods(Key::Function(10), Mods { shift: true, ..Mods::default() });
     assert!(desk.says("Insert here"), "{}", desk.tree());
-    desk.key(Key::Down);
     desk.key(Key::Enter);
     desk.tab_to("-one-off");
     desk.key(Key::Enter);

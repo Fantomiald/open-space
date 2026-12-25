@@ -639,3 +639,27 @@ fn a_section_made_from_a_session_shows_the_list_its_name_is_written_in() {
     });
     assert!(!served.window.rt.state.state.desk.ui().list_hidden);
 }
+
+#[test]
+fn what_comes_first_is_seen_from_the_top_of_the_list_and_moves_nothing_further_down() {
+    let mut served = Served::new(many(60), json!({}));
+    let frames = |served: &mut Served| {
+        for _ in 0..60 {
+            served.window.rt.frame(1.0 / 60.0);
+        }
+    };
+    told(&mut served, "5", 9_995, json!({ "unread": true }));
+    frames(&mut served);
+    let top = |served: &Served, key: &str| served.window.rt.presented(key).map(|(rect, _)| rect[1]);
+    let body = top(&served, "list-body").expect("the list");
+    assert!(top(&served, "5").is_some_and(|y| y >= body - 0.5), "the row is above what is seen: {:?} < {body}", top(&served, "5"));
+
+    let (x, y) = served.middle("list-body");
+    served.window.rt.wheel(x, y, -600.0);
+    frames(&mut served);
+    let before = top(&served, "15").expect("a row in sight");
+    told(&mut served, "40", 9_960, json!({ "unread": true }));
+    frames(&mut served);
+    let after = top(&served, "15").expect("still in sight");
+    assert!((before - after).abs() < 1.0, "what is read does not move: {before}, {after}");
+}

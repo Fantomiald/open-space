@@ -6,7 +6,7 @@ use atrium_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolv
 use atrium_core::state::layout::below::{Below, HiddenRow, below_of};
 use atrium_core::state::list::list_groups::{ListSort, Need};
 use atrium_core::words::t;
-use rune::{Cursor, Cx, El, FocusGroupAxis, GrowthSpec, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, FocusGroupAxis, GrowthSpec, ScrollPos, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use serde_json::{Value, json};
 
@@ -58,7 +58,17 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
             app.sessions.seen = rows.overlapping;
             changed
         });
-    scroller = scroller.child(col().key("list-body").w_full().grow(1.0).min_h(0.0).pb(12.0).scroll(ScrollSpec { stick_bottom: false }).child(lines));
+    scroller = scroller.child(
+        col()
+            .key("list-body")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .pb(12.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .on_scroll_offset_state(|app: &mut Atrium, at: ScrollPos, _: &mut Tx| app.sessions.scrolled = at.offset[1])
+            .child(lines),
+    );
     if let Some(below) = below(app) {
         scroller = scroller.child(below_pill(app, below));
     }
