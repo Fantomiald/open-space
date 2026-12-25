@@ -1504,6 +1504,7 @@ pub static EN: ServerDictionary = ServerDictionary {
     },
     simulator: Simulator {
         failed: |why| format!("Simulator: {why}"),
+        needs_node: "The simulator needs Node.js 20 or newer on this computer: install it, then start the device again. The rest of Atrium works without it.",
         none: "No simulator is running in this session: start one with action \"start\".",
         no_device: "No device with that name or udid: action \"devices\" lists them. If there is none, the user adds one in Xcode or Android Studio.",
         taken: |name| format!("{name} is used by another session: pick another device."),

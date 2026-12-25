@@ -1602,6 +1602,7 @@ pub struct TriggersMcpResult {
 
 pub struct Simulator {
     pub failed: fn(&str) -> String,
+    pub needs_node: &'static str,
     pub none: &'static str,
     pub no_device: &'static str,
     pub taken: fn(&str) -> String,
