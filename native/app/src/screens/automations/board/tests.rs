@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::clock::DAY;
 use super::{Automations, Editing, View, editing};
+use crate::testing::inks;
 use crate::{Atrium, Place};
 
 fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
@@ -450,4 +451,14 @@ fn the_rows_wear_their_points_of_light() {
     assert!(!page.there(&light(HOOK)), "one of a mod has the mod's own mark");
     page.triggers(&[], &[], json!({}));
     assert!(page.there("auto-empty-halo") && page.there("auto-first"));
+}
+
+/// Its icon alone is dimmed.
+#[test]
+fn a_paused_automation_is_written_in_the_muted_colour() {
+    let page = Page::open(|_| vec![]);
+    let c = page.rt.state.look.theme.colors;
+    assert!(inks(&page.rt, "Nightly").contains(&(c.text, 1.0)));
+    assert_eq!(inks(&page.rt, "Checks"), [(c.text_muted, 1.0)]);
+    assert!(page.rt.elements().iter().any(|one| one.opacity == 0.5), "its tile");
 }

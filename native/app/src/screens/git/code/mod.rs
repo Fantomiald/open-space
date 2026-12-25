@@ -260,7 +260,7 @@ fn head(app: &Atrium, id: &str, open: &OpenFile, found: Option<(&[GitFile], Opti
     let file = found.and_then(|(files, at)| files.get(at?));
     let back = icon_button("code-back", words.back, icons::back()).help(format!("{} (Esc)", words.back)).on_press(on(close));
     let mut head = row().w_full().min_h(44.0).px(12.0).py(sizes::SPACE_2).gap(sizes::SPACE_2).items_center().border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border);
-    head = head.child(back.build(theme)).child(file_path(&open.path, theme)).children(file.map(|file| file_counts(file, theme))).child(el().grow(1.0));
+    head = head.child(back.build(theme)).child(file_path(&open.path, &theme.colors)).children(file.map(|file| file_counts(file, &theme.colors))).child(el().grow(1.0));
     let alone = match &open.source {
         Source::Range(GitRange::Since { .. }) => Some(true),
         Source::Range(GitRange::Branch) => Some(false),

@@ -105,7 +105,7 @@ impl Segmented {
             body = body.children(choice.icon.map(|icon| icons::sized(icon, sizes::ICON_SM).color(ink).group_color(hover)));
             body = body.child(text(choice.name.clone()).key("words").font(sizes::LABEL).color(ink).group_color(hover).truncate().shrink().a11y_hidden());
             if let Some((count, warns)) = choice.count {
-                let ink = if warns { c.permission } else { c.text_faint };
+                let ink = if warns { c.permission } else { c.text_muted };
                 body = body.child(digits(text(count).font(sizes::CAPTION)).color(ink));
             }
             body = match choice.help {

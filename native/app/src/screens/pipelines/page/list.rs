@@ -162,21 +162,21 @@ fn pipeline_row(app: &Atrium, team: &Team, last: Option<&TeamRun>, on: bool, cx:
     let key = format!("pipe-{}", team.id);
     let counts = live_counts(&team.id, &app.state.teams.pipelines().runs, app.state.sessions(), app.state.store.seen());
     let live = (counts.live > 0).then_some(match (counts.failed, counts.asking) {
-        (0, 0) => (words.pipes.live, c.working),
-        (0, _) => (words.pipes.live, c.permission),
-        _ => (words.pipes.failed, c.error),
+        (0, 0) => (words.pipes.live, c.working, c.working_soft),
+        (0, _) => (words.pipes.live, c.permission, c.permission_soft),
+        _ => (words.pipes.failed, c.error, c.error_soft),
     });
     let ago = last.map(|run| (app.pipelines.now - run.at) as i64);
     let ink = if on { c.text } else { c.text_secondary };
     let name = shown::scrolling_name(&format!("{key}-name"), &team.input.name, sizes::STRONG, ink, app.pipelines.hovered.as_ref() == Some(&team.id), cx);
     let time = ago.map(|ago| text(format::age(&Words, ago)).font(sizes::SMALL).color(c.text_muted).help(format::ago(&Words, ago)));
     let title = row().w_full().gap(8.0).items_center().child(row().shrink().min_w(0.0).child(name));
-    let title = title.children(live.map(|(words, tone)| badge(words, tone))).child(el().grow(1.0)).children(time);
+    let title = title.children(live.map(|(words, tone, soft)| badge(words, tone, soft))).child(el().grow(1.0)).children(time);
     let note = (!team.input.note.is_empty()).then(|| text(team.input.note.clone()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).wrap().max_lines(2).w_full());
     let agents = (words.list.agents)(team.input.members.iter().filter(|member| member.script.is_none()).count() as f64);
     let meta = row().w_full().pt(4.0).gap(8.0).items_center().child(heads(app, team, &key));
     let meta = meta.child(text(agents.clone()).font(sizes::SMALL).color(c.text_muted).truncate().shrink());
-    let said = [Some(team.input.name.clone()), live.map(|(words, _)| words.to_owned()), ago.map(|ago| format::ago(&Words, ago)), Some(team.input.note.clone()), Some(agents)];
+    let said = [Some(team.input.name.clone()), live.map(|(words, ..)| words.to_owned()), ago.map(|ago| format::ago(&Words, ago)), Some(team.input.note.clone()), Some(agents)];
     let said = said.into_iter().flatten().filter(|each| !each.is_empty()).collect::<Vec<_>>().join(", ");
     let body = line(key.clone(), on, c).child(title.a11y_hidden()).children(note.map(El::a11y_hidden)).child(meta.a11y_hidden());
     let id = team.id.clone();
@@ -201,9 +201,9 @@ fn heads(app: &Atrium, team: &Team, key: &str) -> El {
     row().gap(2.0).items_center().children(people.filter(|(name, _)| !name.is_empty()).take(6).map(face))
 }
 
-fn badge(words: &str, tone: Color) -> El {
+fn badge(words: &str, tone: Color, soft: Color) -> El {
     let dot = el().size(5.0, 5.0).radius(2.5).fill(tone);
-    let body = row().h(sizes::HEIGHT_TAG).px(6.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).fill(tone.alpha(0.16)).child(dot);
+    let body = row().h(sizes::HEIGHT_TAG).px(6.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).fill(soft).child(dot);
     body.child(text(words.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM)).color(tone))
 }
 

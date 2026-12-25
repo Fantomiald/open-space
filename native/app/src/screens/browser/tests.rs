@@ -1,6 +1,7 @@
 use super::screen::{Seat, Spot, modifiers, named};
 use super::*;
 use crate::app as app_of;
+use crate::testing::inks;
 use atrium_core::Part;
 use atrium_core::net::link::News;
 use atrium_core::protocol;
@@ -1080,4 +1081,21 @@ fn a_real_browser_streams_for_a_minute() {
     let step = figures("drawing a new picture", steps);
     figures("from the page's drawing to the window's", ages);
     assert!(step < 50.0, "a frame took {step} ms");
+}
+
+/// Neither chosen nor pointed at, a name is muted; one whose browser does not run stays so under the pointer.
+#[test]
+fn a_browser_that_does_not_run_is_named_in_the_muted_colour() {
+    let (mut rt, _fake) = floats();
+    says(&mut rt, runs("a", 2, "https://made.up/test", json!({})));
+    let c = rt.state.look.theme.colors;
+    let words = &t().session.browser;
+    assert_eq!(inks(&rt, words.own), [(c.text, 1.0)], "the one shown");
+    assert_eq!(inks(&rt, &(words.tester)(2.0)), [(c.text_muted, 1.0)]);
+    tap(&mut rt, "pip-lane-a-2");
+    says(&mut rt, json!({ "t": "browser", "sessionId": "a", "lane": 0, "browser": null }));
+    let [x, y, w, h] = rt.presented("pip-lane-a-0").expect("its own").0;
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    settled(&mut rt);
+    assert_eq!(inks(&rt, words.own), [(c.text_muted, 1.0)], "closed");
 }

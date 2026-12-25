@@ -74,7 +74,7 @@ fn point(app: &Atrium, id: &str, url: &str, point: &ReviewPoint) -> El {
     let said = written(app, &draft, &point.text);
     let place = (!point.path.is_empty()).then(|| {
         let look = row().key(format!("pr-place-{}", point.id)).w_full().gap(sizes::SPACE_2).items_center().cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus);
-        let look = look.child(file_path(&point.path, theme)).children(point.line.map(|line| quiet(line.to_string(), theme)));
+        let look = look.child(file_path(&point.path, &theme.colors)).children(point.line.map(|line| quiet(line.to_string(), theme)));
         let file = OpenFile { root: String::new(), path: point.path.clone(), source: Source::Pr(url.to_owned()), line: point.line };
         let whose = id.to_owned();
         let press = move |app: &mut Atrium, _: &mut Tx| app.state.git.open_file(&whose, Some(file.clone()));

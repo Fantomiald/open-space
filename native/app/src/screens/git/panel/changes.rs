@@ -171,16 +171,17 @@ fn file_row(app: &Atrium, id: &str, of: &str, root: &str, file: &GitFile, source
         let change = move |app: &mut Atrium, on, _: &mut Tx| app.state.git.tick(&whose, &key, on);
         line = line.child(tick(format!("git-tick-{path}"), ticked, (words.tick)(path), conflict, theme, change));
     }
-    let faint = if ticks && !ticked { 0.55 } else { 1.0 };
+    // left out, all its words step back
+    let ink = if ticks && !ticked { c.quiet() } else { *c };
     let who = file.by.as_ref().map(|by| {
-        let name = text(by.clone()).font(TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR).lh(sizes::TEXT_2XS * 1.7)).color(c.text_secondary).truncate();
+        let name = text(by.clone()).font(TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR).lh(sizes::TEXT_2XS * 1.7)).color(ink.text_secondary).truncate();
         row().px(7.0).radius(sizes::RADIUS_SM).fill(c.tint_2).max_w(120.0).help((words.by)(by)).child(name)
     });
-    let look = row().key(format!("git-open-{path}")).grow(1.0).min_w(0.0).py(6.0).gap(sizes::SPACE_2).items_center().opacity(faint).cursor(Cursor::Pointer);
-    let look = look.focus_ring(2.0, 0.0, c.focus).child(file_path(path, theme)).children(who);
+    let look = row().key(format!("git-open-{path}")).grow(1.0).min_w(0.0).py(6.0).gap(sizes::SPACE_2).items_center().cursor(Cursor::Pointer);
+    let look = look.focus_ring(2.0, 0.0, c.focus).child(file_path(path, &ink)).children(who);
     let (whose, file_open) = (id.to_owned(), OpenFile { root: root.to_owned(), path: path.clone(), source: source.clone(), line: None });
     let press = move |app: &mut Atrium, _: &mut Tx| app.state.git.open_file(&whose, Some(file_open.clone()));
-    line = line.child(headless::Button::new(look).label((words.open_file)(path)).on_press(press).build()).child(file_counts(file, theme).opacity(faint));
+    line = line.child(headless::Button::new(look).label((words.open_file)(path)).on_press(press).build()).child(file_counts(file, &ink));
     if ticks && !conflict {
         let key = format!("git-undo-{path}");
         let asked = app.git_panel.sure.as_ref().is_some_and(|sure| sure.key == key);
@@ -266,7 +267,7 @@ pub(super) fn outside(app: &Atrium, files: &[String]) -> Option<El> {
     let words = &t().git.work;
     (!files.is_empty()).then(|| {
         fold(app, "git-fold-outside", words.outside, Some((words.count)(files.len() as f64)), false, || {
-            let lines = files.iter().map(|file| row().w_full().min_h(32.0).items_center().role("listitem").child(file_path(&home_relative(file), theme)));
+            let lines = files.iter().map(|file| row().w_full().min_h(32.0).items_center().role("listitem").child(file_path(&home_relative(file), &theme.colors)));
             col().w_full().py(sizes::SPACE_1).role("list").children(lines.collect::<Vec<_>>())
         })
     })
@@ -275,5 +276,5 @@ pub(super) fn outside(app: &Atrium, files: &[String]) -> Option<El> {
 /// Who wrote what is under review, for the step beside this one.
 pub(super) fn from(path: &str, line: Option<u64>, app: &Atrium) -> El {
     let theme = &app.look.theme;
-    row().w_full().gap(6.0).items_center().child(file_path(path, theme)).children(line.map(|line| quiet(line.to_string(), theme)))
+    row().w_full().gap(6.0).items_center().child(file_path(path, &theme.colors)).children(line.map(|line| quiet(line.to_string(), theme)))
 }

@@ -13,6 +13,7 @@ use rune_kit::headless::node_graph::{PortEndpoint, node_el_key};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::testing::inks;
 
 const SIZE: (f32, f32) = (1200.0, 900.0);
 const T: &str = "team00000001";
@@ -1019,4 +1020,25 @@ fn the_keys_of_a_field_of_the_page_stay_its_own() {
     assert!(desk.focused().is_empty() && desk.board().ui.open.is_some(), "{}", desk.focused());
     desk.cmd("z", false);
     assert_ne!(desk.draft(), &moved, "out of the field they are the editor's again");
+}
+
+/// The step that waits and the one held back are named in the muted colour; their icons alone are dimmed, as is the mark
+/// of the wait.
+#[test]
+fn a_step_that_waits_is_named_in_the_muted_colour() {
+    let gated = with(member("b", &["c"]), json!({ "wait": { "kind": "you" } }));
+    let members = [member("a", &[]), gated, member("c", &[]), member("d", &["a"])];
+    let mut run = a_run("waiting", json!({}));
+    run["members"].as_array_mut().unwrap().push(json!({ "memberId": "d", "step": "waiting" }));
+    let desk = Desk::new(RUN, &[teams(&members, &[run])]);
+    let c = desk.rt.state.look.theme.colors;
+    assert_eq!(inks(&desk.rt, "Agent c"), [(c.text, 1.0)], "at work");
+    for (name, why) in [("Agent b", "waits"), ("Agent d", "held back by the KO")] {
+        assert_eq!(inks(&desk.rt, name), [(c.text_muted, 1.0)], "{why}");
+    }
+    assert_eq!(inks(&desk.rt, "Your go"), [(c.text_muted, 1.0)]);
+    let all = desk.rt.elements();
+    let gate = all.iter().find(|one| one.key.as_deref().is_some_and(|key| key == "gate:b")).expect("the wait");
+    assert!((gate.opacity - 0.55).abs() < 0.01, "{}", gate.opacity);
+    assert!(all.iter().any(|one| (one.opacity - 0.6).abs() < 0.01), "the faces");
 }

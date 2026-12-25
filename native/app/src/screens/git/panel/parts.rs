@@ -15,7 +15,7 @@ use rune_kit::headless;
 use crate::kit::shown::kbd;
 use crate::kit::{Button, Tone as Kind, digits, icon_button};
 use crate::screens::menus::{Action, Item, MenuItems, menu_under};
-use crate::theme::{Theme, sizes};
+use crate::theme::{Colors, Theme, sizes};
 use crate::{Atrium, icons};
 
 /// Says why an action failed; true when it did not.
@@ -60,8 +60,7 @@ pub fn note(words: &str, theme: &Theme) -> El {
 }
 
 /// "+12 −3", in two colours; `short`: "+11k −2k".
-pub fn line_counts(added: u64, removed: u64, short: bool, theme: &Theme) -> El {
-    let c = &theme.colors;
+pub fn line_counts(added: u64, removed: u64, short: bool, c: &Colors) -> El {
     let shown = |count: u64| if short { short_count(if locale() == "fr" { Locale::Fr } else { Locale::En }, count) } else { count.to_string() };
     let part = |words: String, ink: Color| digits(text(words).font(TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR).mono()).color(ink).a11y_hidden());
     row()
@@ -74,18 +73,16 @@ pub fn line_counts(added: u64, removed: u64, short: bool, theme: &Theme) -> El {
 }
 
 /// The lines a file gained and lost, or what happened to it when there are none to count.
-pub fn file_counts(file: &GitFile, theme: &Theme) -> El {
+pub fn file_counts(file: &GitFile, c: &Colors) -> El {
     if file.status != GitFileStatus::Conflict && !file.binary && file.added + file.removed > 0 {
-        return line_counts(file.added, file.removed, false, theme);
+        return line_counts(file.added, file.removed, false, c);
     }
     let words = t().git.work.status.get(file.status.as_str()).unwrap_or_default();
-    let words = quiet(words, theme);
-    if file.status == GitFileStatus::Conflict { words.color(theme.colors.error) } else { words }
+    text(words).font(sizes::SMALL).color(if file.status == GitFileStatus::Conflict { c.error } else { c.text_muted })
 }
 
 /// A path, its folder cut first.
-pub fn file_path(path: &str, theme: &Theme) -> El {
-    let c = &theme.colors;
+pub fn file_path(path: &str, c: &Colors) -> El {
     let (folder, name) = split_path(path);
     let font = sizes::SMALL.mono();
     let folder = (!folder.is_empty()).then(|| text(folder.to_owned()).font(font).color(c.text_muted).truncate().shrink().min_w(0.0));
@@ -403,8 +400,7 @@ pub fn notice(tone: Tone, title: &str, words: Option<String>, log: Option<String
 }
 
 /// Who, by the first letter of their name.
-pub fn face(login: &str, theme: &Theme) -> El {
-    let c = &theme.colors;
+pub fn face(login: &str, c: &Colors) -> El {
     let first = login.chars().next().map(|letter| letter.to_uppercase().collect::<String>()).unwrap_or_default();
     let first = text(first).font(TextStyle::new(9.0, sizes::SEMIBOLD)).color(c.text_secondary);
     row().size(16.0, 16.0).items_center().justify_center().radius(8.0).fill(c.tint_3).child(first).a11y_hidden()

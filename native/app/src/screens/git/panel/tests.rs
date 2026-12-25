@@ -11,6 +11,7 @@ use rune::{Cx, El, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
 use super::{GitPanel, count};
+use crate::testing::inks;
 use crate::{Atrium, Panel};
 
 fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
@@ -657,4 +658,18 @@ fn what_is_left_to_finish_is_under_the_steps() {
     bench.click("git-later");
     let session = bench.rt.state.state.sessions()[0].clone();
     assert!(bench.rt.state.state.list.is_put_off(&session));
+}
+
+/// A file left out steps back by the colour of its words, never by a dimming that no theme can make up for.
+#[test]
+fn a_file_left_out_is_written_in_the_muted_colour() {
+    let mut bench = Bench::on(vec![repo(json!({ "files": [file("src/a.ts", true), with(file("notes.md", false), json!({ "by": "Marc", "added": 8, "removed": 6 }))] }))]);
+    let c = bench.rt.state.look.theme.colors;
+    assert_eq!(inks(&bench.rt, "a.ts"), [(c.text, 1.0)]);
+    for words in ["notes.md", "Marc", "+8", "\u{2212}6"] {
+        assert_eq!(inks(&bench.rt, words), [(c.text_muted, 1.0)], "{words}");
+    }
+    bench.click("git-tick-notes.md");
+    assert_eq!(inks(&bench.rt, "notes.md"), [(c.text, 1.0)]);
+    assert_eq!(inks(&bench.rt, "+8"), [(c.reply, 1.0)]);
 }

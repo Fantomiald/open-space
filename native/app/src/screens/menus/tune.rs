@@ -387,7 +387,7 @@ fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
             let shown = part(shown, heat(&level, c).map_or(c.text_muted, |(color, _)| color));
             said = said.child(part(" · ".into(), c.text_muted)).child(if level == "max" { shimmering(shown, c) } else { shown });
         }
-        said = said.child(part(format!(" · {}", read::mode_name(tuning).to_lowercase()), c.text_faint));
+        said = said.child(part(format!(" · {}", read::mode_name(tuning).to_lowercase()), c.text_muted));
         body.px(8.0)
             .shrink()
             .min_w(0.0)

@@ -456,7 +456,7 @@ impl Scene<'_> {
         let named = !lead.name.is_empty();
         let name = if named { lead.name.as_str() } else { words.lead };
         let run = self.run.is_some();
-        let body = self.line(LEAD, name, cx).child(text(if named { words.lead } else { words.unnamed }).font(LINE).color(c.text_muted).truncate());
+        let body = self.line(LEAD, name, c.text, cx).child(text(if named { words.lead } else { words.unnamed }).font(LINE).color(c.text_muted).truncate());
         let face = if run {
             // in a run it is known for what it does
             session_face("face-lead", &lead.name, &[t().teams.list.lead], MarkSize::Md, false, None, self.theme())
@@ -481,11 +481,10 @@ impl Scene<'_> {
     }
 
     /// The name of a card, in the column of its words.
-    fn line(&self, id: &str, name: &str, cx: &Cx<Atrium>) -> El {
-        let c = &self.theme().colors;
+    fn line(&self, id: &str, name: &str, ink: Color, cx: &Cx<Atrium>) -> El {
         let font = if self.run.is_some() { TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(17.6) } else { NAME };
         let words = col().grow(1.0).min_w(0.0).justify_center().min_h(if self.run.is_some() { 28.0 } else { 36.0 });
-        words.child(scrolling_name(&format!("{}-name-{id}", self.board.key()), name, font, c.text, false, cx))
+        words.child(scrolling_name(&format!("{}-name-{id}", self.board.key()), name, font, ink, false, cx))
     }
 
     fn step(&self, member: &TeamMember, chosen: bool, cx: &Cx<Atrium>) -> El {
@@ -535,7 +534,7 @@ impl Scene<'_> {
                 role = if alone { role.child(marks) } else { role.child(el().grow(1.0)).child(marks) };
             }
         }
-        let mut body = self.line(&member.id, &member.name, cx);
+        let mut body = self.line(&member.id, &member.name, c.text, cx);
         if says {
             body = body.child(role);
         }
@@ -580,17 +579,15 @@ impl Scene<'_> {
         let step = live.map(|live| &live.step);
         let ko = live.is_some_and(is_ko);
         let started = step == Some(&MemberStep::Started) && !ko && held.is_empty();
-        let mut body = self.line(&member.id, &member.name, cx);
+        // it waits, or a KO holds it back: its name steps back, its face and its mark are dimmed
+        let back = !held.is_empty() || step == Some(&MemberStep::Waiting);
+        let mut body = self.line(&member.id, &member.name, if back { c.text_muted } else { c.text }, cx);
         if !facts.is_empty() {
             body = body.child(text(facts).font(LINE.lh(16.2)).color(c.text_muted).truncate());
         }
-        let mut head = self.head(self.face(&member.id, &member.name, member.agent.as_deref(), MarkSize::Md), body);
-        head = head.children(status.map(|status| pill(status, c)));
-        if !held.is_empty() {
-            head = head.opacity(0.6);
-        } else if step == Some(&MemberStep::Waiting) {
-            head = head.opacity(0.7);
-        }
+        let dimmed = |el: El| if back { el.opacity(0.6) } else { el };
+        let head = self.head(dimmed(self.face(&member.id, &member.name, member.agent.as_deref(), MarkSize::Md)), body);
+        let head = head.children(status.map(|status| dimmed(pill(status, c))));
         let shadow = if ko { Some(c.error.alpha(0.6)) } else { started.then(|| c.working.alpha(0.32)) };
         let mut ground = col().radius(sizes::RADIUS_LG).fill(if held.is_empty() { c.node } else { c.nav });
         ground = match shadow {
@@ -739,6 +736,9 @@ impl Scene<'_> {
             c.canvas
         };
         ring = ring.box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 3.0, color: halo, inset: false }).child(icons::sized(icon, 14.0).color(tone));
+        if waits {
+            ring = ring.opacity(0.55);
+        }
         if self.manages {
             let (key, id) = (self.board.id().to_owned(), member.id.clone());
             ring = ring
@@ -901,13 +901,14 @@ pub fn model_badge(model: &str, small: bool, theme: &Theme) -> El {
         "fable" => Some(c.accent),
         _ => None,
     };
-    badge(label, color, small, c)
+    badge(label, color.map(|color| (color, 0.16)), small, c)
 }
 
-fn badge(label: &str, color: Option<Color>, small: bool, c: &Colors) -> El {
+/// `tone`: its colour, and how much of it is under the words.
+fn badge(label: &str, tone: Option<(Color, f32)>, small: bool, c: &Colors) -> El {
     let (font, pad) = if small { (TINY.lh(18.0), 6.0) } else { (LINE, 8.0) };
     let plain = if small { (c.tint_2, c.text_secondary) } else { (c.canvas, c.text_muted) };
-    let (ground, ink) = color.map_or(plain, |color| (color.alpha(0.16), color));
+    let (ground, ink) = tone.map_or(plain, |(color, share)| (color.alpha(share), color));
     row()
         .px(pad)
         .radius(sizes::RADIUS_SM)
@@ -929,5 +930,5 @@ fn provider_badge(app: &Atrium, provider: &str, model: &str) -> El {
         "opencode" => c.opencode,
         _ => c.custom_agent,
     };
-    badge(&if model.is_empty() { name } else { format!("{name} · {model}") }, Some(color), true, c)
+    badge(&if model.is_empty() { name } else { format!("{name} · {model}") }, Some((color, 0.12)), true, c)
 }

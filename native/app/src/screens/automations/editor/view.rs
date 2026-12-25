@@ -351,7 +351,7 @@ impl Form<'_> {
             let said = if said.is_empty() { "-".to_owned() } else { said };
             let mut words = col().min_w(0.0).gap(1.0).child(text(title).font(MEDIUM).color(c.text).truncate());
             if !narrow {
-                words = words.grow(1.0).child(text(said.clone()).key("words").font(sizes::CAPTION).color(c.text_faint).truncate());
+                words = words.grow(1.0).child(text(said.clone()).key("words").font(sizes::CAPTION).color(c.text_muted).truncate());
             }
             let body = row().key(format!("auto-step-{}", part.id())).min_h(if narrow { 36.0 } else { 44.0 }).px(8.0).py(6.0).gap(10.0).items_center();
             let body = if narrow { body } else { body.w_full() };

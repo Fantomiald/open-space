@@ -98,15 +98,16 @@ fn answer(app: &Atrium, id: &str, detail: &PrDetail, thread: &PrThread) -> El {
 pub(super) fn thread_card(app: &Atrium, id: &str, detail: &PrDetail, thread: &PrThread) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
+    // settled, all that was said steps back
+    let ink = if thread.resolved { c.quiet() } else { *c };
     let said = thread.comments.iter().enumerate().map(|(at, comment)| {
-        let who = if comment.bot { icons::sized(icons::agent(), sizes::ICON_SM).color(c.text_muted) } else { face(&comment.author, theme) };
-        let name = text(comment.author.clone()).font(sizes::LABEL).color(c.text_secondary);
+        let who = if comment.bot { icons::sized(icons::agent(), sizes::ICON_SM).color(c.text_muted) } else { face(&comment.author, &ink) };
+        let name = text(comment.author.clone()).font(sizes::LABEL).color(ink.text_secondary);
         let settled = (at == 0 && thread.resolved).then(|| quiet(t().git.code.settled, theme));
         let head = row().w_full().gap(6.0).items_center().child(who).child(name).children(settled);
-        col().w_full().gap(2.0).child(head).child(Prose::new(&format!("code-said-{id}-{}", comment.id), &comment.body).build(app))
+        col().w_full().gap(2.0).child(head).child(Prose::new(&format!("code-said-{id}-{}", comment.id), &comment.body).colors(ink).build(app))
     });
     let can_answer = is_live(detail) && !thread.resolved && find(app, id).is_some_and(|session| can(&app.state.store, "prAct", session.machine.as_deref()));
     let card = col().key(format!("code-thread-{}", thread.id)).w_full().px(12.0).py(8.0).gap(8.0).radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line);
-    let card = card.children(said.collect::<Vec<_>>()).children(can_answer.then(|| answer(app, id, detail, thread)));
-    if thread.resolved { card.opacity(0.65) } else { card }
+    card.children(said.collect::<Vec<_>>()).children(can_answer.then(|| answer(app, id, detail, thread)))
 }

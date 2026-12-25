@@ -500,8 +500,7 @@ fn line(board: &Board, trigger: &Trigger, on: bool, roomy: bool, manages: bool) 
         Some(_) => Some(c.working),
         None => board.script(id).map(|_| c.working),
     };
-    let faded = |el: El| if input.enabled { el } else { el.opacity(0.5) };
-    let ink = if input.enabled { c.text } else { c.text_secondary };
+    let ink = if input.enabled { c.text } else { c.text_muted };
     let (icon, starts) = starts(board, trigger);
     let schedule = board.clock.schedule(input);
     let (next, next_said) = next(board, trigger, roomy);
@@ -516,12 +515,13 @@ fn line(board: &Board, trigger: &Trigger, on: bool, roomy: bool, manages: bool) 
         .items_center()
         .child(icons::sized(icon, sizes::ICON_XS).color(c.text_muted))
         .child(text(starts.clone()).font(sizes::SMALL).color(c.text_muted).truncate().shrink());
-    let named = col().grow(1.2).flex_basis(0.0).min_w(if roomy { 144.0 } else { 0.0 }).gap(1.0).child(faded(row().w_full().child(name))).child(starts_line);
+    let named = col().grow(1.2).flex_basis(0.0).min_w(if roomy { 144.0 } else { 0.0 }).gap(1.0).child(row().w_full().child(name)).child(starts_line);
 
     let mut body = row().w_full().min_h(50.0).pl(10.0).pr(12.0).gap(14.0).items_center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer);
     body = if on { body.fill(c.tint_2).current(Current::True) } else { body.hover_fill(c.tint_1) };
     body = body.role("listitem").label([input.name.as_str(), &starts, &schedule, &next_said].into_iter().filter(|each| !each.is_empty()).collect::<Vec<_>>().join(", "));
-    body = body.child(faded(trigger_tile(board.app, trigger, 28.0, c.text_secondary, live))).child(named);
+    let tile = trigger_tile(board.app, trigger, 28.0, c.text_secondary, live);
+    body = body.child(if input.enabled { tile } else { tile.opacity(0.5) }).child(named);
     if roomy {
         let when = text(schedule.clone()).font(sizes::SMALL).color(c.text_secondary).truncate().shrink();
         let when = row().grow(1.0).flex_basis(0.0).min_w(128.0).gap(6.0).items_center().child(icons::sized(kind_icon(trigger), sizes::ICON_SM).color(c.text_muted)).child(when);

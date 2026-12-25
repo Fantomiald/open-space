@@ -632,7 +632,7 @@ fn status(app: &Atrium, on: &On, title: &str, more: &str) -> El {
     let more = (!more.is_empty()).then(|| parts::quiet(more, theme).truncate().shrink().min_w(0.0).help(more.to_owned()));
     let said = row().grow(1.0).min_w(0.0).gap(sizes::SPACE_2).items_center().role("status").live_region(LiveRegion::Polite).child(title).children(more);
     let (added, removed) = counts_of(on.place.repo.iter().flat_map(|repo| &repo.files).filter(|file| file.mine));
-    let counts = (on.flow.step == Step::Changes && added + removed > 0).then(|| parts::line_counts(added, removed, false, theme));
+    let counts = (on.flow.step == Step::Changes && added + removed > 0).then(|| parts::line_counts(added, removed, false, &theme.colors));
     let id = on.session.id.clone();
     let again = icon_button("git-refresh", t().git.refresh, icons::refresh()).on_press(move |app: &mut Atrium, tx: &mut Tx| refresh(app, &id, tx)).build(theme);
     row().w_full().min_h(52.0).pt(sizes::SPACE_2).pl(32.0).gap(sizes::SPACE_2).items_center().child(said).children(counts).child(again)

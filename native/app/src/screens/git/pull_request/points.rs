@@ -43,7 +43,7 @@ fn from(app: &Atrium, thread: &PrThread) -> Option<El> {
     let place =
         if thread.path.is_empty() { words.general.to_owned() } else { (words.line)(thread.path.rsplit('/').next().unwrap_or_default(), thread.line.map(|line| line as f64)) };
     let outdated = if thread.outdated { format!(" ({})", words.outdated) } else { String::new() };
-    let who = if first.bot { icons::sized(icons::agent(), sizes::ICON_SM).color(c.text_muted) } else { face(&first.author, theme) };
+    let who = if first.bot { icons::sized(icons::agent(), sizes::ICON_SM).color(c.text_muted) } else { face(&first.author, c) };
     let small = |words: String, ink: Color| text(words).font(sizes::SMALL).color(ink);
     let said = small(format!("{}, {place}{outdated}", first.author), c.text_muted).truncate().shrink().min_w(0.0);
     let stranger = (!thread.trusted).then(|| small(words.stranger.to_owned(), c.permission));

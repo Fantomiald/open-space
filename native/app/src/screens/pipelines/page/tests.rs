@@ -11,6 +11,7 @@ use rune_kit::headless::node_graph::node_el_key;
 use serde_json::{Value, json};
 
 use super::{PipelinesPage, change, draft, undo};
+use crate::testing::inks;
 use crate::{Atrium, Place};
 
 fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
@@ -438,4 +439,14 @@ fn the_zoom_and_the_field_share_the_canvas_whatever_the_window() {
         page.key(Key::Enter, false);
         assert!(page.said().iter().any(|one| one.to_string().contains("Add a tester")), "the field does not answer at {size:?}");
     }
+}
+
+/// On the soft ground of its tone, against which every theme makes the tone readable.
+#[test]
+fn the_badge_of_a_pipeline_under_way_has_the_soft_ground_of_its_tone() {
+    let mut page = Page::open();
+    page.teams(&[team(ONE, "Release")], &[run("runlive00001", ONE, 900.0, json!({}))]);
+    let c = page.rt.state.look.theme.colors;
+    assert!(inks(&page.rt, t().teams.pipes.live).iter().all(|ink| *ink == (c.working, 1.0)));
+    assert!(page.rt.elements().iter().any(|one| one.fill == c.working_soft));
 }

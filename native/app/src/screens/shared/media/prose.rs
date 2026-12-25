@@ -50,11 +50,12 @@ pub struct Prose<'a> {
     marks: Vec<Mark>,
     note: bool,
     paths: bool,
+    colors: Option<Colors>,
 }
 
 impl<'a> Prose<'a> {
     pub fn new(key: &'a str, source: &'a str) -> Self {
-        Self { key, source, names: &[], writing: false, run_in: None, marks: vec![], note: false, paths: false }
+        Self { key, source, names: &[], writing: false, run_in: None, marks: vec![], note: false, paths: false, colors: None }
     }
 
     /// What "@" can name here besides the sessions.
@@ -90,6 +91,12 @@ impl<'a> Prose<'a> {
     /// The files written after an "@" show as such: a message the user wrote.
     pub fn paths(mut self, paths: bool) -> Self {
         self.paths = paths;
+        self
+    }
+
+    /// Other colours than the theme's own.
+    pub fn colors(mut self, colors: Colors) -> Self {
+        self.colors = Some(colors);
         self
     }
 
@@ -541,7 +548,7 @@ struct Draw<'a> {
 
 impl Draw<'_> {
     fn colors(&self) -> &Colors {
-        &self.app.look.theme.colors
+        self.prose.colors.as_ref().unwrap_or(&self.app.look.theme.colors)
     }
 
     fn blocks(&mut self, blocks: &[markdown::Block]) -> El {

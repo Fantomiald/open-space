@@ -110,18 +110,16 @@ pub(super) fn lanes(app: &Atrium, session: &Session, live_only: bool) -> Vec<Lan
 /// A browser's name, pressed when it is the one shown.
 pub(super) fn lane_button(app: &Atrium, key: String, lane: &Lane, shown: bool, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
     let c = &app.look.theme.colors;
-    let ink = if shown { c.text } else { c.text_muted };
+    // one that does not run stays muted, shown or pointed at
+    let ink = if shown && lane.running { c.text } else { c.text_muted };
     let dot = (lane.live || lane.current).then(|| {
         let dot = el().size(6.0, 6.0).radius(3.0).fill(if lane.live { c.working } else { c.accent });
         if lane.live { dot.looping(rune::LoopSpec::opacity(1.4, 0.0, 0.3, 1.0)) } else { dot }
     });
-    let name = text(lane.name.clone()).font(sizes::LABEL).color(ink).group_color(c.text).nowrap();
+    let name = text(lane.name.clone()).font(sizes::LABEL).color(ink).group_color(if lane.running { c.text } else { ink }).nowrap();
     let mut body = row().key(key).h(sizes::HEIGHT_SMALL).px(8.0).gap(4.0).items_center().radius(sizes::RADIUS_MD);
     body = body.hover_group().cursor(Cursor::Pointer).focus_ring(2.0, 0.0, c.focus).children(dot).child(name);
     body = if shown { body.fill(c.field).border(1.0, c.line) } else { body.hover_fill(c.field) };
-    if !lane.running {
-        body = body.opacity(0.6);
-    }
     let mut button = headless::Button::new(body).label(lane.name.clone()).on_press(press);
     if let Some(title) = &lane.title {
         button = button.description(title.clone());

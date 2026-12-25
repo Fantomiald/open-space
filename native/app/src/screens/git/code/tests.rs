@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::comments::KEPT;
 use crate::screens::git::panel::{GitPanel, beside};
+use crate::testing::inks;
 use crate::{Atrium, Panel};
 
 struct Bench {
@@ -855,4 +856,20 @@ fn five_thousand_lines_open_and_scroll_without_waiting() {
     println!("opened in {opened:?}, slowest frame {slowest:?}");
     assert!(opened.as_millis() <= 50, "opened in {opened:?}");
     assert!(slowest.as_millis() <= 50, "a frame of {slowest:?}");
+}
+
+/// What was said in it is muted, whatever it says; what is still open is not.
+#[test]
+fn a_settled_thread_is_written_in_the_muted_colour() {
+    let mut bench = Bench::on(&[billing()]);
+    bench.says(&pull_request(json!({}), json!({})));
+    whole_branch(&mut bench);
+    let c = bench.rt.state.look.theme.colors;
+    let mut names = inks(&bench.rt, "nadia");
+    names.sort_by(|a, b| a.0.r.total_cmp(&b.0.r));
+    assert_eq!(names, [(c.text_muted, 1.0), (c.text_secondary, 1.0)], "one settled, one open");
+    assert_eq!(inks(&bench.rt, t().git.code.settled), [(c.text_muted, 1.0)]);
+    let mut said = inks(&bench.rt, "Same here");
+    said.sort_by(|a, b| a.0.r.total_cmp(&b.0.r));
+    assert_eq!(said, [(c.text_muted, 1.0), (c.text, 1.0)]);
 }
