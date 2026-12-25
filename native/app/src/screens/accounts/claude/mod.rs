@@ -143,6 +143,12 @@ pub fn picker(app: &Atrium, picked: &str, pick: fn(&mut Atrium, &str, &mut Tx), 
     account_field(app, AccountField { key: "account-picker".into(), value: picked.to_owned(), inherit: None, heading }, pick, cx)
 }
 
+/// The button that signs an account in again, wherever that account cannot answer: `key`, of its element; `primary`: it is
+/// what is to be done there.
+pub fn sign_in_button(_: &Atrium, _account: &str, _key: &str, _primary: bool, _: &mut Cx<Atrium>) -> El {
+    el()
+}
+
 /// The mark of an account.
 pub fn badge(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
     read::find(app, id).map_or_else(el, |account| read::account_badge(account, 24.0, &app.look.theme))

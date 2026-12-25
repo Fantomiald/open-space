@@ -4,3 +4,4 @@ pub mod out;
 pub mod root;
 pub mod session;
 pub mod stack;
+pub mod tabs;
