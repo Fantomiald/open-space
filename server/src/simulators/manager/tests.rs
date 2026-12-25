@@ -964,7 +964,7 @@ async fn asks_for_the_end_of_a_film_once_and_forgets_it_when_the_device_goes_mea
 #[tokio::test]
 async fn tells_a_film_that_ends_on_its_own_and_ends_one_when_the_screen_changes() {
     local(async {
-        let s = setup_with(Options { hold_films: true, film_starts: 30, ..Options::default() }).await;
+        let s = setup_with(Options { hold_films: true, film_starts: 200, ..Options::default() }).await;
         let screen = |id: u8, width: u32, height: u32| format!("Screen ID: {id}\nScreen Type: Integrated\nPixel Size: {{{width}, {height}}}\n");
         s.mac.answers.borrow_mut().insert("io", ok(&(screen(1, 1206, 2622) + &screen(3, 2007, 2853))));
         s.start("s1", PRO).await;
@@ -980,6 +980,7 @@ async fn tells_a_film_that_ends_on_its_own_and_ends_one_when_the_screen_changes(
         settle(|| s.films.borrow().len() == 2).await;
         s.shown.say(json!({ "width": 1206, "height": 2622, "hingeDegrees": 0, "orientation": "portrait" }));
         starting.await.unwrap().unwrap();
+        settle(|| s.films.borrow()[1].stopped.get() == 1).await;
         assert_eq!(s.films.borrow()[1].stopped.get(), 1, "folded while it started");
         s.films.borrow()[1].end(false);
         settle(|| s.state("s1").film.is_none()).await;
