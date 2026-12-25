@@ -1,5 +1,6 @@
 //! The worktrees the user set up: the project's scripts, and finished ones cleaned once old enough.
 
+#[cfg(unix)]
 use shared::types::ProjectScripts;
 
 use super::*;
@@ -15,6 +16,7 @@ async fn garden_with(change: impl FnOnce(&Path, &mut WorktreeChoices)) -> Garden
     Garden { world, repo, server, id }
 }
 
+#[cfg(unix)]
 fn scripts(repo: &Path, setup: &str, archive: &str) -> shared::types::Record<ProjectScripts> {
     let scripts = ProjectScripts { setup: setup.to_owned(), archive: archive.to_owned() };
     [(repo.to_string_lossy().into_owned(), scripts)].into_iter().collect()

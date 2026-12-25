@@ -40,7 +40,7 @@ impl Awake {
         self.child = command.spawn().ok();
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn pid(&self) -> Option<u32> {
         self.child.as_ref().and_then(Child::id)
     }
