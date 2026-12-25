@@ -1,151 +1,240 @@
-//! The microphone. Spelling needs nothing here: a text field asks the system's checker with `.spellcheck(true)`.
+//! The microphone, as its samples come. Spelling needs nothing here: a text field asks the system's checker with
+//! `.spellcheck(true)`.
 
-use rune::{Recorder, RecorderConfig, RecorderError, RecorderState, Waker};
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use rune::{AudioInputStream, Waker};
 
 use crate::Place;
 
-/// The server resamples to this before it transcribes; five minutes then stay well under what it takes.
-const SAMPLE_RATE: u32 = 16_000;
+/// What the speech model hears (SPEECH_RATE, src/lib/microphone.ts).
+const SPEECH_RATE: u32 = 16_000;
+/// How long the samples wait to be read: a window out of sight draws late.
+const KEPT: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub struct Input;
 
 impl Place for Input {}
 
-/// Where a recording is.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Phase {
-    /// The system is asking the user for the microphone.
-    Asking,
-    Recording,
-    /// The microphone went away: `stop` gives what was heard until then.
-    Over,
+/// Why there is no microphone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trouble {
     Refused,
-    Failed(String),
+    Absent,
+    Failed,
 }
 
-/// A recording in progress: the microphone is closed when it is stopped or dropped.
-pub struct Recording(Recorder);
+/// An open microphone: it is closed once dropped.
+pub struct Microphone(AudioInputStream);
 
-impl Recording {
-    /// Opens the microphone. The first time, the system asks for it: `waker` is called at the answer, and at whatever
-    /// happens to the device afterwards.
-    pub fn start(waker: Option<Waker>) -> Self {
-        let config = RecorderConfig { sample_rate: SAMPLE_RATE, channels: 1, ..RecorderConfig::default() };
-        let recorder = Recorder::to_memory_with_config(config).expect("a rate and a channel every recorder takes");
-        if let Some(waker) = waker {
-            recorder.set_waker(waker);
-        }
-        recorder.start();
-        Self(recorder)
-    }
-
-    pub fn phase(&self) -> Phase {
-        match self.0.state() {
-            RecorderState::Recording | RecorderState::Paused => Phase::Recording,
-            RecorderState::Interrupted(_) | RecorderState::Stopped => Phase::Over,
-            RecorderState::Failed(why) => match self.0.error() {
-                Some(RecorderError::PermissionDenied(_)) => Phase::Refused,
-                _ => Phase::Failed(why),
-            },
-            _ => Phase::Asking,
-        }
-    }
-
-    /// How loud it is now, from 0 to 1, for the wave.
-    pub fn level(&self) -> f32 {
-        self.0.level().meter()
-    }
-
-    /// The sound as a WAV file, which the server's transcription takes.
-    pub fn stop(self) -> Result<Vec<u8>, String> {
-        self.0.stop()?.bytes.ok_or_else(|| "the recording is empty".to_owned())
-    }
-}
-
-impl Drop for Recording {
+impl Drop for Microphone {
     fn drop(&mut self) {
-        // after `stop` there is nothing left to cancel
-        self.0.cancel();
+        self.0.stop();
+    }
+}
+
+impl Microphone {
+    /// Opens the microphone. The first time, the system asks the user for it. `waker` is called at the
+    /// answer. Nobody waiting for it any more, the microphone is closed at once.
+    pub fn open(waker: Option<Waker>) -> Receiver<Result<Self, Trouble>> {
+        device::open(waker)
+    }
+
+    /// Samples a second.
+    pub fn rate(&self) -> u32 {
+        self.0.sample_rate()
+    }
+
+    /// What was heard since the last time, also once it is unplugged.
+    pub fn read(&self) -> Vec<f32> {
+        let mut heard = vec![0.0; self.0.available_samples()];
+        let read = self.0.try_read_samples(&mut heard);
+        heard.truncate(read);
+        heard
+    }
+
+    /// It was unplugged, or the system took it back.
+    pub fn lost(&self) -> bool {
+        !self.0.is_running()
+    }
+}
+
+#[cfg(not(test))]
+mod device {
+    use std::sync::mpsc::{Receiver, channel};
+
+    use rune::{AudioInputConfig, AudioInputError, AudioInputStream, MicPermission, Recorder, Waker};
+
+    use super::{KEPT, Microphone, SPEECH_RATE, Trouble};
+
+    pub fn open(waker: Option<Waker>) -> Receiver<Result<Microphone, Trouble>> {
+        let (answer, waiting) = channel();
+        // the stream does not ask for the microphone: without this, macOS gives a silence
+        Recorder::request_permission(move |permission| {
+            // a device takes a moment to open: never on the thread that draws
+            std::thread::spawn(move || {
+                let opened = if matches!(permission, MicPermission::Denied | MicPermission::Restricted) { Err(Trouble::Refused) } else { stream() };
+                if answer.send(opened).is_ok()
+                    && let Some(wake) = waker
+                {
+                    wake();
+                }
+            });
+        });
+        waiting
+    }
+
+    fn stream() -> Result<Microphone, Trouble> {
+        let config = AudioInputConfig::new(SPEECH_RATE, 1).buffer_duration(KEPT);
+        // drawn without a window, for a picture: no device is opened
+        let opened = if rune::media::video::playback_enabled() { AudioInputStream::open(config) } else { AudioInputStream::open_silent(config) };
+        opened.map(Microphone).map_err(|error| match error {
+            AudioInputError::PermissionDenied(_) => Trouble::Refused,
+            AudioInputError::DeviceNotFound(_) => Trouble::Absent,
+            _ => Trouble::Failed,
+        })
+    }
+}
+
+/// A made-up microphone: a test never opens the real one.
+#[cfg(test)]
+pub mod device {
+    use std::cell::RefCell;
+    use std::sync::mpsc::{Receiver, Sender, channel};
+
+    use rune::{AudioInputConfig, AudioInputFeeder, AudioInputStream, Waker};
+
+    use super::{KEPT, Microphone, SPEECH_RATE, Trouble};
+
+    #[derive(Default)]
+    struct MadeUp {
+        trouble: Option<Trouble>,
+        rate: Option<u32>,
+        /// the system is still asking the user
+        asking: bool,
+        asked: Vec<Sender<Result<Microphone, Trouble>>>,
+        opened: Vec<AudioInputFeeder>,
+    }
+
+    thread_local! {
+        static MADE_UP: RefCell<MadeUp> = RefCell::default();
+    }
+
+    /// The next ones do not open.
+    pub fn fails(trouble: Option<Trouble>) {
+        MADE_UP.with_borrow_mut(|made_up| made_up.trouble = trouble);
+    }
+
+    pub fn has_rate(rate: u32) {
+        MADE_UP.with_borrow_mut(|made_up| made_up.rate = Some(rate));
+    }
+
+    /// The system asks the user, until `answer`.
+    pub fn asks() {
+        MADE_UP.with_borrow_mut(|made_up| made_up.asking = true);
+    }
+
+    pub fn answer() {
+        MADE_UP.with_borrow_mut(|made_up| {
+            made_up.asking = false;
+            for asked in std::mem::take(&mut made_up.asked) {
+                let opened = made_up.stream();
+                let _ = asked.send(opened);
+            }
+        });
+    }
+
+    /// What speaks in each microphone opened since the start of the test, open or not.
+    pub fn opened() -> Vec<AudioInputFeeder> {
+        MADE_UP.with_borrow(|made_up| made_up.opened.clone())
+    }
+
+    pub fn any_open() -> bool {
+        opened().iter().any(AudioInputFeeder::is_active)
+    }
+
+    impl MadeUp {
+        fn stream(&mut self) -> Result<Microphone, Trouble> {
+            if let Some(trouble) = self.trouble {
+                return Err(trouble);
+            }
+            let config = AudioInputConfig::new(self.rate.unwrap_or(SPEECH_RATE), 1).buffer_duration(KEPT);
+            let (stream, feeder) = AudioInputStream::open_synthetic(config).expect("a rate every stream takes");
+            self.opened.push(feeder);
+            Ok(Microphone(stream))
+        }
+    }
+
+    pub fn open(_: Option<Waker>) -> Receiver<Result<Microphone, Trouble>> {
+        let (answer, waiting) = channel();
+        MADE_UP.with_borrow_mut(|made_up| {
+            if made_up.asking {
+                made_up.asked.push(answer);
+            } else {
+                let opened = made_up.stream();
+                let _ = answer.send(opened);
+            }
+        });
+        waiting
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use rune::{FakeMicrophone, MicPermission};
+    use super::{Microphone, Trouble, device};
 
-    use super::{Phase, Recording};
-    use crate::testing::{Window, nowhere};
-
-    /// A window on a made-up microphone: a test never opens the real one.
-    fn window(microphone: FakeMicrophone) -> Window {
-        microphone.install();
-        let (outbox, _news) = nowhere();
-        Window::new(outbox)
-    }
-
-    fn pass(window: &mut Window, seconds: f64) {
-        window.rt.frame(seconds);
-    }
-
-    /// Seconds of sound in a mono WAV of 16 bits (the made-up microphone keeps its own rate).
-    fn seconds(wav: &[u8]) -> f64 {
-        assert_eq!((&wav[..4], &wav[8..12]), (&b"RIFF"[..], &b"WAVE"[..]));
-        assert_eq!(u16::from_le_bytes([wav[22], wav[23]]), 1, "mono");
-        let rate = u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]);
-        (wav.len() - 44) as f64 / f64::from(2 * rate)
+    fn open() -> Result<Microphone, Trouble> {
+        Microphone::open(None).recv().expect("an answer")
     }
 
     #[test]
-    fn what_is_heard_comes_back_as_a_wav_and_the_microphone_is_closed() {
-        let mut window = window(FakeMicrophone::sine(440.0, 0.5));
-        let recording = Recording::start(None);
-        assert_eq!(recording.phase(), Phase::Recording);
-        // small enough for the server after five minutes
-        assert_eq!((recording.0.config().sample_rate, recording.0.config().channels), (16_000, 1));
-        pass(&mut window, 1.0);
-        assert!(recording.level() > 0.0);
-        let device = recording.0.clone();
-        let heard = recording.stop().expect("a sound");
-        assert!((seconds(&heard) - 1.0).abs() < 0.1, "{}", seconds(&heard));
-        assert!(!device.is_recording());
+    fn samples_are_read_as_they_come_at_the_rate_of_the_microphone() {
+        device::has_rate(48_000);
+        let microphone = open().expect("a microphone");
+        assert_eq!((microphone.rate(), microphone.read()), (48_000, vec![]));
+        let speaks = device::opened().pop().expect("opened");
+        speaks.push_samples(&[0.1, 0.2]);
+        speaks.push_samples(&[0.3]);
+        assert_eq!(microphone.read(), [0.1, 0.2, 0.3]);
+        assert_eq!(microphone.read(), [0.0; 0]);
     }
 
     #[test]
-    fn a_recording_given_up_closes_the_microphone() {
-        let _window = window(FakeMicrophone::default());
-        let recording = Recording::start(None);
-        let device = recording.0.clone();
-        drop(recording);
-        assert!(!device.is_recording());
-    }
-
-    #[test]
-    fn the_microphone_is_asked_for_at_the_first_recording() {
-        let _window = window(FakeMicrophone::default().permission(MicPermission::Undetermined).answers(MicPermission::Granted));
-        assert_eq!(rune::Recorder::permission(), MicPermission::Undetermined);
-        assert_eq!(Recording::start(None).phase(), Phase::Recording);
-        assert_eq!(rune::Recorder::permission(), MicPermission::Granted);
-    }
-
-    #[test]
-    fn a_refused_microphone_is_said_and_records_nothing() {
-        let undetermined = FakeMicrophone::default().permission(MicPermission::Undetermined).answers(MicPermission::Denied);
-        for microphone in [FakeMicrophone::default().permission(MicPermission::Denied), undetermined] {
-            let _window = window(microphone);
-            let recording = Recording::start(None);
-            assert_eq!(recording.phase(), Phase::Refused);
-            assert!(recording.stop().is_err());
+    fn a_minute_waits_to_be_read() {
+        let microphone = open().expect("a microphone");
+        let speaks = device::opened().pop().expect("opened");
+        for _ in 0..60 {
+            speaks.push_samples(&[0.1; 16_000]);
         }
+        assert_eq!(microphone.read().len(), 60 * 16_000);
     }
 
     #[test]
-    fn a_microphone_unplugged_in_the_middle_keeps_what_was_heard() {
-        let mut window = window(FakeMicrophone::default().unplug_after(0.5));
-        let recording = Recording::start(None);
-        pass(&mut window, 1.0);
-        assert_eq!(recording.phase(), Phase::Over);
-        let heard = recording.stop().expect("what was heard");
-        assert!((seconds(&heard) - 0.5).abs() < 0.1, "{}", seconds(&heard));
+    fn dropped_it_is_closed() {
+        let microphone = open().expect("a microphone");
+        assert!(device::any_open());
+        drop(microphone);
+        assert!(!device::any_open());
+    }
+
+    #[test]
+    fn nobody_waiting_for_it_any_more_it_is_not_left_open() {
+        device::asks();
+        drop(Microphone::open(None));
+        device::answer();
+        assert!(!device::any_open());
+    }
+
+    #[test]
+    fn unplugged_it_still_gives_what_it_heard() {
+        let microphone = open().expect("a microphone");
+        let speaks = device::opened().pop().expect("opened");
+        speaks.push_samples(&[0.1]);
+        assert!(!microphone.lost());
+        speaks.disconnect("unplugged");
+        assert!(microphone.lost());
+        assert_eq!(microphone.read(), [0.1]);
     }
 }

@@ -1,35 +1,46 @@
-//! The sound sent to the server, which transcribes it: `POST /transcribe` (server/http.ts).
+//! What dictation asks the server: the words of a piece of speech (`POST /transcribe`), and its model
+//! (`/dictation/model`, src/state/dictation-model.ts).
 
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use atrium_core::net::link::Link;
-use atrium_core::words::locale;
+use atrium_core::rules::dictation::{DictationModel, speech_type};
+use atrium_core::state::thread::dictation::Speech;
 use rune::Waker;
 use serde_json::Value;
 use ureq::Agent;
 
-/// Longer than the server gives its own tools (server/voice.ts), 60 s then 180 s.
-const ANSWER: Duration = Duration::from_secs(250);
+/// Longer than the server gives its own model (server/dictation.ts): 60 s to start, 120 s to hear.
+const HEARD: Duration = Duration::from_secs(200);
+const ANSWERED: Duration = Duration::from_secs(20);
+/// How often an install under way is looked at.
+const LOOK_AGAIN: Duration = Duration::from_millis(500);
 
 #[derive(Debug, PartialEq)]
 pub enum Reply {
     Text(String),
-    /// what must be installed first
-    Missing(Vec<String>),
-    /// no server, or it could not: the sound may be sent again
+    /// the model is not installed any more
+    Gone,
+    /// no server, or it could not: the speech may be sent again
     Failed,
 }
 
+/// What is asked of the model. Each one says how it is then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    Read,
+    /// in a moment
+    ReadAgain,
+    Install,
+    Cancel,
+}
+
 /// On a thread of its own. Dropping what is given back gives the answer up.
-pub fn send(link: Option<Link>, sound: Arc<Vec<u8>>, waker: Option<Waker>) -> Receiver<Reply> {
+fn later<T: Send + 'static>(waker: Option<Waker>, call: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
     let (answer, waiting) = channel();
-    // the language shown is the one spoken
-    let locale = locale();
     std::thread::spawn(move || {
-        let reply = link.and_then(|link| post(&link, &sound, locale)).unwrap_or(Reply::Failed);
-        if answer.send(reply).is_ok()
+        if answer.send(call()).is_ok()
             && let Some(wake) = waker
         {
             wake();
@@ -38,7 +49,50 @@ pub fn send(link: Option<Link>, sound: Arc<Vec<u8>>, waker: Option<Waker>) -> Re
     waiting
 }
 
-fn post(link: &Link, sound: &[u8], locale: &str) -> Option<Reply> {
+pub fn hear(link: Option<Link>, speech: Speech, rate: u32, waker: Option<Waker>) -> Receiver<Reply> {
+    later(waker, move || {
+        let sound: Vec<u8> = speech.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+        link.and_then(|link| words(&link, &sound, rate)).unwrap_or(Reply::Failed)
+    })
+}
+
+/// None when the server did not answer.
+pub fn model(link: Option<Link>, ask: Ask, waker: Option<Waker>) -> Receiver<Option<DictationModel>> {
+    later(waker, move || {
+        if ask == Ask::ReadAgain {
+            std::thread::sleep(LOOK_AGAIN);
+        }
+        let link = link?;
+        match ask {
+            Ask::Read | Ask::ReadAgain => {}
+            Ask::Install => return said(&link, "POST"),
+            // it stops a moment after it is told to
+            Ask::Cancel => drop(said(&link, "DELETE")),
+        }
+        said(&link, "GET")
+    })
+}
+
+/// The model takes a moment to start: it does so while the user speaks.
+pub fn warm(link: Option<Link>) {
+    std::thread::spawn(move || link.and_then(|link| call(&link, "POST", "/dictation/warm", None, ANSWERED)));
+}
+
+fn said(link: &Link, method: &str) -> Option<DictationModel> {
+    let (status, body) = call(link, method, "/dictation/model", None, ANSWERED)?;
+    if status == 200 { serde_json::from_slice(&body).ok() } else { None }
+}
+
+fn words(link: &Link, sound: &[u8], rate: u32) -> Option<Reply> {
+    let (status, body) = call(link, "POST", "/transcribe", Some((&speech_type(rate), sound)), HEARD)?;
+    match status {
+        200 => serde_json::from_slice::<Value>(&body).ok()?["text"].as_str().map(|text| Reply::Text(text.to_owned())),
+        503 => Some(Reply::Gone),
+        _ => None,
+    }
+}
+
+fn call(link: &Link, method: &str, path: &str, sound: Option<(&str, &[u8])>, answered: Duration) -> Option<(u16, Vec<u8>)> {
     let cookie = link.cookie().ok()?;
     // never through a proxy of the environment, nor to where a redirect says: the cookie goes to the server only
     let config = Agent::config_builder()
@@ -47,16 +101,13 @@ fn post(link: &Link, sound: &[u8], locale: &str) -> Option<Reply> {
         .max_redirects_will_error(false)
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(5)))
-        .timeout_send_body(Some(Duration::from_secs(120)))
-        .timeout_recv_response(Some(ANSWER))
-        .timeout_recv_body(Some(Duration::from_secs(120)));
-    let request = config.build().new_agent().post(link.url(&format!("/transcribe?locale={locale}")));
-    let mut response = request.header("Cookie", cookie).header("Origin", link.url("")).header("Content-Type", "audio/wav").send(sound).ok()?;
-    let status = response.status().as_u16();
-    let said: Value = serde_json::from_slice(&response.body_mut().read_to_vec().ok()?).ok()?;
-    match status {
-        200 => Some(Reply::Text(said["text"].as_str()?.to_owned())),
-        503 => Some(Reply::Missing(said["missing"].as_array()?.iter().filter_map(|tool| tool.as_str().map(str::to_owned)).collect())),
-        _ => None,
+        .timeout_global(Some(answered));
+    let agent = config.build().new_agent();
+    let request = ureq::http::Request::builder().method(method).uri(link.url(path)).header("Cookie", cookie).header("Origin", link.url(""));
+    let mut response = match sound {
+        Some((kind, sound)) => agent.run(request.header("Content-Type", kind).body(sound).ok()?),
+        None => agent.run(request.body(()).ok()?),
     }
+    .ok()?;
+    Some((response.status().as_u16(), response.body_mut().read_to_vec().ok()?))
 }

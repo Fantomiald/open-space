@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 #[cfg(target_os = "macos")]
 use rune::Chrome;
 
+use crate::screens::composer::dictation;
 use crate::{Atrium, MAIN, Place};
 
 use super::old_data;
@@ -79,7 +80,8 @@ pub fn setup(app: App<Atrium>) -> App<Atrium> {
     setup_in(app, data_folder().map(Path::to_path_buf))
 }
 
-fn setup_in(mut app: App<Atrium>, folder: Option<PathBuf>) -> App<Atrium> {
+fn setup_in(app: App<Atrium>, folder: Option<PathBuf>) -> App<Atrium> {
+    let mut app = app.on_key_capture(dictation::capture).on_close(dictation::window_closed);
     app.spec.size = (1440.0, 900.0);
     app.spec.min_size = Some(MAIN_MIN);
     app.color_scheme = ColorScheme::Dark;
@@ -125,6 +127,7 @@ fn dress_in(mut spec: SharedWindowSpec<Atrium>, folder: Option<PathBuf>) -> Shar
     spec.color_scheme = ColorScheme::Dark;
     spec.placement.on_placement = Some(placed);
     spec.on_close = Some(closed);
+    spec.on_key_capture = Some(dictation::capture);
     let key = spec.key.clone();
     let on_top = !folder.as_deref().is_some_and(|folder| out_behind(folder, &key));
     spec.options.always_on_top = on_top;
@@ -157,7 +160,8 @@ fn placed(_: &mut Atrium, placement: WindowPlacement, tx: &mut Tx) -> bool {
     false
 }
 
-fn closed(_: &mut Atrium, tx: &mut Tx) {
+fn closed(app: &mut Atrium, tx: &mut Tx) {
+    dictation::window_closed(app, tx);
     let key = tx.window_key().unwrap_or(MAIN).to_owned();
     if let Some(handle) = handle(&key) {
         save_current(&handle);
