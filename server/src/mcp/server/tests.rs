@@ -76,6 +76,8 @@ fn reference(name: &str) -> Value {
 async fn lists_each_caller_the_tools_of_the_contract_word_for_word() {
     let (api, server) = made();
     api.workers.borrow_mut().push("opencode".into());
+    // recorded on a Mac, where the session may have its apps
+    api.mac_offered.borrow_mut().push("s1".into());
     for (caller, name) in [(me(), "tools-session"), (Caller::External, "tools-external"), (bot(), "tools-messenger")] {
         assert_eq!(result(&server, &caller, "tools/list", json!({})).await, reference(name), "{name}");
     }
