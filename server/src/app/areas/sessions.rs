@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +12,7 @@ use std::time::Duration;
 use shared::lists::list_sections::section_tags;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{
-    AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Relay, SavedTag, SentFile,
+    AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Relay, ResultCheck, SavedTag, SentFile,
     ServerMessage, SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
 };
 use tokio::task::spawn_local;
@@ -27,8 +27,13 @@ use crate::base::environment::{Environment, build_claude_environment};
 use crate::base::text;
 use crate::claude::asides::{AsideRunner, ResultWriter, Tagger, Titler};
 use crate::claude::process::{CatalogProbe, ProcessFactory, Ways};
+use crate::claude::stream::normalizer::SentPath;
+use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
 use crate::devices::linked::device_scope::{device_may_switch, device_session};
-use crate::files::guard::hidden::hidden_paths;
+use crate::files::guard::attachments::{SHOWN_EXTENSIONS, attachments_folder};
+use crate::files::guard::hidden::{hidden_paths, is_hidden_path};
+use crate::files::guard::paths::resolve_inside;
+use crate::files::guard::uploads::uploads_folder;
 use crate::i18n::st;
 use crate::keys::secrets::{KeyConsent, SecretStore};
 use crate::scripts::shell::{Shell, ShellRunner};
@@ -37,6 +42,15 @@ use crate::sessions::session::TurnEnd;
 use crate::tools::catalog::NamedTool;
 
 const COMPACT_EVERY: Duration = Duration::from_secs(60);
+/// Why a result card is not shown.
+#[derive(Debug, PartialEq)]
+pub enum NotShown {
+    Gone(String),
+    Refused(ResultRefusal),
+    /// the files of its items the session may not send
+    Missing(Vec<String>),
+}
+
 /// What a page starting a pipeline in the background lets its session use without asking.
 const PIPELINE_TOOLS: [&str; 5] = ["list_pipelines", "update_pipeline", "create_pipeline", "list_agents", "create_agent"];
 
@@ -48,6 +62,34 @@ pub struct Sessions {
 }
 
 impl Sessions {
+    /// The show_result tool: each file must be one the session may send (of an allowed folder, its own, what the user sent or
+    /// a temporary one), never one Atrium keeps to itself.
+    pub async fn show_result(&self, session_id: &str, request: ResultRequest) -> Result<Vec<ResultCheck>, NotShown> {
+        let session = self.manager.session(session_id).map_err(NotShown::Gone)?;
+        let config = self.hub.config();
+        let mut allowed = config.roots.clone();
+        allowed.extend([PathBuf::from(session.snapshot().cwd), attachments_folder(&config.data_dir), uploads_folder(&config.data_dir), std::env::temp_dir(), PathBuf::from("/tmp")]);
+        let mut hidden = hidden_paths(&config.data_dir);
+        hidden.extend(self.hub.app().map(|app| app.mcp.hidden_files()).unwrap_or_default());
+        let (mut files, mut missing) = (Vec::new(), Vec::new());
+        for item in &request.items {
+            let found = Path::new(&item.path).is_absolute().then(|| allowed.iter().find_map(|root| resolve_inside(root, &item.path))).flatten();
+            let told = found.filter(|found| !is_hidden_path(found, &hidden)).and_then(|found| Some((found.metadata().ok().filter(std::fs::Metadata::is_file)?.len(), found)));
+            match told {
+                Some((size, found)) => {
+                    let extension = found.extension().map(|extension| extension.to_string_lossy().to_lowercase().replace("jpeg", "jpg")).unwrap_or_default();
+                    let image = SHOWN_EXTENSIONS.contains(&extension.as_str());
+                    files.push(SentPath { path: found.to_string_lossy().into_owned(), size: size as f64, image });
+                }
+                None => missing.push(item.path.clone()),
+            }
+        }
+        if !missing.is_empty() {
+            return Err(NotShown::Missing(missing));
+        }
+        session.show_result(request, files).await.map_err(NotShown::Refused)
+    }
+
     pub fn new(hub: &Rc<Hub>) -> Self {
         Self { hub: hub.clone(), manager: SessionManager::new(Rc::new(Deps { hub: hub.clone() })), searches: RefCell::default() }
     }
@@ -598,5 +640,72 @@ impl ManagerDeps for Deps {
 
     fn secret_env(&self, session_id: &str) -> Environment {
         self.app().map(|app| app.mcp.secret_env(session_id)).unwrap_or_default()
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::json;
+    use shared::types::{CheckStatus, OfficeEvent, ToolOutput};
+
+    use super::NotShown;
+    use crate::app::areas::terminal::tests::on_a_session;
+    use crate::claude::stream::result_card::{ResultRefusal, read_result};
+
+    fn ran(app: &crate::app::App, id: &str, command: &str) {
+        let session = app.sessions.manager.session("kept").unwrap();
+        session.on_event(OfficeEvent::Act { who: "chef".into(), id: id.into(), tool: "Bash".into(), detail: command.into() });
+        let output: ToolOutput = serde_json::from_value(json!({ "lines": ["ok"], "total": 1 })).unwrap();
+        session.on_event(OfficeEvent::ActDone { who: "chef".into(), id: id.into(), ok: true, output: Some(output), quiet: false });
+    }
+
+    async fn show(app: &crate::app::App, card: serde_json::Value) -> Result<Vec<CheckStatus>, NotShown> {
+        let shown = app.sessions.show_result("kept", read_result(&card).unwrap()).await;
+        shown.map(|checks| checks.into_iter().map(|check| check.status).collect())
+    }
+
+    #[tokio::test]
+    async fn a_result_card_shows_what_the_session_s_own_commands_gave_one_subject_a_turn() {
+        on_a_session(|app, _| async move {
+            ran(&app, "1", "cd app && npm test");
+            let card = |title: &str, check: &str| json!({ "title": title, "checks": [{ "command": check, "label": "Tests" }] });
+            assert_eq!(show(&app, card("API", "npm run build")).await, Err(NotShown::Refused(ResultRefusal::NoProof)), "nothing was seen to run");
+            assert_eq!(show(&app, card("API", "npm test")).await, Ok(vec![CheckStatus::Passed]));
+            assert_eq!(show(&app, card("api", "npm test")).await, Ok(vec![CheckStatus::Passed]), "the same subject replaces the card");
+            assert_eq!(show(&app, card("Screen", "npm test")).await, Err(NotShown::Refused(ResultRefusal::OneCard)));
+            let log = app.sessions.manager.read_log("kept", 0.0).await.events;
+            let shown = serde_json::to_value(&log.last().unwrap().ev).unwrap();
+            assert_eq!((&shown["k"], &shown["caption"], &shown["result"]["checks"][0]["status"], &shown["result"]["checks"][0]["label"]), (&json!("files"), &json!("api"), &json!("passed"), &json!("Tests")));
+            // a new turn takes a new subject
+            app.sessions.manager.session("kept").unwrap().on_event(serde_json::from_value(json!({ "k": "start", "who": "chef", "text": "go" })).unwrap());
+            assert_eq!(show(&app, card("Screen", "npm test")).await, Ok(vec![CheckStatus::Passed]));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_result_card_takes_only_files_the_session_may_send() {
+        on_a_session(|app, _| async move {
+            // the temporary folder is one a session may send from
+            let pictures = tempfile::tempdir().unwrap();
+            let shot = pictures.path().join("after.png");
+            std::fs::write(&shot, "png").unwrap();
+            let folder = pictures.path().join("folder.png");
+            std::fs::create_dir(&folder).unwrap();
+            let outside = Path::new(env!("CARGO_MANIFEST_DIR")).join("../public/icon-192.png");
+            let kept_by_atrium = app.hub.config().data_dir.join("private.png");
+            std::fs::write(&kept_by_atrium, "png").unwrap();
+            let card = |paths: &[&Path]| json!({ "title": "Page", "items": paths.iter().map(|path| json!({ "path": path, "label": "After" })).collect::<Vec<_>>() });
+            for wrong in [outside.as_path(), Path::new("after.png"), &folder, &pictures.path().join("missing.png"), &kept_by_atrium] {
+                let refused = show(&app, card(&[&shot, wrong])).await;
+                assert_eq!(refused, Err(NotShown::Missing(vec![wrong.to_string_lossy().into_owned()])), "{wrong:?}");
+            }
+            assert_eq!(show(&app, card(&[&shot])).await, Ok(vec![]));
+            let twice = json!({ "title": "page", "items": [{ "path": shot, "label": "A" }, { "path": shot, "label": "B" }] });
+            assert_eq!(show(&app, twice).await, Err(NotShown::Refused(ResultRefusal::SameImage)));
+        })
+        .await;
     }
 }

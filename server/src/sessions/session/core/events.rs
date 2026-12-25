@@ -1,6 +1,7 @@
 //! What the process says, read by the normalizer and acted on.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::future::Future;
 use std::path::Path;
 use std::rc::Rc;
@@ -9,16 +10,17 @@ use futures_util::future::join_all;
 use serde_json::json;
 use shared::accounts::cache::add_request;
 use shared::lists::activity::{cut, tail};
-use shared::types::{BackgroundTask, ChromePicture, ChromeView, Compacting, ContextFill, ImageUpload, Num, OfficeEvent, OwnMessage, SentFile, SubagentInfo, UsageReport};
+use shared::types::{BackgroundTask, ChromePicture, ChromeView, Compacting, CheckStatus, ContextFill, ImageUpload, Num, OfficeEvent, OwnMessage, ResultCheck, ResultInfo, SentFile, SubagentInfo, UsageReport};
 use tokio::task::spawn_local;
 
 use crate::base::json::{Json, Value};
 use crate::base::text;
 use crate::claude::stream::inspect::{parse_usage_report, quota_from_usage};
-use crate::claude::stream::normalizer::{AgentLaunch, Artifact, ChromeSight, Host, InitInfo, Normalizer, Output, SentFiles};
+use crate::claude::stream::normalizer::{AgentLaunch, Artifact, ChromeSight, Host, InitInfo, Normalizer, Output, SentFiles, SentPath};
+use crate::claude::stream::result_card::{AskedCheck, ResultRefusal, ResultRequest};
 use crate::claude::stream::schedules::{ScheduleChange, apply_schedule, pending_schedules};
 use crate::files::guard::attachments::VIDEO_EXTENSIONS;
-use crate::sessions::session::Session;
+use crate::sessions::session::{Session, SessionDeps};
 use crate::sessions::store::state::MachineInput;
 
 const LAST_MESSAGE_LENGTH: usize = 400;
@@ -198,6 +200,13 @@ impl Session {
     }
 
     pub(crate) fn on_event(&self, mut ev: OfficeEvent) {
+        {
+            let mut inner = self.set();
+            inner.command_log.note(&ev);
+            if matches!(ev, OfficeEvent::Start { .. } | OfficeEvent::End { .. }) {
+                inner.shown_result = None;
+            }
+        }
         // what Claude says while Open Space compacts on its own (an error, the session limit) is not shown
         let compacting_alone = self.get().auto_compaction.is_some();
         if compacting_alone && matches!(ev, OfficeEvent::Say { .. }) {
@@ -409,29 +418,38 @@ impl Session {
         self.set().copies = Some(copies);
     }
 
+    /// Shows a result card in the thread, one subject a turn: the same title again replaces the card. Each check is told as
+    /// the session's own commands ended; `files`: those of the request's items, in their order, already checked.
+    pub async fn show_result(&self, request: ResultRequest, files: Vec<SentPath>) -> Result<Vec<ResultCheck>, ResultRefusal> {
+        let subject = request.title.to_lowercase();
+        let checks: Vec<ResultCheck> = {
+            let inner = self.get();
+            if inner.shown_result.as_ref().is_some_and(|shown| *shown != subject) {
+                return Err(ResultRefusal::OneCard);
+            }
+            let of = |asked: &AskedCheck| ResultCheck { label: Some(asked.label.clone()).filter(|label| !label.is_empty()), ..inner.command_log.check(&asked.command) };
+            request.checks.iter().map(of).collect()
+        };
+        if files.is_empty() && checks.iter().all(|check| check.status == CheckStatus::Unseen) {
+            return Err(ResultRefusal::NoProof);
+        }
+        let sent = keep_files(&self.deps, &files, "render").await;
+        let kept: Vec<&String> = sent.iter().filter_map(|file| file.stored.as_ref()).collect();
+        if kept.iter().collect::<HashSet<_>>().len() < kept.len() {
+            return Err(ResultRefusal::SameImage);
+        }
+        self.set().shown_result = Some(subject);
+        let labels = request.items.into_iter().map(|item| item.label).collect();
+        let result = ResultInfo { title: request.title.clone(), labels, checks: checks.clone() };
+        self.on_event(OfficeEvent::Files { who: "chef".to_owned(), caption: Some(request.title), files: sent, generated: None, result: Some(result) });
+        Ok(checks)
+    }
+
     fn on_files(&self, sent: SentFiles) {
         let session = self.this.clone();
         self.after_copies(async move {
             let Some(deps) = session.upgrade().map(|session| session.deps.clone()) else { return };
-            let stored = join_all(sent.files.iter().map(|file| deps.copy_file(file.path.clone()))).await;
-            let attached = sent.display == "attach";
-            let files = sent
-                .files
-                .iter()
-                .zip(stored)
-                .map(|(file, stored)| {
-                    let extension = stored.as_deref().and_then(|name| name.rsplit('.').next()).unwrap_or_default().to_owned();
-                    // a page is previewed unless Claude sent it as a mere attachment ('attach'); an SVG is a picture
-                    SentFile {
-                        title: basename(&file.path),
-                        image: file.image || extension == "svg",
-                        page: extension == "html" && !attached,
-                        video: VIDEO_EXTENSIONS.contains(&extension.as_str()) && !attached,
-                        size: Num(file.size),
-                        stored,
-                    }
-                })
-                .collect();
+            let files = keep_files(&deps, &sent.files, &sent.display).await;
             let caption = Some(sent.caption).filter(|caption| !text::trim(caption).is_empty());
             if let Some(session) = session.upgrade() {
                 session.on_event(OfficeEvent::Files { who: sent.who, caption, files, generated: sent.generated, result: None });
@@ -454,4 +472,23 @@ impl Session {
             }
         });
     }
+}
+
+/// The copies Atrium keeps of files Claude sent, as the thread shows them.
+async fn keep_files(deps: &Rc<dyn SessionDeps>, files: &[SentPath], display: &str) -> Vec<SentFile> {
+    let stored = join_all(files.iter().map(|file| deps.copy_file(file.path.clone()))).await;
+    let attached = display == "attach";
+    let kept = files.iter().zip(stored).map(|(file, stored)| {
+        let extension = stored.as_deref().and_then(|name| name.rsplit('.').next()).unwrap_or_default().to_owned();
+        // a page is previewed unless Claude sent it as a mere attachment ('attach'); an SVG is a picture
+        SentFile {
+            title: basename(&file.path),
+            image: file.image || extension == "svg",
+            page: extension == "html" && !attached,
+            video: VIDEO_EXTENSIONS.contains(&extension.as_str()) && !attached,
+            size: Num(file.size),
+            stored,
+        }
+    });
+    kept.collect()
 }

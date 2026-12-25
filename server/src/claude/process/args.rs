@@ -63,6 +63,8 @@ pub struct LaunchOptions {
     pub tools_mcp: Option<String>,
     /// the MCP servers its account does not see, denied with those of `restrict`
     pub hidden_servers: Vec<String>,
+    /// a push from its shell asks the user first (Session::hold_pushes)
+    pub hold_pushes: bool,
     /// the role of Claude Code it runs as (.claude/agents/<role>.md), --agent
     pub agent: Option<String>,
     /// a trigger's run: told to name itself and to say when it is done
@@ -118,6 +120,7 @@ impl Default for LaunchOptions {
             agents: None,
             open_space_mcp: None,
             tools_mcp: None,
+            hold_pushes: false,
             hidden_servers: Vec::new(),
             agent: None,
             run: false,
@@ -137,10 +140,19 @@ impl Default for LaunchOptions {
     }
 }
 
+/// What a session's shell could send to GitHub by itself: asked first while a fix waits for the user (git/changes/pilot.rs).
+const PUSHES: [&str; 6] = ["Bash(git push)", "Bash(git push *)", "Bash(git -C * push *)", "Bash(gh pr merge *)", "Bash(gh pr comment *)", "Bash(gh pr review *)"];
+
+/// The tools that always wait for the user's yes, then those that do for now.
+pub fn asked_tools(hold_pushes: bool) -> Vec<&'static str> {
+    let held: &[&str] = if hold_pushes { &PUSHES } else { &[] };
+    ALWAYS_ASKED_TOOLS.iter().chain(held).copied().collect()
+}
+
 /// Every session with Atrium's server is asked to say what it leaves pending at the end of a turn, and to link the pull
 /// requests it opens: never a permission prompt for that.
 pub fn session_tools() -> Vec<String> {
-    let tools = ["set_pending", "tag_session", "move_to_section", "list_section", "link_pull_request", "watch_pull_request", "unwatch_pull_request"];
+    let tools = ["pull_request_points", "review_points", "set_pending", "show_result", "tag_session", "move_to_section", "list_section", "link_pull_request", "watch_pull_request", "unwatch_pull_request"];
     let own = tools.iter().map(|tool| format!("mcp__{MCP_SERVER_NAME}__{tool}"));
     own.chain(["Bash(os-secret ask *)".to_owned(), "Bash(os-secret list)".to_owned()]).collect()
 }
@@ -306,8 +318,8 @@ fn settings_argument(options: &LaunchOptions, mcp_configs: &[&str]) -> Json {
     // switch_browser and keep_signed_in always wait for the user's yes, whatever the mode or the rules that allow it: an ask
     // rule wins over both (checked with 2.1.325, in auto mode and with the tool in --allowedTools), and the yes can come from
     // Telegram or Remote Control, since it is a permission of Claude Code's
-    if given(&options.open_space_mcp).is_some() {
-        settings.insert("permissions".to_owned(), json!({ "ask": ALWAYS_ASKED_TOOLS }));
+    if given(&options.open_space_mcp).is_some() || options.hold_pushes {
+        settings.insert("permissions".to_owned(), json!({ "ask": asked_tools(options.hold_pushes) }));
     }
     if options.ultracode {
         settings.insert("ultracode".to_owned(), Value::Bool(true));
@@ -453,6 +465,18 @@ mod tests {
         assert!(!identity_prompt(&Identity { user: "Max", ..told("Iris") }).contains("demande à tous"));
     }
 
+    /// while a fix waits for the user, what its shell could send to GitHub asks first, with or without the open-space server
+    #[test]
+    fn asks_before_a_push_while_one_is_held() {
+        let asked = |options| settings_of(&build_claude_args(&options))["permissions"]["ask"].clone();
+        let held = asked(LaunchOptions { hold_pushes: true, ..base() });
+        for rule in ["mcp__open-space__switch_browser", "Bash(git push)", "Bash(git push *)", "Bash(git -C * push *)", "Bash(gh pr merge *)", "Bash(gh pr comment *)", "Bash(gh pr review *)"] {
+            assert!(held.as_array().unwrap().iter().any(|each| each == rule), "{rule}: {held}");
+        }
+        let free = asked(LaunchOptions { open_space_mcp: Some("{}".into()), ..base() });
+        assert!(!free.to_string().contains("git push"), "{free}");
+    }
+
     /// gives the open-space MCP server after the browser's, and the role with --agent
     #[test]
     fn gives_the_servers_and_the_role() {
@@ -465,7 +489,7 @@ mod tests {
         assert_eq!(after(&args, "--agent"), "security-reviewer");
         let allowed = build_claude_args(&LaunchOptions { allowed_tools: words(&["Edit", "Bash(git push *)"]), ..base() });
         assert_eq!(after(&allowed, "--allowedTools"), "Edit,Bash(git push *)");
-        let said = "mcp__open-space__set_pending,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)";
+        let said = "mcp__open-space__pull_request_points,mcp__open-space__review_points,mcp__open-space__set_pending,mcp__open-space__show_result,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)";
         assert_eq!(after(&args, "--allowedTools"), said, "a session with the open-space server says what is left pending and links its PRs without a prompt");
         assert!(!has(&build_claude_args(&base()), "--allowedTools"));
         let run = build_claude_args(&LaunchOptions { allowed_tools: words(&["Edit"]), run: true, ..base() });
@@ -473,6 +497,7 @@ mod tests {
         // the open-space server alone does not tell the session it has a browser
         let alone = build_claude_args(&LaunchOptions { open_space_mcp: Some(open_space), ..base() });
         assert_eq!(after(&alone, "--append-system-prompt"), identity_prompt(&Identity { pending: true, ..told("Iris") }));
+        assert!(after(&alone, "--append-system-prompt").contains(crate::i18n::st().prompt.show_result));
         // switch_browser always waits for the user's yes, even in auto mode or allowed by the trigger
         assert_eq!(
             settings_of(&alone)["permissions"],

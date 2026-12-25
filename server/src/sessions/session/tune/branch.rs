@@ -2,9 +2,12 @@
 
 use std::path::Path;
 
+use serde_json::json;
 use shared::types::{GitPending, Num, PullRequestLink, WorktreeInfo};
+use tokio::task::spawn_local;
 
-use super::GRACE_STOP;
+use super::{GRACE_STOP, request};
+use crate::claude::process::asked_tools;
 use crate::git::worktrees::checkout_home;
 use crate::i18n::st;
 use crate::sessions::session::{Session, StopReason};
@@ -28,6 +31,24 @@ impl Session {
         if changed {
             self.publish();
         }
+    }
+
+    /// While on, a push from the session's shell asks the user, whatever its mode (flag settings reach the running process).
+    pub fn hold_pushes(&self, on: bool) {
+        if std::mem::replace(&mut self.set().pushes_held, on) == on || self.get().info.provider.is_some() {
+            return;
+        }
+        let Some(process) = self.live() else { return };
+        let session = self.this.clone();
+        spawn_local(async move {
+            let settings = json!({ "subtype": "apply_flag_settings", "settings": { "permissions": { "ask": asked_tools(on) } } });
+            // refused: the next process takes it, started once the turn is over
+            if process.control(request(settings)).await.is_err()
+                && let Some(session) = session.upgrade()
+            {
+                session.set().release_after_turn = true;
+            }
+        });
     }
 
     /// Its worktree's state changed (what the branch holds, a merge under way), or it has none any more.

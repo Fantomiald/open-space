@@ -29,6 +29,7 @@ use crate::claude::asides::Titler;
 use crate::claude::process::{LaunchOptions, ProcessHandle, ProcessHandlers, Ways};
 use crate::claude::stream::normalizer::{AgentLaunch, Normalizer, Tally};
 use crate::claude::stream::requests::ElicitationField;
+use crate::claude::stream::result_card::CommandLog;
 use crate::claude::stream::schedules::Schedules;
 use crate::scripts::shell::ShellRunner;
 use crate::sessions::store::log::SessionLog;
@@ -317,6 +318,12 @@ pub struct Inner {
     pub interrupted: bool,
     /// a mode its agent takes only when it starts was chosen during a turn
     pub release_after_turn: bool,
+    /// a push from its shell asks the user first
+    pub pushes_held: bool,
+    /// what its commands gave, for its result cards
+    pub command_log: CommandLog,
+    /// the subject of the result card shown in this turn
+    pub shown_result: Option<String>,
     pub finishing: bool,
     /// finish_run said this turn has nothing for the user
     pub quiet_finish: bool,
@@ -405,6 +412,9 @@ impl Session {
                 retry_timer: None,
                 interrupted: false,
                 release_after_turn: false,
+                pushes_held: false,
+                command_log: CommandLog::default(),
+                shown_result: None,
                 finishing: false,
                 quiet_finish: false,
                 caps: Caps::default(),

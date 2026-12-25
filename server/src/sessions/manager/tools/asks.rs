@@ -42,6 +42,13 @@ impl SessionManager {
         }
     }
 
+    /// Whether the pushes of the session's own shell ask the user first (git/changes/pilot.rs).
+    pub fn hold_pushes(&self, id: &str, on: bool) {
+        if let Some(session) = self.get(id) {
+            session.hold_pushes(on);
+        }
+    }
+
     /// What a session spent so far at list prices, 0 for one that is gone.
     pub fn spent(&self, id: &str) -> f64 {
         self.get(id).map_or(0.0, |session| session.spent_so_far())

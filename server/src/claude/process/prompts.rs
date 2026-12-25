@@ -38,7 +38,7 @@ pub fn identity_prompt(identity: &Identity<'_>) -> String {
     let user = text::trim(identity.user);
     let mut parts = vec![(prompt.identity)(identity.name, user, text::trim(identity.note), identity.browser, identity.shared, identity.chrome)];
     if identity.pending {
-        parts.extend([(prompt.pending)(user), prompt.pull_requests.to_owned()]);
+        parts.extend([(prompt.pending)(user), prompt.show_result.to_owned(), prompt.pull_requests.to_owned()]);
     }
     if !identity.workers.is_empty() {
         let (names, gemini, images) = worker_words(identity.workers, identity.image_workers, identity.added_agents);
@@ -86,7 +86,7 @@ pub fn acp_identity_prompt(identity: &AcpIdentity<'_>) -> String {
         parts.push((prompt.acp_browser)(user, identity.shared));
     }
     if identity.pending {
-        parts.extend([(prompt.pending)(user), prompt.pull_requests.to_owned()]);
+        parts.extend([(prompt.pending)(user), prompt.show_result.to_owned(), prompt.pull_requests.to_owned()]);
     }
     if let Some(worktree) = identity.worktree {
         parts.push((prompt.worktree)(place(worktree)));

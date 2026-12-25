@@ -288,6 +288,7 @@ impl Session {
             allowed_tools: info.allowed_tools.unwrap_or_default(),
             restrict: info.restrict,
             hidden: self.deps.hidden(),
+            hold_pushes: self.get().pushes_held,
             ..LaunchOptions::default()
         };
         let generation = {
