@@ -107,7 +107,7 @@ fn scratch(name: &str) -> PathBuf {
 
 /// A Windows install of version 1.0.0.
 fn config(releases: &Releases, name: &str) -> Config {
-    Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: scratch(name), app: None, stall: 1 }
+    Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: scratch(name), app: None, stall: 1, settings: None }
 }
 
 /// One round, and every state it went through.
@@ -301,6 +301,37 @@ fn it_looks_at_launch_then_when_asked_and_stops_once_a_version_is_ready() {
 }
 
 #[test]
+fn with_auto_update_off_it_looks_only_when_asked() {
+    let releases = Releases::start();
+    releases.windows("9.0.0", BODY, Reply::Body(BODY.to_vec()));
+    let settings = scratch("off-settings").join("settings.json");
+    std::fs::write(&settings, r#"{"autoUpdate":false}"#).unwrap();
+    let config = Config { settings: Some(settings.clone()), ..config(&releases, "off") };
+    let (ask, asked) = channel();
+    let news = Shared::default();
+    let seen = news.clone();
+    let thread = std::thread::spawn(move || watch(&config, &asked, &news, &(Arc::new(|| ()) as Waker)));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(*releases.asked.lock().unwrap(), Vec::<String>::new(), "no request at launch");
+    ask.send(()).unwrap();
+    thread.join().unwrap();
+    assert_eq!(*seen.lock().unwrap(), Some(News::Ready { version: "9.0.0".into() }));
+}
+
+/// The same at launch and every hour: the settings are read at each look.
+#[test]
+fn a_look_nobody_asked_for_follows_the_settings_of_the_moment() {
+    let releases = Releases::start();
+    let settings = scratch("moment-settings").join("settings.json");
+    let config = Config { settings: Some(settings.clone()), ..config(&releases, "moment") };
+    assert!(config.automatic(), "on before the settings are written");
+    for (written, automatic) in [(r#"{"autoUpdate":false}"#, false), (r#"{"autoUpdate":true}"#, true), ("{}", true), ("{not json", true)] {
+        std::fs::write(&settings, written).unwrap();
+        assert_eq!(config.automatic(), automatic, "{written}");
+    }
+}
+
+#[test]
 fn the_installer_gets_the_options_it_knows() {
     assert_eq!(installer_args(true), ["--updated", "/S", "--force-run"]);
     assert_eq!(installer_args(false), ["--updated", "/S"]);
@@ -415,7 +446,7 @@ mod mac {
         let folder = scratch(name);
         let app = bundle(&folder.join("Applications"), "1.0.0", ID);
         releases.mac("9.0.0", &zip(&update(&folder.join("published"))));
-        (Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: folder.join("cache"), app: Some(app.clone()), stall: 5 }, app)
+        (Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: folder.join("cache"), app: Some(app.clone()), stall: 5, settings: None }, app)
     }
 
     #[test]

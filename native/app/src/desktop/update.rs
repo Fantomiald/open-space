@@ -18,6 +18,7 @@ use rune::{Tx, Waker};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha512};
 
+use crate::desktop::server;
 use crate::{Atrium, Place};
 
 #[cfg(test)]
@@ -75,7 +76,8 @@ impl Place for Updater {
             && let Some(waker) = app.waker.clone()
         {
             app.updater.started = true;
-            if let Some(config) = Config::installed() {
+            if let Some(mut config) = Config::installed() {
+                config.settings = app.server.settings_file();
                 let (ask, asked) = channel();
                 let news = app.updater.news.clone();
                 std::thread::spawn(move || watch(&config, &asked, &news, &waker));
@@ -177,9 +179,16 @@ struct Config {
     /// the macOS bundle to replace; none where an installer does it
     app: Option<PathBuf>,
     stall: u64,
+    /// the user's settings, where an app that has a server writes them
+    settings: Option<PathBuf>,
 }
 
 impl Config {
+    /// Whether it looks without being asked: `autoUpdate`, read at each look.
+    fn automatic(&self) -> bool {
+        self.settings.as_ref().is_none_or(|file| server::read_settings(file)["autoUpdate"] != false)
+    }
+
     /// None in a build run from its sources, which never looks: only an installed app can be replaced.
     fn installed() -> Option<Self> {
         let exe = std::env::current_exe().ok()?;
@@ -193,7 +202,7 @@ impl Config {
             return None;
         };
         let feed = feed(std::env::var("ATRIUM_UPDATE_FEED").ok().as_deref());
-        Some(Self { version, feed, cache: cache.join("atrium-updater"), app, stall: STALL })
+        Some(Self { version, feed, cache: cache.join("atrium-updater"), app, stall: STALL, settings: None })
     }
 }
 
@@ -207,7 +216,7 @@ fn feed(given: Option<&str>) -> String {
     given.and_then(local).unwrap_or_else(|| RELEASES.to_owned())
 }
 
-/// Looks at launch, then every hour and when asked, until a new version is ready.
+/// Looks at launch and every hour unless the settings say not to, and when asked, until a new version is ready.
 fn watch(config: &Config, asked: &Receiver<()>, news: &Shared, wake: &Waker) {
     // what an earlier run left: the app it replaced, an unpacking cut short
     if let Some(app) = &config.app {
@@ -218,7 +227,10 @@ fn watch(config: &Config, asked: &Receiver<()>, news: &Shared, wake: &Waker) {
     loop {
         if manual || looked.is_none_or(|at| at.elapsed().map_or(true, |since| since >= CHECK_EVERY)) {
             looked = Some(SystemTime::now());
-            if let Some(staged) = look(config, manual, news, &|| wake()) {
+            // turned off, only a look asked for by hand goes out
+            if (manual || config.automatic())
+                && let Some(staged) = look(config, manual, news, &|| wake())
+            {
                 *READY.lock().unwrap_or_else(PoisonError::into_inner) = Some(staged);
                 return;
             }
