@@ -308,7 +308,7 @@ fn one(app: &Atrium, id: &str, request: &str, question: &Question, state: Option
     let dictated = answer(app, id, request);
     let mut own = own(id, request, question, state, theme);
     if let Some(field) = &dictated {
-        // the field and the wave share the line
+        // the field and the wave share the line, or have one each where it is narrow
         let control = row().min_w(0.0);
         let control = if dictation::busy(app, &field.id) { control.grow(1.0).flex_basis(208.0).max_w(320.0) } else { control.shrink_by(0.0).ml(-6.0) };
         own = own.child(control.child(dictation::control(app, field)));
@@ -359,9 +359,19 @@ fn own(id: &str, request: &str, question: &Question, state: Option<&Asked>, them
         .build()
         .color(c.text)
         .no_focus_ring();
-    let field = row().role("textbox").grow(1.0).min_w(0.0).h(sizes::HEIGHT_SMALL).px(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).fill(c.shade_1).border(1.0, c.tint_2);
+    let field = row()
+        .role("textbox")
+        .grow(1.0)
+        .flex_basis(128.0)
+        .min_w(0.0)
+        .h(sizes::HEIGHT_SMALL)
+        .px(sizes::SPACE_2)
+        .items_center()
+        .radius(sizes::RADIUS_SM)
+        .fill(c.shade_1)
+        .border(1.0, c.tint_2);
     let field = field.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).child(input.grow(1.0).min_w(0.0));
-    choice_row(question.options.len() + 1, filled, theme).py(2.0).child(field)
+    choice_row(question.options.len() + 1, filled, theme).flex_wrap().py(2.0).child(field)
 }
 
 fn summary(id: &str, request: &str, list: &[Question], answers: &BTreeMap<String, String>, theme: &Theme) -> El {

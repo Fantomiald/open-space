@@ -185,6 +185,25 @@ fn an_answer_is_dictated_then_sent() {
 }
 
 #[test]
+fn a_server_gone_during_an_answer_keeps_what_was_said() {
+    let mut desk = asked(&asks("q1", &["Colour"]), &json!([]));
+    let left = desk.leaving();
+    desk.starts(&own("a", 0));
+    desk.pass(1.0);
+    let link = desk.rt.state.link.take();
+    desk.click(&format!("dictate-send-{}", own("a", 0)));
+    desk.ends(&own("a", 0));
+    assert!(desk.has(t().composer.composer.dictation_failed));
+    assert!(kinds(&left, "reply").is_empty(), "nothing goes by itself");
+    desk.rt.state.link = link;
+    desk.click(&format!("dictate-retry-{}", own("a", 0)));
+    desk.sound().says("Green");
+    desk.ends(&own("a", 0));
+    assert_eq!(desk.answer("a", 0), "Green");
+    assert!(kinds(&left, "reply").is_empty(), "nor once it is back");
+}
+
+#[test]
 fn a_choice_picked_cancels_the_answer_being_said() {
     let mut desk = asked(&asks("q1", &["Colour", "Size"]), &json!([]));
     desk.starts(&own("a", 0));
@@ -296,6 +315,21 @@ fn in_the_card_a_first_escape_cancels_and_a_second_closes() {
     desk.pass(0.3);
     assert!(!desk.carded(), "the second closes");
     assert!(kinds(&left, "reply").is_empty() && desk.answer("b", 0).is_empty());
+}
+
+/// `flex: 1 1 8rem` beside `1 1 13rem`: what is written there can still be read.
+#[test]
+fn in_the_card_the_wave_goes_under_the_field() {
+    let mut desk = asked(&json!([]), &asks("q1", &["Colour"]));
+    desk.card();
+    let field = |desk: &Desk| desk.rt.presented("ask-b-other").expect("the field").0;
+    let [_, top, before, _] = field(&desk);
+    desk.starts(&own("b", 0));
+    desk.pass(0.3);
+    let [_, still, width, height] = field(&desk);
+    assert!(width >= before && (still - top).abs() < 8.0, "{before} wide at {top}, then {width} at {still}");
+    let [_, wave, ..] = desk.rt.presented(&format!("dictate-stop-{}", own("b", 0))).expect("its check").0;
+    assert!(wave >= still + height, "under it");
 }
 
 #[test]
