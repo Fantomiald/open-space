@@ -21,7 +21,9 @@ export const THEMES: Record<BuiltInStyle, CustomStyle> = {
   hacker: { bg: '#030504', surface: '#0a110d', border: '#173022', text: '#d6f5df', muted: '#7aa88c', accent: '#5ff08f', more: { nav: '#060b08', permission: '#e8d26a', reply: '#5ff08f', working: '#6fd6e8', error: '#ff6b6b', idle: '#86a493', peer: '#e59ad6', compact: '#a6f0c0' } },
 };
 
-export const RATIOS = { text: 4.5, secondary: 5.5, muted: 4, faint: 3.5, tone: 4.5 };
+export const RATIOS = { text: 4.5, secondary: 5.5, muted: 4.5, faint: 4.5, tone: 4.5 };
+const TINT = 0.11;
+const BADGE = 0.16;
 
 type ToneKey = 'permission' | 'reply' | 'working' | 'error' | 'idle' | 'peer' | 'compact';
 const TONE_KEYS: ToneKey[] = ['permission', 'reply', 'working', 'error', 'idle', 'peer', 'compact'];
@@ -74,6 +76,9 @@ function readable(color: string, grounds: string[] | ((tried: string) => string[
   return toward;
 }
 
+export const tintedOf = (surfaces: string[], text: string) => surfaces.map((surface) => mix(surface, text, TINT));
+export const badgesOf = (surfaces: string[], color: string) => surfaces.map((surface) => mix(surface, color, BADGE));
+
 export const isLight = (style: CustomStyle) => luminance(style.surface) > luminance(style.text);
 
 export interface ThemeColors {
@@ -109,9 +114,10 @@ export function themeColors(style: CustomStyle): ThemeColors {
   const canvas = more.canvas ?? mix(work, floor, light ? 0.4 : 0.3);
   const node = more.node ?? (light ? mix(work, floor, 0.3) : mix(work, style.text, 0.025));
   const surfaces = [floor, nav, work, head, field, canvas, node];
-  const text = readable(style.text, surfaces, RATIOS.text, light ? BLACK : WHITE);
+  const text = readable(style.text, (tried) => [...surfaces, ...tintedOf(surfaces, tried)], RATIOS.text, light ? BLACK : WHITE);
   const secondary = readable(more.secondary ?? mix(text, style.muted, 0.45), surfaces, RATIOS.secondary, text);
-  const muted = readable(style.muted, surfaces, RATIOS.muted, text);
+  const tinted = tintedOf(surfaces, text);
+  const muted = readable(style.muted, [...surfaces, ...tinted], RATIOS.muted, text);
   const faint = readable(mix(muted, work, 0.35), surfaces, RATIOS.faint, text);
   const dark = mix(floor, BLACK, 0.5);
   const accentText = more.accentText ?? (contrast(style.accent, WHITE) >= contrast(style.accent, dark) ? WHITE : dark);
@@ -119,11 +125,11 @@ export function themeColors(style: CustomStyle): ThemeColors {
   const tones = Object.fromEntries(TONE_KEYS.map((key) => {
     const wanted = more[key] ?? base[key];
     const softOf = (tone: string) => mix(work, tone, light ? 0.1 : 0.16);
-    const tone = readable(wanted, (tried) => [work, nav, field, softOf(tried)], RATIOS.tone, text);
+    const tone = readable(wanted, (tried) => [work, nav, field, softOf(tried), ...badgesOf([work, nav, field, node], tried)], RATIOS.tone, text);
     return [key, { tone, soft: softOf(tone) }];
   })) as ThemeColors['tones'];
   const hues = light ? LIGHT_PROVIDERS : DARK_PROVIDERS;
-  const providers = Object.fromEntries(PROVIDER_HUES.map((cli) => [cli, readable(hues[cli], [work, nav, field, node], RATIOS.tone, text)])) as ThemeColors['providers'];
+  const providers = Object.fromEntries(PROVIDER_HUES.map((cli) => [cli, readable(hues[cli], (tried) => [work, nav, field, node, ...badgesOf([work, nav, node], tried)], RATIOS.tone, text)])) as ThemeColors['providers'];
   const accountHues = light ? LIGHT_ACCOUNTS : DARK_ACCOUNTS;
   const accounts = Object.fromEntries(ACCOUNT_COLORS.map((color) => [color, readable(accountHues[color], [work, nav, field, node], RATIOS.tone, text)])) as ThemeColors['accounts'];
   return { accounts, light, floor, nav, work, head, field, canvas, node, border: style.border, line: mix(style.border, text, light ? 0.06 : 0.1), text, secondary, muted, faint, accent: style.accent, accentText, focus: more.focus ?? style.accent, tones, providers };
@@ -157,6 +163,7 @@ export function themeVariables(style: CustomStyle): Record<string, string> {
     '--shadow-raised': c.light ? '0 1px 2px rgb(24 24 27 / 0.06), 0 4px 12px rgb(24 24 27 / 0.06)' : '0 1px 2px rgb(0 0 0 / 0.5), 0 4px 16px rgb(0 0 0 / 0.35)',
     '--shadow-overlay': c.light ? '0 12px 40px rgb(24 24 27 / 0.14), 0 2px 6px rgb(24 24 27 / 0.06)' : '0 12px 48px rgb(0 0 0 / 0.65)',
     '--glass-shadow': c.light ? '0 12px 32px rgb(24 24 27 / 0.1)' : 'inset 0 1px 0 rgb(255 255 255 / 0.07), 0 18px 50px rgb(4 5 14 / 0.45)',
+    '--tab-raised': c.light ? c.work : mix(c.work, c.text, 0.11),
     '--knob': c.light ? WHITE : '#ececee',
     '--knob-off': c.light ? WHITE : '#c9cace',
     '--theme-floor': c.floor,

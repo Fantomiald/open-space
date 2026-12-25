@@ -1,10 +1,11 @@
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_TEAM_TASK } from '../../shared/teams.ts';
-import { isModStoreName, modPageUrl, type ModInfo } from '../../shared/mods.ts';
+import { isModCallName, isModStoreName, MAX_MOD_CALL, MAX_SESSION_DRAFT, type ModAnswer, modPageUrl, type ModInfo } from '../../shared/mods.ts';
 import type { ClientMessage, SessionState } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { awaitModEnv, costsForMods, isModData, MOD_TOKENS, onModStore, pipelineForMods, quotaForMods, sessionsForMods, type ModData } from '../state/mods.ts';
+import { awaitModAnswer, connectionOf } from '../state/mod-services.ts';
 import { canNow } from './useCan.ts';
 import { useSessions, type CommandPostState } from '../state/sessions.ts';
 import { Modal } from './Modal.tsx';
@@ -19,16 +20,24 @@ const RUN_CAP_MS = 30 * 60_000;
 /** a run still at it: the page loads again once it leaves these */
 const RUN_BUSY: readonly SessionState[] = ['starting', 'work', 'perm'];
 
-/** What Open Space tells a mod's page asking for `name`. */
-function dataFor(name: ModData, s: CommandPostState, pipeline: string | null) {
+/** What Open Space tells the page of the mod `id` asking for `name`. */
+function dataFor(name: ModData, s: CommandPostState, id: string) {
+  const mod = s.mods?.find((each) => each.id === id);
   switch (name) {
     case 'sessions': return sessionsForMods(Object.values(s.sessions));
     case 'quota': return quotaForMods(s.quota);
     case 'costs': return costsForMods(s.costs, Date.now());
-    case 'pipeline': return pipelineForMods(s.teams, pipeline);
+    case 'pipeline': return pipelineForMods(s.teams, mod?.pipeline ?? null);
+    // `at`: a key given again or another account is a new connection, though nothing else tells it apart
+    case 'connection': return mod ? { ...connectionOf(mod, canNow('modCall')), at: `${s.modConnections} ${mod.uses ?? ''}` } : null;
   }
 }
-const pick = (name: ModData) => (s: CommandPostState) => (name === 'sessions' ? s.sessions : name === 'quota' ? s.quota : name === 'costs' ? s.costs : s.teams);
+/** What of the state each answer comes from: told again when one of these changes. */
+const PICKS: Record<ModData, (s: CommandPostState) => unknown[]> = {
+  sessions: (s) => [s.sessions], quota: (s) => [s.quota], costs: (s) => [s.costs], pipeline: (s) => [s.teams],
+  connection: (s) => [s.mods, s.scope, s.modConnections],
+};
+const changed = (name: ModData, s: CommandPostState, before: CommandPostState) => { const then = PICKS[name](before); return PICKS[name](s).some((value, index) => value !== then[index]); };
 
 /** The design tokens of Open Space's page as they are now: the user's window style, for the mod to dress in. */
 function currentTheme() {
@@ -125,7 +134,7 @@ export function useModPage(mod: ModInfo, paced: boolean) {
   }, [mod.refresh, mod.draft, paced]);
 
   // its data changed while it was not shown: now it is seen
-  useEffect(() => { if (mod.unread) quietSend({ t: 'modSeen', id: mod.id }); }, [mod.unread, mod.id, quietSend]);
+  useEffect(() => { if (mod.unread || (!mod.opened && !mod.draft)) quietSend({ t: 'modSeen', id: mod.id }); }, [mod.unread, mod.opened, mod.draft, mod.id, quietSend]);
 
   // what the page asks for, told again whenever it changes, until the page stops asking or it is no longer shown
   useEffect(() => {
@@ -133,8 +142,9 @@ export function useModPage(mod: ModInfo, paced: boolean) {
     // to the mod's own origin only: its variables never reach a page it navigated to
     const post = (message: object) => frame.current?.contentWindow?.postMessage(message, new URL(modPageUrl(mod.url, location)).origin);
     const tellTheme = () => post({ openSpace: 'theme', ...currentTheme() });
-    const tell = (name: ModData) => post({ openSpace: 'data', name, value: dataFor(name, useSessions.getState(), mod.pipeline) });
+    const tell = (name: ModData) => post({ openSpace: 'data', name, value: dataFor(name, useSessions.getState(), mod.id) });
     const envWaits = new Set<() => void>();
+    const callWaits = new Set<() => void>();
     pageRefresh.current = null;
     let costsAsked = 0;
     const askCosts = () => { if (Date.now() - costsAsked > COSTS_EVERY_MS) { costsAsked = Date.now(); useSessions.getState().loadCosts(); } };
@@ -155,6 +165,25 @@ export function useModPage(mod: ModInfo, paced: boolean) {
           const { task } = message as { task?: unknown };
           const team = useSessions.getState().teams.teams.find((each) => each.id === mod.pipeline);
           if (team && canNow('launchTeam') && typeof task === 'string' && task.trim()) setAsked({ kind: 'pipeline', id: team.id, name: team.name, task: task.trim().slice(0, MAX_TEAM_TASK) });
+          break;
+        }
+        case 'draft-session': {
+          // only written in the launcher's field: the user reads it, picks the folder and sends it, or not
+          const { text } = message as { text?: unknown };
+          if (canNow('create') && typeof text === 'string' && text.trim()) useSessions.getState().openNewSession({ command: text.trim().slice(0, MAX_SESSION_DRAFT) });
+          break;
+        }
+        case 'connect': if (mod.connection && canNow('connectMod')) useSessions.getState().openModConnect(mod.id); break;
+        case 'call': {
+          const { call, operation, args } = message as { call?: unknown; operation?: unknown; args?: unknown };
+          if (!isModCallName(call)) break;
+          const reply = (answer: ModAnswer) => post({ openSpace: 'answer', call, answer });
+          const refuse = (reason: 'disconnected' | 'failed') => reply({ ok: false, reason, message: words.callRefused });
+          if (!isModCallName(operation) || JSON.stringify(args ?? {}).length > MAX_MOD_CALL) { refuse('failed'); break; }
+          const id = crypto.randomUUID();
+          const stop = awaitModAnswer(id, (answer) => { callWaits.delete(stop); reply(answer); });
+          callWaits.add(stop);
+          if (!quietSend({ t: 'modCall', id: mod.id, call: id, operation, args: { ...(args as Record<string, unknown> | undefined) } })) { stop(); callWaits.delete(stop); refuse('disconnected'); }
           break;
         }
         case 'env': {
@@ -180,7 +209,7 @@ export function useModPage(mod: ModInfo, paced: boolean) {
           const name = message.name;
           if (!isModData(name) || watched.has(name)) return;
           if (name === 'costs') askCosts();
-          watched.set(name, useSessions.subscribe((s, before) => { if (pick(name)(s) !== pick(name)(before)) tell(name); }));
+          watched.set(name, useSessions.subscribe((s, before) => { if (changed(name, s, before)) tell(name); }));
           tell(name);
           break;
         }
@@ -205,9 +234,10 @@ export function useModPage(mod: ModInfo, paced: boolean) {
       clearInterval(costsTimer);
       for (const stop of watched.values()) stop();
       for (const stop of envWaits) stop();
+      for (const stop of callWaits) stop();
       pageRefresh.current = null;
     };
-  }, [loads, mod.version, mod.id, mod.url, mod.trigger, mod.pipeline, send, quietSend]);
+  }, [loads, mod.version, mod.id, mod.url, mod.trigger, mod.pipeline, mod.connection, send, quietSend, words]);
 
   const page = (
     <iframe

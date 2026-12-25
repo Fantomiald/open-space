@@ -16,14 +16,20 @@ function offlineText(machine: Machine | undefined) {
   return since ? t.session.machine.offlineSince(since) : t.session.machine.offline;
 }
 
+/** The other computer in words, with since when it is out of reach: "Sur Studio, hors ligne depuis 14:02". */
+export function machineText(machine: Machine) {
+  const offline = offlineText(machine);
+  const on = t.session.machine.on(machine.name);
+  return offline ? `${on}, ${offline}` : on;
+}
+
 /** `since` false: the name alone, where the row has no room to say more; the hover still says it. */
 export function MachineBadge({ session, since = true }: { session: Here; since?: boolean }) {
   const machine = useMachine(session);
   if (!machine) return null;
   const offline = offlineText(machine);
-  const on = t.session.machine.on(machine.name);
   return (
-    <span className="cp-machine" data-away={offline !== null || undefined} title={offline ? `${on}, ${offline}` : on}>
+    <span className="cp-machine" data-away={offline !== null || undefined} title={machineText(machine)}>
       <MachineIcon /><span className="cp-machine__name">{machine.name}</span>
       {since && offline && <span className="cp-machine__since">{offline}</span>}
     </span>

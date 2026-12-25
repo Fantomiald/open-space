@@ -1,6 +1,6 @@
 {
   "name": "open-space",
-  "version": "2.7.1",
+  "version": "2.14.3",
   "private": true,
   "description": "The ADE to run a whole team of coding agents: sessions, pipelines, automations and dashboards in one app.",
   "author": "Fantomiald",
@@ -35,7 +35,7 @@
     "test": "node scripts/server.ts test && node --test \"desktop/**/*.test.ts\" \"shared/**/*.test.ts\" \"src/**/*.test.ts\" \"scripts/**/*.test.ts\" && npm run contract",
     "contract": "vite build --logLevel warn && node scripts/server.ts contract",
     "speed": "node scripts/bench/speed/compare.ts",
-    "app:build": "node scripts/clean-app.mjs && vite build --outDir out/dist --emptyOutDir --logLevel warn && vite build -c vite.desktop.config.ts --logLevel warn && node scripts/copy-desktop-assets.mjs",
+    "app:build": "node scripts/clean-app.mjs && vite build --outDir out/dist --emptyOutDir --logLevel warn && vite build -c vite.desktop.config.ts --logLevel warn && node scripts/copy-desktop-assets.mjs && node scripts/speech-engines.mjs",
     "app:dev": "npm run app:build && node scripts/server.ts app && electron .",
     "app": "npm run app:build && electron-builder --mac dmg zip -c.mac.identity=- -c.mac.entitlements=desktop/build/entitlements.adhoc.plist -c.mac.entitlementsInherit=desktop/build/entitlements.adhoc.plist",
     "app:release": "npm run app:build && electron-builder --mac",
@@ -67,6 +67,7 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "serve-sim": "0.1.50",
+    "sherpa-onnx-node": "2.0.4",
     "zustand": "^5.0.15"
   },
   "devDependencies": {

@@ -18,7 +18,7 @@ import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AgentIcon, ArrowsIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
+  AgentIcon, ArrowsIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
 } from './Icons.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, NumberField, Row } from './PrefsRow.tsx';
@@ -32,6 +32,8 @@ import { Switch } from './Switch.tsx';
 import { AccountMenu } from './Accounts.tsx';
 import { useAutosave } from './useAutosave.ts';
 import { agentName } from '../state/agent-name.ts';
+import { ModMark } from './ModLogo.tsx';
+import { AgentMark } from './AgentMark.tsx';
 
 const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'];
 
@@ -41,12 +43,15 @@ export const KindIcon = ({ trigger }: { trigger: Pick<Trigger, 'kind'> }) => (tr
 
 export function TriggerIcon({ trigger }: { trigger: Trigger }) {
   const mod = useSessions((s) => s.mods?.find((each) => each.trigger === trigger.id || each.refreshTrigger === trigger.id));
-  if (mod) {
-    const Icon = MOD_ICONS[mod.icon];
-    return <Icon />;
-  }
+  if (mod) return <ModMark mod={mod} />;
   if (trigger.script?.only) return <TerminalIcon />;
   return trigger.team ? <PipelineIcon /> : <KindIcon trigger={trigger} />;
+}
+
+export function TriggerFace({ trigger }: { trigger: Trigger }) {
+  const ofMod = useSessions((s) => s.mods?.some((each) => each.trigger === trigger.id || each.refreshTrigger === trigger.id));
+  if (ofMod || trigger.script?.only) return <TriggerIcon trigger={trigger} />;
+  return <AgentMark name={trigger.name} about={[trigger.prompt]} />;
 }
 
 /** A list typed one name per line, sent as its lines that are not blank (a line being written stays as typed). */
@@ -154,7 +159,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
     what: [draft.name.trim(), draft.team ? team?.name : homeRelative(draft.cwd) || folderName(draft.cwd)].filter(Boolean).join(', '),
     when: scheduleLabel(draft),
     how: [runsOn, draft.effort, modeLabel(draft.permissionMode, 'short')].filter(Boolean).join(' · '),
-    rules: keysAlone ? (triggers.keys[trigger.id] ?? []).join(', ') : detail.toolsCount(draft.allowedTools.length),
+    rules: keysAlone ? [...(triggers.links[trigger.id] ?? []).map((link) => link.name), ...(triggers.keys[trigger.id] ?? [])].join(', ') : detail.toolsCount(draft.allowedTools.length),
     restrict: offCount ? editor.off(offCount) : editor.nothingOff,
     options: bots.length ? bots.join(', ') : editor.nobody,
   };
@@ -199,7 +204,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
       <div className="cp-autos__editing">
         <header className="cp-autos__editing-head">
           <button type="button" className="cp-icon-button cp-autos__back" aria-label={editor.back} title={editor.back} onClick={onCancel}><ChevronLeftIcon /></button>
-          <span className="cp-autos__tile">{trigger ? <TriggerIcon trigger={trigger} /> : <PlusIcon />}</span>
+          <span className="cp-autos__tile">{trigger ? <TriggerFace trigger={trigger} /> : <PlusIcon />}</span>
           <h3>{trigger ? trigger.name || editor.untitled : editor.add}</h3>
           <span className="cp-autos__editing-step">{titleOf(current)}</span>
           <span className="cp-autos__grow" />

@@ -1,0 +1,24 @@
+name: Vérification Mac
+
+# Apart from the others: GitHub gives up on a Mac job after 15 minutes when it has no machine free, and that says nothing of the code.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

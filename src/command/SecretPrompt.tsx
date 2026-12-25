@@ -1,12 +1,13 @@
 import { useState, type ClipboardEvent } from 'react';
 import type { PermissionPrompt, SessionInfo } from '../../shared/protocol.ts';
-import { isMultiline, isSecretName, PASTE_SCOPES, parseEnvBlock, type PasteScope, type SecretEntry, type StoredOffer } from '../../shared/secrets.ts';
+import { isMultiline, isSecretName, PASTE_SCOPES, parseEnvBlock, type PasteScope, type SecretEntry, type KeyLink, type StoredOffer } from '../../shared/secrets.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
 import { useCan } from './useCan.ts';
+import { isLinked, linkableKeys } from '../state/keys.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, CloseIcon, KeyIcon, PlusIcon, RemoveIcon, UndoIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, CloseIcon, KeyIcon, LinkIcon, PlusIcon, RemoveIcon, UndoIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
 import { displayName } from '../state/queue.ts';
@@ -271,31 +272,79 @@ export function SecretsDialog({ session, name = '', group, onClose }: { session:
   );
 }
 
-/** The keys a trigger hands each run (names only, never shown again once saved): forgotten one by one, added or replaced by name. */
+/** The keys a trigger hands each run, names only: those pasted here, and the saved ones linked to it (Settings > Keys), forgotten one by one. */
 export function TriggerKeys({ triggerId }: { triggerId: string }) {
   const held = useSessions((s) => s.triggers.keys[triggerId]) ?? [];
+  const links = useSessions((s) => s.triggers.links[triggerId]) ?? [];
   const elsewhere = useSessions((s) => s.keys.unreachable?.triggers[triggerId]);
+  const lasting = useSessions((s) => s.keys.storage !== 'memory');
   const { setTriggerKeys, forgetTriggerKey } = useSessions.getState();
   const [rows, setRows] = useState<SecretEntry[]>([emptyRow()]);
+  const [picking, setPicking] = useState(false);
   const words = t.composer.secrets;
+  const fields = t.automata.triggers.fields;
   const save = () => {
     if (valid(rows) && setTriggerKeys(triggerId, filled(rows).map((row) => ({ name: row.name.trim(), value: row.value })))) setRows([emptyRow()]);
   };
+  const forget = (name: string, label: string) => (
+    <button type="button" className="cp-icon-button" data-size="small" aria-label={label} title={label} onClick={() => forgetTriggerKey(triggerId, name)}><RemoveIcon /></button>
+  );
   return (
     <div className="cp-secrets">
       {elsewhere?.length ? <p className="cp-keys__warning" role="status"><AlertIcon />{t.settings.keys.triggerUnreachable(elsewhere)}</p> : null}
-      {held.length > 0 && (
+      <BrokenLinks triggerId={triggerId} />
+      {held.length + links.length > 0 && (
         <ul className="cp-secrets__held" aria-label={words.held}>
-          {held.map((name) => (
-            <li key={name}>
-              <code>{name}</code>
-              <button type="button" className="cp-icon-button" data-size="small" aria-label={words.forget(name)} title={words.forget(name)} onClick={() => forgetTriggerKey(triggerId, name)}><RemoveIcon /></button>
+          {links.map((link) => (
+            <li key={link.name} data-problem={link.problem}>
+              {link.problem ? <AlertIcon /> : <LinkIcon />}
+              <code>{link.name}</code>
+              <small>{link.problem ? fields.linkProblems[link.problem] : link.scope === 'all' ? t.settings.keys.everywhere : folderName(link.project ?? '')}</small>
+              {forget(link.name, fields.unlink(link.name))}
             </li>
           ))}
+          {held.map((name) => <li key={name}><code>{name}</code>{forget(name, words.forget(name))}</li>)}
         </ul>
       )}
+      {lasting && <button type="button" className="cp-button cp-secrets__pick" data-size="small" aria-expanded={picking} onClick={() => setPicking(!picking)}><KeyIcon />{picking ? fields.pickClose : fields.pickSaved}</button>}
+      {picking && <SavedKeys triggerId={triggerId} held={held} links={links} />}
       <SecretRows rows={rows} setRows={setRows} focused={false} />
-      <button type="button" className="cp-button cp-secrets__save" data-size="small" disabled={!valid(rows)} onClick={save}>{t.automata.triggers.fields.keysSave}</button>
+      <button type="button" className="cp-button cp-secrets__save" data-size="small" disabled={!valid(rows)} onClick={save}>{fields.keysSave}</button>
+    </div>
+  );
+}
+
+/** The saved keys linked to a trigger that its runs cannot get any more; nothing when all can be given. */
+export function BrokenLinks({ triggerId }: { triggerId: string }) {
+  const broken = useSessions((s) => s.triggers.links[triggerId])?.filter((link) => link.problem) ?? [];
+  return broken.length > 0 && <p className="cp-keys__warning" role="status"><AlertIcon />{t.automata.triggers.fields.linkBroken(broken.map((link) => link.name))}</p>;
+}
+
+/** The saved keys a trigger may have: a click links one to it, another takes it back. */
+function SavedKeys({ triggerId, held, links }: { triggerId: string; held: readonly string[]; links: readonly KeyLink[] }) {
+  const keys = useSessions((s) => s.keys.keys);
+  const project = useSessions((s) => s.triggers.projects[triggerId]);
+  const { linkTriggerKeys, forgetTriggerKey, openAutomata, openSettings } = useSessions.getState();
+  const fields = t.automata.triggers.fields;
+  const offered = linkableKeys(keys, project);
+  return (
+    <div className="cp-secrets__group">
+      <span className="cp-secrets__label">{offered.length ? fields.pickHint : fields.pickNone}</span>
+      {offered.length > 0 && (
+        <div className="cp-trigger__presets" role="group" aria-label={fields.pickSaved}>
+          {offered.map((key) => {
+            const on = isLinked(key, links);
+            return (
+              <button key={key.id} type="button" className="cp-button cp-secrets__saved" data-size="small" aria-pressed={on} onClick={() => (on ? forgetTriggerKey(triggerId, key.name) : linkTriggerKeys(triggerId, [key.id]))}>
+                {on && <CheckIcon />}
+                <code>{key.name}</code>
+                <small>{key.scope === 'all' ? t.settings.keys.everywhere : folderName(key.owner ?? '')}{held.includes(key.name) && `, ${fields.pickReplaces}`}</small>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <button type="button" className="cp-prefs__inherit" onClick={() => { openAutomata(false); openSettings(true, 'keys'); }}>{t.composer.secrets.manage}</button>
     </div>
   );
 }

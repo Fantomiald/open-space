@@ -109,11 +109,11 @@ export function awaySince(machine: Pick<Machine, 'state' | 'seenAt'> | undefined
   return new Date(seenAt).toDateString() === new Date(now).toDateString() ? formatClock(seenAt) : `${formatDay(seenAt)} ${formatClock(seenAt)}`;
 }
 
-/** The name of the machine a message is for while that one cannot take it; null when it may leave. */
+/** The name of the machine a message is for while that one, or this page's own link to it, cannot take it; null when it may leave. */
 export function offlineName(machines: Machines, message: ClientMessage): string | null {
   const id = namedMachine(message);
   const machine = id ? machines[id] : undefined;
-  return machine && machine.state !== 'online' ? machine.name : null;
+  return machine && (machine.state !== 'online' || !machine.heard) ? machine.name : null;
 }
 
 /** What a machine says of its own computer, as the changes to its `home`; null for anything else it sends. */

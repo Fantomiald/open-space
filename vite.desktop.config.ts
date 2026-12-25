@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite';
 
-// The app's main process (npm run app), bundled into one file with its dependencies, in out/ beside the UI (out/dist),
-// which the app's server ships and serves: the live dist/ of npm start is left alone.
+// The app's main process, the simulators' host and the dictation's (npm run app), bundled with their dependencies (but
+// sherpa-onnx-node, native: shipped beside, see electron-builder.yml), in out/ beside the UI (out/dist), which the app's
+// server ships and serves: the live dist/ of npm start is left alone.
 export default defineConfig({
   publicDir: false,
   build: {

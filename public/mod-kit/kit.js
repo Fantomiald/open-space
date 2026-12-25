@@ -13,6 +13,9 @@
   const latest = new Map(); // name -> last value
   const refreshers = new Set();
   let envAsked = [];
+  // an agent acted through the mod: what the page shows of its service has changed
+  const ACTED = 'atrium-acted';
+  const refreshAll = () => Promise.allSettled([...refreshers].map(async (refresh) => refresh()));
   let themed;
   const ready = new Promise((resolve) => { themed = resolve; });
   const say = (message) => host?.postMessage({ openSpace: message.kind, ...message }, '*');
@@ -37,11 +40,15 @@
       for (const resolve of asked) resolve({ ...(message.env ?? {}) });
     }
     // the window's refresh button turns until every refresh is done (a function may return a promise)
-    if (message.openSpace === 'refresh') {
-      const runs = [...refreshers].map((refresh) => { try { return refresh(); } catch (error) { return Promise.reject(error); } });
-      Promise.allSettled(runs).then(() => say({ kind: 'refreshed' }));
+    if (message.openSpace === 'refresh') refreshAll().then(() => say({ kind: 'refreshed' }));
+    if (message.openSpace === 'store' && message.name === ACTED) refreshAll();
+    else if (message.openSpace === 'store') heardStored(message.name, message.value ?? null);
+    if (message.openSpace === 'answer') {
+      const { answer } = message, asked = calls.get(message.call);
+      calls.delete(message.call);
+      if (answer.ok) asked?.resolve(answer.value);
+      else asked?.reject(Object.assign(new Error(answer.message), { reason: answer.reason, fields: answer.fields ?? [] }));
     }
-    if (message.openSpace === 'store') heardStored(message.name, message.value ?? null);
   });
   // alone in a tab (opened by hand, or a test): the classic look, and no data
   if (!host) themed();
@@ -79,6 +86,23 @@
   const runTrigger = () => say({ kind: 'run-trigger' });
   /** Launches the pipeline named in the mod's mod.json ("pipeline") on `task`, once the user confirmed it in Open Space; watch('pipeline') then follows it. */
   const launchPipeline = (task) => say({ kind: 'launch-pipeline', task: String(task) });
+  /** Opens Open Space's dialog that connects the mod to the service named in its mod.json ("connection"); watch('connection') then says it. */
+  const connect = () => say({ kind: 'connect' });
+  // the calls waiting for their answer, by number
+  const calls = new Map();
+  let called = 0;
+  /**
+   * Asks the mod's service for `operation` through Open Space (Jira, and Sentry when `through` is 'account'). Rejects with an Error whose `reason` is
+   * 'disconnected' (nobody is connected, or the service refuses the key) or 'failed'.
+   */
+  const call = (operation, args = {}) => new Promise((resolve, reject) => {
+    if (!host) { reject(Object.assign(new Error('Open Space'), { reason: 'disconnected' })); return; }
+    const id = String(++called);
+    calls.set(id, { resolve, reject });
+    say({ kind: 'call', call: id, operation, args });
+  });
+  /** Opens Open Space's new session with `text` written in its field: the user picks the folder and sends it, or not. */
+  const draftSession = (text) => say({ kind: 'draft-session', text: String(text) });
   // what the page saves, kept by Open Space in the mod's folder (in memory alone outside Open Space)
   const storeAsked = new Map(); // name -> resolve functions
   const storeWatchers = new Map(); // name -> Set of functions
@@ -576,9 +600,53 @@
   });
   notice('os-empty');
   notice('os-error');
-  define('os-loading', { attributes: ['rows', 'block'] }, class extends Part {
+  // <os-connect>: what to do before the mod's service answers, with the button that opens Open Space's dialog; hidden
+  // once connected. `refused`: the service no longer takes the key, set by the page when a call says so
+  const SERVICES = { jira: 'Jira', linear: 'Linear', sentry: 'Sentry', github: 'GitHub' };
+  const CONNECT_WORDS = {
+    fr: { title: (service) => `Connecte ${service}`, connect: 'Quelques secondes, et tout s\'affiche ici.', refused: (service) => `${service} refuse la connexion: elle a expiré ou n'a pas les droits.`, computer: 'Ce mod se consulte depuis l\'ordinateur.', action: 'Connecter', again: 'Reconnecter' },
+    en: { title: (service) => `Connect ${service}`, connect: 'A few seconds, and everything shows up here.', refused: (service) => `${service} refuses the connection: it has expired or lacks the rights.`, computer: 'This mod is read from the computer.', action: 'Connect', again: 'Reconnect' },
+  };
+  define('os-connect', { attributes: ['refused'] }, class extends Part {
+    #connection = null;
+    #stop = null;
+    connectedCallback() {
+      super.connectedCallback();
+      this.#stop ??= watch('connection', (connection) => { this.#connection = connection; this.redraw(); });
+    }
+    disconnectedCallback() { super.disconnectedCallback(); this.#stop?.(); this.#stop = null; }
+    draw() {
+      const known = this.#connection, refused = this.hasAttribute('refused');
+      this.hidden = !!known?.connected && !refused;
+      if (!known) { this.fill(h('os-loading', { rows: 4 })); return; }
+      const words = CONNECT_WORDS[language.startsWith('fr') ? 'fr' : 'en'], service = SERVICES[known.service] ?? '';
+      const here = known.problem !== 'computer';
+      const button = here && h('button', { class: 'os-button', type: 'button', 'data-variant': 'primary' }, icon('link'), refused ? words.again : words.action);
+      if (button) button.addEventListener('click', connect);
+      this.fill(h('span', { class: 'os-empty__icon', 'aria-hidden': 'true' }, icon('link')), h('span', { class: 'os-empty__title' }, words.title(service)), h('span', {}, refused ? words.refused(service) : words[known.problem] ?? words.connect), button);
+    }
+  });
+  const bone = (kind, wide) => h('span', { class: 'os-skeleton', 'data-bone': kind, style: wide && `--wide: ${wide}` });
+  const times = (count, make) => Array.from({ length: count }, (_, at) => make(at));
+  const WIDTHS = ['90%', '65%', '80%', '55%'];
+  const ghostCard = (at) => h('span', { class: 'os-ghost-card' }, h('span', { class: 'os-ghost-line' }, bone('square'), bone('text', '45%')), bone('text', WIDTHS[at % 4]), h('span', { class: 'os-ghost-line' }, bone('pill', '5rem'), bone('text', '2.5rem')));
+  const GHOSTS = {
+    board: (rows, columns) => times(columns, (column) => h('span', { class: 'os-ghost-column' }, h('span', { class: 'os-ghost-line' }, bone('dot'), bone('text', '5rem')), ...times(Math.max(1, rows - (column % 2)), (at) => ghostCard(at + column)))),
+    cards: (rows) => times(rows, ghostCard),
+    list: (rows) => times(rows, (at) => h('span', { class: 'os-ghost-line' }, bone('tile'), h('span', { class: 'os-ghost-text' }, bone('text', WIDTHS[at % 4]), bone('text', '35%')), bone('text', '2.5rem'))),
+    detail: (rows) => [bone('text', '40%'), bone('title', '80%'), bone('pill', '9rem'), ...times(rows, (at) => h('span', { class: 'os-ghost-line' }, bone('text', '4.5rem'), bone('text', ['3.5rem', '6rem', '4.5rem'][at % 3])))],
+    stats: (rows) => times(rows, () => h('span', { class: 'os-ghost-card' }, bone('text', '45%'), bone('title', '65%'))),
+  };
+  define('os-loading', { attributes: ['rows', 'block', 'shape', 'columns'] }, class extends Part {
     draw() {
       this.setAttribute('aria-busy', 'true');
+      const shape = this.getAttribute('shape');
+      if (Object.hasOwn(GHOSTS, shape ?? '')) {
+        const columns = Number(this.getAttribute('columns')) || 3;
+        this.style.setProperty('--columns', columns);
+        this.fill(...GHOSTS[shape](Number(this.getAttribute('rows')) || 3, columns));
+        return;
+      }
       this.fill(this.hasAttribute('block') && h('div', { class: 'os-skeleton', 'data-block': true }), ...Array.from({ length: Number(this.getAttribute('rows')) || 3 }, () => h('div', { class: 'os-skeleton' })));
     }
   });
@@ -767,7 +835,37 @@
     }
   });
 
-  window.OpenSpace = { ready, watch, data, env, onRefresh, runTrigger, launchPipeline, store, json, format, h, icon };
+  const TOASTS = 4, TOAST_MS = { bad: 8000, other: 4500 };
+  let toasts = null;
+  /**
+   * Says `text` at the top of the mod for a moment, as Atrium does: `tone` 'good', 'bad', 'warn' or 'info', and `action`
+   * ({ label, run }) for a button. A click puts it away, and it waits while the pointer is on it. Returns what puts it away.
+   */
+  function toast(text, { tone = null, action = null } = {}) {
+    if (!toasts) { toasts = h('div', { class: 'os-toasts', role: 'status', 'aria-live': 'polite' }); root.append(toasts); }
+    const said = String(text);
+    for (const each of [...toasts.children]) if (each.firstChild.textContent === said) each.remove();
+    let timer = null;
+    const line = h('div', { class: 'os-toast', 'data-tone': tone });
+    const dismiss = () => { clearTimeout(timer); line.remove(); };
+    const wait = () => { clearTimeout(timer); timer = setTimeout(dismiss, TOAST_MS[tone] ?? TOAST_MS.other); };
+    const words = h('button', { class: 'os-toast__text', type: 'button' }, said);
+    words.addEventListener('click', dismiss);
+    line.append(words);
+    if (action) {
+      const button = h('button', { class: 'os-button', type: 'button', 'data-size': 'small' }, action.label);
+      button.addEventListener('click', () => { dismiss(); action.run(); });
+      line.append(button);
+    }
+    line.addEventListener('pointerenter', () => clearTimeout(timer));
+    line.addEventListener('pointerleave', wait);
+    toasts.append(line);
+    while (toasts.children.length > TOASTS) toasts.firstChild.remove();
+    wait();
+    return dismiss;
+  }
+
+  window.OpenSpace = { ready, watch, data, env, onRefresh, toast, runTrigger, launchPipeline, draftSession, connect, call, store, json, format, h, icon, get language() { return language; } };
   const contentHeight = () => {
     const body = document.body;
     // what the content covers, nested parts included (a wrapper in display: contents has no box of its own)

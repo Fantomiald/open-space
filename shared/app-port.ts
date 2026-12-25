@@ -11,16 +11,28 @@ const LIGHT_MBPS = 2;
 export const hostEnvironment = (source: Readonly<Record<string, string | undefined>>, light = false): Record<string, string | undefined> =>
   Object.fromEntries(['PATH', 'HOME', 'USER', 'TMPDIR', 'LANG', 'DEVELOPER_DIR'].flatMap((name) => (source[name] === undefined ? [] : [[name, source[name]]])).concat(light ? [['SERVE_SIM_MAX_BITRATE', String(LIGHT_MBPS)]] : []));
 
+const DICTATION_VARIABLES = ['PATH', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP', 'SystemRoot', 'LANG'];
+
+/** What the process of the dictation gets of the environment (server/src/dictation/): none of the user's keys. */
+export const dictationEnvironment = (source: Readonly<Record<string, string | undefined>>, model: string): Record<string, string | undefined> => ({
+  ...Object.fromEntries(DICTATION_VARIABLES.flatMap((name) => (source[name] === undefined ? [] : [[name, source[name]]]))),
+  DICTATION_MODEL: model,
+});
+
 /** From the server to the app. */
 export type AppMessage =
   | { t: 'ready'; link: string }
   | { t: 'notify'; title: string; body: string; sessionId: string }
   | { t: 'restart' }
+  /** how many sessions work, and whether that keeps the computer awake */
+  | { t: 'host'; working: number; awake: boolean }
   | { t: 'check' }
   | { t: 'seal'; id: number; text: string }
   | { t: 'open'; id: number; sealed: string[] }
   /** starts or stops the process that shows the iOS simulators (desktop/simulator-host.mjs); `light`: the one of the light picture; `id`: which start, given back in what is told of it */
-  | { t: 'simulatorHost'; id: number; light: boolean; on: boolean };
+  | { t: 'simulatorHost'; id: number; light: boolean; on: boolean }
+  /** starts or stops the process that hears the speech (desktop/dictation-host.mjs), its model in the folder `model` */
+  | { t: 'dictationHost'; id: number; model: string; on: boolean };
 
 /** From the app to the server: `sealed` in base64, null when sealing failed; `texts` null where a value could not be opened. */
 export type AppNews =
@@ -29,4 +41,5 @@ export type AppNews =
   | { t: 'sealed'; id: number; sealed: string | null }
   | { t: 'opened'; id: number; texts: (string | null)[] }
   /** where that process listens; null once it stopped on its own */
-  | { t: 'simulatorHost'; id: number; light: boolean; address: string | null };
+  | { t: 'simulatorHost'; id: number; light: boolean; address: string | null }
+  | { t: 'dictationHost'; id: number; address: string | null };

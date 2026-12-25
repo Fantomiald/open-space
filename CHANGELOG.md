@@ -1,5 +1,108 @@
 # Versions
 
+## 2.14.3
+
+- Correction: le compteur de sessions du rail compte un pipeline pour 1, comme la liste, et plus chacun de ses agents.
+
+## 2.14.2
+
+- En-tête d'une session plus simple: ce que la session a changé, ses agents, et une liste Outils pour tout le reste (fichiers, navigateur, simulateur, pages). Un outil s'ouvre à côté de la conversation.
+- Le panneau Git ne s'ouvre plus tout seul: c'est toi qui l'ouvres. Il dit aussi de quel dépôt est la branche. Merci à JbPons pour le retour.
+- Les agents, les sous-agents et les automates ont leur dessin en points de lumière: la forme dit le rôle, la couleur va avec le nom.
+
+## 2.14.1
+
+- Automates: dans les Clés d'un automate, « Choisir une clé enregistrée » lui donne une clé de Réglages > Clés, celles de partout ou de son projet. C'est un lien, pas une copie: remplace la clé une fois, elle change pour tous ses automates.
+- Une clé liée qui n'est plus disponible s'affiche sur l'automate, et le run dit laquelle manque. Toi seul peux lier une clé, jamais une session.
+- Mac: un bouton dans la barre de titre masque et affiche la liste des sessions.
+- Mods: ceux du catalogue se mettent à jour seuls quand tu ne les as pas modifiés, et leur liste est plus légère.
+- Correction: une session en pause repart dès que le premier de tes comptes retrouve de l'usage.
+
+## 2.14.0
+
+- Tes sessions ouvertes en onglets: dans Réglages > Apparence, choisis « Onglets » à la place de « Fenêtres ». Une seule barre, rangée par section, et ce qui ne tient pas passe derrière « +N ». Fenêtres reste le choix par défaut. Merci à gcazin.
+- Un clic dans la liste ouvre un onglet provisoire, que le suivant remplace. Il reste dès que tu écris ou que tu double-cliques. Fermer un onglet n'arrête pas la session, et tu peux le rouvrir.
+- ⌘J (Ctrl+J) va à la prochaine session qui t'attend. Avec « Enchaîner les réponses », elle s'ouvre dès que tu as répondu.
+- Rail: glisse tes mods épinglés pour les ranger, et masque d'un clic droit les pages dont tu ne te sers pas. Un clic droit dans le vide du rail, ou la recherche, les fait revenir.
+- Simulateur: un lancement dit combien de temps il reste, et l'agent n'est plus coupé pendant une longue compilation. Un appareil Android sans son image système dit laquelle installer.
+- Mods: 84 icônes de plus, avec une recherche.
+- App mobile: une session peut publier ses mises à jour. Atrium ne sert un fichier que s'il fait bien partie d'une mise à jour.
+- Corrections: un fichier joint encore en cours d'envoi ne se perd plus quand tu changes de session, et « Nouvelle session » depuis les dashboards ne ferme plus tes fenêtres.
+
+## 2.13.0
+
+- Panneau Git refait: une seule page en cinq étapes, changements, relecture, pull request, retours de l'équipe et fusion. Il dit où tu en es et ce qu'il reste à faire.
+- Avant d'ouvrir la pull request, un agent peut relire tes changements. Tu fais corriger ce qu'il trouve, ou tu le laisses.
+- L'autopilote mène le travail du premier commit à la pull request, puis répare les checks, répond aux commentaires et résout les conflits. Il s'arrête après 3 essais ou 2 $, et ne fusionne que si tu l'as choisi.
+- Réglages > Commits et PR: le style des messages, tes consignes pour les commits et les pull requests, la relecture et la façon de fusionner.
+- Apps du Mac: l'agent travaille en arrière-plan. La fenêtre de l'app quitte ton écran le temps qu'il s'en serve, puis revient à sa place. Ta souris et ton clavier restent à toi. Si tu vas dans cette app, il attend et reprend seul.
+- Les apps du Mac passent par Cua Driver à la place de Peekaboo: si tu t'en servais, clique une fois sur « Installer » dans l'onglet (14 Mo). Une app qui démarre peut encore passer devant un court instant.
+- Les agents peuvent faire plus d'eux-mêmes: écrire à une autre session, repartir d'un message, lancer une session sur un ordinateur lié, installer un mod du catalogue. Un message d'une session dit toujours qu'il ne vient pas de toi.
+- Quand un outil ou les apps du Mac lui manquent, l'agent te propose de les activer. Tu acceptes, et la session reprend seule avec.
+- Mods: choisis un logo (GitHub, Slack et d'autres) ou importe ton image, et le chargement prend la forme de la page.
+
+## 2.12.0
+
+- Reviens avant un message, d'un clic droit ou par ses « … »: la conversation repart de là, avec les fichiers comme ils étaient si tu veux, et ton message revient dans le champ. « Annuler » remet tout. Échap deux fois dans le champ vide fait pareil.
+- Repars de n'importe quel message dans une nouvelle session: l'originale et les fichiers ne bougent pas.
+- Réessaie la dernière réponse, avec un autre modèle si tu veux. Tu passes d'une version à l'autre, et les fichiers suivent.
+- Sélectionne un passage pour le citer, ou envoie un message à une autre session. Rien ne part avant que tu l'envoies.
+- Revenir, repartir d'un message et réessayer marchent dans les sessions sur Claude, hors pipelines. Les fichiers reviennent dans un dépôt git, sauf si une autre session y a travaillé depuis.
+- Un deuxième ordinateur: lance des sessions sur un VPS ou un Mac mini et suis-les depuis ton Atrium. Elles continuent quand ton ordinateur dort. Tout se lie dans Réglages > Appareils, par Tailscale. Merci à JbPons.
+- Conversation d'un pipeline: tes pièces jointes s'affichent et arrivent aussi aux agents qui démarrent plus tard, les longs rapports ne sont plus coupés à 6 000 caractères, ton brouillon reste, et tu peux dicter.
+- Pipelines: copier un bloc de code marche, un bouton ramène en bas, les pages publiées par un agent s'affichent, et la raison d'un arrêt est écrite. Sur téléphone, Git, Fichiers, Navigateur et Pages sont là aussi.
+- Clic droit sur une session pour la marquer non lue.
+- Corrections: un agent de pipeline bloqué repart quand plus rien n'est en attente, et un blocage déjà vu se replie.
+
+## 2.11.0
+
+- Simulateur iOS et émulateur Android dans un onglet, à côté du navigateur: l'appareil s'affiche en direct, tu le touches et l'agent aussi. L'onglet apparaît quand le dossier contient une app iOS, Android ou Expo. Merci à gcazin.
+- « Lancer l'app » compile, installe et ouvre l'app du dossier. En cas d'échec, tu vois les erreurs avec leur ligne, et un bouton prépare le message pour que la session corrige.
+- Jusqu'à trois appareils côte à côte, le journal de l'app, la vidéo de l'écran, les éléments lus par VoiceOver, et de quoi régler thème, taille du texte, position ou autorisations.
+- Le simulateur iOS demande un Mac avec une puce Apple et Xcode. Android demande Android Studio, sur Mac, Windows ou Linux.
+- Mod Jira: les colonnes sont les vrais états de ton Jira, le détail d'un ticket s'ouvre, et tu lâches un ticket n'importe où dans une colonne. Le « - » d'une colonne la masque. Linear a le même tableau.
+- Jira, Linear et Sentry portent leur logo partout, à la place d'une icône.
+- Le réglage du bouton ↻ n'apparaît plus que pour les mods remplis par un automate.
+- Un compte Claude déconnecté est signalé, avec un bouton pour le reconnecter.
+- Corrections: une session nommée avec « @ » est appelée par le titre que tu vois, un compte ajouté garde sa connexion, et les chargements (cercles, trois points, blocs gris) continuent de bouger quand Atrium n'est plus la fenêtre active.
+
+## 2.10.0
+
+- Apps du Mac: un agent peut se servir des vraies apps de ton Mac. Il ouvre Notes, Slack ou Figma, regarde la fenêtre, clique et tape. C'est éteint au départ, et s'active session par session (macOS 15 ou plus récent, sessions sur Claude). Merci à JbPons.
+- Il demande avant chaque app: pour cette session, toujours, ou refuser. Les apps en « Toujours » se retirent dans Réglages > Nouvelles sessions.
+- Terminal, éditeurs de code, gestionnaires de mots de passe et Réglages Système redemandent à chaque action. La carte montre la commande entière, la touche, ou l'endroit du clic sur l'image.
+- Bouge la souris et l'agent se met en pause. Stop coupe tout. Rien n'est tapé ni montré quand un champ de mot de passe est actif.
+- À savoir: macOS donne ses deux autorisations à tout Atrium. Une session qui lance des commandes pourrait s'en servir aussi. Tu peux les reprendre dans les réglages de macOS.
+- Les mods Jira et Linear passent par un compte de la page Outils, et GitHub par `gh`. Tu choisis le compte à l'ouverture du mod, ou tu en gardes deux côte à côte.
+- Un mod en fabrication montre ses étapes, son temps et le temps habituel. Tu peux en fabriquer plusieurs à la fois et trier tes mods.
+- 56 logos d'outils de plus, et ton image pour les autres.
+- Les vues vides ou en attente ont un halo de points autour de leur icône: Navigateur, Pages, Git, Automates, Récap.
+- Les dashboards passent en bas du rail, et n'y sont que si tu as un mod ou un dashboard.
+- Corrections: les mods du catalogue s'installent à nouveau depuis l'app Mac, et les réglages perdent les cadres apparus en 2.9.0.
+
+## 2.9.0
+
+- Panneau Git, à côté de chaque session: ce qui a changé, fichier par fichier, avec le diff. Tu choisis les fichiers, l'IA peut écrire le message, et tu commites, pousses ou prépares la PR d'ici.
+- La PR se suit au même endroit: la CI, les relectures, les commentaires, et ce qui bloque la fusion. Un clic demande à la session de réparer la CI ou de traiter un commentaire.
+- Le pilote de PR peut s'en charger seul: il propose chaque correctif, ou les envoie, selon ce que tu choisis.
+- Page Outils: connecte Linear, Jira, Notion, Sentry, Vercel, Supabase et d'autres une seule fois. L'outil marche ensuite avec tous tes agents: Claude, Codex, Gemini, Kimi et ceux que tu ajoutes.
+- Un outil peut avoir plusieurs connexions, une par boîte. Tu choisis quel compte ou quel agent ouvre laquelle, et les jetons restent sur ton ordinateur.
+- Page Mods: Kanban, coûts, Jira, Linear et Sentry s'installent en un clic. Ou décris l'écran que tu veux, un agent le construit.
+- Le mod Sentry se sert d'un compte de la page Outils, sans clé à coller. Installe-le deux fois pour suivre deux boîtes.
+- « @ » propose aussi tes outils branchés, avec leur logo.
+- Pipelines: dans la conversation du groupe, ce qu'un agent dit à chacun est séparé, au lieu d'être replié derrière « Voir plus ».
+- Pipelines: un agent qui a fini est rappelé quand un coéquipier le tague dans sa réponse.
+
+## 2.8.0
+
+- Quand un agent finit un changement, il te montre le résultat dans une carte: les captures d'avant et d'après côte à côte, ou une par option quand tu dois choisir.
+- Sans écran (un bug, une API, une base), la carte montre ce qui a été vérifié. Les tests réussis sont comptés, et un clic ouvre ce que la commande a vraiment écrit.
+- Ces résultats sont lus par Atrium dans les commandes de la session, pas écrits par l'agent. La carte dit aussi quand un test échouait avant, quand il a raté, ou quand des fichiers ont changé depuis.
+- Clique sur une image pour la voir en grand et passer à la suivante avec les flèches. Deux images de même forme se superposent, pratique pour comparer une maquette et son rendu.
+- Une carte refaite devient une v2, et l'ancienne se replie. Une question ou un simple renommage n'en a pas.
+- Dans un pipeline, la carte de chaque agent s'affiche aussi dans la conversation du groupe, sous son nom.
+- Plusieurs images envoyées ensemble par un agent s'affichent dans une seule liste qui défile.
+
 ## 2.7.1
 
 - Codex, Gemini, Kimi ou un autre agent ACP: le menu du modèle montre ses propres réglages. Effort, mode rapide et le reste, selon ce que l'agent propose pour ton compte et ton modèle.

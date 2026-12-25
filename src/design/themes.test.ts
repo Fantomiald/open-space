@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { WINDOW_STYLES } from '../../shared/protocol.ts';
-import { contrast, PROVIDER_HUES, RATIOS, surfacesOf, THEMES, themeColors, themeOf, themeVariables } from './themes.ts';
+import { badgesOf, contrast, PROVIDER_HUES, RATIOS, surfacesOf, THEMES, themeColors, themeOf, themeVariables, tintedOf } from './themes.ts';
 import { BUILT_IN_CLIS } from '../../shared/providers.ts';
 
 const worst = (color: string, grounds: string[]) => Math.min(...grounds.map((ground) => contrast(color, ground)));
@@ -24,9 +24,11 @@ describe('every window style stays readable', () => {
       const surfaces = surfacesOf(colors);
       assert.ok(worst(colors.text, surfaces) >= RATIOS.text, `text ${worst(colors.text, surfaces)}`);
       assert.ok(worst(colors.secondary, surfaces) >= 4.5, `secondary ${worst(colors.secondary, surfaces)}`);
-      assert.ok(worst(colors.muted, surfaces) >= 3, `muted ${worst(colors.muted, surfaces)}`);
+      const tinted = tintedOf(surfaces, colors.text);
+      assert.ok(worst(colors.muted, [...surfaces, ...tinted]) >= RATIOS.muted, `muted ${worst(colors.muted, [...surfaces, ...tinted])}`);
+      assert.ok(worst(colors.faint, surfaces) >= RATIOS.faint, `faint ${worst(colors.faint, surfaces)}`);
       for (const [tone, { tone: color, soft }] of Object.entries(colors.tones)) {
-        assert.ok(worst(color, [colors.work, colors.nav, colors.field, soft]) >= RATIOS.tone, `${tone} ${worst(color, [colors.work, soft])}`);
+        assert.ok(worst(color, [colors.work, colors.nav, colors.field, soft, ...badgesOf([colors.work, colors.nav, colors.field, colors.node], color)]) >= RATIOS.tone, `${tone} ${worst(color, [colors.work, soft])}`);
       }
       assert.ok(contrast(colors.accentText, colors.accent) >= 3, `accent text ${contrast(colors.accentText, colors.accent)}`);
       for (const [cli, color] of Object.entries(colors.providers)) {

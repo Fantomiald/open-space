@@ -12,6 +12,12 @@
 .cp-app .cp-detail > .cp-detail__head { position: relative; }
 .cp-app .cp-detail[data-working] > .cp-detail__head > .cp-fibre-line { display: block; }
 
+.cp-sim__app > .cp-fibre-line { display: block; height: 2px; }
+:root[data-motion='reduced'] .cp-sim__app > .cp-fibre-line { opacity: 1; background: var(--tone-work); }
+@media (prefers-reduced-motion: reduce) { .cp-sim__app > .cp-fibre-line { opacity: 1; background: var(--tone-work); } }
+.cp-sim__progress > span > .cp-fibre-line { display: block; bottom: 0; height: 100%; opacity: 1; }
+.cp-sim__progress > span > .cp-fibre-line > .cp-fibre-line__beam { width: 45%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tone-work) 40%, rgb(var(--ink))) 60%, transparent); }
+
 .cp-pin[data-tile]:is([data-status='working'], [data-status='compacting']) { isolation: isolate; }
 .cp-pin[data-tile]:is([data-status='working'], [data-status='compacting']) > .cp-fibre {
   display: block; --fibre-layer: -1;
@@ -19,7 +25,7 @@
 }
 
 .cp-app :is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe { position: relative; }
-.cp-app :is(:is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe[data-busy], .cp-dashboards__tile[data-building='true']) > .cp-fibre {
+.cp-app :is(:is(.cp-flow__prompt, .cp-teams__content, .cp-addons__intro) > .cp-teams__describe[data-busy], .cp-dashboards__tile[data-building='true']) > .cp-fibre {
   display: block; --fibre-pace: 3.2s;
   --fibre-stops: transparent 0 72%, rgb(190 205 255 / 0.15) 80%, rgb(235 240 255 / 0.9) 88%, transparent 92%;
 }
@@ -40,11 +46,11 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduced']) .cp-main__content > :is(.cp-autos, .cp-pipes, .cp-dashboards, .cp-list) { animation: cp-page-in 260ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards; }
+  :root:not([data-motion='reduced']) .cp-main__content > :is(.cp-autos, .cp-pipes, .cp-dashboards, .cp-addons, .cp-list) { animation: cp-page-in 260ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards; }
 }
 @keyframes cp-page-in { from { opacity: 0; transform: translateY(6px); } }
 
-:root[data-still='away'] *,
-:root[data-still='away'] *::before,
-:root[data-still='away'] *::after,
+:root[data-still='away'] :not(.cp-icon, .cp-git-spin, .cp-resume__spinner, .cp-feed__typing > span, .cp-skeletons, .cp-skeleton, .cp-mod__skeleton, .cp-files__loading > span, .cp-making i),
+:root[data-still='away'] :not(.cp-feed__typing)::before,
+:root[data-still='away'] :not(.cp-files__skeleton, .cp-making i)::after,
 :root[data-still='idle'] .cp-launcher__mark .cp-fibre__beam { animation-play-state: paused !important; }

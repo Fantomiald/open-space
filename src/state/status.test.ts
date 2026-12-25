@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { restingSessions } from './status.ts';
+import { mostTelling, restingSessions } from './status.ts';
 
 const session = (id: string, state: SessionInfo['state'], extra: Partial<SessionInfo> = {}) =>
   ({ id, name: id, cwd: '/w', state, turns: 1, permissions: [], subagents: [], createdAt: 0, stateSince: 0, lastSeq: 1, ...extra }) as unknown as SessionInfo;
+
+it('several tabs say together the state of one of them, the most urgent, a question as a question', () => {
+  assert.equal(mostTelling([null, 'working', 'question', 'finished']), 'question');
+  assert.equal(mostTelling(['question', 'permission']), 'permission');
+  assert.equal(mostTelling(['compacting', 'finished', 'error']), 'error');
+  assert.equal(mostTelling([null, 'compacting']), 'compacting');
+  assert.equal(mostTelling([null, 'paused']), null);
+});
 
 describe('the resting section of the list', () => {
   it('leaves out the sessions of a closed pipeline run and the hidden ones, as the list itself', () => {

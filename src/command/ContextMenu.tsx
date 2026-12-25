@@ -10,6 +10,10 @@ const ITEMS = 'button[role^="menuitem"]:not(:disabled)';
 
 interface OpenMenu<Target> { target: Target; at: Point; keyboard: boolean; anchor: HTMLElement; id: number }
 
+/**
+ * The menu of a right click, a long press or Shift+F10. `beside`: it opens beside its element instead of at the pointer;
+ * 'focused' does so from the keyboard only, beside the focused button, for an element that holds several (the rail).
+ */
 export function useContextMenu<Target>() {
   const [menu, setMenu] = useState<OpenMenu<Target> | null>(null);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -26,10 +30,12 @@ export function useContextMenu<Target>() {
     setMenu({ target, at: { x: event.clientX, y: event.clientY }, keyboard: false, anchor: event.currentTarget as HTMLElement, id: count.current });
   };
 
-  const triggers = (target: Target, beside = false) => {
+  const triggers = (target: Target, beside: boolean | 'focused' = false) => {
     const open = (anchor: HTMLElement, at: Point, keyboard: boolean) => {
-      const box = anchor.getBoundingClientRect();
-      const place = beside ? { x: box.right + 8, y: box.top } : keyboard ? { x: box.left + 16, y: box.bottom } : at;
+      const byFocus = beside === 'focused' && keyboard;
+      const focused = byFocus && anchor.contains(document.activeElement) ? document.activeElement : null;
+      const box = (focused ?? anchor).getBoundingClientRect();
+      const place = beside === true || byFocus ? { x: box.right + 8, y: box.top } : keyboard ? { x: box.left + 16, y: box.bottom } : at;
       count.current += 1;
       setMenu({ target, at: place, keyboard, anchor, id: count.current });
     };
@@ -71,6 +77,19 @@ export function useContextMenu<Target>() {
   return { menu, close, triggers, openAt };
 }
 
+/** The keys of a menu: the arrows go along its items, Tab leaves it. */
+export function moveInMenu(event: KeyboardEvent<HTMLElement>, onClose: () => void) {
+  event.stopPropagation();
+  if (event.key === 'Tab') { event.preventDefault(); onClose(); return; }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  const list = (event.target as Element).closest('[role="menu"]') ?? event.currentTarget;
+  const items = [...list.querySelectorAll<HTMLElement>(ITEMS)].filter((item) => item.closest('[role="menu"]') === list);
+  const index = items.indexOf(document.activeElement as HTMLElement);
+  const step = event.key === 'ArrowDown' ? 1 : -1;
+  items[index < 0 ? (step > 0 ? 0 : items.length - 1) : (index + step + items.length) % items.length]?.focus();
+}
+
 export function ContextMenu({ menu, label, onClose, children }: { menu: Pick<OpenMenu<unknown>, 'at' | 'keyboard' | 'anchor'>; label?: string; onClose: () => void; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const { at, keyboard, anchor } = menu;
@@ -94,21 +113,10 @@ export function ContextMenu({ menu, label, onClose, children }: { menu: Pick<Ope
       if (before instanceof HTMLElement && before.isConnected && (!now || now === document.body || element.contains(now))) before.focus({ preventScroll: true });
     };
   }, [at, keyboard, anchor]);
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    event.stopPropagation();
-    if (event.key === 'Tab') { event.preventDefault(); onClose(); return; }
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    const list = (event.target as Element).closest('[role="menu"]') ?? event.currentTarget;
-    const items = [...list.querySelectorAll<HTMLElement>(ITEMS)].filter((item) => item.closest('[role="menu"]') === list);
-    const index = items.indexOf(document.activeElement as HTMLElement);
-    const step = event.key === 'ArrowDown' ? 1 : -1;
-    items[index < 0 ? (step > 0 ? 0 : items.length - 1) : (index + step + items.length) % items.length]?.focus();
-  };
   return (
     <div
       ref={panel} className="cp-detail__menu cp-context-menu" popover="manual" role="menu" aria-label={label ?? t.session.detail.more} tabIndex={-1}
-      onKeyDown={onKeyDown} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
+      onKeyDown={(event) => moveInMenu(event, onClose)} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
     >
       {children}
     </div>

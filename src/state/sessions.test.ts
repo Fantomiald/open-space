@@ -102,6 +102,17 @@ describe('what the user has seen, on every screen', () => {
     useSessions.getState().markSeen('mac');
     assert.equal(sent.filter((message) => message.t === 'seen').length, 1, 'nothing new seen, nothing sent');
   });
+
+  it('keeps the open session marked as unread until the user goes back to it', () => {
+    const sent: ClientMessage[] = [];
+    const marked = { ...session('mac'), seenSeq: 5, unread: true as const };
+    useSessions.setState({ send: (message) => { sent.push(message); return true; }, seen: { mac: 5 }, selectedId: 'mac' });
+    useSessions.getState().receive({ t: 'session', session: marked });
+    useSessions.getState().markSeen('mac');
+    assert.deepEqual(sent.filter((message) => message.t === 'seen'), []);
+    useSessions.getState().focus('mac');
+    assert.deepEqual(sent.filter((message) => message.t === 'seen'), [{ t: 'seen', sessionId: 'mac', seq: 5 }]);
+  });
 });
 
 describe('the count of sessions waiting for the user (the Sessions tab, the badge)', () => {
@@ -179,6 +190,28 @@ describe('a pipeline run in its window', () => {
     useSessions.setState({ outKeys: [], popOut });
     assert.deepEqual(raised, [{ kind: 'session', sessionId: 'other' }]);
     assert.deepEqual(useSessions.getState().openIds, ['lead']);
+  });
+
+  it('shows an agent in the window taken out, then the group conversation again', () => {
+    setUp();
+    useSessions.setState({ aloneId: 'lead' });
+    useSessions.getState().focus('lead');
+    const { columns } = useSessions.getState();
+    useSessions.getState().teamTab('run', 'lead', 'dev', 'lead');
+    assert.deepEqual([useSessions.getState().aloneId, useSessions.getState().selectedId, useSessions.getState().teamView.run], ['dev', 'dev', 'agent']);
+    useSessions.getState().teamTab('run', 'dev', null, 'lead');
+    assert.deepEqual([useSessions.getState().aloneId, useSessions.getState().selectedId, useSessions.getState().teamView.run], ['lead', 'lead', 'salon']);
+    assert.equal(useSessions.getState().columns, columns, 'the windows of the page it came from are left as they are');
+    useSessions.setState({ aloneId: null });
+  });
+
+  it('opens the group conversation on its lead, whichever of its agents asked for it', () => {
+    setUp();
+    useSessions.setState({ teams: { teams: [], runs: [{ id: 'run', teamId: 't', teamName: 'T', at: 1, task: '', leadSessionId: 'lead', members: [] }] } });
+    useSessions.getState().select(null);
+    useSessions.getState().show('dev');
+    assert.deepEqual(useSessions.getState().openIds, ['lead']);
+    useSessions.setState({ teams: { teams: [], runs: [] } });
   });
 
   it('keeps its place beside another window, and its zoom', () => {

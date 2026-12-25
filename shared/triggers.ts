@@ -4,6 +4,7 @@
 import { CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER } from './browser.ts';
 import { isCron } from './cron.ts';
 import { parseMessengerIds, type Messenger } from './messengers.ts';
+import type { KeyLink } from './secrets.ts';
 import { parseTriggerScript, type ScriptOutcome, type TriggerScript } from './scripts.ts';
 import { TEAM_ID } from './teams.ts';
 import { ACCOUNT_ID, ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountsBrowser, type Effort, type PermissionMode, type WorkerCli } from './protocol.ts';
@@ -203,6 +204,10 @@ export interface TriggersState {
   messengers: Messenger[];
   /** the names of each trigger's keys, by trigger id (their values never leave the server) */
   keys: Record<string, string[]>;
+  /** the saved keys linked to each trigger, by trigger id */
+  links: Record<string, KeyLink[]>;
+  /** the project of each trigger, whose saved keys it may be linked to, by trigger id; empty without a vault */
+  projects: Record<string, string>;
   /** the address webhooks are posted to, without the trigger's id and token: http://127.0.0.1:<port>/hooks */
   hookBase: string;
   /** the port that only answers webhooks, for a tunnel to point at (null when it could not be opened) */
@@ -215,7 +220,7 @@ export interface TriggersState {
   deleted: DeletedTrigger[];
 }
 
-export const NO_TRIGGERS: TriggersState = { triggers: [], runs: [], messengers: [], keys: {}, hookBase: '', hooksPort: null, externalMcp: null, history: {}, deleted: [] };
+export const NO_TRIGGERS: TriggersState = { triggers: [], runs: [], messengers: [], keys: {}, links: {}, projects: {}, hookBase: '', hooksPort: null, externalMcp: null, history: {}, deleted: [] };
 
 export const MAX_TRIGGERS = 50;
 export const MAX_TRIGGER_NAME = 60;
@@ -483,6 +488,12 @@ export const KEEP_SIGNED_IN = 'keep_signed_in';
 export const KEEP_SIGNED_IN_TOOL = `mcp__${MCP_SERVER_NAME}__${KEEP_SIGNED_IN}`;
 export const WITH_APPROVAL = 'with_approval';
 export const WITH_APPROVAL_TOOL = `mcp__${MCP_SERVER_NAME}__${WITH_APPROVAL}`;
+/** The open-space tool a session asks for the Mac's apps with: the yes only counts when given in Atrium, at the Mac (server/index.ts). */
+export const USE_MAC_APPS = 'use_mac_apps';
+export const USE_MAC_APPS_TOOL = `mcp__${MCP_SERVER_NAME}__${USE_MAC_APPS}`;
+/** The open-space tool a session has the user sign in to a tool of the Tools page with. */
+export const CONNECT_TOOL = 'connect_tool';
+export const CONNECT_TOOL_TOOL = `mcp__${MCP_SERVER_NAME}__${CONNECT_TOOL}`;
 export const APPROVED_TOOLS = ['run_trigger', 'launch_pipeline', 'create_trigger'] as const;
 /** The open-space tools Claude Code always asks the user about, whatever the mode or the rules that allow them. */
-export const ALWAYS_ASKED_TOOLS: readonly string[] = [SWITCH_BROWSER_TOOL, KEEP_SIGNED_IN_TOOL, WITH_APPROVAL_TOOL];
+export const ALWAYS_ASKED_TOOLS: readonly string[] = [SWITCH_BROWSER_TOOL, KEEP_SIGNED_IN_TOOL, WITH_APPROVAL_TOOL, USE_MAC_APPS_TOOL, CONNECT_TOOL_TOOL];

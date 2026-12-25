@@ -45,6 +45,8 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `list_roles` | All | Lists the Claude Code roles (`.claude/agents`) a folder can use. |
 | `create_agent` | All | Adds someone to the crew, with optional jobs among `cyber`, `devops`, `tech`, `product`, `design`, `data`, `marketing`, `hr`. |
 | `list_mods` | All | Lists the mods with their id, name and folder. |
+| `read_mod` | Session, external | Reads through a mod, with the account you connected it to: Jira or Linear tickets, Sentry errors, and what any mod's page saved. Without `action`, lists what the mod can do. |
+| `act_on_mod` | Session, external | Acts through a mod in your name: fill any field of a ticket by its name, move it, comment on it, resolve an error. A refused move answers with the fields to fill. The mod's window refreshes at once. Refused in plan mode. |
 | `create_mod` | All | Makes a new mod from a request. From a session, by default the session gets the folder and writes the mod itself. `build: "session"` hands it to a new session instead, which is also what happens from outside. |
 | `update_mod` | All | Asks for a change to a mod. Its session, or a new one in its folder, makes it. |
 | `delete_mod` | All | Deletes a mod. Its folder goes to the Trash. |
@@ -54,7 +56,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `get_settings` | All | Reads the settings listed below, and the [places](#places) of the live sessions. |
 | `update_settings` | All | Changes some of those settings. Any other key refuses the whole request. |
 | `list_sessions` | All | Lists the sessions: state and what kind of answer they wait for, and in whole ones what exactly they wait for and what they said last. A session does not see the hidden ones that ask nothing. Optional: `ids`, `name`, `cwd`, `state`. See [Short answers](#short-answers). |
-| `send_message` | External, bot | Sends a message to a session, as if typed in Atrium. It waits for the end of a turn under way. |
+| `send_message` | All | Sends a message to a session. It waits for the end of a turn under way. From outside or a bot, as if typed in Atrium. From a session, it says who writes and that it is not you; refused to a session in a freer permission mode, unless it started it. A run or a pipeline's agent only writes to the sessions it started. |
 | `stop_session` | External, bot | Interrupts what a session is doing, like Interrupt in Atrium. The session stays open and keeps its place. |
 | `rest_session` | All | Puts a session to rest, like Rest in Atrium: its process and browser stop, which frees its place. A turn under way is cut short, without asking. Its next message wakes it up. A session may only rest the ones it started itself with `create_session`; any other is refused. |
 | `set_remote` | External, bot | Turns Remote Control on or off for a session. |
@@ -67,6 +69,23 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `rename_tag` | Session, external | Renames a tag everywhere: sessions, pipeline runs, your saved tags and the sections filed by tag. |
 | `tune_session` | Session, external | Changes a session's `model`, `effort` or `permissionMode`. From a session, only one it started with `create_session`, and the permission mode only goes down. |
 | `duplicate_session` | Session, external | Copies a session's conversation into a new session. From a session, only one it started with `create_session`. |
+| `switch_account` | All | Moves a session to another Claude account, from its next message. From a session, itself or one it started. |
+| `launch_pipeline` | All | Launches a pipeline on a task now. |
+| `delete_trigger` | All but a bot | Deletes a trigger. You are told and can restore it. |
+| `move_to_section` | All but a bot | Files a session or a pipeline run in one of your sections. |
+| `list_section` | All but a bot | Lists what a section holds. |
+| `link_pull_request` | Session | Links a pull request to the session, by address or number, and watches it. |
+| `notify` | Session, external | Sends a text to your Telegram chat. The reply comes back to the session. |
+| `session_messages` | Session, external | Lists what was asked in a conversation, with the `seq` that names each message. From a session, its own or one it started with `create_session`. |
+| `fork_session` | Session, external | Starts a new session from a conversation as it was before a message (`before`), or as it is now. Optional `prompt`. From a session, its own or one it started. |
+| `rewind_session` | Session, external | Takes a session back before a message, with its files if `files: true`. `preview: true` only says what would go, `undo: true` takes the rewind back. From a session, only one it started. |
+| `retry_session` | Session, external | Asks a session's last message again, with another `model` if given. From a session, only one it started. |
+| `mark_unread` | Session, external | Marks a session as unread in the list: `sessionId`, else the caller's own. |
+| `list_machines` | Session, external | Lists the other computers you linked, with their state and sessions. |
+| `start_on_machine` | Session, external | Starts a session on a linked computer: `machine`, `cwd` (a folder there) and `prompt` are required. Never in a freer permission mode than the calling session's. |
+| `install_mod` | All but a bot | Installs a mod of the catalogue (`entry`), or lists the catalogue when `entry` is left out. |
+| `use_mac_apps` | Session | Asks you to turn on the Mac's apps for the session. Your yes only counts when given in Atrium, at the Mac: not from a phone, Telegram or the Claude app. The session is then relaunched with those tools and goes on by itself. Each app is still asked for. Not offered to a run, a pipeline or a session on another agent. |
+| `connect_tool` | Session | Asks you to connect a tool of the Tools page (Notion, Linear, Sentry...). Once you say yes, its sign-in opens in your browser; the session never sees a key. It is then relaunched with the tool. Figma and GitHub are connected from the Tools page. |
 | `pin_session` | All | Pins a session (`sessionId`, else the caller's own) or a pipeline run (`runId`) at the top of the list, or unpins it (`pinned`). |
 | `manage_section` | All | Renames (`rename`), moves (`move`: `up` or `down`) or deletes (`delete: true`) a section of the list, found by name. Its sessions go back to "To sort". |
 | `pipeline_run` | All but a pipeline's own agents | Acts on a pipeline run: `action` is `stop`, `halt`, `continue` or `reopen`; `name` renames it. |
@@ -75,6 +94,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `send_file` | Session, bot | Sends a file to your Telegram chat by its absolute path, with an optional caption. The bot is optional when you have only one. |
 | `rename_session` | All | Renames a session (`sessionId`, else the caller's own) or a pipeline run (`runId`). |
 | `set_pending` | Session | Sets what the calling session leaves pending, one short line per item (8 at most), replacing the previous list: a PR to open, a key to provide. An empty list clears it. The lines show in the Status panel, under « Left pending ». |
+| `show_result` | Session | Shows a result card in the thread: `items`, up to 8 screenshots, videos or HTML pages in a row, opened large on a click (two pictures of the same shape can be overlaid), and `checks`, commands already run: Atrium shows how each really ended, its tests counted and its output. Without a screen, `checks` alone. One card a turn; the same `title` replaces it with a v2. Refused when there is nothing to see. |
 | `finish_run` | Session | For a trigger's run only: says the task is done. The session closes at the end of the turn, and its conversation stays in Resume. Optional `quiet: true`: nothing for the user, the bots are not told this run finished (its files and an error still are). Anywhere else it returns an error. |
 | `with_approval` | Session | Runs `run_trigger`, `launch_pipeline` or `create_trigger` for a trigger or a pipeline that has rights you gave it (permission rules, your Chrome, keys, another agent) or a freer permission mode than the session's. Atrium asks for your yes each time, with its name and the arguments, whatever the mode. In an automaton's run, no answer within the delay of the settings counts as a no. |
 | `switch_browser` | Session | Switches the session to "My Chrome" (your real Chrome, the default) or to the shared browser, only when you asked for it. Claude Code always asks for your yes, whatever the mode: in Atrium, on Telegram, or in the Claude app with Remote Control. Once approved, the session is relaunched with that browser at the end of its turn and goes on by itself. |
@@ -147,4 +167,4 @@ Scripts you wrote still run: `run_trigger` and `launch_pipeline` start them like
 
 ## Settings reachable over MCP
 
-`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `tagColors`, `copyOnSelect`, `autoPip`, `railMods` (6 mods at most), `automataPaused` (never from an automaton's run) and `tagRules` (the rules, as a whole: the tools above are simpler).
+`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `sessionLayout`, `tabsBySection`, `quietTabs`, `restoreTabs`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (the pages taken off the rail), `modSort`, `railMods` (6 mods at most), `automataPaused` (never from an automaton's run) and `tagRules` (the rules, as a whole: the tools above are simpler).

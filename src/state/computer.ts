@@ -6,9 +6,9 @@ import type { CommandPostState } from './sessions.ts';
 
 /** Only a session the user opened, on Claude, in a trusted folder: the server refuses the switch to the others. */
 export const maySwitch = (session: SessionInfo): boolean =>
-  !session.trigger && !session.team && !session.spawned && !session.fromRun && !session.provider && !session.untrusted;
+  !session.machine && !session.trigger && !session.team && !session.spawned && !session.fromRun && !session.provider && !session.untrusted;
 
-export const hasComputerTab = (support: ComputerSupport, session: SessionInfo): boolean => support !== 'notMac' && !session.machine && maySwitch(session);
+export const hasComputerTab = (support: ComputerSupport, session: SessionInfo): boolean => support !== 'notMac' && maySwitch(session);
 
 export type ComputerViewKind = 'oldMac' | 'off' | 'setup' | 'live' | 'waiting' | 'paused' | 'hidden' | 'failure';
 
@@ -25,6 +25,14 @@ export function computerView(support: ComputerSupport, state: ComputerState | un
 }
 
 export const phaseWord = (state: ComputerState): ComputerState['phase'] | 'asking' => (state.card && state.phase !== 'paused' ? 'asking' : state.phase);
+
+/** What the tab of the Mac apps says from the other tabs: the agent acts there, or waits for the user (a card, the pause). */
+export type ComputerSignal = 'quiet' | 'acting' | 'asks';
+export function tabSignal(state: ComputerState | undefined): ComputerSignal {
+  if (!state?.on) return 'quiet';
+  if (state.card) return 'asks';
+  return state.phase === 'acting' ? 'acting' : 'quiet';
+}
 
 export const showsPicture = (view: ComputerViewKind, state: ComputerState | undefined): boolean => (view === 'live' || view === 'paused') && !state?.hidden;
 
@@ -46,7 +54,7 @@ export function setupSteps({ missing, phase }: ComputerState): SetupStep[] {
     if (done(id)) return { id, status: 'done', open: false };
     // the install is under way once asked for, a permission as soon as it is the next one to give
     const doing = id === 'install' ? phase === 'installing' : !noDriver && id === current;
-    return { id, status: doing ? 'doing' : 'todo', open: id === 'install' || !noDriver };
+    return { id, status: doing ? 'doing' : 'todo', open: id === current };
   });
 }
 
@@ -60,6 +68,24 @@ export function barSession(computers: Record<string, ComputerState>): string | n
   const found = on.find(([, state]) => state.card) ?? on.find(([, state]) => state.phase === 'paused') ?? on.find(([id, state]) => state.holder === id);
   return found?.[0] ?? null;
 }
+
+/** Whether the page shows this session's Mac apps now, with their own Stop. */
+export const seesComputer = (state: Pick<CommandPostState, 'view' | 'settingsOpen' | 'selectedId' | 'panelView' | 'automataOpen' | 'teamsOpen' | 'recapOpen' | 'addons'>, sessionId: string): boolean =>
+  state.view === 'focus' && !state.settingsOpen && !state.automataOpen && !state.teamsOpen && !state.recapOpen && !state.addons
+  && state.selectedId === sessionId && state.panelView === 'computer';
+
+/** The lines of a text to type, and which ones it ends with Return: in a terminal, those run. */
+export function linesOf(text: string): { text: string; entered: boolean }[] {
+  const lines = text.split('\n');
+  return lines.map((line, index) => ({ text: line, entered: index < lines.length - 1 })).filter((line, index) => index < lines.length - 1 || line.text || !index);
+}
+
+const KEY_SIGNS: Record<string, string> = {
+  cmd: '⌘', command: '⌘', shift: '⇧', option: '⌥', alt: '⌥', ctrl: '⌃', control: '⌃', return: '↵', enter: '↵', tab: '⇥', escape: 'Esc', esc: 'Esc',
+  delete: '⌫', backspace: '⌫', up: '↑', down: '↓', left: '←', right: '→',
+};
+/** A chord as the keyboard shows it. */
+export const keysOf = (chord: string): string[] => chord.split('+').map((part) => KEY_SIGNS[part.trim().toLowerCase()] ?? part.trim().toUpperCase());
 
 /** A click on the bar: that session's Mac apps, whatever lies over the sessions. */
 export function goToComputer(sessionId: string, store: () => CommandPostState): void {

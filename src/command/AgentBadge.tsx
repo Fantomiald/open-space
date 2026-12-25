@@ -17,5 +17,5 @@ export function AgentLogo({ cli }: { cli: WorkerCli }) {
 export const ProviderLogo = ({ provider }: { provider: Provider }) => (provider === 'claude' ? <ClaudeIcon /> : <AgentLogo cli={provider} />);
 
 export function AgentBadge({ cli, missing }: { cli: WorkerCli; missing: boolean }) {
-  return <span className="cp-account__badge cp-provider" data-agent={cli} data-provider={cli} data-missing={missing || undefined} aria-hidden="true"><AgentLogo cli={cli} /></span>;
+  return <span className="cp-account__badge" data-agent={cli} data-provider={cli} data-missing={missing || undefined} aria-hidden="true"><AgentLogo cli={cli} /></span>;
 }

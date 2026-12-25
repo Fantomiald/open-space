@@ -46,7 +46,7 @@ export function RecapPage() {
   }, []);
 
   const dismiss = (failure: RecapFailure) => {
-    if (failure.kind === 'session') { useSessions.getState().markSeen(failure.session.id); return; }
+    if (failure.kind === 'session') { useSessions.getState().markSeen(failure.session.id, true); return; }
     const next = [...dismissed, runKey(failure.run)];
     setDismissed(next);
     writePreference(DISMISSED, next);
@@ -67,7 +67,7 @@ export function RecapPage() {
         <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={() => useSessions.getState().openRecap(false)}><CloseIcon /></button>
       </header>
       {recapEmpty(recap) ? (
-        <div className="cp-recap__card cp-recap__blank"><EmptyState icon={<CheckIcon />} title={words.empty} text={quiet ? `${words.emptyText} ${quiet}.` : words.emptyText} /></div>
+        <div className="cp-recap__card cp-recap__blank"><EmptyState halo="calm" icon={<CheckIcon />} title={words.empty} text={quiet ? `${words.emptyText} ${quiet}.` : words.emptyText} /></div>
       ) : (
         <div className="cp-recap__board" data-layout={asks.length > 0 && finished.length > 0 ? 'columns' : 'stacked'}>
           {(asks.length > 0 || failures.length > 0) && (
@@ -80,7 +80,7 @@ export function RecapPage() {
             <div className="cp-recap__column">
               <Card
                 title={words.finished(finished.length)} kind="finished"
-                action={<button type="button" className="cp-button" data-variant="quiet" onClick={() => { for (const { session } of finished) useSessions.getState().markSeen(session.id); }}><CheckIcon />{words.markAllRead}</button>}
+                action={<button type="button" className="cp-button" data-variant="quiet" onClick={() => { for (const { session } of finished) useSessions.getState().markSeen(session.id, true); }}><CheckIcon />{words.markAllRead}</button>}
                 foot={quiet && <><AutomatonIcon /><span>{quiet}</span></>}
               >
                 {finished.map((each) => <Finished key={each.session.id} finished={each} now={now} />)}

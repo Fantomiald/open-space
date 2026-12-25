@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MAX_TAG, MAX_TAGS, parseTags, renamedSavedTags, renamedTags, roomTags, storedTags, withTags, withoutTag } from './tags.ts';
+import { MAX_TAG, MAX_TAGS, parseSavedTags, parseTags, renamedSavedTags, renamedTags, roomTags, storedTags, withTags, withoutTag } from './tags.ts';
 
 describe('the tags of a session', () => {
   it('reads several tags separated by commas, trimmed, without doubles whatever their case', () => {
@@ -37,5 +37,17 @@ describe('the tags of a session', () => {
   it('shows two tags on a name tag of the room, then how many more', () => {
     assert.deepEqual(roomTags(['Pro', 'PDF', 'Facturation', 'Urgent']), { shown: ['Pro', 'PDF'], more: 2 });
     assert.deepEqual(roomTags(['Pro']), { shown: ['Pro'], more: 0 });
+  });
+});
+
+describe('the colour of a saved tag', () => {
+  it('is kept when it is one of the twelve, dropped otherwise', () => {
+    assert.deepEqual(parseSavedTags([{ name: 'a', hue: 11 }, { name: 'b', hue: 12 }, { name: 'c', hue: '3' }, { name: 'd', hue: 1.5 }]), [
+      { name: 'a', hint: '', hue: 11 }, { name: 'b', hint: '' }, { name: 'c', hint: '' }, { name: 'd', hint: '' },
+    ]);
+  });
+
+  it('follows a tag that is renamed', () => {
+    assert.deepEqual(renamedSavedTags([{ name: 'shop', hint: '', hue: 0 }], 'shop', 'store'), [{ name: 'store', hint: '', hue: 0 }]);
   });
 });

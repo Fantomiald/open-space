@@ -1,49 +1,63 @@
-import { memo, use, useState } from 'react';
+import { memo, use, useEffect, useRef, useState } from 'react';
 import type { Provider } from '../../shared/providers.ts';
-import { MAIN_ACCOUNT, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
+import { MAIN_ACCOUNT, needsSignIn, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
-import { withDictated } from '../state/dictation.ts';
-import { readDraft, writeDraft } from '../state/drafts.ts';
 import { contextLevel, isRunning, pauseTime } from '../state/labels.ts';
 import { displayName, isPaused } from '../state/queue.ts';
 import { closeCompact, compactClosed } from '../state/hints.ts';
+import { quotesOf, useQuotes, withQuotes } from '../state/quotes.ts';
 import { useSessions } from '../state/sessions.ts';
+import { Quotes } from './Quotes.tsx';
 import { useNow } from '../lib/useNow.ts';
-import { AddMenu, AttachmentStrip } from './Attachments.tsx';
+import { AttachmentStrip } from './Attachments.tsx';
+import { ComposerTools, useDraftDictation } from './ComposerTools.tsx';
 import { CacheBand } from './CacheBand.tsx';
 import { ContextMeter } from './ClaudeViews.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
-import { Dictation, DictationNote, useDictation } from './Dictation.tsx';
+import { useNamedTools } from './useNamedTools.ts';
+import { DictationNote } from './Dictation.tsx';
 import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
+import type { PlanItem } from '../../shared/protocol.ts';
+import { PlanStrip } from './PlanStrip.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
 import { useCan } from './useCan.ts';
 import { runOwnCommand } from './ownCommands.ts';
 import { TuneMachine, TuneMenu } from './TuneMenu.tsx';
 import type { Attachments } from './useAttachments.ts';
+import { useDraft } from './useDraft.ts';
 import { WindowCompactContext } from './useWindowDrag.ts';
 import { usePhone } from '../lib/phone.ts';
 import { agentName } from '../state/agent-name.ts';
 import { homeOf } from '../state/machines.ts';
 import { ProviderLogo } from './AgentBadge.tsx';
 import { useRelays } from './useRelays.ts';
+import { SignInButton } from './AccountAction.tsx';
+import { accountName } from './Accounts.tsx';
 
 const NO_COMMANDS: readonly SlashCommand[] = [];
+
+const NO_PLAN: readonly PlanItem[] = [];
 
 /**
  * The message field of a session. During a turn, what the user sends waits in a queue (kept by the server) shown above
  * the field: it leaves when the turn ends, or at once with "Envoyer maintenant", which interrupts the turn. Pictures
  * go with the message (`attachments`, kept by Detail so they can be dropped anywhere on the panel).
  */
-export const Composer = memo(function Composer({ session, attachments }: { session: SessionInfo; attachments: Attachments }) {
+export const Composer = memo(function Composer({ session, plan = NO_PLAN, attachments }: { session: SessionInfo; plan?: readonly PlanItem[]; attachments: Attachments }) {
   // kept per session while it is not sent (App keys the composer by session)
-  const [text, setTyped] = useState(() => readDraft(session.id));
-  const setText = (next: string | ((current: string) => string)) => setTyped((current) => {
-    const value = typeof next === 'function' ? next(current) : next;
-    writeDraft(session.id, value);
-    return value;
-  });
+  const fieldId = `composer-field-${session.id}`;
+  const draft = useDraft(session.id, fieldId);
+  const { text, setText } = draft;
+  const returned = useSessions((s) => s.returned[session.id]);
+  const takeBack = useSessions((s) => s.takeBack);
+  useEffect(() => {
+    if (!returned) return;
+    takeBack(session.id);
+    setText((current) => (current.trim() ? `${returned}\n${current}` : returned));
+  }, [returned, session.id, takeBack, setText]);
+  const quotes = useQuotes(quotesOf(session.id));
   const sendText = useSessions((s) => s.sendText);
   const send = useSessions((s) => s.send);
   const openPalette = useSessions((s) => s.openPalette);
@@ -52,6 +66,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const stacked = use(WindowCompactContext);
   const phone = usePhone();
   const people = useMentionable(session.id);
+  const namedTools = useNamedTools(session.account ?? MAIN_ACCOUNT, session.provider ?? null, session.machine);
   const suggesting = useSessions((s) => s.preferences.promptSuggestions) && providerCan(session.provider, 'suggestions');
   const stopped = session.state === 'closed' || session.state === 'done' || session.state === 'error';
   const busy = session.state === 'starting' || session.state === 'work' || session.state === 'perm';
@@ -70,7 +85,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const shells = useCan('shell', session);
   const inspects = useCan('inspect', session);
   const shellCommand = shells && text.startsWith('!') ? text.slice(1).trim() : null;
-  const ready = shellCommand !== null ? shellCommand !== '' : (text.trim() !== '' || attachments.items.length > 0) && !attachments.preparing;
+  const ready = shellCommand !== null ? shellCommand !== '' : (text.trim() !== '' || quotes.length > 0 || attachments.items.length > 0) && !attachments.preparing;
   const submit = () => {
     if (!ready) return;
     if (shellCommand !== null) {
@@ -93,7 +108,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
     const tune = attachments.items.length ? null : tuning(text, session.provider);
     if (tune) { if (send({ t: 'tune', sessionId: session.id, ...tune })) setText(''); return; }
     // the text and the pictures stay when they could not leave (too long, not connected), so nothing is lost
-    if (sendText(session.id, text.trim(), attachments.uploads, attachments.files)) { setText(''); attachments.clear(); }
+    if (sendText(session.id, withQuotes(text.trim(), quotes), attachments.uploads, attachments.files)) { setText(''); useQuotes.getState().clear(session.id); attachments.clear(); }
   };
 
   const unqueue = (queueId: string) => send({ t: 'unqueue', sessionId: session.id, queueId });
@@ -110,35 +125,33 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
         : stacked || phone ? words.placeholderShort : words.placeholder);
 
   const sendLabel = shellCommand !== null ? words.run : providerCan(session.provider, 'aside') && asideQuestion(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
-  const fieldId = `composer-field-${session.id}`;
   const field = (
     <CommandField
       id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
-      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} paths={{ sessionId: session.id }}
+      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} tools={namedTools} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
   );
-  const mention = () => {
-    setText((current) => (current === '' || /\s$/.test(current) ? `${current}@` : `${current} @`));
-    requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
-  };
-  const dictated = (heard: string) => {
-    setText((current) => withDictated(current, heard));
-    requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
-  };
-  const dictation = useDictation(dictated);
+  const [folded, setFolded] = useState(true);
+  const pressed = useRef(false);
+  useEffect(() => {
+    const down = () => { pressed.current = true; }, up = () => { setTimeout(() => { pressed.current = false; }, 150); };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('pointerup', up, true); };
+  }, []);
+  const foldOnceReleased = (form: HTMLFormElement) => { if (pressed.current) setTimeout(() => foldOnceReleased(form), 60); else if (!form.contains(document.activeElement)) setFolded(true); };
+  const dictation = useDraftDictation(draft, session.id, fieldId);
   const tools = (
-    <div className="cp-composer__tools" data-dictating={dictation.phase !== 'idle' || undefined}>
-      <AddMenu attachments={attachments} onCommands={() => openPalette(true, '/')} onMention={mention} />
-      <Dictation dictation={dictation} />
+    <ComposerTools attachments={attachments} draft={draft} dictation={dictation} onCommands={() => openPalette(true, '/')}>
       <TuneMachine value={session.machine}>
         <TuneMenu tuning={session.provider ? { ...session, model: session.providerModels?.[session.provider] ?? '', chosen: session.providerOptions?.[session.provider] } : session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={displayName(session)} account={session.machine ? undefined : { id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={{ value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true, ...(session.untrusted ? { blocked: t.composer.tune.providerUntrusted } : {}) }} />
       </TuneMachine>
       {inspects && session.context?.max ? <ContextMeter sessionId={session.id} context={session.context} /> : null}
-    </div>
+    </ComposerTools>
   );
   return (
-    <form className="cp-composer" data-compact={stacked} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form className="cp-composer" data-compact={stacked} data-folded={(folded && !text && !attachments.items.length) || undefined} onFocus={() => setFolded(false)} onBlur={(e) => foldOnceReleased(e.currentTarget)} onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {queued.length > 0 && (
         <section className="cp-queue" aria-label={words.queueLabel}>
           <div className="cp-queue__head">
@@ -170,12 +183,15 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
         </section>
       )}
       <PendingStrip session={session} />
+      {(busy || !session.pending?.length) && <PlanStrip plan={plan} />}
       {paused && <PauseBanner session={session} until={session.pausedUntil!} />}
+      {session.signedOut && !busy && <SignedOutBanner session={session} />}
       {session.limitOrigin && !paused && !session.pendingSwitch && <OriginBanner session={session} origin={session.limitOrigin} />}
       {session.pendingSwitch && <PendingSwitchBanner session={session} to={session.pendingSwitch.to} />}
-      {providerCan(session.provider, 'compact') && <CompactHint session={session} />}
-      {providerCan(session.provider, 'cacheTimer') && <CacheBand session={session} />}
+      {!dictation.note && providerCan(session.provider, 'compact') && <CompactHint session={session} />}
+      {!dictation.note && providerCan(session.provider, 'cacheTimer') && <CacheBand session={session} />}
       <DictationNote dictation={dictation} />
+      <Quotes field={session.id} />
       <AttachmentStrip attachments={attachments} />
       {field}
       <div className="cp-composer__actions" data-dictating={dictation.phase !== 'idle' || undefined}>
@@ -217,6 +233,20 @@ function PauseBanner({ session, until }: { session: SessionInfo; until: number }
       <button type="button" className="cp-button" data-size="small" title={words.tryAgainTitle} onClick={() => send({ t: 'resumeNow', sessionId: session.id })}>
         {words.tryAgain}
       </button>
+    </div>
+  );
+}
+
+function SignedOutBanner({ session }: { session: SessionInfo }) {
+  const account = useSessions((s) => (session.machine ? undefined : s.accounts.find((each) => each.id === (session.account ?? MAIN_ACCOUNT))));
+  const machine = useSessions((s) => (session.machine ? (s.machines[session.machine]?.name ?? session.machine) : null));
+  const words = t.composer.composer;
+  const elsewhere = machine === null ? words.signedOutElsewhere : words.signedOutThere(machine);
+  return (
+    <div className="cp-compact-hint" data-level="paused" role="status">
+      <AlertIcon />
+      <span>{account ? words.signedOut(accountName(account)) : elsewhere}</span>
+      {account && needsSignIn(account) && <SignInButton account={account} small />}
     </div>
   );
 }

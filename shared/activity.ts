@@ -1,6 +1,6 @@
 // What the session thread shows of a tool call or a permission request (a path, a command, a query),
 // plus the first names given to sub-agents and small text helpers.
-import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, WITH_APPROVAL_TOOL } from './triggers.ts';
+import { CONNECT_TOOL_TOOL, KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, USE_MAC_APPS_TOOL, WITH_APPROVAL_TOOL } from './triggers.ts';
 
 const FORMER_SUBAGENT_NAME = /^(Bob|Lulu|Gaston|Nina|Momo|Kiki|Fifi|Riri|Loulou|Zazie|Titi|Coco|Renfort \d+|Helper \d+)$/;
 
@@ -87,6 +87,8 @@ export function permissionDetail(tool: string, input: Record<string, unknown> | 
   if (tool === 'WebFetch') return String(i.url ?? '');
   if (tool === SWITCH_BROWSER_TOOL) return `→ ${i.browser === 'shared' ? 'Shared Browser' : 'Chrome'}${reasonGiven(i.reason, asAsked)}`;
   if (tool === KEEP_SIGNED_IN_TOOL) return `${String(i.site ?? '')}${reasonGiven(i.reason, asAsked)}`;
+  if (tool === CONNECT_TOOL_TOOL) return `${String(i.tool ?? '')}${reasonGiven(i.reason, asAsked)}`;
+  if (tool === USE_MAC_APPS_TOOL) return typeof i.reason !== 'string' ? '' : asAsked ? i.reason : cut(i.reason.trim(), DETAIL_MAX);
   if (tool === WITH_APPROVAL_TOOL) return shortened(approvedCall(i, within), max);
   return shortened(relToFolder(JSON.stringify(i, null, 2), within), max);
 }

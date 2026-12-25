@@ -1,7 +1,7 @@
 # The macOS app (npm run app): release/Open Space-<version>-<arch>.dmg, plus the .zip and latest-mac.yml that
 # electron-updater reads from the GitHub release. The Windows app (npm run app:win): the NSIS installer, its .blockmap
-# and latest.yml. The app's main process is bundled in out/ (vite.desktop.config.ts), so no node_modules ships but the
-# one of the iOS simulators. Its
+# and latest.yml. The app's main process is bundled in out/ (vite.desktop.config.ts), so no node_modules ships but those
+# of the iOS simulators and of the dictation. Its
 # server is a program (server/), built for each system as it is packaged and shipped beside the archive with the page
 # it serves and the adapter of Codex, a script the computer's own Node runs.
 appId: io.github.fantomiald.open-space
@@ -27,7 +27,10 @@ files:
   - node_modules/ws/wrapper.mjs
   - node_modules/ws/index.js
   - node_modules/ws/lib/**/*
-# nothing of node_modules is built for Electron (serve-sim's module is N-API), so nothing is rebuilt
+  - node_modules/sherpa-onnx-node/**/*
+  - "node_modules/sherpa-onnx-darwin-${arch}/**/*"
+  - "node_modules/sherpa-onnx-win-${arch}/**/*"
+# nothing of node_modules is built for Electron (the modules of serve-sim and of sherpa-onnx are N-API), so nothing is rebuilt
 npmRebuild: false
 beforePack: ./scripts/server.ts
 extraResources:
@@ -52,6 +55,8 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
 mac:
+  files:
+    - "!node_modules/sherpa-onnx-win-*/**/*"
   category: public.app-category.developer-tools
   target:
     - target: dmg
@@ -63,6 +68,7 @@ mac:
   asarUnpack:
     - node_modules/serve-sim/dist/native/**/*
     - node_modules/serve-sim/dist/simduo/**/*
+    - node_modules/sherpa-onnx-*/**/*
   entitlements: desktop/build/entitlements.mac.plist
   entitlementsInherit: desktop/build/entitlements.mac.plist
   extendInfo:
@@ -76,6 +82,10 @@ win:
   files:
     - "!node_modules/serve-sim/**/*"
     - "!node_modules/ws/**/*"
+    - "!node_modules/sherpa-onnx-darwin-*/**/*"
+  # read and run from disk
+  asarUnpack:
+    - node_modules/sherpa-onnx-*/**/*
   target:
     - target: nsis
       arch: [x64]

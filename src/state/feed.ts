@@ -1,8 +1,10 @@
 // Turns a session's event log into the thread shown in the detail panel. Pure function.
 import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
-import type { BranchNews, FileDiff, GeneratedPicture, ImageFailure, LoggedEvent, PlanItem, SentFile, SessionInfo, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
+import type { BranchNews, FileDiff, GeneratedPicture, ImageFailure, LoggedEvent, PlanItem, ResultInfo, SentFile, SessionInfo, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
+import { visibleEvents } from '../../shared/cuts.ts';
 import { t } from '../i18n/index.ts';
 import { fileUrl, machineOf } from './machines.ts';
+import { resultVersions } from './result-versions.ts';
 
 export interface DrawnPicture { file: SentFile; generated: GeneratedPicture }
 export interface ImageRun { by: WorkerCli; drawing: boolean; failures: ImageFailure[]; pictures: DrawnPicture[] }
@@ -27,10 +29,12 @@ export type FeedItem =
   | { id: number; kind: 'branch'; at: number; what: BranchNews; branch: string; base: string; behind?: number }
   /** files the session (or a sub-agent: `agent`) sent the user, with what it said of them */
   /** `generated`: pictures an agent made with the generate_image tool, shown with who made them and their size */
-  | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[]; generated?: GeneratedPicture }
+  | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[]; generated?: GeneratedPicture; /** a result card, its version among those of the same title, `replaced` by a later one */ result?: ResultInfo; version?: number; replaced?: true }
   | { id: number; kind: 'artifact'; at: number; author: string | null; agent: string | null; title: string; url: string; stored: string | null; bundle: string | null }
   /** a command the user ran with "!": `code` null while it runs (or when stopped after too long), `done` once it ended */
-  | { id: number; kind: 'shell'; at: number; shellId: string; command: string; output: string; code: number | null; done: boolean; ms: number; byUser: boolean };
+  | { id: number; kind: 'shell'; at: number; shellId: string; command: string; output: string; code: number | null; done: boolean; ms: number; byUser: boolean }
+  | { id: number; kind: 'rewound'; at: number; exchanges: number; files?: number }
+  | { id: number; kind: 'forked'; at: number; from: string; name: string };
 
 export interface Feed { items: FeedItem[]; plan: PlanItem[] }
 
@@ -50,7 +54,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
   const author = (who: string) => (who === 'chef' ? null : subagents.get(who)?.name ?? t.session.feed.subagent);
   const agent = (who: string) => (who === 'chef' ? null : who);
 
-  for (const { seq, at, ev } of events) {
+  for (const { seq, at, ev } of visibleEvents(events)) {
     // a command run with "!" is the user's own, outside the turns
     if (!turnFirst && ev.k !== 'state' && ev.k !== 'init' && ev.k !== 'shell' && ev.k !== 'shell_done') turnFirst = seq;
     switch (ev.k) {
@@ -134,10 +138,12 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         break;
       }
       case 'end': items.push({ id: seq, kind: 'turn', at, ok: ev.ok, stopped: ev.stopped === true, ms: ev.ms, startId: turnFirst || seq }); turnStart = items.length; turnFirst = 0; break;
+      case 'cut': if (ev.why === 'rewind') items.push({ id: seq, kind: 'rewound', at, exchanges: ev.exchanges ?? 0, files: ev.files }); turnStart = items.length; turnFirst = 0; break;
+      case 'forked': items.push({ id: seq, kind: 'forked', at, from: ev.from, name: ev.name }); turnStart = items.length; turnFirst = 0; break;
       case 'files': {
         const run = ev.generated?.run ? subagents.get(ev.generated.run)?.image : undefined;
         if (run && ev.generated) for (const file of ev.files) run.pictures.push({ file, generated: ev.generated });
-        else items.push({ id: seq, kind: 'files', at, author: author(ev.who), agent: agent(ev.who), caption: ev.caption ?? '', files: ev.files, ...(ev.generated ? { generated: ev.generated } : {}) });
+        else items.push({ id: seq, kind: 'files', at, author: author(ev.who), agent: agent(ev.who), caption: ev.caption ?? '', files: ev.files, ...(ev.generated ? { generated: ev.generated } : {}), ...(ev.result ? { result: ev.result } : {}) });
         break;
       }
       case 'artifact': items.push({ id: seq, kind: 'artifact', at, author: author(ev.who), agent: agent(ev.who), title: ev.title, url: ev.url, stored: ev.stored, bundle: ev.bundle ?? null }); break;
@@ -167,6 +173,8 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         break;
     }
   }
+  const cards = items.filter((item): item is FeedItem & { kind: 'files' } => item.kind === 'files' && !!item.result);
+  for (const [item, version] of resultVersions(cards, (card) => card.result?.title ?? '')) Object.assign(item, version);
   return { items, plan };
 }
 
@@ -209,6 +217,8 @@ export type ThreadEntry = Exclude<FeedItem, { kind: 'tool' }> | ToolRun | Action
 const isPictureRun = (item: FeedItem): item is PictureRun => item.kind === 'subagent' && !!item.image;
 
 const asksPicture = (item: FeedItem & { kind: 'tool' }) => item.ok !== false && (/^mcp__.+__generate_image$/.test(item.tool) || (item.tool === 'ToolSearch' && item.detail.includes('generate_image')));
+
+const showsResult = (item: FeedItem & { kind: 'tool' }) => /^mcp__.+__show_result$/.test(item.tool) || (item.tool === 'ToolSearch' && item.detail === 'select:mcp__open-space__show_result');
 
 export interface PublishedPage { url: string; title: string; copy: string | null }
 
@@ -275,7 +285,7 @@ export function threadOf(items: readonly FeedItem[], agent: string | null, detai
       continue;
     }
     if (item.kind !== 'tool') { entries.push(item); continue; }
-    if (item.asked || (agent === null && asksPicture(item))) continue;
+    if (item.asked || (agent === null && (asksPicture(item) || showsResult(item)))) continue;
     if (detailed) { entries.push({ id: item.id, kind: item.diff ? 'diff' : 'action', call: item }); continue; }
     if (last?.kind === 'tools') last.tools.push(item);
     else entries.push({ id: item.id, kind: 'tools', tools: [item] });

@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../i18n/index.ts';
+import { themeVariables, THEMES } from '../design/themes.ts';
 import { introSound, type IntroSound } from '../lib/intro-sound.ts';
 import { useSessions } from '../state/sessions.ts';
 
+export const INTRO_COLORS = themeVariables(THEMES.classic) as CSSProperties;
 const ARCHES = ['M14 57.2V24A18 18 0 0 1 26.859 6.75C28.186 6.44 28.733 7.044 28.299 8.338C26.12 15.368 24 27.358 24 40V57.2A0.8 0.8 0 0 1 23.2 58H14.8A0.8 0.8 0 0 1 14 57.2Z', 'M50 57.2V24A18 18 0 0 0 37.141 6.75C35.814 6.44 35.267 7.044 35.701 8.338C37.88 15.368 40 27.358 40 40V57.2A0.8 0.8 0 0 0 40.8 58H49.2A0.8 0.8 0 0 0 50 57.2Z'];
 const FEET = [{ x: 14, side: -1 }, { x: 50, side: 1 }];
 const STRANDS = 5;
@@ -106,5 +108,5 @@ export function IntroReplay({ onDone }: { onDone: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => { dialog.current?.showModal(); setOpen(true); }, []);
-  return createPortal(<dialog ref={dialog} className="cp-onb" data-replay="" onCancel={(event) => event.preventDefault()}>{open && <Intro onDone={onDone} />}</dialog>, document.body);
+  return createPortal(<dialog ref={dialog} className="cp-onb" data-replay="" style={INTRO_COLORS} onCancel={(event) => event.preventDefault()}>{open && <Intro onDone={onDone} />}</dialog>, document.body);
 }

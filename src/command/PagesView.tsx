@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import type { AccountInfo, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { claudePageLinks, type PublishedPage } from '../state/feed.ts';
+import type { PublishedPage } from '../state/feed.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AccountBadge, accountName } from './Accounts.tsx';
-import { ChevronDownIcon, CloseIcon, ExternalLinkIcon, PlusIcon, RefreshIcon } from './Icons.tsx';
+import { ChevronDownIcon, ExternalLinkIcon, PagesIcon, RefreshIcon } from './Icons.tsx';
+import { PreviewBar } from './PreviewBar.tsx';
+import { EmptyState } from './PrefsRow.tsx';
 
 /** `away`: on a sign-in page; `home`: elsewhere on claude.ai (where a sign-in may end); `unknown`: never told, shown as it is */
 type PageState = 'loading' | 'shown' | 'away' | 'home' | 'signedOut' | 'denied' | 'otherAccount' | 'unknown';
@@ -16,7 +18,6 @@ interface WebviewElement extends HTMLElement {
   loadURL: (url: string) => Promise<void>;
 }
 
-const MAX_LINKS = 12;
 const PROBE_MS = 500;
 const PROBES_BEFORE_UNKNOWN = 20;
 
@@ -59,9 +60,7 @@ export function PagesView({ session, pages }: { session: SessionInfo; pages: rea
   const shownUrl = useSessions((s) => s.shownPages[session.id]);
   const showPage = useSessions((s) => s.showPage);
   const linksKey = `claudeLinks:${session.id}`;
-  const [links, setLinks] = useState(() => readPreference<PublishedPage[]>(linksKey, []));
-  const [pasting, setPasting] = useState(false);
-  const [wrongLink, setWrongLink] = useState(false);
+  const [links] = useState(() => readPreference<PublishedPage[]>(linksKey, []));
   const [reloads, setReloads] = useState(0);
   const [accountSlot, setAccountSlot] = useState<HTMLElement | null>(null);
   const [titles, setTitles] = useState(readTitles);
@@ -69,23 +68,6 @@ export function PagesView({ session, pages }: { session: SessionInfo; pages: rea
   const titleOf = (each: PublishedPage) => pageTitle(each, titles);
   const page = listed.find((each) => each.url === shownUrl) ?? listed[0];
 
-  const paste = (typed: string) => {
-    const url = claudePageLinks(typed.trim())[0];
-    if (!url) { setWrongLink(true); return; }
-    if (!listed.some((each) => each.url === url)) {
-      const next = [{ url, title: '', copy: null }, ...links].slice(0, MAX_LINKS);
-      setLinks(next);
-      writePreference(linksKey, next);
-    }
-    showPage(session.id, url);
-    setPasting(false);
-    setWrongLink(false);
-  };
-  const forget = (url: string) => {
-    const next = links.filter((link) => link.url !== url);
-    setLinks(next);
-    writePreference(linksKey, next);
-  };
   const named = (url: string, title: string) => {
     if (titles[url] === title) return;
     const next = { ...titles, [url]: title };
@@ -93,34 +75,20 @@ export function PagesView({ session, pages }: { session: SessionInfo; pages: rea
     setTitles(next);
     writePreference('pageTitles', next);
   };
-  const pasted = page && !pages.some((each) => each.url === page.url);
 
   return (
     <section className="cp-panel-view cp-browser cp-pages-view" aria-label={words.label}>
-      <header className="cp-panel-view__head cp-browser__bar">
-        {pasting || !page ? (
-          <form className="cp-browser__address" onSubmit={(event) => { event.preventDefault(); paste(String(new FormData(event.currentTarget).get('link') ?? '')); }}>
-            <label className="cp-sr-only" htmlFor={`page-link-${session.id}`}>{words.paste}</label>
-            <input
-              id={`page-link-${session.id}`} name="link" placeholder={words.pastePlaceholder} spellCheck={false} autoComplete="off" autoFocus={pasting}
-              aria-invalid={wrongLink || undefined} title={wrongLink ? words.wrongLink : undefined}
-              onChange={() => setWrongLink(false)}
-              onKeyDown={(event) => { if (event.key === 'Escape' && page) { event.stopPropagation(); setPasting(false); setWrongLink(false); } }}
-            />
-          </form>
-        ) : (
+      <PreviewBar>
+        {page && (
           <Picker kind="page" label={titleOf(page)} title={page.url} value={page.url} aria={words.pick} onChange={(url) => showPage(session.id, url)}
             options={listed.length > 1 ? listed.map((each) => ({ value: each.url, label: titleOf(each) })) : undefined} />
         )}
         {page && live && <span className="cp-pages-view__slot" ref={setAccountSlot} />}
-        {page && !pasting && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.paste} title={words.paste} onClick={() => setPasting(true)}><PlusIcon /></button>}
-        {pasted && !pasting && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.forget} title={words.forget} onClick={() => forget(page.url)}><CloseIcon /></button>}
         {page && live && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.reload} title={words.reload} onClick={() => setReloads(reloads + 1)}><RefreshIcon /></button>}
         {page && <a className="cp-icon-button" data-size="small" href={page.url} target="_blank" rel="noopener noreferrer" aria-label={words.onClaude} title={words.onClaude}><ExternalLinkIcon /></a>}
-      </header>
-      {wrongLink && <p className="cp-pages-view__notice" role="alert">{words.wrongLink}</p>}
+      </PreviewBar>
       <div className="cp-browser__screen cp-pages-view__screen">
-        {!page ? <div className="cp-browser__note"><p>{words.empty}</p></div>
+        {!page ? <EmptyState halo="calm" icon={<PagesIcon />} title={words.emptyTitle} text={words.empty} />
           : live ? <LivePage key={`${page.url}#${reloads}`} page={page} preferred={session.account} accountSlot={accountSlot} onTitle={(title) => named(page.url, title)} />
           : page.copy ? <iframe className="cp-pages-view__frame" src={page.copy} title={titleOf(page)} sandbox="allow-scripts" />
           : <div className="cp-browser__note"><p>{words.noCopy}</p></div>}

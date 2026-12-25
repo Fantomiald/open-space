@@ -3,10 +3,12 @@
 // of a shell a Run button too where a terminal can take them (runCodeOnClick); a copied selection keeps its links'
 // addresses (copyWithLinks).
 import { Marked } from 'marked';
+import { findPathMentions } from '../../shared/file-mentions.ts';
 import { findMentions } from '../../shared/mentions.ts';
 import { t } from '../i18n/index.ts';
 import { SAFE_URL } from './links.ts';
 import { isShellLanguage } from './shell-code.ts';
+import { toolMarkHtml, toolTint } from './tool-mark.ts';
 
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const COLOR = /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i;
@@ -56,6 +58,17 @@ const runButton = (icon: string) => `<button type="button" class="cp-code__run" 
 // has no per-call option an extension or a renderer can read)
 let names: readonly string[] = [];
 let runIcon: string | null = null;
+let named: Named = {};
+const WORD_BEFORE = /[\p{L}\p{N}._-]$/u;
+
+/** What "@" can name in a text besides the sessions: the tools, by their name in lowercase, each with its logo (public/tools), and the files. */
+export interface Named { tools?: ReadonlyMap<string, string>; paths?: boolean }
+
+const firstMention = (src: string): { start: number; end: number; folder?: boolean } | undefined => {
+  const found = [...findMentions(src, names).slice(0, 1), ...(named.paths ? findPathMentions(src).slice(0, 1) : [])];
+  return found.sort((a, b) => a.start - b.start)[0];
+};
+const markedAs = (kind: 'tool' | 'file', logo: string, name: string) => `<span class="cp-mention" data-is="${kind}" style="--mention: ${toolTint(logo)}"><span class="cp-at">${toolMarkHtml(logo)}@</span>${escapeHtml(name)}</span>`;
 let sectionDepth = 0;
 
 const marked = new Marked({ breaks: true, gfm: true });
@@ -63,12 +76,13 @@ marked.use({
   extensions: [{
     name: 'mention',
     level: 'inline',
-    start: (src) => findMentions(src, names)[0]?.start,
-    tokenizer(src) {
-      const mention = findMentions(src, names)[0];
-      if (mention?.start === 0) return { type: 'mention', raw: src.slice(0, mention.end) };
+    start: (src) => firstMention(src)?.start,
+    tokenizer(src, tokens) {
+      const mention = src.startsWith('@') && !WORD_BEFORE.test(tokens.at(-1)?.raw ?? '') ? firstMention(src) : undefined;
+      if (mention?.start === 0) return { type: 'mention', raw: src.slice(0, mention.end), folder: mention.folder };
     },
-    renderer: ({ raw }) => `<span class="cp-mention"><span class="cp-at">@</span>${escapeHtml(raw.slice(1))}</span>`,
+    renderer: ({ raw, folder }) => folder !== undefined ? markedAs('file', folder ? 'folder' : 'file', raw.slice(1).replace(/^"|"$/g, ''))
+      : named.tools?.has(raw.slice(1).toLowerCase()) ? markedAs('tool', named.tools.get(raw.slice(1).toLowerCase())!, raw.slice(1)) : `<span class="cp-mention"><span class="cp-at">@</span>${escapeHtml(raw.slice(1))}</span>`,
   }, {
     name: 'section',
     level: 'block',
@@ -115,10 +129,12 @@ marked.use({
 
 /**
  * `mentions`: the session names an "@" in the text can name, shown as in the field. `run`: the shell blocks get a Run
- * button with this icon (the text is in a session's conversation and its terminal can take them).
+ * button with this icon (the text is in a session's conversation and its terminal can take them). `also`: the tools and
+ * files an "@" can name too, shown with their logo.
  */
-export function mdToHtml(text: string, mentions: readonly string[] = [], run?: { icon: string }): string {
-  names = mentions;
+export function mdToHtml(text: string, mentions: readonly string[] = [], run?: { icon: string }, also: Named = {}): string {
+  names = also.tools?.size ? [...mentions, ...also.tools.keys()] : mentions;
+  named = also;
   runIcon = run?.icon ?? null;
   return marked.parse(text, { async: false }) as string;
 }

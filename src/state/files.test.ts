@@ -13,6 +13,24 @@ describe('the file explorer', () => {
     assert.deepEqual(treeRows({ ...explorer, expanded: [] }).map((row) => row.path), ['src', 'a.ts']);
   });
 
+  it('opens a file at a line, asked again too, and never over changes not saved', () => {
+    useSessions.setState({ send: () => true });
+    const { openAt } = useFiles.getState(), shown = () => useFiles.getState().explorers.s9;
+    assert.equal(openAt('s9', 'src/a.swift', 24), true);
+    assert.equal(openAt('s9', 'src/a.swift', 24), true);
+    const first = shown().goTo;
+    assert.deepEqual([shown().file?.path, first?.path, first?.line], ['src/a.swift', 'src/a.swift', 24]);
+    useFiles.getState().lineShown('s9');
+    assert.equal(shown().goTo, undefined, 'a file read again later does not go back to it');
+    assert.equal(openAt('s9', 'src/a.swift', 24), true);
+    assert.notEqual(shown().goTo?.asked, first?.asked);
+    useFiles.setState({ explorers: { s9: { ...shown(), file: opened({ path: 'src/a.swift', draft: 'typed' }) } } });
+    assert.equal(openAt('s9', 'src/b.swift', 1), false);
+    assert.equal(shown().file?.draft, 'typed');
+    assert.equal(openAt('s9', 'src/a.swift', 30), true, 'the one being changed itself');
+    assert.equal(shown().file?.draft, 'typed');
+  });
+
   it('tells a file’s kind from its name', () => {
     assert.deepEqual(['index.ts', 'README.md', 'package.json', 'package-lock.json', '.env', 'vite.config.ts', 'logo.PNG', 'notes'].map(fileKind), ['code', 'text', 'data', 'lock', 'config', 'config', 'image', 'other']);
   });

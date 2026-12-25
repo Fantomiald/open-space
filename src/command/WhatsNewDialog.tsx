@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useState, type ComponentType } from 'react';
 import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
+import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, ClockIcon, CloseIcon, CrewIcon, ExternalLinkIcon, PinIcon, WebhookIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, ExternalLinkIcon, MessageIcon, ModsIcon, PhoneIcon, RailIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -11,16 +12,17 @@ import { REPOSITORY } from './SettingsDialog.tsx';
 export const SEEN_KEY = 'whats-new';
 export const markNewsSeen = () => writePreference(SEEN_KEY, __APP_VERSION__);
 
-type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'connections' | 'liveSessions';
+type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'connections' | 'liveSessions' | 'sessionTabs';
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '2.7': {
+  '2.14': {
     items: [
-      { id: 'live', icon: CrewIcon, action: 'liveSessions' },
-      { id: 'kept', icon: PinIcon },
-      { id: 'webhooks', icon: WebhookIcon, action: 'automata' },
-      { id: 'wakes', icon: ClockIcon },
+      { id: 'tabs', icon: ColumnsIcon, action: 'sessionTabs' },
+      { id: 'next', icon: MessageIcon, action: 'shortcuts' },
+      { id: 'rail', icon: RailIcon },
+      { id: 'simulator', icon: PhoneIcon },
+      { id: 'icons', icon: ModsIcon, action: 'mods' },
     ],
   },
 };
@@ -28,8 +30,8 @@ const LOOKS: Record<Release, { items: readonly Item[] }> = {
 function act(action: Action) {
   const store = useSessions.getState();
   if (action === 'automata') store.openAutomata(true);
-  else if (action === 'mods') store.openModsPanel(true);
-  else if (action === 'dashboards') store.setView('dashboards');
+  else if (action === 'mods' || action === 'tools') store.openAddons(action);
+  else if (action === 'dashboards') { if (dashboardsShown(store)) store.setView('dashboards'); else store.openAddons('mods'); }
   else if (action === 'keys') store.openSettings(true, 'keys');
   else if (action === 'accounts') store.openSettings(true, 'accounts');
   else if (action === 'devices') store.openSettings(true, 'devices');
@@ -37,6 +39,7 @@ function act(action: Action) {
   else if (action === 'look') store.openSettings(true, 'office', 'windowStyle');
   else if (action === 'pipelines') store.openTeams(true);
   else if (action === 'connections') store.openSettings(true, 'connections');
+  else if (action === 'sessionTabs') store.openSettings(true, 'office', 'sessionLayout');
   else if (action === 'liveSessions') store.openSettings(true, 'sessions', 'maxLive');
   else store.openSettings(true, 'tags', 'tagRules');
 }

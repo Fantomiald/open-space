@@ -2,7 +2,10 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import { asksUser, DEFAULT_TEAM, isDownstream, koPending, LEAD, MEMBER_ENDS, membersWithout, newMemberId, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
 import { DEFAULT_SCRIPT_MINUTES, type ScriptOutcome } from '../../shared/scripts.ts';
 import { plainText } from '../lib/format.ts';
+import { pageCopy, type PublishedPage } from './feed.ts';
 import { attentionKind, isWorking, type SeenSequences } from './queue.ts';
+import { fenceAfter } from '../../shared/cut-markdown.ts';
+import { findMentions } from '../../shared/mentions.ts';
 
 export type RunState = 'working' | 'asking' | 'waiting' | 'failed' | 'resting' | 'halted';
 
@@ -30,6 +33,11 @@ export function postOutcome(run: TeamRun, post: TeamPost): ScriptOutcome | undef
   const outcome = scriptEnd(run.members.find((each) => each.memberId === post.from));
   return outcome && outcome.output.trim() === post.text ? outcome : undefined;
 }
+
+export const handedIn = (run: TeamRun, memberId: string): string | undefined =>
+  run.feed?.findLast((post) => post.from === memberId && (post.kind === 'say' || post.kind === 'message') && post.text && !post.files?.length && !post.result)?.text;
+
+export const roomPages = (posts: readonly TeamPost[]): PublishedPage[] => posts.flatMap((post) => (post.page ? [{ url: post.page.url, title: post.page.title, copy: pageCopy(post.page) }] : [])).reverse();
 
 export const liveRunOf = (teamId: string, runs: readonly TeamRun[]): TeamRun | null =>
   runs.find((run) => run.teamId === teamId && !run.ended) ?? null;
@@ -446,4 +454,18 @@ export function lastSentence(text: string, most = 140): string {
   const sentences = flat.split(/(?<=[.!?])\s+/).filter((each) => each.length > 1);
   const last = sentences.at(-1) ?? flat;
   return last.length > most ? `${last.slice(0, most - 1).trimEnd()}…` : last;
+}
+
+export function addressedParts(text: string, names: readonly string[]): string[] {
+  const parts: string[][] = [[]];
+  let fence = '';
+  let afterBlank = false;
+  for (const line of text.split('\n')) {
+    const addressed = !fence && afterBlank && line.startsWith('@') && findMentions(line, names)[0]?.start === 0;
+    if (addressed) parts.push([]);
+    parts.at(-1)!.push(line);
+    fence = fenceAfter(fence, line);
+    afterBlank = line.trim() === '';
+  }
+  return parts.map((lines) => lines.join('\n').trim()).filter(Boolean);
 }

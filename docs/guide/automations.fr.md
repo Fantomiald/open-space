@@ -20,7 +20,7 @@ Un déclencheur lance une session tout seul, à heure fixe (cron) ou quand un au
 | Mode de permission | Ce que la session peut faire sans te demander. | `auto` |
 | Règles | Les outils qu'elle utilise sans demander, en plus de son mode. Une règle par ligne au format de Claude Code, 40 au plus. | aucune |
 | Peut lancer | Les autres déclencheurs que ses runs peuvent lancer eux-mêmes avec `run_trigger` (un coordinateur et ses ouvriers). Se règle dans Atrium seulement, jamais depuis une session. | aucun |
-| Clés | Des valeurs données à chaque run par `os-secret` (voir plus bas). | aucune |
+| Clés | Des valeurs données à chaque run par `os-secret`, collées ici ou choisies parmi tes clés enregistrées (voir plus bas). | aucune |
 | Remote Control | Suivre le run et valider depuis l'app Claude du téléphone. | activé |
 | Navigateur pour tes comptes | Comme les réglages, le navigateur partagé, ou « Mon Chrome » (ton vrai Chrome via Claude in Chrome). Atrium ouvre Chrome en arrière-plan s'il est fermé (macOS). Se règle dans Atrium seulement, jamais depuis une session. | comme les réglages |
 | Prévenir sur | Les bots Telegram qui reçoivent ce que ses runs attendent et les fichiers qu'ils envoient. | aucun |
@@ -85,7 +85,13 @@ Le déclencheur garde ses 100 derniers runs. Chacun a une source (`cron`, `webho
 
 ## Les clés
 
-Les clés d'un déclencheur sont données au `os-secret` de chaque run à son lancement. La session s'en sert sans voir leur valeur. Une fois enregistrées, elles ne peuvent plus être relues, seulement remplacées. Elles sont gardées dans le coffre avec la portée « ce déclencheur » (sans coffre, dans `trigger-keys.json`). Les runs d'un déclencheur ne reçoivent que les clés de leur déclencheur, jamais celles d'un projet ou de partout. Elles ne passent jamais par le serveur MCP. Voir [Secrets](secrets.fr.md).
+Les clés d'un déclencheur sont données au `os-secret` de chaque run à son lancement. La session s'en sert sans voir leur valeur. Une fois enregistrées, elles ne peuvent plus être relues, seulement remplacées. Elles sont gardées dans le coffre avec la portée « ce déclencheur » (sans coffre, dans `trigger-keys.json`). Elles ne passent jamais par le serveur MCP.
+
+**Choisir une clé enregistrée** donne au déclencheur une ou plusieurs clés de **Réglages > Clés** : celles de partout, et celles de son projet (celui de son dossier, ou du dossier de sa condition s'il lance un pipeline). Le déclencheur garde un lien, pas une copie : remplace la clé dans les réglages, et le prochain run de chaque déclencheur lié prend la nouvelle. Un nom ne vaut que pour une clé : en choisir une remplace celle collée ici sous le même nom, et l'inverse aussi.
+
+Une clé liée qui est supprimée, illisible ou d'un autre projet s'affiche en ambre sur le déclencheur. Un run qui en a besoin ne part pas, et dit laquelle manque. L'enregistrer à nouveau, au même nom et à la même portée, suffit à réparer le lien.
+
+Toi seul fais ce lien, dans Atrium : jamais une session, un bot ni un programme externe. Sans lien, les runs ne reçoivent aucune clé d'un projet ou de partout. Il faut le coffre, donc l'app de bureau. Voir [Secrets](secrets.fr.md).
 
 ## Finir un run
 
@@ -153,7 +159,7 @@ Les données d'un webhook et les mots des agents n'arrivent que là, jamais dans
 
 - **Shell** : la commande tourne comme une commande `!`, avec ton shell (`$SHELL`, `cmd.exe` sous Windows). Les exemples d'ici sont pour sh, bash et zsh.
 - **Environnement** : ce que reçoit une session (`PATH`, `HOME`, les noms de `OFFICE_ENV_PASSTHROUGH`, voir [Réglages](settings.fr.md)), sans le jeton de Claude ni aucune `ANTHROPIC_*`, plus les clés que le script nomme.
-- **Clés** : des noms seulement, un par ligne, données en variables d'environnement. Le script d'un déclencheur les prend dans les **Clés** du déclencheur, que toutes les sessions du déclencheur peuvent aussi utiliser. Celui d'une étape reçoit les clés données au lancement du pipeline, puis celles enregistrées pour le projet ou pour partout (voir [Secrets](secrets.fr.md)). Une clé qui manque arrête le run avant que la commande ne démarre. Les valeurs de ces clés sont masquées dans la sortie.
+- **Clés** : des noms seulement, un par ligne, données en variables d'environnement. Le script d'un déclencheur les prend dans les **Clés** du déclencheur (collées ou choisies), que toutes les sessions du déclencheur peuvent aussi utiliser. Celui d'une étape reçoit les clés données au lancement du pipeline, puis celles enregistrées pour le projet ou pour partout (voir [Secrets](secrets.fr.md)). Une clé qui manque arrête le run avant que la commande ne démarre. Les valeurs de ces clés sont masquées dans la sortie.
 - **Dossier** : une condition tourne dans son **Dossier du script**, sinon dans le dossier du déclencheur (un déclencheur qui lance un pipeline n'en a pas : donne le sien à la condition). Un script seul tourne dans le **Dossier du projet** du déclencheur. Celui d'une étape tourne dans le dossier de l'étape, sinon dans celui du pipeline. Il doit être dans un des dossiers autorisés.
 - **Temps** : 10 minutes par défaut, de 1 à 1440. Au-delà, le script et ce qu'il a lancé sont arrêtés.
 

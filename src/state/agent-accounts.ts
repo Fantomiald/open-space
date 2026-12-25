@@ -15,6 +15,13 @@ export function movedRelay(list: readonly Relay[], shown: readonly Relay[], rela
   return list.map((each) => (each === relay ? other : each === other ? relay : each));
 }
 
+/** The order with `relay` dropped just before or after `target`. */
+export function droppedRelay(list: readonly Relay[], relay: Relay, target: Relay, after: boolean): Relay[] {
+  if (relay === target || !list.includes(target)) return [...list];
+  const rest = list.filter((each) => each !== relay);
+  return rest.toSpliced(rest.indexOf(target) + (after ? 1 : 0), 0, relay);
+}
+
 /** The agent new sessions start on when it is the default and signed in, else null (they start on a Claude account). */
 export function agentDefault(preferences: Pick<Preferences, 'defaultProvider'>, status: Partial<Record<WorkerCli, WorkerSignIn>>): WorkerCli | null {
   const chosen = preferences.defaultProvider;

@@ -27,7 +27,10 @@ export const search = {
   states: { work: 'Au travail', waiting: 'À toi', ready: 'Prête', resting: 'En veille', closed: 'En veille', error: 'Erreur' },
   actions: {
     newSession: 'Nouvelle session',
+    tools: 'Outils',
     mods: 'Mods',
+    pipelines: 'Pipelines',
+    dashboards: 'Dashboards',
     settings: 'Ouvrir les réglages',
     usage: 'Usage et coûts',
     rewind: 'Récap de la semaine',
@@ -44,10 +47,15 @@ export const search = {
     notificationsOn: 'Activer les notifications',
     notificationsOff: 'Couper les notifications',
   },
+  showInRail: (page: string) => `Afficher ${page} dans le rail`,
+  showInRailWords: 'rail masquer masqué cacher caché page barre latérale remettre',
   /** more words each action answers to */
   actionWords: {
     newSession: 'lancer créer démarrer agent',
+    tools: 'outils mcp serveur connecter brancher linear jira notion sentry github figma',
     mods: 'mod fenêtre widget graphique panneau',
+    pipelines: 'pipeline équipe agents étapes lancements',
+    dashboards: 'dashboard tableau de bord grille mods',
     settings: 'préférences options',
     usage: 'coût prix dépense tokens facture dollars',
     rewind: 'semaine bilan stats heatmap',

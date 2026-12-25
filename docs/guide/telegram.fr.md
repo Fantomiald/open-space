@@ -8,13 +8,13 @@ Un bot Telegram que tu crées te prévient quand une session a besoin de toi, av
 
 1. Dans Telegram, ouvre @BotFather et envoie `/newbot`. Il te demande un nom, puis un identifiant qui finit par `bot`.
 2. Copie le token qu'il te donne (une longue suite comme `123456789:AAH…`).
-3. Dans Atrium, ouvre **Automates > Connexions**, choisis **Nouveau bot Telegram**, colle le token et ajoute le bot.
+3. Dans Atrium, ouvre **Réglages > Automates et connexions**, clique sur **Relier Telegram** et colle le token.
 
 Le token reste sur cet ordinateur, dans `messengers.json` sous `OFFICE_DIR`, lisible par ton compte seulement. Il n'est jamais réaffiché. Tu peux ajouter 10 bots au plus.
 
 ## Relier ton téléphone
 
-Un nouveau bot n'est relié à aucune conversation. Ouvre-le dans Telegram et appuie sur **Démarrer**. Si le bouton ne marche pas, envoie au bot le message affiché dans Atrium : `/start <code>`, avec un code à usage unique de 6 chiffres. Seule la conversation qui envoie ce code pilote le bot. Toutes les autres sont ignorées.
+Un nouveau bot n'est relié à aucune conversation. Scanne le code QR avec ton téléphone et appuie sur **Démarrer**. Sans le code QR, envoie au bot le message affiché dans Atrium : `/start <code>`, avec un code à usage unique de 6 chiffres. Seule la conversation qui envoie ce code pilote le bot. Toutes les autres sont ignorées.
 
 **Relier un autre téléphone** crée un nouveau code. **Envoyer un test** vérifie que le bot t'écrit.
 

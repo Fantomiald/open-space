@@ -14,7 +14,7 @@ interface Relays { preferences: Pick<Preferences, 'providerFallbackOrder' | 'def
 /** Who can take over from an agent at its limit, first one first: on, signed in, and not at a limit of its own. */
 export function relaysAtLimit({ preferences, status, limited, claude, from }: Relays): Provider[] {
   return relayOrder(providerOrder(preferences), preferences.defaultProvider)
-    .filter((each) => each !== from && (each === 'claude' ? claude : status[each] === 'ready' && agentOn(each, preferences) && !limited.includes(each)));
+    .filter((each) => each !== from && (each === 'claude' ? claude : status[each] === 'ready' && agentOn(each, preferences) && !limited.includes(each) && !preferences.relaysOff?.includes(each)));
 }
 
 /** Whether Claude could take a session back now: installed, past the reset the session left it for, and its account not full. */
@@ -46,7 +46,7 @@ export function adoptSeen(seen: SeenSequences, sessions: readonly Pick<SessionIn
 }
 
 /** What came after `quietFrom` was Open Space compacting the conversation on its own: nothing new to read. */
-const unseen = (session: SessionInfo, seen: SeenSequences) => (session.quietFrom ?? session.lastSeq) > (seen[session.id] ?? 0);
+const unseen = (session: SessionInfo, seen: SeenSequences) => session.unread === true || (session.quietFrom ?? session.lastSeq) > (seen[session.id] ?? 0);
 
 /** The reason a session needs the user, or null. A question is an AskUserQuestion call waiting for its answers, or keys asked by os-secret. */
 export function attentionKind(session: SessionInfo, seen: SeenSequences = {}): AttentionKind | null {
@@ -54,6 +54,12 @@ export function attentionKind(session: SessionInfo, seen: SeenSequences = {}): A
   if (session.state === 'error') return unseen(session, seen) ? 'error' : null;
   if (session.state === 'wait' && session.turns > 0 && !isPaused(session) && unseen(session, seen)) return session.turnFailed ? 'error' : 'finished';
   return null;
+}
+
+export function canMarkUnread(session: SessionInfo, seen: SeenSequences): boolean {
+  if (isWorking(session) || attentionKind(session, seen)) return false;
+  const kind = attentionKind({ ...session, unread: true }, seen);
+  return kind !== null && concernsUser({ session, kind });
 }
 
 export const ATTENTION_RANK: Record<AttentionKind, number> = { permission: 0, question: 0, finished: 1, error: 2 };
@@ -96,6 +102,7 @@ export const concernsUser = ({ session, kind }: AttentionItem) => !(kind === 'fi
 export function newlyWaiting(before: Readonly<Record<string, SessionInfo>>, after: readonly SessionInfo[], seen: SeenSequences = {}): AttentionItem[] {
   return attentionQueue(after, seen).filter(({ session, kind }) => {
     const previous = before[session.id];
+    if (kind === 'finished' && session.unread) return false;
     return kind !== 'error' && (!previous || attentionKind(previous, seen) !== kind);
   });
 }

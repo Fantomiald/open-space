@@ -1,22 +1,27 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { t } from '../i18n/index.ts';
-import { copyCodeOnClick } from './copyCode.ts';
-import { copyWithLinks } from './copyLinks.ts';
-import { CloseIcon, DownloadIcon } from './Icons.tsx';
+import { PROSE_ACTIONS } from './proseActions.ts';
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, DownloadIcon } from './Icons.tsx';
 import { Prose } from './Prose.tsx';
 
 /** What the viewer shows: a picture, a page, a video, or a text file (Markdown rendered, or as it is). */
 export type ViewedKind = 'image' | 'page' | 'pdf' | 'video' | 'markdown' | 'text';
 
 /** Something of the thread to show in large; `link`: where the original is, by default `src` itself. */
-export interface Viewed { src: string; alt: string; kind: ViewedKind; caption?: string; link?: { href: string; label: string; download?: string } }
+export interface Viewed { src: string; alt: string; kind: ViewedKind; caption?: string; link?: { href: string; label: string; download?: string }; /** what it is shown with, itself included: the arrows go through them */ gallery?: Viewed[] }
 
 /**
  * A picture, a page, a video or a text of the thread in large, over the page, on the native <dialog> (Escape and the
  * focus come with it): a click beside it or on the cross at its corner closes it; the original opens in a tab of its own (a published
  * page: on claude.ai, where it is the real one) or is downloaded.
  */
-export function Viewer({ viewed, onClose }: { viewed: Viewed; onClose: () => void }) {
+export function Viewer({ viewed: opened, onClose }: { viewed: Viewed; onClose: () => void }) {
+  const gallery = opened.gallery ?? [];
+  const [at, setAt] = useState(() => Math.max(0, gallery.findIndex((each) => each.src === opened.src && each.caption === opened.caption)));
+  const viewed = gallery[at] ?? opened;
+  const overlays = useSameShape(gallery);
+  const [overlaid, setOverlaid] = useState(false);
+  const step = (by: number) => setAt((current) => Math.min(gallery.length - 1, Math.max(0, current + by)));
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
@@ -33,14 +38,18 @@ export function Viewer({ viewed, onClose }: { viewed: Viewed; onClose: () => voi
   }, [onClose]);
   const words = t.session.feed.viewer;
   return (
-    <dialog ref={dialog} className="cp-viewer" aria-label={viewed.caption || viewed.alt} onClose={onClose} onClick={(e) => { if (e.target === dialog.current) onClose(); }}>
+    <dialog ref={dialog} className="cp-viewer" aria-label={viewed.caption || viewed.alt} onClose={onClose} onClick={(e) => { if (e.target === dialog.current) onClose(); }} onKeyDown={(e) => { if (gallery.length > 1 && !overlaid && viewed.kind !== 'video' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1); } }}>
       <figure className="cp-viewer__figure" data-kind={viewed.kind}>
         <div className="cp-viewer__stage">
-          <Shown viewed={viewed} />
+          {overlaid ? <Overlay under={gallery[0]} over={gallery[1]} /> : <Shown viewed={viewed} />}
           <button type="button" className="cp-icon-button cp-viewer__close" aria-label={words.close} title={words.close} onClick={onClose} autoFocus><CloseIcon /></button>
+          {!overlaid && gallery.length > 1 && at > 0 && <button type="button" className="cp-icon-button cp-viewer__step" data-to="previous" aria-label={words.previous} title={words.previous} onClick={() => step(-1)}><ChevronLeftIcon /></button>}
+          {!overlaid && gallery.length > 1 && at < gallery.length - 1 && <button type="button" className="cp-icon-button cp-viewer__step" data-to="next" aria-label={words.next} title={words.next} onClick={() => step(1)}><ChevronRightIcon /></button>}
         </div>
         <figcaption className="cp-viewer__bar">
-          <span className="cp-viewer__caption">{viewed.caption}</span>
+          <span className="cp-viewer__caption">{overlaid ? words.overlaySlide(gallery[0].caption ?? '', gallery[1].caption ?? '') : viewed.caption}</span>
+          {overlays && <button type="button" className="cp-button" aria-pressed={overlaid} onClick={() => setOverlaid(!overlaid)}>{words.overlay}</button>}
+          {!overlaid && gallery.length > 1 && <span className="cp-viewer__count">{at + 1} / {gallery.length}</span>}
           {(viewed.kind === 'image' || viewed.kind === 'video') && (
             <a className="cp-icon-button" href={viewed.src} download={savedName(viewed)} aria-label={t.session.feed.files.download} title={t.session.feed.files.download}><DownloadIcon /></a>
           )}
@@ -48,6 +57,39 @@ export function Viewer({ viewed, onClose }: { viewed: Viewed; onClose: () => voi
         </figcaption>
       </figure>
     </dialog>
+  );
+}
+
+/** Whether the gallery is two pictures of the same proportions, which can be laid one over the other. */
+function useSameShape(gallery: readonly Viewed[]): boolean {
+  const [same, setSame] = useState(false);
+  const sources = gallery.length === 2 && gallery.every((each) => each.kind === 'image') ? gallery.map((each) => each.src).join(' ') : '';
+  useEffect(() => {
+    setSame(false);
+    if (!sources) return;
+    let gone = false;
+    const ratios = sources.split(' ').map(async (src) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      return image.naturalWidth / image.naturalHeight;
+    });
+    Promise.all(ratios).then(([first, second]) => { if (!gone) setSame(Math.abs(first / second - 1) < SAME_RATIO); }, () => undefined);
+    return () => { gone = true; };
+  }, [sources]);
+  return same;
+}
+
+const SAME_RATIO = 0.02;
+
+function Overlay({ under, over }: { under: Viewed; over: Viewed }) {
+  const [at, setAt] = useState(50);
+  return (
+    <div className="cp-viewer__overlay" style={{ '--overlay-at': `${at}%` } as CSSProperties}>
+      <img src={under.src} alt={under.alt} draggable={false} />
+      <img src={over.src} alt={over.alt} draggable={false} />
+      <input type="range" min={0} max={100} value={at} aria-label={t.session.feed.viewer.overlaySlide(under.caption ?? '', over.caption ?? '')} onChange={(e) => setAt(Number(e.target.value))} />
+    </div>
   );
 }
 
@@ -154,6 +196,6 @@ function TextFile({ src, markdown }: { src: string; markdown: boolean }) {
   const words = t.session.feed.viewer;
   if (read.status !== 'read') return <div className="cp-viewer__text"><p className="cp-muted">{read.status === 'loading' ? words.loading : words.unreadable}</p></div>;
   return markdown
-    ? <div className="cp-viewer__text" onClick={(e) => copyCodeOnClick(e.target)} onCopy={copyWithLinks}><Prose className="cp-viewer__prose" text={read.text} /></div>
+    ? <div className="cp-viewer__text" {...PROSE_ACTIONS}><Prose className="cp-viewer__prose" text={read.text} /></div>
     : <pre className="cp-viewer__text" data-plain="true">{read.text}</pre>;
 }
