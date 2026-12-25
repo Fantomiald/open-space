@@ -6,6 +6,7 @@
 //! one. A device belongs to one session at a time. Atrium shuts down only the devices it booted: one that was already on
 //! is left on.
 
+pub mod apps;
 pub mod devices;
 pub mod elements;
 pub mod film;
