@@ -1,5 +1,5 @@
 use serde_json::json;
-use shared::types::{Num, ToolOutput};
+use shared::types::{Num, TestCount, ToolOutput};
 
 use super::*;
 use crate::base::fixture;
@@ -61,4 +61,19 @@ fn keeps_a_long_output_short() {
     let long = tool_output("Bash", &json!(text), &json!({})).unwrap();
     assert_eq!((long.total.0, long.lines.len()), (500.0, MAX_OUTPUT_LINES));
     assert_eq!(tool_output("Edit", &json!("The file was updated."), &json!({})), None);
+}
+
+/// a long output keeps its end too, and a test summary is counted, of a command only
+#[test]
+fn a_long_command_keeps_its_end_and_its_test_count() {
+    let lines: Vec<String> = (1..=MAX_OUTPUT_LINES + 1).map(|at| format!("line {at}")).collect();
+    let content = json!(format!("{}\n# pass 3\n# fail 1", lines.join("\n")));
+    let shown = tool_output("Bash", &content, &json!({})).unwrap();
+    let end = shown.end.expect("the end of a long command");
+    assert_eq!((end.len(), end[0].as_str(), end[11].as_str()), (12, "line 52", "# fail 1"));
+    assert_eq!(shown.tests, Some(TestCount { passed: Num(3.0), failed: Num(1.0) }));
+    // another tool keeps its start only, and a short command its lines alone
+    let other = tool_output("Grep", &content, &json!({})).unwrap();
+    assert_eq!((other.end, other.tests), (None, None));
+    assert_eq!(tool_output("Bash", &json!("one"), &json!({})).unwrap().end, None);
 }

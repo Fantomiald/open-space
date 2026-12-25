@@ -5,10 +5,14 @@ use shared::lists::js;
 use shared::types::{Num, ToolOutput};
 
 use super::diffs::DIFF_TOOLS;
+use super::test_count::test_count;
 use crate::base::json::{Value, as_array, as_number, as_string};
 
 /// The lines an output keeps (the rest is counted: the thread shows the start, the session's log stays small).
 pub const MAX_OUTPUT_LINES: usize = 60;
+
+/// The last lines a longer command output keeps besides.
+const END_LINES: usize = 12;
 
 const MAX_LINE: usize = 300;
 
@@ -52,13 +56,15 @@ pub fn tool_output(tool: &str, content: &Value, result: &Value) -> Option<ToolOu
         return None;
     }
     let lines: Vec<&str> = text.split('\n').collect();
+    let short = |kept: &[&str]| kept.iter().map(|line| js::head(line, MAX_LINE)).collect::<Vec<_>>();
+    let command = tool == "Bash";
     Some(ToolOutput {
-        lines: lines.iter().take(MAX_OUTPUT_LINES).map(|line| js::head(line, MAX_LINE)).collect(),
+        lines: short(&lines[..lines.len().min(MAX_OUTPUT_LINES)]),
         total: Num(lines.len() as f64),
         read: false,
         image: None,
-        end: None,
-        tests: None,
+        end: (command && lines.len() > MAX_OUTPUT_LINES).then(|| short(&lines[lines.len() - END_LINES..])),
+        tests: command.then(|| test_count(text)).flatten(),
     })
 }
 
