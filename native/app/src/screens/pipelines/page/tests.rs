@@ -284,7 +284,8 @@ fn a_draft_that_cannot_be_saved_waits_for_the_server_and_is_never_dropped() {
     page.up.store(true, Ordering::SeqCst);
     page.hears(&json!({ "t": "hello", "sessions": [], "roots": ["/work"] }));
     page.wait(0.1);
-    assert_eq!(page.said()[0]["team"]["name"], "ReleaseX", "sent when the server is back, the page being closed");
+    let saved: Vec<Value> = page.said().into_iter().filter(|said| said["t"] != "tools").collect();
+    assert_eq!(saved[0]["team"]["name"], "ReleaseX", "sent when the server is back, the page being closed");
 }
 
 #[test]

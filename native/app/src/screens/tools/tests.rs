@@ -177,7 +177,10 @@ impl Desk {
 fn the_page_asks_for_the_tools_when_it_opens_and_when_the_server_is_back() {
     let mut desk = Desk::new();
     let both = [json!({ "t": "tools" }), json!({ "t": "forges" })];
-    assert_eq!(desk.asked(), both);
+    // the field that was there before the page asked for their list
+    let mut asked = desk.asked();
+    assert_eq!(asked.remove(0), json!({ "t": "tools", "list": true }));
+    assert_eq!(asked, both);
     desk.tools(&json!({ "servers": [], "connected": [], "working": [] }));
     assert!(desk.asked().is_empty(), "once");
     desk.gone();

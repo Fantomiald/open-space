@@ -166,8 +166,8 @@ impl Served {
             let told = json!({ "t": "preferences", "preferences": self.preferences });
             self.told(&told);
         }
-        // the logs, the changes, the repositories and the state of the branch are asked by the session's window, and the system's language is told once
-        let window = |message: &Value| ["log", "changes", "git"].iter().any(|kind| message["t"] == *kind) || message["action"] == "refresh";
+        // the logs, the changes, the repositories, the tools and the state of the branch are asked by the session's window, and the system's language is told once
+        let window = |message: &Value| ["log", "changes", "git", "tools"].iter().any(|kind| message["t"] == *kind) || message["action"] == "refresh";
         sent.into_iter().filter(|message| !window(message) && (message["t"] != "preferences" || message["preferences"].get("language").is_none())).collect()
     }
 

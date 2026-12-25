@@ -139,10 +139,10 @@ fn tools_of(app: &Atrium, runner: &Runner, people: &[Person]) -> Vec<Tool> {
     shown.collect()
 }
 
-/// Asks which tools there are, once for a connection, until the server told them.
+/// Asks which tools there are, once for a connection, until the server told them: when a box or the launcher is there.
 pub(super) fn ask_tools(app: &mut Atrium, tx: &mut Tx) {
     let live = app.state.store.connection() == Connection::Live;
-    let asks = live && app.state.tools.state().is_none() && can(&app.state.store, "tools", None);
+    let asks = live && !app.state.desk.ui().sessions_covered() && app.state.tools.state().is_none() && can(&app.state.store, "tools", None);
     let asked = app.message_box.tools_asked;
     app.message_box.tools_asked = live && (asks || asked);
     if asks && !asked {
