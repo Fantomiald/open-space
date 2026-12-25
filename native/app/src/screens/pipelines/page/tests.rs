@@ -163,6 +163,20 @@ fn a_launch_takes_a_task_or_none_and_the_account_picked() {
 }
 
 #[test]
+fn an_account_claude_refuses_cannot_launch_until_it_signs_in_again() {
+    let mut page = Page::open();
+    let side = |expired: bool| json!({ "id": "abcd1234", "name": "Side", "loggedIn": true, "email": "side@example.com", "expired": expired });
+    page.hears(&json!({ "t": "accounts", "accounts": [account("", "", true), side(true)] }));
+    page.click("pipe-launch-button");
+    page.click("pipe-account-launch-trigger");
+    assert!(page.tree().contains(t().common.accounts.expired) && !page.tree().contains("side@example.com"));
+    page.click("account-abcd1234");
+    page.key(Key::Escape, false);
+    page.click("pipe-go");
+    assert_eq!(page.said(), [json!({ "t": "launchTeam", "id": ONE, "task": "", "account": "" })]);
+}
+
+#[test]
 fn a_task_the_server_would_cut_is_kept_and_said() {
     let mut page = Page::open();
     page.click("pipe-launch-button");
