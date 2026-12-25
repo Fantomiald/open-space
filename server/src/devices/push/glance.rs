@@ -38,7 +38,7 @@ fn paused(session: &SessionInfo) -> bool {
 }
 
 fn unread(session: &SessionInfo) -> bool {
-    session.quiet_from.unwrap_or(session.last_seq).0 > session.seen_seq.map_or(0.0, |seen| seen.0)
+    session.unread || session.quiet_from.unwrap_or(session.last_seq).0 > session.seen_seq.map_or(0.0, |seen| seen.0)
 }
 
 fn broke(session: &SessionInfo) -> bool {

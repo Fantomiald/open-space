@@ -90,6 +90,17 @@ pub fn save_attachment(folder: &Path, image: &ImageUpload) -> io::Result<String>
     Ok(name)
 }
 
+/// A picture kept under `name`, as it was sent; None when the name is not one of ours or the file is gone.
+pub fn kept_image(folder: &Path, name: &str) -> Option<ImageUpload> {
+    let extension = name.rsplit('.').next()?;
+    let kind = [ImageType::Png, ImageType::Jpeg, ImageType::Gif, ImageType::Webp].into_iter().find(|kind| image_extension(kind) == Some(extension))?;
+    if !is_attachment_name(name) {
+        return None;
+    }
+    let data = base64::engine::general_purpose::STANDARD.encode(fs::read(folder.join(name)).ok()?);
+    Some(ImageUpload { media_type: kind, data })
+}
+
 fn store_copy(folder: &Path, source: &Path) -> io::Result<Option<String>> {
     let info = fs::metadata(source)?;
     if !info.is_file() || info.len() > MAX_SENT_BYTES {
@@ -193,7 +204,12 @@ fn scan_log(file: File, patterns: &[&Regex], named: &mut [HashSet<String>]) -> i
 /// Everything the session logs hold that matches each of `patterns`. The logs are read as text: a stored name is
 /// distinctive enough to be found wherever an event holds it.
 pub async fn named_in_logs(logs_dir: &Path, patterns: &[&'static Regex]) -> io::Result<Vec<HashSet<String>>> {
-    let (logs_dir, patterns) = (logs_dir.to_owned(), patterns.to_vec());
+    named_in_logs_and(logs_dir, patterns, &[]).await
+}
+
+/// `named_in_logs`, and what the files `beside` the logs name too (what waits in a pipeline for an agent not started).
+pub async fn named_in_logs_and(logs_dir: &Path, patterns: &[&'static Regex], beside: &[PathBuf]) -> io::Result<Vec<HashSet<String>>> {
+    let (logs_dir, patterns, beside) = (logs_dir.to_owned(), patterns.to_vec(), beside.to_vec());
     tokio::task::spawn_blocking(move || {
         let mut named = vec![HashSet::new(); patterns.len()];
         // "off": where the thread of a switched off session waits
@@ -207,6 +223,11 @@ pub async fn named_in_logs(logs_dir: &Path, patterns: &[&'static Regex]) -> io::
                 if let Some(file) = unless_missing(File::open(&log))? {
                     scan_log(file, &patterns, &mut named)?;
                 }
+            }
+        }
+        for other in beside {
+            if let Some(file) = unless_missing(File::open(&other))? {
+                scan_log(file, &patterns, &mut named)?;
             }
         }
         Ok(named)
@@ -422,5 +443,29 @@ mod tests {
         assert!(named_in_logs(&base.join("logs"), &[&ATTACHMENT_PATTERN]).await.is_err());
         put(base.join("file"), "not a folder of logs");
         assert!(named_in_logs(&base.join("file"), &[&ATTACHMENT_PATTERN]).await.is_err());
+    }
+
+    /// finds the names a file beside the logs holds too: what waits in a pipeline for an agent not started
+    #[tokio::test]
+    async fn finds_the_names_a_file_beside_the_logs_holds_too() {
+        let base = tempfile::tempdir().unwrap();
+        let (logs, teams) = (base.path().join("logs"), base.path().join("teams.json"));
+        fs::create_dir(&logs).unwrap();
+        let (picture, upload) = ("1".repeat(64), "2".repeat(16));
+        fs::write(&teams, format!(r#"{{"images":["{picture}.png"],"uploads":[{{"id":"{upload}/a.csv"}}]}}"#)).unwrap();
+        let named = named_in_logs_and(&logs, &[&ATTACHMENT_PATTERN, &UPLOAD_PATTERN], &[teams, base.path().join("missing.json")]).await.unwrap();
+        assert_eq!(named[0].iter().collect::<Vec<_>>(), [&format!("{picture}.png")]);
+        assert!(named[1].contains(&upload));
+    }
+
+    /// gives a kept picture back as it was sent, and nothing for another name
+    #[test]
+    fn gives_a_kept_picture_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let image = ImageUpload { media_type: ImageType::from("image/png"), data: "aGVsbG8=".to_owned() };
+        let name = save_attachment(folder.path(), &image).unwrap();
+        assert_eq!(kept_image(folder.path(), &name), Some(image));
+        assert_eq!(kept_image(folder.path(), "../secret.png"), None);
+        assert_eq!(kept_image(folder.path(), &format!("{}.png", "0".repeat(64))), None);
     }
 }

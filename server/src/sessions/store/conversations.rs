@@ -438,6 +438,65 @@ pub fn last_exchanges(cwd: &str, id: &str, max: usize, home: &Path) -> Vec<Excha
     exchanges
 }
 
+/// What was sent to Claude in a record, notes of Atrium and all; None for anything else (tool results, interruptions).
+fn prompt_text(record: &Value) -> Option<String> {
+    if record["type"] != "user" || record["isMeta"] == true || !record["message"].is_object() {
+        return None;
+    }
+    let content = &record["message"]["content"];
+    if let Some(said) = content.as_str() {
+        return Some(said.to_owned());
+    }
+    if as_array(content).iter().any(|part| part["type"] == "tool_result") {
+        return None;
+    }
+    Some(text_parts(content)).filter(|said| !said.starts_with("[Request interrupted"))
+}
+
+/// The message a conversation is resumed at to go back before `asks[index]`, the messages its thread shows in order
+/// (matched from the last one: Atrium adds notes around their text): the answer before it, `Some(None)` when nothing came
+/// before, None when that message is not found. `until`: the conversation is read up to that message only.
+pub async fn message_before(cwd: String, id: String, asks: Vec<String>, index: usize, until: Option<String>, home: PathBuf) -> Option<Option<String>> {
+    if !is_conversation_id(&id) {
+        return None;
+    }
+    apart(move || {
+        let mut lines = io::BufReader::new(File::open(transcript_of(&cwd, &id, &home)).ok()?);
+        // (what was asked, the answer before it)
+        let mut prompts: Vec<(String, Option<String>)> = Vec::new();
+        let mut answer: Option<String> = None;
+        let mut line = Vec::new();
+        while io::BufRead::read_until(&mut lines, b'\n', &mut line).ok()? > 0 {
+            let record = json::parse(&String::from_utf8_lossy(&line));
+            line.clear();
+            let Some(record) = record.filter(|record| record.is_object() && record["isSidechain"] != true) else { continue };
+            if let Some(said) = prompt_text(&record) {
+                prompts.push((said, answer.clone()));
+            }
+            let uuid = record["uuid"].as_str().filter(|uuid| !uuid.is_empty());
+            if record["type"] == "assistant"
+                && let Some(uuid) = uuid
+            {
+                answer = Some(uuid.to_owned());
+            }
+            if uuid.is_some() && uuid == until.as_deref() {
+                break;
+            }
+        }
+        let mut last = prompts.len();
+        for ask in (index..asks.len()).rev() {
+            let wanted = text::trim(&asks[ask]);
+            match prompts[..last].iter().rposition(|(said, _)| said.contains(wanted)) {
+                Some(found) => last = found,
+                None if ask == index => return None,
+                None => {}
+            }
+        }
+        prompts.get(last).map(|(_, before)| before.clone())
+    })
+    .await
+}
+
 /// The name a session of Atrium last gave the conversation (its custom title, claude --name).
 pub fn last_name(cwd: &str, id: &str, home: &Path) -> Option<String> {
     if !is_conversation_id(id) {

@@ -313,3 +313,10 @@ fn keeps_the_content_under_apples_4_kb() {
     assert!(activity_body(&glance, false, NOW).to_string().len() < 4096);
     assert!(json!({ "aps": { "content-available": 1 }, "body": { "glance": glance } }).to_string().len() < 4096);
 }
+
+/// one marked unread again is news once more, though read up to its last event
+#[test]
+fn counts_an_error_marked_unread_again() {
+    let marked = at("marked", json!({ "state": "error", "error": "code 1", "unread": true }));
+    assert_eq!(of(&[marked], "full", NOW).waiting, Num(1.0));
+}

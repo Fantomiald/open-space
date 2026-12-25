@@ -52,6 +52,10 @@ pub struct TurnResult {
     pub ok: bool,
     pub text: String,
     pub ms: f64,
+    /// the model answered in it
+    pub answered: bool,
+    /// it failed because the account's sign-in was refused (expired, revoked)
+    pub signed_out: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -304,6 +308,8 @@ pub struct Normalizer {
     answered_in_turn: bool,
     /// a compaction happened since its last answer
     compacted: bool,
+    /// Claude refused the account's sign-in in the turn under way
+    sign_in_refused: bool,
 }
 
 /// The line being read: who to ask, and what it has said so far.
@@ -411,6 +417,9 @@ impl Normalizer {
             self.tell_limit(line);
         }
         self.limit_told = false;
+        let signed_out = failed && (std::mem::take(&mut self.sign_in_refused) || message["api_error_status"] == 401);
+        self.sign_in_refused = false;
+        let answered = self.answered_in_turn;
         // what was given to answer was answered (or was a command with no request): a turn Claude Code starts next is its
         // own. After an answer, what is still asked was sent once the turn's last answer: it keeps its time.
         if !self.answered_in_turn {
@@ -420,7 +429,7 @@ impl Normalizer {
         tell_fast_mode(line, message);
         // before the turn is told over, so that its cost is whole
         self.settle(line, model_usage);
-        line.out.push(Output::Result(TurnResult { ok: !failed && message["subtype"] == "success", text: string(&message["result"]), ms: as_number(&message["duration_ms"], 0.0) }));
+        line.out.push(Output::Result(TurnResult { ok: !failed && message["subtype"] == "success", text: string(&message["result"]), ms: as_number(&message["duration_ms"], 0.0), answered, signed_out }));
     }
 
     fn rate_limit(&mut self, line: &mut Line, info: &Value) {
@@ -733,6 +742,9 @@ impl Normalizer {
         let answer = &message["message"];
         if who == "chef" && message["error"] == "rate_limit" && is_limit_text(&text_of(&answer["content"])) {
             self.tell_limit(line);
+        }
+        if who == "chef" && message["error"] == "authentication_failed" {
+            self.sign_in_refused = true;
         }
         self.spend(line, answer);
         // what this answer was given to read is the context as it stands (cache included); a sub-agent has its own

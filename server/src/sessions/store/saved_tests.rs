@@ -75,6 +75,10 @@ const FULL: &str = r#"{
         "limitOrigin": { "agent": "claude", "backAt": 11 }, "agentLimits": { "codex": 12 },
         "pendingHandoff": { "from": "codex", "since": 3 }, "pendingSwitch": { "to": "claude", "reason": "limit" },
         "accountChosen": true, "toldSecrets": true, "toldWorkers": true,
+        "forkAt": "u-1", "unread": true, "signedOut": true, "checkpointFrom": 2, "filesMovedOn": true, "leftConversations": ["c-0"],
+        "rewound": { "cut": 4, "place": { "conversationId": "c-0", "resumable": true }, "checkpoint": 2 },
+        "versions": { "shown": 1, "list": [{ "from": 1, "to": 3, "model": "", "place": { "resumable": false, "forkOf": "c-0", "forkAt": "u-0" }, "cut": 5, "checkpoint": 1 },
+            { "from": 6, "to": 0, "model": "sonnet", "place": { "resumable": true } }] },
         "trigger": { "id": "trig0001", "name": "Morning", "role": "dev" },
         "team": { "runId": "run00001", "teamId": "team0001", "name": "Build", "member": "m1", "agent": "scout", "copy": 2 },
         "runEnd": "succeeded", "role": "dev", "allowedTools": ["Read", "Bash(npm test *)"],
@@ -244,4 +248,14 @@ fn writes_the_list_whole_without_the_workers() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
     }
+}
+
+/// what of going back cannot be read is left out
+#[test]
+fn leaves_out_a_way_back_that_cannot_be_read() {
+    let broken = json!({
+        "forkAt": "a b", "checkpointFrom": 0, "leftConversations": ["../x"], "rewound": { "place": {} },
+        "versions": { "shown": 0, "list": [{ "from": 1, "to": 2, "model": "", "place": {} }] },
+    });
+    assert_eq!(saved_again(session(broken)), bare());
 }

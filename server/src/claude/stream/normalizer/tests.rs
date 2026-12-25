@@ -375,7 +375,7 @@ fn emits_what_the_assistant_said() {
 /// reports the end of the turn
 #[test]
 fn reports_the_end_of_the_turn() {
-    assert_eq!(replay("simple-turn").results(), [TurnResult { ok: true, text: "pong".into(), ms: 2429.0 }]);
+    assert_eq!(replay("simple-turn").results(), [TurnResult { ok: true, text: "pong".into(), ms: 2429.0, answered: true, signed_out: false }]);
 }
 
 /// reads the five-hour quota
@@ -1477,4 +1477,13 @@ fn reads_an_elicitation_and_its_answers() {
     }
     let hex = elicitation_content(&asked.fields, &questions, as_json(&json!({ "count": "0x10", "ratio": "1e3" }))).unwrap();
     assert_eq!(written(&hex), json!({ "count": 16, "ratio": 1000 }));
+}
+
+/// says the account is signed out, on that turn only
+#[test]
+fn says_the_account_is_signed_out_on_that_turn_only() {
+    let mut read = replay("signed-out");
+    assert!(read.results()[0].signed_out);
+    read.handle(json!({ "type": "result", "subtype": "success", "is_error": true, "result": "API Error: 500" }));
+    assert!(!read.results()[1].signed_out);
 }

@@ -16,8 +16,9 @@ use shared::lists::pending::{MAX_DISMISSED, clean_pending};
 use shared::lists::session_names::is_numbered_name;
 use shared::lists::tags::{parse_tags_by_hand, stored_tags};
 use shared::types::{
-    AccountsBrowser, BranchStatus, CodeRepo, ContextFill, Effort, Handoff, LimitOrigin, Manual, MergeProblem, MergeState, Num, PendingItem, PendingSwitch, PermissionMode,
-    QueuedMessage, Quota, QuotaWindow, Record, SessionInfo, SessionResult, SessionState, SlashCommand, SwitchReason, TeamTag, TriggerTag, WorktreeInfo,
+    AccountsBrowser, AnswerVersion, AnswerVersions, BranchStatus, CodeRepo, ContextFill, ConversationPlace, Effort, Handoff, LimitOrigin, Manual, MergeProblem, MergeState, Num,
+    PendingItem, PendingSwitch, PermissionMode, QueuedMessage, Quota, QuotaWindow, Record, Rewound, SessionInfo, SessionResult, SessionState, SlashCommand, SwitchReason, TeamTag,
+    TriggerTag, WorktreeInfo,
 };
 
 use crate::base::json::{self, Value, as_array, as_json, as_number, as_string};
@@ -169,7 +170,6 @@ pub fn parse_stored_session(raw: &Value) -> Option<SessionInfo> {
     let name = as_string(&raw["name"], &text::slice(&id, 0, Some(8))).to_owned();
     let stray_title = raw["titleDraft"] == true && !is_numbered_name(&name);
     let title = Some(text::slice(text::trim(as_string(&raw["title"], "")), 0, Some(120))).filter(|title| !stray_title && !title.is_empty());
-    let word = |raw: &Value| raw.as_str().filter(|text| is_word(text, 100)).map(str::to_owned);
     let count = |raw: &Value| number_where(raw, |number| whole(number) && number > 0.0);
     let index = |raw: &Value| number_where(raw, |number| whole(number) && number >= 0.0);
     let turns = Num(as_number(&raw["turns"], 0.0));
@@ -293,15 +293,49 @@ pub fn parse_stored_session(raw: &Value) -> Option<SessionInfo> {
         restrict: parse_restrict(&raw["restrict"], &no_restrict()).ok().filter(is_restricted),
         id,
         name,
-        checkpoint_from: None,
-        files_moved_on: false,
-        fork_at: None,
-        left_conversations: None,
-        rewound: None,
-        unread: false,
-        versions: None,
-        signed_out: false,
+        checkpoint_from: turn(&raw["checkpointFrom"]),
+        files_moved_on: raw["filesMovedOn"] == true,
+        fork_at: word(&raw["forkAt"]),
+        left_conversations: Some(as_array(&raw["leftConversations"]).iter().filter_map(word).collect::<Vec<_>>()).filter(|left| !left.is_empty()),
+        rewound: stored_rewound(&raw["rewound"]),
+        unread: raw["unread"] == true,
+        versions: stored_versions(&raw["versions"]),
+        signed_out: raw["signedOut"] == true,
     })
+}
+
+fn word(raw: &Value) -> Option<String> {
+    raw.as_str().filter(|text| is_word(text, 100)).map(str::to_owned)
+}
+
+/// A stored checkpoint or event number: a whole number from 1.
+fn turn(raw: &Value) -> Option<Num> {
+    number_where(raw, |number| whole(number) && number >= 1.0)
+}
+
+fn stored_place(raw: &Value) -> ConversationPlace {
+    ConversationPlace { conversation_id: word(&raw["conversationId"]), fork_of: word(&raw["forkOf"]), fork_at: word(&raw["forkAt"]), resumable: raw["resumable"] == true }
+}
+
+fn stored_rewound(raw: &Value) -> Option<Rewound> {
+    Some(Rewound { cut: turn(&raw["cut"])?, place: stored_place(&raw["place"]), checkpoint: turn(&raw["checkpoint"]) })
+}
+
+fn stored_versions(raw: &Value) -> Option<AnswerVersions> {
+    let list: Vec<AnswerVersion> = as_array(&raw["list"])
+        .iter()
+        .filter(|version| version.is_object())
+        .map(|version| AnswerVersion {
+            from: Num(as_number(&version["from"], 0.0)),
+            to: Num(as_number(&version["to"], 0.0)),
+            model: as_string(&version["model"], "").to_owned(),
+            place: stored_place(&version["place"]),
+            cut: turn(&version["cut"]),
+            checkpoint: turn(&version["checkpoint"]),
+        })
+        .collect();
+    let shown = as_number(&raw["shown"], 0.0);
+    (list.len() > 1 && whole(shown) && shown >= 0.0 && shown < list.len() as f64).then_some(AnswerVersions { shown: Num(shown), list })
 }
 
 fn parse_code_repo(raw: &Value) -> Option<CodeRepo> {

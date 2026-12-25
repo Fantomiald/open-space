@@ -343,3 +343,20 @@ fn reads_the_two_ends_of_a_long_file() {
     assert_eq!(last_name(CWD, A, home.path()).as_deref(), Some("From the start"));
     assert_eq!(last_exchanges(CWD, A, 8, home.path()), [Exchange { who: Who::Assistant, text: "the end".into() }]);
 }
+
+/// the message a conversation is resumed at to go back before one of its thread's: the answer before it
+#[tokio::test]
+async fn finds_the_answer_before_a_message_of_the_thread() {
+    let home = Home::new();
+    let answer = |uuid: &str| json!({ "type": "assistant", "uuid": uuid, "message": { "role": "assistant", "content": [{ "type": "text", "text": "ok" }] } });
+    let ask = |uuid: &str, text: &str| json!({ "type": "user", "uuid": uuid, "message": { "role": "user", "content": text } });
+    let tool = json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "content": "one" }] } });
+    home.write(CWD, A, &[ask("u1", "(a note of Atrium)\n\none"), answer("a1"), tool, ask("u2", "two"), answer("a2"), ask("u3", "three"), answer("a3")]);
+    let asks = ["one".to_owned(), "two".to_owned(), "three".to_owned()];
+    let before = |index: usize, until: Option<&str>| message_before(CWD.to_owned(), A.to_owned(), asks.to_vec(), index, until.map(str::to_owned), home.path().to_owned());
+    assert_eq!(before(0, None).await, Some(None), "nothing came before the first");
+    assert_eq!(before(1, None).await, Some(Some("a1".to_owned())));
+    assert_eq!(before(2, None).await, Some(Some("a2".to_owned())), "matched from the last one");
+    assert_eq!(before(2, Some("a2")).await, None, "read up to that message only");
+    assert_eq!(message_before(CWD.to_owned(), B.to_owned(), asks.to_vec(), 0, None, home.path().to_owned()).await, None, "no transcript");
+}

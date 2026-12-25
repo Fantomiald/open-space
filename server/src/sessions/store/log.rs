@@ -26,9 +26,9 @@ pub fn switched_off_folder(logs: &Path) -> PathBuf {
 /// What a released log keeps in memory: what people said, and what a handoff to another provider reads.
 fn kept(event: &OfficeEvent) -> bool {
     match event {
-        OfficeEvent::Say { .. } | OfficeEvent::Report { .. } | OfficeEvent::End { .. } | OfficeEvent::Peer { .. } => true,
+        OfficeEvent::Say { .. } | OfficeEvent::Report { .. } | OfficeEvent::End { .. } | OfficeEvent::Peer { .. } | OfficeEvent::Cut { .. } | OfficeEvent::Uncut { .. } => true,
         // one said by an older version, which lacks a field
-        OfficeEvent::Other(unread) => matches!(unread.0.get("k").and_then(Value::as_str), Some("start" | "say" | "report" | "end" | "peer")),
+        OfficeEvent::Other(unread) => matches!(unread.0.get("k").and_then(Value::as_str), Some("start" | "say" | "report" | "end" | "peer" | "cut" | "uncut")),
         _ => relayed(event),
     }
 }

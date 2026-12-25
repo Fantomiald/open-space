@@ -231,3 +231,15 @@ fn writes_for_this_account_only() {
     kept.log().append(1.0, state("work"));
     assert_eq!(fs::metadata(&kept.file).unwrap().permissions().mode() & 0o777, 0o600);
 }
+
+/// a released log keeps what hides the thread, read with it
+#[tokio::test]
+async fn keeps_the_cuts_in_memory_once_released() {
+    let kept = Kept::new();
+    let log = kept.log();
+    log.append(1.0, event(json!({ "k": "cut", "why": "rewind", "from": 1, "to": 1 })));
+    log.append(2.0, event(json!({ "k": "note", "text": "n" })));
+    log.append(3.0, event(json!({ "k": "uncut", "of": 1 })));
+    log.release();
+    assert_eq!(seqs(&log.in_memory()), [1.0, 3.0]);
+}
