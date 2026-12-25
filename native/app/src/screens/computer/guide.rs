@@ -3,11 +3,11 @@
 
 use std::time::{Duration, Instant};
 
-use atrium_core::protocol::{ComputerCommand, ComputerMissing, ComputerPhase, ComputerState};
+use atrium_core::protocol::{ComputerCommand, ComputerPhase, ComputerState};
 use atrium_core::state::store::Connection;
 use atrium_core::state::workspace::computer::{SetupStep, StepId, StepStatus, setup_steps, waits_for_permission};
 use atrium_core::words::t;
-use rune::{Cx, El, Span, TextStyle, Tx, col, rich, row, text};
+use rune::{Cx, El, LiveRegion, Span, TextStyle, Tx, col, el, rich, row, text};
 
 use serde_json::json;
 
@@ -18,7 +18,7 @@ use crate::{Atrium, icons};
 
 /// macOS tells nobody that a permission was given in its settings: it is looked for this often.
 const CHECK: Duration = Duration::from_secs(2);
-const DRIVER_PAGE: &str = "https://github.com/openclaw/Peekaboo";
+const DRIVER_PAGE: &str = "https://github.com/trycua/cua";
 
 /// Looks for the permission the guides of this window wait for, while they can be seen.
 pub(super) fn look(app: &mut Atrium, tx: &mut Tx) {
@@ -45,35 +45,45 @@ fn install(session: &str, state: &ComputerState, theme: &Theme) -> Vec<El> {
     let link = row().key("computer-driver-page").w_fit().gap(4.0).items_center().radius(sizes::RADIUS_XS).href(DRIVER_PAGE).label(said.driver_page);
     let link = link
         .child(rich(said.driver_page, vec![Span::new(0, said.driver_page.len()).underline(c.text_secondary)]).font(sizes::BODY).color(c.text_secondary))
-        .child(icons::sized(icons::external_link(), sizes::ICON_SM).color(c.text_secondary));
+        .child(icons::sized(icons::external_link(), sizes::ICON_XS).color(c.text_secondary));
     let act = if state.phase == ComputerPhase::Installing {
-        words(said.installing, theme).role("status")
+        let icon = icons::sized(icons::starting(), sizes::ICON_SM).color(c.text_secondary);
+        noted(icon, words(said.installing, theme).role("status").live_region(LiveRegion::Polite))
     } else {
-        command("computer", session, ComputerCommand::Install, if state.failure.is_some() { said.retry } else { said.install }).tone(Tone::Primary).small().build(theme)
+        command("computer", session, ComputerCommand::Install, if state.failure.is_some() { said.retry } else { said.install }).tone(Tone::Primary).build(theme)
     };
     vec![words(said.driver, theme), link, act]
 }
 
-fn permission(session: &str, state: &ComputerState, id: StepId, current: bool, theme: &Theme) -> Vec<El> {
+/// Words with an icon at their first line.
+fn noted(icon: El, words: El) -> El {
+    row().w_full().gap(sizes::SPACE_2).items_start().child(row().pt(2.0).shrink_by(0.0).child(icon)).child(row().grow(1.0).min_w(0.0).child(words))
+}
+
+fn permission(session: &str, state: &ComputerState, id: StepId, theme: &Theme) -> Vec<El> {
     let said = &t().computer.guide;
+    let c = &theme.colors;
     let (why, ask, open) = if id == StepId::Screen {
         (said.why.screen, ComputerCommand::AskScreen, ComputerCommand::OpenScreen)
     } else {
         (said.why.accessibility, ComputerCommand::AskAccessibility, ComputerCommand::OpenAccessibility)
     };
-    let ask = command("computer", session, ask, said.ask).tone(if current { Tone::Primary } else { Tone::Secondary }).small().build(theme);
-    let retry = (current && state.failure.is_some()).then(|| command("computer", session, ComputerCommand::Check, said.retry).small().build(theme));
-    let acts = row().w_full().flex_wrap().gap(sizes::SPACE_2).child(ask).child(command("computer", session, open, said.open).small().build(theme)).children(retry);
-    let mut lines = vec![words(why, theme), words(&(said.tick)(&state.host), theme)];
+    let retry = state.failure.is_some().then(|| command("computer", session, ComputerCommand::Check, said.retry).build(theme));
+    let acts = row().w_full().flex_wrap().gap(sizes::SPACE_2).child(command("computer", session, ask, said.ask).tone(Tone::Primary).build(theme));
+    let acts = acts.child(command("computer", session, open, said.open).build(theme)).children(retry);
     // every host but the app itself is the terminal Atrium was started in
-    if state.host != "Atrium" {
-        lines.push(words(said.all_programs, theme));
-    }
-    lines.push(acts);
-    lines
+    let (spread, restart) = if state.host == "Atrium" { (said.all_sessions, said.restart_app) } else { (said.all_programs, said.restart_terminal) };
+    let small = |said: &str, color| text(said.to_owned()).font(sizes::SMALL).color(color).wrap().w_full();
+    let spread = noted(icons::sized(icons::alert(), sizes::ICON_SM).color(c.permission), small(spread, c.text_secondary));
+    vec![
+        words(&format!("{why} {}", (said.tick)(&state.host)), theme),
+        acts,
+        spread.pt(sizes::SPACE_3).border_sides([sizes::BORDER, 0.0, 0.0, 0.0], c.tint_2),
+        small(restart, c.text_muted),
+    ]
 }
 
-fn step(session: &str, state: &ComputerState, at: usize, step: SetupStep, current: Option<StepId>, theme: &Theme) -> El {
+fn step(session: &str, state: &ComputerState, at: usize, step: SetupStep, last: bool, theme: &Theme) -> El {
     let said = &t().computer.guide;
     let c = &theme.colors;
     let (key, name) = match step.id {
@@ -81,47 +91,41 @@ fn step(session: &str, state: &ComputerState, at: usize, step: SetupStep, curren
         StepId::Screen => ("screen", said.steps.screen),
         StepId::Accessibility => ("accessibility", said.steps.accessibility),
     };
-    let (status, ink, edge) = match step.status {
-        StepStatus::Todo => (said.status.todo, c.text_muted, c.line),
-        StepStatus::Doing => (said.status.doing, c.text, c.accent),
-        StepStatus::Done => (said.status.done, c.reply, c.line),
+    let status = match step.status {
+        StepStatus::Todo => said.status.todo,
+        StepStatus::Doing => said.status.doing,
+        StepStatus::Done => said.status.done,
     };
-    let number = match step.status {
-        StepStatus::Done => icons::sized(icons::check(), sizes::ICON_SM).color(ink),
-        _ => digits(text((at + 1).to_string()).font(sizes::SMALL).color(ink)),
+    let number = row().size(24.0, 24.0).shrink_by(0.0).items_center().justify_center().radius(12.0).a11y_hidden();
+    let count = |ink| digits(text((at + 1).to_string()).font(sizes::SMALL).color(ink));
+    let number = if step.status == StepStatus::Done {
+        number.fill(c.reply.alpha(0.14)).child(icons::sized(icons::check(), sizes::ICON_XS).color(c.reply))
+    } else if step.open {
+        number.fill(c.accent).child(count(c.accent_text))
+    } else {
+        number.border(1.0, c.tint_3).child(count(c.text_muted))
     };
-    let number = row().size(24.0, 24.0).items_center().justify_center().radius(12.0).border(1.0, edge).a11y_hidden().child(number);
-    let title = text(name).font(sizes::STRONG).color(if step.status == StepStatus::Todo { c.text_muted } else { c.text }).wrap().role("heading");
-    let head = row()
-        .w_full()
-        .gap(sizes::SPACE_3)
-        .items_center()
-        .child(number)
-        .child(row().grow(1.0).min_w(0.0).child(title))
-        .child(text(status).font(sizes::SMALL).color(c.text_muted).nowrap());
-    let current = current == Some(step.id);
+    let (style, ink) = if step.open { (TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD), c.text) } else { (TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM), c.text_muted) };
+    // how far it is, for who does not see the number
+    let title = text(name).font(style).color(ink).wrap().role("heading").label(format!("{name} {status}"));
+    let head = row().w_full().gap(sizes::SPACE_3).items_center().child(number).child(row().grow(1.0).min_w(0.0).child(title));
     let body = step.open.then(|| {
-        let failure = state.failure.as_ref().filter(|_| current).map(|failure| text(failure.clone()).font(sizes::BODY).color(c.error).wrap_anywhere().w_full().role("alert"));
-        let lines = if step.id == StepId::Install { install(session, state, theme) } else { permission(session, state, step.id, current, theme) };
-        col().w_full().pl(24.0 + sizes::SPACE_3).pt(sizes::SPACE_2).gap(sizes::SPACE_2).children(failure).children(lines)
+        let failure = state.failure.as_ref().map(|failure| text(failure.clone()).font(sizes::BODY).color(c.error).wrap_anywhere().w_full().role("alert"));
+        let lines = if step.id == StepId::Install { install(session, state, theme) } else { permission(session, state, step.id, theme) };
+        col().w_full().pl(24.0 + sizes::SPACE_3).pt(sizes::SPACE_2).gap(sizes::SPACE_3).children(failure).children(lines)
     });
-    col().key(key).w_full().py(sizes::SPACE_3).border_sides([sizes::BORDER, 0.0, 0.0, 0.0], c.border).role("listitem").child(head).children(body)
+    let thread = (!last).then(|| col().absolute(12.0, 0.0).w(1.0).h_full().pt(28.0).pb(4.0).child(el().w(1.0).grow(1.0).fill(c.tint_3)));
+    col().key(key).w_full().pb(20.0).role("listitem").children(thread).child(head).children(body)
 }
 
 pub(super) fn guide(app: &Atrium, session: &str, state: &ComputerState, cx: &mut Cx<Atrium>) -> El {
-    let (theme, said) = (&app.look.theme, &t().computer.guide);
-    let c = &theme.colors;
+    let theme = &app.look.theme;
     let steps = setup_steps(state);
-    let current = steps.iter().find(|step| step.status != StepStatus::Done).map(|step| step.id);
-    let title = text(said.title).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(sizes::TEXT_MD * sizes::LEADING)).color(c.text).role("heading");
-    let list = col().w_full().role("list").children(steps.into_iter().enumerate().map(|(at, one)| step(session, state, at, one, current, theme)));
-    let restart = (!state.missing.contains(&ComputerMissing::Install)).then(|| {
-        let words = if state.host == "Atrium" { said.restart_app } else { said.restart_terminal };
-        text(words).font(sizes::SMALL).color(c.text_muted).wrap().w_full()
-    });
+    let last = steps.len() - 1;
+    let list = col().w_full().role("list").children(steps.into_iter().enumerate().map(|(at, one)| step(session, state, at, one, at == last, theme)));
     let spot: Spot = (cx.window_key().map(str::to_owned), session.to_owned());
     let left = spot.clone();
-    let body = col().key("computer-guide").w_full().max_w(544.0).padding(sizes::SPACE_4).gap(sizes::SPACE_3).child(title).child(list).children(restart);
+    let body = col().key("computer-guide").w_full().max_w(480.0).px(sizes::SPACE_4).py(20.0).child(list);
     body.on_mount(move |app: &mut Atrium, tx: &mut Tx| {
         app.computer.guides.insert(spot.clone(), Instant::now());
         tx.wake_after(CHECK);

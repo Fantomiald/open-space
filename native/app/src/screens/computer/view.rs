@@ -1,20 +1,23 @@
 //! The apps of the Mac as the session's agent uses them: the picture of the app it is in, never clicked through (it is the
-//! user's own screen), and Stop. A linked phone watches and stops. `src/command/ComputerView.tsx`.
+//! user's own screen), what it asks at the foot, and Stop. A linked phone watches and stops. `src/command/ComputerView.tsx`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use atrium_core::protocol::{ComputerCommand, ComputerPhase, ComputerState, Session};
+use atrium_core::protocol::{ClientMessage, ComputerAsked, ComputerCommand, ComputerPhase, ComputerState, Session};
 use atrium_core::state::store::Connection;
 use atrium_core::state::workspace::computer::{ComputerView, computer_view, shows_picture};
 use atrium_core::state::workspace::picture::{Seen, Source, Watch, watch};
 use atrium_core::words::t;
-use rune::{Color, Cx, El, LiveRegion, Pixels, ScrollSpec, Shadow, Span, SurfaceFit, TextStyle, Tx, col, el, rich, row, text};
+use rune::{Cx, El, LiveRegion, Pixels, ScrollSpec, Shadow, SurfaceFit, Tx, col, el, row, text};
 
-use super::{Spot, card, command, guide, large_stop, name_of, on_device, phase_name, session_of, state_of};
-use crate::kit::Tone;
-use crate::kit::frames::{empty, line};
-use crate::theme::{sizes, tags};
+use super::card::{ask_head, foot};
+use super::icon::tile;
+use super::{IconSize, NARROW, Spot, app_icon, card, command, guide, name_of, on_device, phase, send, session_of, state_of, stop};
+use crate::kit::frames::{empty, view_bar};
+use crate::kit::{Tone, icon_button};
+use crate::screens::decoration::ground::{Halo, empty_in_halo};
+use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
 /// One picture being followed (`/computer/<session>/view`), from the moment it shows until it no longer does.
@@ -27,6 +30,9 @@ pub(super) struct Live {
     ended: Arc<AtomicBool>,
     /// as it is drawn: nothing comes any more
     broken: bool,
+    /// how large the picture was when the view was last drawn, and the room it has
+    drawn: (u32, u32),
+    area: (f32, f32),
     watch: Option<Watch>,
 }
 
@@ -79,31 +85,83 @@ pub(super) fn poll(app: &mut Atrium) -> bool {
         live.broken = true;
         true
     });
+    // the light round the picture follows its size
+    let resized = app.computer.pictures.values_mut().fold(false, |resized, live| resized | (std::mem::replace(&mut live.drawn, live.pixels.size()) != live.drawn));
     if ended {
         // another app came before the end was heard
         follow(app);
     }
-    ended
+    ended || resized
 }
 
-fn picture(app: &Atrium, session: &Session, state: Option<&ComputerState>, cx: &mut Cx<Atrium>) -> El {
-    let c = &app.look.theme.colors;
-    let used = state.and_then(|state| state.app.as_ref()).map(|app| app.name.as_str()).unwrap_or_default();
+/// Where `size` shows in `area` as `object-fit: contain` draws it: its place, then its size.
+fn contained(area: (f32, f32), size: (f32, f32)) -> [f32; 4] {
+    if size.0 <= 0.0 || size.1 <= 0.0 {
+        return [0.0, 0.0, area.0, area.1];
+    }
+    let scale = (area.0 / size.0).min(area.1 / size.1);
+    let (width, height) = (size.0 * scale, size.1 * scale);
+    [(area.0 - width) / 2.0, (area.1 - height) / 2.0, width, height]
+}
+
+/// Where the click of the card would land, lit on the picture: all but a circle is darker.
+fn click_mark(asked: &ComputerAsked, area: (f32, f32), theme: &Theme) -> Option<El> {
+    let ComputerAsked::Click { at: Some(at), .. } = asked else { return None };
+    let size = (at.width as f32, at.height as f32);
+    if !(size.0 > 0.0 && size.1 > 0.0) || area.0 <= 0.0 {
+        return None;
+    }
+    let c = &theme.colors;
+    let [left, top, width, height] = contained(area, size);
+    let scale = width / size.0;
+    let (x, y, radius) = (at.x as f32 * scale, at.y as f32 * scale, width.max(height) / 28.0);
+    // the edge of a circle so large that it covers the rest
+    let around = width + height;
+    let ring = |radius: f32, edge: f32, color| el().absolute(x - radius, y - radius).size(radius * 2.0, radius * 2.0).radius(radius).border(edge, color);
+    let mark = el().absolute(left, top).size(width, height).clip_rounded(0.0).a11y_hidden();
+    Some(mark.child(ring(radius + around, around, c.shade_3)).child(ring(radius, 2.0, c.permission).key("computer-click")))
+}
+
+fn picture(app: &Atrium, session: &Session, state: &ComputerState, view: ComputerView, cx: &mut Cx<Atrium>) -> El {
+    let (theme, words) = (&app.look.theme, &t().computer);
+    let c = &theme.colors;
+    let used = state.app.as_ref().map(|app| app.name.as_str()).unwrap_or_default();
     let spot: Spot = (cx.window_key().map(str::to_owned), session.id.clone());
-    let left = spot.clone();
+    let (left, sized) = (spot.clone(), spot.clone());
     let live = app.computer.pictures.get(&spot);
     let gone = app.state.store.connection() != Connection::Live || live.is_some_and(|live| live.broken);
     let shown = if gone || used.is_empty() {
-        row().w_full().h_full().items_center().justify_center().child(text(t().computer.no_picture).font(sizes::BODY).color(c.text_muted))
+        let shown = if let Some(card) = &state.card {
+            let icon = app_icon(app, &session.id, Some(&card.app), IconSize::Large);
+            Halo::new("computer-alone", 80.0, true).side(320.0).tone(c.permission).build(app, icon, cx).a11y_hidden()
+        } else {
+            let said = if used.is_empty() { words.ready_text } else { words.no_picture };
+            empty_in_halo(app, "computer-empty", icons::cursor(), words.ready_title, Some(said), !used.is_empty(), cx)
+        };
+        col().w_full().h_full().items_center().justify_center().child(shown)
     } else {
-        let ink = Color::srgb(tags::dark_enough_for_white(tags::color(name_of(session))).packed());
-        let acting = state.is_some_and(|state| state.phase == ComputerPhase::Acting);
-        let page = el().key("computer-picture").w_full().h_full().role("image").label((t().computer.picture)(used));
-        let page = live.map_or_else(el, |live| page.pixels_fit(&live.pixels, SurfaceFit::Fit));
+        let area = live.map_or((0.0, 0.0), |live| live.area);
+        let size = live.map_or((0, 0), |live| live.drawn);
+        let [x, y, width, height] = contained(area, (size.0 as f32, size.1 as f32));
+        let page = el().key("computer-picture").absolute(x, y).size(width, height).role("image").label((words.picture)(used));
         // filled: the light round it would show through
-        let frame = col().w_full().h_full().padding(2.0).fill(c.canvas).radius(sizes::RADIUS_MD).clip_rounded(sizes::RADIUS_MD).child(page);
-        let frame = if acting { frame.border(2.0, ink).box_shadow(Shadow { x: 0.0, y: 0.0, blur: 12.0, spread: 0.0, color: ink, inset: false }) } else { frame };
-        col().w_full().h_full().padding(sizes::SPACE_2).child(frame)
+        let page = live.map_or_else(el, |live| page.fill(c.canvas).pixels_fit(&live.pixels, SurfaceFit::Fit));
+        let page = if size == (0, 0) {
+            page
+        } else if state.phase == ComputerPhase::Acting {
+            page.box_shadow(Shadow { x: 0.0, y: 0.0, blur: 16.0, spread: 0.0, color: c.working.alpha(0.55), inset: false })
+        } else {
+            page.box_shadow(Shadow { x: 0.0, y: 8.0, blur: 32.0, spread: 0.0, color: c.shade_3, inset: false })
+        };
+        let page = if view == ComputerView::Paused { page.opacity(0.45) } else { page };
+        let mark = state.card.as_ref().filter(|card| card.once).and_then(|card| click_mark(card.asked.as_ref()?, area, theme));
+        let inside = el().key("computer-area").w_full().h_full().child(page).children(mark);
+        let inside = inside.on_layout_tx(move |app: &mut Atrium, [_, _, width, height], _| {
+            if let Some(live) = app.computer.pictures.get_mut(&sized) {
+                live.area = (width, height);
+            }
+        });
+        col().w_full().h_full().padding(sizes::SPACE_4).child(inside)
     };
     // it is on screen from here, a picture or not: what is followed is let go of as it leaves
     col()
@@ -119,8 +177,9 @@ fn picture(app: &Atrium, session: &Session, state: Option<&ComputerState>, cx: &
 }
 
 /// Why there is no picture: off, not ready, another session's turn, withheld, failed.
-fn note(app: &Atrium, session: &Session, view: ComputerView, state: Option<&ComputerState>) -> El {
+fn note(app: &Atrium, session: &Session, view: ComputerView, state: Option<&ComputerState>, cx: &mut Cx<Atrium>) -> El {
     let (theme, words) = (&app.look.theme, &t().computer);
+    let c = &theme.colors;
     let failure = state.and_then(|state| state.failure.as_deref());
     let (title, said) = match view {
         ComputerView::OldMac => (words.old_mac_title, Some(words.old_mac_text.to_owned())),
@@ -133,69 +192,92 @@ fn note(app: &Atrium, session: &Session, view: ComputerView, state: Option<&Comp
         ComputerView::Failure => (words.failure_title, failure.map(str::to_owned)),
         // paused over a withheld picture
         ComputerView::Hidden | ComputerView::Paused => (words.hidden_title, Some(words.hidden_password.to_owned())),
-        ComputerView::Live => (words.off_title, Some(words.no_picture.to_owned())),
+        ComputerView::Live => (words.ready_title, Some(words.ready_text.to_owned())),
     };
+    let icon = match view {
+        ComputerView::Waiting => icons::pause(),
+        ComputerView::Hidden | ComputerView::Paused => icons::lock(),
+        ComputerView::Failure => icons::alert(),
+        _ => icons::mac_apps(),
+    };
+    let why = if matches!(view, ComputerView::Off | ComputerView::Live | ComputerView::Waiting) {
+        empty_in_halo(app, "computer-note", icon, title, said.as_deref(), view == ComputerView::Waiting, cx)
+    } else {
+        empty(icon, title, said.as_deref(), theme)
+    };
+    let promise = |icon: El, said: &str| {
+        let said = text(said.to_owned()).font(sizes::BODY).color(c.text_secondary).wrap().min_w(0.0).shrink();
+        row().gap(sizes::SPACE_2).items_center().role("listitem").child(icons::sized(icon, sizes::ICON_SM).color(c.text_muted)).child(said)
+    };
+    let promises = (view == ComputerView::Off).then(|| {
+        let said = &words.promises;
+        let list = [promise(icons::permission(), said.agree), promise(icons::preview(), said.watch), promise(icons::hand(), said.stop)];
+        col().role("list").gap(sizes::SPACE_2).pb(sizes::SPACE_2).children(list)
+    });
     let on = state.is_some_and(|state| state.on);
     let turn_on = (view == ComputerView::Off || (view == ComputerView::Failure && !on)).then(|| {
         if on_device(app) {
-            text(words.turn_on_at_computer).font(sizes::BODY).color(theme.colors.text_muted).wrap()
+            text(words.turn_on_at_computer).font(sizes::BODY).color(c.text_muted).wrap()
         } else {
             command("computer", &session.id, ComputerCommand::On, words.turn_on).tone(Tone::Primary).build(theme)
         }
     });
-    let body = col().w_full().items_center().child(empty(icons::mac_apps(), title, said.as_deref(), theme)).children(turn_on);
-    col().w_full().min_h_frac(1.0).items_center().justify_center().child(body)
+    let body = col().w_full().items_center().gap(sizes::SPACE_2).child(why).children(promises).children(turn_on);
+    col().w_full().min_h_frac(1.0).py(sizes::SPACE_4).items_center().justify_center().child(body)
 }
 
-fn head(session: &Session, state: &ComputerState, app: &Atrium) -> El {
+/// The bar of the view: the app and where the agent stands, or the title of the guide, then off and Stop.
+fn head(session: &Session, state: &ComputerState, guided: bool, app: &Atrium, cx: &Cx<Atrium>) -> El {
     let (theme, words) = (&app.look.theme, &t().computer);
-    let c = &theme.colors;
-    let letter = state.app.as_ref().and_then(|app| app.name.chars().next()).map(|letter| {
-        let letter = text(letter.to_uppercase().to_string()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.text);
-        row().size(24.0, 24.0).items_center().justify_center().radius(sizes::RADIUS_SM).fill(c.field).a11y_hidden().child(letter)
-    });
-    let name = state.app.as_ref().map_or(words.no_app, |app| &app.name);
-    let name = text(name.to_owned()).font(sizes::STRONG).color(c.text).truncate().min_w(0.0).shrink();
-    let state_words = text(phase_name(state)).font(sizes::SMALL).color(c.text_muted).truncate().w_full().role("status").live_region(LiveRegion::Polite);
-    let off = command("computer", &session.id, ComputerCommand::Off, words.turn_off).tone(Tone::Quiet).small().build(theme);
-    let head = row().w_full().h(40.0).pl(sizes::SPACE_3).pr(sizes::SPACE_2).gap(sizes::SPACE_2).items_center();
-    let head = head.children(letter).child(name).child(row().grow(1.0).min_w(0.0).child(state_words)).child(off);
-    col().w_full().child(head).child(line(theme))
+    let strong = |said: &str| text(said.to_owned()).font(sizes::STRONG).color(theme.colors.text).truncate().min_w(0.0).shrink();
+    let mut bar = vec![];
+    if guided {
+        bar.push(strong(words.guide.title).role("heading"));
+    } else {
+        if let Some(used) = &state.app {
+            bar.extend([app_icon(app, &session.id, Some(used), IconSize::Small), strong(&used.name)]);
+        }
+        bar.push(row().px(4.0).shrink_by(0.0).child(phase(state, theme)));
+    }
+    bar.push(row().grow(1.0));
+    if !on_device(app) {
+        let (id, off) = (session.id.clone(), ComputerCommand::Off);
+        let off = icon_button("computer-off", words.turn_off, icons::power()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            send(app, &ClientMessage::Computer { session_id: id.clone(), action: off.clone() }, tx);
+        });
+        bar.push(off.build(theme).shrink_by(0.0));
+    }
+    if !guided {
+        bar.push(stop("computer-stop", &session.id, cx.window_width() < NARROW, theme));
+    }
+    view_bar(bar, theme)
 }
 
-fn paused(session: &Session, app: &Atrium) -> El {
+/// The user is in that app: the agent waits, and goes on alone.
+fn paused(state: &ComputerState, app: &Atrium) -> El {
     let (theme, words) = (&app.look.theme, &t().computer);
-    let here = !on_device(app);
-    let used = state_of(app, &session.id).and_then(|state| state.app.as_ref()).map_or("", |app| app.name.as_str());
-    let (strong, hint) = (format!("{}.", (words.paused)(used)), if here { format!(" {}", words.paused_hint) } else { String::new() });
-    let end = strong.len();
-    let said = rich(format!("{strong}{hint}"), vec![Span::new(0, end).weight(sizes::SEMIBOLD)]).font(sizes::BODY).color(theme.colors.text).wrap().min_w(0.0).shrink();
-    let resume = here.then(|| command("computer", &session.id, ComputerCommand::Resume, words.resume).tone(Tone::Primary).small().build(theme));
-    let notice = row().w_full().flex_wrap().px(sizes::SPACE_4).py(sizes::SPACE_2).gap(sizes::SPACE_2).items_center().justify_between();
-    col().w_full().role("alert").child(notice.child(said).children(resume)).child(line(theme))
+    let hand = tile(app, icons::sized(icons::hand(), sizes::ICON_MD).color(theme.colors.text_secondary), IconSize::Medium);
+    let used = state.app.as_ref().map_or("", |app| app.name.as_str());
+    let said = ask_head(hand, &(words.paused)(used), words.paused_hint, theme);
+    foot(col().key("computer-paused").role("status").live_region(LiveRegion::Polite).child(said), theme)
 }
 
 pub(super) fn view(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> El {
-    let theme = &app.look.theme;
-    let c = &theme.colors;
+    let c = &app.look.theme.colors;
     let state = state_of(app, &session.id);
     let shown = computer_view(app.state.workspace.computers.support(), state);
-    let on = state.filter(|state| state.on);
-    let here = !on_device(app);
+    // a linked phone can do nothing about what is missing: it reads that something is
+    let guided = shown == ComputerView::Setup && !on_device(app);
     let body = match state {
-        _ if shows_picture(shown, state) => picture(app, session, state, cx),
-        // a linked phone can do nothing about what is missing: it reads that something is
-        Some(state) if shown == ComputerView::Setup && here => {
+        Some(state) if shows_picture(shown, Some(state)) => picture(app, session, state, shown, cx),
+        Some(state) if guided => {
             let guide = guide::guide(app, &session.id, state, cx);
             col().key("computer-setup").w_full().h_full().min_h(0.0).scroll(ScrollSpec::default()).child(col().w_full().items_center().child(guide))
         }
-        _ => col().key("computer-note").w_full().h_full().min_h(0.0).scroll(ScrollSpec::default()).child(note(app, session, shown, state)),
+        _ => col().key("computer-note").w_full().h_full().min_h(0.0).scroll(ScrollSpec::default()).child(note(app, session, shown, state, cx)),
     };
-    let foot = on.map(|_| {
-        let stop = large_stop("computer-stop", &session.id, 48.0, theme).w_full();
-        let stop = col().w_full().max_w(320.0).child(stop);
-        col().w_full().child(line(theme)).child(row().w_full().px(sizes::SPACE_4).py(sizes::SPACE_2).justify_center().child(stop))
-    });
+    let head = state.filter(|state| state.on).map(|state| head(session, state, guided, app, cx));
+    let waits = state.filter(|state| shown == ComputerView::Paused && state.card.is_none()).map(|state| paused(state, app));
     col()
         .key("computer")
         .role("region")
@@ -203,9 +285,8 @@ pub(super) fn view(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> El {
         .w_full()
         .h_full()
         .min_h(0.0)
-        .children(on.filter(|_| here).map(|state| head(session, state, app)))
-        .children((shown == ComputerView::Paused).then(|| paused(session, app)))
+        .children(head)
         .child(col().w_full().grow(1.0).min_h(0.0).fill(c.canvas).child(body))
         .children(card::card(app, session, false))
-        .children(foot)
+        .children(waits)
 }

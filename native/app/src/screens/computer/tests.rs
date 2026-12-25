@@ -49,7 +49,8 @@ fn on(more: Value) -> Value {
 }
 
 fn asks(id: &str, more: Value) -> Value {
-    let mut card = json!({ "id": id, "app": { "bundleId": "com.apple.TextEdit", "name": "TextEdit" }, "once": false, "reason": "new" });
+    let mut card =
+        json!({ "id": id, "app": { "bundleId": "com.apple.TextEdit", "name": "TextEdit" }, "once": false, "reason": "new", "always": false, "asked": { "kind": "look" } });
     for (key, value) in more.as_object().expect("an object") {
         card[key] = value.clone();
     }
@@ -190,7 +191,7 @@ fn the_bar_stops_the_session_that_has_the_mouse_whatever_session_is_shown() {
     let mut bench = Bench::new();
     bench.panel();
     bench.computer("b", on(json!({ "holder": "b", "phase": "acting" })));
-    let read = format!("Bo, TextEdit, {}", t().computer.phases.acting);
+    let read = format!("TextEdit, {}, Bo", t().computer.phases.acting);
     assert!(bench.says_so(&read), "{read}: {}", bench.tree());
     bench.click("computer-bar-stop");
     assert_eq!(bench.sent(), [stop("b")]);
@@ -221,10 +222,14 @@ fn a_click_that_brings_the_window_forward_stops_at_once() {
 #[test]
 fn stop_stays_and_says_why_when_the_server_is_gone() {
     let mut bench = Bench::new();
-    bench.panel();
     bench.computer("a", on(json!({ "phase": "acting" })));
     bench.cut();
-    for button in ["computer-bar-stop", "computer-stop"] {
+    for (button, panel) in [("computer-bar-stop", PanelView::Thread), ("computer-stop", PanelView::Computer)] {
+        bench.rt.update(|app, tx| {
+            app.show("a", tx);
+            app.act(tx, |desk| desk.show_panel(panel));
+        });
+        bench.draw();
         bench.rt.update(|app, tx| {
             let toasts: Vec<u64> = app.state.desk.ui().toasts.iter().map(|toast| toast.id).collect();
             toasts.into_iter().for_each(|id| app.act(tx, |desk| desk.dismiss_toast(id)));
@@ -237,8 +242,22 @@ fn stop_stays_and_says_why_when_the_server_is_gone() {
     // and it does not go by itself once the server is back
     bench.hello(json!({ "a": on(json!({ "phase": "acting" })) }));
     assert_eq!(bench.sent(), Vec::<Value>::new());
-    bench.click("computer-bar-stop");
+    bench.click("computer-stop");
     assert_eq!(bench.sent(), [stop("a")]);
+}
+
+#[test]
+fn stop_is_there_once_whether_the_view_is_open_or_not() {
+    let mut bench = Bench::new();
+    bench.computer("a", on(json!({ "phase": "acting" })));
+    assert!(bench.there("computer-bar-stop") && !bench.there("computer-stop"));
+    bench.panel();
+    assert!(!bench.there("computer-bar-stop") && bench.there("computer-stop"));
+    // a page over the sessions hides that one
+    bench.rt.update(|app, tx| app.act(tx, |desk| desk.open_automata(true, None, None, false)));
+    bench.draw();
+    assert!(bench.there("computer-bar-stop"));
+    assert!(super::shows_bar(&bench.rt.state));
 }
 
 #[test]
@@ -254,27 +273,23 @@ fn a_click_on_the_bar_shows_the_mac_apps_of_its_session() {
 }
 
 #[test]
-fn a_paused_session_goes_on_from_the_bar_or_its_view_and_only_from_the_window_in_front() {
+fn a_paused_session_says_it_waits_and_asks_nothing_of_the_user() {
     let mut bench = Bench::new();
-    bench.computer("a", on(json!({ "phase": "paused" })));
     bench.panel();
-    for button in ["computer-bar-resume", "computer-resume"] {
-        bench.rt.window_focus(false);
-        bench.click(button);
-        assert_eq!(bench.sent(), Vec::<Value>::new(), "{button}");
-        bench.rt.window_focus(true);
-        bench.press_at(500.0, 690.0);
-        bench.sent();
-        bench.click(button);
-        assert_eq!(bench.sent(), [command("resume")], "{button}");
-    }
+    bench.computer("a", on(json!({ "phase": "paused" })));
+    assert!(bench.says_so(&(t().computer.paused)("TextEdit")) && bench.says_so(t().computer.paused_hint));
+    // its card takes the place of that
+    let mut card = asks("c1", json!({}));
+    card["phase"] = json!("paused");
+    bench.computer("a", card);
+    assert!(!bench.says_so(t().computer.paused_hint) && bench.there("computer-allow"));
 }
 
 #[test]
 fn a_card_is_allowed() {
     let mut bench = Bench::new();
     bench.computer("a", asks("c1", json!({})));
-    assert!(bench.says_so(&(t().computer.card.title)("Ada", "TextEdit")) && bench.says_so(t().computer.card.means));
+    assert!(bench.says_so(&(t().computer.card.ask.r#use)("TextEdit")) && bench.says_so(t().computer.card.reasons.new));
     bench.wait(READ);
     bench.click("computer-allow");
     assert_eq!(bench.sent(), [answer("c1", "allow")]);
@@ -289,10 +304,96 @@ fn a_card_is_refused_in_the_view_of_the_session() {
     bench.panel();
     bench.computer("a", asks("c1", json!({ "once": true, "reason": "passwords" })));
     let words = &t().computer.card;
-    assert!(bench.says_so(words.allow_once) && bench.says_so(words.means_once) && bench.says_so(words.reasons.passwords));
+    assert!(bench.says_so(words.allow_once) && bench.says_so(&(words.ask.look)("TextEdit")) && bench.says_so(words.reasons.passwords));
     bench.wait(READ);
     bench.click("computer-refuse");
     assert_eq!(bench.sent(), [answer("c1", "refuse")]);
+}
+
+#[test]
+fn an_app_is_agreed_to_for_good_only_where_the_server_says_it_may_be() {
+    let mut bench = Bench::new();
+    bench.computer("a", asks("c1", json!({ "app": { "bundleId": "com.apple.Terminal", "name": "Terminal" }, "once": true, "reason": "terminal" })));
+    assert!(bench.there("computer-allow") && bench.there("computer-refuse") && !bench.there("computer-always"));
+    bench.computer("a", asks("c2", json!({ "always": true })));
+    bench.wait(READ);
+    bench.click("computer-always");
+    assert_eq!(bench.sent(), [answer("c2", "always")]);
+}
+
+#[test]
+fn a_card_says_in_full_what_it_asks() {
+    let mut bench = Bench::new();
+    let ask = &t().computer.card.ask;
+    let at = json!({ "x": 10, "y": 5, "width": 200, "height": 100 });
+    let asked = [
+        (json!({ "kind": "open" }), (ask.open)("TextEdit")),
+        (json!({ "kind": "look" }), (ask.look)("TextEdit")),
+        (json!({ "kind": "type", "text": "ls" }), (ask.r#type)("TextEdit", 1.0)),
+        (json!({ "kind": "type", "text": "cd /w\nls -a\n" }), (ask.r#type)("TextEdit", 2.0)),
+        (json!({ "kind": "press", "keys": "cmd+shift+s" }), (ask.press)("TextEdit")),
+        (json!({ "kind": "click", "button": "left", "double": false, "at": at }), (ask.click.left)("TextEdit")),
+        (json!({ "kind": "click", "button": "right", "double": false }), (ask.click.right)("TextEdit")),
+        (json!({ "kind": "click", "button": "middle", "double": false }), (ask.click.middle)("TextEdit")),
+        (json!({ "kind": "click", "button": "left", "double": true }), (ask.double_click)("TextEdit")),
+        (json!({ "kind": "scroll", "direction": "down" }), (ask.scroll)("TextEdit")),
+    ];
+    for docked in [false, true] {
+        if docked {
+            bench.panel();
+        }
+        for (at, (asked, title)) in asked.iter().enumerate() {
+            bench.computer("a", asks(&format!("{docked}-{at}"), json!({ "once": true, "reason": "terminal", "asked": asked })));
+            assert!(bench.says_so(title), "{asked}: {}", bench.tree());
+            let lines: &[&str] = match asked["text"].as_str() {
+                Some("ls") => &["ls"],
+                Some(_) => &["cd /w", "ls -a", t().computer.card.entered],
+                None if asked["kind"] == "press" => &["⌘", "⇧", "S"],
+                None => &[],
+            };
+            for line in lines {
+                assert!(bench.says_so(line), "{line}: {}", bench.tree());
+            }
+            assert_eq!(bench.there("computer-card-lines"), asked["kind"] == "type", "{asked}");
+        }
+    }
+    // agreed to for the session: the app, not the action it starts with
+    bench.computer("a", asks("c", json!({ "asked": { "kind": "type", "text": "ls" } })));
+    assert!(bench.says_so(&(ask.r#use)("TextEdit")) && !bench.there("computer-card-lines"));
+}
+
+#[test]
+fn a_card_says_why_it_asks() {
+    let mut bench = Bench::new();
+    let words = &t().computer.card.reasons;
+    let reasons = [
+        ("new", words.new),
+        ("files", words.files),
+        ("passwords", words.passwords),
+        ("system", words.system),
+        ("terminal", words.terminal),
+        ("code", words.code),
+        ("automation", words.automation),
+        ("atrium", words.atrium),
+    ];
+    for (reason, said) in reasons {
+        bench.computer("a", asks(reason, json!({ "reason": reason })));
+        assert!(bench.says_so(said), "{reason}");
+    }
+}
+
+#[test]
+fn a_long_text_to_type_scrolls_in_its_card_and_leaves_the_buttons_in_sight() {
+    let mut bench = Bench::new();
+    bench.panel();
+    let text = (0..200).map(|line| format!("echo {line}\n")).collect::<String>();
+    bench.computer("a", asks("c1", json!({ "once": true, "reason": "terminal", "asked": { "kind": "type", "text": text } })));
+    let [_, _, _, height] = bench.rect("computer-card-lines").unwrap();
+    assert!(height <= 192.0, "{height}");
+    let [_, y, _, h] = bench.rect("computer-allow").unwrap();
+    assert!(y + h <= 700.0, "{y}");
+    let lines = bench.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("computer-card-lines")).unwrap();
+    assert!(lines.focusable, "read with the keyboard");
 }
 
 #[test]
@@ -362,10 +463,12 @@ fn the_view_turns_the_apps_on_and_off() {
     let mut bench = Bench::new();
     bench.panel();
     assert!(bench.says_so(t().computer.off_text));
+    let promises = &t().computer.promises;
+    assert!([promises.agree, promises.watch, promises.stop].into_iter().all(|promise| bench.says_so(promise)));
     assert!(!bench.there("computer-stop"));
     bench.click("computer-on");
     bench.computer("a", on(json!({ "app": null, "holder": null })));
-    assert!(bench.says_so(t().computer.no_app) && bench.says_so(t().computer.phases.ready));
+    assert!(bench.says_so(t().computer.ready_text) && bench.says_so(t().computer.phases.ready));
     bench.click("computer-off");
     bench.computer("a", on(json!({ "on": false, "phase": "off", "failure": "the driver ended" })));
     assert!(bench.says_so("the driver ended"));
@@ -402,8 +505,14 @@ fn the_guide_asks_macos_only_by_a_click() {
     bench.computer("a", on(json!({ "phase": "installing", "missing": ["install"], "app": null, "holder": null })));
     assert!(bench.says_so(words.installing) && !bench.there("computer-install"));
     bench.computer("a", on(json!({ "phase": "missing", "missing": ["screen", "accessibility"], "app": null, "holder": null, "host": "iTerm" })));
-    assert!(bench.says_so(&(words.tick)("iTerm")) && bench.says_so(words.all_programs) && bench.says_so(words.restart_terminal));
-    for button in ["computer-askScreen", "computer-openScreen", "computer-askAccessibility", "computer-openAccessibility"] {
+    assert!(bench.says_so(&(words.tick)("iTerm")) && bench.says_so(words.why.screen) && bench.says_so(words.all_programs) && bench.says_so(words.restart_terminal));
+    assert!(!bench.there("computer-askAccessibility"), "one permission at a time");
+    for button in ["computer-askScreen", "computer-openScreen"] {
+        bench.click(button);
+    }
+    bench.computer("a", on(json!({ "phase": "missing", "missing": ["accessibility"], "app": null, "holder": null })));
+    assert!(bench.says_so(words.all_sessions) && bench.says_so(words.restart_app));
+    for button in ["computer-askAccessibility", "computer-openAccessibility"] {
         bench.click(button);
     }
     assert_eq!(bench.sent(), ["install", "askScreen", "openScreen", "askAccessibility", "openAccessibility"].map(command));
@@ -411,6 +520,10 @@ fn the_guide_asks_macos_only_by_a_click() {
     assert!(bench.says_so("macOS said no") && !bench.says_so(words.all_programs));
     bench.click("computer-check");
     assert_eq!(bench.sent(), [command("check")]);
+    // the guide has the bar's title, and its power button turns it all off
+    assert!(!bench.there("computer-stop"));
+    bench.click("computer-off");
+    assert_eq!(bench.sent(), [command("off")]);
 }
 
 #[test]
@@ -447,7 +560,8 @@ fn a_linked_device_watches_and_stops_only() {
     for button in ["computer-allow", "computer-refuse", "computer-off"] {
         assert!(!bench.there(button), "{button}");
     }
-    assert!(bench.there("computer-stop") && bench.there("computer-bar-stop"));
+    bench.click("computer-stop");
+    assert_eq!(bench.sent(), [stop("a")]);
 }
 
 /// 2 × 1: a red pixel, a blue one.
@@ -464,6 +578,13 @@ fn streams() -> (Link, Receiver<(String, Sender<()>)>) {
         let head = String::from_utf8_lossy(&head[..read]).into_owned();
         if head.starts_with("GET /pair") {
             let _ = write!(stream, "HTTP/1.1 303 See Other\r\nset-cookie: poste_session=k; Path=/\r\nContent-Length: 0\r\n\r\n");
+            return;
+        }
+        if let Some(app) = head.strip_prefix("GET /computer/a/icon?app=") {
+            // macOS has none for the others
+            let (status, body) = if app.starts_with("com.apple.TextEdit ") { ("200 OK", PNG) } else { ("404 Not Found", &[][..]) };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(body);
             return;
         }
         let _ = write!(stream, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n--frame\r\nContent-Type: image/png\r\n\r\n");
@@ -530,4 +651,42 @@ fn the_picture_is_followed_while_it_shows_and_never_drawn_while_it_is_withheld()
     assert!(bench.says_so(t().computer.no_picture));
     bench.hello(json!({ "a": on(json!({ "phase": "acting" })) }));
     asked.recv_timeout(Duration::from_secs(10)).expect("asked for once the server is back");
+}
+
+#[test]
+fn an_app_has_its_own_icon_or_its_initial() {
+    let (link, _asked) = streams();
+    let mut bench = Bench::with(Some(link));
+    bench.computer("a", on(json!({ "phase": "acting" })));
+    bench.until("the icon", |bench| bench.there("app-icon-com.apple.TextEdit"));
+    bench.computer("a", on(json!({ "phase": "acting", "app": { "bundleId": "made.up", "name": "made up" } })));
+    bench.until("its initial", |bench| bench.there("app-letter-M"));
+    // the server back: one that could not come is asked for again
+    let asked = |bench: &Bench| bench.rt.state.computer.icons.borrow().len();
+    assert_eq!(asked(&bench), 2);
+    bench.cut();
+    bench.hello(json!({}));
+    assert_eq!(asked(&bench), 1);
+}
+
+#[test]
+fn the_place_of_a_click_is_lit_on_the_picture_which_takes_no_click() {
+    let (link, asked) = streams();
+    let mut bench = Bench::with(Some(link));
+    bench.panel();
+    let click = |at: Value| asks("c1", json!({ "once": true, "reason": "terminal", "asked": { "kind": "click", "button": "left", "double": false, "at": at } }));
+    bench.computer("a", click(json!({ "x": 150, "y": 25, "width": 200, "height": 100 })));
+    let _stream = asked.recv_timeout(Duration::from_secs(10)).expect("the picture is asked for");
+    bench.until("the picture", |bench| bench.picture() == Some((2, 1)));
+    bench.draw();
+    let [x, y, w, h] = bench.rect("computer-picture").unwrap();
+    assert!((w / h - 2.0).abs() < 0.02, "as large as the picture is: {w} x {h}");
+    let [mx, my, mw, mh] = bench.rect("computer-click").unwrap();
+    assert!((mx + mw / 2.0 - (x + w * 0.75)).abs() < 1.0 && (my + mh / 2.0 - (y + h * 0.25)).abs() < 1.0, "three quarters across, a quarter down");
+    bench.wait(READ);
+    bench.press_at(x + w * 0.75, y + h * 0.25);
+    assert_eq!(bench.sent(), Vec::<Value>::new());
+    // a card that does not say where shows nothing there
+    bench.computer("a", click(Value::Null));
+    assert!(!bench.there("computer-click") && bench.there("computer-picture"));
 }
