@@ -1,57 +1,87 @@
-//! What Atrium is reached through (`src/command/ConnectionsPage.tsx`): the user's Telegram bots, the forges it may read
-//! pull requests from, and the access other programs get.
+//! The chat bots (`src/command/Messengers.tsx`): the invitation to link one while there is none, then a tile for each
+//! with its menu; linking one step by step, its settings and its removal each in a small window.
 //!
 //! A bot's token is typed here and sent; the server never says it back.
 
-use std::collections::HashMap;
+use std::collections::BTreeSet;
 
-use atrium_core::protocol::{ClientMessage, Forge, ForgeStatus, Messenger, MessengerInput, MessengerProblem, Secret};
+use atrium_core::protocol::{ClientMessage, LogLevel, Message, Messenger, MessengerInput, MessengerProblem, Secret};
 use atrium_core::rules::js;
-use atrium_core::state::teams::triggers::{claude_mcp_command, external_mcp_config};
 use atrium_core::words::t;
-use rune::{Cx, El, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cx, El, Shadow, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text};
 
-use super::look::{BODY, Look, copyable, name_field, slot};
+use super::link::{CODE, NARROW, done, steps, waits};
+use super::look::{Look, copyable, name_field};
 use super::send;
+use super::tiles::{Light, Tile, list, lit, removal};
 use crate::icons::marks::{ChatApp, chat_app};
-use crate::kit::{Button, Field, Opt, Tone, icon_button, over, select, switch};
-use crate::screens::settings::main;
-use crate::screens::settings::main::look::{CONTROL, Row, heavier};
-use crate::theme::sizes;
+use crate::kit::qr::qr_code;
+use crate::kit::{Button, Dialog, Field, Opt, Tone, icon_button, over, select, switch};
+use crate::screens::menus::{Item, MenuItems, menu_under};
+use crate::screens::settings::main::look::Row;
+use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
-const FORGES: [Forge; 2] = [Forge::Github, Forge::Gitea];
 const MODELS: [(&str, &str); 3] = [("haiku", "Haiku"), ("sonnet", "Sonnet"), ("opus", "Opus")];
 /// `MESSENGER_MODEL`, shared/messengers.ts.
 const MODEL: &str = "haiku";
+/// `MAX_MESSENGERS`, shared/messengers.ts: past it, the server says nothing.
+const MAX_BOTS: usize = 10;
 const FATHER: &str = "https://t.me/BotFather";
+/// `--brand-telegram`, as its mark has it.
+const TELEGRAM: u32 = 0x26a5e4;
+/// A field of its settings.
+const FIELD: f32 = 176.0;
 
-/// What is typed and open in the card of a bot.
+/// The window open over the bots.
+enum Asked {
+    /// none: a new one, until the server has it
+    Link(Option<String>),
+    Settings(String),
+    Remove(String),
+}
+
 #[derive(Default)]
-struct Card {
-    name: TextEdit,
+struct Linking {
+    /// those there before
+    known: BTreeSet<String>,
     token: TextEdit,
-    wrong: bool,
-    confirming: bool,
+    /// a new one was asked for: the next that comes is it
+    sent: bool,
+    /// the server was given a token, and has not answered
+    checking: bool,
+    wrong: Option<&'static str>,
     by_hand: bool,
-    model_open: bool,
+    /// another phone was asked for, and the server still has the one of before
+    forgetting: bool,
+    /// where the keyboard was last placed for
+    step: Step,
+}
+
+/// What is shown, for the keyboard to follow: it moves only when this changes.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Step {
+    #[default]
+    Token,
+    /// whether its code is there
+    Phone(bool),
+    Done,
 }
 
 #[derive(Default)]
 pub struct Open {
-    adding: bool,
-    /// none: open for the first bot, folded after
-    guide: Option<bool>,
-    token: TextEdit,
+    asked: Option<Asked>,
+    linking: Linking,
     name: TextEdit,
-    problem: Option<&'static str>,
-    cards: HashMap<String, Card>,
+    /// its name as last saved: what the server says next may still be the one before
+    saved: String,
+    model_open: bool,
 }
 
 #[cfg(test)]
 impl Open {
     pub fn typed(&self) -> &str {
-        &self.token.text
+        &self.linking.token.text
     }
 }
 
@@ -59,13 +89,16 @@ fn bots(app: &Atrium) -> &[Messenger] {
     &app.state.teams.automations().messengers
 }
 
-fn card<'a>(app: &'a mut Atrium, id: &str) -> &'a mut Card {
-    let name = bots(app).iter().find(|bot| bot.id == id).map(|bot| bot.name.clone()).unwrap_or_default();
-    app.links.open.bots.cards.entry(id.to_owned()).or_insert_with(|| {
-        let mut card = Card::default();
-        card.name.replace_text(name);
-        card
-    })
+fn bot<'a>(app: &'a Atrium, id: &str) -> Option<&'a Messenger> {
+    bots(app).iter().find(|bot| bot.id == id)
+}
+
+/// The one being linked, once the server has it.
+fn linked<'a>(app: &'a Atrium) -> Option<&'a Messenger> {
+    match &app.links.open.bots.asked {
+        Some(Asked::Link(Some(id))) => bot(app, id),
+        _ => None,
+    }
 }
 
 /// `TELEGRAM_TOKEN`, shared/messengers.ts: the bot's number, a colon, its secret.
@@ -76,364 +109,439 @@ fn is_token(token: &str) -> bool {
     })
 }
 
-/// The bots changed: the one just added is there, so nothing is left of what was typed for it.
+// ---- what the server says
+
+/// The server said how the bots are.
 pub fn changed(app: &mut Atrium) {
-    let there: Vec<String> = bots(app).iter().map(|bot| bot.id.clone()).collect();
-    let open = &mut app.links.open.bots;
-    open.cards.retain(|id, _| there.contains(id));
-    if !there.is_empty() && !open.adding {
-        (open.token, open.name, open.problem, open.guide) = Default::default();
+    let gone = match &app.links.open.bots.asked {
+        Some(Asked::Link(Some(id)) | Asked::Settings(id) | Asked::Remove(id)) => bot(app, id).is_none(),
+        _ => false,
+    };
+    if gone {
+        close(app);
+        return;
+    }
+    if let Some(Asked::Settings(id)) = &app.links.open.bots.asked {
+        app.links.open.bots.saved = bot(app, id).map(|bot| bot.name.clone()).unwrap_or_default();
+    }
+    let linking = &app.links.open.bots.linking;
+    if matches!(app.links.open.bots.asked, Some(Asked::Link(None))) && linking.sent {
+        let Some(id) = bots(app).iter().map(|bot| &bot.id).find(|id| !linking.known.contains(*id)).cloned() else { return };
+        app.links.open.bots.asked = Some(Asked::Link(Some(id)));
+    }
+    let Some(there) = linked(app).map(|bot| bot.linked) else { return };
+    let linking = &mut app.links.open.bots.linking;
+    linking.forgetting &= there;
+    if std::mem::take(&mut linking.checking) || linking.sent {
+        // it has the token: nothing of it is kept
+        (linking.token, linking.wrong, linking.sent) = Default::default();
     }
 }
 
-fn add(app: &mut Atrium, tx: &mut Tx) {
-    let open = &app.links.open.bots;
-    let token = js::trim(&open.token.text).to_owned();
-    if token.is_empty() {
+/// What it was asked may never have reached it: said, the token kept to be sent again.
+pub fn server_gone(app: &mut Atrium) {
+    let linking = &mut app.links.open.bots.linking;
+    if linking.forgetting {
+        close(app);
+    } else if std::mem::take(&mut linking.checking) {
+        linking.wrong = Some(t().settings.no_server);
+    }
+}
+
+/// It refused something: a token it was given may be that.
+pub fn heard(app: &mut Atrium, message: &Message) {
+    if matches!(message, Message::Toast { kind: LogLevel::Error, .. }) {
+        app.links.open.bots.linking.checking = false;
+    }
+}
+
+fn step(app: &Atrium) -> Step {
+    let Some(bot) = linked(app) else { return Step::Token };
+    match &bot.problem {
+        Some(MessengerProblem::Token) => Step::Token,
+        None if bot.linked && !app.links.open.bots.linking.forgetting => Step::Done,
+        _ => Step::Phone(address(bot).is_some()),
+    }
+}
+
+/// Another step has the keyboard: what had it is gone.
+pub fn follow(app: &mut Atrium, tx: &mut Tx) {
+    if matches!(app.links.open.bots.asked, Some(Asked::Link(_))) && step(app) != app.links.open.bots.linking.step {
+        focus(app, tx);
+    }
+}
+
+fn focus(app: &mut Atrium, tx: &mut Tx) {
+    let step = step(app);
+    app.links.open.bots.linking.step = step;
+    match step {
+        Step::Token => tx.focus_when_shown("bot-token", false),
+        Step::Phone(true) => tx.focus_when_shown("bot-here", false),
+        Step::Phone(false) => {}
+        Step::Done => tx.focus_when_shown("bot-finish", false),
+    }
+}
+
+// ---- what is asked
+
+fn close(app: &mut Atrium) {
+    app.links.open.bots = Open::default();
+}
+
+fn quit(app: &mut Atrium, _: &mut Tx) {
+    close(app);
+}
+
+fn link_new(app: &mut Atrium, tx: &mut Tx) {
+    let known = bots(app).iter().map(|bot| bot.id.clone()).collect();
+    app.links.open.bots = Open { asked: Some(Asked::Link(None)), linking: Linking { known, ..Linking::default() }, ..Open::default() };
+    focus(app, tx);
+}
+
+/// Links a phone to it, in place of the one it has; or gives it another token.
+fn relink(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let Some(bot) = bot(app, id) else { return };
+    let forgetting = bot.linked;
+    if (forgetting || bot.problem == Some(MessengerProblem::Chat)) && !send(app, &ClientMessage::RelinkMessenger { id: id.to_owned() }, tx) {
         return;
     }
-    if !is_token(&token) {
-        app.links.open.bots.problem = Some(t().automata.connections.errors.token);
+    app.links.open.bots = Open { asked: Some(Asked::Link(Some(id.to_owned()))), linking: Linking { forgetting, ..Linking::default() }, ..Open::default() };
+    focus(app, tx);
+}
+
+fn submit(app: &mut Atrium, tx: &mut Tx) {
+    let linking = &app.links.open.bots.linking;
+    let token = js::trim(&linking.token.text).to_owned();
+    if token.is_empty() || linking.checking {
         return;
     }
-    let name = js::trim(&open.name.text);
-    // one without a name is called after its app
-    let name = if name.is_empty() { "Telegram" } else { name }.to_owned();
-    let messenger = MessengerInput { name, token: Some(Secret(token)), mark_relayed: Some(false), ..Default::default() };
-    if !send(app, &ClientMessage::SaveMessenger { id: None, messenger }, tx) {
-        app.links.open.bots.problem = Some(t().settings.no_server);
-    } else if bots(app).is_empty() {
-        app.links.open.bots.adding = false;
+    let words = &t().automata.connections.errors;
+    let bot = linked(app);
+    let wrong = if !is_token(&token) {
+        Some(words.token)
+    } else if bot.is_none() && bots(app).len() >= MAX_BOTS {
+        Some(words.too_many)
     } else {
-        app.links.open.bots = Open { cards: std::mem::take(&mut app.links.open.bots.cards), ..Open::default() };
+        let (id, mut messenger) = match bot {
+            Some(bot) => (Some(bot.id.clone()), input(bot)),
+            // one without a name is called after its app
+            None => (None, MessengerInput { name: "Telegram".to_owned(), mark_relayed: Some(false), ..Default::default() }),
+        };
+        messenger.token = Some(Secret(token));
+        let (new, left) = (id.is_none(), send(app, &ClientMessage::SaveMessenger { id, messenger }, tx));
+        let linking = &mut app.links.open.bots.linking;
+        linking.sent |= new && left;
+        linking.checking = left;
+        (!left).then_some(t().settings.no_server)
+    };
+    app.links.open.bots.linking.wrong = wrong;
+}
+
+fn input(bot: &Messenger) -> MessengerInput {
+    MessengerInput { name: bot.name.clone(), token: None, all_sessions: bot.all_sessions, mark_relayed: Some(bot.mark_relayed), model: bot.model.clone() }
+}
+
+/// The one whose settings are open.
+fn set_up(app: &Atrium) -> Option<&Messenger> {
+    match &app.links.open.bots.asked {
+        Some(Asked::Settings(id)) => bot(app, id),
+        _ => None,
     }
 }
 
-/// Changes one thing of a bot, the rest as the server has it.
-fn save(app: &mut Atrium, id: &str, tx: &mut Tx, with: impl FnOnce(&mut MessengerInput)) -> bool {
-    let Some(bot) = bots(app).iter().find(|bot| bot.id == id) else { return false };
-    let mut messenger = MessengerInput { name: bot.name.clone(), token: None, all_sessions: bot.all_sessions, mark_relayed: Some(bot.mark_relayed), model: bot.model.clone() };
+/// Changes one of its settings, the rest as the server has it.
+fn save(app: &mut Atrium, tx: &mut Tx, with: impl FnOnce(&mut MessengerInput)) -> bool {
+    let Some(bot) = set_up(app) else { return false };
+    let (id, mut messenger) = (bot.id.clone(), input(bot));
+    messenger.name.clone_from(&app.links.open.bots.saved);
     with(&mut messenger);
-    send(app, &ClientMessage::SaveMessenger { id: Some(id.to_owned()), messenger }, tx)
+    send(app, &ClientMessage::SaveMessenger { id: Some(id), messenger }, tx)
 }
+
+fn save_name(app: &mut Atrium, tx: &mut Tx) {
+    let name = js::trim(&app.links.open.bots.name.text).to_owned();
+    if !name.is_empty() && name != app.links.open.bots.saved && save(app, tx, |input| input.name.clone_from(&name)) {
+        app.links.open.bots.saved = name;
+    }
+}
+
+// ---- the bots
 
 pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let look = Look::new(app, "links-bots", cx);
     let words = &t().automata.connections;
-    let c = &look.theme.colors;
-    let open = &app.links.open.bots;
     let bots = bots(app);
-    let first = bots.is_empty();
-    let mut layer = vec![];
-    let more = (!first && !open.adding).then(|| {
-        let start = |app: &mut Atrium, tx: &mut Tx| {
-            app.links.open.bots.adding = true;
-            tx.focus_when_shown("bot-token", false);
-        };
-        Button::new("bots-add", words.add).small().icon(icons::plus()).on_press(start).build(look.theme)
-    });
-    let title = look.title(if first { "Telegram" } else { words.title }, false, more);
-    let mine = col().w_full().role("group").label(words.title).child(title).child(slot(first.then(|| look.note(words.intro))));
-    let mine = mine.child(slot((first || open.adding).then(|| look.card([adding(app, first, look)]))));
-    let mine = mine.children(bots.iter().map(|bot| look.card([one(app, bot, look, &mut layer)]).key(format!("bot-{}-card", bot.id))));
-
-    let soon = [(ChatApp::Slack, "Slack"), (ChatApp::Discord, "Discord")].map(|(brand, name)| {
-        let pill = row().h(30.0).pl(4.0).pr(12.0).gap(8.0).items_center().radius(15.0).border(1.0, c.border);
-        pill.child(chat_app(brand, 20.0)).child(text(name).font(sizes::BODY).color(c.text_muted))
-    });
-    let soon = row().w_full().flex_wrap().gap(8.0).py(12.0).px(look.side()).children(soon);
-    let coming = (words.soon)(&["Slack".to_owned(), "Discord".to_owned()]);
-    let soon = col().w_full().role("group").label(coming.clone()).child(look.title(&coming, false, None)).child(soon);
-    over(col().key("links-bots").w_full().child(mine).child(soon).child(forges(app, look)).child(access(app, look)), layer)
+    let room = cx.layout_size("links-bots").map_or(0.0, |[width, _]| width) - 2.0 * look.side();
+    let add = (!bots.is_empty() && bots.len() < MAX_BOTS).then(|| Button::new("bots-add", words.add).icon(icons::plus()).on_press(link_new).build(look.theme));
+    let mine = match bots {
+        [] => invitation(room, look),
+        [one] if !look.phone => {
+            let tile = tile(one, look.theme).laid(Some(room), look.theme);
+            col().w_full().pt(12.0).px(look.side()).role("list").label(words.title).child(tile)
+        }
+        _ => list("bots-list", words.title, bots.iter().map(|bot| tile(bot, look.theme).build(look.theme)).collect(), room, look),
+    };
+    let soon = (words.soon)(&["Slack".to_owned(), "Discord".to_owned()]);
+    let body = col().key("links-bots").w_full().role("group").label(words.title).child(look.title(words.title, true, add).key("group-bots"));
+    body.child(mine).child(look.foot(&soon))
 }
 
-/// How to make a bot with @BotFather, and where to paste its token.
-fn adding(app: &Atrium, first: bool, look: Look) -> El {
+/// None yet: what one does, beside a phone that shows it.
+fn invitation(room: f32, look: Look) -> El {
     let words = &t().automata.connections;
     let c = &look.theme.colors;
-    let open = &app.links.open.bots;
-    let guided = open.guide.unwrap_or(first);
-    let step = |number: &str, said: El| {
-        let number = text(format!("{number}.")).font(sizes::SMALL.lh(18.0)).color(c.text_secondary);
-        row().w_full().pl(2.0).gap(3.0).child(number).child(said.color(c.text_secondary).shrink().min_w(0.0))
+    let title = text(words.invite_title).font(TextStyle::new(sizes::TEXT_LG, sizes::SEMIBOLD).lh(sizes::TEXT_LG * 1.3)).color(c.text).wrap();
+    let intro = text(words.intro).font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(c.text_muted).wrap().max_w(384.0);
+    let link = Button::new("bots-link", words.link).tone(Tone::Primary).on_press(link_new).build(look.theme);
+    let said = col().padding(24.0).gap(8.0).items_start().justify_center().child(chat_app(ChatApp::Telegram, 36.0).radius(sizes::RADIUS_MD).mb(6.0));
+    let said = said.child(title).child(intro).child(row().pt(10.0).child(link));
+    let stage = col().items_center().justify_end().clip_rounded(0.0).child(chat(false, look.theme));
+    let line = || el().fill(c.tint_2);
+    let card = if look.phone { col() } else { row().min_h(240.0).items_stretch() };
+    let card = card.key("bots-invite").w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.node).border(1.0, c.tint_3);
+    let card = if look.phone {
+        card.child(said.w_full()).child(line().w_full().h(1.0)).child(lit(stage.w_full().h(208.0), [room, 208.0], look.theme))
+    } else {
+        let half = |side: El| side.grow(1.0).flex_basis(0.0).min_w(0.0);
+        card.child(half(said)).child(line().w(1.0)).child(lit(half(stage), [room / 2.0, 240.0], look.theme))
     };
-    let steps = || {
-        let father = look.linked(&format!("{} ", words.steps.create_text), words.open_father, "", FATHER.to_owned());
-        col().w_full().gap(8.0).child(step("1", father)).child(step("2", look.small(words.steps.token))).child(step("3", look.small(words.steps.phone)))
-    };
-    let head = row().gap(12.0).items_center().child(chat_app(ChatApp::Telegram, 20.0));
-    let head = head.child(text(words.add).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text));
-    let toggle = move |app: &mut Atrium, _: &mut Tx| app.links.open.bots.guide = Some(!guided);
-    let guide = look.fold("bot-guide", words.steps.create, guided, toggle, steps);
-    let token = Field::new("bot-token", words.token, &open.token)
-        .secret()
-        .placeholder(words.token_placeholder)
-        .on_edit(|app: &mut Atrium| &mut app.links.open.bots.token)
-        .on_change(|app: &mut Atrium, _: &mut Tx| app.links.open.bots.problem = None)
-        .on_submit(add);
-    let name = name_field("bot-name", words.name, &open.name, |app: &mut Atrium| &mut app.links.open.bots.name).placeholder(words.name).on_submit(add);
-    let rows = [
-        Row::new("bot-token", words.token).hint(words.token_hint, look.theme).wide().control(token.build(look.theme)),
-        Row::new("bot-name", words.name).control(sized(look, name.build(look.theme))),
-    ];
-    let quit = |app: &mut Atrium, _: &mut Tx| {
-        app.links.open.bots = Open { cards: std::mem::take(&mut app.links.open.bots.cards), ..Open::default() };
-    };
-    let cancel = (!first).then(|| Button::new("bot-cancel", t().common.accounts.cancel).on_press(quit).build(look.theme));
-    let go = Button::new("bot-save", words.next).tone(Tone::Primary).disabled(js::trim(&open.token.text).is_empty()).on_press(add).build(look.theme);
-    let problem = open.problem.map(|said| row().w_full().px(16.0).pb(12.0).child(look.error("bot-problem", said)));
-    col()
-        .key("bot-adding")
-        .w_full()
-        .role("group")
-        .label(words.add)
-        .child(col().w_full().px(16.0).pt(16.0).pb(12.0).gap(8.0).items_start().child(head).child(guide))
-        .children(look.rows(rows))
-        .children(problem)
-        .child(row().w_full().px(16.0).py(12.0).gap(8.0).justify_end().children(cancel).child(go))
+    row().w_full().pt(12.0).px(look.side()).child(card)
 }
 
-/// A field of a row: as wide as the page's, or as the phone.
-fn sized(look: Look, field: El) -> El {
-    let body = row().child(field);
-    if look.phone { body.w_full() } else { body.w(CONTROL) }
+/// A phone where a bot asks for a permission; `small`: on a tile.
+fn chat(small: bool, theme: &Theme) -> El {
+    let words = &t().automata.connections.preview;
+    let c = &theme.colors;
+    let ([width, height], corner, size) = if small { ([176.0, 128.0], 18.0, sizes::TEXT_2XS) } else { ([240.0, 208.0], 24.0, sizes::TEXT_XS) };
+    let font = TextStyle::new(size, sizes::REGULAR).lh(size * 1.4);
+    let strong = TextStyle { weight: sizes::MEDIUM, ..font };
+    let within = [corner - 4.0, corner - 4.0, 0.0, 0.0];
+    let bar = if small { row().px(12.0).py(6.0) } else { row().px(14.0).pt(12.0).pb(10.0) };
+    let bar = bar.w_full().gap(8.0).items_center().corners(within).fill(c.head).child(chat_app(ChatApp::Telegram, 20.0).radius(10.0));
+    let bar = bar.child(text("Atrium").font(strong).color(c.text));
+    let session = "api-refactor";
+    let asks = rich(format!("{session} {}", words.asks), vec![Span::new(0, session.len()).weight(sizes::MEDIUM).color(c.text)]);
+    let command = text("npm run build").font(TextStyle::new(11.0, sizes::REGULAR).mono().lh(15.4)).color(c.text);
+    let bubble = |corners: [f32; 4]| col().max_w(width - 32.0).px(10.0).py(8.0).corners(corners);
+    let asks = bubble([12.0, 12.0, 12.0, 4.0]).gap(2.0).fill(c.tint_3).child(asks.font(font).color(c.text_secondary).wrap()).child(command);
+    let key = |said: &'static str| row().grow(1.0).flex_basis(0.0).py(5.0).center().radius(6.0).fill(c.tint_2).child(text(said).font(strong).color(c.text));
+    let keys = row().w_full().gap(4.0).child(key(words.allow)).child(key(words.deny));
+    let answer = (!small).then(|| {
+        let said = text(words.answer).font(font).color(Color::WHITE).wrap();
+        row().w_full().justify_end().child(bubble([12.0, 12.0, 4.0, 12.0]).fill(Color::srgb(TELEGRAM)).child(said))
+    });
+    let talk = col().w_full().px(12.0).pt(10.0).gap(6.0).items_start().child(asks).child(keys).children(answer);
+    let screen = col().w_full().h_full().corners(within).clip_rounded(0.0).fill(c.work).child(bar).child(el().w_full().h(1.0).fill(c.tint_2)).child(talk);
+    let ring = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_4, inset: false };
+    let phone = col().size(width, height).px(4.0).pt(4.0).corners([corner, corner, 0.0, 0.0]).fill(c.floor).box_shadow(ring);
+    phone.box_shadow(Shadow { y: 10.0, blur: 24.0, spread: 0.0, color: c.shade_2, ..ring }).child(screen).a11y_hidden()
 }
 
-/// What is left to do with a bot, or that it works, in its box.
-fn step(look: Look, edge: rune::Color) -> El {
-    let c = &look.theme.colors;
-    col().w_full().px(16.0).py(12.0).gap(8.0).items_start().radius(sizes::RADIUS_MD).border(1.0, edge).fill(c.canvas)
-}
-
-fn one(app: &Atrium, bot: &Messenger, look: Look, layer: &mut Vec<El>) -> El {
+fn tile(bot: &Messenger, theme: &Theme) -> Tile {
     let words = &t().automata.connections;
-    let c = &look.theme.colors;
-    let own = app.links.open.bots.cards.get(&bot.id);
-    let key = |end: &str| format!("bot-{}-{end}", bot.id);
-    let (state, ink, ground) = match (&bot.problem, bot.linked) {
-        (Some(_), _) => (words.problem, c.error, c.canvas),
-        (None, true) => (words.linked, c.working, c.working_soft),
-        (None, false) => (words.waiting, c.permission, c.permission_soft),
+    let key = format!("bot-{}", bot.id);
+    let works = bot.linked && bot.problem.is_none();
+    let (state, asks) = match &bot.problem {
+        Some(MessengerProblem::Token) => (words.problem, Some(words.replace_token)),
+        Some(MessengerProblem::Chat) => (words.problem, Some(words.link_phone)),
+        Some(_) => (words.problem, None),
+        None if bot.linked => (words.linked, None),
+        None => (words.waiting, Some(words.link_phone)),
     };
-    let pill = row().key(key("state")).px(8.0).py(2.0).radius(12.0).fill(ground).child(text(state).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).lh(18.0)).color(ink));
-    let ask = {
+    let below = asks.map(|said| {
         let id = bot.id.clone();
-        move |app: &mut Atrium, tx: &mut Tx| {
-            card(app, &id).confirming = true;
-            tx.focus_when_shown(format!("bot-{id}-no"), false);
-        }
-    };
-    let bin = icon_button(key("remove"), words.confirm_remove, icons::remove()).tone(Tone::Danger).on_press(ask).build(look.theme).fill(rune::Color::TRANSPARENT);
-    let name = text(bot.name.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(sizes::TEXT_MD * sizes::LEADING)).color(c.text).truncate();
-    let at = bot.username.as_ref().map(|username| text(format!("@{username}")).font(sizes::SMALL.lh(18.0)).color(c.text_muted).truncate());
-    let head = row().w_full().px(look.side()).pt(16.0).pb(8.0).gap(12.0).items_center().child(chat_app(ChatApp::Telegram, 20.0));
-    let head = head.child(col().grow(1.0).min_w(0.0).child(name).children(at)).child(pill).child(bin);
-
-    let linked = |id: &str, said: &str, message: fn(String) -> ClientMessage| {
-        let of = bot.id.clone();
-        Button::new(key(id), said).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
-            send(app, &message(of.clone()), tx);
-        })
-    };
-    let relink = || linked("relink", words.relink, |id| ClientMessage::RelinkMessenger { id }).build(look.theme);
-    let boxed = |inside: El| row().w_full().px(16.0).pb(12.0).child(inside);
-    let left = match &bot.problem {
-        Some(MessengerProblem::Token) => Some(boxed(replacing(bot, own, look))),
-        Some(MessengerProblem::Chat) => {
-            let said = text(words.problems.chat).font(BODY).color(c.text_muted).wrap().role("alert");
-            Some(boxed(step(look, c.error).child(said).child(row().w_full().justify_end().child(relink()))))
-        }
-        Some(problem) => {
-            let said = words.problems.get(problem.as_str()).unwrap_or(words.problem);
-            Some(boxed(look.error(&key("problem"), said)))
-        }
-        None if bot.linked => {
-            let test = linked("test", words.test, |id| ClientMessage::TestMessenger { id }).icon(icons::message()).build(look.theme);
-            let said = text(words.linked_text).font(BODY).color(c.text_muted).wrap();
-            let buttons = row().gap(8.0).child(relink()).child(test);
-            let line = if look.phone { col().items_start() } else { row().items_center() };
-            let said = if look.phone { said.w_full() } else { said.grow(1.0).min_w(0.0) };
-            Some(line.w_full().pl(32.0 + look.side()).pr(look.side()).pb(12.0).gap(8.0).child(said).child(buttons))
-        }
-        None => bot.link_code.as_ref().map(|code| boxed(linking(app, bot, code, own, look))),
-    };
-    let body = col().key(format!("bot-{}", bot.id)).w_full().role("group").label(bot.name.clone()).child(head).children(left).children(look.rows(rows(bot, own, look, layer)));
-    body.children(own.filter(|own| own.confirming).map(|_| confirming(bot, look)))
+        let link = move |app: &mut Atrium, tx: &mut Tx| relink(app, &id, tx);
+        Button::new(format!("{key}-link"), said).small().on_press(link).build(theme).description(bot.name.clone())
+    });
+    Tile {
+        art: chat(true, theme),
+        name: bot.name.clone(),
+        light: if works { Light::On } else { Light::Wait },
+        state: state.to_owned(),
+        meta: bot.username.as_ref().map(|username| format!("@{username}")).unwrap_or_default(),
+        note: bot.problem.as_ref().map(|problem| words.problems.get(problem.as_str()).unwrap_or(words.problem).to_owned()),
+        more: Some(menu(&key, bot, works, theme)),
+        below,
+        key,
+    }
 }
 
-/// Its settings.
-fn rows(bot: &Messenger, own: Option<&Card>, look: Look, layer: &mut Vec<El>) -> [Row; 4] {
-    let words = &t().automata.connections;
-    let id = || bot.id.clone();
-    let row_id = |end: &str| format!("bot-{}-{end}", bot.id);
-    let mut fresh = TextEdit::default();
-    fresh.replace_text(bot.name.clone());
-    let (edited, saved, sent) = (id(), id(), id());
-    let keep = move |app: &mut Atrium, id: &str, tx: &mut Tx| {
-        let name = js::trim(&card(app, id).name.text).to_owned();
-        if !name.is_empty() && bots(app).iter().any(|bot| bot.id == id && bot.name != name) {
-            save(app, id, tx, |input| input.name = name);
+/// Its button is keyed `<key>-more-trigger`.
+fn menu(key: &str, bot: &Messenger, works: bool, theme: &Theme) -> El {
+    let more = icon_button("", t().session.detail.more, icons::more()).build(theme).description(bot.name.clone());
+    let id = bot.id.clone();
+    menu_under(format!("{key}-more"), more, move |_| {
+        let words = &t().automata.connections;
+        let item = |key: &str, said: &str, icon: El, then: fn(&mut Atrium, &str, &mut Tx)| {
+            let id = id.clone();
+            Item::new(said).key(key).icon(icon).on_select(move |app: &mut Atrium, tx: &mut Tx| then(app, &id, tx))
+        };
+        let mut items = MenuItems::new(t().session.detail.more).item(item("bot-settings", words.settings, icons::settings(), |app, id, tx| {
+            let Some(name) = bot_name(app, id) else { return };
+            let mut open = Open { asked: Some(Asked::Settings(id.to_owned())), saved: name.clone(), ..Open::default() };
+            open.name.replace_text(name);
+            app.links.open.bots = open;
+            tx.focus_when_shown("bot-name", false);
+        }));
+        if works {
+            items = items.item(item("bot-test", words.test, icons::message(), test)).item(item("bot-relink", words.relink, icons::phone(), relink));
         }
+        items.item(
+            item("bot-remove", words.confirm_remove, icons::remove(), |app, id, tx| {
+                app.links.open.bots = Open { asked: Some(Asked::Remove(id.to_owned())), ..Open::default() };
+                tx.focus_when_shown("device-ask-no", false);
+            })
+            .danger(true),
+        )
+    })
+}
+
+fn bot_name(app: &Atrium, id: &str) -> Option<String> {
+    bot(app, id).map(|bot| bot.name.clone())
+}
+
+fn test(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    send(app, &ClientMessage::TestMessenger { id: id.to_owned() }, tx);
+}
+
+// ---- its windows
+
+pub fn dialog(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
+    let look = Look { theme: &app.look.theme, phone: false, narrow: cx.window_width() <= NARROW };
+    match app.links.open.bots.asked.as_ref()? {
+        Asked::Link(_) => Some(linking(app, look, cx)),
+        Asked::Settings(_) => settings(app, look, cx),
+        Asked::Remove(id) => {
+            let words = &t().automata.connections;
+            let title = (words.confirm_title)(&bot(app, id)?.name);
+            Some(removal(&title, words.confirm_remove, &[words.confirm.to_owned()], remove, quit, look.theme, cx))
+        }
+    }
+}
+
+/// What could not leave is said, and it is still asked.
+fn remove(app: &mut Atrium, tx: &mut Tx) {
+    let Some(Asked::Remove(id)) = &app.links.open.bots.asked else { return };
+    let message = ClientMessage::DeleteMessenger { id: id.clone() };
+    if send(app, &message, tx) {
+        close(app);
+    }
+}
+
+/// What a phone opens to link itself: Telegram, on the bot, with its code.
+fn address(bot: &Messenger) -> Option<String> {
+    let (username, code) = (bot.username.as_ref()?, bot.link_code.as_ref()?);
+    Some(format!("https://t.me/{username}?start={}", code.0))
+}
+
+/// A page opened in the user's browser. Refused by the system: what it says is also written in the window.
+fn page(key: &str, said: &str, url: String) -> Button {
+    Button::new(key, said).icon(icons::external_link()).on_press(move |_: &mut Atrium, tx: &mut Tx| {
+        let _ = tx.open_url(&url);
+    })
+}
+
+/// Its token, then the phone, then done: the window follows what the server says.
+fn linking(app: &Atrium, look: Look, cx: &Cx<Atrium>) -> El {
+    let words = &t().automata.connections;
+    let open = &app.links.open.bots.linking;
+    let bot = linked(app);
+    let dialog = Dialog::new("bot-linking", words.link).on_close(quit);
+    let step = step(app);
+    if let (Step::Done, Some(bot)) = (step, bot) {
+        let id = bot.id.clone();
+        let test = Button::new("bot-test", words.test).icon(icons::message()).tone(Tone::Quiet).on_press(move |app: &mut Atrium, tx: &mut Tx| test(app, &id, tx));
+        let finish = Button::new("bot-finish", t().settings.devices.finish).tone(Tone::Primary).on_press(quit).build(look.theme);
+        let actions = [row().grow(1.0).child(test.build(look.theme)), finish];
+        return dialog.child(done(words.done_title, words.linked_text, look)).actions(actions).build(look.theme, cx.window_size());
+    }
+
+    let first = vec![look.small(words.steps.create_text).mt(-6.0), page("bot-father", words.open_father, FATHER.to_owned()).build(look.theme)];
+    let field = Field::new("bot-token", words.token, &open.token).secret().placeholder(words.token_placeholder).disabled(open.checking).error(open.wrong).tall();
+    let field = field.on_edit(|app: &mut Atrium| &mut app.links.open.bots.linking.token).on_submit(submit);
+    let mut second = vec![field.on_change(|app: &mut Atrium, _: &mut Tx| app.links.open.bots.linking.wrong = None).build(look.theme)];
+    let refused = bot.is_some_and(|bot| bot.problem == Some(MessengerProblem::Token)) && open.token.text.is_empty();
+    if open.checking {
+        second.push(waits(words.checking, look));
+    } else if refused {
+        second.push(look.warning("bot-refused", words.problems.token, true));
+    } else if open.wrong.is_none() {
+        second.push(look.small(words.token_hint));
+    }
+    let third = bot.map(|bot| phone(app, bot, look)).unwrap_or_default();
+
+    let asks = step == Step::Token;
+    // how a bot is made stays readable until its token is here
+    let under_way = if asks { 1..=2 } else { 3..=3 };
+    let body = steps(under_way, [(words.steps.create, first), (words.steps.token, second), (words.steps.phone, third)], look);
+    let next = Button::new("bot-next", words.next).tone(Tone::Primary).disabled(js::trim(&open.token.text).is_empty() || open.checking).on_press(submit);
+    dialog.child(body).actions(asks.then(|| next.build(look.theme))).build(look.theme, cx.window_size())
+}
+
+/// The code a phone scans, or the same sent by hand.
+fn phone(app: &Atrium, bot: &Messenger, look: Look) -> Vec<El> {
+    let words = &t().automata.connections;
+    let by_hand = app.links.open.bots.linking.by_hand;
+    let mut inside = vec![];
+    if let Some(problem) = &bot.problem {
+        inside.push(look.warning("bot-problem", words.problems.get(problem.as_str()).unwrap_or(words.problem), true));
+    }
+    let Some(address) = address(bot) else {
+        if bot.problem.is_none() {
+            inside.push(waits(words.checking, look));
+        }
+        return inside;
     };
-    let name = name_field(&row_id("name"), words.name, own.map_or(&fresh, |own| &own.name), move |app: &mut Atrium| &mut card(app, &edited).name)
-        .on_blur(move |app: &mut Atrium, tx: &mut Tx| keep(app, &saved, tx))
-        .on_submit(move |app: &mut Atrium, tx: &mut Tx| keep(app, &sent, tx));
-    let (all, relayed, chosen, opened) = (id(), id(), id(), id());
-    let all = switch(row_id("all"), words.all_sessions, bot.all_sessions).on_change(move |app: &mut Atrium, on, tx| {
-        save(app, &all, tx, |input| input.all_sessions = on);
+    let show = (!by_hand).then(|| {
+        let show = |app: &mut Atrium, tx: &mut Tx| {
+            app.links.open.bots.linking.by_hand = true;
+            tx.focus_when_shown("bot-copy", false);
+        };
+        Button::new("bot-by-hand", words.by_hand).small().tone(Tone::Quiet).on_press(show).build(look.theme).ml(-8.0)
     });
-    let relayed = switch(row_id("relayed"), words.mark_relayed, bot.mark_relayed).on_change(move |app: &mut Atrium, on, tx| {
-        save(app, &relayed, tx, |input| input.mark_relayed = Some(on));
+    let said = col().grow(1.0).min_w(0.0).gap(10.0).items_start().child(look.small(words.scan));
+    let said = said.child(page("bot-here", words.open_here, address.clone()).small().build(look.theme)).children(show);
+    let scan = if look.narrow { col().items_start() } else { row().items_center() };
+    inside.push(scan.w_full().gap(20.0).children(qr_code(&address, words.qr_label, CODE, look.theme)).child(said));
+    if let Some(code) = bot.link_code.as_ref().filter(|_| by_hand) {
+        inside.push(look.small(&(words.by_hand_text)(bot.username.as_deref())));
+        inside.push(copyable(app, "bot-copy", &format!("/start {}", code.0), false));
+    }
+    inside.push(waits(words.waiting_phone, look));
+    inside
+}
+
+/// Its settings, each saved as it is changed.
+fn settings(app: &Atrium, look: Look, cx: &Cx<Atrium>) -> Option<El> {
+    let words = &t().automata.connections;
+    let bot = set_up(app)?;
+    let open = &app.links.open.bots;
+    let mut layer = vec![];
+    let sized = |field: El| row().w(FIELD).child(field);
+    let name = name_field("bot-name", words.name, &open.name, |app: &mut Atrium| &mut app.links.open.bots.name).on_blur(save_name).on_submit(save_name);
+    let all = switch("bot-all", words.all_sessions, bot.all_sessions).on_change(|app: &mut Atrium, on, tx| {
+        save(app, tx, |input| input.all_sessions = on);
+    });
+    let relayed = switch("bot-relayed", words.mark_relayed, bot.mark_relayed).on_change(|app: &mut Atrium, on, tx| {
+        save(app, tx, |input| input.mark_relayed = Some(on));
     });
     let model = if bot.model.is_empty() { MODEL } else { &bot.model };
-    let model = select(&row_id("model"), words.model, MODELS.iter().map(|(id, name)| Opt::new(*id, *name)).collect(), Some(model), own.is_some_and(|own| own.model_open))
-        .on_open(move |app: &mut Atrium, open, _| card(app, &opened).model_open = open)
-        .on_choose(move |app: &mut Atrium, model, tx| {
-            save(app, &chosen, tx, |input| input.model = model.to_owned());
+    let model = select("bot-model", words.model, MODELS.iter().map(|(id, name)| Opt::new(*id, *name)).collect(), Some(model), open.model_open)
+        .on_open(|app: &mut Atrium, open, _| app.links.open.bots.model_open = open)
+        .on_choose(|app: &mut Atrium, model, tx| {
+            save(app, tx, |input| input.model = model.to_owned());
         });
-    [
-        Row::new(&row_id("name"), words.name).control(sized(look, name.build(look.theme))),
-        Row::new(&row_id("all"), words.all_sessions).hint(words.all_sessions_hint, look.theme).beside().control(all.build(look.theme)),
-        Row::new(&row_id("relayed"), words.mark_relayed).hint(words.mark_relayed_hint, look.theme).beside().control(relayed.build(look.theme)),
-        Row::new(&row_id("model"), words.model).hint(words.model_hint, look.theme).control(sized(look, model.build(look.theme, layer))),
-    ]
-}
-
-fn confirming(bot: &Messenger, look: Look) -> El {
-    let words = &t().automata.connections;
-    let c = &look.theme.colors;
-    let (kept, removed) = (bot.id.clone(), bot.id.clone());
-    let no = Button::new(format!("bot-{kept}-no"), t().common.accounts.cancel).on_press(move |app: &mut Atrium, _: &mut Tx| card(app, &kept).confirming = false);
-    let yes = Button::new(format!("bot-{removed}-yes"), words.confirm_remove).icon(icons::remove()).tone(Tone::Danger);
-    let yes = yes.on_press(move |app: &mut Atrium, tx: &mut Tx| {
-        send(app, &ClientMessage::DeleteMessenger { id: removed.clone() }, tx);
-    });
-    let title = (words.confirm_title)(&bot.name);
-    let asked = step(look, c.error).gap(4.0).role("alertdialog").label(title.clone()).child(text(title).font(heavier(BODY, sizes::SEMIBOLD)).color(c.text).wrap());
-    let asked = asked.child(text(words.confirm).font(BODY).color(c.text_muted).wrap());
-    let asked = asked.child(row().w_full().pt(8.0).gap(8.0).justify_end().child(no.build(look.theme)).child(yes.build(look.theme)));
-    row().w_full().px(16.0).pt(8.0).pb(12.0).child(asked)
-}
-
-/// The last step: one tap on Telegram's link to the bot sends it the code; the code by hand otherwise.
-fn linking(app: &Atrium, bot: &Messenger, code: &str, own: Option<&Card>, look: Look) -> El {
-    let words = &t().automata.connections;
-    let c = &look.theme.colors;
-    let open = bot.username.as_ref().map(|username| {
-        let url = format!("https://t.me/{username}?start={code}");
-        let go = move |_: &mut Atrium, tx: &mut Tx| {
-            // refused by the system: the code by hand is just below
-            let _ = tx.open_url(&url);
-        };
-        Button::new(format!("bot-{}-open", bot.id), format!("{} @{username}", words.open_here)).icon(icons::external_link()).tone(Tone::Primary).on_press(go).build(look.theme)
-    });
-    let shown = own.is_some_and(|own| own.by_hand);
-    let id = bot.id.clone();
-    let toggle = move |app: &mut Atrium, _: &mut Tx| card(app, &id).by_hand = !shown;
-    let by_hand = || {
-        let said = look.small(&(words.by_hand_text)(bot.username.as_deref()));
-        col().w_full().gap(8.0).child(said).child(copyable(app, &format!("bot-{}-copy", bot.id), &format!("/start {code}"), false))
+    let rows = look.rows([
+        Row::new("bot-name", words.name).beside().control(sized(name.build(look.theme))),
+        Row::new("bot-all", words.all_sessions).hint(words.all_sessions_hint, look.theme).beside().control(all.build(look.theme)),
+        Row::new("bot-relayed", words.mark_relayed).hint(words.mark_relayed_hint, look.theme).beside().control(relayed.build(look.theme)),
+        Row::new("bot-model", words.model).hint(words.model_hint, look.theme).beside().control(sized(model.build(look.theme, &mut layer))),
+    ]);
+    // closed on a name still being typed: it is saved as when it is left
+    let leave = |app: &mut Atrium, tx: &mut Tx| {
+        save_name(app, tx);
+        close(app);
     };
-    step(look, c.permission)
-        .child(text(words.link_phone).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).wrap())
-        .child(text(words.waiting_phone).font(BODY).color(c.text_muted).wrap())
-        .children(open)
-        .child(look.fold(&format!("bot-{}-hand", bot.id), words.by_hand, shown, toggle, by_hand))
-}
-
-/// Telegram refuses the token: a new one, pasted in place.
-fn replacing(bot: &Messenger, own: Option<&Card>, look: Look) -> El {
-    let words = &t().automata.connections;
-    let c = &look.theme.colors;
-    let empty = TextEdit::default();
-    let token = own.map_or(&empty, |own| &own.token);
-    let wrong = own.is_some_and(|own| own.wrong);
-    let (edited, typed, sent) = (bot.id.clone(), bot.id.clone(), bot.id.clone());
-    let replace = move |app: &mut Atrium, tx: &mut Tx| {
-        let token = js::trim(&card(app, &sent).token.text).to_owned();
-        if token.is_empty() {
-            return;
-        }
-        if !is_token(&token) {
-            card(app, &sent).wrong = true;
-        } else if save(app, &sent, tx, |input| input.token = Some(Secret(token))) {
-            card(app, &sent).token = TextEdit::default();
-        }
-    };
-    let field = Field::new(format!("bot-{}-token", bot.id), words.replace_token, token)
-        .secret()
-        .placeholder(words.token_placeholder)
-        .on_edit(move |app: &mut Atrium| &mut card(app, &edited).token)
-        .on_change(move |app: &mut Atrium, _: &mut Tx| card(app, &typed).wrong = false)
-        .on_submit(replace.clone());
-    let go = Button::new(format!("bot-{}-replace", bot.id), words.replace_token).tone(Tone::Primary).disabled(js::trim(&token.text).is_empty()).on_press(replace);
-    let line = row().w_full().gap(8.0).child(row().grow(1.0).min_w(0.0).child(field.build(look.theme))).child(go.build(look.theme));
-    let said = text(words.problems.token).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).wrap().role("alert");
-    let body = step(look, c.error).child(said).child(line);
-    body.children(wrong.then(|| look.error(&format!("bot-{}-wrong", bot.id), words.errors.token)))
-}
-
-/// The forges Atrium may call the command line of, to read and watch pull requests.
-fn forges(app: &Atrium, look: Look) -> El {
-    let words = &t().automata.forges;
-    let on = main::draft(app).and_then(|all| all.forges.clone()).unwrap_or_default();
-    let ask = |app: &mut Atrium, tx: &mut Tx| {
-        send(app, &ClientMessage::Forges, tx);
-    };
-    let refresh = Button::new("forges-refresh", words.refresh).small().icon(icons::refresh()).on_press(ask).build(look.theme);
-    let rows = FORGES.iter().map(|forge| {
-        let id = forge.as_str();
-        let name = words.names.get(id).unwrap_or(id);
-        let enabled = on.get(id) == Some(&true);
-        let set = move |app: &mut Atrium, to: bool, tx: &mut Tx| {
-            main::change(app, tx, |all| {
-                all.forges.get_or_insert_default().insert(id.to_owned(), to);
-            });
-        };
-        let status = app.links.forges.as_ref().and_then(|all| all.iter().find(|status| status.forge == *forge));
-        let row = Row::new(&format!("forge-{id}"), name).beside().control(switch(format!("forge-{id}"), (words.toggle)(name), enabled).on_change(set).build(look.theme));
-        lines(id, enabled, status).iter().fold(row, |row, line| row.hint(line, look.theme))
-    });
-    let body = col().w_full().role("group").label(words.title).child(look.title(words.title, false, Some(refresh))).child(look.note(words.intro));
-    body.child(look.card(look.rows(rows)))
-}
-
-/// Under a forge: its command and version, then, once on, who it is signed in as or what is left to do.
-fn lines(id: &str, on: bool, status: Option<&ForgeStatus>) -> Vec<String> {
-    let words = &t().automata.forges;
-    let said = |words: Option<&'static str>| words.unwrap_or_default().to_owned();
-    let Some(status) = status else { return vec![words.checking.to_owned()] };
-    let Some(version) = &status.version else { return vec![words.not_installed.to_owned(), said(words.install.get(id))] };
-    let mut lines = vec![(words.installed)(&status.cli, version)];
-    match &status.error {
-        _ if !on => {}
-        Some(error) => lines.push((words.error)(error)),
-        None if status.accounts.is_empty() => lines.push(said(words.not_signed_in.get(id))),
-        None => lines.extend(status.accounts.iter().map(|account| (words.account)(&account.user, &account.host))),
-    }
-    lines
-}
-
-/// Whether other programs reach Atrium's MCP server, at which address, and how to add it to them.
-fn access(app: &Atrium, look: Look) -> El {
-    let words = &t().automata.access;
-    let title = t().automata.tabs.access;
-    let url = app.state.teams.automations().external_mcp.as_ref();
-    let set = |app: &mut Atrium, enabled: bool, tx: &mut Tx| {
-        send(app, &ClientMessage::ExternalMcp { enabled }, tx);
-    };
-    let renew = url.map(|_| {
-        let button = Button::new("access-renew", words.regenerate).small().icon(icons::key()).help(words.regenerate_hint);
-        button.on_press(move |app: &mut Atrium, tx: &mut Tx| set(app, true, tx)).build(look.theme)
-    });
-    let enabled = switch("access-enabled", words.enable, url.is_some()).on_change(set).build(look.theme);
-    let mut rows =
-        vec![Row::new("access-enabled", if url.is_some() { t().automata.triggers.fields.enabled } else { words.title }).hint(words.secret, look.theme).beside().control(enabled)];
-    if let Some(url) = url {
-        let config = external_mcp_config(url);
-        let values = [("url", words.url, url.to_string(), false), ("config", "JSON", config, true), ("command", "Claude Code", claude_mcp_command(url), false)];
-        rows.extend(values.map(|(id, title, value, block)| Row::new(&format!("access-{id}"), title).wide().control(copyable(app, &format!("access-{id}-copy"), &value, block))));
-    }
-    let body = col().w_full().role("group").label(title).child(look.title(title, false, renew)).child(look.note(words.intro));
-    body.child(look.card(look.rows(rows))).child(el().h(8.0))
+    let dialog = Dialog::new("bot-setting", &bot.name).child(col().w_full().mt(-12.0).children(rows)).on_close(leave).build(look.theme, cx.window_size());
+    Some(over(dialog, layer).absolute(0.0, 0.0).w_full().h_full())
 }

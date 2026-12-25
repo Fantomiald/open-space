@@ -40,7 +40,7 @@ enum Drawn {
 
 /// The light before a state.
 #[derive(Clone, Copy, PartialEq)]
-enum Light {
+pub enum Light {
     On,
     Wait,
     Off,
@@ -131,21 +131,27 @@ fn art(drawn: Drawn, rows: Option<&[Option<Status>]>, off: bool, theme: &Theme) 
     col().items_center().child(screen).children(base).a11y_hidden()
 }
 
-struct Tile {
-    key: String,
-    art: El,
-    name: String,
-    light: Light,
-    state: String,
+pub struct Tile {
+    pub key: String,
+    pub art: El,
+    pub name: String,
+    pub light: Light,
+    pub state: String,
     /// one line, cut when it is too long
-    meta: String,
-    note: Option<String>,
-    more: Option<El>,
-    below: Option<El>,
+    pub meta: String,
+    pub note: Option<String>,
+    pub more: Option<El>,
+    pub below: Option<El>,
 }
 
 fn stage(art: El) -> El {
     col().w_full().h(144.0).items_center().justify_end().clip_rounded(0.0).child(art)
+}
+
+/// The ground of a drawing, `width` points wide: lit in its middle.
+pub fn lit(stage: El, [width, height]: [f32; 2], theme: &Theme) -> El {
+    let c = &theme.colors;
+    stage.fill(c.field).radial_gradient([0.5, 0.45], [width * 0.6, height * 0.85], [(0.0, c.tint_4), (1.0, c.tint_4.alpha(0.0))])
 }
 
 fn strong(name: &str, theme: &Theme) -> El {
@@ -157,7 +163,12 @@ fn under(theme: &Theme, words: &str) -> El {
 }
 
 impl Tile {
-    fn build(self, theme: &Theme) -> El {
+    pub fn build(self, theme: &Theme) -> El {
+        self.laid(None, theme)
+    }
+
+    /// `alone`: how wide the only tile of its list is. It takes the line, its drawing beside its words.
+    pub fn laid(self, alone: Option<f32>, theme: &Theme) -> El {
         let c = &theme.colors;
         let (ink, halo) = match self.light {
             Light::On => (c.reply, Some(c.reply)),
@@ -173,13 +184,22 @@ impl Tile {
             let line = text(self.meta.clone()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).truncate();
             row().w_full().child(digits(line).shrink().min_w(0.0).help_when_truncated(self.meta))
         });
-        let name = row().w_full().pr(28.0).child(strong(&self.name, theme).help_when_truncated(self.name.clone()));
-        let said = col().w_full().px(14.0).pt(12.0).pb(14.0).gap(4.0).items_start().child(name).child(state).children(meta);
+        let name = strong(&self.name, theme).help_when_truncated(self.name.clone());
+        let name = if alone.is_some() { name.font(TextStyle::new(sizes::TEXT_LG, sizes::SEMIBOLD)) } else { name };
+        let name = row().w_full().pr(28.0).child(name);
+        let said = col().w_full().gap(4.0).items_start().child(name).child(state).children(meta);
         let said = said.children(self.note.map(|note| under(theme, &note))).children(self.below.map(|below| row().pt(8.0).child(below)));
-        let ground = stage(self.art).fill(c.field).radial_gradient([0.5, 0.45], [134.0, 122.0], [(0.0, c.tint_4), (1.0, c.tint_4.alpha(0.0))]);
-        let tile = col().key(self.key).w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.node).border(1.0, c.tint_3);
-        let tile = tile.child(ground).child(el().w_full().h(1.0).fill(c.tint_2)).child(said);
-        tile.children(self.more.map(|more| row().pin(None, Some(152.0), Some(8.0), None).child(more))).role("listitem").label(self.name)
+        let more = |top: f32, right: f32| self.more.map(|more| row().pin(None, Some(top), Some(right), None).child(more));
+        let tile = if alone.is_some() { row() } else { col().h_full() };
+        let tile = tile.key(self.key).w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.node).border(1.0, c.tint_3);
+        let tile = tile.role("listitem").label(self.name);
+        let Some(width) = alone else {
+            let ground = lit(stage(self.art), [TILE, 144.0], theme);
+            return tile.child(ground).child(el().w_full().h(1.0).fill(c.tint_2)).child(said.px(14.0).pt(12.0).pb(14.0)).children(more(152.0, 8.0));
+        };
+        let half = || col().grow(1.0).flex_basis(0.0).min_w(0.0);
+        let ground = lit(half().items_center().justify_end().min_h(168.0).clip_rounded(0.0).child(self.art), [width / 2.0, 168.0], theme);
+        tile.items_stretch().child(half().justify_center().child(said.px(24.0).py(20.0)).children(more(12.0, 12.0))).child(el().w(1.0).fill(c.tint_2)).child(ground)
     }
 }
 
@@ -329,6 +349,11 @@ pub fn grid(app: &Atrium, access: &AccessState, look: Look, cx: &Cx<Atrium>) -> 
         tiles.push(ghost("ghost-computer", Drawn::Display, [words.title, words.text, words.action], Goal::Drive, theme));
     }
     let room = cx.layout_size("links-devices").map_or(TILE, |[width, _]| width) - 2.0 * look.side();
+    list("devices-list", words.yours, tiles, room, look)
+}
+
+/// Tiles one beside the other, as many as there is room for.
+pub fn list(key: &str, name: &str, tiles: Vec<El>, room: f32, look: Look) -> El {
     let across = (((room + GAP) / (TILE + GAP)) as usize).max(1);
     let mut tiles = tiles.into_iter().peekable();
     let mut rows = vec![];
@@ -337,7 +362,7 @@ pub fn grid(app: &Atrium, access: &AccessState, look: Look, cx: &Cx<Atrium>) -> 
         cells.resize_with(across, el);
         rows.push(row().w_full().gap(GAP).items_stretch().children(cells.into_iter().map(|cell| col().grow(1.0).flex_basis(0.0).min_w(0.0).child(cell))));
     }
-    col().key("devices-list").w_full().pt(GAP).px(look.side()).gap(GAP).role("list").label(words.yours).children(rows)
+    col().key(key.to_owned()).w_full().pt(GAP).px(look.side()).gap(GAP).role("list").label(name.to_owned()).children(rows)
 }
 
 // ---- what a tile asks
@@ -409,7 +434,6 @@ pub fn dialog(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
     let theme = &app.look.theme;
     let (words, machines) = (&t().settings.devices, &t().settings.machines);
     let asked = app.links.open.devices.asked.as_ref()?;
-    let no = |key: &str| Button::new(key, words.cancel).tone(Tone::Quiet).on_press(close).build(theme);
     let (title, action, said) = match asked {
         Asked::Rename(of) => {
             name_of(app, of)?;
@@ -419,7 +443,13 @@ pub fn dialog(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
             let above = text(label).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(theme.colors.text).a11y_hidden();
             let yes = Button::new("device-save", words.save).tone(Tone::Primary).disabled(js::trim(&name.text).is_empty()).on_press(save).build(theme);
             let body = col().w_full().gap(4.0).child(above).child(field.build(theme));
-            return Some(Dialog::new("device-renaming", words.rename).child(body).actions([no("device-cancel"), yes]).on_close(close).build(theme, cx.window_size()));
+            return Some(
+                Dialog::new("device-renaming", words.rename)
+                    .child(body)
+                    .actions([Button::new("device-cancel", words.cancel).tone(Tone::Quiet).on_press(close).build(theme), yes])
+                    .on_close(close)
+                    .build(theme, cx.window_size()),
+            );
         }
         Asked::Remove(of @ Of::Device(_)) => ((words.revoke_ask)(name_of(app, of)?), words.revoke, vec![words.revoke_text.to_owned()]),
         Asked::Remove(of @ Of::Machine(id)) => {
@@ -431,8 +461,14 @@ pub fn dialog(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
         }
         Asked::RemoveAll => ((words.revoke_all_ask)(app.links.devices.devices.len() as f64), words.revoke_all, vec![words.revoke_text.to_owned()]),
     };
+    Some(removal(&title, action, &said, remove, close, theme, cx))
+}
+
+/// The question asked before what cannot be undone (`RemoveDialog`): the keyboard is put on "device-ask-no".
+pub fn removal(title: &str, action: &str, said: &[String], remove: fn(&mut Atrium, &mut Tx), close: fn(&mut Atrium, &mut Tx), theme: &Theme, cx: &Cx<Atrium>) -> El {
     let said = said.iter().map(|said| text(said.clone()).font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(theme.colors.text_muted).wrap().w_full());
+    let no = Button::new("device-ask-no", t().settings.devices.cancel).tone(Tone::Quiet).on_press(close).build(theme);
     let yes = Button::new("device-ask-yes", action).tone(Tone::Danger).on_press(remove).build(theme);
     let body = col().w_full().gap(8.0).children(said);
-    Some(Dialog::new("device-ask", &title).child(body).actions([no("device-ask-no"), yes]).on_close(close).build(theme, cx.window_size()))
+    Dialog::new("device-ask", title).child(body).actions([no, yes]).on_close(close).build(theme, cx.window_size())
 }

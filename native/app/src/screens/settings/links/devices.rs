@@ -71,14 +71,21 @@ pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let reached = Row::new("device-access", words.tailscale.title).hint(words.tailscale.hint, look.theme);
     let reached = reached.extra(row().w_full().pt(6.0).child(status("access", &state, look))).control(toggle.build(look.theme));
 
-    let foot = |said: &str| row().w_full().pt(12.0).px(look.side()).child(look.small(said));
+    let trusted = draft(app).and_then(|all| all.tailscale_trust).unwrap_or(false);
+    let trust = &t().settings.prefs.rows.tailscale_trust;
+    let set = |app: &mut Atrium, on: bool, tx: &mut Tx| main::change(app, tx, |all| all.tailscale_trust = Some(on));
+    let trust = Row::new("tailscaleTrust", trust.title)
+        .hint(trust.hint, look.theme)
+        .beside()
+        .control(switch("tailscaleTrust-switch", trust.title, trusted).on_change(set).build(look.theme));
+
     let mut body = col().key("links-devices").w_full().role("region").label(t().settings.prefs.sections.devices);
-    body = body.child(look.title(words.yours, true, Some(tools))).child(tiles::grid(app, &state, look, cx));
-    body = body.children((!devices.is_empty()).then(|| foot(words.expiry)));
-    body = body.child(look.title(words.access, false, None)).child(look.card([look.built(reached)]));
-    body = body.child(look.title(words.push_detail.title, false, None)).child(look.card([detail(app, look)]));
+    body = body.child(look.title(words.yours, true, Some(tools)).key("group-yours")).child(tiles::grid(app, &state, look, cx));
+    body = body.children((!devices.is_empty()).then(|| look.foot(words.expiry)));
+    body = body.child(look.title(words.access, false, None).key("group-access")).child(look.card(look.rows([reached, trust])));
+    body = body.child(look.title(words.push_detail.title, false, None).key("group-push")).child(look.card([detail(app, look)]));
     if !on_device(app) {
-        body = body.child(look.title(words.permissions.title, false, None)).child(look.card(look.rows(permissions(app, look))));
+        body = body.child(look.title(words.permissions.title, false, None).key("group-permissions")).child(look.card(look.rows(permissions(app, look))));
     }
     body
 }

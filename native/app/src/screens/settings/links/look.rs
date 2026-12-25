@@ -1,15 +1,14 @@
 //! What the four sections have that the rows of the settings ([`super::super::main::look`]) do not: steps, tables that
 //! become lists, questions asked in place of a line, values to copy.
 
-use rune::{Color, Cursor, Cx, El, IntoPressHandler, LiveRegion, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text};
-use rune_kit::headless;
+use rune::{Color, Cx, El, LiveRegion, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text};
 
 use atrium_core::rules::js;
 
 use super::Links;
 use crate::Atrium;
 use crate::icons;
-use crate::kit::{Button, Copied, Field, ring, shown};
+use crate::kit::{Button, Copied, Field, shown};
 use crate::screens::settings::main::look::{PHONE, PHONE_SIDE, Row};
 use crate::theme::{Theme, sizes};
 
@@ -106,14 +105,6 @@ impl<'a> Look<'a> {
         if alert { line.role("alert").live_region(LiveRegion::Assertive) } else { line.role("status").live_region(LiveRegion::Polite) }
     }
 
-    /// What went wrong, in its red box.
-    pub fn error(self, key: &str, said: &str) -> El {
-        let c = &self.theme.colors;
-        let words = text(said.to_owned()).font(BODY).color(c.error).wrap().w_full();
-        let body = row().key(key.to_owned()).w_full().px(12.0).py(8.0).radius(sizes::RADIUS_MD).fill(c.error_soft).border(1.0, c.error);
-        body.role("alert").label(said.to_owned()).live_region(LiveRegion::Assertive).child(words)
-    }
-
     /// Nothing yet, and what to do about it.
     pub fn empty(self, icon: El, title: &str, said: &str, action: Option<El>) -> El {
         let c = &self.theme.colors;
@@ -178,14 +169,9 @@ impl<'a> Look<'a> {
         )
     }
 
-    /// A line that folds what is under it.
-    pub fn fold<M>(self, key: &str, said: &str, open: bool, press: impl IntoPressHandler<M>, inside: impl FnOnce() -> El) -> El {
-        let c = &self.theme.colors;
-        let mark = icons::sized(if open { icons::chevron_down() } else { icons::chevron_right() }, sizes::ICON_XS).color(c.text_secondary);
-        let line = row().key(key.to_owned()).gap(2.0).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).child(mark);
-        let line = line.child(text(said.to_owned()).font(sizes::SMALL.lh(18.0)).color(c.text_secondary).wrap().shrink().a11y_hidden());
-        let line = headless::Button::new(ring(line, self.theme)).label(said.to_owned()).on_press(press).build().expanded(open);
-        col().w_full().items_start().gap(8.0).child(line).children(open.then(inside))
+    /// A line under a list of tiles.
+    pub fn foot(self, said: &str) -> El {
+        row().w_full().pt(12.0).px(self.side()).child(self.small(said))
     }
 }
 

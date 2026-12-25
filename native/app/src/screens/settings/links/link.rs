@@ -28,9 +28,9 @@ const MAX_LINK: usize = 500;
 /// `MAX_MACHINES`, shared/machines.ts.
 const MAX_MACHINES: usize = 1;
 /// Of the QR code.
-const CODE: f32 = 160.0;
+pub const CODE: f32 = 160.0;
 /// The most a window can be for the code to be over its words.
-const NARROW: f32 = 640.0;
+pub const NARROW: f32 = 640.0;
 
 /// What is linked: a phone, a computer this one drives, or one that drives this one.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -312,7 +312,7 @@ fn choices(app: &Atrium, look: Look) -> El {
 }
 
 /// The steps one under the other, on a line; only those under way have their content.
-fn steps(under_way: RangeInclusive<usize>, all: [(&str, Vec<El>); 3], look: Look) -> El {
+pub fn steps(under_way: RangeInclusive<usize>, all: [(&str, Vec<El>); 3], look: Look) -> El {
     let c = &look.theme.colors;
     let list = col().key("link-steps").w_full().pt(4.0).role("list");
     list.children(all.into_iter().enumerate().map(|(at, (title, inside))| {
@@ -338,7 +338,7 @@ fn steps(under_way: RangeInclusive<usize>, all: [(&str, Vec<El>); 3], look: Look
     }))
 }
 
-fn waits(words: &str, look: Look) -> El {
+pub fn waits(words: &str, look: Look) -> El {
     let ink = look.theme.colors.text_muted;
     look.told(icons::starting(), look.small(words), ink).key("link-waits").role("status").label(words.to_owned()).live_region(LiveRegion::Polite)
 }
@@ -509,19 +509,12 @@ fn submit(app: &mut Atrium, tx: &mut Tx) {
 /// It is there: what can be done with it now.
 fn linked(goal: Goal, name: &str, id: String, look: Look) -> (El, Vec<El>) {
     let words = &t().settings.devices;
-    let c = &look.theme.colors;
     let about = match goal {
         Goal::Phone => words.goals.phone.done,
         Goal::Drive => words.goals.drive.done,
         Goal::Share => words.goals.share.done,
     };
-    let title = (words.linked)(name);
-    let halo = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 6.0, color: c.reply.alpha(0.06), inset: false };
-    let check = row().size(48.0, 48.0).center().mb(8.0).radius(24.0).fill(c.reply.alpha(0.14)).box_shadow(halo).child(icons::sized(icons::check(), sizes::ICON_LG).color(c.reply));
-    let said = text(about).font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(c.text_muted).wrap().align(rune::Align::Center).max_w(352.0);
-    let body = col().key("link-done").w_full().px(16.0).pt(24.0).pb(16.0).gap(6.0).items_center().child(check);
-    let body = body.child(text(title.clone()).font(sizes::HEADING).color(c.text).wrap().align(rune::Align::Center)).child(said);
-    let body = body.role("status").label(title).live_region(LiveRegion::Polite);
+    let body = done(&(words.linked)(name), about, look);
     let finish = Button::new("link-finish", words.finish).on_press(close);
     if goal != Goal::Drive {
         return (body, vec![finish.tone(Tone::Primary).build(look.theme)]);
@@ -536,4 +529,15 @@ fn linked(goal: Goal, name: &str, id: String, look: Look) -> (El, Vec<El>) {
     };
     let start = Button::new("link-start", t().settings.machines.start).tone(Tone::Primary).on_press(start);
     (body, vec![finish.tone(Tone::Quiet).build(look.theme), start.build(look.theme)])
+}
+
+/// A check, and what is linked under it.
+pub fn done(title: &str, about: &str, look: Look) -> El {
+    let c = &look.theme.colors;
+    let halo = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 6.0, color: c.reply.alpha(0.06), inset: false };
+    let check = row().size(48.0, 48.0).center().mb(8.0).radius(24.0).fill(c.reply.alpha(0.14)).box_shadow(halo).child(icons::sized(icons::check(), sizes::ICON_LG).color(c.reply));
+    let said = text(about.to_owned()).font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(c.text_muted).wrap().align(rune::Align::Center).max_w(352.0);
+    let body = col().key("link-done").w_full().px(16.0).pt(24.0).pb(16.0).gap(6.0).items_center().child(check);
+    let body = body.child(text(title.to_owned()).font(sizes::HEADING).color(c.text).wrap().align(rune::Align::Center)).child(said);
+    body.role("status").label(title.to_owned()).live_region(LiveRegion::Polite)
 }

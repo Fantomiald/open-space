@@ -1,11 +1,14 @@
-//! Settings: devices and computers, bots and keys (`DevicesPanel.tsx`, `ConnectionsPage.tsx`, `KeysPanel.tsx`).
+//! Settings: devices and computers, bots, access, forges and keys (`DevicesPanel.tsx`, `Messengers.tsx`,
+//! `ConnectionsPage.tsx`, `KeysPanel.tsx`).
 //!
 //! A setting changed here is one of the settings' own draft ([`main::draft`](super::main::draft)), saved with the others.
 //! What is typed here may be a key or a token: it lives in [`Links`] alone, and goes as soon as its section is left.
 
+mod access;
 mod bots;
 mod devices;
 mod entries;
+mod forges;
 mod keys;
 mod link;
 mod look;
@@ -70,6 +73,8 @@ struct Open {
     devices: devices::Open,
     link: link::Open,
     bots: bots::Open,
+    /// the way another program is given the access: which of the three
+    way: usize,
     keys: keys::Open,
     /// the button that has just copied, by its key
     copied: Option<(String, Copied)>,
@@ -164,10 +169,14 @@ fn shown(app: &Atrium) -> Option<SettingsSection> {
 
 impl Place for Links {
     fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
-        if app.links.section != Some(SettingsSection::Devices) || cx.window_key().is_some_and(|key| key != crate::MAIN) {
+        if cx.window_key().is_some_and(|key| key != crate::MAIN) {
             return None;
         }
-        tiles::dialog(app, cx).or_else(|| link::dialog(app, cx))
+        match app.links.section? {
+            SettingsSection::Devices => tiles::dialog(app, cx).or_else(|| link::dialog(app, cx)),
+            SettingsSection::Connections => bots::dialog(app, cx),
+            _ => None,
+        }
     }
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
@@ -187,6 +196,7 @@ impl Place for Links {
                 // the offer lives in the server that made it
                 app.links.devices.pairing = None;
                 link::server_gone(app);
+                bots::server_gone(app);
             }
             Change::Store(store::Change::Machines) => {
                 tiles::follow(app);
@@ -196,10 +206,15 @@ impl Place for Links {
             _ => {}
         }
         link::follow(app, tx);
+        bots::follow(app, tx);
     }
 
     fn heard(app: &mut Atrium, text: &str, tx: &mut Tx) {
-        match protocol::parse(text) {
+        let message = protocol::parse(text);
+        if let Some(message) = &message {
+            bots::heard(app, message);
+        }
+        match message {
             Some(Message::Devices { state }) => devices::heard(app, state, tx),
             Some(Message::Machines { machines, .. }) => {
                 app.links.machines = machines.into_iter().map(|machine| machine.id).collect();
@@ -233,11 +248,13 @@ impl Place for Links {
     }
 }
 
-/// The rows of one section: "devices", "bots" or "keys".
+/// The rows of one section, "devices" or "keys", or the groups of one: "bots", "access" and "forges".
 pub fn section(app: &Atrium, which: &str, cx: &mut Cx<Atrium>) -> El {
     match which {
         "devices" => devices::panel(app, cx),
         "bots" => bots::panel(app, cx),
+        "access" => access::panel(app, cx),
+        "forges" => forges::panel(app, cx),
         "keys" => keys::panel(app, cx),
         _ => rune::el(),
     }
