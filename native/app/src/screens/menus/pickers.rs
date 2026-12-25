@@ -11,7 +11,7 @@ use rune_kit::{PopupItem, PopupList, TextInput};
 
 use super::Open;
 use crate::kit::over::over;
-use crate::kit::{Button, Field, Tone};
+use crate::kit::{Button, Field, Tone, icon_button};
 use crate::theme::{Colors, Theme, sizes};
 use crate::{Atrium, icons};
 
@@ -48,6 +48,8 @@ pub struct FolderMenuProps {
     pub quick_keys: String,
     pub disabled: bool,
     pub title: Option<String>,
+    /// no chevron, where there is little room
+    pub bare: bool,
 }
 
 /// The fresh values a typed FolderPicker reads when it is drawn.
@@ -68,6 +70,8 @@ pub struct PersonPickerProps {
     pub chosen: Who,
     /// Rows which remain readable but cannot be activated.
     pub disabled: Vec<Who>,
+    /// its icon alone, where there is little room
+    pub bare: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -750,12 +754,13 @@ pub fn folder_menu(app: &Atrium, key: impl Into<String>, props: impl Fn(&Atrium)
     let current = props(app);
     let value = if current.value.trim().is_empty() { current.start_folder.as_str() } else { current.value.trim() };
     let cwd = home_relative(value);
+    let bare = current.bare;
     let content = Content::FolderMenu { props, on_change: Rc::new(on_change) };
     let open = content.clone();
     let toggle = key.clone();
-    Button::new(format!("{key}-trigger"), folder_name(&cwd))
-        .icon(icons::folder())
-        .after(small(icons::chevron_down()))
+    let button = Button::new(format!("{key}-trigger"), folder_name(&cwd)).icon(icons::folder());
+    let button = if bare { button } else { button.after(small(icons::chevron_down())) };
+    button
         .tone(Tone::Quiet)
         .disabled(current.disabled)
         .help(current.title.unwrap_or_else(|| cwd.clone()))
@@ -842,12 +847,13 @@ pub fn person_picker(app: &Atrium, key: impl Into<String>, props: impl Fn(&Atriu
     } else {
         (words.auto.into(), icons::person(), words.auto_title.into(), words.auto_lower.into())
     };
+    let bare = current.bare;
     let content = Content::Person { props, on_choose: Rc::new(on_choose) };
     let open = content.clone();
     let toggle = key.clone();
-    Button::new(format!("{key}-trigger"), label.clone())
-        .icon(icon)
-        .after(small(icons::chevron_down()))
+    let id = format!("{key}-trigger");
+    let button = if bare { icon_button(id, label.clone(), icon) } else { Button::new(id, label.clone()).icon(icon).after(small(icons::chevron_down())) };
+    button
         .tone(Tone::Quiet)
         .help(title)
         .on_press(move |app: &mut Atrium, tx: &mut Tx| show(app, tx, toggle.clone(), open.clone(), true))

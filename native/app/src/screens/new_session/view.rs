@@ -10,7 +10,7 @@ use atrium_core::state::desk::NewSessionDraft;
 use atrium_core::state::list::labels::Words;
 use atrium_core::state::list::machines::on_computer;
 use atrium_core::words::t;
-use rune::{Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Shadow, TextDecoration, TextStyle, Tx, col, el, row, text, text_input};
+use rune::{Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Shadow, TextDecoration, TextStyle, Tx, col, el, row, text, text_input};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 
@@ -25,7 +25,7 @@ use crate::kit::{Button, Tone, digits, icon_button, ring, switch};
 use crate::screens::composer::r#box::{self as message_box, drop_overlay};
 use crate::screens::composer::dictation;
 use crate::screens::conversation::message::quotes;
-use crate::screens::menus::{FolderMenuProps, Item, MenuItems, PersonPickerProps, folder_menu, menu_under, tune_menu, who_picker};
+use crate::screens::menus::{FolderMenuProps, Item, MenuItems, PersonPickerProps, Tuning, folder_menu, menu_under, tune_menu, who_picker};
 use crate::screens::rail::saved_tags;
 use crate::screens::shared::marks::{snippet, tag_chips};
 use crate::screens::window::stack;
@@ -38,6 +38,8 @@ const TO_TIDY: u64 = 3;
 /// The widest the launcher is, and up to where it is laid out as in a column.
 const WIDTH: f32 = 736.0;
 const COMPACT: f32 = 544.0;
+/// Under this the choice of the model says nothing of the permissions.
+const SHORT: f32 = 576.0;
 const MONO: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM).lh(sizes::TEXT_XS * sizes::LEADING).mono();
 
 /// A new session, in the place of the sessions or in a slot beside them. `replacing`: the name of the session whose
@@ -55,7 +57,7 @@ pub fn launcher(app: &Atrium, replacing: Option<&str>, cx: &mut Cx<Atrium>) -> E
     let now = Choice::of(app);
     let [width, height] = cx.layout_size("launcher").unwrap_or([WIDTH, 0.0]);
     // the page counts the window's own height
-    let frame = Frame { compact: width <= COMPACT, low: cx.window_height() <= 640.0 };
+    let frame = Frame { compact: width <= COMPACT, short: width <= SHORT, low: cx.window_height() <= 640.0 };
     let (top, side, bottom) = match (frame.low, frame.compact) {
         (true, compact) => (20.0, if compact { 16.0 } else { 24.0 }, 20.0),
         (_, true) => (20.0, 16.0, 20.0),
@@ -99,6 +101,7 @@ fn escape(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 struct Frame {
     /// a column among others
     compact: bool,
+    short: bool,
     /// a window with little height
     low: bool,
 }
@@ -181,19 +184,21 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
     // the wave takes the room of the others
     let others = !dictation::busy(app, LAUNCHER_DRAFT);
     if others && frame.compact {
-        options = options.children(machine_menu(app, now)).children(folder(app, now));
+        options = options.children(machine_menu(app, now)).children(folder(app, now, true));
     }
     let agents = app.state.teams.agents();
-    let people = PersonPickerProps { agents: agents.to_vec(), teams: teams(app, now), chosen: choice::who(now), ..PersonPickerProps::default() };
+    let bare = frame.compact;
+    let people = PersonPickerProps { agents: agents.to_vec(), teams: teams(app, now), chosen: choice::who(now), bare, ..PersonPickerProps::default() };
     if others && now.machine.is_none() && !(people.agents.is_empty() && people.teams.is_empty()) {
-        let fresh = |app: &Atrium| {
+        let fresh = move |app: &Atrium| {
             let now = Choice::of(app);
-            PersonPickerProps { agents: app.state.teams.agents().to_vec(), teams: teams(app, &now), chosen: choice::who(&now), ..PersonPickerProps::default() }
+            PersonPickerProps { agents: app.state.teams.agents().to_vec(), teams: teams(app, &now), chosen: choice::who(&now), bare, ..PersonPickerProps::default() }
         };
         options = options.child(who_picker(app, "launcher-who", fresh, |app, who, _| choose_who(app, who)));
     }
     if others {
-        let tuning = tune_menu(app, "launcher-tune", |app| Choice::of(app).tuning(), |app, tuned, _| tune(app, tuned));
+        let short = frame.short;
+        let tuning = tune_menu(app, "launcher-tune", move |app| Choice::of(app).tuning().map(|tuning| Tuning { short, ..tuning }), |app, tuned, _| tune(app, tuned));
         options = options.child(el().grow(1.0)).children(tuning).child(send(now, theme));
     }
 
@@ -283,11 +288,11 @@ fn quick_keys(app: &Atrium) -> String {
 }
 
 /// The folder, none to show for a machine not heard from.
-fn folder(app: &Atrium, now: &Choice) -> Option<El> {
+fn folder(app: &Atrium, now: &Choice, bare: bool) -> Option<El> {
     if now.machine.is_some() && now.cwd.is_empty() {
         return None;
     }
-    let props = |app: &Atrium| {
+    let props = move |app: &Atrium| {
         let now = Choice::of(app);
         let words = &t().composer.launcher;
         let mut theirs = on_computer(app.state.sessions(), now.machine);
@@ -306,6 +311,7 @@ fn folder(app: &Atrium, now: &Choice) -> Option<El> {
             quick_keys: if now.machine.is_some() { String::new() } else { quick_keys(app) },
             disabled: now.team.is_some() || now.away.is_some(),
             title: if now.team.is_some() { Some(words.pipeline_folder.to_owned()) } else { now.away.is_some().then(|| now.why_away()) },
+            bare,
         }
     };
     Some(folder_menu(app, "launcher-folder", props, |app, folder, _| {
@@ -329,7 +335,7 @@ fn under(app: &Atrium, now: &Choice, frame: Frame) -> Option<El> {
     let machine = machine_menu(app, now);
     let two = machine.is_some();
     place = place.children(machine);
-    if let Some(folder) = folder(app, now) {
+    if let Some(folder) = folder(app, now, false) {
         place = place.children(two.then(bar)).child(folder);
     }
     if let Some(repo) = now.repo.filter(|repo| !repo.branch.is_empty()) {
@@ -497,10 +503,12 @@ fn find(app: &Atrium, frame: Frame) -> El {
     let c = &theme.colors;
     let words = &t().composer.launcher;
     let used = !app.new_session.find.text.is_empty() || app.new_session.finding;
+    // in a column it is its icon until it is used
+    let closed = frame.compact && !used;
     let input = TextField::input(&app.new_session.find, sizes::SMALL)
         .key("launcher-find")
         .label(words.search_conversations)
-        .placeholder(words.search_messages, c.text_muted)
+        .placeholder(words.search_messages, if closed { Color::TRANSPARENT } else { c.text_muted })
         .on_edit(|app: &mut Atrium| &mut app.new_session.find)
         .on_change(|app: &mut Atrium, _: &mut Tx| app.new_session.followed = false);
     let input = input.build().role("searchbox").color(c.text).no_focus_ring().spellcheck(false).grow(1.0).min_w(0.0);
@@ -508,13 +516,19 @@ fn find(app: &Atrium, frame: Frame) -> El {
         .key("launcher-find-box")
         .h(sizes::HEIGHT)
         .shrink()
-        .px(8.0)
-        .gap(6.0)
+        .px(if closed { 6.0 } else { 8.0 })
+        .gap(if closed { 0.0 } else { 6.0 })
         .items_center()
         .radius(sizes::RADIUS_MD)
         .focus_within_ring(1.0, -1.0, c.tint_3)
         .on_focus_within_change(|app: &mut Atrium, on, _: &mut Tx| app.new_session.finding = on);
-    let ground = if used { ground.w(288.0).fill(c.tint_1) } else { ground.w(if frame.compact { 160.0 } else { 208.0 }).hover_fill(c.tint_1) };
+    let ground = if used {
+        ground.w(288.0).fill(c.tint_1)
+    } else if closed {
+        ground.w(sizes::HEIGHT).clip_x().cursor(Cursor::Text).on_press(|_: &mut Atrium, tx: &mut Tx| tx.focus("launcher-find", false)).focusable(false).hover_fill(c.tint_1)
+    } else {
+        ground.w(208.0).hover_fill(c.tint_1)
+    };
     ground.child(icons::sized(icons::search(), sizes::ICON_SM).color(c.text_muted)).child(input)
 }
 

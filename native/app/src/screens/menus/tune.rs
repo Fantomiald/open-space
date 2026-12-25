@@ -68,6 +68,8 @@ pub struct Tuning {
     pub provider: Option<ProviderChoice>,
     /// its button is an icon
     pub compact: bool,
+    /// the model and its effort alone, without the permissions nor the chevron
+    pub short: bool,
     /// the key of what the panel stays inside: the session's own window when several are side by side
     pub within: Option<String>,
 }
@@ -387,7 +389,10 @@ fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
             let shown = part(shown, heat(&level, c).map_or(c.text_muted, |(color, _)| color));
             said = said.child(part(" · ".into(), c.text_muted)).child(if level == "max" { shimmering(shown, c) } else { shown });
         }
-        said = said.child(part(format!(" · {}", read::mode_name(tuning).to_lowercase()), c.text_muted));
+        let short = tuning.short && read.agent.is_none();
+        if !short {
+            said = said.child(part(format!(" · {}", read::mode_name(tuning).to_lowercase()), c.text_muted));
+        }
         body.px(8.0)
             .shrink()
             .min_w(0.0)
@@ -396,7 +401,7 @@ fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
             .children(ultracode.then(|| lit(icons::ultracode(), c.permission)))
             .children(fast.then(|| lit(icons::fast(), c.working)))
             .child(said)
-            .child(lit(icons::chevron_down(), c.text_muted))
+            .children((!short).then(|| lit(icons::chevron_down(), c.text_muted)))
     };
     if tuning.ultracode { body.child(turning(theme, sizes::RADIUS_MD)) } else { body }
 }

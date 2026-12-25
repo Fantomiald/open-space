@@ -804,3 +804,23 @@ fn enter_starts_a_session_or_breaks_the_line_as_the_settings_say() {
         assert_eq!(desk.created()["options"]["text"], "one\n2", "{mods:?}");
     }
 }
+
+#[test]
+fn a_narrow_launcher_keeps_its_choices_to_their_icons_as_the_page() {
+    let agents = json!({ "t": "agents", "agents": [{ "id": "a", "name": "Scout", "role": "Reviewer", "model": "haiku" }] });
+    let widths = |size: f32| {
+        let mut desk = Desk::sized(hello(json!({})), (size, 900.0));
+        desk.hears(agents.clone());
+        desk.frame();
+        let width = |key: &str| desk.rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0[2];
+        [width("launcher-who-trigger"), width("launcher-folder-trigger"), width("launcher-tune-trigger"), width("launcher-find-box")]
+    };
+    let (wide, narrow) = (widths(1000.0), widths(520.0));
+    assert_eq!((narrow[0], narrow[3]), (28.0, 28.0), "the person and the search are their icons: {narrow:?}");
+    assert!(narrow[1] < wide[1], "the folder has no chevron: {narrow:?} {wide:?}");
+    assert!(narrow[2] < wide[2] - 30.0, "the model alone, without the permissions: {narrow:?} {wide:?}");
+    // a press opens the search, which then takes its words
+    let mut desk = Desk::sized(hello(json!({})), (520.0, 900.0));
+    desk.click("launcher-find-box");
+    assert!(desk.rt.presented("launcher-find-box").expect("the search").0[2] > 200.0);
+}
