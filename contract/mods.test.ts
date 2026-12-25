@@ -5,6 +5,7 @@ import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ModInfo, ModSettings } from '../shared/mods.ts';
 import { type Page, start } from './harness.ts';
+import { WINDOWS } from './stand-in.ts';
 
 const LIMIT = { timeout: 90_000 };
 const SECRET = 'made-up-token-0123456789';
@@ -99,14 +100,17 @@ test('the settings of a mod are written in it, its variables kept apart and give
 });
 
 test('a mod removed leaves the list and its folder goes to the Trash', LIMIT, async (t) => {
-  const { server, page, id, mod } = await made(t);
+  const { server, page, id, sessionId, mod } = await made(t);
   const other = await server.connect();
   const before = other.messages.length;
   const from = page.send({ t: 'deleteMod', id });
   await page.wait('mods', { mods: { length: 0 } }, from);
   await other.wait('mods', { mods: { length: 0 } }, before);
+  // the session that wrote it is closed: on Windows a folder a process works in cannot be moved
+  await other.wait('session', { session: { id: sessionId, state: 'closed' } }, before);
   assert.ok(!existsSync(mod.folder));
-  assert.ok(existsSync(path.join(server.home, '.Trash', id, 'mod.json')));
+  // Windows: the Recycle Bin, not a folder a test can look into
+  if (!WINDOWS) assert.ok(existsSync(path.join(server.home, '.Trash', id, 'mod.json')));
   await server.restart();
   assert.deepEqual((await (await server.connect()).wait('hello')).mods, []);
 });

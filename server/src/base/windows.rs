@@ -23,13 +23,28 @@ pub async fn script(script: &str, values: &[(&str, &str)], timeout: Duration) ->
 /// `COPYENGINE_E_RECYCLE_FORCE_NUKE`: the drive has no Recycle Bin.
 const NO_RECYCLE_BIN: i32 = 0x8027_0036_u32 as i32;
 
+/// `COPYENGINE_E_SHARING_VIOLATION_SRC`: a process still has it, or works in it.
+const STILL_HELD: i32 = 0x8027_0027_u32 as i32;
+
 /// Sends a file or a folder to the Recycle Bin, by the shell itself (a PowerShell started for it did not always answer
 /// in time). On a drive without one (network share, some USB keys) it is deleted, as the Mac does without a Trash. What
 /// the Recycle Bin refuses for another reason (too large, in use) stays where it is.
 pub async fn recycle(target: &Path, folder: bool) -> Result<(), String> {
     let target = target.to_owned();
     // on a thread of its own: the shell takes its time with a large folder or a slow share
-    tokio::task::spawn_blocking(move || recycled(trash::delete(&target), &target, folder)).await.map_err(|error| error.to_string())?
+    tokio::task::spawn_blocking(move || recycled(once_let_go(|| trash::delete(&target)), &target, folder)).await.map_err(|error| error.to_string())?
+}
+
+/// Tried again for a moment while it is held: a program just ended, or an antivirus reading a new file, lets go late.
+fn once_let_go(mut delete: impl FnMut() -> Result<(), trash::Error>) -> Result<(), trash::Error> {
+    let mut attempt = 1;
+    loop {
+        match delete() {
+            Err(trash::Error::Os { code: STILL_HELD, .. }) if attempt < 10 => std::thread::sleep(Duration::from_millis(attempt * 50)),
+            done => return done,
+        }
+        attempt += 1;
+    }
 }
 
 /// What the Recycle Bin answered.
@@ -78,6 +93,26 @@ mod tests {
     fn encodes_a_command_as_node_did() {
         // Buffer.from('a é 😀', 'utf16le').toString('base64')
         assert_eq!(encoded("a é 😀"), "YQAgAOkAIAA92ADe");
+    }
+
+    #[test]
+    fn tries_again_while_something_still_holds_it() {
+        let refused = |code: u32| Err(trash::Error::Os { code: code as i32, description: "refused".to_owned() });
+        let mut calls = 0;
+        // a process just ended: Windows lets go of the folder it worked in a moment later
+        let done = once_let_go(|| {
+            calls += 1;
+            if calls < 3 { refused(0x8027_0027) } else { Ok(()) }
+        });
+        assert!(done.is_ok() && calls == 3, "{calls}");
+        for (code, tries) in [(0x8027_0027, 10), (0x8027_0021, 1)] {
+            let mut calls = 0;
+            let done = once_let_go(|| {
+                calls += 1;
+                refused(code)
+            });
+            assert!(done.is_err() && calls == tries, "{calls}");
+        }
     }
 
     #[test]

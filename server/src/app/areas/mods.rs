@@ -20,7 +20,7 @@ use crate::i18n::st;
 use crate::keys::vault::ShelfKind;
 use crate::mods::services::{Connected, Deps, Gh, Kept, ServiceError, call_service};
 use crate::mods::{ModsOptions, mods_folder};
-use crate::sessions::manager::{Refused, Started};
+use crate::sessions::manager::{Refused, SessionManager, Started};
 use crate::tools::http::Web;
 use crate::web::http::sides;
 use crate::web::security::mod_key;
@@ -227,6 +227,15 @@ impl Mods {
     }
 }
 
+/// Ends what runs in a folder about to go: Windows does not move a folder a process works in, such as that of the
+/// session writing a mod.
+async fn close_sessions_in(manager: &SessionManager, folder: &Path) {
+    for session in manager.list().into_iter().filter(|session| Path::new(&session.cwd).starts_with(folder)) {
+        // one gone meanwhile holds nothing
+        let _ = manager.close(&session.id).await;
+    }
+}
+
 impl Area for Mods {
     async fn start(&self) -> io::Result<()> {
         let app = self.hub.app().ok_or_else(|| io::Error::other("the app is gone"))?;
@@ -250,9 +259,16 @@ impl Area for Mods {
             let hub = self.hub.clone();
             Box::new(move |message: &str| hub.log(message, None)) as Box<dyn Fn(&str)>
         };
-        let trash = Box::new(|path: PathBuf| {
+        let working = Rc::downgrade(&self.hub);
+        let trash = Box::new(move |path: PathBuf| {
             let folder = path.is_dir();
-            Box::pin(async move { move_to_trash(&path, folder, None).await }) as futures_util::future::LocalBoxFuture<'static, io::Result<Option<PathBuf>>>
+            let app = working.upgrade().and_then(|hub| hub.app());
+            Box::pin(async move {
+                if let Some(app) = app {
+                    close_sessions_in(&app.sessions.manager, &path).await;
+                }
+                move_to_trash(&path, folder, None).await
+            }) as futures_util::future::LocalBoxFuture<'static, io::Result<Option<PathBuf>>>
         });
         let mods = crate::mods::Mods::new(ModsOptions {
             folder: mods_folder(&config.data_dir),
