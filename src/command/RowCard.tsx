@@ -74,7 +74,7 @@ export function RowCard({ card, hold, leave, keep, drop, onOpen }: { card: { id:
   useEffect(() => {
     if (!shown) { drop(); return; }
     const inside = (event: Event) => event.target instanceof Node && !!box.current?.contains(event.target);
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); drop(); } };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !box.current?.querySelector('.cp-dictation__capsule')) { event.stopPropagation(); drop(); } };
     const onOther = (event: Event) => { if (!inside(event)) drop(); };
     const onScroll = (event: Event) => { if (event.target instanceof Element && event.target.matches('.cp-list__body')) leave(); };
     addEventListener('keydown', onKey, true);

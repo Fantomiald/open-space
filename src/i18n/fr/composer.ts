@@ -27,7 +27,7 @@ export const composer = {
     modelHelp: (size: number) => `${size} Mo, une seule fois. Ta voix reste sur ton ordinateur.`,
     modelElsewhere: 'À faire depuis l’ordinateur où tourne Atrium',
     modelInstall: 'Installer',
-    modelInstalling: 'Installation de la dictée',
+    modelInstalling: 'Installation…',
     modelProgress: (received: number, total: number) => `${received} sur ${total} Mo`,
     modelCancel: 'Annuler',
     modelReady: 'La dictée est prête',

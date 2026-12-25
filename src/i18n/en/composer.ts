@@ -27,7 +27,7 @@ export const composer: Dictionary['composer'] = {
     modelHelp: (size: number) => `${size} MB, only once. Your voice stays on your computer.`,
     modelElsewhere: 'To do from the computer Atrium runs on',
     modelInstall: 'Install',
-    modelInstalling: 'Installing dictation',
+    modelInstalling: 'Installing…',
     modelProgress: (received: number, total: number) => `${received} of ${total} MB`,
     modelCancel: 'Cancel',
     modelReady: 'Dictation is ready',
