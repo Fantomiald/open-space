@@ -600,8 +600,9 @@ mod the_os_secret_command {
 
     impl Office {
         async fn run_in(&self, args: &[&str], cwd: &Path) -> (i32, String, String) {
-            let mut command = tokio::process::Command::new(&self.bin);
-            command.args(args).current_dir(cwd).env_clear().env("PATH", std::env::var_os("PATH").unwrap()).env("OPEN_SPACE_SECRETS", &self.url);
+            // handed to bash: run directly, a script just written is now and then "Text file busy" on Linux
+            let mut command = tokio::process::Command::new("bash");
+            command.arg(&self.bin).args(args).current_dir(cwd).env_clear().env("PATH", std::env::var_os("PATH").unwrap()).env("OPEN_SPACE_SECRETS", &self.url);
             let done = command.output().await.unwrap();
             (done.status.code().unwrap(), String::from_utf8_lossy(&done.stdout).into_owned(), String::from_utf8_lossy(&done.stderr).into_owned())
         }
@@ -729,7 +730,7 @@ mod the_os_secret_command {
     async fn fails_outside_atrium() {
         local(async {
             let office = office().await;
-            let outside = tokio::process::Command::new(&office.bin).arg("list").env_clear().env("PATH", std::env::var_os("PATH").unwrap()).output().await.unwrap();
+            let outside = tokio::process::Command::new("bash").arg(&office.bin).arg("list").env_clear().env("PATH", std::env::var_os("PATH").unwrap()).output().await.unwrap();
             assert_eq!(outside.status.code(), Some(2));
             assert_eq!(office.run(&["forget", "MISSING"]).await.0, 1);
         })

@@ -261,9 +261,16 @@ mod tests {
         browser_key(&app.hub.policy.borrow().secret, id).expose().to_owned()
     }
 
+    /// A Playwright of the user's own that is on every unix: whether `npx` is found depends on where Node is installed.
+    fn with_a_playwright_at_hand(app: &App) {
+        let own = json!({ "mcpServers": { "playwright": { "command": "/bin/sh", "args": ["@playwright/mcp"] } } });
+        std::fs::write(PathBuf::from(&app.hub.home).join(".claude.json"), own.to_string()).unwrap();
+    }
+
     #[tokio::test]
     async fn a_session_is_given_the_address_of_its_browser_with_a_key_of_its_own() {
         on_a_session(|app, _| async move {
+            with_a_playwright_at_hand(&app);
             let launch = with_chrome(&app, Some("/usr/bin/false")).launch("kept", true, AccountsBrowser::Shared);
             let config = launch.mcp_config.expect("a Playwright server");
             let address = format!("http://127.0.0.1:{}/browser/kept/cdp/{}", app.hub.config().port, key(&app, "kept"));
@@ -291,6 +298,7 @@ mod tests {
     #[tokio::test]
     async fn the_browser_of_your_accounts_is_given_to_a_trusted_folder_only() {
         on_a_session(|app, _| async move {
+            with_a_playwright_at_hand(&app);
             let browser = with_chrome(&app, Some("/usr/bin/false"));
             let shared = browser.launch("kept", false, AccountsBrowser::Shared).mcp_config.unwrap();
             assert!(shared.contains(&format!("/browser/kept/shared/{}", key(&app, "shared:kept"))), "{shared}");

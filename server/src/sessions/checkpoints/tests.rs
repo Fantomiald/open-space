@@ -528,7 +528,10 @@ async fn every_kind_of_change_is_kept_as_it_is_on_disk() {
     sh(&root, &["checkout", "-q", "main"]);
     write(&root.join("both.ts"), "main\n");
     sh(&root, &["commit", "-qam", "main"]);
-    assert!(!Command::new("git").args(["merge", "-q", "side"]).current_dir(&root).output().unwrap().status.success(), "in conflict");
+    assert!(
+        !Command::new("git").args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "merge", "-q", "side"]).current_dir(&root).output().unwrap().status.success(),
+        "in conflict"
+    );
     fs::remove_file(root.join("gone.ts")).unwrap();
     fs::remove_file(root.join("to-folder")).unwrap();
     write(&root.join("to-folder/now.ts"), "now\n");

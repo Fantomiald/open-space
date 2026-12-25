@@ -346,6 +346,7 @@ mod tests {
     use tokio::task::LocalSet;
 
     use super::Server;
+    #[cfg(target_os = "macos")]
     use crate::claude::process::ClaudeBinary;
     use crate::computer::sessions::ComputerServer;
     use std::cell::RefCell;
