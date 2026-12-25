@@ -7,7 +7,10 @@ use std::sync::LazyLock;
 use fancy_regex::Regex;
 
 use super::super::store::MAIN;
-use crate::protocol::{BranchNews, Event, FileDiff, GeneratedPicture, ImageFailure, Logged, PlanItem, SentFile, Session, SessionState, ToolOutput, UploadedFile, WorkerCli};
+use super::results::{ResultVersion, result_versions};
+use crate::protocol::{
+    BranchNews, Event, FileDiff, GeneratedPicture, ImageFailure, Logged, PlanItem, ResultInfo, SentFile, Session, SessionState, ToolOutput, UploadedFile, WorkerCli,
+};
 use crate::rules::js;
 use crate::rules::machines::machine_of;
 use crate::words::t;
@@ -61,13 +64,14 @@ pub enum Kind {
         base: String,
         behind: Option<u64>,
     },
-    /// files sent to the user; `generated`: pictures an agent made
+    /// files sent to the user; `generated`: pictures an agent made; `result`: they are those of a result card
     Files {
         author: Option<String>,
         agent: Option<String>,
         caption: String,
         files: Vec<SentFile>,
         generated: Option<Box<GeneratedPicture>>,
+        result: Option<Box<(ResultInfo, ResultVersion)>>,
     },
     Artifact {
         author: Option<String>,
@@ -375,7 +379,7 @@ impl Feed {
                 self.turn_first = 0;
                 Some(added)
             }
-            Event::Files { who, caption, files, generated, .. } => {
+            Event::Files { who, caption, files, generated, result } => {
                 let run = generated.as_ref().and_then(|generated| generated.run.as_ref()).and_then(|run| self.subagents.get(run)).copied();
                 if let (Some(at), Some(generated)) = (run, generated)
                     && let Kind::Subagent(card) = &mut self.items[at].kind
@@ -390,8 +394,10 @@ impl Feed {
                     caption: caption.clone().unwrap_or_default(),
                     files: files.clone(),
                     generated: generated.clone().map(Box::new),
+                    result: result.clone().map(|result| Box::new((*result, ResultVersion { version: 1, replaced: false }))),
                 };
-                Some(self.add(id, at, kind))
+                let added = self.add(id, at, kind);
+                Some(if result.is_some() { self.number_results().unwrap_or(added) } else { added })
             }
             Event::Artifact { who, title, url, stored, bundle } => {
                 let kind = Kind::Artifact { author: self.author(who), agent: agent(who), title: title.clone(), url: url.clone(), stored: stored.clone(), bundle: bundle.clone() };
@@ -459,6 +465,24 @@ impl Feed {
     fn add(&mut self, id: u64, at: f64, kind: Kind) -> usize {
         self.items.push(Item { id, at, kind });
         self.items.len() - 1
+    }
+
+    /// Numbers the result cards again: the first that changed.
+    fn number_results(&mut self) -> Option<usize> {
+        let mut cards: Vec<_> = (self.items.iter_mut().enumerate())
+            .filter_map(|(at, item)| match &mut item.kind {
+                Kind::Files { result: Some(card), .. } => Some((at, card)),
+                _ => None,
+            })
+            .collect();
+        let versions = result_versions(cards.iter().map(|(_, card)| card.0.title.as_str()));
+        let mut first = None;
+        for ((at, card), version) in cards.iter_mut().zip(versions) {
+            if std::mem::replace(&mut card.1, version) != version {
+                first = first.or(Some(*at));
+            }
+        }
+        first
     }
 
     fn insert(&mut self, at: usize, item: Item) -> usize {

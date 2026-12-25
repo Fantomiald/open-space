@@ -504,3 +504,22 @@ fn detailed_actions_each_stand_on_their_own() {
 fn actions_stay_in_one_run_when_not_detailed() {
     assert_eq!(entries(&worked(), None, false), ["user", "tools"]);
 }
+
+#[test]
+fn a_result_card_made_again_folds_the_one_before() {
+    let card = |title: &str| json!({ "k": "files", "who": "chef", "files": [], "result": { "title": title, "labels": [], "checks": [] } });
+    let sent = json!({ "k": "files", "who": "chef", "files": [{ "title": "a.txt" }] });
+    let mut feed = built(&[card("Export button"), sent, card("Login"), card("Other")]);
+    // told from the first that changed: it is drawn again
+    assert_eq!(feed.push(&logged(5, card("export BUTTON"))), Some(0));
+    assert_eq!(feed.push(&logged(6, card("New"))), Some(5));
+    let seen: Vec<_> = feed
+        .items()
+        .iter()
+        .map(|item| match &item.kind {
+            Kind::Files { result, .. } => result.as_ref().map(|card| (card.0.title.as_str(), card.1.version, card.1.replaced)),
+            _ => panic!("no files"),
+        })
+        .collect();
+    assert_eq!(seen, [Some(("Export button", 1, true)), None, Some(("Login", 1, false)), Some(("Other", 1, false)), Some(("export BUTTON", 2, false)), Some(("New", 1, false))]);
+}
