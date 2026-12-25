@@ -30,9 +30,11 @@ use serde_json::json;
 
 pub use self::page::{Shown, page, preview, refresh, shown};
 pub use self::settings::{picker, settings, takes_escape};
+use crate::icons::tools::mod_mark;
 use crate::kit::shown::skeleton;
 use crate::kit::{Button, Dialog, Tone, icon_button};
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
+use crate::screens::mods::connect;
 use crate::screens::rail::pin_item;
 use crate::screens::shared::marks::can;
 use crate::screens::window::{out, stack};
@@ -264,7 +266,7 @@ fn items(app: &Atrium, id: &str) -> MenuItems {
 }
 
 /// The title bar of a mod's window; `ends` are its last buttons.
-fn head(app: &Atrium, of: &Mod, refreshing: bool, ends: El) -> El {
+fn head(app: &Atrium, of: &Mod, refreshing: bool, ends: El, cx: &mut Cx<Atrium>) -> El {
     let (words, theme) = (&t().mods, &app.look.theme);
     let c = &theme.colors;
     let (id, key) = (of.id.as_str(), format!("mod-{}", of.id));
@@ -279,17 +281,23 @@ fn head(app: &Atrium, of: &Mod, refreshing: bool, ends: El) -> El {
     let more = icon_button(format!("{key}-more-trigger"), t().session.detail.more, icons::more()).build(theme);
     let listed = id.to_owned();
     controls = controls.child(menu_under(format!("{key}-more"), more, move |app| items(app, &listed))).child(ends);
+    let account = connect::account(app, id, cx);
+    let title = text(of.name.clone()).font(sizes::HEADING).color(c.text).truncate().min_w(0.0);
     let bar = row().w_full().h(MOD_HEAD as f32 - 1.0).px(sizes::SPACE_3).gap(sizes::SPACE_2).items_center();
     let bar = bar
-        .child(icons::sized(icons::mod_icon(of.icon.as_str()), sizes::ICON_MD).color(c.accent))
-        .child(text(of.name.clone()).font(sizes::HEADING).color(c.text).truncate().grow(1.0).min_w(0.0))
+        .child(mod_mark(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), sizes::ICON_MD, c.accent).shrink_by(0.0))
+        .child(if account.is_some() { title.shrink() } else { title.grow(1.0) })
+        .children(account)
         .child(controls);
     let listed = id.to_owned();
     context_menu(format!("{key}-head"), bar, move |app| items(app, &listed))
 }
 
-/// What is under the title bar: the page, or who is writing it.
+/// What is under the title bar: the page, the choice of its account before it, or who is writing it.
 fn body(app: &Atrium, of: &Mod, shown: bool, cx: &mut Cx<Atrium>) -> El {
+    if let Some(tool) = connect::lacks(app, of) {
+        return connect::choice(app, of, tool);
+    }
     if !of.draft {
         return page::page(app, WINDOW, &of.id, shown, cx);
     }
@@ -322,7 +330,7 @@ fn seated(app: &Atrium, seat: &Seat, cx: &mut Cx<Atrium>) -> El {
 
     let closed = id.to_owned();
     let cross = icon_button(format!("{key}-close"), t().mods.close, icons::close()).on_press(move |app: &mut Atrium, tx: &mut Tx| close(app, &closed, tx)).build(theme);
-    let mut bar = head(app, seat.of, page::shown(app, WINDOW, id, None).refreshing, cross);
+    let mut bar = head(app, seat.of, page::shown(app, WINDOW, id, None).refreshing, cross, cx);
     if seat.how != How::Page {
         bar = if stack::movable(app) {
             stack::title_bar(bar, &mod_slot(id))
@@ -376,7 +384,7 @@ pub fn window(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     let Some(of) = listed(app, id) else { return el() };
     let refreshing = page::shown(app, WINDOW, id, cx.window_key()).refreshing;
     let controls = out::controls(app, cx);
-    let bar = head(app, of, refreshing, controls).window_drag();
+    let bar = head(app, of, refreshing, controls, cx).window_drag();
     col().key(format!("mod-{id}")).role("region").label((t().mods.window_label)(&of.name)).w_full().h_full().child(bar).child(line(app)).child(body(app, of, true, cx))
 }
 

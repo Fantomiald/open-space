@@ -189,8 +189,7 @@ impl Page {
         if now == listed {
             return;
         }
-        let again = (now.version, &now.url, &now.trigger, &now.pipeline, &now.connection)
-            != (listed.version, &listed.url, &listed.trigger, &listed.pipeline, &listed.connection);
+        let again = (now.version, &now.url, &now.trigger, &now.pipeline, &now.connection) != (listed.version, &listed.url, &listed.trigger, &listed.pipeline, &listed.connection);
         // it asked for what its mod.json named then
         let renamed = (&now.trigger, &now.pipeline) != (&listed.trigger, &listed.pipeline);
         self.manifest = listed.clone();

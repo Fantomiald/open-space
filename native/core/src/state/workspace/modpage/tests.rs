@@ -60,7 +60,15 @@ impl Window {
     fn with(&mut self, act: impl FnOnce(&mut Page, &Around, &mut Effects)) -> Effects {
         let mut effects = Effects::default();
         let zone = TimeZone::UTC;
-        let around = Around { store: &self.state.store, teams: &self.teams, triggers: &self.triggers, costs: self.costs.as_ref(), connections: self.connections, zone: &zone, now: self.now };
+        let around = Around {
+            store: &self.state.store,
+            teams: &self.teams,
+            triggers: &self.triggers,
+            costs: self.costs.as_ref(),
+            connections: self.connections,
+            zone: &zone,
+            now: self.now,
+        };
         act(self.state.workspace.pages.get_mut(self.key).unwrap(), &around, &mut effects);
         effects
     }

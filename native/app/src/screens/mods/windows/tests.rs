@@ -23,7 +23,7 @@ struct Bench {
 fn a_mod(id: &str, more: Value) -> Value {
     let name = format!("{}{}", id[..1].to_uppercase(), &id[1..]);
     let mut one = json!({ "id": id, "name": name, "description": "Made up", "icon": "chart", "width": 320, "height": 300,
-        "folder": format!("/mods/{id}"), "url": format!("http://{id}.localhost:9/mods/k3y/{id}/"), "version": 1 });
+        "folder": format!("/mods/{id}"), "url": format!("http://{id}.localhost:9/mods/k3y/{id}/"), "version": 1, "opened": true });
     for (key, value) in more.as_object().expect("an object") {
         one[key] = value.clone();
     }
@@ -629,4 +629,103 @@ fn a_bad_variable_name_is_said_and_nothing_is_saved() {
     assert!(bench.says(t().mods.settings_view.env_invalid), "twice the same");
     bench.press("mod-set-save");
     assert!(bench.said().is_empty());
+}
+
+// ---- its service
+
+fn with_jira(more: Value) -> Value {
+    let mut one = a_mod(
+        "clock",
+        json!({ "connection": "jira", "connected": true, "uses": "one", "catalog": { "id": "jira", "version": 1 },
+        "env": [{ "name": "JIRA_KEY", "label": "Key" }], "envSet": ["JIRA_KEY"] }),
+    );
+    more.as_object().expect("an object").iter().for_each(|(key, value)| one[key] = value.clone());
+    one
+}
+
+#[test]
+fn a_page_calls_its_service_and_hears_the_answer_no_other_page_does() {
+    let mut bench = Bench::sized((1500.0, 900.0), json!([with_jira(json!({})), a_mod("coins", json!({}))]));
+    bench.float("clock");
+    bench.float("coins");
+    bench.said();
+    bench.kit("clock", &json!({ "openSpace": "call", "call": "1", "operation": "tickets", "args": {} }));
+    let said = bench.said();
+    assert_eq!((said.len(), &said[0]["t"], &said[0]["id"]), (1, &json!("modCall"), &json!("clock")));
+    bench.hears(&json!({ "t": "modAnswer", "call": said[0]["call"], "answer": { "ok": true, "value": [1] } }));
+    assert_eq!(bench.told("clock")[0]["answer"]["value"], json!([1]));
+    assert!(bench.told("coins").is_empty());
+}
+
+#[test]
+fn a_page_is_told_its_connection_again_only_when_it_changes() {
+    let mut bench = Bench::sized((1500.0, 900.0), json!([with_jira(json!({}))]));
+    bench.float("clock");
+    bench.kit("clock", &json!({ "openSpace": "watch", "name": "connection" }));
+    assert_eq!(bench.told("clock")[0]["value"]["at"], "0 one");
+    bench.hears(&json!({ "t": "mods", "mods": [with_jira(json!({ "description": "Other words" }))] }));
+    assert!(bench.told("clock").is_empty());
+    bench.act(|desk| {
+        desk.give_connection("clock", "two");
+    });
+    assert_eq!(bench.told("clock")[0]["value"]["at"], "1 one");
+    bench.hears(&json!({ "t": "mods", "mods": [with_jira(json!({ "uses": "two" }))] }));
+    assert_eq!(bench.told("clock")[0]["value"]["at"], "1 two");
+}
+
+#[test]
+fn a_page_opens_the_dialog_and_writes_a_session_the_user_sends() {
+    let mut bench = Bench::sized((1500.0, 900.0), json!([with_jira(json!({}))]));
+    bench.float("clock");
+    bench.said();
+    bench.kit("clock", &json!({ "openSpace": "connect" }));
+    assert!(bench.says("Connect Jira"));
+    bench.rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    bench.draw();
+    assert!(!bench.says("Connect Jira") && !bench.open().is_empty(), "the dialog alone");
+    bench.said();
+    bench.kit("clock", &json!({ "openSpace": "draft-session", "text": "Look at PROJ-3" }));
+    let draft = bench.rt.state.state.desk.ui().new_session.as_ref().and_then(|draft| draft.command.clone());
+    assert!(draft.as_deref() == Some("Look at PROJ-3") || bench.says("Look at PROJ-3"));
+    assert!(bench.said().iter().all(|one| one["t"] != "create"), "written, not sent");
+}
+
+#[test]
+fn the_page_of_a_mod_being_made_opens_nothing() {
+    let making = json!({ "draft": true, "connection": "jira", "making": { "request": "A draft", "at": 1.0, "written": true }, "addedAt": 1.0 });
+    let mut bench = Bench::sized((1500.0, 900.0), json!([a_mod("draft", making)]));
+    bench.hears(&json!({ "t": "session", "session": { "id": "w", "name": "Writer", "title": null, "state": "work", "cwd": "/mods/draft" } }));
+    bench.act(|desk| desk.open_addons(Some(AddonsPage::Mods)));
+    for message in [json!({ "openSpace": "connect" }), json!({ "openSpace": "draft-session", "text": "go" })] {
+        bench.kit("draft", &message);
+    }
+    let ui = bench.rt.state.state.desk.ui();
+    assert!(ui.mod_connecting.is_none() && ui.new_session.is_none() && ui.addons == Some(AddonsPage::Mods));
+}
+
+#[test]
+fn its_settings_name_its_account_change_it_and_disconnect_it() {
+    let mut bench = Bench::sized((1500.0, 1400.0), json!([with_jira(json!({}))]));
+    bench.act(|desk| desk.open_mod_settings(Some("clock")));
+    bench.hears(&json!({ "t": "tools", "state": { "servers": [], "connected": [{ "name": "atlassian", "tool": "atlassian",
+        "connections": [{ "id": "one", "label": "Acme", "status": "connected" }] }] } }));
+    assert!(bench.says("Connection") && bench.says("Jira") && bench.says("Acme"));
+    // what its service asks for is given in the dialog, and a mod of the catalogue has no other variable
+    assert!(!bench.says("JIRA_KEY") && !bench.says(t().mods.settings_view.add_variable));
+    assert!(!bench.drawn("mod-set-button-reload"), "no automation of its own to run");
+    bench.said();
+    bench.press("mod-set-save");
+    assert_eq!(bench.said()[0]["settings"]["env"], json!([{ "name": "JIRA_KEY", "value": "" }]), "the key given stays");
+
+    bench.act(|desk| desk.open_mod_settings(Some("clock")));
+    bench.press("mod-set-change");
+    assert!(bench.says("Connect Jira"));
+    bench.act(|desk| desk.open_mod_connect(None));
+    bench.said();
+    bench.press("mod-set-disconnect");
+    assert_eq!(bench.said(), [json!({ "t": "disconnectMod", "id": "clock" })]);
+    bench.hears(&json!({ "t": "mods", "mods": [with_jira(json!({ "connected": false, "uses": null, "envSet": [] }))] }));
+    assert!(bench.says("Not connected"));
+    bench.press("mod-set-connect");
+    assert_eq!(bench.rt.state.state.desk.ui().mod_connecting.as_deref(), Some("clock"));
 }

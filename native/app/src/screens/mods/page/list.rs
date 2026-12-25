@@ -2,7 +2,7 @@
 
 use atrium_core::protocol::{CatalogMod, ClientMessage, Mod, ModSort, Preferences};
 use atrium_core::rules::js;
-use atrium_core::rules::mods::{installed_from, is_new_mod, sorted_mods, tool_of_mod};
+use atrium_core::rules::mods::{installed_from, is_new_mod, sorted_mods};
 use atrium_core::state::list::labels::is_running;
 use atrium_core::state::workspace::mods::is_mod_shown;
 use atrium_core::words::{language, t};
@@ -13,6 +13,7 @@ use super::{Making, ask, asked, looks_elsewhere, making};
 use crate::icons::tools::mod_logo;
 use crate::kit::{Button, Opt, Tone, digits, frames, icon_button, select};
 use crate::screens::menus::context_menu;
+use crate::screens::mods::connect::account_name;
 use crate::screens::rail::mod_items;
 use crate::screens::shared::marks::{can, can_set};
 use crate::screens::shared::media::picture;
@@ -112,15 +113,6 @@ fn offered(app: &Atrium, entry: &CatalogMod) -> El {
     card(app).key(key).child(col().w_full().child(shot).child(frames::line(theme)).child(caption))
 }
 
-/// The account of the Tools page a mod works with, when it has a name or is one of several.
-fn account(app: &Atrium, of: &Mod) -> Option<String> {
-    let tool = of.connection.as_ref().and_then(tool_of_mod)?;
-    let connections = &app.state.tools.state()?.connected.iter().find(|each| each.name == tool)?.connections;
-    let at = connections.iter().position(|each| Some(&each.id) == of.uses.as_ref())?;
-    let unnamed = || (connections.len() > 1).then(|| (t().addons.panel.unnamed)((at + 1) as f64));
-    Some(connections[at].label.clone()).filter(|label| !label.is_empty()).or_else(unnamed)
-}
-
 fn own(app: &Atrium, of: &Mod, now: f64, cx: &Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -155,7 +147,7 @@ fn own(app: &Atrium, of: &Mod, now: f64, cx: &Cx<Atrium>) -> El {
         true if at_work => page.building.to_owned(),
         true => page.unfinished.to_owned(),
         false => {
-            let account = account(app, of).filter(|account| twin && !of.name.contains(account.as_str()));
+            let account = account_name(app, of).filter(|account| twin && !of.name.contains(account.as_str()));
             account.into_iter().chain(Some(of.description.clone()).filter(|said| !js::trim(said).is_empty())).collect::<Vec<_>>().join(" · ")
         }
     };

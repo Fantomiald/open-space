@@ -4,11 +4,12 @@ use atrium_core::help::format;
 use atrium_core::protocol::Mod;
 use atrium_core::rules::dashboard_grid::TileBox;
 use atrium_core::rules::js;
+use atrium_core::rules::mods::installed_from;
 use atrium_core::state::desk::AddonsPage;
 use atrium_core::state::list::labels::Words;
 use atrium_core::words::{language, t};
 use rune::tok::TextStyle;
-use rune::{Align, Anim, Cursor, Cx, Drag, DragAutoScroll, El, Key, KeyEvent, ScrollPos, ScrollSpec, Shadow, TextEdit, Transition, Tx, col, el, row, text};
+use rune::{Align, Anim, Color, Cursor, Cx, Drag, DragAutoScroll, El, Key, KeyEvent, ScrollPos, ScrollSpec, Shadow, TextEdit, Transition, Tx, col, el, row, text};
 use rune_kit::headless;
 
 use super::{
@@ -16,6 +17,7 @@ use super::{
     scene, scrolled, take_off, windows,
 };
 use crate::icons::fibre::fibre;
+use crate::icons::tools::mod_mark;
 use crate::kit::over::over;
 use crate::kit::{Button, Dialog, Field, Popover, Tone, digits, icon_button, ring};
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
@@ -263,13 +265,23 @@ fn add_mod(app: &Atrium, key: &str, makes: bool, small: bool) -> El {
         }
         for of in left {
             let id = of.id.clone();
-            let mut item = Item::new(of.name.clone()).key(format!("dash-add-{id}")).icon(icons::mod_icon(of.icon.as_str()));
+            let mut item = Item::new(of.name.clone()).key(format!("dash-add-{id}")).icon(worn(of, sizes::ICON_SM, app.look.theme.colors.text_secondary));
             if !of.description.is_empty() {
                 item = item.help(of.description.clone());
             }
             menu = menu.item(item.on_select(move |app: &mut Atrium, tx: &mut Tx| {
                 add(app, &id, tx);
             }));
+        }
+        // those Atrium ships and that are not there yet: installed, then put here
+        let catalog = app.state.workspace.making.catalog().iter().filter(|entry| can(&app.state.store, "installMod", None) && installed_from(app.state.mods(), entry).is_none());
+        for (at, entry) in catalog.enumerate() {
+            let said = |words: &std::collections::BTreeMap<String, String>| words.get(language()).cloned().unwrap_or_default();
+            let id = entry.id.clone();
+            let install = Item::new((t().mods.catalog.install_named)(&said(&entry.name))).key(format!("dash-install-{id}")).icon(icons::download()).apart(at == 0);
+            let description = said(&entry.description);
+            let install = if description.is_empty() { install } else { install.help(description) };
+            menu = menu.item(install.on_select(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.install_mod(&id, true))));
         }
         if makes && can(&app.state.store, "createMod", None) {
             menu = menu.item(Item::new(words.new_mod).key("dash-add-new").icon(icons::sparkles()).apart(true).on_select(open_field));
@@ -306,6 +318,11 @@ fn grid(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     el().key("dash-scroll").w_full().grow(1.0).min_h(0.0).child(area)
 }
 
+/// What a mod wears, in the place of an icon.
+fn worn(of: &Mod, size: f32, ink: Color) -> El {
+    mod_mark(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), size, ink)
+}
+
 fn placed(at: &TileBox) -> El {
     el().absolute(at.left as f32, at.top as f32).size(at.width as f32, at.height as f32)
 }
@@ -325,7 +342,10 @@ fn empty(app: &Atrium) -> El {
     let said = text(said).font(sizes::SMALL).color(c.text_muted).wrap().max_w(384.0).align(Align::Center);
     let card = col().w_full().px(25.0).py(57.0).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_LG).border(1.0, c.border).box_shadow(shine(theme));
     let card = card.linear_gradient(std::f32::consts::PI, theme.work_fill());
-    let card = card.child(el().pb(sizes::SPACE_1).child(icon)).child(text(words.dashboards.empty).font(sizes::STRONG).color(c.text).role("heading")).child(said);
+    let card = card
+        .child(el().pb(sizes::SPACE_1).child(icon))
+        .child(text(if current(app).is_some() { words.dashboards.empty } else { words.dashboards.none }).font(sizes::STRONG).color(c.text).role("heading"))
+        .child(said);
     if edits(app) { card.child(el().pt(sizes::SPACE_2).child(add_mod(app, "dash-add-empty", true, false))) } else { card }
 }
 
@@ -403,8 +423,7 @@ fn title(app: &Atrium, of: &Mod, moves: bool, carried: bool) -> El {
     let ago = of.data_at.map(|at| format::ago(&Words, (me.now - at).max(0.0) as i64));
     let meta: Vec<String> = [fresh.then(|| words.unread.to_owned()), ago].into_iter().flatten().collect();
 
-    let badge = icons::sized(icons::mod_icon(of.icon.as_str()), sizes::ICON_SM).color(c.text_muted);
-    let badge = row().size(24.0, 24.0).center().radius(sizes::RADIUS_SM).fill(c.tint_1).box_shadow(edge(c.tint_2)).child(badge);
+    let badge = row().size(24.0, 24.0).center().radius(sizes::RADIUS_SM).fill(c.tint_1).box_shadow(edge(c.tint_2)).child(worn(of, sizes::ICON_SM, c.text_muted));
     let mut bar = row().w_full().h((HEAD - 1.0) as f32).pl(sizes::SPACE_3).pr(sizes::SPACE_2).gap(sizes::SPACE_2).items_center().fill(c.head);
     bar = bar.child(badge).child(text(of.name.clone()).font(sizes::STRONG).color(c.text).truncate().shrink().min_w(0.0));
     if fresh {

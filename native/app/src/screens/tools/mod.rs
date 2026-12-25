@@ -12,6 +12,9 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub use self::connections::{note, problem};
+pub use self::view::{stated, waiting};
+
 use std::collections::BTreeMap;
 
 use atrium_core::protocol::{ClientMessage, ConnectionDo, Preferences};

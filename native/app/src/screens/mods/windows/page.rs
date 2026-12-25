@@ -6,15 +6,17 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use atrium_core::state::workspace::modpage::{self, Around, Question, TimeZone};
+use atrium_core::state::desk::NewSessionDraft;
+use atrium_core::state::workspace::modpage::{self, Around, Question, TimeZone, Wish};
 use atrium_core::state::workspace::modview::{ModData, answer};
-use atrium_core::state::{Change, Effects, State, accounts, store, teams};
+use atrium_core::state::{Change, Effects, State, accounts, desk, store, teams};
 use atrium_core::words::language;
 use rune::{Cx, El, NativeView, PresentedOutcome, Tx, col, el, row, text};
 
 use super::look;
 use crate::desktop::webview;
 pub(super) use crate::desktop::webview::Heard;
+use crate::screens::mods::connect;
 use crate::theme::sizes;
 use crate::{Atrium, MAIN, PLACES};
 
@@ -255,8 +257,16 @@ pub(super) fn answer_question(app: &mut Atrium, number: u64, yes: bool, tx: &mut
 fn tell(app: &mut Atrium, tx: &mut Tx, act: impl FnOnce(&mut modpage::Pages, &Around, &mut Effects)) {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0;
     let ((), effects) = app.state.edit(|state, effects| {
-        let State { store, teams, accounts, workspace, .. } = state;
-        let around = Around { store, teams: teams.pipelines(), triggers: teams.automations(), costs: accounts.costs(), zone: &TimeZone::system(), now };
+        let State { store, teams, accounts, workspace, desk, .. } = state;
+        let around = Around {
+            store,
+            teams: teams.pipelines(),
+            triggers: teams.automations(),
+            costs: accounts.costs(),
+            connections: desk.ui().mod_connections,
+            zone: &TimeZone::system(),
+            now,
+        };
         act(&mut workspace.pages, &around, effects);
     });
     app.apply(effects, tx);
@@ -271,12 +281,16 @@ pub(super) fn changed(app: &mut Atrium, change: &Change) {
         Change::Teams(teams::Change::Pipelines) => ModData::Pipeline,
         Change::Store(store::Change::Mods) => {
             me.listed = true;
-            return;
+            ModData::Connection
         }
+        Change::Store(store::Change::Device) => ModData::Connection,
         // a dialog over the window hides the holders: one may have missed the frame it asked about
-        Change::Desk(_) => {
+        Change::Desk(what) => {
             me.open.get_mut().values_mut().for_each(|page| page.awaited = false);
-            return;
+            if *what != desk::Change::Mods {
+                return;
+            }
+            ModData::Connection
         }
         _ => return,
     };
@@ -390,8 +404,21 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
         #[cfg(test)]
         page.told.extend(posts);
     }
+    let mut wishes = Vec::new();
+    for ((of, place, id), page) in &open {
+        let asked = page.number.and_then(|number| app.state.workspace.pages.get_mut(number)).map(modpage::Page::take_wishes).unwrap_or_default();
+        // one that is only looked at asks nothing
+        wishes.extend(asked.into_iter().filter(|_| place != PREVIEW).map(|wish| (of.clone(), id.clone(), wish)));
+    }
     await_holders(&mut open, &window, tx);
     app.mod_windows.pages.open.replace(open);
+    changed |= !wishes.is_empty();
+    for (of, id, wish) in wishes {
+        match wish {
+            Wish::Connect => connect::open(app, &id, Some(&of), tx),
+            Wish::Draft(text) => app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft { command: Some(text), ..NewSessionDraft::default() }))),
+        }
+    }
     changed
 }
 

@@ -64,6 +64,7 @@ pub fn dialog(app: &Atrium) -> bool {
         || ui.naming_section.is_some()
         || ui.trust.is_some()
         || ui.branches_for.is_some()
+        || ui.mod_connecting.is_some()
 }
 
 fn selected(app: &Atrium, tx: &Tx) -> Option<String> {

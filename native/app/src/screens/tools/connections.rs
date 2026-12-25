@@ -105,7 +105,8 @@ fn runner(page: &Page, tool: &ConnectedTool, single: bool, name: &str, at: usize
     row().w_full().min_h(44.0).gap(10.0).items_center().role("listitem").child(badge).child(name).child(control)
 }
 
-fn problem(connection: &ToolConnection, name: &str, theme: &Theme) -> Option<El> {
+/// Why the last sign-in did not end well.
+pub fn problem(connection: &ToolConnection, name: &str, theme: &Theme) -> Option<El> {
     let said = &words().panel;
     let problems = &said.connection_problems;
     let why = match connection.problem.as_ref()? {

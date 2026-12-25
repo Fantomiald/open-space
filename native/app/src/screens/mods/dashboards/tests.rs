@@ -27,6 +27,7 @@ fn a_mod(id: &str, more: Value) -> Value {
     let (first, rest) = id.split_at(1);
     let mut one = json!({ "id": id, "name": first.to_uppercase() + rest, "description": "Made up", "icon": "chart" });
     let fields = one.as_object_mut().expect("an object");
+    fields.extend([("opened".into(), json!(true))]);
     fields.extend([("width".into(), json!(320)), ("height".into(), json!(300)), ("version".into(), json!(1))]);
     fields.extend([("folder".into(), json!(format!("/mods/{id}"))), ("url".into(), json!(format!("http://{id}.localhost:9/{id}/")))]);
     fields.extend(more.as_object().cloned().unwrap_or_default());
@@ -179,7 +180,7 @@ impl Bench {
         self.rt.update(|app, tx| {
             let ((), effects) = app.state.edit(|state, effects| {
                 let State { store, teams, accounts, workspace, .. } = state;
-                let around = Around { store, teams: teams.pipelines(), triggers: teams.automations(), costs: accounts.costs(), zone: &TimeZone::UTC, now: 0.0 };
+                let around = Around { store, teams: teams.pipelines(), triggers: teams.automations(), costs: accounts.costs(), connections: 0, zone: &TimeZone::UTC, now: 0.0 };
                 let page = (0..9).find(|number| workspace.pages.get(*number).is_some()).and_then(|number| workspace.pages.get_mut(number)).expect("a page");
                 page.heard(&json!({ "openSpace": "size", "height": height }).to_string(), &around, effects);
             });
@@ -479,7 +480,7 @@ fn a_narrow_window_has_one_column_as_tall_as_its_pages_that_nothing_moves() {
 #[test]
 fn an_empty_dashboard_says_so_and_takes_a_first_mod() {
     let mut bench = Bench::sized((1500.0, 900.0), &mods(), &json!([]));
-    assert!(bench.says("This dashboard is empty.") && bench.says("Add your mods, then lay them out"));
+    assert!(bench.says("No dashboards yet.") && bench.says("Add your mods, then lay them out"));
     bench.press("dash-add-empty-trigger");
     bench.press("dash-add-coins");
     let saved = bench.saved();
@@ -673,4 +674,28 @@ fn news_of_the_settings_is_not_an_answer_while_nothing_was_asked() {
     bench.rt.update(|app, tx| <super::Dashboards as Place>::changed(app, &Change::Store(store::Change::Preferences), tx));
     bench.draw();
     assert!(bench.drawn("tile-clock") && bench.said().is_empty());
+}
+
+#[test]
+fn a_mod_of_the_catalogue_is_installed_from_the_menu_and_put_there() {
+    let mut bench = Bench::sized((1500.0, 900.0), &mods(), &pair());
+    let entry = |id: &str| json!({ "id": id, "version": 1, "icon": "list", "name": { "en": "Jira", "fr": "Jira" }, "description": { "en": "Your issues", "fr": "" } });
+    let mut again = hello(&mods(), &pair());
+    again["modCatalog"] = json!([entry("jira")]);
+    bench.hears(&again);
+    bench.said();
+    bench.press("dash-add-trigger");
+    assert!(bench.says("Install Jira"));
+    bench.press("dash-install-jira");
+    assert_eq!(bench.said(), [json!({ "t": "installMod", "entry": "jira" })]);
+    bench.hears(&json!({ "t": "mods", "mods": [a_mod("clock", json!({})), a_mod("coins", json!({})), a_mod("jira", json!({ "catalog": { "id": "jira", "version": 1 } }))] }));
+    let kept = bench.said();
+    let tiles = kept.iter().find_map(|one| one["preferences"]["dashboards"][0]["tiles"].as_array().cloned()).expect("laid out");
+    assert!(tiles.iter().any(|tile| tile["mod"] == "jira"), "it takes its place once it is there");
+}
+
+#[test]
+fn a_dashboard_with_nothing_on_it_is_not_no_dashboard() {
+    let bench = Bench::sized((1500.0, 900.0), &mods(), &json!([board("one", &[])]));
+    assert!(bench.says("This dashboard is empty."));
 }

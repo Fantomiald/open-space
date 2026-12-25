@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use atrium_core::protocol::{ClientMessage, Mod, ModEnvValue, ModIcon, ModSettings};
 use atrium_core::rules::js;
+use atrium_core::rules::mods::tool_of_mod;
 use atrium_core::words::t;
 use rune::tok::TextStyle;
 use rune::{Color, Cursor, Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
@@ -15,6 +16,7 @@ use crate::icons::tools::{has_logo, mod_mark};
 use crate::kit::fields::Field;
 use crate::kit::over::{Opt, over, select};
 use crate::kit::{Button, Tone, icon_button, ring};
+use crate::screens::mods::connect::{self, account_name};
 use crate::screens::mods::page::{Picker, picker as pick_icon};
 use crate::screens::questions::{KeyRows, secret_rows};
 use crate::theme::{Theme, sizes};
@@ -77,10 +79,12 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
     app.mod_windows.form.picker.show_picked(tx);
 }
 
-/// A row for each variable its mod.json asks, and for each other given before.
+/// A row for each variable its mod.json asks, and for each other given before. What its service asks for is given in the
+/// dialog that connects it (`connect`).
 fn rows(of: &Mod) -> KeyRows {
-    let asked: Vec<String> = of.env.iter().map(|need| need.name.clone()).collect();
-    let others: Vec<String> = of.env_set.iter().filter(|name| !asked.contains(name)).cloned().collect();
+    let served = of.connection.is_some();
+    let asked: Vec<String> = of.env.iter().filter(|_| !served).map(|need| need.name.clone()).collect();
+    let others: Vec<String> = of.env_set.iter().filter(|name| !of.env.iter().any(|need| need.name == **name)).cloned().collect();
     let mut rows = if asked.is_empty() && others.is_empty() { KeyRows::default() } else { KeyRows::fixed(&asked).and(others) };
     let hints: BTreeMap<String, String> = of.env.iter().filter(|need| !need.label.is_empty()).map(|need| (need.name.clone(), need.label.clone())).collect();
     (rows.kept, rows.hints) = (of.env_set.clone(), hints);
@@ -109,6 +113,9 @@ fn save(app: &mut Atrium, tx: &mut Tx) {
         return;
     }
     let (given, official) = listed(app, &id).map(|of| (of.env_set.clone(), official(of))).unwrap_or_default();
+    // the keys of its service have no row here: they stay
+    let served = listed(app, &id).filter(|of| of.connection.is_some()).map(|of| of.env.iter().map(|need| need.name.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    let served = served.into_iter().filter(|name| given.contains(name)).map(|name| ModEnvValue { name, ..ModEnvValue::default() });
     let look = &form.picker.look;
     let settings = ModSettings {
         name,
@@ -119,7 +126,7 @@ fn save(app: &mut Atrium, tx: &mut Tx) {
         refresh: form.refresh,
         refresh_trigger: form.trigger.clone(),
         // a variable asked for but left empty, never given: nothing to keep
-        env: env.into_iter().filter(|one| !one.value.is_empty() || given.contains(&one.name)).collect(),
+        env: env.into_iter().filter(|one| !one.value.is_empty() || given.contains(&one.name)).chain(served).collect(),
     };
     let message = ClientMessage::ConfigureMod { id, settings };
     // not sent, the reason is said and what was typed stays
@@ -159,6 +166,38 @@ impl Form {
     }
 }
 
+/// The service it works with: its account, to change or let go of.
+fn service(app: &Atrium, of: &Mod) -> Option<El> {
+    let service = of.connection.as_ref()?;
+    let (theme, words) = (&app.look.theme, &t().mods.connect);
+    let c = &theme.colors;
+    let with = match (of.connected, &of.uses) {
+        (false, _) => Some(words.disconnected.to_owned()),
+        (true, Some(_)) => account_name(app, of),
+        (true, None) => Some(words.keyed.to_owned()),
+    };
+    let id = of.id.clone();
+    let connect = move |app: &mut Atrium, tx: &mut Tx| {
+        let window = tx.window_key().map(str::to_owned);
+        connect::open(app, &id, window.as_deref(), tx);
+    };
+    let acts = if of.connected {
+        let id = of.id.clone();
+        let away = Button::new("mod-set-disconnect", words.disconnect).tone(Tone::Quiet).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            app.act(tx, |desk| desk.send(&ClientMessage::DisconnectMod { id: id.clone() }));
+        });
+        let change = tool_of_mod(service).map(|_| Button::new("mod-set-change", words.change).small().on_press(connect).build(theme));
+        row().gap(sizes::SPACE_1).shrink_by(0.0).children(change).child(away.build(theme))
+    } else {
+        row().shrink_by(0.0).child(Button::new("mod-set-connect", words.connect).small().on_press(connect).build(theme))
+    };
+    let name = text(connect::name_of(service).to_owned()).font(sizes::BODY).color(c.text).nowrap();
+    let with = with.map(|with| text(with).font(sizes::SMALL).color(c.text_muted).truncate().shrink().min_w(0.0));
+    let line = row().w_full().gap(sizes::SPACE_2).items_center().child(name).children(with).child(el().grow(1.0)).child(acts);
+    let title = text(words.row).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text_muted);
+    Some(col().w_full().gap(sizes::SPACE_2).role("group").label(words.row).child(title.a11y_hidden()).child(line))
+}
+
 /// The settings of one mod, beside the page of the mods or in the drawer of the dashboards: those
 /// `desk.open_mod_settings` opened.
 pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
@@ -186,15 +225,16 @@ pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     let description = Field::new("mod-set-description", words.description, &form.description).placeholder(words.description_placeholder);
     let description = description.on_change(|app: &mut Atrium, _| cut(&mut app.mod_windows.form.description, MAX_DESCRIPTION)).on_submit(save);
     let mut content = col().key("mod-set-content").w_full().min_h(0.0).shrink().padding(sizes::SPACE_4).gap(sizes::SPACE_4).scroll(ScrollSpec::default());
+    content = content.children(service(app, of));
     content = content.child(field(words.name, name.tall().on_edit(|app: &mut Atrium| &mut app.mod_windows.form.name).build(theme)));
     content = content.child(field(words.description, description.tall().on_edit(|app: &mut Atrium| &mut app.mod_windows.form.description).build(theme)));
 
-    let choice = |key: String, said: &str, on: bool, idle: bool| {
+    let choice = |key: String, said: &str, on: bool| {
         let ink = if on { c.accent } else { c.text };
         let said = text(said.to_owned()).key("words").font(sizes::BODY).color(ink).truncate().shrink().a11y_hidden();
         let body = row().key(key).h(sizes::HEIGHT_LARGE).px(sizes::SPACE_2).center().radius(sizes::RADIUS_MD).fill(if on { c.accent_soft } else { sunken(theme) });
         let body = ring(body.border(1.0, if on { c.accent } else { c.tint_2 }), theme).child(said);
-        if idle { body.cursor(Cursor::Pointer).hover_border(if on { c.accent } else { c.tint_3 }) } else { body.opacity(0.5) }
+        body.cursor(Cursor::Pointer).hover_border(if on { c.accent } else { c.tint_3 })
     };
 
     if !official(of) {
@@ -203,7 +243,7 @@ pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
 
     let paces = PACES.iter().map(|pace| {
         let said = (words.pace)(*pace as f64);
-        let body = choice(format!("mod-set-pace-{pace}"), &said, *pace == form.refresh, true).grow(1.0).flex_basis(60.0).min_w(60.0);
+        let body = choice(format!("mod-set-pace-{pace}"), &said, *pace == form.refresh).grow(1.0).flex_basis(60.0).min_w(60.0);
         headless::RadioItem::new(pace.to_string(), said).visual(body)
     });
     let group = headless::RadioGroup::new("mod-set-paces").label(words.refresh_label).selected_opt(PACES.iter().position(|pace| *pace == form.refresh)).items(paces);
@@ -214,30 +254,29 @@ pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     // what its button does
     let triggers = triggers(app);
     let find = |id: &Option<String>| triggers.iter().find(|each| Some(&each.id) == id.as_ref());
-    let runnable = find(&form.trigger).or_else(|| find(&of.trigger)).or(triggers.first());
-    let runs = form.trigger.is_some();
-    let half = |body: El| body.grow(1.0).flex_basis(0.0).min_w(0.0);
-    let run = runnable.map_or_else(|| words.button_run_any.to_owned(), |trigger| (words.button_run)(&trigger.input.name));
-    let mut run_body = half(choice("mod-set-button-run".to_owned(), &run, runs, runnable.is_some()));
-    if runnable.is_none() {
-        run_body = run_body.help(words.button_run_none);
+    // one it is linked to in some way; with none, the button only reloads and nothing is to be chosen
+    if let Some(linked) = find(&form.trigger).or_else(|| find(&of.refresh_trigger)).or_else(|| find(&of.trigger)) {
+        let runs = form.trigger.is_some();
+        let half = |body: El| body.grow(1.0).flex_basis(0.0).min_w(0.0);
+        let run = (words.button_run)(&linked.input.name);
+        let run_body = half(choice("mod-set-button-run".to_owned(), &run, runs));
+        let items = [
+            headless::RadioItem::new("reload", words.button_reload).visual(half(choice("mod-set-button-reload".to_owned(), words.button_reload, !runs))),
+            headless::RadioItem::new("run", run).visual(run_body),
+        ];
+        let picked = linked.id.clone();
+        let group = headless::RadioGroup::new("mod-set-button").label(words.button).selected_opt(Some(usize::from(runs))).items(items);
+        let group = group.on_select_tx(move |app: &mut Atrium, at: usize, _: &str, _: &mut Tx| app.mod_windows.form.trigger = (at == 1).then(|| picked.clone()));
+        let mut button = field(words.button, group.container(row().w_full().gap(sizes::SPACE_1)).build());
+        if runs && triggers.len() > 1 {
+            let options = triggers.iter().map(|each| Opt::new(&each.id, &each.input.name)).collect();
+            let pick = select("mod-set-trigger", words.button_pick, options, form.trigger.as_deref(), form.picking).tall().list_width(360.0);
+            let pick = pick.on_open(|app: &mut Atrium, open, _| app.mod_windows.form.picking = open);
+            let pick = pick.on_choose(|app: &mut Atrium, id, _| app.mod_windows.form.trigger = Some(id.to_owned()));
+            button = button.child(pick.build(theme, &mut layer));
+        }
+        content = content.child(button.child(small(if runs { words.button_run_hint } else { words.button_reload_hint }.to_owned())));
     }
-    let items = [
-        headless::RadioItem::new("reload", words.button_reload).visual(half(choice("mod-set-button-reload".to_owned(), words.button_reload, !runs, true))),
-        headless::RadioItem::new("run", run).disabled(runnable.is_none()).visual(run_body),
-    ];
-    let picked = runnable.map(|trigger| trigger.id.clone());
-    let group = headless::RadioGroup::new("mod-set-button").label(words.button).selected_opt(Some(usize::from(runs))).items(items);
-    let group = group.on_select_tx(move |app: &mut Atrium, at: usize, _: &str, _: &mut Tx| app.mod_windows.form.trigger = picked.clone().filter(|_| at == 1));
-    let mut button = field(words.button, group.container(row().w_full().gap(sizes::SPACE_1)).build());
-    if runs && triggers.len() > 1 {
-        let options = triggers.iter().map(|each| Opt::new(&each.id, &each.input.name)).collect();
-        let pick = select("mod-set-trigger", words.button_pick, options, form.trigger.as_deref(), form.picking).tall().list_width(360.0);
-        let pick =
-            pick.on_open(|app: &mut Atrium, open, _| app.mod_windows.form.picking = open).on_choose(|app: &mut Atrium, id, _| app.mod_windows.form.trigger = Some(id.to_owned()));
-        button = button.child(pick.build(theme, &mut layer));
-    }
-    content = content.child(button.child(small(if runs { words.button_run_hint } else { words.button_reload_hint }.to_owned())));
 
     // the variables
     let env = env(app);
@@ -253,7 +292,10 @@ pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     if env.is_none() {
         variables = variables.child(text(words.env_invalid).key("mod-set-error").role("alert").font(sizes::SMALL).color(c.error).wrap());
     }
-    content = content.child(variables);
+    // a mod of the catalogue that asks for none has none to add
+    if of.catalog.is_none() || KeyRows::get(app, ROWS).is_some_and(|rows| rows.entries().iter().any(|entry| !entry.name.is_empty())) {
+        content = content.child(variables);
+    }
 
     // as tall as the page, its buttons at the foot
     content = content.grow(1.0);
