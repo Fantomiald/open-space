@@ -1,7 +1,9 @@
 //! A mod's page wherever it is shown, its window or a dashboard's tile (`src/command/useModPage.tsx`): what Atrium says
 //! to it and hears from it through the kit (public/mod-kit/kit.js), its refresh (the button, and the pace of its
-//! settings while shown), and the trigger or pipeline it asks to start. A mod reaches only what is here: the data it
-//! watches, its own variables and values, and what its mod.json names, after the user's yes.
+//! settings while shown), the trigger or pipeline it asks to start, and its calls to the service the user connected it to
+//! (`src/state/mod-services.ts`). A mod reaches only what is here: the data it watches, its own variables and values, and
+//! what its mod.json names, after the user's yes. A call names an operation, never an address, an account or a key: the
+//! server makes it, and refuses it to a mod that is not connected.
 //!
 //! What is to be told to the page waits in [`Page::take_posts`]; the window hands each to it with [`modview::answer`].
 
@@ -10,13 +12,15 @@ use std::collections::{BTreeMap, BTreeSet};
 pub use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
-use super::mod_data::{costs_for_mods, pipeline_for_mods, quota_for_mods};
+use super::mod_data::{connection_for_mods, costs_for_mods, pipeline_for_mods, quota_for_mods};
 use super::modview::{self, ModData, Said, sessions_for_mods};
 use super::{Change, quiet_send, send};
-use crate::protocol::{ClientMessage, CostReport, Message, Mod, RunOutcome, RunSource, SessionState, TeamsState, TriggersState};
+use crate::protocol::{ClientMessage, CostReport, Message, Mod, ModAnswer, ModRefusal, RunOutcome, RunSource, SessionState, TeamsState, TriggersState};
 use crate::rules::js;
+use crate::rules::mods::{MAX_MOD_CALL, MAX_SESSION_DRAFT};
 use crate::state::Effects;
-use crate::state::store::{Store, scope};
+use crate::state::store::{Connection, Store, scope};
+use crate::words::t;
 
 /// what a mod watching the costs gets again, at most this often
 const COSTS_EVERY_MS: f64 = 60_000.0;
@@ -35,6 +39,8 @@ pub struct Around<'a> {
     pub teams: &'a TeamsState,
     pub triggers: &'a TriggersState,
     pub costs: Option<&'a CostReport>,
+    /// how many times the user connected a mod (`mod_connections` of the desk)
+    pub connections: u64,
     pub zone: &'a TimeZone,
     /// in milliseconds since 1970
     pub now: f64,
@@ -56,6 +62,15 @@ pub struct Question {
     pub task: String,
 }
 
+/// What a page asks of the window around it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Wish {
+    /// the dialog that connects its mod: the user agrees to it there, never the page
+    Connect,
+    /// a new session with these words in its field, for the user to read, and to send or not
+    Draft(String),
+}
+
 /// The refresh asked by the button.
 enum Refreshing {
     /// until the page loaded again or said it refreshed itself
@@ -73,6 +88,12 @@ pub struct Page {
     watched: BTreeSet<ModData>,
     theme: Option<Value>,
     env_waiting: bool,
+    /// the calls the server has not answered, by the number it knows each by, to the page's own
+    calls: BTreeMap<String, String>,
+    /// its connection as last told
+    connection: Option<Value>,
+    /// the mod was unread, then opened, when last said to be seen
+    seen: Option<(bool, bool)>,
     /// set while the page refreshes itself (the kit's `onRefresh`), to whether it says when it is done
     replies: Option<bool>,
     fit: Option<f64>,
@@ -81,6 +102,7 @@ pub struct Page {
     costs_asked: Option<f64>,
     paced_at: Option<f64>,
     posts: Vec<Value>,
+    wishes: Vec<Wish>,
 }
 
 impl Page {
@@ -93,6 +115,9 @@ impl Page {
             watched: BTreeSet::new(),
             theme: None,
             env_waiting: false,
+            calls: BTreeMap::new(),
+            connection: None,
+            seen: None,
             replies: None,
             fit: None,
             question: None,
@@ -100,6 +125,7 @@ impl Page {
             costs_asked: None,
             paced_at: None,
             posts: Vec::new(),
+            wishes: Vec::new(),
         }
     }
 
@@ -132,6 +158,11 @@ impl Page {
         std::mem::take(&mut self.posts)
     }
 
+    /// What it asks of the window, once.
+    pub fn take_wishes(&mut self) -> Vec<Wish> {
+        std::mem::take(&mut self.wishes)
+    }
+
     fn changed(&self, effects: &mut Effects) {
         effects.changed(Change::ModPage(self.key));
     }
@@ -146,6 +177,7 @@ impl Page {
         self.ready = false;
         self.watched.clear();
         self.env_waiting = false;
+        self.calls.clear();
         self.replies = None;
         self.costs_asked = None;
         self.posts.clear();
@@ -157,7 +189,8 @@ impl Page {
         if now == listed {
             return;
         }
-        let again = (now.version, &now.url, &now.trigger, &now.pipeline) != (listed.version, &listed.url, &listed.trigger, &listed.pipeline);
+        let again = (now.version, &now.url, &now.trigger, &now.pipeline, &now.connection)
+            != (listed.version, &listed.url, &listed.trigger, &listed.pipeline, &listed.connection);
         // it asked for what its mod.json named then
         let renamed = (&now.trigger, &now.pipeline) != (&listed.trigger, &listed.pipeline);
         self.manifest = listed.clone();
@@ -215,6 +248,29 @@ impl Page {
                     self.changed(effects);
                 }
             }
+            Said::Connect => {
+                if self.manifest.connection.is_some() && scope::can(around.store.scope(), "connectMod", None) {
+                    self.wish(Wish::Connect, effects);
+                }
+            }
+            Said::DraftSession(text) => {
+                let text = js::slice(js::trim(&text), 0, MAX_SESSION_DRAFT);
+                if !text.is_empty() && scope::can(around.store.scope(), "create", None) {
+                    self.wish(Wish::Draft(text), effects);
+                }
+            }
+            Said::Call { call, operation, args } => {
+                let Some(operation) = operation.filter(|_| js::len(&args.to_string()) <= MAX_MOD_CALL) else {
+                    self.refuse(&call, ModRefusal::Failed, effects);
+                    return;
+                };
+                let number = format!("{}-{}", self.key, js::random_id(36));
+                if quiet_send(&ClientMessage::ModCall { id, call: number.clone(), operation, args: args.into() }, around.store, effects) {
+                    self.calls.insert(number, call);
+                } else {
+                    self.refuse(&call, ModRefusal::Disconnected, effects);
+                }
+            }
             Said::Env => {
                 if quiet_send(&ClientMessage::ModEnv { id }, around.store, effects) {
                     self.env_waiting = true;
@@ -231,19 +287,52 @@ impl Page {
         }
     }
 
+    fn wish(&mut self, wish: Wish, effects: &mut Effects) {
+        self.wishes.push(wish);
+        self.changed(effects);
+    }
+
+    /// The answer to the page's own `call`.
+    fn reply(&mut self, call: &str, answer: &ModAnswer, effects: &mut Effects) {
+        self.post(json!({ "openSpace": "answer", "call": call, "answer": answer }), effects);
+    }
+
+    fn refuse(&mut self, call: &str, reason: ModRefusal, effects: &mut Effects) {
+        self.reply(call, &ModAnswer { reason: Some(reason), message: Some(t().mods.call_refused.to_owned()), ..ModAnswer::default() }, effects);
+    }
+
+    /// The server that was asked is gone: nobody will answer. What was asked may have been done, so it is not said to be
+    /// disconnected.
+    fn give_up_calls(&mut self, effects: &mut Effects) {
+        for call in std::mem::take(&mut self.calls).into_values() {
+            self.refuse(&call, ModRefusal::Failed, effects);
+        }
+    }
+
+    fn connection_now(&self, around: &Around) -> Value {
+        connection_for_mods(&self.manifest, scope::can(around.store.scope(), "modCall", None), around.connections)
+    }
+
     fn tell(&mut self, data: ModData, around: &Around, effects: &mut Effects) {
         let value = match data {
             ModData::Sessions => sessions_for_mods(around.store.sessions()),
             ModData::Quota => quota_for_mods(around.store.home(None).quota.as_ref()),
             ModData::Costs => costs_for_mods(around.costs, around.now, COSTS_DAYS, around.zone),
             ModData::Pipeline => pipeline_for_mods(around.teams, self.manifest.pipeline.as_deref()),
+            ModData::Connection => {
+                let now = self.connection_now(around);
+                self.connection = Some(now.clone());
+                now
+            }
         };
         self.post(json!({ "openSpace": "data", "name": data.name(), "value": value }), effects);
     }
 
     /// This data changed: told again to a page that watches it.
     pub fn changed_data(&mut self, data: ModData, around: &Around, effects: &mut Effects) {
-        if self.watched.contains(&data) {
+        // the mods are listed again for much else than their connection
+        let same = data == ModData::Connection && self.connection.as_ref() == Some(&self.connection_now(around));
+        if self.watched.contains(&data) && !same {
             self.tell(data, around, effects);
         }
     }
@@ -338,6 +427,9 @@ impl Page {
     /// then, and at [`Page::due_at`].
     pub fn tick(&mut self, around: &Around, shown: bool, effects: &mut Effects) {
         let now = around.now;
+        if around.store.connection() != Connection::Live {
+            self.give_up_calls(effects);
+        }
         if let Some(Refreshing::Button { since, done_at }) = &mut self.refreshing {
             if done_at.is_none() && now >= *since + REFRESH_CAP_MS {
                 *done_at = Some(now);
@@ -389,10 +481,15 @@ impl Page {
         send(&message, store, effects);
     }
 
-    /// The page is in sight: its data that changed while it was not is now seen.
-    pub fn see(&self, store: &Store, effects: &mut Effects) {
-        if self.manifest.unread {
-            quiet_send(&ClientMessage::ModSeen { id: self.manifest.id.clone() }, store, effects);
+    /// The page is in sight: its data that changed while it was not is now seen, and the mod is opened. Said once each
+    /// time that changes, whatever the server goes on listing.
+    pub fn see(&mut self, store: &Store, effects: &mut Effects) {
+        let Mod { id, unread, opened, draft, .. } = &self.manifest;
+        let now = (*unread, *opened);
+        if !unread && (*opened || *draft) {
+            self.seen = Some(now);
+        } else if self.seen != Some(now) && quiet_send(&ClientMessage::ModSeen { id: id.clone() }, store, effects) {
+            self.seen = Some(now);
         }
     }
 }
@@ -426,6 +523,9 @@ impl Pages {
     }
 
     pub(super) fn hear(&mut self, message: &Message, effects: &mut Effects) {
+        if matches!(message, Message::Hello { .. }) {
+            self.open.values_mut().for_each(|page| page.give_up_calls(effects));
+        }
         match message {
             Message::Mods { mods } | Message::Hello { mods, .. } => {
                 for page in self.open.values_mut() {
@@ -440,6 +540,12 @@ impl Pages {
                     if std::mem::take(&mut page.env_waiting) {
                         page.post(json!({ "openSpace": "env", "env": env.0 }), effects);
                     }
+                }
+            }
+            Message::ModAnswer { call, answer } => {
+                let asked = self.open.values_mut().find_map(|page| page.calls.remove(call).map(|own| (page, own)));
+                if let Some((page, own)) = asked {
+                    page.reply(&own, answer, effects);
                 }
             }
             Message::ModStore { id, name, value } => {

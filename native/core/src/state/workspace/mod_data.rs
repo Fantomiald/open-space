@@ -1,10 +1,10 @@
-//! What Atrium knows, as a mod sees it (`src/state/mods.ts`): the quota, the costs and the pipeline it names. The
-//! sessions are in [`super::modview`].
+//! What Atrium knows, as a mod sees it (`src/state/mods.ts`): the quota, the costs, the pipeline it names, and
+//! what stands between it and its service (`src/state/mod-services.ts`). The sessions are in [`super::modview`].
 
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
-use crate::protocol::{CostReport, MemberStep, Quota, TeamsState};
+use crate::protocol::{CostReport, MemberStep, Mod, Quota, TeamsState};
 use crate::rules::js;
 use crate::rules::usage::{cost_of, day_of, model_name};
 
@@ -44,6 +44,20 @@ pub fn pipeline_for_mods(state: &TeamsState, id: Option<&str>) -> Value {
         .collect();
     let steps: Vec<Value> = members.iter().map(|member| json!({ "name": member.name, "job": member.job })).collect();
     json!({ "id": team.id, "name": team.input.name, "steps": steps, "runs": runs })
+}
+
+/// What stands between a mod and its service, no more than that: neither the account nor a key. `here`: false on a linked
+/// phone, where nothing connects. `connections`: how many times the user connected a mod: a key given again or another
+/// account is a new connection, though nothing else tells it apart.
+pub fn connection_for_mods(of: &Mod, here: bool, connections: u64) -> Value {
+    let problem = match (here, of.connected) {
+        (false, _) => Some("computer"),
+        (true, false) => Some("connect"),
+        (true, true) => None,
+    };
+    let through = if of.uses.is_some() { "account" } else { "keys" };
+    let at = format!("{connections} {}", of.uses.as_deref().unwrap_or_default());
+    json!({ "service": of.connection, "connected": problem.is_none(), "problem": problem, "through": through, "at": at })
 }
 
 fn folder_name(folder: &str) -> &str {

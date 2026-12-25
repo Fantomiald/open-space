@@ -2,13 +2,13 @@ use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::protocol::{CostReport, Quota, TeamsState};
+use crate::protocol::{CostReport, Mod, ModService, Quota, TeamsState};
 use crate::state::workspace::modview::ModData;
 
 /// only gives a mod what it may ask for
 #[test]
 fn only_gives_a_mod_what_it_may_ask_for() {
-    for name in ["sessions", "quota", "costs", "pipeline"] {
+    for name in ["sessions", "quota", "costs", "pipeline", "connection"] {
         assert_eq!(ModData::parse(name).map(ModData::name), Some(name));
     }
     for name in ["secrets", "preferences", "__proto__", "1", ""] {
@@ -89,4 +89,16 @@ fn tells_its_own_runs_only() {
 fn tells_nothing_to_a_mod_that_names_no_pipeline() {
     assert_eq!(pipeline_for_mods(&teams(json!([])), None), Value::Null);
     assert_eq!(pipeline_for_mods(&TeamsState::default(), Some("ticket01")), Value::Null);
+}
+
+/// needs only its keys, and nothing connects on a linked phone
+#[test]
+fn needs_only_its_keys_and_nothing_connects_on_a_linked_phone() {
+    let of = |service, connected, uses: Option<&str>| Mod { connection: Some(service), connected, uses: uses.map(str::to_owned), ..Mod::default() };
+    let said = connection_for_mods(&of(ModService::Jira, true, None), true, 3);
+    assert_eq!(said, json!({ "service": "jira", "connected": true, "problem": null, "through": "keys", "at": "3 " }));
+    assert_eq!(connection_for_mods(&of(ModService::Jira, false, None), true, 0)["problem"], "connect");
+    assert_eq!(connection_for_mods(&of(ModService::Sentry, true, Some("one")), true, 0)["through"], "account");
+    let phone = connection_for_mods(&of(ModService::Jira, true, None), false, 0);
+    assert_eq!((&phone["problem"], &phone["connected"]), (&json!("computer"), &json!(false)));
 }

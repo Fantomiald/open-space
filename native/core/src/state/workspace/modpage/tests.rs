@@ -4,17 +4,19 @@ use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::protocol::{CostReport, Mod, TeamsState, TriggersState};
+use crate::protocol::{CostReport, Mod, ModService, TeamsState, TriggersState};
+use crate::rules::mods::{MAX_MOD_CALL, MOD_ACTED};
 use crate::state::workspace::Notice;
 use crate::state::workspace::testing::{connected, hear, notices};
 use crate::state::{Effects, State};
+use crate::words::t;
 
 const ID: &str = "sales";
 
 fn manifest() -> Mod {
     serde_json::from_value(json!({
         "id": ID, "name": "Sales", "url": "http://sales.localhost:5001/mods/k3y/sales/", "version": 7,
-        "trigger": "trig1", "pipeline": "ticket01",
+        "trigger": "trig1", "pipeline": "ticket01", "opened": true,
     }))
     .unwrap()
 }
@@ -25,6 +27,8 @@ struct Window {
     teams: TeamsState,
     triggers: TriggersState,
     costs: Option<CostReport>,
+    /// how many times the user connected a mod
+    connections: u64,
     now: f64,
     key: u64,
 }
@@ -41,7 +45,7 @@ fn window_on(mod_: Mod) -> Window {
     let mut state = connected();
     let key = state.workspace.pages.open(&mod_);
     let teams = serde_json::from_value(json!({ "teams": [{ "id": "ticket01", "name": "Ticket" }] })).unwrap();
-    Window { state, teams, triggers: triggers(json!([]), true), costs: None, now: 1_000_000.0, key }
+    Window { state, teams, triggers: triggers(json!([]), true), costs: None, connections: 0, now: 1_000_000.0, key }
 }
 
 fn window() -> Window {
@@ -56,7 +60,7 @@ impl Window {
     fn with(&mut self, act: impl FnOnce(&mut Page, &Around, &mut Effects)) -> Effects {
         let mut effects = Effects::default();
         let zone = TimeZone::UTC;
-        let around = Around { store: &self.state.store, teams: &self.teams, triggers: &self.triggers, costs: self.costs.as_ref(), zone: &zone, now: self.now };
+        let around = Around { store: &self.state.store, teams: &self.teams, triggers: &self.triggers, costs: self.costs.as_ref(), connections: self.connections, zone: &zone, now: self.now };
         act(self.state.workspace.pages.get_mut(self.key).unwrap(), &around, &mut effects);
         effects
     }
@@ -70,6 +74,10 @@ impl Window {
     /// What the page is told since last looked at.
     fn told(&mut self) -> Vec<Value> {
         self.state.workspace.pages.get_mut(self.key).unwrap().take_posts()
+    }
+
+    fn wishes(&mut self) -> Vec<Wish> {
+        self.state.workspace.pages.get_mut(self.key).unwrap().take_wishes()
     }
 
     fn server(&mut self, message: Value) -> Effects {
@@ -438,4 +446,207 @@ fn a_closed_page_is_told_nothing_more() {
 #[test]
 fn a_page_is_at_the_address_of_its_version() {
     assert_eq!(window().page().address(), "http://sales.localhost:5001/mods/k3y/sales/?v=7");
+}
+
+// ---- the service it works with
+
+fn with_service(uses: Option<&str>) -> Mod {
+    Mod { connection: Some(ModService::Jira), connected: true, uses: uses.map(str::to_owned), opened: true, ..manifest() }
+}
+
+/// The page calls, and the server is told: the number it knows the call by.
+fn calls(window: &mut Window, call: &str) -> String {
+    let sent = window.says(json!({ "kind": "call", "call": call, "operation": "tickets", "args": { "mine": true } })).send;
+    assert_eq!((sent.len(), &sent[0]["t"], &sent[0]["id"]), (1, &json!("modCall"), &json!(ID)));
+    assert_eq!((&sent[0]["operation"], &sent[0]["args"]), (&json!("tickets"), &json!({ "mine": true })));
+    sent[0]["call"].as_str().expect("a number").to_owned()
+}
+
+fn refused(reason: &str, call: &str) -> Value {
+    json!({ "openSpace": "answer", "call": call, "answer": { "ok": false, "reason": reason, "message": t().mods.call_refused, "value": null, "fields": null } })
+}
+
+/// gives each answer to the call that waits for it, once
+#[test]
+fn each_answer_goes_to_the_call_that_waits_for_it_once() {
+    let mut window = window_on(with_service(Some("one")));
+    let (first, second) = (calls(&mut window, "1"), calls(&mut window, "2"));
+    assert_ne!(first, second);
+    for call in ["1", "another", &second, &second] {
+        window.server(json!({ "t": "modAnswer", "call": call, "answer": { "ok": true, "value": [7] } }));
+    }
+    let told = window.told();
+    assert_eq!((told.len(), &told[0]["openSpace"], &told[0]["call"]), (1, &json!("answer"), &json!("2")));
+    assert_eq!((&told[0]["answer"]["ok"], &told[0]["answer"]["value"]), (&json!(true), &json!([7])));
+    let no = json!({ "ok": false, "reason": "failed", "message": "Pick a type", "fields": [{ "id": "type" }] });
+    window.server(json!({ "t": "modAnswer", "call": first, "answer": no }));
+    let told = window.told();
+    assert_eq!((&told[0]["call"], &told[0]["answer"]["message"], &told[0]["answer"]["fields"][0]["id"]), (&json!("1"), &json!("Pick a type"), &json!("type")));
+}
+
+#[test]
+fn an_answer_reaches_the_page_that_asked_and_none_once_it_is_gone() {
+    let mut window = window_on(with_service(Some("one")));
+    let beside = window.state.workspace.pages.open(&with_service(Some("one")));
+    let asked = calls(&mut window, "1");
+    let answer = |call: &str| json!({ "t": "modAnswer", "call": call, "answer": { "ok": true, "value": 1 } });
+    window.server(answer(&asked));
+    assert_eq!(window.told().len(), 1);
+    assert!(window.state.workspace.pages.get_mut(beside).unwrap().take_posts().is_empty(), "the same mod in another window");
+
+    // loaded again, it is another page
+    let asked = calls(&mut window, "2");
+    window.refresh();
+    window.server(answer(&asked));
+    assert!(window.told().is_empty());
+
+    let asked = calls(&mut window, "3");
+    window.state.workspace.pages.close(window.key);
+    let effects = window.server(answer(&asked));
+    assert!(effects.changes.is_empty() && window.state.workspace.pages.get_mut(beside).unwrap().take_posts().is_empty());
+}
+
+#[test]
+fn a_call_that_may_not_be_made_is_refused_with_its_reason() {
+    let mut window = window_on(with_service(None));
+    let call = |operation: Value, args: Value| json!({ "kind": "call", "call": "1", "operation": operation, "args": args });
+    let long = "a".repeat(65);
+    for operation in [json!("../x"), json!("https://example.com"), json!(""), json!(long), json!(3), Value::Null] {
+        assert!(window.says(call(operation.clone(), json!({}))).send.is_empty(), "{operation}");
+        assert_eq!(window.told(), [refused("failed", "1")]);
+    }
+    let effects = window.says(call(json!("tickets"), json!({ "text": "x".repeat(1024 * 1024) })));
+    assert!(effects.send.is_empty() && window.told() == [refused("failed", "1")], "too large");
+    // counted as JavaScript does: 128 KiB, its braces and its name included
+    let most = |over: usize| json!({ "a": "é".repeat(MAX_MOD_CALL - 8 + over) });
+    assert_eq!(window.says(call(json!("tickets"), most(0))).send.len(), 1);
+    assert!(window.says(call(json!("tickets"), most(1))).send.is_empty());
+    window.told();
+
+    // a call that cannot be answered is none
+    for number in [json!("a b"), json!(1), Value::Null] {
+        assert!(window.says(json!({ "kind": "call", "call": number, "operation": "tickets" })).send.is_empty());
+    }
+    assert!(window.told().is_empty());
+}
+
+#[test]
+fn a_page_calls_for_its_own_mod_only_and_names_no_account() {
+    let mut window = window_on(with_service(Some("one")));
+    let sent = window.says(json!({ "kind": "call", "call": "1", "operation": "tickets", "id": "another", "mod": "another", "connection": "two" })).send;
+    let mut keys: Vec<&String> = sent[0].as_object().unwrap().keys().collect();
+    keys.sort_unstable();
+    assert_eq!((&sent[0]["id"], &sent[0]["args"]), (&json!(ID), &json!({})));
+    assert_eq!(keys, ["args", "call", "id", "operation", "t"]);
+}
+
+#[test]
+fn a_call_the_server_cannot_answer_any_more_is_refused() {
+    let mut window = window_on(with_service(Some("one")));
+    calls(&mut window, "1");
+    window.state.lost();
+    window.tick(1_000_001.0);
+    assert_eq!(window.told(), [refused("failed", "1")], "it may have been done: not said to be disconnected");
+    window.says(json!({ "kind": "call", "call": "2", "operation": "tickets" }));
+    assert_eq!(window.told(), [refused("disconnected", "2")], "it never left");
+
+    // back before the page had its turn: the server that was asked is gone all the same
+    let mut window = window_on(with_service(Some("one")));
+    calls(&mut window, "1");
+    window.state.lost();
+    window.server(json!({ "t": "hello", "sessions": [] }));
+    assert_eq!(window.told(), [refused("failed", "1")]);
+}
+
+#[test]
+fn a_linked_phone_that_may_not_call_is_told_so_and_nothing_is_said() {
+    let mut window = window_on(with_service(Some("one")));
+    window.server(json!({ "t": "deviceScope", "scope": { "messages": [], "preferences": [], "full": false } }));
+    let effects = window.says(json!({ "kind": "call", "call": "1", "operation": "tickets" }));
+    assert!(effects.send.is_empty() && notices(&effects).is_empty());
+    assert_eq!(window.told(), [refused("disconnected", "1")]);
+    window.says(json!({ "kind": "connect" }));
+    window.says(json!({ "kind": "draft-session", "text": "go" }));
+    assert!(window.wishes().is_empty());
+}
+
+#[test]
+fn connect_and_draft_session_are_left_to_the_window() {
+    let mut window = window_on(with_service(None));
+    window.says(json!({ "kind": "connect", "id": "another" }));
+    window.says(json!({ "kind": "draft-session", "text": "  look at PROJ-3 \n" }));
+    assert_eq!(window.wishes(), [Wish::Connect, Wish::Draft("look at PROJ-3".into())]);
+    assert!(window.wishes().is_empty(), "once");
+    window.says(json!({ "kind": "draft-session", "text": "x".repeat(5000) }));
+    assert_eq!(window.wishes(), [Wish::Draft("x".repeat(4000))]);
+    for text in [json!("   "), json!(3), Value::Null] {
+        window.says(json!({ "kind": "draft-session", "text": text }));
+    }
+    let mut alone = self::window();
+    alone.says(json!({ "kind": "connect" }));
+    assert!(window.wishes().is_empty() && alone.wishes().is_empty(), "a mod that works with no service has nothing to connect");
+}
+
+#[test]
+fn watch_connection_says_what_stands_between_the_mod_and_its_service() {
+    let mut window = window_on(with_service(Some("one")));
+    let says = json!({ "kind": "watch", "name": "connection" });
+    window.says(says.clone());
+    let value = json!({ "service": "jira", "connected": true, "problem": null, "through": "account", "at": "0 one" });
+    assert_eq!(window.told(), [json!({ "openSpace": "data", "name": "connection", "value": value })]);
+    let changed = |window: &mut Window| window.with(|page, around, effects| page.changed_data(ModData::Connection, around, effects));
+    changed(&mut window);
+    assert!(window.told().is_empty(), "nothing about it changed");
+
+    // another account, then a key given again: each is a new connection
+    let listed = |more: Value| {
+        let mut one = serde_json::to_value(with_service(None)).unwrap();
+        more.as_object().unwrap().iter().for_each(|(key, value)| one[key] = value.clone());
+        json!({ "t": "mods", "mods": [one] })
+    };
+    window.server(listed(json!({ "uses": "two" })));
+    changed(&mut window);
+    assert_eq!(window.told()[0]["value"]["at"], "0 two");
+    window.connections = 1;
+    changed(&mut window);
+    assert_eq!(window.told()[0]["value"]["at"], "1 two");
+    window.server(listed(json!({ "connected": false })));
+    changed(&mut window);
+    let told = window.told();
+    assert_eq!((&told[0]["value"]["connected"], &told[0]["value"]["problem"]), (&json!(false), &json!("connect")));
+}
+
+#[test]
+fn an_agent_that_acted_through_the_mod_has_its_pages_refresh() {
+    let mut window = window_on(with_service(Some("one")));
+    window.server(json!({ "t": "modStore", "id": ID, "name": MOD_ACTED, "value": 5 }));
+    assert_eq!(window.told(), [json!({ "openSpace": "store", "name": MOD_ACTED, "value": 5 })]);
+    assert!(crate::ahead::page("public/mod-kit/kit.js").contains(&format!("'{MOD_ACTED}'")), "the name the kit waits for");
+}
+
+#[test]
+fn every_message_of_the_kit_of_main_is_known() {
+    let kit = crate::ahead::page("public/mod-kit/kit.js");
+    let kinds: std::collections::BTreeSet<&str> = kit.split("say({ kind: '").skip(1).filter_map(|rest| rest.split('\'').next()).collect();
+    assert!(kinds.contains("call") && kinds.contains("draft-session") && kinds.len() > 12, "{kinds:?}");
+    for kind in kinds {
+        let message = json!({ "openSpace": kind, "name": "sessions", "value": 1, "height": 2, "task": "t", "text": "t", "call": "1", "operation": "o" });
+        assert!(modview::heard(&message.to_string()).is_some(), "{kind}");
+    }
+}
+
+#[test]
+fn a_mod_opened_for_the_first_time_is_said_to_be_seen_once() {
+    let mut window = window_on(Mod { opened: false, ..manifest() });
+    let see = |window: &mut Window| window.with(|page, around, effects| page.see(around.store, effects)).send;
+    assert_eq!(see(&mut window), [json!({ "t": "modSeen", "id": ID })]);
+    // a server that keeps listing it as before is not told again each time
+    assert!(see(&mut window).is_empty());
+    let listed = |mod_: &Mod| json!({ "t": "mods", "mods": [mod_] });
+    window.server(listed(&Mod { opened: true, ..manifest() }));
+    assert!(see(&mut window).is_empty());
+    window.server(listed(&Mod { opened: true, unread: true, ..manifest() }));
+    assert_eq!(see(&mut window).len(), 1);
+    let mut made = window_on(Mod { draft: true, opened: false, ..manifest() });
+    assert!(see(&mut made).is_empty(), "one being made is not opened yet");
 }

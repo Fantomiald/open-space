@@ -9,6 +9,7 @@
 use serde_json::{Value, json};
 
 use crate::protocol::{Preferences, Session};
+use crate::rules::mods::is_mod_call_name;
 pub use crate::rules::usage::model_name;
 
 /// What a mod may ask Atrium for (`OpenSpace.watch` in the kit), and no more.
@@ -18,11 +19,12 @@ pub enum ModData {
     Quota,
     Costs,
     Pipeline,
+    Connection,
 }
 
 impl ModData {
     pub fn parse(name: &str) -> Option<Self> {
-        [Self::Sessions, Self::Quota, Self::Costs, Self::Pipeline].into_iter().find(|data| data.name() == name)
+        [Self::Sessions, Self::Quota, Self::Costs, Self::Pipeline, Self::Connection].into_iter().find(|data| data.name() == name)
     }
 
     pub fn name(self) -> &'static str {
@@ -31,6 +33,7 @@ impl ModData {
             Self::Quota => "quota",
             Self::Costs => "costs",
             Self::Pipeline => "pipeline",
+            Self::Connection => "connection",
         }
     }
 }
@@ -48,6 +51,16 @@ pub enum Said {
     RunTrigger,
     /// on this task
     LaunchPipeline(String),
+    /// the dialog that connects its mod to the service
+    Connect,
+    /// its service asked for `operation`, none for one that cannot be named so; `call` is its own number for the answer
+    Call {
+        call: String,
+        operation: Option<String>,
+        args: Value,
+    },
+    /// a new session with these words in its field
+    DraftSession(String),
     Env,
     StoreGet(String),
     StoreSet(String, Value),
@@ -78,6 +91,13 @@ pub fn heard(message: &str) -> Option<Said> {
         "escape" => Said::Escape,
         "run-trigger" => Said::RunTrigger,
         "launch-pipeline" => Said::LaunchPipeline(message["task"].as_str()?.to_owned()),
+        "connect" => Said::Connect,
+        "call" => {
+            let name = |of: &str| message[of].as_str().filter(|name| is_mod_call_name(name)).map(str::to_owned);
+            let args = Some(&message["args"]).filter(|args| args.is_object()).cloned();
+            Said::Call { call: name("call")?, operation: name("operation"), args: args.unwrap_or_else(|| json!({})) }
+        }
+        "draft-session" => Said::DraftSession(message["text"].as_str()?.to_owned()),
         "env" => Said::Env,
         "store-get" => Said::StoreGet(store_name(&message["name"])?),
         "store-set" => Said::StoreSet(store_name(&message["name"])?, message.get("value")?.clone()),
