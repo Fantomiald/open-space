@@ -674,6 +674,10 @@ impl Pages {
         self.of(id).opened = Instant::now().checked_sub(PATIENCE * 2);
     }
 
+    pub(super) fn shrunk(&mut self, id: &str) -> Option<f32> {
+        self.of(id).shrunk
+    }
+
     pub(super) fn awaits(&mut self, id: &str) -> bool {
         self.of(id).awaited
     }

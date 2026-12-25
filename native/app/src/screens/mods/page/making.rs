@@ -113,7 +113,7 @@ pub(super) fn card(app: &Atrium, of: &Mod, made: Made, usual: Option<f64>, now: 
     let card = if narrow {
         col().child(shot.w_full().h(SHOT_OVER)).child(edge.w_full().h(1.0)).child(body.w_full())
     } else {
-        row().items_stretch().child(shot.w(SHOT.0 - 2.0).min_h(SHOT.1 - 2.0).shrink_by(0.0)).child(edge.w(1.0)).child(body.grow(1.0))
+        row().items_stretch().child(shot.w(SHOT.0 - 1.0).min_h(SHOT.1).shrink_by(0.0)).child(edge.w(1.0)).child(body.grow(1.0))
     };
     let card = card.key(key).w_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.tint_3).fill(c.node).role("listitem");
     looks_elsewhere(card, &of.id)

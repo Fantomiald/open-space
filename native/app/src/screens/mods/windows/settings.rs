@@ -203,7 +203,7 @@ pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
 
     let paces = PACES.iter().map(|pace| {
         let said = (words.pace)(*pace as f64);
-        let body = choice(format!("mod-set-pace-{pace}"), &said, *pace == form.refresh, true).grow(1.0).flex_basis(54.0).min_w(54.0);
+        let body = choice(format!("mod-set-pace-{pace}"), &said, *pace == form.refresh, true).grow(1.0).flex_basis(60.0).min_w(60.0);
         headless::RadioItem::new(pace.to_string(), said).visual(body)
     });
     let group = headless::RadioGroup::new("mod-set-paces").label(words.refresh_label).selected_opt(PACES.iter().position(|pace| *pace == form.refresh)).items(paces);

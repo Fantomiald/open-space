@@ -559,6 +559,20 @@ fn a_new_version_loads_the_page_again_and_the_same_one_does_not() {
     assert_ne!(load(&bench), first);
 }
 
+#[test]
+fn the_page_of_a_mod_being_made_is_drawn_as_small_as_its_card() {
+    let making = json!({ "draft": true, "width": 606, "addedAt": 1.0, "making": { "request": "A draft", "at": 1.0, "written": true } });
+    let mut bench = Bench::sized((1500.0, 900.0), json!([a_mod("draft", making)]));
+    let writer = json!({ "id": "w", "name": "Writer", "title": null, "state": "work", "cwd": "/mods/draft" });
+    bench.hears(&json!({ "t": "session", "session": writer }));
+    bench.act(|desk| desk.open_addons(Some(AddonsPage::Mods)));
+    assert_eq!(bench.rt.state.mod_windows.pages.shrunk("draft"), Some(0.5));
+    // it asks nothing of the user, who only looks at it
+    bench.rt.state.mod_windows.pages.pretend("draft", Heard::Said(json!({ "openSpace": "run-trigger" }).to_string()));
+    bench.draw();
+    assert!(!bench.drawn("mod-ask-dialog"));
+}
+
 // ---- its settings
 
 fn with_settings() -> Bench {

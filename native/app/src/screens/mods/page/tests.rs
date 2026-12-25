@@ -324,7 +324,7 @@ fn a_page_written_already_is_shown_small_and_only_looked_at() {
     let making = json!({ "request": "My sales", "at": clock(), "written": true });
     desk.mods(&[made("sales", "My sales", 0.0, &json!({ "making": making }))]);
     let [_, _, width, height] = desk.rect("mod-page-sales");
-    assert_eq!((width.round(), height.round()), (302.0, 182.0), "the frame of the card, its edge aside");
+    assert_eq!((width.round(), height.round()), (303.0, 184.0), "the frame of the card");
     let tree = desk.rt.accessibility_json().to_string();
     assert!(!tree.contains("mod-page-sales"), "nothing there for the keyboard nor a screen reader");
 }
