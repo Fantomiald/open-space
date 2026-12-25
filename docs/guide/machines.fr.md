@@ -135,7 +135,7 @@ La commande répond dans la langue de ta session SSH (sa variable `LANG`) : en f
 
 Elle affiche une adresse, valable 2 minutes et une seule fois.
 
-Là où les écrans d'Atrium disent `npm run machine`, c'est de cette commande qu'il s'agit. Dans un clone du code, `npm run machine -- on` fait la même chose. Un `PORT` ou un `OFFICE_DIR` fixé dans le service doit être donné à la commande aussi.
+Dans un clone du code, `npm run machine -- on` fait la même chose que `atrium-server machine on`. Un `PORT` ou un `OFFICE_DIR` fixé dans le service doit être donné à la commande aussi.
 
 1. Sur ton ordinateur, ouvre **Réglages › Machines**, colle l'adresse et choisis **Lier**.
 2. Les deux côtés affichent 6 chiffres. Vérifie qu'ils sont identiques.

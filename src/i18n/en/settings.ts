@@ -151,7 +151,7 @@ export const settings: Dictionary['settings'] = {
   },
   machines: {
     add: 'Add a machine',
-    how: 'On the other computer, get its address with “Link a computer” in Settings > Devices, or with npm run machine -- link, and paste it here.',
+    how: 'On the other computer, get its address with “Link a computer” in Settings > Devices, or without a screen with ~/atrium/current/atrium-server machine link (from a clone of the sources: npm run machine -- link), and paste it here.',
     link: 'Link',
     reaching: 'Reaching the machine…',
     compare: 'Check that the machine shows the same code, then allow it there:',
@@ -179,7 +179,7 @@ export const settings: Dictionary['settings'] = {
     save: 'Save',
     remove: 'Remove',
     removeAsk: (name: string) => `Remove ${name}? Its sessions leave this list, and go on over there.`,
-    revokeThere: (name: string) => `${name} cannot be told now: revoke this computer there too (in its Settings > Devices, or with npm run machine -- revoke).`,
+    revokeThere: (name: string) => `${name} cannot be told now: revoke this computer there too, in its Settings > Devices, or with ~/atrium/current/atrium-server machine list, then machine revoke followed by this computer’s name (from a clone of the sources: npm run machine -- list).`,
   },
   prefs: {
     open: 'Open',

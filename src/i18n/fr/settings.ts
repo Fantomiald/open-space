@@ -153,7 +153,7 @@ export const settings = {
   },
   machines: {
     add: 'Ajouter une machine',
-    how: 'Sur l’autre ordinateur, obtiens son adresse avec « Lier un ordinateur » dans Réglages > Appareils, ou avec npm run machine -- link, et colle-la ici.',
+    how: 'Sur l’autre ordinateur, obtiens son adresse avec « Lier un ordinateur » dans Réglages > Appareils, ou sans écran avec ~/atrium/current/atrium-server machine link (depuis un clone du code : npm run machine -- link), et colle-la ici.',
     link: 'Lier',
     reaching: 'Connexion à la machine…',
     compare: 'Vérifie que la machine affiche le même code, puis autorise-le là-bas:',
@@ -181,7 +181,7 @@ export const settings = {
     save: 'Enregistrer',
     remove: 'Retirer',
     removeAsk: (name: string) => `Retirer ${name} ? Ses sessions quittent cette liste, et continuent là-bas.`,
-    revokeThere: (name: string) => `${name} ne peut pas être prévenue maintenant: révoque aussi cet ordinateur là-bas (dans ses Réglages > Appareils, ou avec npm run machine -- revoke).`,
+    revokeThere: (name: string) => `${name} ne peut pas être prévenue maintenant: révoque aussi cet ordinateur là-bas, dans ses Réglages > Appareils, ou avec ~/atrium/current/atrium-server machine list, puis machine revoke suivi du nom de cet ordinateur (depuis un clone du code : npm run machine -- list).`,
   },
   prefs: {
     open: 'Ouvrir',

@@ -135,7 +135,7 @@ It answers in the language of your SSH session (its `LANG`): French if it is Fre
 
 It prints an address, good for 2 minutes and only once.
 
-Where Atrium's screens say `npm run machine`, this is the command meant. In a clone of the sources, `npm run machine -- on` does the same. A `PORT` or an `OFFICE_DIR` set in the service must be given to the command too.
+In a clone of the sources, `npm run machine -- on` does the same as `atrium-server machine on`. A `PORT` or an `OFFICE_DIR` set in the service must be given to the command too.
 
 1. On your computer, open **Settings › Machines**, paste the address and choose **Link**.
 2. Both sides show 6 digits. Check that they are the same.

@@ -229,8 +229,8 @@ export const common = {
   },
   notices: {
     connecting: 'Connexion au serveur…',
-    stopped: 'Serveur arrêté: lance « npm start » dans le dossier office. Cette page se reconnecte automatiquement.',
-    unpaired: 'Ce navigateur n’est pas encore autorisé: ouvre le lien « Autoriser un navigateur » affiché dans le terminal (npm start l’ouvre automatiquement si aucun onglet n’est connecté).',
+    stopped: 'Serveur arrêté: relance-le avec ~/atrium/current/atrium-server ou son service (depuis un clone du code : npm start). Cette page se reconnecte automatiquement.',
+    unpaired: 'Ce navigateur n’est pas encore autorisé: ouvre le lien « Autoriser un navigateur » affiché par le serveur, dans son terminal ou dans le journal de son service. Lancé avec atrium-server --open (ou npm start depuis un clone), il s’ouvre tout seul si aucun onglet n’est connecté.',
     unreachablePhone: 'Ordinateur injoignable: vérifie qu’il est allumé, qu’Atrium tourne et que Tailscale est connecté des deux côtés.',
     unpairedPhone: 'Ce téléphone n’est pas encore lié: sur ton ordinateur, ouvre Réglages > Appareils et scanne le code avec lui.',
     claudeMissing: 'Aucun agent prêt sur cet ordinateur: installe Claude Code, Codex ou un autre agent pour lancer des sessions.',

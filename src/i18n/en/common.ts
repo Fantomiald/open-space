@@ -230,10 +230,10 @@ export const common: Dictionary['common'] = {
   },
   notices: {
     connecting: 'Connecting to the server…',
-    stopped: 'Server stopped: run “npm start” in the office folder. This page reconnects automatically.',
+    stopped: 'Server stopped: start it again with ~/atrium/current/atrium-server or its service (from a clone of the sources: npm start). This page reconnects automatically.',
     unreachablePhone: 'Computer out of reach: check that it’s on, that Atrium is running and that Tailscale is connected on both sides.',
     unpairedPhone: 'This phone isn’t linked yet: on your computer, open Settings > Devices and scan the code with it.',
-    unpaired: 'This browser isn’t authorized yet: open the browser authorization link shown in the terminal (npm start opens it automatically when no tab is connected).',
+    unpaired: 'This browser isn’t authorized yet: open the browser authorization link printed by the server, in its terminal or in its service’s log. Started with atrium-server --open (or npm start from a clone), it opens by itself when no tab is connected.',
     claudeMissing: 'No agent ready on this computer: install Claude Code, Codex or another agent to start sessions.',
     claudeMissingAgents: (names: string) => `Claude Code can’t be found on this computer: sessions run on ${names}. What needs Claude Code (its accounts, usage and tags) stays off.`,
     notConnected: 'Not connected to the server: try again in a moment.',
