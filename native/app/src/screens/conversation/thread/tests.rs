@@ -763,7 +763,7 @@ fn only_web_links_open() {
 }
 
 #[test]
-fn a_page_with_a_copy_opens_beside_the_conversation_and_in_the_browser_with_the_modifier() {
+fn a_page_opens_beside_the_conversation_and_in_the_browser_with_the_modifier() {
     let url = "https://claude.ai/artifact/abc";
     let other = "https://claude.ai/artifact/def";
     let mut rt = window(vec![
@@ -786,7 +786,8 @@ fn a_page_with_a_copy_opens_beside_the_conversation_and_in_the_browser_with_the_
         assert_eq!(press(&mut rt, place, true), [url], "{place}");
         assert_eq!(beside(&rt), None, "{place}");
     }
-    assert_eq!(press(&mut rt, "row-2", false), [other], "no copy of that one");
+    assert!(press(&mut rt, "row-2", false).is_empty(), "without a copy too");
+    assert_eq!(beside(&rt).as_deref(), Some(other));
     assert!(press(&mut rt, "row-1", false).is_empty());
     assert_eq!(beside(&rt).as_deref(), Some(url));
     rt.update(|app, tx| app.act(tx, |desk| desk.show_page("a", other)));

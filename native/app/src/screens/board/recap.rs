@@ -21,6 +21,7 @@ use rune_kit::headless;
 
 use super::dialog;
 use crate::kit::{Button, Field, Tone, digits, frames, icon_button, ring};
+use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::shared::marks::{can, pull_request_mark, status_pin};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
@@ -134,7 +135,13 @@ fn writing(app: &Atrium, tx: &Tx) -> bool {
     !(tx.focused() == Some("message") && empty)
 }
 
+/// The user marks a session as read. One marked as unread is so for the server too, which says when it no longer is.
 fn seen(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    if let Some(session) = app.state.sessions().iter().find(|session| session.id == id && session.unread) {
+        let seen = ClientMessage::Seen { session_id: id.to_owned(), seq: session.last_seq };
+        app.act(tx, |desk| desk.send(&seen));
+        return;
+    }
     let effects = app.state.mark_seen(id, true);
     app.apply(effects, tx);
 }
@@ -290,7 +297,7 @@ pub fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let head = row().w_full().h(48.0).pl(16.0).pr(10.0).gap(10.0).items_center().radius(sizes::RADIUS_LG).fill(c.head).border(1.0, c.border);
     let head = head.child(title).child(span).child(el().grow(1.0)).child(leave);
     let narrow = page.width <= NARROW;
-    let body = if recap_empty(&recap) { page.nothing(recap.quiet_triggers) } else { page.cards(&recap, narrow) };
+    let body = if recap_empty(&recap) { page.nothing(recap.quiet_triggers, cx) } else { page.cards(&recap, narrow) };
     let whole = col().key("recap").role("region").label(words.title).w_full().gap(sizes::GAP).child(head).child(body);
     let whole = if narrow {
         col().key("recap-scroll").w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).scroll(ScrollSpec::default()).child(whole.min_h_frac(1.0))
@@ -306,10 +313,10 @@ impl Page<'_> {
         col().w_full().min_w(0.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border)
     }
 
-    fn nothing(&self, quiet: usize) -> El {
+    fn nothing(&self, quiet: usize, cx: &mut Cx<Atrium>) -> El {
         let words = &t().recap;
         let said = if quiet > 0 { format!("{} {}.", words.empty_text, (words.quiet)(quiet as f64)) } else { words.empty_text.to_owned() };
-        self.surface().grow(1.0).center().padding(24.0).child(frames::empty(icons::check(), words.empty, Some(&said), self.theme))
+        self.surface().grow(1.0).center().padding(24.0).child(empty_in_halo(self.app, "recap-none", icons::check(), words.empty, Some(&said), false, cx))
     }
 
     fn cards(&self, recap: &recap::Recap, narrow: bool) -> El {

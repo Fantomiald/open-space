@@ -1,4 +1,4 @@
-//! The pages a session published on claude.ai, and those of links pasted here: `src/command/PagesView.tsx`. A page is
+//! The pages a session published on claude.ai, and those of links kept from before: `src/command/PagesView.tsx`. A page is
 //! live, signed in with one of the user's accounts (`live`), in the web view of `desktop::claude_pages`; Atrium's copy of
 //! it (`copy`) shows while it loads, and where there is no web view.
 
@@ -9,13 +9,14 @@ use atrium_core::help::links::is_safe_url;
 use atrium_core::protocol::AccountInfo;
 use atrium_core::state::thread::feed::{PublishedPage, claude_page_links, published_pages};
 use atrium_core::words::t;
-use rune::{Align, Cursor, Cx, El, Key, Mods, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune::{Align, Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::Placement;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::kit::frames::line;
-use crate::kit::{Button, Field, icon_button};
+use crate::kit::frames::{line, view_bar};
+use crate::kit::{Button, icon_button};
 use crate::screens::accounts::claude;
+use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::theme::sizes;
 use crate::{Atrium, MAIN, Panel, Place, icons};
@@ -30,7 +31,6 @@ use copy::Copy;
 use live::{Live, PROBE, Seen, Who};
 use web::At;
 
-const MAX_LINKS: usize = 12;
 const TITLES: &str = "pageTitles";
 const ACCOUNTS: &str = "pageAccounts";
 
@@ -42,9 +42,6 @@ type Seat = (String, String);
 struct View {
     /// the drawing of its window that had it last
     drawn: u64,
-    link: TextEdit,
-    pasting: bool,
-    wrong: bool,
     live: Option<Live>,
     copy: Option<Copy>,
     /// the page cannot be shown: why
@@ -102,7 +99,7 @@ fn links_key(id: &str) -> String {
     format!("claudeLinks:{id}")
 }
 
-/// The links pasted in the panel of a session.
+/// The links that were pasted in the panel of a session.
 fn links(app: &Atrium, id: &str) -> Vec<String> {
     let kept = app.state.desk.kept(&links_key(id)).and_then(Value::as_array);
     let urls = kept.into_iter().flatten().filter_map(|link| link["url"].as_str());
@@ -110,29 +107,23 @@ fn links(app: &Atrium, id: &str) -> Vec<String> {
     urls.filter(|url| claude_page_links(url).first() == Some(url)).map(str::to_owned).collect()
 }
 
-fn keep_links(app: &mut Atrium, id: &str, links: &[String], tx: &mut Tx) {
-    let links = links.iter().map(|url| json!({ "url": url, "title": "", "copy": null })).collect();
-    app.act(tx, |desk| desk.keep(&links_key(id), Value::Array(links)));
-}
-
-/// The pages the session published, then the links pasted here.
-fn listed(app: &Atrium, id: &str) -> (Vec<PublishedPage>, usize) {
+/// The pages the session published, then the links kept from when they were pasted here.
+fn listed(app: &Atrium, id: &str) -> Vec<PublishedPage> {
     let mut pages = published_pages(app.state.items(id), id);
-    let own = pages.len();
     for url in links(app, id) {
         if !pages.iter().any(|page| page.url == url) {
             pages.push(PublishedPage { url, title: String::new(), copy: None });
         }
     }
-    (pages, own)
+    pages
 }
 
-/// The one shown: the last one asked for, else the first; and whether it is a pasted link.
-fn shown(app: &Atrium, id: &str) -> Option<(PublishedPage, bool)> {
-    let (mut pages, own) = listed(app, id);
+/// The one shown: the last one asked for, else the first.
+fn shown(app: &Atrium, id: &str) -> Option<PublishedPage> {
+    let mut pages = listed(app, id);
     let asked = app.state.desk.ui().pages.get(id);
     let at = pages.iter().position(|page| Some(&page.url) == asked).unwrap_or(0);
-    (at < pages.len()).then(|| (pages.swap_remove(at), at >= own))
+    (at < pages.len()).then(|| pages.swap_remove(at))
 }
 
 /// A page's title: its own, else the one its page showed last, else the end of its address.
@@ -178,14 +169,14 @@ fn panel_of(id: &str) -> String {
     format!("pages-{id}")
 }
 
-/// A link of the conversation of a session, as `Detail.tsx` takes it: a page it published, of which Atrium kept a copy,
-/// opens beside the conversation; any other, and any with the shortcut key held, opens in the browser.
+/// A link of the conversation of a session, as `useClaudePageLinks.ts` takes it: a claude.ai page of the conversation opens
+/// beside it; any other link, and any with the shortcut key held, opens in the browser.
 pub fn open_link(app: &mut Atrium, id: &str, url: &str, tx: &mut Tx) {
     if !is_safe_url(url) {
         return;
     }
     let page = claude_page_links(url).first().copied().filter(|_| !tx.mods().cmd && !tx.mods().ctrl);
-    match page.filter(|page| published_pages(app.state.items(id), id).iter().any(|known| known.url == *page && known.copy.is_some())) {
+    match page.filter(|page| listed(app, id).iter().any(|known| known.url == *page)) {
         Some(page) => app.act(tx, |desk| desk.show_page(id, page)),
         // refused by the system: the link stays where it is
         None => drop(tx.open_url(url)),
@@ -224,7 +215,7 @@ impl Place for Pages {
 /// Asks the pages of a panel what they show, and does what they answer.
 fn follow(app: &mut Atrium, seat: &Seat, view: &mut View, now: f64, tx: &mut Tx) -> bool {
     let id = &seat.1;
-    let Some((page, _)) = shown(app, id) else { return view.copy.take().is_some() };
+    let Some(page) = shown(app, id) else { return view.copy.take().is_some() };
     let all = accounts(app, id);
     let panel = panel_of(id);
     let mut changed = false;
@@ -270,34 +261,10 @@ fn follow(app: &mut Atrium, seat: &Seat, view: &mut View, now: f64, tx: &mut Tx)
     changed
 }
 
-fn paste(app: &mut Atrium, seat: &Seat, tx: &mut Tx) {
-    let id = &seat.1;
-    let Some(view) = app.pages.view(seat) else { return };
-    let Some(url) = claude_page_links(view.link.text.trim()).first().map(|url| (*url).to_owned()) else {
-        view.wrong = true;
-        return;
-    };
-    if !listed(app, id).0.iter().any(|page| page.url == url) {
-        let mut all = links(app, id);
-        all.insert(0, url.clone());
-        all.truncate(MAX_LINKS);
-        keep_links(app, id, &all, tx);
-    }
-    app.act(tx, |desk| desk.show_page(id, &url));
-    leave_field(app, seat, tx);
-}
-
-fn leave_field(app: &mut Atrium, seat: &Seat, tx: &mut Tx) {
-    if let Some(view) = app.pages.view(seat) {
-        (view.pasting, view.wrong, view.link) = (false, false, TextEdit::default());
-    }
-    tx.focus_when_shown(format!("pages-{}-paste", seat.1), false);
-}
-
 /// Shows the page again from the start: in the app first when it had opened in the browser.
 fn reload(app: &mut Atrium, seat: &Seat, tx: &mut Tx) {
     let id = &seat.1;
-    let Some((page, _)) = shown(app, id) else { return };
+    let Some(page) = shown(app, id) else { return };
     app.pages.broken.get_mut().remove(&(id.clone(), page.url.clone()));
     let panel = panel_of(id);
     for who in accounts(app, id) {
@@ -327,8 +294,11 @@ impl Panel for Pages {
         let view = views.entry(seat.clone()).or_default();
         view.drawn = app.pages.drawn.borrow().get(&seat.0).copied().unwrap_or(0);
         let body = match &page {
-            None => note(app, words.empty).grow(1.0).min_h(0.0).fill(theme.colors.glass_tint),
-            Some((page, _)) => {
+            None => {
+                let empty = empty_in_halo(app, &format!("pages-{id}-none"), icons::pages(), words.empty_title, Some(words.empty), false, cx);
+                col().w_full().grow(1.0).min_h(0.0).items_center().justify_center().padding(16.0).child(empty)
+            }
+            Some(page) => {
                 if view.live.as_ref().is_none_or(|live| live.url != page.url) {
                     left(&app.pages, id, view);
                     view.live = Some(Live::new(&page.url, &first_account(app, id, &page.url, &all)));
@@ -337,10 +307,6 @@ impl Panel for Pages {
                 screen(app, &seat, view, page, &all, cx)
             }
         };
-        let wrong = view.wrong.then(|| {
-            let said = text(words.wrong_link).font(sizes::SMALL).color(theme.colors.error).wrap().role("alert");
-            row().w_full().px(12.0).py(4.0).child(said)
-        });
         col()
             .key(panel_of(id))
             .role("region")
@@ -349,28 +315,18 @@ impl Panel for Pages {
             .h_full()
             .grow(1.0)
             .min_h(0.0)
-            .child(row().w_full().h(40.0).pl(12.0).pr(8.0).gap(4.0).items_center().children(head(app, &seat, view, page.as_ref(), &all, cx)))
-            .child(line(theme))
-            .children(wrong)
+            .child(view_bar(head(app, &seat, view, page.as_ref(), &all, cx), theme))
             .child(body)
     }
 }
 
-fn head(app: &Atrium, seat: &Seat, view: &View, page: Option<&(PublishedPage, bool)>, all: &[Who], cx: &mut Cx<Atrium>) -> Vec<El> {
+fn head(app: &Atrium, seat: &Seat, view: &View, page: Option<&PublishedPage>, all: &[Who], cx: &mut Cx<Atrium>) -> Vec<El> {
     let (theme, words) = (&app.look.theme, &t().session.pages);
     let id = &seat.1;
-    let Some((page, pasted)) = page.filter(|_| !view.pasting) else {
-        let mut inside = vec![field(app, seat, view, page.is_some())];
-        if let Some((page, _)) = page {
-            inside.extend(account_picker(app, seat, view, all, cx));
-            inside.push(reload_button(app, seat));
-            inside.push(there(app, id, &page.url));
-        }
-        return inside;
-    };
+    let Some(page) = page else { return vec![] };
     let title = title_of(app, page);
     let name = text(title.clone()).key("title").font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(theme.colors.text).truncate().min_w(0.0).shrink();
-    let several = listed(app, id).0.len() > 1;
+    let several = listed(app, id).len() > 1;
     let pages = picker(app, format!("{}: {title}", words.pick), page.url.clone(), vec![name], several).grow(1.0);
     let pages = if several {
         let id = id.clone();
@@ -380,22 +336,6 @@ fn head(app: &Atrium, seat: &Seat, view: &View, page: Option<&(PublishedPage, bo
     };
     let mut inside = vec![pages];
     inside.extend(account_picker(app, seat, view, all, cx));
-    let at = seat.clone();
-    let add = icon_button(format!("pages-{id}-paste"), words.paste, icons::plus()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
-        if let Some(view) = app.pages.view(&at) {
-            view.pasting = true;
-        }
-        tx.focus_when_shown(format!("pages-{}-link", at.1), true);
-    });
-    inside.push(add.build(theme));
-    if *pasted {
-        let (at, url) = (seat.clone(), page.url.clone());
-        let forget = icon_button(format!("pages-{id}-forget"), words.forget, icons::close()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
-            let left: Vec<String> = links(app, &at.1).into_iter().filter(|link| *link != url).collect();
-            keep_links(app, &at.1, &left, tx);
-        });
-        inside.push(forget.build(theme));
-    }
     inside.push(reload_button(app, seat));
     inside.push(there(app, id, &page.url));
     inside
@@ -418,28 +358,6 @@ fn there(app: &Atrium, id: &str, url: &str) -> El {
     button.build(&app.look.theme).role("link")
 }
 
-fn field(app: &Atrium, seat: &Seat, view: &View, back: bool) -> El {
-    let words = &t().session.pages;
-    let (kept, typed, sent, left) = (seat.clone(), seat.clone(), seat.clone(), seat.clone());
-    let field = Field::new(format!("pages-{}-link", seat.1), words.paste, &view.link)
-        .placeholder(words.paste_placeholder)
-        .on_edit(move |app: &mut Atrium| &mut app.pages.views.get_mut().entry(kept.clone()).or_default().link)
-        .on_change(move |app: &mut Atrium, _: &mut Tx| {
-            if let Some(view) = app.pages.view(&typed) {
-                view.wrong = false;
-            }
-        })
-        .on_submit(move |app: &mut Atrium, tx| paste(app, &sent, tx))
-        .on_key(move |app: &mut Atrium, event, tx| {
-            let leaves = back && event.key == Key::Escape && event.mods == Mods::NONE;
-            if leaves {
-                leave_field(app, &left, tx);
-            }
-            leaves
-        });
-    row().grow(1.0).min_w(96.0).child(field.build(&app.look.theme))
-}
-
 /// A choice shown as its text with a chevron; alone, its text only.
 fn picker(app: &Atrium, name: String, help: String, inside: Vec<El>, several: bool) -> El {
     let c = &app.look.theme.colors;
@@ -452,8 +370,8 @@ fn picker(app: &Atrium, name: String, help: String, inside: Vec<El>, several: bo
 }
 
 fn page_menu(app: &Atrium, id: &str) -> MenuItems {
-    let current = shown(app, id).map(|(page, _)| page.url);
-    listed(app, id).0.into_iter().enumerate().fold(MenuItems::new(t().session.pages.pick).max_width(420.0).placement(Placement::BottomStart), |menu, (at, page)| {
+    let current = shown(app, id).map(|page| page.url);
+    listed(app, id).into_iter().enumerate().fold(MenuItems::new(t().session.pages.pick).max_width(420.0).placement(Placement::BottomStart), |menu, (at, page)| {
         let (id, url) = (id.to_owned(), page.url.clone());
         let pick = move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.show_page(&id, &url));
         menu.item(Item::new(title_of(app, &page)).key(format!("page-{at}")).radio(Some(&page.url) == current.as_ref()).on_select(pick))
@@ -539,7 +457,7 @@ fn screen(app: &Atrium, seat: &Seat, view: &mut View, page: &PublishedPage, all:
         layers.insert(0, copy.view(format!("pages-{id}-copy"), &title_of(app, page), seat));
     }
     let stage = el().key("stage").w_full().grow(1.0).min_h(0.0).clip_corners([0.0; 4]).children(layers);
-    col().w_full().grow(1.0).min_h(0.0).fill(theme.colors.glass_tint).children(said).child(stage).children(caption)
+    col().w_full().grow(1.0).min_h(0.0).children(said).child(stage).children(caption)
 }
 
 /// The page over the whole screen, or a single point of it: there, working, and seen by nobody.

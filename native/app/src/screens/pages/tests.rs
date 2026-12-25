@@ -146,25 +146,12 @@ fn done() -> Vec<String> {
 }
 
 #[test]
-fn a_session_without_a_page_says_so_and_takes_a_link() {
-    let mut bench = Bench::new(&[]);
+fn a_session_without_a_page_says_so_in_a_halo_with_nothing_to_press() {
+    let bench = Bench::new(&[]);
     let words = &t().session.pages;
-    assert!(bench.says(words.empty) && bench.says(words.paste));
-    bench.click("pages-s-link");
-    bench.types("https://example.com/x");
-    bench.key(Key::Enter);
-    assert!(bench.says(words.wrong_link));
-    bench.types(" ");
-    assert!(!bench.says(words.wrong_link), "what is typed again is not wrong yet");
-    // the link is taken out of what was pasted
-    bench.types(&format!("see {A}?x=1"));
-    bench.key(Key::Enter);
-    assert_eq!(bench.shown(), Some(A));
-    assert_eq!(bench.kept("claudeLinks:s"), json!([{ "url": A, "title": "", "copy": null }]));
-    assert!(bench.says("claude.ai/…/aaaaaaaa") && bench.seen(ME));
-    bench.click("pages-s-forget");
-    assert_eq!(bench.kept("claudeLinks:s"), json!([]));
-    assert!(bench.says(words.empty));
+    assert!(bench.says(words.empty_title) && bench.says(words.empty));
+    assert!(bench.rt.presented("pages-s-none-halo").is_some());
+    assert!(!bench.says("\"button\"") && !bench.says("text-input"), "{}", bench.tree());
 }
 
 #[test]
@@ -179,13 +166,14 @@ fn the_last_page_shows_and_another_is_picked_from_the_list() {
 }
 
 #[test]
-fn escape_leaves_the_field_and_keeps_the_page() {
-    let mut bench = Bench::new(&[published(A, "First")]);
-    bench.click("pages-s-paste");
-    assert!(!bench.says("First"));
-    bench.types("nothing");
-    bench.key(Key::Escape);
-    assert!(bench.says("First") && bench.kept("claudeLinks:s").is_null());
+fn a_link_of_the_conversation_opens_beside_it_and_one_nobody_wrote_there_in_the_browser() {
+    let mut bench = Bench::new(&[linked(A)]);
+    for (url, beside) in [(A, true), (B, false), ("https://example.com/", false)] {
+        bench.rt.update(|app, tx| super::open_link(app, "s", url, tx));
+        bench.draw();
+        let opened: Vec<String> = bench.rt.take_url_requests().iter().map(|url| url.as_str().to_owned()).collect();
+        assert_eq!((opened.is_empty(), bench.shown()), (beside, Some(A)), "{url}");
+    }
 }
 
 #[test]
@@ -371,6 +359,7 @@ fn what_was_remembered_by_the_page_is_read() {
     assert!(bench.says("Kept") && bench.seen(WORK), "{}", bench.tree());
     bench.click("pages-s-page-trigger");
     assert!(!bench.says("Bad"));
+    assert!(bench.says("Kept"), "a link kept from before stays in the list");
     bench.click("page-0");
     bench.wait(0.5);
     assert!(bench.seen(ME), "the account that is gone is not asked");

@@ -457,3 +457,43 @@ fn the_news_show_once() {
     desk.click("news-action-live");
     assert!(!desk.shows("news-dialog") && desk.rt.state.state.desk.ui().settings_open);
 }
+
+/// What the page's own code sends at the end of the first start, for the choices of this one.
+fn page_sends(given: &Value) -> Value {
+    let script = r"
+        const { readFileSync } = await import('node:fs');
+        const [literal] = /(?<=const preferences: Preferences = )\{[\s\S]*?\n    \}(?=;)/.exec(readFileSync('src/command/Onboarding.tsx', 'utf8'));
+        const known = JSON.parse(process.argv[1]);
+        for (const file of ['protocol', 'devices', 'push', 'providers', 'cache']) Object.assign(known, await import(`./shared/${file}.ts`));
+        console.log(JSON.stringify(new Function(...Object.keys(known), `return (${literal})`)(...Object.values(known))));
+    ";
+    let done = std::process::Command::new("node")
+        .current_dir(atrium_core::ahead::page_root())
+        .args(["--input-type=module", "-e", script, &given.to_string()])
+        .output()
+        .expect("Node runs the page's code");
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    serde_json::from_slice(&done.stdout).expect("JSON")
+}
+
+#[test]
+fn the_first_start_writes_the_same_preferences_as_the_page() {
+    let mut desk = Desk::ready(None);
+    for _ in 0..5 {
+        desk.key(Key::Enter);
+    }
+    desk.wait(1.0);
+    let sent = desk.sent("onboard")[0]["preferences"].clone();
+    let folder = "/Users/me/code";
+    let page = page_sends(&json!({
+        "home": folder, "chosen": [folder], "model": "opus", "askMode": "auto", "isolate": "busy", "agent": "claude", "agentModel": {}, "language": "en",
+        "storedPreferences": { "agents": sent["agents"], "providerFallbackOrder": ["claude"] },
+    }));
+    let (sent, page) = (sent.as_object().unwrap(), page.as_object().unwrap());
+    for (key, value) in page {
+        let given = sent.get(key).unwrap_or(&Value::Null);
+        // a whole number is written 0 or 0.0
+        assert!(given == value || given.as_f64().is_some() && given.as_f64() == value.as_f64(), "{key}: {given} here, {value} on the page");
+    }
+    assert!(sent.iter().all(|(key, value)| value.is_null() || page.contains_key(key)), "{:?}", sent.keys().filter(|key| !page.contains_key(*key)).collect::<Vec<_>>());
+}

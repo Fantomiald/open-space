@@ -542,6 +542,31 @@ fn a_failure_is_resumed_or_put_away_and_the_finished_are_marked_read() {
 }
 
 #[test]
+fn a_session_marked_as_unread_is_read_from_the_recap() {
+    let mut sessions = away();
+    sessions[2]["unread"] = json!(true);
+    let mut bench = Bench::new(&sessions, &json!({ "absence": { "from": now() - DAY / 2, "to": now() + 1000 } }));
+    bench.recap(true);
+    bench.wait(0.5);
+    let seen = |bench: &mut Bench| -> Vec<Value> {
+        bench.sent.try_iter().map(|one| serde_json::from_str::<Value>(&one).unwrap()).filter(|one| one["t"] == "seen").map(|one| one["sessionId"].clone()).collect()
+    };
+    seen(&mut bench);
+    bench.click("recap-dismiss-bad");
+    assert_eq!(seen(&mut bench), ["bad"]);
+    bench.click("recap-read");
+    assert_eq!(seen(&mut bench), ["new", "old"]);
+}
+
+#[test]
+fn an_empty_recap_is_in_its_halo() {
+    let mut bench = Bench::new(&[session("here", "wait", json!({}))], &json!({}));
+    bench.recap(true);
+    bench.wait(0.5);
+    assert!(bench.says(t().recap.empty) && bench.there("recap-none-halo"), "{}", bench.rt.accessibility_json());
+}
+
+#[test]
 fn a_session_opens_from_the_recap() {
     let mut bench = recap();
     bench.click("recap-open-old");
