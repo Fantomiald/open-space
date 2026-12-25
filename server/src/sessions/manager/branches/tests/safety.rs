@@ -176,7 +176,9 @@ async fn a_folder_removed_by_hand_brings_it_home() {
         let Garden { world: _world, repo, server, id } = garden().await;
         server.turn(0, &id);
         server.manager.rest(&id).await.expect("rests");
-        std::fs::remove_dir_all(server.worktree(&id).root).expect("removed");
+        // once the git of the checkpoint has left it: Windows removes no folder a program stands in
+        let root = server.worktree(&id).root;
+        until("the folder removed", || std::fs::remove_dir_all(&root).is_ok()).await;
         server.manager.refresh_branch(&id).await;
         assert!(server.find(&id).worktree.is_none());
         assert_eq!(Path::new(&server.find(&id).cwd), repo);
@@ -239,7 +241,8 @@ async fn a_folder_gone_while_stopped_brings_it_home_and_sends_nothing() {
         server.send(&id, "en attente");
         let root = server.worktree(&id).root;
         server.stop().await;
-        std::fs::remove_dir_all(root).expect("removed");
+        // once the git of the checkpoint has left it: Windows removes no folder a program stands in
+        until("the folder removed", || std::fs::remove_dir_all(&root).is_ok()).await;
         let again = world.server().await;
         assert!(again.find(&id).worktree.is_none());
         assert_eq!(Path::new(&again.find(&id).cwd), repo);
