@@ -128,7 +128,7 @@ test('the folder keeps its files, and what nothing names any more goes', OFFLINE
 
   const gone = [`attachments/${UNNAMED}`, 'browsers/stray-session/Preferences', 'computer/pictures/last.png', `logs/off/${OLD_THREAD}.jsonl`, 'uploads/fedcba9876543210/leftover.txt'];
   // the two links are to Claude Code's own folder
-  const made = ['accounts/side/CLAUDE.md', 'accounts/side/projects', 'bin/os-secret', 'mods/notes/.address', 'mods/spare/.address'];
+  const made = ['accounts/side/CLAUDE.md', 'accounts/side/projects', 'bin/os-secret', 'emulators.json', 'mods/notes/.address', 'mods/spare/.address', 'simulators.json'];
   // a write the stop cut short may leave its temporary file
   assert.deepEqual(filesUnder(server.office).filter((name) => !name.endsWith('.tmp') && name !== FILTER), [...[...given.keys()].filter((name) => !gone.includes(name)), ...made].sort());
 

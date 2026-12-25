@@ -614,7 +614,7 @@ const claudeUpdates = {
 
 const hello: Full<Said<'hello'>> = {
   // spread: the page's own type of hello gains it with the page
-  ...{ modCatalog: [catalogMod] },
+  ...{ modCatalog: [catalogMod], simulators: {}, simulatorApps: {}, simulatorSupport: 'ready', androidSupport: 'ready', iosFolders: [cwd] },
   t: 'hello', machine: machineId, claude, roots: ['/home/sam/work'], sessions: [fullSession, bareSession, ...mergeSessions] as Full<SessionInfo>[], commands: [slash],
   folderCommands: { [cwd]: [slash] }, models: [model], quota, build: 'build-1', absence: { from: at, to: at }, activeAt: at, capabilities: ['made-up'], crew, preferences: fullPreferences,
   onboarded: true, rootsLocked: false, claudeDefaults, appUpdate: { state: 'ready', version: '2.8.0' }, workerStatus: { codex: 'ready', gemini: 'signedOut' }, workerDetails,
