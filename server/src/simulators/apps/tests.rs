@@ -8,7 +8,9 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::ready;
 use serde_json::{Value, json};
-use shared::types::{AppConfiguration, AppLog, AppLogLevel, AppPhase, BesideState, MetroOwner, Num, PastLaunch, SimulatorApp, SimulatorAppAction as Action, SimulatorPhase};
+#[cfg(unix)]
+use shared::types::MetroOwner;
+use shared::types::{AppConfiguration, AppLog, AppLogLevel, AppPhase, BesideState, Num, PastLaunch, SimulatorApp, SimulatorAppAction as Action, SimulatorPhase};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -706,6 +708,7 @@ async fn an_app_built_elsewhere_is_installed_and_opened_and_what_is_not_one_is_r
     assert!(apps.installed("s1").await.unwrap_err().contains("no simulator"));
 }
 
+#[cfg(unix)]
 const EXPO: [(&str, &str); 4] = [
     ("package.json", r#"{"dependencies":{"expo":"57"}}"#),
     ("app.json", r#"{"expo":{"name":"Carnet"}}"#),

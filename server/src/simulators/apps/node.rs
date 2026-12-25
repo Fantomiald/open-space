@@ -118,19 +118,16 @@ pub async fn node_folder(root: &Path, run: &Run, installed: Vec<(PathBuf, Versio
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
-
-    use futures_util::FutureExt;
-    use futures_util::future::ready;
-
     use super::*;
-    use crate::simulators::Ran;
     use crate::simulators::apps::tests::folder;
 
     const RANGE: &str = "^20.19.4 || ^22.13.0 || ^24.3.0 || >= 25.0.0";
 
+    #[cfg(unix)]
     fn running(version: &'static str) -> Run {
-        Rc::new(move |_: &str, _: &[String], _| ready(Ran { code: 0, stdout: format!("{version}\n"), stderr: String::new() }).boxed_local())
+        use crate::simulators::Ran;
+        use futures_util::FutureExt;
+        std::rc::Rc::new(move |_: &str, _: &[String], _| std::future::ready(Ran { code: 0, stdout: format!("{version}\n"), stderr: String::new() }).boxed_local())
     }
 
     #[test]
