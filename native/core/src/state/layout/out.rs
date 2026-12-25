@@ -2,6 +2,7 @@
 //! (`src/state/out.ts`). Its key names what it shows: one window per key, wherever it is asked for.
 
 use super::Size;
+use crate::rules::simulator::SIMULATOR_LANE;
 
 /// The height of the title bar of a mod's window (`src/state/mods.ts`).
 pub const MOD_HEAD: f64 = 51.0;
@@ -74,6 +75,7 @@ pub fn out_size(target: &OutTarget, of_mod: Option<Size>) -> Size {
             let own = of_mod.unwrap_or(Size { width: 360.0, height: 280.0 });
             Size { height: own.height + MOD_HEAD, ..own }
         }
+        OutTarget::Browser { lane, .. } if u64::from(*lane) == SIMULATOR_LANE => Size { width: 360.0, height: 800.0 },
         OutTarget::Browser { .. } => Size { width: 640.0, height: 396.0 },
     }
 }

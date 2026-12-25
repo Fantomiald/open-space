@@ -74,6 +74,33 @@ impl Desk {
         self.files = keys;
     }
 
+    /// The tab shown after `id` of its window, when it has another.
+    fn after(&self, store: &Store, id: &str) -> Option<String> {
+        let sections = sections_of(self, store, self.tabs.group_of(id)?);
+        neighbour(&sections.into_iter().flat_map(|section| section.ids).collect::<Vec<_>>(), id)
+    }
+
+    /// The windows once a tab has one of its own, on the right, the next one taking its place where it was; none when
+    /// there is no room.
+    fn standing_apart(&self, store: &Store, id: &str) -> Option<(Columns, Option<String>)> {
+        let open = self.open.iter().any(|open| open == id);
+        let next = open.then(|| self.after(store, id)).flatten();
+        if open && next.is_none() {
+            return None;
+        }
+        let columns = &self.ui.columns;
+        let left = next.as_ref().map_or_else(|| columns.clone(), |next| stack::replace_in(columns, id, next));
+        let max = stack::max_columns(self.width(), TILING);
+        let columns = if left.len() < max && !left.is_empty() {
+            let mut columns = left;
+            columns.push(vec![id.to_owned()]);
+            columns
+        } else {
+            stack::add_to(&left, id, max, TILING)?
+        };
+        Some((columns, next))
+    }
+
     /// The sessions whose conversations stay in memory: those drawn, and in tabs the last ones seen.
     pub(in crate::state) fn logs_kept(&self) -> Vec<String> {
         let mut kept = self.held.clone();
@@ -105,7 +132,7 @@ impl Click<'_> {
 
     /// The tab shown after `id` of this window, when it has another.
     fn after(&self, id: &str) -> Option<String> {
-        neighbour(&self.in_order(self.desk.tabs.group_of(id)?), id)
+        self.desk.after(self.store, id)
     }
 
     /// The tabs follow the windows, which showed `before`.
@@ -256,35 +283,15 @@ impl Click<'_> {
         self.set_tabs(tabs);
     }
 
-    /// The windows once a tab has one of its own, on the right, the next one taking its place where it was; none when
-    /// there is no room.
-    fn standing_apart(&self, id: &str) -> Option<(Columns, Option<String>)> {
-        let next = self.is_open(id).then(|| self.after(id)).flatten();
-        if self.is_open(id) && next.is_none() {
-            return None;
-        }
-        let columns = &self.desk.ui.columns;
-        let left = next.as_ref().map_or_else(|| columns.clone(), |next| stack::replace_in(columns, id, next));
-        let max = self.max_columns();
-        let columns = if left.len() < max && !left.is_empty() {
-            let mut columns = left;
-            columns.push(vec![id.to_owned()]);
-            columns
-        } else {
-            stack::add_to(&left, id, max, TILING)?
-        };
-        Some((columns, next))
-    }
-
     /// Whether a tab has room for a window of its own.
     pub fn has_window_room(&self, id: &str) -> bool {
-        self.standing_apart(id).is_some()
+        self.desk.standing_apart(self.store, id).is_some()
     }
 
     /// In tabs, what is asked beside the open ones: the tab goes to a window of its own.
     pub(super) fn tab_apart(&mut self, id: &str) {
         let id = self.desk.tabs.tab_for(self.store.sessions(), id);
-        let Some((columns, next)) = self.standing_apart(&id) else {
+        let Some((columns, next)) = self.desk.standing_apart(self.store, &id) else {
             self.open_tab(&id, true);
             return;
         };
@@ -454,15 +461,24 @@ impl State {
         sections_of(&self.desk, &self.store, group)
     }
 
+    /// Whether something is typed and not sent in the field of this draft, or a file waits there.
+    pub fn is_drafted(&self, key: &str) -> bool {
+        !self.store.drafts().read(key).is_empty() || self.desk.files.contains(key)
+    }
+
+    /// Whether a tab has room for a window of its own.
+    pub fn has_window_room(&self, id: &str) -> bool {
+        self.desk.standing_apart(&self.store, id).is_some()
+    }
+
     /// Whether a tab has nothing to say: its session idle, read, and no message being written to it. A pipeline has
     /// one tab, which speaks for all its agents.
     pub fn is_calm(&self, id: &str) -> bool {
         let (sessions, seen) = (self.store.sessions(), self.store.seen());
-        let drafted = |key: &str| !self.store.drafts().read(key).is_empty() || self.desk.files.contains(key);
         let Some(session) = sessions.iter().find(|session| session.id == id) else { return false };
-        let Some(team) = &session.team else { return is_idle(session) && attention_kind(session, seen).is_none() && !drafted(id) };
+        let Some(team) = &session.team else { return is_idle(session) && attention_kind(session, seen).is_none() && !self.is_drafted(id) };
         let of_run = |each: &&Session| each.team.as_ref().is_some_and(|other| other.run_id == team.run_id);
-        if drafted(&format!("run:{}", team.run_id)) || sessions.iter().filter(of_run).any(|each| !is_idle(each)) {
+        if self.is_drafted(&format!("run:{}", team.run_id)) || sessions.iter().filter(of_run).any(|each| !is_idle(each)) {
             return false;
         }
         let live = |run: &&TeamRun| run.id == team.run_id && run.ended != Some(true);
