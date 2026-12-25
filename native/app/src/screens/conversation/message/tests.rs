@@ -434,8 +434,10 @@ fn a_message_sent_to_a_new_session_keeps_what_was_typed_there() {
     press(&mut rt, Key::Down);
     press(&mut rt, Key::Right);
     tap(&mut rt, "message-to-new");
-    assert_eq!(crate::screens::new_session::field(&rt.state).text, "look at this\n\nFrom “Billing”:\n\n> first answer");
-    assert!(drawn(&rt, "launcher-field"));
+    // over the field, as in a session and as the page does: what was typed is left alone
+    assert_eq!(crate::screens::new_session::field(&rt.state).text, "look at this");
+    assert_eq!(quoted(&rt, atrium_core::state::store::drafts::LAUNCHER_DRAFT), [("first answer".to_owned(), Some("Billing".to_owned()))]);
+    assert!(drawn(&rt, "launcher-field") && tree(&mut rt).contains("Message from “Billing”"));
 }
 
 /// a message of a session and one of a pipeline are told apart by the same mark

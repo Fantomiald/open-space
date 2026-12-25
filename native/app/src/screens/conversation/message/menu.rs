@@ -8,7 +8,6 @@ use atrium_core::state::list::labels::is_running;
 use atrium_core::state::rewind::OwnMessage;
 use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::state::thread::points::{answer_of, model_name, point_of, retry_models};
-use atrium_core::state::thread::quotes::{Quote, with_quotes};
 use atrium_core::words::t;
 use rune::{Cx, El, LiveRegion, Tx, col, row};
 use rune_kit::Placement;
@@ -16,7 +15,6 @@ use rune_kit::Placement;
 use super::{Message, Origin, Source, rewind, that_goes_back, to_field};
 use crate::kit::icon_button;
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
-use crate::screens::new_session;
 use crate::screens::shared::marks::{can_now, session_pin};
 use crate::theme::sizes;
 use crate::{Atrium, icons};
@@ -59,21 +57,16 @@ pub(super) fn destinations(app: &Atrium, text: &str, origin: &Origin) -> Vec<Ite
 /// Quoted in the field of another session, shown with the keyboard there; `target`: none for a new one.
 fn send_to(app: &mut Atrium, target: Option<&str>, text: &str, from: &str, tx: &mut Tx) {
     super::bubble::done(app, tx);
-    if let Some(target) = target {
-        let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.quote(target, text, Some(from), effects));
-        app.apply(effects, tx);
-        app.show(target, tx);
-        to_field(target, tx);
-        return;
+    let field = target.unwrap_or(LAUNCHER_DRAFT);
+    let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.quote(field, text, Some(from), effects));
+    app.apply(effects, tx);
+    match target {
+        Some(target) => {
+            app.show(target, tx);
+            to_field(target, tx);
+        }
+        None => app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default()))),
     }
-    // ponytail: written in the field, which does not draw its quotes yet: `quotes(app, LAUNCHER_DRAFT, cx)` once it does
-    let quote = Quote { id: 0, text: text.to_owned(), from: Some(from.to_owned()) };
-    let words = with_quotes(app.state.store.drafts().read(LAUNCHER_DRAFT).trim(), &[quote], true);
-    let edit = new_session::field_mut(app);
-    edit.set_selection(0, edit.text.len());
-    edit.insert(&words);
-    new_session::keep(app, tx);
-    app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default())));
 }
 
 fn items(app: &Atrium, origin: &Origin, message: &Message) -> MenuItems {
