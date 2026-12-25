@@ -67,7 +67,7 @@ impl SettingsSection {
 }
 
 /// The rows one system alone has.
-const MAC_ROW: &str = "dockApp";
+const MAC_ROWS: [&str; 2] = ["dockApp", "computerApps"];
 const WINDOWS_ROW: &str = "terminal";
 
 /// What a row changes: a setting, a message it sends, nothing of the server's (this window's own, or only shown), the
@@ -124,6 +124,11 @@ static ROWS: &[Row] = rows! {
     turn_duration "turnDuration" General Set("turnDuration"), hinted;
     detailed_actions "detailedActions" General Set("detailedActions"), hinted;
     copy_on_select "copyOnSelect" General Set("copyOnSelect"), hinted;
+    session_layout "sessionLayout" Office Set("sessionLayout"), hinted;
+    tabs_by_section "tabsBySection" Office Set("tabsBySection"), hinted;
+    quiet_tabs "quietTabs" Office Set("quietTabs"), hinted;
+    restore_tabs "restoreTabs" Office Set("restoreTabs"), hinted;
+    next_after_answer "nextAfterAnswer" Sessions Set("nextAfterAnswer"), hinted;
     max_live "maxLive" Sessions Set("maxLive"), hinted;
     model "model" Sessions Set("model"), hinted;
     effort "effort" Sessions Set("effort"), hinted;
@@ -134,6 +139,12 @@ static ROWS: &[Row] = rows! {
     auto_tag "autoTag" Tags Set("autoTag"), hinted;
     auto_tag_fallback "autoTagFallback" Tags Set("autoTagFallback"), hinted;
     auto_tag_rule "autoTagRule" Tags Set("autoTagRule"), hinted;
+    git_suggest "gitSuggest" Git Set("gitSuggest"), hinted;
+    git_style "gitStyle" Git Set("gitStyle");
+    git_rule "gitRule" Git Set("gitRule"), hinted;
+    git_review "gitReview" Git Set("gitReview"), hinted;
+    git_pull_rule "gitPullRule" Git Set("gitPullRule"), hinted;
+    git_merge "gitMerge" Git Set("gitMerge"), hinted;
     sections_by_tag "sectionsByTag" Tags Set("sectionsByTag"), hinted;
     pipeline_news "pipelineNews" Sessions Set("pipelineNews"), hinted;
     absence_recap "absenceRecap" Sessions Set("absenceRecap"), hinted;
@@ -143,6 +154,8 @@ static ROWS: &[Row] = rows! {
     kept_sites "keptSites" Sessions Set("keptSites"), hinted;
     auto_pip "autoPip" Sessions Set("autoPip"), hinted;
     agent_cursor "agentCursor" Sessions Set("agentCursor"), hinted;
+    computer_apps "computerApps" Sessions Desktop, hinted;
+    keep_checkpoints "keepCheckpoints" Sessions Set("keepCheckpoints"), hinted;
     cache_timer "cacheTimer" Sessions Set("cacheTimer"), hinted;
     cache_ttl "cacheTtl" Sessions Set("cacheTtl"), hinted;
     cache_lead "cacheLead" Sessions Set("cacheLead"), hinted;
@@ -258,14 +271,13 @@ pub fn row_shown(scope: Option<&DeviceScope>, row: &str) -> bool {
 
 /// The sections this window shows: those with a row it shows, or, without rows, whose messages it may send.
 pub fn sections_shown(scope: Option<&DeviceScope>, sections: &[SettingsSection]) -> Vec<SettingsSection> {
-    use SettingsSection::{Accounts, Devices, Git, Keys, Logs, Shortcuts, Usage};
+    use SettingsSection::{Accounts, Devices, Keys, Logs, Shortcuts, Usage};
     sections
         .iter()
         .copied()
         .filter(|&section| {
             let need = match section {
-                // no phone changes how the commits are written
-                Git | Accounts | Shortcuts => Need::Desktop,
+                Accounts | Shortcuts => Need::Desktop,
                 Devices => Need::Send("deviceOffer"),
                 Keys => Need::Send("saveKey"),
                 Usage => Need::Send("costs"),
@@ -305,7 +317,7 @@ pub fn setting_entries(scope: Option<&DeviceScope>, mac: bool, windows: bool) ->
         }
         SettingEntry { section, row: section.key(), label: name(section), section_label: name(section), words: found_by }
     });
-    let rows = ROWS.iter().filter(|row| (row.key != MAC_ROW || mac) && (row.key != WINDOWS_ROW || windows) && allowed(scope, row.need)).map(|row| {
+    let rows = ROWS.iter().filter(|row| (!MAC_ROWS.contains(&row.key) || mac) && (row.key != WINDOWS_ROW || windows) && allowed(scope, row.need)).map(|row| {
         let (title, hint) = (row.words)();
         let config = config_label(row.key).map_or_else(String::new, |label| format!("{label} /config"));
         SettingEntry { section: row.section, row: row.key, label: title, section_label: name(row.section), words: format!("{hint} {config}") }

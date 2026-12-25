@@ -105,3 +105,104 @@ fn every_row_has_its_words_and_those_of_claude_code_are_found_by_config() {
     // the sections without rows come first
     assert_eq!(entries.iter().take(5).map(|entry| entry.row).collect::<Vec<_>>(), ["devices", "keys", "usage", "shortcuts", "logs"]);
 }
+
+/// Rows a search leads to, each in its section.
+const NEW: [(&str, SettingsSection); 13] = [
+    ("sessionLayout", Office),
+    ("tabsBySection", Office),
+    ("quietTabs", Office),
+    ("restoreTabs", Office),
+    ("nextAfterAnswer", SettingsSection::Sessions),
+    ("keepCheckpoints", SettingsSection::Sessions),
+    ("computerApps", SettingsSection::Sessions),
+    ("gitSuggest", SettingsSection::Git),
+    ("gitStyle", SettingsSection::Git),
+    ("gitRule", SettingsSection::Git),
+    ("gitReview", SettingsSection::Git),
+    ("gitPullRule", SettingsSection::Git),
+    ("gitMerge", SettingsSection::Git),
+];
+
+/// The rows of the page's index, in its order.
+fn page_rows() -> Vec<String> {
+    let index = crate::ahead::page("src/state/settings-index.ts");
+    let from = index.find("export const ROWS").expect("the page's rows");
+    let table = &index[from..from + index[from..].find("\n};").expect("their end")];
+    let mut rows = vec![];
+    for entry in table[table.find("= {").expect("a table") + 3..].split([',', '\n']) {
+        if let Some((row, _)) = entry.trim().split_once(": '")
+            && row.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            rows.push(row.to_owned());
+        }
+    }
+    rows
+}
+
+#[test]
+fn the_index_has_every_row_of_the_page() {
+    let rows = page_rows();
+    assert!(rows.len() > 70, "the page's index was not read whole: {rows:?}");
+    for row in rows {
+        assert!(section_of(&row).is_some(), "{row}");
+    }
+}
+
+#[test]
+fn the_new_rows_are_found_by_their_words_in_both_languages() {
+    for (language, words) in [
+        (
+            "en",
+            [
+                "several open",
+                "group tabs",
+                "quiet",
+                "bring tabs back",
+                "in a row",
+                "checkpoint",
+                "always allowed",
+                "commit message",
+                "style of",
+                "rule for commits",
+                "review before",
+                "rule for pull",
+                "default merge",
+            ],
+        ),
+        (
+            "fr",
+            [
+                "sessions ouvertes",
+                "onglets par section",
+                "onglets calmes",
+                "retrouver les onglets",
+                "enchaîner",
+                "point de retour",
+                "toujours autorisées",
+                "message de commit",
+                "style des",
+                "pour les commits",
+                "relire avant",
+                "pour les pull",
+                "fusion par",
+            ],
+        ),
+    ] {
+        crate::words::follow(Some(language));
+        let entries = setting_entries(None, true, false);
+        for ((row, section), typed) in NEW.into_iter().zip(words) {
+            let entry = entries.iter().find(|entry| entry.row == row).unwrap_or_else(|| panic!("{row} is not searched"));
+            assert_eq!(entry.section, section, "{row}");
+            let text = format!("{} {} {}", entry.label, entry.section_label, entry.words);
+            assert!(crate::rules::search::matches_all(&text, typed), "{language} {typed}: {text}");
+        }
+    }
+}
+
+#[test]
+fn the_apps_of_the_mac_are_on_a_mac_only_and_never_for_a_limited_phone() {
+    let has = |scope: Option<&DeviceScope>, mac: bool, windows: bool| setting_entries(scope, mac, windows).iter().any(|entry| entry.row == "computerApps");
+    assert!(has(None, true, false));
+    assert!(!has(None, false, false) && !has(None, false, true));
+    assert!(!has(Some(&everything()), true, false));
+}
