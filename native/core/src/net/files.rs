@@ -149,6 +149,11 @@ pub fn uploaded(session: &str, id: &str) -> String {
     of(session, format!("/uploads/{}", each_encoded(id)))
 }
 
+/// The icon of an app of the Mac, for a session that uses it; `app` is its identifier.
+pub fn app_icon(session: &str, app: &str) -> String {
+    format!("/computer/{}/icon?app={}", encoded(session), encoded(app))
+}
+
 /// A file of a session's folder; `loaded` changes once the file did.
 pub fn preview(session: &str, path: &str, loaded: u64) -> String {
     of(session, format!("/files/{}/{}?v={loaded}", encoded(session), each_encoded(path)))
@@ -291,5 +296,11 @@ mod tests {
         assert_eq!(uploaded("s1", "0123456789abcdef/a b#.txt"), "/uploads/0123456789abcdef/a%20b%23.txt");
         assert_eq!(preview("abcd1234_s1", "out dir/é.png", 3), "/machines/abcd1234/files/abcd1234_s1/out%20dir/%C3%A9.png?v=3");
         assert_eq!(attachment("abcd1234_s1", "ab.png"), "/machines/abcd1234/attachments/ab.png");
+    }
+
+    #[test]
+    fn the_icon_of_an_app_is_asked_for_by_its_identifier() {
+        assert_eq!(app_icon("a", "com.apple.TextEdit"), "/computer/a/icon?app=com.apple.TextEdit");
+        assert_eq!(app_icon("a/..", "x&app=y #"), "/computer/a%2F../icon?app=x%26app%3Dy%20%23");
     }
 }

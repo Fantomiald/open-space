@@ -1,20 +1,21 @@
 //! The apps of the Mac, in the window (`src/state/computer.ts`, `computers` of src/state/sessions.ts): whether a session
-//! has the tab, which state its view shows, the steps of the guide, which session the bar at the top is about and where
-//! a click on it leads.
+//! has the tab and what it says from the others, which state its view shows, the steps of the guide, what a card would
+//! send, which session the bar at the top is about and where a click on it leads.
 
 use std::collections::BTreeMap;
 
 use super::Change;
 use crate::protocol::{ComputerMissing, ComputerPhase, ComputerState, ComputerSupport, Message, Session};
 use crate::state::Effects;
+use crate::state::desk::{Desk, PanelView};
 
 /// Only a session the user opened, on Claude, in a trusted folder: the server refuses the switch to the others.
 pub fn may_switch(session: &Session) -> bool {
-    session.trigger.is_none() && session.team.is_none() && !session.spawned && !session.from_run && session.provider.is_none() && !session.untrusted
+    session.machine.is_none() && session.trigger.is_none() && session.team.is_none() && !session.spawned && !session.from_run && session.provider.is_none() && !session.untrusted
 }
 
 pub fn has_computer_tab(support: &ComputerSupport, session: &Session) -> bool {
-    *support != ComputerSupport::NotMac && session.machine.is_none() && may_switch(session)
+    *support != ComputerSupport::NotMac && may_switch(session)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -64,6 +65,24 @@ pub fn phase_word(state: &ComputerState) -> PhaseWord {
     if state.card.is_some() && state.phase != ComputerPhase::Paused { PhaseWord::Asking } else { PhaseWord::Phase(state.phase.clone()) }
 }
 
+/// What the tab of the Mac apps says from the other tabs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ComputerSignal {
+    Quiet,
+    /// the agent acts there
+    Acting,
+    /// a card waits for the user
+    Asks,
+}
+
+pub fn tab_signal(state: Option<&ComputerState>) -> ComputerSignal {
+    match state.filter(|state| state.on) {
+        Some(state) if state.card.is_some() => ComputerSignal::Asks,
+        Some(state) if state.phase == ComputerPhase::Acting => ComputerSignal::Acting,
+        _ => ComputerSignal::Quiet,
+    }
+}
+
 pub fn shows_picture(view: ComputerView, state: Option<&ComputerState>) -> bool {
     matches!(view, ComputerView::Live | ComputerView::Paused) && state.is_none_or(|state| state.hidden.is_none())
 }
@@ -110,7 +129,7 @@ pub fn setup_steps(state: &ComputerState) -> [SetupStep; 3] {
         }
         // the install is under way once asked for, a permission as soon as it is the next one to give
         let doing = if id == StepId::Install { state.phase == ComputerPhase::Installing } else { !no_driver && Some(id) == current };
-        SetupStep { id, status: if doing { StepStatus::Doing } else { StepStatus::Todo }, open: id == StepId::Install || !no_driver }
+        SetupStep { id, status: if doing { StepStatus::Doing } else { StepStatus::Todo }, open: Some(id) == current }
     })
 }
 
@@ -126,6 +145,45 @@ pub fn bar_session(computers: &BTreeMap<String, ComputerState>) -> Option<&str> 
         .or_else(|| on().find(|(_, state)| state.phase == ComputerPhase::Paused))
         .or_else(|| on().find(|(id, state)| state.holder.as_ref() == Some(*id)))
         .map(|(id, _)| id.as_str())
+}
+
+/// Whether the window shows this session's Mac apps now, with their own Stop.
+pub fn sees_computer(desk: &Desk, session: &str) -> bool {
+    desk.ui().escape_reaches_sessions() && desk.focused() == Some(session) && desk.ui().panel(session) == PanelView::Computer
+}
+
+/// The lines of a text to type, and which ones it ends with Return: in a terminal, those run.
+pub fn lines_of(text: &str) -> Vec<(&str, bool)> {
+    let mut lines: Vec<(&str, bool)> = text.split('\n').map(|line| (line, true)).collect();
+    if lines.len() > 1 && lines.last() == Some(&("", true)) {
+        lines.pop();
+    } else if let Some(last) = lines.last_mut() {
+        last.1 = false;
+    }
+    lines
+}
+
+/// A chord as the keyboard shows it.
+pub fn keys_of(chord: &str) -> Vec<String> {
+    let sign = |part: &str| {
+        let sign = match part.to_lowercase().as_str() {
+            "cmd" | "command" => "⌘",
+            "shift" => "⇧",
+            "option" | "alt" => "⌥",
+            "ctrl" | "control" => "⌃",
+            "return" | "enter" => "↵",
+            "tab" => "⇥",
+            "escape" | "esc" => "Esc",
+            "delete" | "backspace" => "⌫",
+            "up" => "↑",
+            "down" => "↓",
+            "left" => "←",
+            "right" => "→",
+            _ => return part.to_uppercase(),
+        };
+        sign.to_owned()
+    };
+    chord.split('+').map(|part| sign(part.trim())).collect()
 }
 
 /// What a click on the bar does to the window: the piece that holds what is open gives these.

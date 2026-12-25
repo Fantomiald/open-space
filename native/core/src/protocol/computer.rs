@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use super::Secret;
 
 words!(ComputerPhase { Off = "off", Missing = "missing", Installing = "installing", Ready = "ready", Waiting = "waiting", Acting = "acting", Paused = "paused" });
-words!(ComputerMissing { System = "system", Npm = "npm", Install = "install", Screen = "screen", Accessibility = "accessibility" });
-words!(ComputerReason { New = "new", Files = "files", Passwords = "passwords", System = "system", Terminal = "terminal", Code = "code", Automation = "automation", Atrium = "atrium", Unidentified = "unidentified" });
+words!(ComputerMissing { System = "system", Install = "install", Screen = "screen", Accessibility = "accessibility" });
+words!(ComputerReason { New = "new", Files = "files", Passwords = "passwords", System = "system", Terminal = "terminal", Code = "code", Automation = "automation", Atrium = "atrium" });
 words!(ComputerSupport { Yes = "yes", NotMac = "notMac", OldMac = "oldMac" });
 words!(ComputerAnswer { Allow = "allow", Always = "always", Refuse = "refuse" });
 words!(ClickButton { Left = "left", Right = "right", Middle = "middle" });
@@ -53,7 +53,6 @@ pub enum ComputerAsked {
 words!(ComputerCommand {
     On = "on",
     Off = "off",
-    Resume = "resume",
     Install = "install",
     Check = "check",
     AskScreen = "askScreen",

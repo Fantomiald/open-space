@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::protocol::{ComputerApp, ComputerCard, Session};
+use crate::state::desk::PanelView;
 use crate::state::workspace::testing::{connected, hear};
 
 fn session(more: Value) -> Session {
@@ -42,12 +43,18 @@ fn a_session_the_user_opened() {
     assert!(may_switch(&session(json!({}))));
 }
 
-/// not a trigger’s, a pipeline’s, another agent’s, one on another agent, nor in an untrusted folder
+/// not a trigger’s, a pipeline’s, another agent’s, one on another agent, one of another computer, nor in an untrusted folder
 #[test]
 fn not_the_others() {
-    for more in
-        [json!({ "trigger": {} }), json!({ "team": {} }), json!({ "spawned": true }), json!({ "fromRun": true }), json!({ "provider": "codex" }), json!({ "untrusted": true })]
-    {
+    for more in [
+        json!({ "trigger": {} }),
+        json!({ "team": {} }),
+        json!({ "spawned": true }),
+        json!({ "fromRun": true }),
+        json!({ "provider": "codex" }),
+        json!({ "machine": "abcdefgh" }),
+        json!({ "untrusted": true }),
+    ] {
         assert!(!may_switch(&session(more.clone())), "{more}");
     }
 }
@@ -128,16 +135,16 @@ fn statuses(state: &ComputerState) -> Vec<String> {
 fn knows_nothing_of_the_permissions_before_the_driver() {
     use ComputerMissing::*;
     assert_eq!(statuses(&missing(&[Install])), ["install todo open", "screen todo", "accessibility todo"]);
-    assert_eq!(statuses(&missing(&[Npm, Install])), ["install todo open", "screen todo", "accessibility todo"]);
+    assert_eq!(statuses(&missing(&["npm".into(), Install])), ["install todo open", "screen todo", "accessibility todo"]);
     let installing = ComputerState { missing: vec![Install], ..phase(ComputerPhase::Installing) };
     assert_eq!(statuses(&installing), ["install doing open", "screen todo", "accessibility todo"]);
 }
 
-/// then has one permission under way, both at hand
+/// then has one permission under way, the only one at hand
 #[test]
 fn then_has_one_permission_under_way() {
     use ComputerMissing::*;
-    assert_eq!(statuses(&missing(&[Screen, Accessibility])), ["install done", "screen doing open", "accessibility todo open"]);
+    assert_eq!(statuses(&missing(&[Screen, Accessibility])), ["install done", "screen doing open", "accessibility todo"]);
     assert_eq!(statuses(&missing(&[Accessibility])), ["install done", "screen done", "accessibility doing open"]);
 }
 
@@ -240,4 +247,50 @@ fn what_the_server_says_of_the_mac_apps_is_kept() {
     assert_eq!(state.workspace.computers.all().keys().collect::<Vec<_>>(), ["b"]);
     hear(&mut state, json!({ "t": "forgotten", "sessionId": "b" }));
     assert!(state.workspace.computers.all().is_empty());
+}
+
+/// gives each line, and whether Return follows it
+#[test]
+fn gives_each_line_and_whether_return_follows_it() {
+    assert_eq!(lines_of("ls"), [("ls", false)]);
+    assert_eq!(lines_of("ls\n"), [("ls", true)]);
+    assert_eq!(lines_of("a\n\nb"), [("a", true), ("", true), ("b", false)]);
+    assert_eq!(lines_of("\n"), [("", true)]);
+    assert_eq!(lines_of("").len(), 1);
+}
+
+/// draws a chord as the keys of the Mac
+#[test]
+fn draws_a_chord_as_the_keys_of_the_mac() {
+    assert_eq!(keys_of("cmd+shift+s"), ["⌘", "⇧", "S"]);
+    assert_eq!(keys_of("Return"), ["↵"]);
+}
+
+/// says when the agent acts, and when it waits for the user
+#[test]
+fn the_tab_says_when_the_agent_acts_and_when_it_waits_for_the_user() {
+    use ComputerSignal::*;
+    assert_eq!(tab_signal(None), Quiet);
+    assert_eq!(tab_signal(Some(&on())), Quiet);
+    assert_eq!(tab_signal(Some(&ComputerState { on: false, ..phase(ComputerPhase::Paused) })), Quiet);
+    assert_eq!(tab_signal(Some(&phase(ComputerPhase::Waiting))), Quiet);
+    assert_eq!(tab_signal(Some(&phase(ComputerPhase::Acting))), Acting);
+    assert_eq!(tab_signal(Some(&phase(ComputerPhase::Paused))), Quiet);
+    assert_eq!(tab_signal(Some(&ComputerState { card: Some(card()), ..on() })), Asks);
+}
+
+/// is not over the Mac apps it would lead to
+#[test]
+fn the_bar_is_not_over_the_mac_apps_it_would_lead_to() {
+    let mut state = connected();
+    hear(&mut state, json!({ "t": "hello", "sessions": [{ "id": "s", "name": "Ada" }, { "id": "other", "name": "Bo" }] }));
+    state.act(|desk| desk.show("s"));
+    state.act(|desk| desk.show_panel(PanelView::Computer));
+    assert!(sees_computer(&state.desk, "s"));
+    assert!(!sees_computer(&state.desk, "other"));
+    state.act(|desk| desk.open_settings(true, None, None));
+    assert!(!sees_computer(&state.desk, "s"));
+    state.act(|desk| desk.open_settings(false, None, None));
+    state.act(|desk| desk.show_panel(PanelView::Thread));
+    assert!(!sees_computer(&state.desk, "s"));
 }
