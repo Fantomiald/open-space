@@ -4,7 +4,7 @@ use std::sync::mpsc::Receiver;
 
 use atrium_core::net::link::{News, Outbox};
 use atrium_core::protocol;
-use atrium_core::words::{self, t};
+use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, PointerButton, Runtime};
 use serde_json::{Value, json};
@@ -34,7 +34,7 @@ fn preferences(extra: Value) -> Value {
     let placed: serde_json::Map<String, Value> = (5..=12).map(|at| (format!("s{at}"), json!(if at < 9 { "one" } else { "two" }))).collect();
     with(
         json!({
-            "language": "en", "sessionLayout": "tabs",
+            "sessionLayout": "tabs",
             "listSections": { "sections": [{ "id": "one", "name": "Release" }, { "id": "two", "name": "Ideas" }], "placed": placed }
         }),
         extra,
@@ -49,7 +49,6 @@ impl Desk {
         rt.frame(0.0);
         rt.window_focus(true);
         let mut desk = Self { rt, sent };
-        words::follow(Some("en"));
         desk.hears(json!({ "t": "hello", "sessions": sessions, "preferences": preferences }));
         desk
     }
@@ -483,7 +482,7 @@ fn after_an_answer_the_next_one_comes_and_is_said() {
 
 #[test]
 fn in_windows_there_is_no_bar() {
-    let desk = Desk::with(WIDE, &[session(1), session(2)], &json!({ "language": "en", "sessionLayout": "windows" }));
+    let desk = Desk::with(WIDE, &[session(1), session(2)], &json!({ "sessionLayout": "windows" }));
     assert!(desk.bar().is_empty() && desk.there("title-s1"));
 }
 
