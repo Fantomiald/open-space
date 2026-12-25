@@ -562,6 +562,7 @@ fn a_session_asked_of_a_machine_that_went_is_told_as_maybe_started() {
     greeting["machines"] = json!([{ "id": "ab12cd34", "name": "Studio", "state": "online" }]);
     let mut state = State::default();
     hear(&mut state, greeting.clone());
+    hear(&mut state, json!({ "t": "machine", "id": "ab12cd34", "sessions": [], "hello": {} }));
     let (left, effects) = state.act(|desk| desk.create(options("/work/x"), Some("ab12cd34".into())));
     assert!(left && effects.send[0]["options"]["ref"].is_string());
     assert!(state.desk.ui().machine_start.is_some());
@@ -579,6 +580,7 @@ fn the_session_a_machine_tells_back_opens() {
     greeting["machines"] = json!([{ "id": "ab12cd34", "name": "Studio", "state": "online" }]);
     let mut state = State::default();
     hear(&mut state, greeting);
+    hear(&mut state, json!({ "t": "machine", "id": "ab12cd34", "sessions": [], "hello": {} }));
     let (_, effects) = state.act(|desk| desk.create(options("/work/x"), Some("ab12cd34".into())));
     let asked = effects.send[0]["options"]["ref"].clone();
     let theirs = with(with(session("ab12cd34_s"), "machine", json!("ab12cd34")), "ref", asked);
