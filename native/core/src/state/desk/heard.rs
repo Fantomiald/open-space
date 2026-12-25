@@ -7,6 +7,7 @@ use super::super::layout::stack::{self, FOCUS_TILING as TILING};
 use super::tabs::standing_in;
 use super::{Change, Click, Desk, PanelView, SearchResults, ToastKind, TrustRequest, saved_layout};
 use crate::protocol::{ClientMessage, LogLevel, Message, Mod, Preferences, Session, SessionState, TypedText};
+use crate::rules::app_preferences::{AppPreferences, News, wants_news};
 use crate::rules::list_sections::place_session;
 use crate::rules::machines::machine_of;
 use crate::rules::simulator::SIMULATOR_LANE;
@@ -21,6 +22,17 @@ enum Waits {
     Permission,
     Finished,
     Error,
+}
+
+impl Waits {
+    fn news(self) -> News {
+        match self {
+            Self::Question => News::Question,
+            Self::Permission => News::Permission,
+            Self::Finished => News::Finished,
+            Self::Error => News::Error,
+        }
+    }
 }
 
 /// What a session was before a message changed it, to tell what is new.
@@ -478,12 +490,13 @@ impl Click<'_> {
         }
         let seen = self.store.seen().get(id).copied().unwrap_or(0);
         let waits = now.waits(seen);
-        let rings = waits.is_some_and(|waits| waits != Waits::Error && !(waits == Waits::Finished && team) && !hidden);
+        let wanted = self.store.preferences().map(AppPreferences::of).unwrap_or_default();
+        let rings = waits.is_some_and(|waits| waits != Waits::Error && wants_news(waits.news(), &wanted) && !(waits == Waits::Finished && team) && !hidden);
         if rings && before.as_ref().is_none_or(|before| before.waits(seen) != waits) {
             let blocked = matches!(waits, Some(Waits::Permission | Waits::Question));
             self.changed(Change::Chime { blocked });
         }
-        if now.state == SessionState::Error && before.is_some_and(|before| before.state != SessionState::Error) {
+        if wanted.notify_errors && now.state == SessionState::Error && before.is_some_and(|before| before.state != SessionState::Error) {
             self.changed(Change::ErrorChime);
         }
     }

@@ -713,6 +713,25 @@ fn a_session_rings_when_it_starts_waiting_and_counts_as_seen_when_looked_at() {
 }
 
 #[test]
+fn only_the_news_the_user_wants_makes_a_sound() {
+    let turn = |id: &str, seq: u64| json!({ "t": "session", "session": with(session(id), "lastSeq", json!(seq)) });
+    let to = |id: &str, state: &str| json!({ "t": "session", "session": with(session(id), "state", json!(state)) });
+    let question = json!({ "t": "session", "session": with(with(session("b"), "state", json!("perm")), "permissions", json!([{ "requestId": "r", "toolName": "AskUserQuestion", "input": {}, "questions": [] }])) });
+    // what is turned off, then whether a finished turn, a question, a permission and an error are heard
+    for (off, wanted) in [("notifyDone", [false, true, true, true]), ("notifyAsks", [true, false, false, true]), ("notifyErrors", [true, true, true, false])] {
+        let mut state = greeted(&["a", "b"]);
+        state.act(|desk| desk.show("a"));
+        hear(&mut state, json!({ "t": "preferences", "preferences": { (off): false } }));
+        let news = [turn("b", 9), question.clone(), to("b", "perm"), to("b", "error")];
+        let heard = news.map(|news| {
+            hear(&mut state, to("b", "work"));
+            hear(&mut state, news).changes.iter().any(|change| matches!(change, Change::Desk(Desk::Chime { .. } | Desk::ErrorChime)))
+        });
+        assert_eq!(heard, wanted, "without {off}");
+    }
+}
+
+#[test]
 fn a_mod_asked_for_opens_once_made() {
     let mut state = greeted(&["a"]);
     state.act(|desk| desk.create_mod("a clock", false));
