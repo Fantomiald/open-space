@@ -95,6 +95,8 @@ impl Drawer<'_, '_> {
             let id = ids[at].clone();
             change(app, tx, |now| set(now, &id));
         });
+        // as the page's
+        let control = if self.id == "effort" { control.mono() } else { control };
         self.end(row.control(control.build(self.theme())))
     }
 

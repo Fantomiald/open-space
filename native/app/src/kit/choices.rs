@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use rune::{Cursor, El, Shadow, Tx, el, row, text};
+use rune::{TextStyle, Cursor, El, Shadow, Tx, el, row, text};
 use rune_kit::headless;
 
 use super::{digits, ring};
@@ -60,13 +60,14 @@ pub struct Segmented {
     chosen: Option<usize>,
     disabled: bool,
     spread: bool,
+    mono: bool,
     control: headless::Segmented,
 }
 
 /// The element of each choice is keyed `<key>-<id>`.
 pub fn segmented(key: &str, name: &str, choices: Vec<Choice>, chosen: Option<usize>) -> Segmented {
     let control = headless::Segmented::new(key).label(name).selected_opt(chosen).wrap(true);
-    Segmented { key: key.to_owned(), choices, chosen, disabled: false, spread: false, control }
+    Segmented { key: key.to_owned(), choices, chosen, disabled: false, spread: false, mono: false, control }
 }
 
 impl Segmented {
@@ -84,6 +85,12 @@ impl Segmented {
     /// As wide as its place, the choices sharing it.
     pub fn spread(mut self) -> Self {
         self.spread = true;
+        self
+    }
+
+    /// Its names are words of a program: an effort, not a sentence.
+    pub fn mono(mut self) -> Self {
+        self.mono = true;
         self
     }
 
@@ -111,7 +118,8 @@ impl Segmented {
             }
             body = body.children(choice.icon.map(|icon| icons::sized(icon, sizes::ICON_SM).color(ink).group_color(hover)));
             body = body.children(choice.mark);
-            body = body.child(text(choice.name.clone()).key("words").font(sizes::LABEL).color(ink).group_color(hover).truncate().shrink().a11y_hidden());
+            let font = if self.mono { TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM).mono() } else { sizes::LABEL.into() };
+            body = body.child(text(choice.name.clone()).key("words").font(font).color(ink).group_color(hover).truncate().shrink().a11y_hidden());
             if let Some((count, warns)) = choice.count {
                 let ink = if warns { c.permission } else { c.text_muted };
                 body = body.child(digits(text(count).font(sizes::CAPTION)).color(ink));
