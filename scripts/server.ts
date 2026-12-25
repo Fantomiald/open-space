@@ -80,6 +80,19 @@ export function buildProgram(system: string, root = ROOT): string {
   return path.join(folder, name);
 }
 
+/**
+ * What the server alone needs for the iOS simulators, which only a Mac with Apple Silicon runs: the script the computer's
+ * own Node runs, serve-sim's middleware and native module, and the ws it asks for (as the app ships them, see
+ * electron-builder.yml).
+ */
+function addSimulators(root: string, folder: string) {
+  copyFileSync(path.join(root, 'desktop', 'simulator-host.mjs'), path.join(folder, 'simulator-host.mjs'));
+  copyFileSync(path.join(root, 'desktop', 'licenses', 'serve-sim.LICENSE'), path.join(folder, 'serve-sim.LICENSE'));
+  for (const file of ['serve-sim/package.json', 'serve-sim/dist/middleware.js', 'serve-sim/dist/native', 'serve-sim/dist/simduo', 'ws/package.json', 'ws/index.js', 'ws/wrapper.mjs', 'ws/lib']) {
+    cpSync(path.join(root, 'node_modules', file), path.join(folder, 'node_modules', file), { recursive: true });
+  }
+}
+
 /** The server alone, for a computer without the app: the program, the pages, the adapter of Codex and the licences. */
 export function archive(system: string, root = ROOT): string {
   const pages = path.join(root, 'dist');
@@ -98,6 +111,7 @@ export function archive(system: string, root = ROOT): string {
     copyFileSync(path.join(adapter, 'dist', 'index.js'), path.join(folder, 'codex-acp.mjs'));
     copyFileSync(path.join(adapter, 'LICENSE'), path.join(folder, 'codex-acp.LICENSE'));
     copyFileSync(path.join(root, 'LICENSE'), path.join(folder, 'LICENSE'));
+    if (system === 'darwin-arm64') addSimulators(root, folder);
     mkdirSync(path.join(root, 'release'), { recursive: true });
     const file = path.join(root, 'release', `${name}.tar.gz`);
     // COPYFILE_DISABLE: macOS's tar would add a ._ file beside each one that carries attributes

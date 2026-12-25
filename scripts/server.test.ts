@@ -131,6 +131,19 @@ test('the archive of the server alone holds the program, the pages, the adapter 
     .map((name) => (name ? `${top}/${name}` : top)));
 });
 
+test('the archive for a Mac with Apple Silicon also holds the simulators’ process and what it needs', unix, (t) => {
+  const { root } = building(t);
+  const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); };
+  put('package.json', '{"version":"9.8.7"}');
+  for (const file of ['LICENSE', 'dist/index.html', 'node_modules/@agentclientprotocol/codex-acp/dist/index.js', 'node_modules/@agentclientprotocol/codex-acp/LICENSE',
+    'desktop/simulator-host.mjs', 'desktop/licenses/serve-sim.LICENSE', 'node_modules/serve-sim/package.json', 'node_modules/serve-sim/dist/middleware.js', 'node_modules/serve-sim/dist/serve-sim.js',
+    'node_modules/serve-sim/dist/native/serve-sim-native.node', 'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/ws/package.json', 'node_modules/ws/index.js', 'node_modules/ws/wrapper.mjs', 'node_modules/ws/lib/websocket.js']) put(file, 'x');
+  const listed = spawnSync('/usr/bin/tar', ['-tzf', archive('darwin-arm64', root)], { encoding: 'utf8' }).stdout.split('\n').map((name) => name.replace(/^[^/]+\//, '').replace(/\/$/, ''));
+  for (const file of ['simulator-host.mjs', 'serve-sim.LICENSE', 'node_modules/serve-sim/package.json', 'node_modules/serve-sim/dist/middleware.js', 'node_modules/serve-sim/dist/native/serve-sim-native.node',
+    'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/ws/package.json', 'node_modules/ws/index.js', 'node_modules/ws/wrapper.mjs', 'node_modules/ws/lib/websocket.js']) assert.ok(listed.includes(file), file);
+  assert.ok(!listed.includes('node_modules/serve-sim/dist/serve-sim.js'), 'its command line is not shipped');
+});
+
 test('an archive without the built pages is refused', unix, (t) => {
   const { root } = building(t);
   writeFileSync(path.join(root, 'package.json'), '{"version":"9.8.7"}');
