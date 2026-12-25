@@ -564,15 +564,17 @@ function operand(scope: Scope, value: Value, node: ESTree.Expression, against: V
   return refuse(scope, node, `a ${value.is} compared`);
 }
 
+/** `a + b`: `names.length + more` adds, as JavaScript does when neither side is a text. */
+function plus(scope: Scope, sides: readonly ESTree.Expression[]): Value {
+  const [one, other] = sides.map((side) => translate(scope, side));
+  const added = one.is === 'len' ? `${one.list}.len() as f64` : one.is === 'num' && one.code;
+  if (added && other.is === 'num') return { is: 'num', code: `(${added} + ${other.code})` };
+  return { is: 'str', parts: sides.flatMap((side) => pieces(scope, side)), owned: true };
+}
+
 function binary(scope: Scope, node: ESTree.BinaryExpression): Value {
   const sides = [node.left as ESTree.Expression, node.right] as const;
-  if (node.operator === '+') {
-    const [one, other] = sides.map((side) => translate(scope, side));
-    // `names.length + more` adds, as JavaScript does when neither side is a text
-    const added = one.is === 'len' ? `${one.list}.len() as f64` : one.is === 'num' && one.code;
-    if (added && other.is === 'num') return { is: 'num', code: `(${added} + ${other.code})` };
-    return { is: 'str', parts: sides.flatMap((side) => pieces(scope, side)), owned: true };
-  }
+  if (node.operator === '+') return plus(scope, sides);
   const operator = RUST_OPERATORS[node.operator] ?? refuse(scope, node, node.operator);
   const left = translate(scope, sides[0]);
   if (isNull(node.right) && left.is === 'option') return { is: 'bool', code: `${left.code}.${operator === '==' ? 'is_none' : 'is_some'}()` };
