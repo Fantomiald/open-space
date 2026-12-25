@@ -729,6 +729,16 @@ fn the_menu_has_the_commits_between_the_tags_and_claude_code() {
 }
 
 #[test]
+fn every_section_opens() {
+    let mut desk = Desk::new(TALL, json!({}));
+    for section in SettingsSection::ALL {
+        desk.open(section, None);
+        let name = t().settings.prefs.sections.get(super::listed(section).key()).expect("a name");
+        assert!(desk.heard().contains(name), "{name} does not open");
+    }
+}
+
+#[test]
 fn the_devices_count_the_computers_too() {
     let mut desk = Desk::at(SettingsSection::General);
     let name = t().settings.prefs.sections.devices;
