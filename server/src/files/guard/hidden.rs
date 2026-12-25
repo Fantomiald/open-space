@@ -37,11 +37,12 @@ const KEY_FILES: [&str; 15] = [
 const ACCOUNT_KEY_FILES: [&str; 3] = ["accounts/*/.credentials.json*", "accounts/*/.claude.json*", "accounts/*/backups/.claude.json*"];
 /// With the key files, what Atrium writes in OFFICE_DIR at any time, hidden before it exists: a session started earlier
 /// must not reach it either. A `*` stands for any part of one name.
-const WRITTEN: [&str; 10] = [
+const WRITTEN: [&str; 11] = [
     "browsers/",
     "logs/",
     "messenger-agent/",
     "bin/",
+    "computer-apps.json",
     "simulators.json",
     "emulators.json",
     "simulator-apps.json",
@@ -268,6 +269,13 @@ mod tests {
         for file in ["simulators.json", "emulators.json", "simulator-apps.json", "simulator-launches.json", "simulators-films/a.mp4", "emulators-films/a.mp4"] {
             assert!(is_hidden_path(&office.join(file), &hidden), "{file}");
         }
+    }
+
+    /// hides the apps of the Mac allowed for good before the first one is: a session would allow itself another
+    #[test]
+    fn hides_the_apps_of_the_mac_allowed_for_good() {
+        let Office { _folder, office, .. } = office();
+        assert!(is_hidden_path(&office.join("computer-apps.json"), &hidden_paths(&office)));
     }
 
     /// lets a session publish an update of the mobile app, which a device’s file explorer still does not show
