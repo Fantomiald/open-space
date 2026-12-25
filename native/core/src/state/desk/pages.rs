@@ -324,10 +324,7 @@ impl Click<'_> {
 
     fn close_addons(&mut self) {
         self.desk.ui.addons = None;
-        // the panel of the mods lies over any view, with the settings it shows
-        if !self.desk.ui.mods_open {
-            self.desk.ui.mod_settings = None;
-        }
+        self.desk.ui.mod_settings = None;
     }
 
     /// Hides the list of sessions, or shows it again.
@@ -363,15 +360,12 @@ impl Click<'_> {
         sent
     }
 
-    pub fn open_mods_panel(&mut self, open: bool) {
-        self.desk.ui.mods_open = open;
-        self.desk.ui.mod_settings = None;
-        self.changed(Change::Dialogs);
-    }
-
-    /// A mod's settings in the mods' panel (none: back to the list).
+    /// A mod's settings, beside the page of the mods, or in a drawer of the dashboards when these are shown (none closes
+    /// them).
     pub fn open_mod_settings(&mut self, id: Option<&str>) {
-        self.desk.ui.mods_open = true;
+        if id.is_some() && self.desk.ui.view != View::Dashboards {
+            self.open_addons(Some(AddonsPage::Mods));
+        }
         self.desk.ui.mod_settings = id.map(str::to_owned);
         self.changed(Change::Dialogs);
     }
@@ -454,8 +448,6 @@ impl Click<'_> {
         } else {
             self.desk.ui.awaiting_new = true;
         }
-        self.desk.ui.mods_open = false;
-        self.changed(Change::Dialogs);
         true
     }
 
@@ -537,8 +529,6 @@ impl Click<'_> {
     /// Shows the session that works in a mod's folder, or starts one there.
     pub fn edit_mod(&mut self, id: &str) {
         let Some(folder) = self.store.mods().iter().find(|found| found.id == id).map(|found| found.folder.clone()) else { return };
-        self.desk.ui.mods_open = false;
-        self.changed(Change::Dialogs);
         self.set_view(View::Focus);
         let working = self.store.sessions().iter().find(|session| session.machine.is_none() && session.cwd == folder).map(|session| session.id.clone());
         if let Some(session) = working {

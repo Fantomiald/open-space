@@ -1098,6 +1098,22 @@ fn the_recap_gives_the_page_of_the_mods_back() {
     assert_eq!(page(&state), "sessions");
 }
 
+#[test]
+fn the_settings_of_a_mod_open_beside_the_page_of_the_mods_or_over_the_dashboards() {
+    let settings = |state: &State| state.desk.ui().mod_settings.clone();
+    let mut state = greeted(&["a"]);
+    state.act(|desk| desk.open_mod_settings(Some("clock")));
+    assert_eq!((page(&state), settings(&state).as_deref()), ("mods", Some("clock")), "from anywhere");
+    state.act(|desk| desk.open_mod_settings(None));
+    assert_eq!((page(&state), settings(&state)), ("mods", None), "closed, the page stays");
+    state.act(|desk| desk.open_mod_settings(Some("clock")));
+    state.act(|desk| desk.show("a"));
+    assert_eq!((page(&state), settings(&state)), ("sessions", None), "left with the page");
+    state.act(|desk| desk.set_view(View::Dashboards));
+    state.act(|desk| desk.open_mod_settings(Some("clock")));
+    assert_eq!((page(&state), settings(&state).as_deref()), ("dashboards", Some("clock")), "a drawer of the dashboards");
+}
+
 /// keeps the open session marked as unread until the user goes back to it
 #[test]
 fn a_session_marked_as_unread_stays_so_until_the_user_goes_to_it() {
