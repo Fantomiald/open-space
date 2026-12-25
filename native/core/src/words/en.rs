@@ -1604,7 +1604,7 @@ pub static EN: Dictionary = Dictionary {
                 if names.len() > 1 {
                     format!("Asks for {} keys: {}", names.len(), names.join(", "))
                 } else {
-                    format!("Asks for the key {}", names.first().map_or("", String::as_str))
+                    format!("Asks for the key {}", names.first().map_or("undefined", String::as_str))
                 }
             },
             empty_section: "Empty",
@@ -4418,7 +4418,7 @@ pub static EN: Dictionary = Dictionary {
             part_done: |names, count| format!("{names} {} done", if count > 1.0 { "are" } else { "is" }),
             typing: |names| {
                 if names.len() == 1 {
-                    format!("{} is working", names.first().map_or("", String::as_str))
+                    format!("{} is working", names.first().map_or("undefined", String::as_str))
                 } else {
                     format!("{} and {} are working", names[..names.len().saturating_sub(1)].join(", "), names.last().map_or("undefined", String::as_str))
                 }

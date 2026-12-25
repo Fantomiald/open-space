@@ -497,7 +497,8 @@ function member(scope: Scope, node: ESTree.MemberExpression): Value {
   const object = translate(scope, node.object);
   if (node.computed) {
     const index = node.property as ESTree.NumericLiteral;
-    if (object.is === 'list' && index.value === 0) return expression(`${object.code}.first().map_or("", String::as_str)`, false);
+    if (object.is === 'list' && index.value === 0) // as a template writes what a list does not have
+    if (object.is === 'list' && index.value === 0) return expression(`${object.code}.first().map_or("undefined", String::as_str)`, false);
     return refuse(scope, node);
   }
   const name = (node.property as ESTree.IdentifierName).name;

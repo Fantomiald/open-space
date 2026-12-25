@@ -1631,7 +1631,7 @@ pub static FR: Dictionary = Dictionary {
                 if names.len() > 1 {
                     format!("Demande {} clés: {}", names.len(), names.join(", "))
                 } else {
-                    format!("Demande la clé {}", names.first().map_or("", String::as_str))
+                    format!("Demande la clé {}", names.first().map_or("undefined", String::as_str))
                 }
             },
             empty_section: "Vide",
@@ -4518,7 +4518,7 @@ pub static FR: Dictionary = Dictionary {
             part_done: |names, count| format!("{names} {} fini", if count > 1.0 { "ont" } else { "a" }),
             typing: |names| {
                 if names.len() == 1 {
-                    format!("{} travaille", names.first().map_or("", String::as_str))
+                    format!("{} travaille", names.first().map_or("undefined", String::as_str))
                 } else {
                     format!("{} et {} travaillent", names[..names.len().saturating_sub(1)].join(", "), names.last().map_or("undefined", String::as_str))
                 }
