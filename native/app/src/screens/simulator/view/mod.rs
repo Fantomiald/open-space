@@ -231,8 +231,9 @@ impl Panel for Simulator {
     }
 }
 
-/// The panel of a session's simulators. `draft`: the message box the pictures taken go to, which is not the session's in
-/// the room of a pipeline; none where nothing can be written, and no picture is taken.
+/// The panel of a session's simulators. `draft`: the message box the pictures taken go to, and what the session is asked
+/// about its app, which is not the session's in the room of a pipeline; none where nothing can be written: no picture is
+/// taken and nothing is asked.
 pub fn panel(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>) -> El {
     let (on, off) = (session.to_owned(), session.to_owned());
     col()
