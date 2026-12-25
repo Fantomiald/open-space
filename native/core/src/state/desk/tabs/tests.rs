@@ -1163,3 +1163,48 @@ fn in_windows_nothing_of_the_tabs_moves() {
     state.act(|desk| desk.put_back(&OutTarget::Session { session_id: "a".into() }));
     assert_eq!(*state.desk.tabs(), before);
 }
+
+/// The server drops a session before its tab closes: the next one is still the one beside it, as the page has it.
+#[test]
+fn a_session_removed_gives_way_to_the_tab_beside_it() {
+    let mut state = window();
+    open(&mut state, &["a", "b", "c", "d"]);
+    show(&mut state, "c");
+    hear(&mut state, json!({ "t": "forgotten", "sessionId": "c" }));
+    assert_eq!(shown(&state), showing(&["d"], Some("d")));
+    assert_eq!((groups(&state), closed(&state)), (grouped(&[&["a", "b", "d"]]), vec![]));
+}
+
+/// Beside it in the bar: by section, not in the order of opening.
+#[test]
+fn a_session_removed_gives_way_to_the_tab_beside_it_in_its_section() {
+    let tagged = |id: &str| with(session(id), json!({ "tags": ["Pro"] }));
+    let mut state = window_on(&[tagged("a"), session("b"), tagged("c"), session("d")]);
+    settings(&mut state, json!({ "listSections": { "sections": [{ "id": "pro", "name": "Pro" }], "placed": {} }, "sectionsByTag": true }));
+    open(&mut state, &["a", "b", "c", "d"]);
+    show(&mut state, "a");
+    hear(&mut state, json!({ "t": "forgotten", "sessionId": "a" }));
+    assert_eq!(shown(&state), showing(&["c"], Some("c")));
+}
+
+/// The same for what a linked computer no longer has, and for a computer removed.
+#[test]
+fn a_session_gone_with_its_machine_gives_way_to_the_tab_beside_it() {
+    let [x, y, z] = ["x", "y", "z"].map(|id| format!("{M}_{id}"));
+    let greeted = || {
+        let mut state = window_on(&[session("a"), session("b")]);
+        hear(&mut state, json!({ "t": "machines", "machines": [machine("online")] }));
+        hear(&mut state, theirs(&[&x, &y, &z]));
+        state
+    };
+    let mut state = greeted();
+    open(&mut state, &["a", &x, &y, &z]);
+    show(&mut state, &y);
+    hear(&mut state, theirs(&[&x, &z]));
+    assert_eq!((state.opened(), groups(&state)), (Some(z.as_str()), grouped(&[&["a", &x, &z]])), "no longer there");
+    let mut state = greeted();
+    open(&mut state, &["a", &x, "b"]);
+    show(&mut state, &x);
+    hear(&mut state, json!({ "t": "machines", "machines": [] }));
+    assert_eq!((state.opened(), groups(&state)), (Some("b"), grouped(&[&["a", "b"]])), "the computer removed");
+}

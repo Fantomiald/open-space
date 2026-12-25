@@ -43,7 +43,14 @@ fn sections_of(desk: &Desk, store: &Store, group: &[String]) -> Vec<TabSection> 
         by_tag: preferences.and_then(|preferences| preferences.sections_by_tag).unwrap_or(true),
         grouped: preferences.and_then(|preferences| preferences.tabs_by_section).unwrap_or(true),
     };
-    tab_sections(group, store.sessions(), grouping, |run| desk.run_tags.get(run))
+    let whole: Vec<Session>;
+    let sessions = if desk.leaving.is_empty() {
+        store.sessions()
+    } else {
+        whole = store.sessions().iter().chain(&desk.leaving).filter(|session| group.contains(&session.id)).cloned().collect();
+        &whole
+    };
+    tab_sections(group, sessions, grouping, |run| desk.run_tags.get(run))
 }
 
 impl Desk {

@@ -67,7 +67,11 @@ fn project_of(session: &Session) -> String {
 
 impl Desk {
     /// Asked before the store hears `message`: what the session it is about was until now.
-    pub(in crate::state) fn before(message: &Message, store: &Store) -> Option<Glance> {
+    pub(in crate::state) fn before(&mut self, message: &Message, store: &Store) -> Option<Glance> {
+        // the store drops a session before its tab closes: it keeps its place in the bar until then
+        if matches!(message, Message::Forgotten { .. } | Message::Machine { .. } | Message::Machines { .. }) {
+            self.leaving = store.sessions().iter().filter(|session| self.tabs.group_of(&session.id).is_some()).cloned().collect();
+        }
         let Message::Session { session } = message else { return None };
         store.sessions().iter().find(|known| known.id == session.id).map(Glance::of)
     }
@@ -171,6 +175,7 @@ impl Click<'_> {
             }
             _ => {}
         }
+        self.desk.leaving.clear();
     }
 
     /// The mods asked of the catalogue that are there: put in the dashboard, or beside the one it is a copy of.

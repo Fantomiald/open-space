@@ -31,7 +31,7 @@ pub use super::teams::NoticeKind as ToastKind;
 use super::workspace::{self, Notice};
 use super::{Effects, State};
 use super::{list, teams};
-use crate::protocol::{Absence, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, Secret, SessionOptions, Trust};
+use crate::protocol::{Absence, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, Secret, Session, SessionOptions, Trust};
 use crate::words::t;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -415,6 +415,8 @@ pub struct Desk {
     tabs: Tabs,
     /// the sessions that were in a window since the start: their conversation may still be in memory
     followed: BTreeSet<String>,
+    /// while a message is heard: the sessions of the tabs as they were before it, for those it drops
+    leaving: Vec<Session>,
     /// the run of each session of a pipeline, still known once the session is gone
     runs: BTreeMap<String, String>,
     /// what each pipeline run is tagged, which places its tab

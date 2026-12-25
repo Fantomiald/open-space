@@ -83,7 +83,7 @@ impl State {
     pub fn hear_all<'a>(&mut self, messages: impl IntoIterator<Item = &'a Message>) -> Effects {
         let mut effects = Effects::default();
         for message in messages {
-            let before = desk::Desk::before(message, &self.store);
+            let before = self.desk.before(message, &self.store);
             self.store.hear(message, &mut effects);
             self.layout.hear(message, &mut effects);
             desk::Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects }.hear(message, before);
