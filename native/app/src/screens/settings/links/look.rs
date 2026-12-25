@@ -38,20 +38,16 @@ impl<'a> Look<'a> {
         if self.phone { PHONE_SIDE } else { 0.0 }
     }
 
-    /// The title of a group, what is at its right, and before it the number of a step.
-    pub fn title(self, said: &str, first: bool, step: Option<&str>, action: Option<El>) -> El {
+    /// The title of a group, and what is at its right.
+    pub fn title(self, said: &str, first: bool, action: Option<El>) -> El {
         let c = &self.theme.colors;
         let above = match (self.phone, first) {
             (true, _) => 24.0,
             (_, true) => 32.0,
             _ => 40.0,
         };
-        let number = step.map(|step| {
-            let step = text(step.to_owned()).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text);
-            row().size(18.0, 18.0).center().radius(9.0).border(1.0, c.line).child(step).a11y_hidden()
-        });
         let title = text(said.to_owned()).font(sizes::HEADING.lh(24.0)).color(c.text).truncate().shrink().role("heading");
-        let line = row().w_full().gap(8.0).items_center().children(number).child(title);
+        let line = row().w_full().gap(8.0).items_center().child(title);
         let line = match action {
             Some(action) => line.child(el().grow(1.0)).child(action),
             None => line,

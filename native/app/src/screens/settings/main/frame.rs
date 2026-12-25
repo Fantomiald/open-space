@@ -8,7 +8,7 @@ use atrium_core::protocol::{AppUpdate, ClientMessage, SessionState};
 use atrium_core::rules::search::matches_all;
 use atrium_core::state::desk::SettingsSection;
 use atrium_core::state::list::settings_index::{SettingEntry, row_shown, setting_entries};
-use atrium_core::state::store::scope::{can, is_device, is_limited};
+use atrium_core::state::store::scope::{can, is_limited};
 use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Key, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
@@ -422,13 +422,7 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Atrium>) 
         S::Usage => return vec![Usage::view(app, cx)],
         S::Keys => return vec![links::section(app, "keys", cx)],
         S::Devices if is_limited(scope) => return vec![],
-        // the computers this one drives: never from a phone, full access or not (server/device-scope.ts)
-        S::Devices if is_device(scope) => return vec![links::section(app, "devices", cx)],
-        S::Devices => {
-            let machines = links::section(app, "machines", cx);
-            let machines = look::group("machines", t().settings.prefs.sections.get("machines"), machines, false, page.theme, phone);
-            return vec![links::section(app, "devices", cx), machines];
-        }
+        S::Devices => return vec![links::section(app, "devices", cx)],
         S::Shortcuts => return vec![palette::shortcuts(app, cx)],
         S::Logs => return vec![logs::panel(app, page.width)],
         S::Accounts => return vec![claude::panel(app, cx), agents::signed_in(app, cx)],

@@ -132,7 +132,7 @@ pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         };
         Button::new("bots-add", words.add).small().icon(icons::plus()).on_press(start).build(look.theme)
     });
-    let title = look.title(if first { "Telegram" } else { words.bots }, false, None, more);
+    let title = look.title(if first { "Telegram" } else { words.bots }, false, more);
     let mine = col().w_full().role("group").label(words.bots).child(title).child(slot(first.then(|| look.note(words.intro))));
     let mine = mine.child(slot((first || open.adding).then(|| look.card([adding(app, first, look)]))));
     let mine = mine.children(bots.iter().map(|bot| look.card([one(app, bot, look, &mut layer)]).key(format!("bot-{}-card", bot.id))));
@@ -142,7 +142,7 @@ pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         pill.child(chat_app(brand, 20.0)).child(text(name).font(sizes::BODY).color(c.text_muted))
     });
     let soon = row().w_full().flex_wrap().gap(8.0).py(12.0).px(look.side()).children(soon);
-    let soon = col().w_full().role("group").label(words.soon).child(look.title(words.soon, false, None, None)).child(soon);
+    let soon = col().w_full().role("group").label(words.soon).child(look.title(words.soon, false, None)).child(soon);
     over(col().key("links-bots").w_full().child(mine).child(soon).child(forges(app, look)).child(access(app, look)), layer)
 }
 
@@ -394,7 +394,7 @@ fn forges(app: &Atrium, look: Look) -> El {
         let row = Row::new(&format!("forge-{id}"), name).beside().control(switch(format!("forge-{id}"), (words.toggle)(name), enabled).on_change(set).build(look.theme));
         lines(id, enabled, status).iter().fold(row, |row, line| row.hint(line, look.theme))
     });
-    let body = col().w_full().role("group").label(words.title).child(look.title(words.title, false, None, Some(refresh))).child(look.note(words.intro));
+    let body = col().w_full().role("group").label(words.title).child(look.title(words.title, false, Some(refresh))).child(look.note(words.intro));
     body.child(look.card(look.rows(rows)))
 }
 
@@ -434,6 +434,6 @@ fn access(app: &Atrium, look: Look) -> El {
         let values = [("url", words.url, url.to_string(), false), ("config", words.config, config, true), ("command", words.command, claude_mcp_command(url), false)];
         rows.extend(values.map(|(id, title, value, block)| Row::new(&format!("access-{id}"), title).wide().control(copyable(app, &format!("access-{id}-copy"), &value, block))));
     }
-    let body = col().w_full().role("group").label(title).child(look.title(title, false, None, renew)).child(look.note(words.intro));
+    let body = col().w_full().role("group").label(title).child(look.title(title, false, renew)).child(look.note(words.intro));
     body.child(look.card(look.rows(rows))).child(el().h(8.0))
 }

@@ -60,9 +60,9 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | What becomes of the sessions started | SpawnedRow.tsx | screens/automations/editor/view.rs, screens/pipelines/page/detail.rs | same |
 | Folders, language, habits fields | PreferenceFields.tsx | screens/settings/main/folders.rs, rows.rs, screens/onboarding/setup.rs | same (HabitsFields is used by nothing in the page) |
 | Window styles | StylePicker.tsx | screens/settings/main/style.rs | same |
-| Devices | DevicesPanel.tsx | screens/settings/links/devices.rs | same |
+| Devices, phones and computers | DevicesPanel.tsx, DeviceTiles.tsx, AccessStatus.tsx | screens/settings/links/{devices,tiles}.rs | same |
+| Link a phone or a computer | LinkDialog.tsx | screens/settings/links/link.rs | same; a code whose server went is said to be over |
 | A phone's own notifications | PushPhoneRow.tsx | none | page only: shown on a linked phone |
-| Remote machines | MachinesPanel.tsx | screens/settings/links/machines.rs | same |
 | Saved keys | KeysPanel.tsx | screens/settings/links/keys.rs, entries.rs | same |
 | Logs | LogsPanel.tsx | screens/settings/main/logs.rs | same |
 | Connections, chat bots, forges | ConnectionsPage.tsx | screens/settings/links/bots.rs | same |

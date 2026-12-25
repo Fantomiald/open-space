@@ -13,8 +13,9 @@ use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
 
+use super::clock;
 use super::entries::parse_block;
-use super::{clock, devices as links_devices, machines as links_machines};
+use super::tiles::{last_there, sessions};
 use crate::screens::settings::main::Settings;
 use crate::{Atrium, Place};
 
@@ -175,28 +176,72 @@ fn asks(approved: bool) -> Value {
     request
 }
 
+fn off() -> Value {
+    json!({ "t": "devices", "state": { "devices": [], "pairing": null, "max": 5, "access": { "tailscale": { "state": "off" } } } })
+}
+
+fn offered(kind: &str) -> Value {
+    json!({ "t": "deviceOffer", "via": "tailscale", "kind": kind })
+}
+
 #[test]
-fn a_phone_is_not_added_before_the_access_works_and_the_missing_step_is_shown() {
+fn a_phone_is_linked_in_three_steps() {
     let mut desk = Desk::new((1440.0, 4000.0), SettingsSection::Devices, hello(json!({ "preferences": { "roots": ["/work"], "journalFolder": "/work" } })));
     let words = &t().settings.devices;
-    desk.click("devices-add");
-    assert!(desk.said().is_empty() || !desk.there("devices-notice"), "an unknown maximum is said, nothing is sent");
-    desk.hears(&json!({ "t": "devices", "state": { "devices": [], "pairing": null, "max": 5, "access": { "tailscale": { "state": "off" } } } }));
-    desk.click("devices-add");
-    assert_eq!(desk.said(), Vec::<Value>::new());
-    assert!(desk.reads(words.missing_step));
-    // the keyboard is on what sets it right
+    desk.hears(&off());
+    desk.click("ghost-phone-link");
+    assert!(desk.reads(words.steps.access) && desk.said().is_empty(), "no code before the access works");
+    // the keyboard is on what turns it on
     desk.key(Key::Enter);
     desk.saves();
     assert_eq!(desk.said(), [json!({ "t": "preferences", "preferences": { "phoneAccess": true } })]);
-    assert!(desk.reads(&(words.waiting)(words.reasons.starting)), "wanted, and not there yet");
+    assert!(desk.there("link-access-state") && desk.reads(words.reasons.starting), "wanted, and not there yet");
     desk.hears(&json!({ "t": "preferences", "preferences": { "phoneAccess": true }, "roots": [], "onboarded": true }));
     desk.hears(&devices(&[], Value::Null));
-    assert!(!desk.reads(words.missing_step), "the step is done, its notice goes");
-    desk.click("devices-add");
-    assert_eq!(desk.said(), [json!({ "t": "deviceOffer", "via": "tailscale", "kind": "mobile" })]);
-    desk.click("devices-add-computer");
-    assert_eq!(desk.said(), [json!({ "t": "deviceOffer", "via": "tailscale", "kind": "computer" })]);
+    assert_eq!(desk.said(), [offered("mobile")], "the code is asked for as soon as it can be, once");
+    assert!(desk.reads(words.preparing));
+    desk.hears(&devices(&[], Value::Null));
+    assert!(desk.said().is_empty());
+    desk.hears(&devices(&[], pairing("mobile", 100_000.0, Value::Null)));
+    assert!(desk.reads(words.qr_label) && desk.reads("Expires in 1:"));
+
+    desk.hears(&devices(&[], pairing("mobile", 100_000.0, asks(false))));
+    assert!(desk.reads(&(words.asks)("Safari · iPhone")) && desk.reads("418 207") && !desk.reads(words.qr_label));
+    desk.click("pairing-allow");
+    assert_eq!(desk.said(), [json!({ "t": "deviceDecide", "requestId": "r1", "allow": true })]);
+    desk.hears(&devices(&[], pairing("mobile", 100_000.0, asks(true))));
+    assert!(desk.reads(words.connecting) && !desk.there("pairing-allow") && !desk.there("link-back"));
+    desk.hears(&devices(&[device(ONE, "Safari · iPhone", "mobile")], Value::Null));
+    assert!(desk.reads(&(words.linked)("Safari · iPhone")) && desk.reads(words.goals.phone.done));
+    // the keyboard is on what closes it
+    desk.key(Key::Enter);
+    assert!(!desk.there("link-dialog") && !desk.there("ghost-phone") && desk.there(&format!("device-{ONE}")));
+    assert!(desk.said().is_empty());
+}
+
+#[test]
+fn a_phone_refused_or_too_late_gets_a_new_code() {
+    let mut desk = Desk::at(SettingsSection::Devices);
+    let words = &t().settings.devices;
+    desk.hears(&devices(&[], Value::Null));
+    desk.click("ghost-phone-link");
+    desk.hears(&devices(&[], pairing("mobile", 100_000.0, asks(false))));
+    desk.said();
+    // the keyboard is never on the button that lets it in
+    desk.key(Key::Enter);
+    assert_eq!(desk.said(), [json!({ "t": "deviceDecide", "requestId": "r1", "allow": false })]);
+    desk.hears(&devices(&[], Value::Null));
+    assert!(desk.reads(words.ended) && desk.said().is_empty(), "no other code by itself");
+    desk.click("link-again");
+    assert_eq!(desk.said(), [offered("mobile")]);
+
+    desk.hears(&devices(&[], pairing("mobile", 1_200.0, Value::Null)));
+    desk.click("pairing-link");
+    assert!(desk.reads("made-up-code"));
+    std::thread::sleep(std::time::Duration::from_millis(1_300));
+    assert!(desk.rt.next_wake().is_some(), "it wakes by itself");
+    desk.draw();
+    assert!(desk.reads(words.ended) && !desk.reads("made-up-code") && !desk.reads(words.qr_label), "its time is over, and the server says nothing");
 }
 
 #[test]
@@ -205,123 +250,145 @@ fn what_keeps_tailscale_from_working_is_said_and_can_be_tried_again() {
     let access = json!({ "tailscale": { "state": "waiting", "reason": "httpsOff", "detail": "serve: no" } });
     desk.hears(&json!({ "t": "devices", "state": { "devices": [], "pairing": null, "max": 5, "access": access } }));
     let words = &t().settings.devices;
-    assert!(desk.reads(&(words.waiting)(words.reasons.https_off)) && desk.reads(words.fixes.https_off[1]) && desk.reads(&(words.reason)("serve: no")));
+    assert!(desk.reads(words.reasons.https_off) && desk.reads(words.fixes.https_off[1]) && desk.reads(&(words.reason)("serve: no")));
+    assert!(desk.reads(words.here.states.waiting));
     desk.click("access-retry");
-    assert_eq!(desk.said(), [json!({ "t": "accessRetry" })]);
+    desk.click("ghost-phone-link");
+    // the same in the window that links
+    desk.click("link-access-retry");
+    assert_eq!(desk.said(), [json!({ "t": "accessRetry" }), json!({ "t": "accessRetry" })]);
 }
 
 #[test]
-fn a_full_house_is_said() {
+fn what_cannot_be_linked_now_says_why() {
     let mut desk = Desk::at(SettingsSection::Devices);
-    let five: Vec<Value> = (0..5).map(|at| device(&format!("device0{at}"), "A phone", "mobile")).collect();
+    let five: Vec<Value> = (0..5).map(|at| device(&format!("device0{at}"), "A laptop", "computer")).collect();
     desk.hears(&devices(&five, Value::Null));
-    desk.click("devices-add");
-    assert_eq!(desk.said(), Vec::<Value>::new());
-    assert!(desk.reads(&(t().settings.devices.full)(5.0)));
+    desk.hears(&machines(&[machine(ONE, "online")], Value::Null));
+    // no phone among them: the tile of one leads to why there cannot be
+    desk.click("ghost-phone-link");
+    assert!(desk.reads(&(t().settings.devices.full)(5.0)) && desk.reads(&(t().settings.machines.one)("Workshop")));
+    for goal in ["link-phone", "link-drive", "link-share"] {
+        desk.click(goal);
+    }
+    assert!(desk.said().is_empty() && !desk.there("link-steps"));
 }
 
 #[test]
 fn the_link_of_a_pairing_is_written_only_when_asked_for() {
     let mut desk = Desk::at(SettingsSection::Devices);
     let words = &t().settings.devices;
+    desk.hears(&devices(&[], Value::Null));
+    desk.click("devices-link");
+    desk.click("link-phone");
     desk.hears(&devices(&[], pairing("mobile", 100_000.0, Value::Null)));
     assert!(desk.reads(words.qr_label) && !desk.reads("made-up-code"));
     desk.click("pairing-link");
-    assert!(desk.reads("made-up-code"));
-    desk.click("pairing-link");
-    assert!(!desk.reads("made-up-code"));
-    desk.click("pairing-link");
+    assert!(desk.reads("made-up-code") && !desk.there("pairing-link"));
     // another offer: its link is hidden again
     let mut next = pairing("mobile", 100_000.0, Value::Null);
     next["url"] = json!(format!("{LINK}-2"));
     desk.hears(&devices(&[], next));
     assert!(!desk.reads("made-up-code"));
-    desk.click("pairing-cancel");
+    desk.said();
+    desk.click("link-back");
     assert_eq!(desk.said(), [json!({ "t": "deviceOfferCancel" })]);
-    // a computer has no camera: its address is there to be copied
+    desk.hears(&devices(&[], Value::Null));
+    // a computer has no camera: its address is there to be copied, with what it opens
+    desk.click("link-share");
+    assert_eq!(desk.said(), [offered("computer")]);
     desk.hears(&devices(&[], pairing("computer", 100_000.0, Value::Null)));
-    assert!(desk.reads("made-up-code") && !desk.reads(words.qr_label));
+    assert!(desk.reads("made-up-code") && desk.reads(words.may) && !desk.reads(words.qr_label));
+    desk.key(Key::Escape);
+    assert_eq!(desk.said(), [json!({ "t": "deviceOfferCancel" })]);
+    assert!(!desk.there("link-dialog"));
 }
 
 #[test]
-fn the_code_leaves_the_screen_when_it_ends_whoever_says_so() {
+fn a_server_that_goes_in_the_middle_ends_the_code_and_says_so() {
     let words = &t().settings.devices;
-    let open = |ms: f64| {
+    for shown in [true, false] {
         let mut desk = Desk::at(SettingsSection::Devices);
-        desk.hears(&devices(&[], pairing("mobile", ms, Value::Null)));
-        desk.click("pairing-link");
-        assert!(desk.reads("made-up-code") && desk.there("pairing"));
-        desk
-    };
-    let gone = |desk: &Desk| !desk.reads("made-up-code") && !desk.there("pairing") && !desk.reads(words.qr_label);
-
-    let mut told = open(100_000.0);
-    told.hears(&devices(&[], Value::Null));
-    assert!(gone(&told), "the server says it is over");
-
-    let mut cut = open(100_000.0);
-    cut.cut();
-    assert!(gone(&cut), "the offer lives in the server");
-
-    let mut late = open(1_500.0);
-    std::thread::sleep(std::time::Duration::from_millis(1_600));
-    assert!(late.rt.next_wake().is_some(), "it wakes by itself");
-    late.draw();
-    assert!(gone(&late), "its time is over, and the server says nothing");
+        desk.hears(&devices(&[], Value::Null));
+        desk.click("ghost-phone-link");
+        if shown {
+            desk.hears(&devices(&[], pairing("mobile", 100_000.0, Value::Null)));
+            desk.click("pairing-link");
+        }
+        desk.said();
+        desk.cut();
+        assert!(!desk.reads("made-up-code") && !desk.reads(words.qr_label), "the offer lives in the server");
+        desk.hears(&hello(json!({})));
+        desk.hears(&devices(&[], Value::Null));
+        assert!(desk.reads(words.ended) && desk.said().is_empty(), "no other code by itself");
+    }
 }
 
 #[test]
-fn who_asks_is_shown_with_the_digits_to_compare() {
+fn a_link_under_way_is_there_again_with_the_settings() {
     let mut desk = Desk::at(SettingsSection::Devices);
-    let words = &t().settings.devices;
-    desk.hears(&devices(&[], pairing("mobile", 100_000.0, asks(false))));
-    assert!(desk.reads(&(words.asks)("Safari · iPhone")) && desk.reads("418 207") && !desk.reads(words.qr_label));
-    desk.click("pairing-refuse");
-    desk.click("pairing-allow");
-    let decided = |allow: bool| json!({ "t": "deviceDecide", "requestId": "r1", "allow": allow });
-    assert_eq!(desk.said(), [decided(false), decided(true)]);
-    desk.hears(&devices(&[], pairing("mobile", 100_000.0, asks(true))));
-    assert!(desk.reads(words.linking) && !desk.there("pairing-allow") && !desk.reads("418 207"));
+    desk.open(None);
+    desk.hears(&devices(&[], pairing("computer", 100_000.0, asks(false))));
+    desk.open(Some(SettingsSection::Devices));
+    assert!(desk.reads("418 207") && desk.reads(t().settings.devices.goals.share.title));
+    let mut other = Desk::at(SettingsSection::Devices);
+    other.open(None);
+    other.hears(&machines(&[], json!({ "code": "418207" })));
+    other.open(Some(SettingsSection::Devices));
+    assert!(other.reads("418 207") && other.reads(t().settings.devices.goals.drive.title));
+}
+
+/// Opens the menu of a tile, then what it says.
+fn asked(desk: &mut Desk, tile: &str, what: &str) {
+    desk.click(&format!("{tile}-more-trigger"));
+    desk.click(what);
 }
 
 #[test]
-fn a_device_is_renamed_and_revoked() {
+fn a_device_is_renamed_and_removed_from_its_menu() {
     let mut desk = Desk::at(SettingsSection::Devices);
     let words = &t().settings.devices;
-    desk.hears(&devices(&[device(ONE, "Old phone", "mobile"), device(TWO, "Laptop", "computer")], Value::Null));
-    desk.click(&format!("device-{ONE}-rename"));
+    let two = [device(ONE, "Old phone", "mobile"), device(TWO, "Laptop", "computer")];
+    let phone = format!("device-{ONE}");
+    desk.hears(&devices(&two, Value::Null));
+    asked(&mut desk, &phone, "device-rename");
     desk.empties();
     desk.key(Key::Enter);
-    assert_eq!(desk.said(), Vec::<Value>::new(), "a device has a name");
+    assert!(desk.said().is_empty(), "a device has a name");
     desk.types(&"é".repeat(45));
     desk.key(Key::Enter);
     assert_eq!(desk.said(), [json!({ "t": "deviceRename", "id": ONE, "name": "é".repeat(40) })]);
-    assert!(!desk.there(&format!("device-{ONE}-name")));
+    assert!(!desk.there("device-name"));
 
-    desk.click(&format!("device-{ONE}-revoke"));
-    assert!(desk.reads(&(words.revoke_ask)("Old phone")));
+    asked(&mut desk, &phone, "device-remove");
+    assert!(desk.reads(&(words.revoke_ask)("Old phone")) && desk.reads(words.revoke_text));
     // the keyboard is on the button that does nothing
     desk.key(Key::Enter);
-    assert_eq!(desk.said(), Vec::<Value>::new());
-    desk.click(&format!("device-{ONE}-revoke"));
-    desk.click(&format!("device-{ONE}-yes"));
+    assert!(desk.said().is_empty() && !desk.there("device-ask-yes"));
+    asked(&mut desk, &phone, "device-remove");
+    desk.click("device-ask-yes");
     assert_eq!(desk.said(), [json!({ "t": "deviceRevoke", "id": ONE })]);
 
     desk.click("devices-all");
     assert!(desk.reads(&(words.revoke_all_ask)(2.0)));
-    desk.click("devices-all-yes");
+    desk.click("device-ask-yes");
     assert_eq!(desk.said(), [json!({ "t": "deviceRevokeAll" })]);
+
+    // removed elsewhere meanwhile: there is nothing left to ask
+    asked(&mut desk, &phone, "device-remove");
+    desk.hears(&devices(&two[1..], Value::Null));
+    assert!(!desk.there("device-ask-yes"));
 }
 
 #[test]
 fn a_name_that_cannot_leave_stays_in_its_field() {
     let mut desk = Desk::at(SettingsSection::Devices);
     desk.hears(&devices(&[device(ONE, "Phone", "mobile")], Value::Null));
-    desk.click(&format!("device-{ONE}-rename"));
+    asked(&mut desk, &format!("device-{ONE}"), "device-rename");
     desk.types(" two");
     desk.cut();
-    desk.click(&format!("device-{ONE}-save"));
-    assert!(desk.there(&format!("device-{ONE}-name")) && desk.reads("Phone two"));
+    desk.click("device-save");
+    assert!(desk.there("device-name") && desk.reads("Phone two"));
 }
 
 #[test]
@@ -339,7 +406,12 @@ fn a_linked_device_neither_links_a_computer_nor_changes_what_devices_may_do() {
     let device = json!({ "device": { "id": ONE, "name": "Phone", "scope": { "messages": [], "preferences": [], "full": true }, "push": null } });
     let mut desk = Desk::new((1440.0, 4000.0), SettingsSection::Devices, hello(device));
     desk.hears(&devices(&[], Value::Null));
-    assert!(desk.there("devices-add") && !desk.there("devices-add-computer") && !desk.there("may-full"));
+    desk.hears(&machines(&[machine(TWO, "online")], Value::Null));
+    assert!(desk.there("ghost-phone") && !desk.there("ghost-computer") && !desk.there("may-full") && !desk.there(&format!("machine-{TWO}")));
+    // one thing to link: it is not asked which
+    desk.click("devices-link");
+    assert!(desk.there("link-steps") && !desk.there("link-goals") && !desk.there("link-back"));
+    assert_eq!(desk.said(), [offered("mobile")]);
 }
 
 #[test]
@@ -359,20 +431,40 @@ fn machines(list: &[Value], linking: Value) -> Value {
     json!({ "t": "machines", "machines": list, "linking": linking })
 }
 
+/// What the machine says to this window, with its sessions.
+fn spoke(id: &str, sessions: &[Value]) -> Value {
+    json!({ "t": "machine", "id": id, "sessions": sessions, "hello": {} })
+}
+
+fn session(id: &str, machine: Option<&str>, more: Value) -> Value {
+    let mut session = json!({ "id": id, "name": id, "cwd": "/work", "state": "wait", "stateSince": 1000, "createdAt": 0, "turns": 1, "resumable": true, "lastSeq": 2 });
+    if let Some(machine) = machine {
+        session["machine"] = json!(machine);
+    }
+    for (key, value) in more.as_object().expect("fields") {
+        session[key] = value.clone();
+    }
+    session
+}
+
 #[test]
-fn a_machine_is_linked_by_its_address_and_the_digits_of_both_sides() {
+fn a_computer_is_linked_by_its_address_and_the_digits_of_both_sides() {
     let mut desk = Desk::at(SettingsSection::Devices);
     let words = &t().settings.machines;
-    desk.click("machine-address");
+    desk.click("ghost-computer-link");
+    assert!(desk.reads(words.steps.open) && desk.reads("npm run machine -- link"));
+    // the keyboard is in the field
     desk.key(Key::Enter);
-    assert_eq!(desk.said(), Vec::<Value>::new());
+    assert!(desk.said().is_empty());
     desk.pastes(" https://workshop.ts.net/computer#made-up ");
     desk.key(Key::Enter);
     assert_eq!(desk.said(), [json!({ "t": "machineLink", "address": "https://workshop.ts.net/computer#made-up" })]);
     desk.hears(&machines(&[], json!({ "code": null })));
     assert!(desk.reads(words.reaching));
+    desk.click("machine-link");
+    assert!(desk.said().is_empty(), "once is enough");
     desk.hears(&machines(&[], json!({ "code": "418207" })));
-    assert!(desk.reads("418 207") && desk.reads(words.compare));
+    assert!(desk.reads("418 207") && desk.reads(words.compare) && desk.reads(words.allow_there));
     desk.hears(&machines(&[], json!({ "code": null, "error": "Refused there." })));
     assert!(desk.reads("Refused there.") && desk.reads("made-up"), "the address is still there to try again");
     desk.click("machine-link");
@@ -381,42 +473,131 @@ fn a_machine_is_linked_by_its_address_and_the_digits_of_both_sides() {
     assert!(desk.reads(words.stopped), "a link that ends with no word is said");
     desk.click("machine-link");
     desk.hears(&machines(&[], json!({ "code": null })));
-    desk.click("machine-cancel");
+    desk.said();
+    desk.click("link-back");
+    assert_eq!(desk.said(), [json!({ "t": "machineLinkCancel" })]);
     desk.hears(&machines(&[], Value::Null));
+    desk.click("link-drive");
     assert!(!desk.reads(words.stopped), "the user called it off");
+    assert_eq!(desk.rt.state.links.open.link.address(), "");
+    desk.pastes("https://workshop.ts.net/computer#made-up");
+    desk.hears(&machines(&[], json!({ "code": "418207" })));
     desk.hears(&machines(&[machine(ONE, "online")], Value::Null));
-    assert!(desk.reads(&(words.one)("Workshop")) && !desk.there("machine-address"));
-    assert_eq!(desk.rt.state.links.open.machines.address(), "", "the address was good once");
+    assert!(desk.reads(&(t().settings.devices.linked)("Workshop")));
+    assert_eq!(desk.rt.state.links.open.link.address(), "", "the address was good once");
+    desk.said();
+    // the keyboard is on the session to start there
+    desk.key(Key::Enter);
+    let ui = desk.rt.state.state.desk.ui();
+    assert!(!ui.settings_open);
+    assert_eq!(ui.new_session.as_ref().and_then(|draft| draft.machine.as_deref()), Some(ONE));
+}
+
+#[test]
+fn a_computer_being_linked_when_the_server_goes_is_told_as_stopped() {
+    let mut desk = Desk::at(SettingsSection::Devices);
+    desk.click("ghost-computer-link");
+    desk.pastes("https://workshop.ts.net/computer#made-up");
+    desk.hears(&machines(&[], json!({ "code": "418207" })));
+    desk.cut();
+    assert!(desk.reads(t().settings.machines.stopped) && !desk.reads("418 207"));
+    assert!(desk.reads("made-up"), "the address is still there to try again");
+    // the server was still at it: what it says holds
+    desk.hears(&hello(json!({})));
+    desk.hears(&machines(&[], json!({ "code": "418207" })));
+    assert!(desk.reads("418 207"));
 }
 
 #[test]
 fn an_address_the_server_would_drop_is_said() {
     let mut desk = Desk::at(SettingsSection::Devices);
-    desk.click("machine-address");
+    desk.click("ghost-computer-link");
     desk.pastes(&"a".repeat(501));
     desk.key(Key::Enter);
-    assert_eq!(desk.said(), Vec::<Value>::new());
-    assert!(desk.reads(&(t().common.notices.too_long)(500.0)));
+    assert!(desk.said().is_empty());
+    let toasts = &desk.rt.state.state.desk.ui().toasts;
+    assert_eq!(toasts.last().map(|toast| toast.text.clone()), Some((t().common.notices.too_long)(500.0)));
 }
 
 #[test]
 fn a_machine_is_tried_again_renamed_and_removed() {
     let mut desk = Desk::at(SettingsSection::Devices);
     let words = &t().settings.machines;
+    let tile = format!("machine-{ONE}");
     desk.hears(&machines(&[machine(ONE, "offline")], Value::Null));
-    assert!(desk.reads("Atrium 1.2.3"));
-    desk.click(&format!("machine-{ONE}-retry"));
-    desk.click(&format!("machine-{ONE}-rename"));
+    assert!(desk.reads("Atrium 1.2.3") && !desk.there("ghost-computer"));
+    desk.click(&format!("{tile}-retry"));
+    asked(&mut desk, &tile, "device-rename");
     desk.types(" 2");
-    desk.click(&format!("machine-{ONE}-save"));
-    desk.click(&format!("machine-{ONE}-remove"));
+    desk.click("device-save");
+    asked(&mut desk, &tile, "device-remove");
+    assert!(desk.reads(&(words.remove_ask)("Workshop")) && desk.reads(words.remove_text));
     assert!(desk.reads(&(words.revoke_there)("Workshop")), "it cannot hear it: it is to be revoked there");
-    desk.click(&format!("machine-{ONE}-yes"));
-    let id = |kind: &str| json!({ "t": kind, "id": ONE });
-    assert_eq!(desk.said(), [id("machineRetry"), json!({ "t": "machineRename", "id": ONE, "name": "Workshop 2" }), id("machineRemove")]);
+    assert_eq!(desk.said().len(), 2, "nothing is removed before the answer");
+    desk.click("device-ask-yes");
+    assert_eq!(desk.said(), [json!({ "t": "machineRemove", "id": ONE })]);
     // one that no longer knows this computer leaves its place to the next
     desk.hears(&machines(&[machine(ONE, "revoked")], Value::Null));
-    assert!(desk.there("machine-address") && !desk.there(&format!("machine-{ONE}-retry")));
+    assert!(desk.reads(words.revoked) && !desk.there(&format!("{tile}-retry")));
+    desk.click("devices-link");
+    desk.click("link-drive");
+    assert!(desk.there("machine-address"));
+}
+
+#[test]
+fn a_machine_cut_then_back_keeps_its_sessions_and_says_since_when() {
+    let mut desk = Desk::at(SettingsSection::Devices);
+    let words = &t().settings.machines;
+    let theirs = session(&format!("{ONE}_s1"), Some(ONE), json!({}));
+    desk.hears(&machines(&[machine(ONE, "online")], Value::Null));
+    desk.hears(&spoke(ONE, std::slice::from_ref(&theirs)));
+    assert!(desk.reads(words.states.online) && desk.reads("Atrium 1.2.3 · 1 session"));
+    desk.hears(&machines(&[machine(ONE, "offline")], Value::Null));
+    let since = (words.offline_since)("");
+    assert!(desk.reads(since.trim_end()) && desk.reads("Atrium 1.2.3 · 1 session"));
+    desk.hears(&spoke(ONE, &[theirs]));
+    assert!(desk.reads(words.states.online) && !desk.reads(since.trim_end()));
+}
+
+/// A screen shows the first five sessions of its own computer, as the list has them.
+#[test]
+fn a_screen_shows_where_the_first_sessions_of_its_computer_are() {
+    use atrium_core::state::list::status::Status;
+    let mut desk = Desk::at(SettingsSection::Devices);
+    let mut own: Vec<Value> = (0..5).map(|at| session(&format!("s{at}"), None, json!({ "createdAt": at }))).collect();
+    own.push(session("asks", None, json!({ "state": "work", "permissions": [{ "id": "p", "tool": "Bash", "input": {} }] })));
+    desk.hears(&hello(json!({ "sessions": own })));
+    desk.hears(&machines(&[machine(ONE, "online")], Value::Null));
+    desk.hears(&spoke(ONE, &[session(&format!("{ONE}_s1"), Some(ONE), json!({ "state": "work" }))]));
+    let (count, rows) = sessions(&desk.rt.state, None);
+    assert_eq!((count, rows.len(), rows[0]), (6, 5, Some(Status::Permission)));
+    assert_eq!(sessions(&desk.rt.state, Some(ONE)), (1, vec![Some(Status::Working)]));
+}
+
+/// The page with nothing linked, then with six: nothing is under another, nor out of the window.
+#[test]
+fn the_tiles_hold_in_the_window_with_none_and_with_six() {
+    for width in [1440.0, 900.0, 480.0] {
+        let mut desk = Desk::new((width, 6000.0), SettingsSection::Devices, hello(json!({})));
+        desk.hears(&devices(&[], Value::Null));
+        let place = |desk: &Desk, key: &str| desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect;
+        let check = |desk: &Desk, keys: &[String]| {
+            let all: Vec<[f32; 4]> = keys.iter().map(|key| place(desk, key)).collect();
+            for (at, [x, y, w, h]) in all.iter().enumerate() {
+                assert!(*x >= 0.0 && x + w <= width + 0.5 && *w >= 200.0 && *h > 180.0, "{} at {width}: {:?}", keys[at], all[at]);
+                for [x2, y2, w2, h2] in &all[at + 1..] {
+                    assert!(x + w <= x2 + 0.5 || x2 + w2 <= x + 0.5 || y + h <= y2 + 0.5 || y2 + h2 <= y + 0.5, "{} at {width}", keys[at]);
+                }
+            }
+        };
+        check(&desk, &["device-here", "ghost-phone", "ghost-computer"].map(str::to_owned));
+        let five: Vec<Value> = (0..5).map(|at| device(&format!("device0{at}"), "A phone with quite a long name for a tile", "mobile")).collect();
+        desk.hears(&devices(&five, Value::Null));
+        desk.hears(&machines(&[machine(ONE, "older")], Value::Null));
+        let keys = (0..5).map(|at| format!("device-device0{at}")).chain(["device-here".to_owned(), format!("machine-{ONE}")]);
+        check(&desk, &keys.collect::<Vec<_>>());
+        assert!(!desk.there("ghost-phone") && !desk.there("ghost-computer"));
+    }
 }
 
 /// The language itself is one for all the tests: here it is given.
@@ -428,8 +609,7 @@ fn dates_and_times_are_written_as_the_language_does() {
 
     let at = |ms: f64| LocalTime::at_offset(ms as i64, 0);
     let (afternoon, hour) = (1_797_343_500_000.0, 3_600_000.0);
-    assert_eq!([Fr, En].map(|locale| links_devices::date(at(afternoon), locale)), ["15/12/2026", "12/15/2026"]);
-    let there = |now: f64, locale, format| links_machines::last_there(at(afternoon), at(now), locale, &format);
+    let there = |now: f64, locale, format| last_there(at(afternoon), at(now), locale, &format);
     assert_eq!(there(afternoon + hour, Fr, TimeFormat::Auto), "14:05");
     assert_eq!(there(afternoon + hour, En, TimeFormat::Auto), "02:05 PM");
     assert_eq!(there(afternoon + 24.0 * hour, Fr, TimeFormat::H12), "15/12 02:05 PM");
@@ -691,8 +871,8 @@ fn a_narrow_window_has_everything_too() {
         let mut desk = Desk::new((width, 4000.0), SettingsSection::Devices, hello(json!({})));
         desk.hears(&devices(&[device(ONE, "Phone", "mobile")], Value::Null));
         assert!(desk.reads("Phone") && desk.reads("100.90.1.7") && desk.reads(t().settings.devices.notifications_on));
-        desk.click(&format!("device-{ONE}-revoke"));
-        desk.click(&format!("device-{ONE}-yes"));
+        asked(&mut desk, &format!("device-{ONE}"), "device-remove");
+        desk.click("device-ask-yes");
         assert_eq!(desk.said(), [json!({ "t": "deviceRevoke", "id": ONE })]);
         desk.open(Some(SettingsSection::Keys));
         desk.hears(&keys(&[stored("k1", "SHOP_KEY", "all", Value::Null)]));

@@ -1,5 +1,4 @@
-//! Settings: devices, machines, bots and keys (`DevicesPanel.tsx`, `MachinesPanel.tsx`, `ConnectionsPage.tsx`,
-//! `KeysPanel.tsx`).
+//! Settings: devices and computers, bots and keys (`DevicesPanel.tsx`, `ConnectionsPage.tsx`, `KeysPanel.tsx`).
 //!
 //! A setting changed here is one of the settings' own draft ([`main::draft`](super::main::draft)), saved with the others.
 //! What is typed here may be a key or a token: it lives in [`Links`] alone, and goes as soon as its section is left.
@@ -8,18 +7,20 @@ mod bots;
 mod devices;
 mod entries;
 mod keys;
+mod link;
 mod look;
-mod machines;
 #[cfg(test)]
 mod tests;
+mod tiles;
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use atrium_core::help::format::Locale;
-use atrium_core::protocol::{self, ClientMessage, DevicesState, ForgeStatus, Message};
+use atrium_core::protocol::{self, ClientMessage, DevicesState, ForgeStatus, Machine, Message};
 use atrium_core::state::desk::SettingsSection;
+use atrium_core::state::store::scope::is_device;
 use atrium_core::state::{Change, desk, store, teams};
 use rune::{Cx, El, TextEdit, Tx};
 
@@ -39,7 +40,22 @@ enum Mode {
     Ask,
 }
 
-/// A line of a list: a device, a machine, a key.
+/// A linked phone or computer, or a machine this computer drives, by its id.
+#[derive(Clone, PartialEq)]
+enum Of {
+    Device(String),
+    Machine(String),
+}
+
+/// What the menu of a tile asks, or the button over them all.
+#[derive(Clone, PartialEq)]
+enum Asked {
+    Rename(Of),
+    Remove(Of),
+    RemoveAll,
+}
+
+/// A line of a list: a key.
 #[derive(Default)]
 struct Line {
     mode: Mode,
@@ -52,7 +68,7 @@ struct Open {
     /// by the id of what they are
     lines: HashMap<String, Line>,
     devices: devices::Open,
-    machines: machines::Open,
+    link: link::Open,
     bots: bots::Open,
     keys: keys::Open,
     /// the button that has just copied, by its key
@@ -124,6 +140,21 @@ fn put(app: &mut Atrium, id: &str, mode: Mode, name: &str, tx: &mut Tx) {
     }
 }
 
+/// Whether this window is the one of a linked device, which manages no computer.
+fn on_device(app: &Atrium) -> bool {
+    is_device(app.state.store.scope())
+}
+
+/// The computers this one drives, in the order of the server; none from a linked device.
+fn machines(app: &Atrium) -> Vec<&Machine> {
+    if on_device(app) {
+        return vec![];
+    }
+    let mut machines: Vec<&Machine> = app.state.store.machines().map(|machine| &machine.listed).collect();
+    machines.sort_by_key(|machine| app.links.machines.iter().position(|id| *id == machine.id));
+    machines
+}
+
 /// The section of the settings that has these rows, while it is shown.
 fn shown(app: &Atrium) -> Option<SettingsSection> {
     use SettingsSection::{Connections, Devices, Keys};
@@ -132,7 +163,14 @@ fn shown(app: &Atrium) -> Option<SettingsSection> {
 }
 
 impl Place for Links {
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+        if app.links.section != Some(SettingsSection::Devices) || cx.window_key().is_some_and(|key| key != crate::MAIN) {
+            return None;
+        }
+        tiles::dialog(app, cx).or_else(|| link::dialog(app, cx))
+    }
+
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Dialogs) => {
                 let section = shown(app);
@@ -140,25 +178,38 @@ impl Place for Links {
                     app.links.section = section;
                     app.links.open = Open::default();
                     app.links.now = clock();
+                    if section == Some(SettingsSection::Devices) {
+                        link::resume(app, tx);
+                    }
                 }
             }
             Change::Store(store::Change::Server) if app.state.store.gone() => {
                 // the offer lives in the server that made it
                 app.links.devices.pairing = None;
+                link::server_gone(app);
             }
-            Change::Store(store::Change::Machines) => machines::changed(app),
+            Change::Store(store::Change::Machines) => {
+                tiles::follow(app);
+                link::machines_changed(app);
+            }
             Change::Teams(teams::Change::Automations) => bots::changed(app),
             _ => {}
         }
+        link::follow(app, tx);
     }
 
-    fn heard(app: &mut Atrium, text: &str, _: &mut Tx) {
+    fn heard(app: &mut Atrium, text: &str, tx: &mut Tx) {
         match protocol::parse(text) {
-            Some(Message::Devices { state }) => devices::heard(app, state),
-            Some(Message::Machines { machines, .. }) => app.links.machines = machines.into_iter().map(|machine| machine.id).collect(),
+            Some(Message::Devices { state }) => devices::heard(app, state, tx),
+            Some(Message::Machines { machines, .. }) => {
+                app.links.machines = machines.into_iter().map(|machine| machine.id).collect();
+                link::machines_heard(app);
+                link::machines_changed(app);
+            }
             Some(Message::Forges { forges }) => app.links.forges = Some(forges),
             _ => {}
         }
+        link::follow(app, tx);
     }
 
     fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
@@ -182,11 +233,10 @@ impl Place for Links {
     }
 }
 
-/// The rows of one section: "devices", "machines", "bots" or "keys".
+/// The rows of one section: "devices", "bots" or "keys".
 pub fn section(app: &Atrium, which: &str, cx: &mut Cx<Atrium>) -> El {
     match which {
         "devices" => devices::panel(app, cx),
-        "machines" => machines::panel(app, cx),
         "bots" => bots::panel(app, cx),
         "keys" => keys::panel(app, cx),
         _ => rune::el(),
