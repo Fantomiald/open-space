@@ -296,7 +296,6 @@ console.log(JSON.stringify(given.queries.map((query) => searchResults({ ...commo
 ";
 
 #[test]
-#[ignore = "Main: the settings page by page"]
 fn the_results_of_30_searches_are_those_of_the_page() {
     let queries = [
         "",
