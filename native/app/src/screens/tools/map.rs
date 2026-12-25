@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use rune::{Cursor, Cx, El, Icon, LineCap, LiveRev, Shadow, Shape, Tx, canvas, canvas_with_live, el, icon};
 use rune_kit::headless;
@@ -47,6 +48,18 @@ pub struct Wires {
 }
 
 impl Wires {
+    /// Once the page opened: nothing else may wake the window after it is drawn.
+    pub fn start(&self, tx: &mut Tx) {
+        if self.since.is_none() {
+            tx.wake_after(Duration::from_millis(50));
+        }
+    }
+
+    #[cfg(test)]
+    pub fn runs(&self) -> bool {
+        self.at.get().is_some()
+    }
+
     /// The next image of the light, while it runs.
     pub fn follow(&mut self, now: f64, tx: &mut Tx) {
         if !self.drawn.get() {
@@ -167,7 +180,16 @@ pub fn map(page: &Page, width: f32, cx: &Cx<Atrium>) -> El {
         let node = put(tool_spot(at, count), TILE, node.border(1.0, c.line).hover_border(c.tint_4).child(page.logo(one, Tile::Normal)));
         drawn = drawn.child(headless::Button::new(ring(node, theme)).label(name).on_press(move |app: &mut Atrium, _: &mut Tx| open_panel(app, &key)).build());
     }
-    let more = el().key("map-next").center().radius(sizes::RADIUS_MD).fill(c.work).border(1.0, c.tint_4).border_dash(3.0, 3.0).cursor(Cursor::Pointer).hover_group().help(words().tools.next);
+    let more = el()
+        .key("map-next")
+        .center()
+        .radius(sizes::RADIUS_MD)
+        .fill(c.work)
+        .border(1.0, c.tint_4)
+        .border_dash(3.0, 3.0)
+        .cursor(Cursor::Pointer)
+        .hover_group()
+        .help(words().tools.next);
     let more = put(next, TILE, more.child(icons::sized(icons::plus(), icons::SIZE).color(c.text_muted).group_color(c.text)));
     drawn = drawn.child(headless::Button::new(ring(more, theme)).label(words().tools.next).on_press(|_: &mut Atrium, tx: &mut Tx| tx.focus("tools-search", true)).build());
     let hub = el().center().radius(16.0).linear_gradient(std::f32::consts::PI, [(0.0, c.node.mix(c.text, 0.06)), (1.0, c.node)]);

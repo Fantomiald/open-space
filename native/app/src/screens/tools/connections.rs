@@ -225,7 +225,7 @@ fn connection(page: &Page, tool: &ConnectedTool, each: &ToolConnection, name: &s
     let one = atrium_core::state::tools::ShownTool { key: String::new(), tool: None, server: None, connected: Some(tool) };
     let mark = tool.tool.as_deref().or_else(|| page.mark(&one)).unwrap_or("server");
     let logo = el().size(28.0, 28.0).center().radius(14.0).border(1.0, c.tint_3).child(tool_mark(mark, 14.0, false, c.text)).a11y_hidden();
-    let line = row().key("line").w_full().min_h(32.0).gap(10.0).items_center().child(logo);
+    let line = row().key("line").w_full().gap(10.0).items_center().child(logo);
     let line = match &page.app.tools_page.renaming {
         Some((id, edit)) if *id == each.id => line.child(name_field(page, each, edit, at)),
         _ => {
@@ -252,6 +252,6 @@ fn connection(page: &Page, tool: &ConnectedTool, each: &ToolConnection, name: &s
             }
         }
     };
-    let row = col().key(format!("connection-{}", each.id)).w_full().py(6.0).gap(6.0).role("listitem").child(line);
+    let row = col().key(format!("connection-{}", each.id)).w_full().min_h(44.0).justify_center().py(6.0).gap(6.0).role("listitem").child(line);
     row.children(link(page, each, true)).children(problem(each, name, theme))
 }

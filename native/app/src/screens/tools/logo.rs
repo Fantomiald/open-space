@@ -95,7 +95,8 @@ pub fn own_logo(page: &Page, name: &str) -> Option<El> {
     let change = headless::Button::new(link("logo-change", said.change)).label(said.change).on_press(move |_: &mut Atrium, tx: &mut Tx| choose(own.clone(), tx)).build();
     let chosen = page.preferences.tool_logos.as_ref().is_some_and(|logos| logos.contains_key(name));
     let own = name.to_owned();
-    let reset = chosen.then(|| headless::Button::new(link("logo-reset", said.reset)).label(said.reset).on_press(move |app: &mut Atrium, tx: &mut Tx| set(app, &own, None, tx)).build());
+    let reset =
+        chosen.then(|| headless::Button::new(link("logo-reset", said.reset)).label(said.reset).on_press(move |app: &mut Atrium, tx: &mut Tx| set(app, &own, None, tx)).build());
     let trouble = page.app.tools_page.logo.unreadable.then(|| text(said.unreadable).font(sizes::SMALL).color(c.error).wrap().shrink().role("alert"));
     Some(row().key("panel-own-logo").w_full().gap(12.0).items_center().child(change).children(reset).children(trouble))
 }

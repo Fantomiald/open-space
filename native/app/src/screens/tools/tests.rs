@@ -437,7 +437,9 @@ fn a_tool_is_uninstalled_at_the_second_press() {
     desk.key(Key::Enter);
     desk.key(Key::Enter);
     assert_eq!(desk.asked(), [json!({ "t": "removeServer", "name": "atlassian" })]);
-    desk.tools(&json!({ "servers": [], "working": ["atlassian"], "connected": [{ "name": "atlassian", "tool": "atlassian", "connections": [connection("c1", "", "connected")] }] }));
+    desk.tools(
+        &json!({ "servers": [], "working": ["atlassian"], "connected": [{ "name": "atlassian", "tool": "atlassian", "connections": [connection("c1", "", "connected")] }] }),
+    );
     assert!(desk.named("status", t().addons.panel.remove), "it is being removed");
     desk.tools(&json!({ "servers": [], "connected": [], "working": [] }));
     assert!(desk.there("tool-panel"), "a tool of the catalogue is offered again");
@@ -611,7 +613,8 @@ fn everything_is_named_and_reached_from_the_keyboard() {
     ] {
         assert!(desk.named(role, &name), "{role} {name}: {:?}", desk.read_out());
     }
-    let mute: Vec<_> = desk.read_out().into_iter().filter(|one| ["button", "link", "switch", "combo-box", "text-input", "search-input"].contains(&one.0.as_str()) && one.1.is_empty()).collect();
+    let mute: Vec<_> =
+        desk.read_out().into_iter().filter(|one| ["button", "link", "switch", "combo-box", "text-input", "search-input"].contains(&one.0.as_str()) && one.1.is_empty()).collect();
     assert!(mute.is_empty(), "{mute:?}");
 }
 
@@ -630,6 +633,8 @@ fn the_page_follows_its_width() {
     };
     let mut wide = Desk::new();
     assert_eq!(columns(&wide), 3);
+    let left = |key: &str| wide.rect(key)[0];
+    assert!((left("tool-stripe") - left("tool-figma")).abs() < 1.0, "a line that is not full keeps the columns of the others");
     wide.click("tool-linear");
     assert!((wide.rect("tool-panel")[2] - 376.0).abs() <= 2.0, "{:?}", wide.rect("tool-panel"));
     let mut middle = Desk::wide(1000.0, &json!({}));
@@ -644,6 +649,23 @@ fn the_page_follows_its_width() {
     assert!(small.there("tool-panel") && !small.there("tools-search"), "the panel alone");
     small.click("panel-close");
     assert!(small.there("tools-search"));
+}
+
+#[test]
+fn a_light_runs_along_the_wires_twice_then_rests() {
+    let runs = |desk: &mut Desk, seconds: f64| {
+        (0..(seconds * 20.0) as usize).any(|_| {
+            desk.rt.frame(0.05);
+            desk.rt.state.tools_page.wires.runs()
+        })
+    };
+    let mut desk = Desk::wide(1440.0, &json!({ "reduceMotion": false }));
+    assert!(runs(&mut desk, 1.0));
+    for _ in 0..110 {
+        desk.rt.frame(0.05);
+    }
+    assert!(!runs(&mut desk, 1.0), "not for ever");
+    assert!(!runs(&mut Desk::new(), 1.0), "never with less motion");
 }
 
 #[test]

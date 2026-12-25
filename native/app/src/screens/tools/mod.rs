@@ -66,6 +66,7 @@ impl Place for ToolsPage {
             return;
         }
         follow_panel(app);
+        app.tools_page.wires.start(tx);
         let there = app.state.store.connection() == Connection::Live && scope::can(app.state.store.scope(), "tools", None);
         let now = there.then(|| app.state.accounts.accounts().len());
         if std::mem::replace(&mut app.tools_page.asked, now) != now && there {

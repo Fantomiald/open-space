@@ -64,7 +64,7 @@ fn agent_badge(cli: &str, size: f32, radius: f32, theme: &Theme) -> El {
         "opencode" => c.opencode,
         _ => c.custom_agent,
     };
-    let mark = agent_logo(cli, icons::SIZE.min(size)).color(color);
+    let mark = agent_logo(cli, (size * 0.31).round() * 2.0).color(color);
     el().size(size, size).center().radius(radius).fill(color.alpha(0.14)).border(1.0, color.alpha(0.24)).child(mark).a11y_hidden()
 }
 

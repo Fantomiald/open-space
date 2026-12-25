@@ -23,7 +23,11 @@ pub fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let room = room(panel.is_some(), cx);
     let add = |app: &mut Atrium, tx: &mut Tx| add::open(app, tx);
     // in a narrow page, the plus alone
-    let action = if room.width <= 432.0 { icon_button("tools-add", words().add_server, icons::plus()) } else { Button::new("tools-add", words().add_server).tone(Tone::Quiet).icon(icons::plus()) };
+    let action = if room.width <= 432.0 {
+        icon_button("tools-add", words().add_server, icons::plus())
+    } else {
+        Button::new("tools-add", words().add_server).tone(Tone::Quiet).icon(icons::plus())
+    };
     let action = action.help(words().server.title).on_press(add).build(theme);
     let content = col().key("tools-page").w_full().child(hero(&page, room, cx)).children(groups(&page, room));
     crate::kit::over(shell(app, words().tools_title, Some(action), panel, content, cx), layer)
@@ -49,7 +53,11 @@ fn hero(page: &Page, room: Room, cx: &Cx<Atrium>) -> El {
 fn search(page: &Page) -> El {
     let c = &page.theme.colors;
     let said = words().tools.search;
-    let input = TextField::input(&page.app.tools_page.query, sizes::BODY).key("tools-search").label(said).placeholder(said, c.text_muted).on_edit(|app: &mut Atrium| &mut app.tools_page.query);
+    let input = TextField::input(&page.app.tools_page.query, sizes::BODY)
+        .key("tools-search")
+        .label(said)
+        .placeholder(said, c.text_muted)
+        .on_edit(|app: &mut Atrium| &mut app.tools_page.query);
     let input = input.build().role("searchbox").color(c.text).no_focus_ring().spellcheck(false).grow(1.0).min_w(0.0);
     let ground = row().key("tools-search-box").w_full().h(sizes::HEIGHT_LARGE).px(12.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
     let ground = ground.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).child(icons::sized(icons::search(), icons::SIZE).color(c.text_muted)).child(input);
@@ -113,7 +121,7 @@ fn group(key: &str, title: &str, count: Option<usize>, tiles: Vec<El>, room: Roo
     while tiles.peek().is_some() {
         let mut line: Vec<El> = tiles.by_ref().take(columns).map(|tile| tile.grow(1.0).flex_basis(0.0)).collect();
         // the last line keeps the width of the others
-        line.resize_with(columns, || el().grow(1.0).flex_basis(0.0));
+        line.resize_with(columns, || el().padding(10.0).grow(1.0).flex_basis(0.0));
         lines = lines.child(row().w_full().gap(12.0).children(line));
     }
     let list = row().mt(8.0).mx(-10.0).child(lines.role("list").label(title.to_owned()));

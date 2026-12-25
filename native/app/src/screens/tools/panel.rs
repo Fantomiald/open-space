@@ -25,7 +25,7 @@ const GITHUB_SIGN_IN: &str = "gh auth login";
 
 /// A button as wide as the panel.
 pub fn full(button: Button, theme: &Theme) -> El {
-    button.build(theme).w_full().h(32.0)
+    button.build(theme).w_full()
 }
 
 /// What there is to do first.
@@ -118,7 +118,8 @@ fn body(page: &Page, one: &ShownTool, name: &str, is_in: bool, layer: &mut Vec<E
         _ => row().child(tool_state(page.summary(one), theme)),
     };
     let title = text(name.to_owned()).font(sizes::HEADING.lh(sizes::TEXT_LG * 1.25)).color(c.text).truncate().w_full().role("heading");
-    let mut all = vec![row().key("panel-who").w_full().gap(12.0).items_center().child(page.logo(one, Tile::Large)).child(col().grow(1.0).min_w(0.0).gap(4.0).child(title).child(line))];
+    let mut all =
+        vec![row().key("panel-who").w_full().gap(12.0).items_center().child(page.logo(one, Tile::Large)).child(col().grow(1.0).min_w(0.0).gap(4.0).child(title).child(line))];
     match one.tool {
         Some(tool) => all.push(text(in_language(&tool.about)).key("panel-about").font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(c.text_secondary).wrap().w_full()),
         None => all.extend(logo::own_logo(page, one.server_name())),
@@ -180,10 +181,11 @@ fn github(page: &Page) -> Option<El> {
         Some(_) => return None,
     };
     let command = if missing { GITHUB_INSTALL } else { GITHUB_SIGN_IN };
-    let step = text(if missing { said.install } else { said.sign_in }).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.5)).color(c.text_secondary).wrap().w_full();
+    let step = text(if missing { said.install } else { said.sign_in }).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.5)).color(c.text_muted).wrap().w_full();
     let other = missing.then(|| {
         let body = row().key("panel-other").gap(4.0).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer);
-        let body = body.child(text(said.other_install).font(sizes::SMALL).color(c.accent).a11y_hidden()).child(icons::sized(icons::external_link(), sizes::ICON_XS).color(c.accent));
+        let body =
+            body.child(text(said.other_install).font(sizes::SMALL).color(c.accent).a11y_hidden()).child(icons::sized(icons::external_link(), sizes::ICON_XS).color(c.accent));
         row().child(headless::Button::new(ring(body, page.theme)).label(said.other_install).on_press(goes(GITHUB_CLI)).build().role("link"))
     });
     let look = |app: &mut Atrium, tx: &mut Tx| {
