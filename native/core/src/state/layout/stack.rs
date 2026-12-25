@@ -39,6 +39,12 @@ pub struct Tiling {
 pub const ROOM_TILING: Tiling = Tiling { per_column: 3, max_columns: 2, min_column: 24.0 * REM, aside: 20.0 * REM, spread: false, side: Side::Right };
 pub const FOCUS_TILING: Tiling = Tiling { per_column: 2, max_columns: 3, min_column: 20.0 * REM, aside: 18.0 * REM, spread: true, side: Side::Left };
 
+/// Whether a window this wide holds several and has its room moved by hand (`canArrange`, src/lib/drag.ts: the wide
+/// layout, from 60.01rem).
+pub fn can_arrange(width: f64) -> bool {
+    width >= 60.01 * REM
+}
+
 /// How many columns fit in a window this wide, leaving the status card (or the session list) clear.
 pub fn max_columns(width: f64, tiling: Tiling) -> usize {
     let fit = ((width - tiling.aside - 2.0 * GUTTER) / (tiling.min_column + GUTTER)).floor();

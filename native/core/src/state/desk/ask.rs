@@ -137,10 +137,21 @@ impl Click<'_> {
     }
 
     pub fn answer_permission(&mut self, session: &str, request: &str, decision: PermissionDecision, now: f64) -> bool {
-        self.may_answer(now) && self.send(&ClientMessage::Answer { session_id: session.to_owned(), request_id: request.to_owned(), decision })
+        let sent = self.may_answer(now) && self.send(&ClientMessage::Answer { session_id: session.to_owned(), request_id: request.to_owned(), decision });
+        self.answered(session, sent, now)
     }
 
     pub fn answer_questions(&mut self, session: &str, request: &str, answers: BTreeMap<String, String>, now: f64) -> bool {
-        self.may_answer(now) && self.send(&ClientMessage::Reply { session_id: session.to_owned(), request_id: request.to_owned(), answers })
+        let sent = self.may_answer(now) && self.send(&ClientMessage::Reply { session_id: session.to_owned(), request_id: request.to_owned(), answers });
+        self.answered(session, sent, now)
+    }
+
+    /// An answer that left keeps its session's tab, and may bring the next session waiting.
+    fn answered(&mut self, session: &str, sent: bool, now: f64) -> bool {
+        if sent {
+            self.keep_tab(session);
+            self.go_on_after(session, now);
+        }
+        sent
     }
 }

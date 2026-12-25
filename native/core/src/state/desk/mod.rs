@@ -9,13 +9,14 @@
 mod ask;
 mod heard;
 mod pages;
+mod tabs;
 mod toasts;
 mod windows;
 
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{Value, json};
 
@@ -72,6 +73,8 @@ pub enum Change {
         blocked: bool,
     },
     ErrorChime,
+    /// this session came up by itself after an answer: give it the keyboard and say its name
+    WentOn(String),
     /// to be remembered: `state.remembered(key)`
     Keep(String),
 }
@@ -410,6 +413,22 @@ pub struct Desk {
     install_here: Option<String>,
     beside_of: Option<Beside>,
     tabs: Tabs,
+    /// the sessions that were in a window since the start: their conversation may still be in memory
+    followed: BTreeSet<String>,
+    /// the run of each session of a pipeline, still known once the session is gone
+    runs: BTreeMap<String, String>,
+    /// what each pipeline run is tagged, which places its tab
+    run_tags: BTreeMap<String, Vec<String>>,
+    /// the fields with a file waiting
+    files: BTreeSet<String>,
+    /// the pipeline or session answered, and when the next one waiting may take its place
+    go_on: Option<(String, f64)>,
+    /// the server has spoken once: what it says next is after a reconnection, not a launch
+    greeted: bool,
+    /// when the tabs left alone were last looked for, and for how many days
+    quiet_looked: Option<(f64, u64)>,
+    /// the time the tabs are dated with, in place of the computer's: for tests
+    clock: Option<f64>,
     pip_dismissed: Vec<String>,
     under_recap: Option<UnderRecap>,
     /// the toasts raised and not yet in the logs: the next tick says when
@@ -491,7 +510,7 @@ impl Desk {
             let windows = sanitize_windows(&windows, &docked);
             (self.ui.free, self.ui.grid_sizes) = (windows.free, windows.sizes);
         }
-        self.tabs = as_read(read("tabs"));
+        self.tabs = read("tabs").map(|tabs| Tabs::parse(&tabs)).unwrap_or_default();
         self.ui.list_hidden = as_read(read("listHidden"));
         self.awaited = as_read(read("awaited"));
         self.ui.view = if read("view").as_ref().and_then(Value::as_str) == Some("dashboards") { View::Dashboards } else { View::Focus };
@@ -563,6 +582,7 @@ impl State {
     pub fn tick(&mut self, now: f64) -> Effects {
         let mut effects = Effects::default();
         Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects }.expire(now);
+        self.quiet_tabs_due(now, &mut effects);
         for (kind, text) in std::mem::take(&mut self.desk.unlogged) {
             let level = if kind == ToastKind::Error { LogLevel::Error } else { LogLevel::Info };
             self.accounts.keep_toast(level, &text, now, &mut effects);

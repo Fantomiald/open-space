@@ -95,7 +95,7 @@ impl State {
             for change in asked {
                 let mut desk = desk::Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects };
                 match change {
-                    Change::Teams(teams::Change::Launched(lead)) => desk.select(Some(&lead)),
+                    Change::Teams(teams::Change::Launched(lead)) => desk.open_launched(&lead),
                     Change::Teams(teams::Change::LaunchRefused(team)) => desk.open_teams(true, Some(&team)),
                     _ => {}
                 }
@@ -150,13 +150,17 @@ impl State {
     pub fn write_draft(&mut self, id: &str, words: &str) -> Effects {
         let mut effects = Effects::default();
         self.store.write_draft(id, words, &mut effects);
+        // what is written in keeps its tab
+        if !words.trim().is_empty() && effects.changes.contains(&store::Change::Drafts.into()) {
+            desk::Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects }.keep_tab(id);
+        }
         self.settle(&mut effects);
         effects
     }
 
     /// Brings the logs and their rows up to what the windows draw and what was heard.
     fn follow(&mut self, effects: &mut Effects) {
-        self.store.keep(self.desk.held(), effects);
+        self.store.keep(&self.desk.logs_kept(), effects);
         self.thread.follow(&self.store, effects);
     }
 

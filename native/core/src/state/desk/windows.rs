@@ -6,13 +6,13 @@ use super::super::layout::out::{OutTarget, out_key};
 use super::super::layout::stack::{self, Columns, DropSlot, FOCUS_TILING as TILING};
 use super::super::layout::windows::{FreeLayout, keep_sizes, without_window};
 use super::super::teams::graph::LEAD;
-use super::{Change, Click, GridSizes, TeamView, View};
+use super::{Change, Click, Desk, GridSizes, TeamView, View};
 
 /// The window the app opens at, until it says its own width.
 const WIDTH: f64 = 1200.0;
 
 /// `previous`'s floating box, given to `next` that takes its place.
-fn with_box_of(free: &FreeLayout, previous: &str, next: &str) -> FreeLayout {
+pub(super) fn with_box_of(free: &FreeLayout, previous: &str, next: &str) -> FreeLayout {
     let mut free = free.clone();
     if let Some(rect) = free.boxes.remove(previous) {
         free.boxes.insert(next.to_owned(), rect);
@@ -23,9 +23,15 @@ fn with_box_of(free: &FreeLayout, previous: &str, next: &str) -> FreeLayout {
     free
 }
 
+impl Desk {
+    pub(super) fn width(&self) -> f64 {
+        self.width.unwrap_or(WIDTH)
+    }
+}
+
 impl Click<'_> {
     pub(super) fn max_columns(&self) -> usize {
-        stack::max_columns(self.desk.width.unwrap_or(WIDTH), TILING)
+        stack::max_columns(self.desk.width(), TILING)
     }
 
     pub(super) fn is_open(&self, id: &str) -> bool {
@@ -67,7 +73,8 @@ impl Click<'_> {
         let shown = desk.open != open;
         desk.ui.zoomed = desk.ui.zoomed.take().filter(|id| open.len() > 1 && open.contains(id));
         desk.ui.launcher_open &= !columns.is_empty();
-        (desk.ui.columns, desk.ui.free, desk.ui.grid_sizes, desk.open) = (columns, free, sizes, open);
+        let before = std::mem::replace(&mut desk.open, open);
+        (desk.ui.columns, desk.ui.free, desk.ui.grid_sizes) = (columns, free, sizes);
         desk.hold();
         // other sessions shown are told as such; a move of the same ones as their grid
         if shown {
@@ -75,6 +82,7 @@ impl Click<'_> {
         } else if grid {
             self.changed(Change::Grid);
         }
+        self.follow_windows(&before);
     }
 
     /// The window a session shows in when its pipeline is on what the agents say together: the one its run already has,
@@ -103,13 +111,15 @@ impl Click<'_> {
             return;
         }
         let previous = self.desk.focused.replace(id.to_owned());
-        if previous.as_deref() != Some(id) {
+        let came = previous.as_deref() != Some(id);
+        if came {
             if let Some(left) = previous.filter(|left| !self.desk.ui.panel(left).kept()) {
                 self.desk.ui.views.remove(&left);
             }
             self.desk.ui.search_open = false;
             self.changed(Change::Shown);
         }
+        self.visit(id, came);
         self.mark_seen(id);
     }
 
@@ -126,8 +136,13 @@ impl Click<'_> {
         self.store.mark_seen(id, here, false, self.effects);
     }
 
-    /// Opens this session alone (none: none); the docked mods stay.
+    /// Opens this session alone (none: none); the docked mods stay. In tabs, those of every window gather in its own.
     pub fn select(&mut self, id: Option<&str>) {
+        if let Some(id) = id
+            && self.desk.tabbed()
+        {
+            self.set_tabs(self.desk.tabs.gathered(id, self.desk.focused.as_deref()));
+        }
         let mods = docking::mods_only(&self.desk.ui.columns);
         self.desk.ui.zoomed = None;
         let columns = match id {
@@ -138,6 +153,15 @@ impl Click<'_> {
         match id {
             Some(id) => self.focus(id),
             None => self.unfocus(),
+        }
+    }
+
+    /// A pipeline was launched: its lead opens, in a tab of its own that stays.
+    pub fn open_launched(&mut self, lead: &str) {
+        if self.desk.tabbed() {
+            self.open_tab(lead, true);
+        } else {
+            self.select(Some(lead));
         }
     }
 
@@ -163,6 +187,10 @@ impl Click<'_> {
             return;
         }
         let id = self.room_of(id);
+        if self.desk.tabbed() {
+            self.open_tab(&id, false);
+            return;
+        }
         if self.is_open(&id) {
             if self.desk.ui.zoomed.as_ref().is_some_and(|zoomed| *zoomed != id) {
                 self.zoom(None);
@@ -219,6 +247,8 @@ impl Click<'_> {
         }
         if self.desk.focused.is_none() {
             self.select(Some(id));
+        } else if self.desk.tabbed() {
+            self.tab_apart(id);
         } else if self.is_open(id) {
             if self.desk.open.len() > 1 {
                 self.close(id);
@@ -239,8 +269,8 @@ impl Click<'_> {
         }
     }
 
-    /// Takes one of the open sessions out.
-    pub fn close(&mut self, id: &str) {
+    /// Takes a window away: in tabs, its own join the window before it.
+    pub fn close_window(&mut self, id: &str) {
         if !self.is_open(id) {
             return;
         }
@@ -327,6 +357,10 @@ impl Click<'_> {
     pub fn resized(&mut self, width: f64) {
         self.desk.width = Some(width);
         let max = self.max_columns();
+        if self.desk.tabbed() {
+            self.fit_tabs();
+            return;
+        }
         let columns = stack::fit_columns(&self.desk.ui.columns, max, TILING);
         if columns == self.desk.ui.columns {
             return;

@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use super::super::layout::docking::{mod_of_slot, mod_slot};
 use super::super::layout::stack::{self, FOCUS_TILING as TILING};
+use super::tabs::standing_in;
 use super::{Change, Click, Desk, PanelView, SearchResults, ToastKind, TrustRequest, saved_layout};
 use crate::protocol::{ClientMessage, LogLevel, Message, Mod, Preferences, Session, SessionState, TypedText};
 use crate::rules::list_sections::place_session;
@@ -75,6 +76,18 @@ impl Desk {
 impl Click<'_> {
     pub(in crate::state) fn hear(&mut self, message: &Message, before: Option<Glance>) {
         match message {
+            Message::Session { session } => self.note_run(&session.id),
+            Message::Hello { .. } | Message::Machine { .. } => {
+                let ids: Vec<String> = self.store.sessions().iter().map(|session| session.id.clone()).collect();
+                ids.iter().for_each(|id| self.note_run(id));
+            }
+            Message::Teams { state } => {
+                self.desk.run_tags = state.runs.iter().filter_map(|run| Some((run.id.clone(), run.tags.clone()?))).collect();
+            }
+            _ => {}
+        }
+        match message {
+            Message::Preferences { .. } => self.apply_layout(),
             Message::Hello { absence, simulators, .. } => {
                 self.desk.ui.absence = absence.clone();
                 // a simulator does not outlive the server: the window it floated in goes with it
@@ -87,7 +100,7 @@ impl Click<'_> {
             Message::Machine { id, .. } => self.machine_spoke(id),
             Message::Machines { .. } => self.machines_listed(),
             Message::Session { session } => self.session_changed(&session.id, before),
-            Message::Forgotten { session_id } => self.forget(session_id, true),
+            Message::Forgotten { session_id } => self.let_go(std::slice::from_ref(session_id), true),
             Message::TrustNeeded { cwd, code, machine } => {
                 // only for what was just asked: a machine's answer goes back to it, never to this computer
                 let options = match machine {
@@ -202,6 +215,7 @@ impl Click<'_> {
     /// stay. Those of a session that is gone close, those of a machine not heard yet wait for it.
     fn hello(&mut self) {
         let sessions: HashSet<String> = self.store.sessions().iter().map(|session| session.id.clone()).collect();
+        let launch = !std::mem::replace(&mut self.desk.greeted, true);
         let first_start = !self.desk.remembers && self.desk.ui.columns.is_empty() && self.desk.focused.is_none();
         self.desk.remembers = true;
         let (mut columns, focused) = match self.desk.saved.take() {
@@ -221,8 +235,26 @@ impl Click<'_> {
                 self.desk.awaited.insert(id.clone(), free.boxes.get(id).copied());
             }
         }
+        // in tabs, a window whose session is gone shows another of its tabs, and those not restored are left closed
+        let in_tabs = self.desk.tabbed();
+        let shown_before: Vec<String> = columns.iter().flatten().chain(free.boxes.keys()).cloned().collect();
+        let restore = self.store.preferences().and_then(|preferences| preferences.restore_tabs) != Some(false);
+        let held = |id: &str| sessions.contains(id) || self.awaits_machine(id);
+        let stays = |id: &str| held(id) && (!launch || restore || shown_before.iter().any(|shown| shown == id));
+        let replaced = if in_tabs { self.desk.tabs.stand_ins(&shown_before, |id| mod_of_slot(id).is_some() || (sessions.contains(id) && stays(id))) } else { Vec::new() };
+        let kept_tabs = in_tabs.then(|| self.desk.tabs.keeping(stays));
+        free = standing_in(free, &replaced);
         free.boxes.retain(|id, _| sessions.contains(id));
         free.order.retain(|id| free.boxes.contains_key(id));
+        if let Some(tabs) = kept_tabs {
+            self.set_tabs(tabs);
+        }
+        let waiting = self.desk.tabs.clone();
+        let standing = |id: &String| replaced.iter().find(|(gone, _)| gone == id).map_or_else(|| id.clone(), |(_, other)| other.clone());
+        let focused = focused.map(|id| standing(&id));
+        for id in columns.iter_mut().flatten() {
+            *id = standing(id);
+        }
         let open_mods = &self.desk.ui.open_mods;
         let keeps = |id: &String| match mod_of_slot(id) {
             Some(found) => open_mods.iter().any(|open| open == found),
@@ -233,6 +265,10 @@ impl Click<'_> {
         }
         columns.retain(|column| !column.is_empty());
         self.arrange(columns, Some(free));
+        // none of them is known yet (another machine's): the tabs wait for it
+        if in_tabs && self.desk.open.is_empty() {
+            self.set_tabs(waiting);
+        }
         let focused = focused.filter(|id| self.is_open(id)).or_else(|| self.desk.open.first().cloned());
         match focused {
             Some(id) => self.focus_again(&id),
@@ -253,6 +289,7 @@ impl Click<'_> {
         self.open_asked_of(None);
         self.give_up_start(|_| true);
         self.desk.ui.awaiting_new = false;
+        self.apply_layout();
     }
 
     /// Opens again the windows that waited for their machine, now that their sessions are there.
@@ -262,7 +299,17 @@ impl Click<'_> {
             return;
         }
         for id in back {
-            match self.desk.awaited.remove(&id).flatten() {
+            let rect = self.desk.awaited.remove(&id).flatten();
+            if self.desk.tabbed() {
+                if self.desk.open.is_empty() {
+                    self.open_tab(&id, true);
+                } else if self.desk.tabs.group_of(&id).is_none() {
+                    let beside = self.desk.focused.clone().or_else(|| self.desk.open.first().cloned());
+                    self.set_tabs(self.desk.tabs.with_tab(&id, beside.as_deref(), false));
+                }
+                continue;
+            }
+            match rect {
                 Some(rect) => self.place_window(&id, rect),
                 None => {
                     if let Some(columns) = stack::add_to(&self.desk.ui.columns, &id, self.max_columns(), TILING) {
@@ -278,15 +325,32 @@ impl Click<'_> {
         }
     }
 
-    /// Takes the windows of a session away. `forever`: with what is remembered of them; else its machine is only closed
-    /// to this computer for now, and its window waits for it.
-    fn forget(&mut self, id: &str, forever: bool) {
-        if self.is_open(id) {
-            if !forever {
-                self.desk.awaited.insert(id.to_owned(), self.desk.ui.free.boxes.get(id).copied());
-            }
-            self.close(id);
+    /// Takes the sessions `gone` out of the windows. `forever`: with what is remembered of them; else their machine is
+    /// only closed to this computer for now, and their windows wait for it.
+    fn let_go(&mut self, gone: &[String], forever: bool) {
+        if forever {
+            self.hand_over(gone);
         }
+        while let Some(id) = self.desk.open.iter().find(|open| gone.contains(open)).cloned() {
+            if !forever {
+                self.desk.awaited.insert(id.clone(), self.desk.ui.free.boxes.get(&id).copied());
+            }
+            if forever || !self.desk.tabbed() {
+                self.close(&id);
+            } else {
+                self.step_aside(&id, gone);
+            }
+        }
+        if forever {
+            self.set_tabs(self.desk.tabs.keeping(|id| !gone.iter().any(|gone| gone == id)));
+        }
+        for id in gone {
+            self.forget(id, forever);
+        }
+    }
+
+    /// What is held by session, of one that is gone.
+    fn forget(&mut self, id: &str, forever: bool) {
         let ui = &mut self.desk.ui;
         ui.views.remove(id);
         ui.lanes.remove(id);
@@ -300,19 +364,28 @@ impl Click<'_> {
         ui.alone.retain(|window, shown| window != id && shown != id);
         ui.branch_snoozes.remove(id);
         self.desk.awaited.remove(id);
+        self.desk.runs.remove(id);
         if self.desk.ui.pip.as_ref().is_some_and(|pip| pip.session_id == id) {
             self.close_pip();
         }
     }
 
+    fn note_run(&mut self, id: &str) {
+        if let Some(run) = self.session(id).and_then(|session| session.team.as_ref()).map(|team| team.run_id.clone()) {
+            self.desk.runs.insert(id.to_owned(), run);
+        }
+    }
+
+    /// The sessions something is held of: in a window, waiting for one, or as a tab, open or closed.
+    fn placed(&self) -> impl Iterator<Item = &String> {
+        self.desk.open.iter().chain(self.desk.awaited.keys()).chain(self.desk.tabs.groups.iter().flatten()).chain(&self.desk.tabs.closed)
+    }
+
     /// A machine told its sessions anew: its windows that waited open, those of what it no longer has close.
     fn machine_spoke(&mut self, machine: &str) {
-        let known: Vec<String> = self.desk.open.iter().chain(self.desk.awaited.keys()).chain(self.desk.ui.branch_snoozes.keys()).cloned().collect();
-        for id in known {
-            if machine_of(&id) == Some(machine) && self.session(&id).is_none() {
-                self.forget(&id, true);
-            }
-        }
+        let known = self.placed().chain(self.desk.ui.branch_snoozes.keys());
+        let gone: Vec<String> = known.filter(|id| machine_of(id) == Some(machine) && self.session(id).is_none()).cloned().collect();
+        self.let_go(&gone, true);
         self.reopen_awaited();
         // the session asked of it may have started while the link was away: then only this says so
         self.open_asked_of(None);
@@ -322,18 +395,12 @@ impl Click<'_> {
     }
 
     fn machines_listed(&mut self) {
-        let theirs: Vec<String> = self.desk.open.iter().chain(self.desk.awaited.keys()).filter(|id| machine_of(id).is_some()).cloned().collect();
-        for id in theirs {
-            if self.store.holds(&id) {
-                continue;
-            }
-            let machine = machine_of(&id).and_then(|machine| self.store.machine(machine));
-            match machine {
-                None => self.forget(&id, true),
-                Some(machine) if machine.shut() && self.is_open(&id) => self.forget(&id, false),
-                Some(_) => {}
-            }
-        }
+        let theirs: Vec<String> = self.placed().filter(|id| machine_of(id).is_some() && !self.store.holds(id)).cloned().collect();
+        let of = |id: &String| machine_of(id).and_then(|machine| self.store.machine(machine));
+        let removed: Vec<String> = theirs.iter().filter(|id| of(id).is_none()).cloned().collect();
+        let shut: Vec<String> = theirs.iter().filter(|id| of(id).is_some_and(|machine| machine.shut())).cloned().collect();
+        self.let_go(&removed, true);
+        self.let_go(&shut, false);
         let lost = self.desk.ui.machine_start.as_ref().is_some_and(|start| self.store.machine(&start.machine).is_none_or(|machine| machine.shut()));
         if lost {
             self.give_up_start(|_| true);
@@ -375,7 +442,9 @@ impl Click<'_> {
         if !self.desk.ui.project.is_empty() {
             self.set_project(&project);
         }
-        if self.desk.open.len() > 1 && stack::add_to(&self.desk.ui.columns, id, self.max_columns(), TILING).is_some() {
+        if self.desk.tabbed() {
+            self.open_tab(id, true);
+        } else if self.desk.open.len() > 1 && stack::add_to(&self.desk.ui.columns, id, self.max_columns(), TILING).is_some() {
             self.toggle_open(id);
         } else {
             self.show(id);
