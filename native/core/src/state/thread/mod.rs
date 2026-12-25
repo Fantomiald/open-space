@@ -23,6 +23,7 @@ use super::Effects;
 use super::store::log::CLIENT_LOG_LIMIT;
 use super::store::{Log, Store};
 use crate::protocol::{Event, Logged, Message, PlanItem};
+use crate::rules::cuts::visible_events;
 use feed::Feed;
 use path_mentions::Paths;
 
@@ -128,6 +129,9 @@ impl Thread {
             self.oldest = first.seq;
         }
         self.read = last.seq;
+        if new.iter().any(|logged| matches!(logged.ev, Event::Cut { .. } | Event::Uncut { .. })) {
+            return self.again(events, detailed);
+        }
         let mut planned = false;
         let mut from = new
             .iter()
@@ -142,6 +146,17 @@ impl Thread {
             from = Some(0);
         }
         (from.map(|from| feed::regroup(&mut self.rows, self.feed.items(), from, detailed)), planned)
+    }
+
+    /// Events left the thread or came back to it: it is made again from those it shows.
+    fn again(&mut self, events: &[Logged], detailed: bool) -> (Option<usize>, bool) {
+        let before = std::mem::take(&mut self.feed);
+        for logged in visible_events(events).iter() {
+            self.feed.push(logged);
+        }
+        self.oldest = events.first().map_or(0, |first| first.seq);
+        self.rows = feed::thread_of(self.feed.items(), None, detailed);
+        (Some(0), before.plan() != self.feed.plan())
     }
 }
 
@@ -388,6 +403,108 @@ mod tests {
         let mut whole = Thread::default();
         whole.take(&log, false);
         assert_eq!((whole.feed.items(), &whole.rows), (long.feed.items(), &long.rows));
+    }
+
+    fn ask(text: &str) -> Value {
+        json!({ "k": "start", "text": text })
+    }
+
+    fn cut(why: &str, from: u64, to: u64) -> Value {
+        json!({ "k": "cut", "why": why, "from": from, "to": to, "exchanges": 1 })
+    }
+
+    fn uncut(of: u64) -> Value {
+        json!({ "k": "uncut", "of": of })
+    }
+
+    #[test]
+    fn a_rewind_takes_its_messages_out_of_the_thread_and_its_undo_brings_them_back() {
+        let end = || json!({ "k": "end", "ok": true, "ms": 1 });
+        let mut state = open(vec![ask("a"), say("one"), end(), ask("b"), say("two"), end()]);
+        let whole = state.items("a").to_vec();
+        let effects = live(&mut state, 7, cut("rewind", 4, 6));
+        assert!(effects.changes.contains(&rows("a", 0)), "{:?}", effects.changes);
+        assert_eq!(entries(&state, "a"), ["user a", "say one", "turn", "Rewound { exchanges: 1, files: None }"]);
+        live(&mut state, 8, uncut(7));
+        assert_eq!(state.items("a"), whole);
+        // a second one, further back, then what is said after it
+        live(&mut state, 9, cut("rewind", 1, 8));
+        assert_eq!(entries(&state, "a"), ["Rewound { exchanges: 1, files: None }"]);
+        live(&mut state, 10, ask("again"));
+        assert_eq!(entries(&state, "a"), ["Rewound { exchanges: 1, files: None }", "user again"]);
+    }
+
+    #[test]
+    fn another_answer_takes_the_place_of_the_one_before_without_a_line() {
+        let mut state = open(vec![ask("q"), say("one")]);
+        for (seq, ev) in [(3, cut("retry", 1, 2)), (4, ask("q")), (5, say("two"))] {
+            live(&mut state, seq, ev);
+        }
+        assert_eq!(entries(&state, "a"), ["user q", "say two"]);
+        live(&mut state, 6, cut("version", 4, 5));
+        live(&mut state, 7, uncut(3));
+        assert_eq!(entries(&state, "a"), ["user q", "say one"]);
+    }
+
+    #[test]
+    fn a_plan_that_was_cut_is_told_gone() {
+        let mut state = open(vec![ask("a"), json!({ "k": "plan", "items": [{ "text": "x", "status": "pending" }] })]);
+        let effects = live(&mut state, 3, cut("rewind", 1, 2));
+        assert!(state.thread.plan("a").is_empty());
+        assert!(effects.changes.contains(&Change::Thread(thread::Change::Plan("a".into()))), "{:?}", effects.changes);
+    }
+
+    /// Rewinds, undos, answers asked again, at every point of a log: the thread kept up to date is the one main builds
+    /// in one go from what is visible.
+    #[test]
+    fn whatever_is_cut_and_brought_back_the_thread_is_that_of_the_visible_events() {
+        let mut thread = Thread::default();
+        let mut log: Vec<Logged> = vec![];
+        let (mut holding, mut cuts): (Vec<u64>, usize) = (vec![], 0);
+        for step in 0..400_u64 {
+            let seq = step + 1;
+            // made up, and the same at each run
+            let dice = step.wrapping_mul(2_654_435_761) >> 7;
+            let ev = match dice % 9 {
+                0 if seq > 4 => {
+                    holding.push(seq);
+                    cuts += 1;
+                    cut(["rewind", "retry", "version"][(dice / 9 % 3) as usize], seq - 1 - dice / 27 % (seq - 1).min(30), seq - 1)
+                }
+                1 if !holding.is_empty() => uncut(holding.remove((dice / 9) as usize % holding.len())),
+                _ => serde_json::to_value(&busy(seq).pop().expect("an event").ev).expect("its value"),
+            };
+            log.push(serde_json::from_value(json!({ "seq": seq, "at": seq, "ev": ev })).expect("an event"));
+            thread.take(&log, false);
+            let mut whole = super::feed::Feed::default();
+            for logged in crate::rules::cuts::visible_events(&log).iter() {
+                whole.push(logged);
+            }
+            assert_eq!(thread.feed.items(), whole.items(), "after {:?}", log.last());
+            assert_eq!(thread.rows, super::feed::thread_of(whole.items(), None, false), "after {:?}", log.last());
+        }
+        assert!(cuts > 20, "{cuts}");
+    }
+
+    #[test]
+    fn a_log_of_5000_events_with_three_cuts_opens_as_fast_as_without() {
+        let plain = busy(5000);
+        let mut with_cuts = plain.clone();
+        for (seq, from, to) in [(1000, 900, 999), (2500, 2300, 2499), (4000, 3990, 3999)] {
+            with_cuts[seq - 1].ev = serde_json::from_value(cut("rewind", from, to)).expect("a cut");
+        }
+        // the best of several: the machine has other work
+        let took = |log: &[Logged]| {
+            let one = || {
+                let mut thread = Thread::default();
+                let started = Instant::now();
+                thread.take(log, false);
+                started.elapsed()
+            };
+            (0..12).map(|_| one()).min().expect("a time")
+        };
+        let (without, with) = (took(&plain), took(&with_cuts));
+        assert!(with < without * 2 + Duration::from_millis(2), "{with:?} for {without:?}");
     }
 
     #[test]

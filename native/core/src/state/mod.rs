@@ -84,6 +84,7 @@ impl State {
         let mut effects = Effects::default();
         for message in messages {
             let before = self.desk.before(message, &self.store);
+            let returns = self.rewind.arrives(message, &self.store, &self.desk);
             self.store.hear(message, &mut effects);
             self.layout.hear(message, &mut effects);
             desk::Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects }.hear(message, before);
@@ -110,7 +111,7 @@ impl State {
             self.git.hear(message, &self.store, &mut effects);
             self.tools.hear(message, &mut effects);
             self.simulators.hear(message, &mut effects);
-            self.rewind.hear(message, &mut effects);
+            self.rewind.hear(message, returns, &mut self.store, &mut effects);
             self.follow(&mut effects);
         }
         // once, at the end: a backlog holds thousands of changes

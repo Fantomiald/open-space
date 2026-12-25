@@ -9,7 +9,7 @@ use fancy_regex::Regex;
 use super::super::store::MAIN;
 use super::results::{ResultVersion, result_versions};
 use crate::protocol::{
-    BranchNews, Event, FileDiff, GeneratedPicture, ImageFailure, Logged, PlanItem, ResultInfo, SentFile, Session, SessionState, ToolOutput, UploadedFile, WorkerCli,
+    BranchNews, CutReason, Event, FileDiff, GeneratedPicture, ImageFailure, Logged, PlanItem, ResultInfo, SentFile, Session, SessionState, ToolOutput, UploadedFile, WorkerCli,
 };
 use crate::rules::js;
 use crate::rules::machines::machine_of;
@@ -82,6 +82,16 @@ pub enum Kind {
         bundle: Option<String>,
     },
     Shell(Shell),
+    /// the session went back before a message: how many exchanges it left, and how many files came back with it
+    Rewound {
+        exchanges: u64,
+        files: Option<u64>,
+    },
+    /// the session goes on from a message of another one: its id on its own computer, and its name then
+    Forked {
+        from: String,
+        name: String,
+    },
 }
 
 /// A tool call. `ok` is none while it runs; `asked`: its permission line stands for it.
@@ -227,7 +237,7 @@ impl Feed {
         &self.plan
     }
 
-    /// Adds one event. Gives the first item it added or changed: those before it are as they were.
+    /// Adds one event of those the thread shows ([`crate::rules::cuts::visible_events`]). Gives the first item it added or changed: those before it are as they were.
     pub fn push(&mut self, logged: &Logged) -> Option<usize> {
         let Logged { seq, at, ev } = logged;
         let (id, at) = (*seq, *at);
@@ -435,9 +445,17 @@ impl Feed {
             Event::State { state: SessionState::Closed | SessionState::Error | SessionState::Done, reason: Some(reason) } if !reason.is_empty() => {
                 Some(self.add(id, at, Kind::Notice(Notice::Said(reason.clone()))))
             }
-            Event::State { .. } | Event::Init { .. } | Event::Think { .. } | Event::Other => None,
-            // drawn with the screen of checkpoints, rewind and fork
-            Event::Checkpoint { .. } | Event::Cut { .. } | Event::Uncut { .. } | Event::Forked { .. } => None,
+            Event::Cut { why, exchanges, files, .. } => {
+                let added = (*why == CutReason::Rewind).then(|| self.add(id, at, Kind::Rewound { exchanges: exchanges.unwrap_or(0), files: *files }));
+                (self.turn_start, self.turn_first) = (self.items.len(), 0);
+                added
+            }
+            Event::Forked { from, name } => {
+                let added = self.add(id, at, Kind::Forked { from: from.clone(), name: name.clone() });
+                (self.turn_start, self.turn_first) = (self.items.len(), 0);
+                Some(added)
+            }
+            Event::State { .. } | Event::Init { .. } | Event::Think { .. } | Event::Checkpoint { .. } | Event::Uncut { .. } | Event::Other => None,
         }
     }
 
@@ -562,6 +580,12 @@ fn asks_picture(call: &Call) -> bool {
     call.ok != Some(false) && (GENERATE.is_match(&call.tool).unwrap_or(false) || (call.tool == "ToolSearch" && call.detail.contains("generate_image")))
 }
 
+/// A call that only shows what was made: its card stands for it in the conversation.
+fn shows_result(call: &Call) -> bool {
+    static SHOW: LazyLock<Regex> = LazyLock::new(|| js::regex(r"^mcp__.+__show_result$"));
+    SHOW.is_match(&call.tool).unwrap_or(false) || (call.tool == "ToolSearch" && call.detail == "select:mcp__open-space__show_result")
+}
+
 /// Adds item `at` to the entries, when the tab shows it.
 fn enter(rows: &mut Vec<Row>, items: &[Item], at: usize, of: Option<&str>, detailed: bool) {
     let kind = &items[at].kind;
@@ -583,7 +607,7 @@ fn enter(rows: &mut Vec<Row>, items: &[Item], at: usize, of: Option<&str>, detai
             Some(Row::Pictures(runs)) => runs.push(at),
             _ => rows.push(Row::Pictures(vec![at])),
         },
-        Kind::Tool(call) if call.asked || (of.is_none() && asks_picture(call)) => {}
+        Kind::Tool(call) if call.asked || (of.is_none() && (asks_picture(call) || shows_result(call))) => {}
         Kind::Tool(_) if detailed => rows.push(Row::Action(at)),
         Kind::Tool(_) => match rows.last_mut() {
             Some(Row::Tools(calls)) => calls.push(at),

@@ -293,6 +293,19 @@ fn forgets_everything_kept_for_a_forgotten_session() {
     assert!(!state.store.seen().contains_key("s4"));
 }
 
+#[test]
+fn what_is_typed_to_a_pipeline_is_kept_as_long_as_its_run() {
+    let mut state = five();
+    let draft = store::drafts::run_draft("r1");
+    state.write_draft(&draft, "to the team");
+    said(&mut state, json!({ "t": "hello", "sessions": [session("s1")] }));
+    said(&mut state, json!({ "t": "teams", "state": { "runs": [{ "id": "r1" }] } }));
+    assert_eq!(state.store.drafts().read(&draft), "to the team");
+    let effects = said(&mut state, json!({ "t": "teams", "state": { "runs": [] } }));
+    assert_eq!(state.store.drafts().read(&draft), "");
+    assert!(effects.changes.contains(&Change::Desk(desk::Change::Keep("drafts".into()))), "{:?}", effects.changes);
+}
+
 // ---- the messages being written, as src/state/partials.ts keeps them
 
 fn writes(state: &mut State, id: &str, who: &str, text: &str) -> Effects {

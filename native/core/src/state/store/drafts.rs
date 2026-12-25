@@ -8,6 +8,13 @@ use serde::{Deserialize, Serialize};
 /// The new session field's draft, among the sessions' ones.
 pub const LAUNCHER_DRAFT: &str = "launcher";
 
+const RUN: &str = "run:";
+
+/// The key of what is typed to a pipeline, among the sessions' ones.
+pub fn run_draft(run: &str) -> String {
+    format!("{RUN}{run}")
+}
+
 /// By session id. No `Debug`: the words are the user's own.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -29,7 +36,14 @@ impl Drafts {
     /// Forgets the drafts of the sessions that are gone. True when something changed.
     pub fn keep(&mut self, keeps: impl Fn(&str) -> bool) -> bool {
         let before = self.0.len();
-        self.0.retain(|id, _| id == LAUNCHER_DRAFT || keeps(id));
+        self.0.retain(|id, _| id == LAUNCHER_DRAFT || id.starts_with(RUN) || keeps(id));
+        self.0.len() != before
+    }
+
+    /// The same for the pipelines, by the ids of their runs.
+    pub fn keep_runs(&mut self, keeps: impl Fn(&str) -> bool) -> bool {
+        let before = self.0.len();
+        self.0.retain(|key, _| key.strip_prefix(RUN).is_none_or(&keeps));
         self.0.len() != before
     }
 }
@@ -55,5 +69,20 @@ mod tests {
         assert!(!drafts.keep(|id| id == "b"));
         // the shape the page keeps
         assert_eq!(serde_json::to_value(&drafts).unwrap(), serde_json::json!({ "b": "kept", "launcher": "new one" }));
+    }
+
+    /// what is typed to a pipeline stays until its run is gone
+    #[test]
+    fn what_is_typed_to_a_pipeline_stays_until_its_run_is_gone() {
+        let mut drafts = Drafts::default();
+        for (key, words) in [("s1".to_owned(), "to a session"), (run_draft("r1"), "to a pipeline"), (run_draft("r2"), "to another")] {
+            drafts.write(&key, words);
+        }
+        assert!(drafts.keep(|id| id == "s2"));
+        assert_eq!((drafts.read("s1"), drafts.read(&run_draft("r1"))), ("", "to a pipeline"));
+        drafts.write("s2", "still here");
+        assert!(drafts.keep_runs(|run| run == "r1"));
+        assert_eq!((drafts.read(&run_draft("r1")), drafts.read(&run_draft("r2")), drafts.read("s2")), ("to a pipeline", "", "still here"));
+        assert!(!drafts.keep_runs(|run| run == "r1"));
     }
 }

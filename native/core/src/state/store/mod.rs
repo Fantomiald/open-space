@@ -424,6 +424,11 @@ impl Store {
                 }
                 effects.changed(Change::Aside(session_id.clone()));
             }
+            Message::Teams { state } => {
+                if self.drafts.keep_runs(|run| state.runs.iter().any(|each| each.id == run)) {
+                    effects.changed(Change::Drafts);
+                }
+            }
             Message::Mods { mods } => {
                 self.mods.clone_from(mods);
                 effects.changed(Change::Mods);

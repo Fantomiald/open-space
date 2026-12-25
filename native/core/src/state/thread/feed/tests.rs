@@ -36,6 +36,8 @@ fn name(item: &Item) -> &'static str {
         Kind::Files { .. } => "files",
         Kind::Artifact { .. } => "artifact",
         Kind::Shell(_) => "shell",
+        Kind::Rewound { .. } => "rewound",
+        Kind::Forked { .. } => "forked",
     }
 }
 
@@ -522,4 +524,28 @@ fn a_result_card_made_again_folds_the_one_before() {
         })
         .collect();
     assert_eq!(seen, [Some(("Export button", 1, true)), None, Some(("Login", 1, false)), Some(("Other", 1, false)), Some(("export BUTTON", 2, false)), Some(("New", 1, false))]);
+}
+
+#[test]
+fn the_call_that_shows_a_result_is_its_card_and_nothing_else() {
+    let events = [
+        act("chef", "t0", "ToolSearch", "select:mcp__open-space__show_result"),
+        act("chef", "t1", "mcp__open-space__show_result", "Export button"),
+        done("t1", true),
+        json!({ "k": "files", "who": "chef", "files": [], "result": { "title": "Export button" } }),
+        act("w1", "t2", "mcp__open-space__show_result", "of an agent"),
+        act("chef", "t3", "ToolSearch", "show_result and others"),
+    ];
+    let feed = built(&events);
+    assert_eq!(entries(&feed, None, false), ["files", "tools"]);
+    assert_eq!(entries(&feed, None, true), ["files", "action"], "only another search is a call of its own");
+    assert_eq!(entries(&feed, Some("w1"), false), ["tools"], "its own thread says what it did");
+}
+
+#[test]
+fn a_new_session_from_a_message_says_which_it_goes_on_from() {
+    let feed = built(&[json!({ "k": "forked", "from": "s0", "name": "Iris" }), json!({ "k": "start", "text": "on" }), json!({ "k": "peer", "from": "M", "text": "hi" })]);
+    let said: Vec<String> = feed.items().iter().map(|item| format!("{:?}", item.kind)).collect();
+    assert_eq!(said[0], r#"Forked { from: "s0", name: "Iris" }"#);
+    assert_eq!(names(&feed)[1..], ["user", "peer"], "a turn starts after it");
 }
