@@ -8,7 +8,7 @@
 //! committed): who it is for, its base, the conversation that works on it. `git branch -D` takes it away with the branch.
 
 pub mod code_repo;
-mod exec;
+pub(crate) mod exec;
 pub mod pending_git;
 
 use std::borrow::Cow;
@@ -923,6 +923,6 @@ fn move_transcripts(from: &Path, to: &Path, ids: &[String]) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 #[cfg(test)]
 mod tests;

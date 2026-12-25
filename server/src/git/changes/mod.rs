@@ -28,7 +28,7 @@ use crate::sessions::store::conversations::project_folder;
 const EDITING_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const FILE_LIMIT: usize = 200;
 /// The limits of a patch count UTF-16 units, as the page does.
-const PATCH_LIMIT: usize = 80 * 1024;
+pub(crate) const PATCH_LIMIT: usize = 80 * 1024;
 const TOTAL_LIMIT: usize = 800 * 1024;
 const UNTRACKED_LIMIT: u64 = 4 * 1024 * 1024;
 /// Git's empty tree: what a repository without any commit is compared with.
@@ -147,7 +147,7 @@ fn scan(file: &Path) -> io::Result<Vec<String>> {
     Ok(entry.files)
 }
 
-async fn apart<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> T {
+pub(crate) async fn apart<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> T {
     tokio::task::spawn_blocking(read).await.expect("reading a session's files does not panic")
 }
 
@@ -202,12 +202,12 @@ pub fn split_patch(text: &str) -> HashMap<&str, &str> {
     parts
 }
 
-fn units(text: &str) -> usize {
+pub(crate) fn units(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
 /// The patch, cut after its last whole line within the limit; true when it was cut.
-fn cut_patch(mut patch: String) -> (String, bool) {
+pub(crate) fn cut_patch(mut patch: String) -> (String, bool) {
     if units(&patch) <= PATCH_LIMIT {
         return (patch, false);
     }
@@ -230,7 +230,7 @@ fn change(path: String, status: FileStatus) -> FileChange {
 }
 
 /// A new file not yet known to git, as an addition of all its lines.
-fn untracked(path: String) -> FileChange {
+pub(crate) fn untracked(path: String) -> FileChange {
     let Ok(info) = fs::metadata(&path) else { return change(path, FileStatus::Deleted) };
     if info.len() > UNTRACKED_LIMIT {
         return FileChange { truncated: true, ..change(path, FileStatus::Added) };
