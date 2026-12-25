@@ -100,6 +100,8 @@ pub struct GitPanel {
     /// the repository whose points each session is on
     fixing: RefCell<HashMap<String, String>>,
     reviewed: RefCell<Reviewed>,
+    /// the sessions whose panel was asked for: the only ones a page has anything to read again
+    asked: RefCell<HashSet<String>>,
 }
 
 fn has_work(repo: &GitRepo) -> bool {
@@ -170,6 +172,7 @@ impl GitPanel {
             reviewing: RefCell::default(),
             fixing: RefCell::default(),
             reviewed: RefCell::default(),
+            asked: RefCell::default(),
         }
     }
 
@@ -273,6 +276,7 @@ impl GitPanel {
 
     pub async fn state(self: &Rc<Self>, session_id: &str) -> GitState {
         let Some(session) = self.session(session_id) else { return GitState { repos: Vec::new(), outside: Vec::new(), points: Vec::new(), reviewing: false, fixing: false } };
+        self.asked.borrow_mut().insert(session_id.to_owned());
         let written = self.written(&session).await;
         let found = self.roots(&session, &written).await;
         let others = if found.roots.iter().any(|root| !own_worktree(&session, root)) { self.others(&session).await } else { HashMap::new() };
@@ -513,7 +517,9 @@ impl GitPanel {
             self.points.borrow_mut().remove(session_id);
             self.keep_review(session_id, &root, ReviewEnd::Fixed).await;
         }
-        self.deps.stale(session_id);
+        if self.asked.borrow().contains(session_id) {
+            self.deps.stale(session_id);
+        }
     }
 
     pub fn forget(&self, session_id: &str) {
@@ -521,6 +527,7 @@ impl GitPanel {
         self.reviewed.borrow_mut().retain(|(session, _, _), _| session != session_id);
         self.points.borrow_mut().remove(session_id);
         self.reviewing.borrow_mut().remove(session_id);
+        self.asked.borrow_mut().remove(session_id);
     }
 
     async fn suggest(&self, session: &SessionInfo, root: &str, names: &[String], what: SuggestFor) -> GitOutcome {

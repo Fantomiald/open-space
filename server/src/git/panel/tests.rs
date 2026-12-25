@@ -33,6 +33,7 @@ struct World {
     reaches: bool,
     answer: Option<String>,
     asked: Vec<(String, String)>,
+    stale: Vec<String>,
 }
 
 struct Fake(Rc<RefCell<World>>);
@@ -91,7 +92,9 @@ impl PanelDeps for Fake {
     fn autopilot(&self) -> Option<Rc<autopilot::Autopilot>> {
         None
     }
-    fn stale(&self, _session_id: &str) {}
+    fn stale(&self, session_id: &str) {
+        self.0.borrow_mut().stale.push(session_id.to_owned());
+    }
     fn log(&self, _message: &str) {}
 }
 
@@ -335,4 +338,17 @@ async fn found_and_linked() {
     }
     assert_eq!(lab.world.borrow().linked, ["https://github.com/acme/web/pull/4"]);
     assert_eq!(lab.world.borrow().gh.len(), 1);
+}
+
+#[tokio::test]
+async fn the_end_of_a_turn_is_told_for_a_session_whose_panel_was_asked_for_only() {
+    let lab = lab();
+    lab.panel.turn_ended("mine", TurnEnd::Done).await;
+    assert!(lab.world.borrow().stale.is_empty());
+    lab.panel.state("mine").await;
+    lab.panel.turn_ended("mine", TurnEnd::Done).await;
+    assert_eq!(lab.world.borrow().stale, ["mine"]);
+    lab.panel.forget("mine");
+    lab.panel.turn_ended("mine", TurnEnd::Done).await;
+    assert_eq!(lab.world.borrow().stale, ["mine"]);
 }

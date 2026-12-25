@@ -539,6 +539,8 @@ mod tests {
             std::fs::write(&file, json!({ format!("kept {root}"): { "held": true } }).to_string()).unwrap();
             app.branches.loaded().await;
             let (page, mut screen) = screen(&app).await;
+            say(&app, &page, json!({ "t": "git", "sessionId": "kept" }));
+            screen.until("git").await;
             say(&app, &page, json!({ "t": "send", "sessionId": "kept", "text": "go" }));
             let stale = tokio::time::timeout(std::time::Duration::from_secs(10), screen.until("gitStale")).await.expect("the panel hears the turn end");
             assert_eq!(stale["sessionId"], "kept");
