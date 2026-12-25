@@ -11,7 +11,7 @@ use atrium_core::Part;
 use atrium_core::help::media::{is_small, is_split_home, is_wide};
 use atrium_core::protocol::{self, AccessState, Message};
 use atrium_core::rules::machines::machine_of;
-use atrium_core::state::desk::{self, AddonsPage, ToastKind, View};
+use atrium_core::state::desk::{self, AddonsPage, PanelView, ToastKind, View};
 use atrium_core::state::layout::out::{OutTarget, out_key, parse_back_hash};
 use atrium_core::state::store::Connection;
 use atrium_core::state::workspace::computer::bar_session;
@@ -33,14 +33,18 @@ use crate::screens::mods::windows::ModWindows;
 use crate::screens::new_session::NewSession;
 use crate::screens::pipelines::graph::Graph;
 use crate::screens::pipelines::page::PipelinesPage;
-use crate::screens::rail::rail;
+use crate::screens::rail::{dashboards_closed, rail};
 use crate::screens::sessions::{self, Sessions};
 use crate::screens::settings::main::Settings;
 use crate::screens::terminal::Terminal;
 use crate::screens::tools::ToolsPage;
 use crate::screens::window::stack::Stack;
 use crate::theme::sizes;
-use crate::{Atrium, MAIN, Panel, Place, desktop::background, icons};
+use crate::{
+    Atrium, MAIN, Panel, Place,
+    desktop::window::{TitleBar, title_bar},
+    icons,
+};
 
 mod presence;
 #[cfg(test)]
@@ -56,6 +60,8 @@ const LIST_SPLIT: f32 = 240.0;
 /// What the system's buttons take at the top of the window, and how far down it can be dragged.
 const TITLE_BAR: f32 = 20.0;
 const DRAGGED: f32 = 28.0;
+/// Where the button that hides the list is: after the three of the system, or in the corner without them.
+const HIDES_LIST: (f32, f32) = (80.0, 8.0);
 /// How long a link waits for the server, or for the machine of its session, in milliseconds.
 const PATIENCE: f64 = 30_000.0;
 
@@ -108,8 +114,12 @@ impl Place for Root {
                 leave_dashboards(app, tx);
             }
             Change::Desk(desk::Change::Started) => app.root.unfolded = false,
-            // a linked phone whose mods are all gone has no dashboards left
-            Change::Store(store::Change::Mods) if tools::no_mods(app) && app.state.desk.ui().view == View::Dashboards => app.act(tx, |desk| desk.set_view(View::Focus)),
+            // the last mod or the last dashboard is gone
+            Change::Store(store::Change::Mods | store::Change::Preferences | store::Change::Device)
+                if app.state.desk.ui().view == View::Dashboards && dashboards_closed(&app.state.store) =>
+            {
+                app.act(tx, |desk| desk.set_view(View::Focus));
+            }
             _ => {}
         }
     }
@@ -162,21 +172,62 @@ fn frame(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let width = cx.window_width();
     let tools = tools::tools(app, cx);
     let mut room = col().grow(1.0).min_w(0.0).h_full();
-    if bar_session(app.state.workspace.computers.all()).is_some() {
+    if bar_session(app.state.workspace.computers.all()).is_some_and(|id| !sees_computer(app, id)) {
         room = room.child(col().w_full().pt(sizes::GAP).px(sizes::GAP).child(computer::bar(app, cx)));
     }
     let room = room.child(col().w_full().grow(1.0).min_h(0.0).child(page(app, width, cx)));
-    let body = row().w_full().grow(1.0).min_h(0.0).child(rail(app, Some(tools), cx)).child(room);
-    let mut whole = col().w_full().h_full().child(body);
+    // keyed: it is the same one whether something is over it or not
+    let body = row().key("frame").w_full().grow(1.0).min_h(0.0).child(rail(app, Some(tools), cx)).child(room);
+    let bar = title_bar(cx);
+    let button = hides_list(app, width, bar);
+    // in full screen the page has the whole height, unless the list is to be shown again
+    let bar = bar.filter(|bar| *bar == TitleBar::Inset || button.is_some());
+    let mut whole = col().w_full().h_full();
+    if bar.is_some() {
+        whole = whole.pt(TITLE_BAR).child(el().key("title-bar").absolute(0.0, 0.0).w_full().h(DRAGGED).window_drag().a11y_hidden());
+        whole = whole.children(button);
+    }
+    let mut whole = whole.child(body);
     let aquarium = app.state.store.preferences().and_then(|preferences| preferences.aquarium).unwrap_or(false);
     if aquarium && !is_small(width) {
         whole = whole.child(Aquarium::view(app, cx));
     }
-    // no buttons of the system over a picture, nor in full screen
-    if !background::headless() && cx.titlebar_inset() > 0.0 {
-        whole = whole.pt(TITLE_BAR).child(el().key("title-bar").absolute(0.0, 0.0).w_full().h(DRAGGED).window_drag().a11y_hidden());
-    }
     whole
+}
+
+/// The list of sessions is hidden: only where a button shows it again.
+fn list_hidden(app: &Atrium, width: f32, bar: Option<TitleBar>) -> bool {
+    app.state.desk.ui().list_hidden && bar.is_some() && is_wide(width)
+}
+
+/// The button that hides the list and shows it again, where the list has its place: not on a page, nor in a narrow
+/// window. In full screen there is no bar for it, but to show the list again.
+fn hides_list(app: &Atrium, width: f32, bar: Option<TitleBar>) -> Option<El> {
+    let (store, ui) = (&app.state.store, app.state.desk.ui());
+    let hidden = list_hidden(app, width, bar);
+    let left = match bar? {
+        TitleBar::Inset => HIDES_LIST.0,
+        TitleBar::Full if hidden => HIDES_LIST.1,
+        TitleBar::Full => return None,
+    };
+    // the settings take the place of the sessions too
+    if !store.onboarded() || !is_wide(width) || ui.settings_open || ui.sessions_covered() {
+        return None;
+    }
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let words = &t().session.list;
+    let (name, icon) = if hidden { (words.show_list, icons::unfold_list()) } else { (words.hide_list, icons::fold_list()) };
+    let body = row().key("list-hide").size(28.0, 24.0).center().radius(sizes::RADIUS_SM).hover_group().hover_fill(c.tint_2).cursor(Cursor::Pointer);
+    let body = body.child(icons::sized(icon, sizes::ICON_MD).color(c.text_muted).group_color(c.text));
+    let button = headless::Button::new(ring(body, theme).help(name)).label(name).on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.hide_list(!hidden)));
+    Some(button.build().absolute(left, 2.0))
+}
+
+/// The view of the Mac apps of this session is in sight, with a Stop of its own.
+fn sees_computer(app: &Atrium, id: &str) -> bool {
+    let ui = app.state.desk.ui();
+    ui.escape_reaches_sessions() && app.state.opened() == Some(id) && ui.panel(id) == PanelView::Computer
 }
 
 /// What is at the right of the rail: a page, or the list and the sessions. These stay behind a page, where they were
@@ -223,7 +274,9 @@ fn sessions(app: &Atrium, width: f32, cx: &mut Cx<Atrium>) -> El {
     let docked = !app.state.desk.shown().is_empty() || !app.state.desk.ui().columns.is_empty();
     let small = !is_split_home(width) && !open;
     let list = col().key("room-list").h_full().gap(sizes::GAP).child(col().w_full().grow(1.0).min_h(0.0).child(Sessions::view(app, cx)));
-    let (list, beside) = if is_wide(width) {
+    let (list, beside) = if list_hidden(app, width, title_bar(cx)) {
+        (behind(list.w(sessions::width(app).unwrap_or(LIST))), true)
+    } else if is_wide(width) {
         (list.w(sessions::width(app).unwrap_or(LIST)), true)
     } else if open || small && app.root.unfolded {
         (behind(list.w_full().padding(sizes::GAP)), true)

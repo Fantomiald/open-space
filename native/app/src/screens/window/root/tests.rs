@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
 
 use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::desk::{NewSessionDraft, SettingsSection, View};
+use atrium_core::state::desk::{AddonsPage, NewSessionDraft, PanelView, SettingsSection, View};
 use atrium_core::words::{language, t};
 use futures::channel::mpsc::unbounded;
 use rune::time::LocalTime;
@@ -139,7 +139,7 @@ fn hello(more: Value) -> Value {
 #[test]
 fn a_wide_window_has_the_rail_the_list_and_the_sessions_side_by_side() {
     let bench = Bench::started(1440.0);
-    let [rail, tools, list, conversation] = ["rail-top", "rail-tools", "list-nav", "conversation"].map(|key| bench.rect(key));
+    let [rail, tools, list, conversation] = ["rail-top", "rail-foot", "list-nav", "conversation"].map(|key| bench.rect(key));
     // under the buttons of the system: a window without a screen has those of macOS on every system
     let top = 28.0;
     assert_eq!((rail[0], rail[1], rail[2]), (8.0, top, 48.0), "the rail at the edge, as in the page");
@@ -217,7 +217,7 @@ fn nothing_is_out_of_reach_at_any_width() {
             }
             let tree: Value = serde_json::from_str(&bench.rt.accessibility_json().to_string()).unwrap();
             assert!(!tree.is_null());
-            for key in ["rail-sessions", "rail-pipelines", "rail-automations", "rail-dashboards", "header-search", "header-mods", "header-settings"] {
+            for key in ["rail-sessions", "rail-pipelines", "rail-automations", "rail-dashboards", "header-search", "rail-tools", "rail-mods", "header-settings"] {
                 let [x, y, w, h] = bench.rect(key);
                 assert!(x >= 0.0 && y >= 0.0 && x + w <= width && y + h <= 700.0, "{key} at {width}: {:?}", [x, y, w, h]);
             }
@@ -280,22 +280,19 @@ fn a_conversation_is_where_it_was_once_a_page_over_it_closes() {
 }
 
 #[test]
-fn the_header_opens_the_search_the_mods_and_the_settings() {
+fn the_header_opens_the_search_and_the_settings() {
     let mut bench = Bench::started(1440.0);
     let ui = |bench: &Bench| {
         let ui = bench.rt.state.state.desk.ui();
-        (ui.palette.is_some(), ui.mods_open, ui.settings_open)
+        (ui.palette.is_some(), ui.settings_open)
     };
     bench.click("header-search");
-    assert_eq!(ui(&bench), (true, false, false));
+    assert_eq!(ui(&bench), (true, false));
     bench.act(|desk| desk.open_palette(None));
-    bench.click("header-mods");
-    assert_eq!(ui(&bench), (false, true, false));
-    bench.act(|desk| desk.open_mods_panel(false));
     bench.click("header-settings");
-    assert_eq!(ui(&bench), (false, false, true));
+    assert_eq!(ui(&bench), (false, true));
     bench.click("header-settings");
-    assert_eq!(ui(&bench), (false, false, false), "a second click closes them");
+    assert_eq!(ui(&bench), (false, false), "a second click closes them");
 }
 
 #[test]
@@ -312,11 +309,112 @@ fn the_settings_button_says_what_waits_there() {
 }
 
 #[test]
-fn a_mod_with_news_puts_a_dot_on_the_mods_button() {
+fn the_button_at_the_top_hides_the_list_and_shows_it_again() {
     let mut bench = Bench::started(1440.0);
-    assert!(!bench.there("header-mods-news"));
-    bench.hears(&json!({ "t": "mods", "mods": [{ "id": "demo", "name": "Demo", "unread": true, "url": "http://demo.localhost:9/", "version": 1 }] }));
-    assert!(bench.there("header-mods-news") && bench.says(t().mods.news));
+    let words = &t().session.list;
+    let sessions = bench.rect("conversation");
+    let [x, y, w, h] = bench.rect("list-hide");
+    assert_eq!([x, y, w, h], [80.0, 2.0, 28.0, 24.0], "after the buttons of the system");
+    assert!(bench.says(words.hide_list) && bench.focusable("list-hide"));
+    bench.click("list-hide");
+    assert!(!bench.there("list-nav") && bench.says(words.show_list) && !bench.says(words.hide_list));
+    let new_session = format!("{:?}", t().focus.new_session);
+    assert!(!bench.says(&new_session), "it is not read either");
+    let wide = bench.rect("conversation");
+    assert!(wide[2] > sessions[2] + 200.0, "its place goes to the sessions: {sessions:?} {wide:?}");
+    // from the keyboard too
+    assert!(bench.focusable("list-hide"));
+    bench.key(Key::Enter);
+    assert!(bench.there("list-nav"));
+    assert_eq!(bench.rect("conversation"), sessions);
+}
+
+#[test]
+fn the_list_can_only_be_hidden_where_it_has_its_place() {
+    let mut bench = Bench::started(1440.0);
+    bench.click("list-hide");
+    type Open = fn(&mut atrium_core::state::desk::Click);
+    let pages: [Open; 7] = [
+        |desk| desk.open_teams(true, None),
+        |desk| desk.open_automata(true, None, None, false),
+        |desk| desk.open_recap(true),
+        |desk| desk.open_addons(Some(AddonsPage::Tools)),
+        |desk| desk.set_view(View::Dashboards),
+        |desk| desk.open_mod_page(Some("demo")),
+        |desk| desk.open_settings(true, None, None),
+    ];
+    for (at, open) in pages.into_iter().enumerate() {
+        bench.act(open);
+        assert!(!bench.there("list-hide"), "page {at}");
+    }
+    bench.act(|desk| desk.open_settings(false, None, None));
+    bench.act(|desk| desk.set_view(View::Focus));
+    assert!(bench.there("list-hide") && !bench.there("list-nav"), "still hidden");
+    // a narrow window has the list and the sessions in turn: it is not hidden there
+    let mut bench = Bench::started(900.0);
+    bench.act(|desk| desk.hide_list(true));
+    bench.key(Key::Escape);
+    assert!(!bench.there("list-hide") && bench.there("list"));
+}
+
+#[test]
+fn in_full_screen_the_button_is_only_there_to_show_the_list_again() {
+    let mut bench = Bench::started(1440.0);
+    bench.rt.set_full_screen(true);
+    bench.draw();
+    assert!(!bench.there("list-hide") && !bench.there("title-bar"));
+    assert_eq!(bench.rect("rail-top")[1], 8.0);
+    bench.act(|desk| desk.hide_list(true));
+    assert_eq!(bench.rect("list-hide")[0], 8.0, "in the corner, without the buttons of the system");
+    assert_eq!(bench.rect("rail-top")[1], 28.0);
+    bench.click("list-hide");
+    assert!(!bench.there("list-hide") && bench.there("list-nav"));
+}
+
+#[test]
+fn a_hidden_list_is_hidden_at_the_next_start() {
+    let folder = std::env::temp_dir().join(format!("atrium-hidden-list-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let start = || {
+        let mut bench = Bench::new(1440.0);
+        bench.rt.update(|app, _| app.remember(&folder));
+        bench.hears(&hello(json!({})));
+        bench
+    };
+    let mut bench = start();
+    bench.click("list-hide");
+    drop(bench);
+    let bench = start();
+    assert!(!bench.there("list-nav") && bench.there("list-hide"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_dashboards_are_left_when_there_is_nothing_more_to_put_on_them() {
+    let mut bench = Bench::started(1440.0);
+    let view = |bench: &Bench| bench.rt.state.state.desk.ui().view;
+    let settings = |dashboards: Value| json!({ "t": "preferences", "preferences": { "dashboards": dashboards } });
+    bench.hears(&settings(json!([{ "id": "d", "name": "D", "tiles": [] }])));
+    bench.act(|desk| desk.set_view(View::Dashboards));
+    bench.hears(&json!({ "t": "mods", "mods": [] }));
+    assert_eq!(view(&bench), View::Dashboards, "a dashboard is left");
+    bench.hears(&settings(json!([])));
+    assert_eq!(view(&bench), View::Focus);
+}
+
+#[test]
+fn the_bar_of_the_mac_apps_is_not_shown_twice() {
+    let mut bench = Bench::started(1440.0);
+    bench.hears(&json!({ "t": "computer", "sessionId": "a", "computer": { "on": true, "phase": "paused" } }));
+    let shown = |bench: &Bench| bench.rt.elements().iter().any(|one| one.key.as_deref() == Some("computer-bar"));
+    assert!(shown(&bench));
+    bench.act(|desk| desk.show_panel(PanelView::Computer));
+    assert!(!shown(&bench), "the view has its own Stop");
+    bench.act(|desk| desk.open_mod_page(Some("demo")));
+    assert!(shown(&bench), "a page covers the view");
+    bench.act(|desk| desk.open_mod_page(None));
+    bench.act(|desk| desk.show("b"));
+    assert!(shown(&bench), "another session has the keyboard");
 }
 
 #[test]

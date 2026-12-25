@@ -1,4 +1,4 @@
-//! The header's tools, at the foot of the rail (`src/command/Header.tsx`): the search, the mods, the usage, the account,
+//! The header's tools, at the foot of the rail (`src/command/Header.tsx`): the search, the usage, the account,
 //! the phone that cannot reach this computer, the settings.
 
 use atrium_core::protocol::{AppUpdate, WorkerSignIn};
@@ -21,11 +21,6 @@ use crate::{Atrium, icons};
 
 /// How often the usage is worked out again, in milliseconds.
 const EVERY: f64 = 60_000.0;
-
-/// A linked phone opens the mods the computer made: without any, neither their button nor the dashboards.
-pub(super) fn no_mods(app: &Atrium) -> bool {
-    is_limited(&app.state.store) && app.state.mods().is_empty()
-}
 
 /// A button of the header: an icon, its name, more in its tooltip, and a dot when something waits.
 struct Tool {
@@ -127,13 +122,6 @@ pub(super) fn tools(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 
     let search = Tool { help: (words.search_title)(&keys(app, ShortcutAction::Search)), ..tool("header-search", words.search, icons::search()) };
     let mut all = col().w_full().items_center().gap(2.0).child(search.build(app, |app, tx| app.act(tx, |desk| desk.open_palette(Some("")))));
-
-    if !no_mods(app) {
-        let news = app.state.mods().iter().any(|each| each.unread && !ui.open_mods.contains(&each.id));
-        let help = if news { t().mods.news } else { t().mods.title };
-        let mods = Tool { help: help.to_owned(), news: news.then_some(c.permission), ..tool("header-mods", t().mods.title, icons::mods()) };
-        all = all.child(mods.build(app, |app, tx| app.act(tx, |desk| desk.open_mods_panel(true))).expanded(ui.mods_open));
-    }
 
     all = all.children(usage(app, cx, &mut vec![]));
     if several_accounts(app) {

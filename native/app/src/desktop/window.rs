@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use rune::{App, ColorScheme, Display, SharedWindowSpec, Tx, WindowHandle, WindowPlacement};
+use rune::{App, ColorScheme, Cx, Display, SharedWindowSpec, Tx, WindowHandle, WindowPlacement};
 use serde_json::{Value, json};
 
 #[cfg(target_os = "macos")]
@@ -51,6 +51,27 @@ struct Screen {
     width: f64,
     height: f64,
     scale: f64,
+}
+
+/// Who draws what is at the top of the window, where the page goes up to its edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TitleBar {
+    /// the three buttons of the system are over the page
+    Inset,
+    /// the window fills the screen: they are gone until the pointer looks for them
+    Full,
+}
+
+/// None where the system draws the bar itself, and for a picture.
+pub fn title_bar(cx: &Cx<Atrium>) -> Option<TitleBar> {
+    // a window without a screen has the buttons of macOS on every system
+    let ours = cfg!(any(target_os = "macos", test));
+    match (cx.titlebar_inset() > 0.0, cx.is_full_screen()) {
+        _ if super::background::headless() => None,
+        (_, true) => ours.then_some(TitleBar::Full),
+        (true, false) => Some(TitleBar::Inset),
+        _ => None,
+    }
 }
 
 /// The main window, before it runs.
