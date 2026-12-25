@@ -1,6 +1,7 @@
 // The packages of the app: the same zip, dmg, NSIS installer, block maps and latest*.yml as the Electron releases had,
 // and an AppImage and a deb for Linux. This script lays the program out with what it starts (Node from its official
-// build, port.mjs, the server's bundle, node-pty, codex-acp, the page for phones, the licences), signs it, and has
+// build, port.mjs, the server's bundle, node-pty, the dictation's engine, the simulators' modules on macOS, codex-acp, the
+// page for phones, the licences), signs it, and has
 // `electron-builder --prepackaged` pack that folder. electron-builder signs and edits nothing in that mode, so the
 // signature, the notarisation and the Windows icon are done here first.
 //
@@ -208,6 +209,27 @@ function layTerminal(root: string, app: string, platform: string, arch: string) 
   if (existsSync(helper)) chmodSync(helper, 0o755);
 }
 
+/** serve-sim's middleware, its native module and the two programs of its foldable, and the ws it asks for: what
+ *  server/simulator-host.js imports. The rest of serve-sim is its own page and command line. */
+const SIMULATORS = {
+  'serve-sim': ['package.json', 'dist/middleware.js', 'dist/native', 'dist/simduo'],
+  ws: ['package.json', 'wrapper.mjs', 'index.js', 'lib'],
+};
+
+/** The simulators, which only a Mac has. */
+function laySimulators(root: string, app: string) {
+  for (const [name, files] of Object.entries(SIMULATORS)) {
+    for (const file of files) cpSync(path.join(root, 'node_modules', name, file), path.join(app, 'node_modules', name, file), { recursive: true });
+  }
+}
+
+/** What server/dictation-host.js imports, with the engine of one system and chip (scripts/speech-engines.mjs). */
+function layDictation(root: string, app: string, platform: string, arch: string) {
+  const engine = `sherpa-onnx-${platform === 'win32' ? 'win' : platform}-${arch}`;
+  if (!existsSync(path.join(root, 'node_modules', engine))) throw new Error(`The dictation has no engine for ${platform}-${arch}: ${engine} is not installed (npm ci).`);
+  for (const name of ['sherpa-onnx-node', engine]) cpSync(path.join(root, 'node_modules', name), path.join(app, 'node_modules', name), { recursive: true });
+}
+
 /** What the program looks for beside itself (native/app/src/desktop/server.rs), in `resources`. */
 export function layOut(root: string, resources: string, node: string, platform: string, arch: string): void {
   rmSync(resources, { recursive: true, force: true });
@@ -218,9 +240,15 @@ export function layOut(root: string, resources: string, node: string, platform: 
   chmodSync(program, 0o755);
   cpSync(path.join(root, 'native', 'package', 'port.mjs'), path.join(resources, 'port.mjs'));
   // the server's bundle, the page and codex-acp (npm run server:build)
-  cpSync(path.join(root, 'out'), app, { recursive: true });
+  const mac = platform === 'darwin';
+  cpSync(path.join(root, 'out'), app, { recursive: true, filter: (file) => mac || path.basename(file) !== 'simulator-host.js' });
   cpSync(path.join(root, 'package.json'), path.join(app, 'package.json'));
   layTerminal(root, app, platform, arch);
+  layDictation(root, app, platform, arch);
+  if (mac) laySimulators(root, app);
+  for (const licence of ['sherpa-onnx.LICENSE', ...(mac ? ['serve-sim.LICENSE'] : [])]) {
+    cpSync(path.join(root, 'native', 'package', 'licenses', licence), path.join(resources, 'licenses', licence));
+  }
 }
 
 export type Gh = (args: string[]) => { status: number | null; stdout: string };
@@ -350,11 +378,14 @@ export function identity(mode: Mode): string {
   throw new Error(found.length ? `Several Developer ID certificates: name one in CSC_NAME (${found.join(', ')}).` : 'No "Developer ID Application" certificate in the keychain (CSC_LINK is not read here: import it, or name one in CSC_NAME).');
 }
 
+/** What macOS wants signed among the files laid in the app: the programs and the libraries. */
+export const isCode = (file: string) => /(^node|\.node|\.dylib|spawn-helper|serve-sim-duo-(hid|render))$/.test(file);
+
 /** Signs what runs inside the app, then the app: macOS wants them from the inside out. */
 function sign(bundle: string, by: string) {
   const resources = path.join(bundle, 'Contents', 'Resources');
   const common = ['--force', '--sign', by, '--options', 'runtime', by === '-' ? '--timestamp=none' : '--timestamp'];
-  const inside = readdirSync(resources, { recursive: true, encoding: 'utf8' }).filter((file) => /(^node|\.node|\.dylib|spawn-helper)$/.test(file));
+  const inside = readdirSync(resources, { recursive: true, encoding: 'utf8' }).filter(isCode);
   for (const file of inside) {
     // an ad hoc signature has no team to check a library against
     const entitlements = file === 'node' ? ['--identifier', `${APP_ID}.node`, '--entitlements', path.join(PACKAGE, by === '-' ? 'node.entitlements.adhoc.plist' : 'node.entitlements.plist')] : [];

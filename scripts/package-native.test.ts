@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { NODE_SUMS, NODE_VERSION, buildEnv, download, infoPlist, layOut, mergeUpdates, missingVariables, devLayout, identity, options, publish } from './package-native.ts';
+import { NODE_SUMS, NODE_VERSION, buildEnv, download, infoPlist, layOut, isCode, mergeUpdates, missingVariables, devLayout, identity, options, publish } from './package-native.ts';
 
 const repository = path.join(import.meta.dirname, '..');
 
@@ -182,6 +182,12 @@ function built(root: string) {
   for (const file of ['out/server/index.js', 'out/chunks/a.js', 'out/dist/index.html', 'out/codex-acp.mjs', 'out/codex-acp.LICENSE']) write(root, file);
   write(root, 'package.json', '{"version":"9.0.0","type":"module"}');
   write(root, 'native/package/port.mjs');
+  for (const file of ['serve-sim.LICENSE', 'sherpa-onnx.LICENSE']) write(root, `native/package/licenses/${file}`);
+  for (const file of ['out/server/simulator-host.js', 'out/server/dictation-host.js']) write(root, file);
+  for (const file of ['package.json', 'README.md', 'dist/middleware.js', 'dist/serve-sim.js', 'dist/native/serve-sim-native.node', 'dist/simduo/serve-sim-duo-hid']) write(root, `node_modules/serve-sim/${file}`);
+  for (const file of ['package.json', 'wrapper.mjs', 'index.js', 'browser.js', 'lib/websocket.js']) write(root, `node_modules/ws/${file}`);
+  for (const file of ['package.json', 'sherpa-onnx.js']) write(root, `node_modules/sherpa-onnx-node/${file}`);
+  for (const engine of ['darwin-arm64', 'darwin-x64', 'win-x64', 'linux-x64']) write(root, `node_modules/sherpa-onnx-${engine}/sherpa-onnx.node`);
   const pty = 'node_modules/node-pty';
   for (const file of ['package.json', 'LICENSE', 'lib/index.js', 'lib/index.js.map', 'lib/terminal.test.js', 'lib/worker/conoutSocketWorker.js']) write(root, `${pty}/${file}`);
   for (const file of ['darwin-arm64/pty.node', 'darwin-arm64/spawn-helper', 'darwin-x64/pty.node', 'win32-x64/pty.node', 'win32-x64/pty.pdb']) write(root, `${pty}/prebuilds/${file}`);
@@ -198,8 +204,14 @@ test('the files the app looks for are laid beside the program, and nothing of El
     'app/chunks/a.js', 'app/codex-acp.LICENSE', 'app/codex-acp.mjs', 'app/dist/index.html',
     'app/node_modules/node-pty/lib/index.js', 'app/node_modules/node-pty/lib/worker/conoutSocketWorker.js', 'app/node_modules/node-pty/package.json',
     'app/node_modules/node-pty/prebuilds/darwin-arm64/pty.node', 'app/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
-    'app/package.json', 'app/server/index.js', 'node', 'port.mjs',
-  ]);
+    'app/node_modules/serve-sim/dist/middleware.js', 'app/node_modules/serve-sim/dist/native/serve-sim-native.node',
+    'app/node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'app/node_modules/serve-sim/package.json',
+    'app/node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node',
+    'app/node_modules/sherpa-onnx-node/package.json', 'app/node_modules/sherpa-onnx-node/sherpa-onnx.js',
+    'app/node_modules/ws/index.js', 'app/node_modules/ws/lib/websocket.js', 'app/node_modules/ws/package.json', 'app/node_modules/ws/wrapper.mjs',
+    'app/package.json', 'app/server/dictation-host.js', 'app/server/index.js', 'app/server/simulator-host.js',
+    'licenses/serve-sim.LICENSE', 'licenses/sherpa-onnx.LICENSE', 'node', 'port.mjs',
+  ].sort());
   // a tarball may lose it, and nothing may be written in the app once it is signed
   if (process.platform !== 'win32') assert.equal(statSync(path.join(resources, 'app/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper')).mode & 0o111, 0o111);
 });
@@ -214,6 +226,54 @@ test('on Windows the program is node.exe, and Linux ships the terminal it compil
   layOut(root, path.join(root, 'linux'), path.join(root, 'node.exe'), 'linux', 'x64');
   assert.ok(existsSync(path.join(root, 'linux/app/node_modules/node-pty/build/Release/pty.node')));
   assert.equal(existsSync(path.join(root, 'linux/app/node_modules/node-pty/prebuilds')), false);
+});
+
+test('only the Mac has the simulators, and each package has the dictation engine of its own system and chip', (t) => {
+  const root = folder(t);
+  built(root);
+  write(root, 'node.exe');
+  for (const [platform, engine] of [['win32', 'win-x64'], ['linux', 'linux-x64']]) {
+    const resources = path.join(root, platform);
+    layOut(root, resources, path.join(root, 'node.exe'), platform, 'x64');
+    const laid = tree(resources);
+    assert.deepEqual(laid.filter((file) => /serve-sim|node_modules\/ws\/|simulator-host/.test(file)), [], platform);
+    assert.deepEqual(laid.filter((file) => /sherpa-onnx-(darwin|win|linux)/.test(file)), [`app/node_modules/sherpa-onnx-${engine}/sherpa-onnx.node`]);
+    assert.ok(laid.includes('app/server/dictation-host.js'));
+    assert.ok(laid.includes('licenses/sherpa-onnx.LICENSE'));
+  }
+});
+
+test('a build with no dictation engine for its system and chip is refused', (t) => {
+  const root = folder(t);
+  built(root);
+  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'package.json'), 'linux', 'arm64'), /node-pty|sherpa-onnx-linux-arm64/);
+  write(root, 'node_modules/node-pty/prebuilds/win32-arm64/pty.node');
+  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'package.json'), 'win32', 'arm64'), /sherpa-onnx-win-arm64/);
+});
+
+test('the server is built with the processes of the simulators and the dictation, their modules left outside', async () => {
+  const { default: config } = await import('../vite.server.config.ts');
+  const { rollupOptions } = config.build!;
+  assert.deepEqual(Object.keys(rollupOptions!.input as object).sort(), ['server/dictation-host', 'server/index', 'server/simulator-host']);
+  assert.deepEqual(config.ssr!.external, ['node-pty', 'serve-sim/middleware', 'sherpa-onnx-node']);
+});
+
+test('what the system runs inside the app is signed, the helpers of the foldable included', () => {
+  const resources = ['node', 'app/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper', 'app/node_modules/serve-sim/dist/native/serve-sim-native.node',
+    'app/node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'app/node_modules/serve-sim/dist/simduo/serve-sim-duo-render',
+    'app/node_modules/sherpa-onnx-darwin-x64/libonnxruntime.dylib'];
+  assert.deepEqual(resources.filter(isCode), resources);
+  assert.deepEqual(['app/node_modules/serve-sim/dist/middleware.js', 'port.mjs', 'app/server/dictation-host.js'].filter(isCode), []);
+});
+
+test('the Rust steps of the Mac are in its own workflow, the others keep Linux and Windows', () => {
+  const read = (name: string) => readFileSync(path.join(repository, '.github', 'workflows', name), 'utf8');
+  const [mac, others] = [read('mac.yml'), read('ci.yml')];
+  for (const step of ['node scripts/native.ts lint', 'node scripts/native.ts test', 'npm run app', 'ATRIUM_NATIVE: skip', 'rustup toolchain install']) {
+    assert.ok(mac.includes(step), step);
+    assert.ok(others.includes(step), step);
+  }
+  assert.doesNotMatch(others, /macos/);
 });
 
 test('a build with no terminal for its system is refused', (t) => {
