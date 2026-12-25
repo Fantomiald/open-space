@@ -6,7 +6,10 @@ use std::rc::Rc;
 
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
-use shared::types::{GitAction, GitCommit, GitFile, GitFileStatus, GitFlight, GitRemote, GitRepo, GitState, Num, PilotOption, PilotOptions, PilotStop, PullRequestLink, ReviewEnd, ReviewPoint, SessionInfo};
+use shared::types::{
+    GitAction, GitCommit, GitFile, GitFileStatus, GitFlight, GitRemote, GitRepo, GitState, Num, PilotOption, PilotOptions, PilotStop, PullRequestLink, ReviewEnd, ReviewPoint,
+    SessionInfo,
+};
 use tokio::task::LocalSet;
 
 use super::*;

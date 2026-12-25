@@ -185,7 +185,9 @@ async fn a_folder_that_is_not_one_of_the_session_s_is_never_read_nor_written() {
     write(&other.repo.join("a.txt"), "theirs\n");
     let root = other.root.clone();
     let commit = GitAction::Commit { root: root.clone(), message: "x".to_owned(), files: vec!["a.txt".to_owned()], push: false, branch: None };
-    for action in [commit, GitAction::Push { root: root.clone() }, GitAction::Discard { root: root.clone(), path: "a.txt".to_owned() }, GitAction::Fly { root: root.clone(), on: true }] {
+    for action in
+        [commit, GitAction::Push { root: root.clone() }, GitAction::Discard { root: root.clone(), path: "a.txt".to_owned() }, GitAction::Fly { root: root.clone(), on: true }]
+    {
         let outcome = lab.act(action).await;
         assert_eq!((outcome.ok, outcome.why.as_deref()), (false, Some(words().not_in_session)));
     }
@@ -229,7 +231,10 @@ async fn a_review_is_asked_its_points_kept_then_fixed_and_the_end_of_the_turn_sa
     assert_eq!(lab.panel.report("mine", &raw).await, 2);
     let state = lab.panel.state("mine").await;
     assert!(!state.reviewing);
-    assert_eq!(state.points.iter().map(|point| (point.id.as_str(), point.path.as_str(), point.line.map(|line| line.0), point.text.as_str())).collect::<Vec<_>>(), [("p1", "a.txt", Some(1.0), "Rounded twice"), ("p3", "a.txt", None, "Again")]);
+    assert_eq!(
+        state.points.iter().map(|point| (point.id.as_str(), point.path.as_str(), point.line.map(|line| line.0), point.text.as_str())).collect::<Vec<_>>(),
+        [("p1", "a.txt", Some(1.0), "Rounded twice"), ("p3", "a.txt", None, "Again")]
+    );
     assert_eq!(state.points[0].root.as_deref(), Some(lab.root.as_str()));
     assert!(lab.act(GitAction::Seen { point: "p3".to_owned() }).await.ok);
     assert!(lab.act(GitAction::FixPoints { root: lab.root.clone() }).await.ok);
@@ -292,7 +297,9 @@ async fn a_pull_request_is_opened_from_a_branch_of_its_own_once_pushed_and_one_t
     assert_eq!(lab.act(open()).await.why.as_deref(), Some(words().no_remote));
     lab.world.borrow_mut().reaches = true;
     assert_eq!(lab.act(open()).await.why, Some((words().on_base)("main")));
-    assert!(lab.act(GitAction::Commit { root: lab.root.clone(), message: "two".to_owned(), files: vec!["a.txt".to_owned()], push: false, branch: Some("two".to_owned()) }).await.ok);
+    assert!(
+        lab.act(GitAction::Commit { root: lab.root.clone(), message: "two".to_owned(), files: vec!["a.txt".to_owned()], push: false, branch: Some("two".to_owned()) }).await.ok
+    );
     lab.world.borrow_mut().listed = "[]".to_owned();
     let opened = lab.act(open()).await;
     assert_eq!((opened.ok, opened.url.as_deref()), (true, Some("https://github.com/acme/web/pull/7")));

@@ -140,7 +140,11 @@ pub static FR: Words = Words {
     no_base: |base| format!("La branche {base} n’existe pas ici."),
     still_conflicts: |count| if count == 1 { "Un fichier est encore en conflit.".to_owned() } else { format!("{count} fichiers sont encore en conflit.") },
     conflicts: |base, count| {
-        if count == 1 { format!("Un fichier a changé aussi dans {base}. Rien n’a bougé ici.") } else { format!("{count} fichiers ont changé aussi dans {base}. Rien n’a bougé ici.") }
+        if count == 1 {
+            format!("Un fichier a changé aussi dans {base}. Rien n’a bougé ici.")
+        } else {
+            format!("{count} fichiers ont changé aussi dans {base}. Rien n’a bougé ici.")
+        }
     },
     moved_on_remote: |branch| format!("Quelqu’un a poussé sur {branch} entre-temps. Récupère ses commits avant de pousser."),
     outside: "Ce fichier n’est pas dans le dépôt.",
@@ -158,12 +162,20 @@ pub static FR: Words = Words {
     fix_open: "Un correctif attend déjà ton accord.",
     no_fix: "Aucun correctif n’attend.",
     nothing_to_fix: "Il n’y a plus rien à corriger dans ce que tu as coché.",
-    not_answered: |count, why| if count == 1 { format!("Poussé, mais une réponse n’est pas partie: {why}") } else { format!("Poussé, mais {count} réponses ne sont pas parties: {why}") },
+    not_answered: |count, why| {
+        if count == 1 { format!("Poussé, mais une réponse n’est pas partie: {why}") } else { format!("Poussé, mais {count} réponses ne sont pas parties: {why}") }
+    },
     log_elsewhere: |url| format!("(journal à lire ici: {url})"),
     log: |id, text| format!("[{id}]\n{}", if text.is_empty() { "(pas de journal)" } else { text }),
     thread: |id, path, line, comments| format!("[{id}] {}\n{}", if path.is_empty() { "sur la pull request".to_owned() } else { place(path, line) }, comments.join("\n---\n")),
     fix_commit: |number| format!("Correctif après relecture de #{number}"),
-    stops: Stops { attempts: "3 essais n’ont pas suffi", budget: "2 $ dépensés", moved: "quelqu’un d’autre a poussé", empty: "la session n’a rien changé", failed: "quelque chose a raté" },
+    stops: Stops {
+        attempts: "3 essais n’ont pas suffi",
+        budget: "2 $ dépensés",
+        moved: "quelqu’un d’autre a poussé",
+        empty: "la session n’a rien changé",
+        failed: "quelque chose a raté",
+    },
     told_ready: |number, repo| format!("PR #{number} ({repo}): un correctif attend ton accord."),
     told_choice: |number, repo| format!("PR #{number} ({repo}): un choix t’attend."),
     told_stopped: |number, why| format!("PR #{number}: l’autopilote s’arrête, {why}."),
@@ -195,7 +207,11 @@ pub static FR: Words = Words {
     },
     fix_checks: "Ces checks échouent. Trouve pourquoi et corrige le code, pas le test, sauf si c’est le test qui a tort.",
     fix_threads: |auto| {
-        let ways = if auto { verdicts_fr!() } else { "`fix` et une `reply` courte et polie, dans la langue du fil, qui dit ce que tu as changé. Si une remarque s’avère fausse, `leave` avec la réponse à donner." };
+        let ways = if auto {
+            verdicts_fr!()
+        } else {
+            "`fix` et une `reply` courte et polie, dans la langue du fil, qui dit ce que tu as changé. Si une remarque s’avère fausse, `leave` avec la réponse à donner."
+        };
         format!("Traite ces commentaires, puis appelle l’outil pull_request_points d’open-space avec un avis par identifiant: {ways}")
     },
     decisions: "Ce que l’utilisateur a tranché, à appliquer:",
@@ -220,7 +236,11 @@ pub static FR: Words = Words {
         )
     },
     review_own: |roots, worker| {
-        let handed = if worker.is_empty() { String::new() } else { format!(" Confie cette relecture à l’agent {worker} avec l’outil delegate d’open-space (kind review), puis vérifie ce qu’il trouve quand son rapport arrive.") };
+        let handed = if worker.is_empty() {
+            String::new()
+        } else {
+            format!(" Confie cette relecture à l’agent {worker} avec l’outil delegate d’open-space (kind review), puis vérifie ce qu’il trouve quand son rapport arrive.")
+        };
         format!(
             "L’utilisateur va montrer tes changements à son équipe. Avant ça, relis-les dans {} comme si quelqu’un d’autre l’avait écrit.{handed} Ne modifie rien. Appelle ensuite une seule fois l’outil review_points d’open-space, sans `url`, avec ce que l’utilisateur doit regarder lui-même: un bug probable, un choix fait à sa place, un risque (5 au plus, chacun avec son fichier et sa ligne, en une phrase simple). Rien à signaler: une liste vide.",
             roots.join(", ")
@@ -228,11 +248,16 @@ pub static FR: Words = Words {
     },
     conflict_shown: |base| format!("Intègre {base} et règle les conflits"),
     conflict: |root, base, from, files| {
-        format!("Dans {root}, intègre {base} à la branche: git merge {from}. Ces fichiers sont en conflit: {}. Garde l’intention des deux côtés, vérifie, termine le merge. Pas de rebase, ne pousse rien.", files.join(", "))
+        format!(
+            "Dans {root}, intègre {base} à la branche: git merge {from}. Ces fichiers sont en conflit: {}. Garde l’intention des deux côtés, vérifie, termine le merge. Pas de rebase, ne pousse rien.",
+            files.join(", ")
+        )
     },
     refused_shown: "Répare ce qui bloque le commit",
     refused: |root, output| {
-        format!("Dans {root}, le commit de l’utilisateur a été refusé (un hook du dépôt). Voici la fin de sa sortie:\n\n```\n{output}\n```\n\nCorrige la cause sans contourner le hook. Ne commite pas et ne pousse pas: l’utilisateur relance le commit lui-même.")
+        format!(
+            "Dans {root}, le commit de l’utilisateur a été refusé (un hook du dépôt). Voici la fin de sa sortie:\n\n```\n{output}\n```\n\nCorrige la cause sans contourner le hook. Ne commite pas et ne pousse pas: l’utilisateur relance le commit lui-même."
+        )
     },
     points: Points {
         kept: |count| format!("{count} gardés, Atrium les montre."),
@@ -250,7 +275,9 @@ pub static EN: Words = Words {
     detached: "This folder is on no branch.",
     no_base: |base| format!("There is no {base} branch here."),
     still_conflicts: |count| if count == 1 { "One file is still in conflict.".to_owned() } else { format!("{count} files are still in conflict.") },
-    conflicts: |base, count| if count == 1 { format!("One file changed in {base} too. Nothing moved here.") } else { format!("{count} files changed in {base} too. Nothing moved here.") },
+    conflicts: |base, count| {
+        if count == 1 { format!("One file changed in {base} too. Nothing moved here.") } else { format!("{count} files changed in {base} too. Nothing moved here.") }
+    },
     moved_on_remote: |branch| format!("Someone pushed to {branch} meanwhile. Get their commits before pushing."),
     outside: "This file is not in the repository.",
     too_big: "This file is too big to undo from here.",
@@ -304,7 +331,11 @@ pub static EN: Words = Words {
     },
     fix_checks: "These checks fail. Find out why and fix the code, not the test, unless the test is the one that is wrong.",
     fix_threads: |auto| {
-        let ways = if auto { verdicts_en!() } else { "`fix` and a short, polite `reply`, in the thread’s language, that says what you changed. If a remark turns out wrong, `leave` with the answer to give." };
+        let ways = if auto {
+            verdicts_en!()
+        } else {
+            "`fix` and a short, polite `reply`, in the thread’s language, that says what you changed. If a remark turns out wrong, `leave` with the answer to give."
+        };
         format!("Deal with these comments, then call open-space’s pull_request_points tool with a verdict per id: {ways}")
     },
     decisions: "What the user decided, to apply:",
@@ -329,17 +360,28 @@ pub static EN: Words = Words {
         )
     },
     review_own: |roots, worker| {
-        let handed = if worker.is_empty() { String::new() } else { format!(" Hand this review to the {worker} agent with open-space’s delegate tool (kind review), then check what it finds once its report comes.") };
+        let handed = if worker.is_empty() {
+            String::new()
+        } else {
+            format!(" Hand this review to the {worker} agent with open-space’s delegate tool (kind review), then check what it finds once its report comes.")
+        };
         format!(
             "The user is about to show your changes to their team. Before that, review them in {} as if someone else wrote it.{handed} Change nothing. Then call open-space’s review_points tool once, without `url`, with what the user should look at themselves: a likely bug, a choice made for them, a risk (5 at most, each with its file and line, in one plain sentence). Nothing to report: an empty list.",
             roots.join(", ")
         )
     },
     conflict_shown: |base| format!("Take {base} in and settle the conflicts"),
-    conflict: |root, base, from, files| format!("In {root}, take {base} into the branch: git merge {from}. These files conflict: {}. Keep what both sides meant, check, finish the merge. No rebase, push nothing.", files.join(", ")),
+    conflict: |root, base, from, files| {
+        format!(
+            "In {root}, take {base} into the branch: git merge {from}. These files conflict: {}. Keep what both sides meant, check, finish the merge. No rebase, push nothing.",
+            files.join(", ")
+        )
+    },
     refused_shown: "Fix what blocks the commit",
     refused: |root, output| {
-        format!("In {root}, the user’s commit was refused (a hook of the repository). The end of its output:\n\n```\n{output}\n```\n\nFix the cause without going around the hook. Do not commit nor push: the user runs the commit again.")
+        format!(
+            "In {root}, the user’s commit was refused (a hook of the repository). The end of its output:\n\n```\n{output}\n```\n\nFix the cause without going around the hook. Do not commit nor push: the user runs the commit again."
+        )
     },
     points: Points {
         kept: |count| format!("{count} kept, Atrium shows them."),

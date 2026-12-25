@@ -9,8 +9,8 @@ use std::rc::Rc;
 use futures_util::future::LocalBoxFuture;
 use serde::Serialize;
 use shared::types::{
-    FlightStep, GitAction, GitFileStatus, GitFlight, GitOutcome, GitRepo, GitState, Num, PilotOption, PilotOptions, PilotStop, PullRequestLink, PullRequestState,
-    RefusedStep, SessionInfo, SuggestFor,
+    FlightStep, GitAction, GitFileStatus, GitFlight, GitOutcome, GitRepo, GitState, Num, PilotOption, PilotOptions, PilotStop, PullRequestLink, PullRequestState, RefusedStep,
+    SessionInfo, SuggestFor,
 };
 use tokio::task::spawn_local;
 use unicode_normalization::UnicodeNormalization;
@@ -139,7 +139,10 @@ fn key_of(session_id: &str, root: &str) -> String {
 fn link_of<'a>(session: &'a SessionInfo, repo: &GitRepo) -> Option<&'a PullRequestLink> {
     let (branch, remote) = (repo.branch.as_ref()?, repo.remote.as_ref()?);
     session.pull_requests.as_deref()?.iter().rev().find(|link| {
-        matches!(link.state, PullRequestState::Open | PullRequestState::Draft) && link.head.as_ref() == Some(branch) && link.host == remote.host && link.repo.eq_ignore_ascii_case(&remote.repo)
+        matches!(link.state, PullRequestState::Open | PullRequestState::Draft)
+            && link.head.as_ref() == Some(branch)
+            && link.host == remote.host
+            && link.repo.eq_ignore_ascii_case(&remote.repo)
     })
 }
 
@@ -203,10 +206,7 @@ impl Autopilot {
 
     pub fn options_of(&self, session_id: &str, root: &str) -> PilotOptions {
         let chosen = || self.options.borrow().get(&key_of(session_id, root)).cloned();
-        self.flight(session_id, root)
-            .map(|flight| flight.shown.options)
-            .or_else(chosen)
-            .unwrap_or_else(|| PilotOptions { review: self.deps.reviews(), ..DEFAULT_PILOT_OPTIONS })
+        self.flight(session_id, root).map(|flight| flight.shown.options).or_else(chosen).unwrap_or_else(|| PilotOptions { review: self.deps.reviews(), ..DEFAULT_PILOT_OPTIONS })
     }
 
     fn set(&self, session_id: &str, root: &str, change: impl FnOnce(&mut Flight)) {

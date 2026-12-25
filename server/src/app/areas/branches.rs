@@ -463,7 +463,12 @@ mod tests {
             assert_eq!(repo["options"]["review"], true);
             ask(&app, &page, json!({ "t": "gitAct", "sessionId": "kept", "id": "1", "action": { "kind": "suggest", "root": root, "files": ["a.txt"], "for": "commit" } })).await;
             assert_eq!(screen.until("gitDone").await, json!({ "t": "gitDone", "id": "1", "outcome": { "ok": true, "text": "Say two" } }));
-            ask(&app, &page, json!({ "t": "gitAct", "sessionId": "kept", "id": "2", "action": { "kind": "commit", "root": root, "message": "two", "files": ["a.txt"], "push": false } })).await;
+            ask(
+                &app,
+                &page,
+                json!({ "t": "gitAct", "sessionId": "kept", "id": "2", "action": { "kind": "commit", "root": root, "message": "two", "files": ["a.txt"], "push": false } }),
+            )
+            .await;
             assert_eq!(screen.until("gitDone").await, json!({ "t": "gitDone", "id": "2", "outcome": { "ok": true } }));
             assert_eq!(screen.until("gitStale").await["sessionId"], "kept");
             ask(&app, &page, json!({ "t": "gitFiles", "sessionId": "kept", "root": root, "range": { "kind": "commit", "sha": sh(&work, &["rev-parse", "HEAD"]).trim() } })).await;

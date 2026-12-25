@@ -428,11 +428,10 @@ pub async fn range_files(root: &str, range: &GitRange, base: Option<&str>, mine:
     };
     let revisions: Vec<&str> = revisions.iter().map(String::as_str).collect();
     let committed_of = ["diff", "--name-only", "--no-renames", "-z", &start, "HEAD", "--"];
-    let (diffs, committed, others) = tokio::join!(
-        Diffs::of(root, &revisions, &[]),
-        async { if live && mine.is_some() { read(folder, &committed_of).await } else { None } },
-        async { if live { read(folder, &["ls-files", "-z", "--others", "--exclude-standard"]).await } else { None } },
-    );
+    let (diffs, committed, others) =
+        tokio::join!(Diffs::of(root, &revisions, &[]), async { if live && mine.is_some() { read(folder, &committed_of).await } else { None } }, async {
+            if live { read(folder, &["ls-files", "-z", "--others", "--exclude-standard"]).await } else { None }
+        },);
     let letters: HashMap<&str, &str> = lines(Some(&diffs.letters)).into_iter().filter_map(|line| line.split_once('\t').map(|(letter, name)| (name, letter))).collect();
     let patches = split_patch(&diffs.patch);
     let mut files: Vec<GitFile> = parse_numstat(&diffs.numstat)

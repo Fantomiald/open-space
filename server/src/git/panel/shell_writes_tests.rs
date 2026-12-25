@@ -16,7 +16,9 @@ pub(crate) fn run(root: &Path, from: i64, to: i64) -> ShellRun {
 #[test]
 fn a_command_is_read_from_its_call_to_its_result_with_the_folders_it_works_in() {
     let (mut open, mut runs) = (OpenRuns::default(), Vec::new());
-    let line = |kind: &str, timestamp: &str, block: serde_json::Value| serde_json::json!({ "type": kind, "timestamp": timestamp, "cwd": "/home", "message": { "content": [block] } }).to_string();
+    let line = |kind: &str, timestamp: &str, block: serde_json::Value| {
+        serde_json::json!({ "type": kind, "timestamp": timestamp, "cwd": "/home", "message": { "content": [block] } }).to_string()
+    };
     let bash = serde_json::json!({ "type": "tool_use", "id": "one", "name": "Bash", "input": { "command": "cd /repo && git commit -m x" } });
     read_shell_runs(&line("assistant", "2026-12-23T10:00:00.000Z", bash), "/Users/me", &mut open, &mut runs);
     let read = serde_json::json!({ "type": "tool_use", "id": "two", "name": "Read", "input": { "file_path": "/repo/a" } });
