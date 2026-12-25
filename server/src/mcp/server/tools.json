@@ -47,7 +47,18 @@
   "modSort",
   "automataPaused",
   "tagRules",
-  "maxLive"
+  "maxLive",
+  "notifyAsks",
+  "notifyDone",
+  "notifyErrors",
+  "keepAwake",
+  "sendKey",
+  "threadSize",
+  "threadWidth",
+  "gitModel",
+  "gitDraft",
+  "branchPrefix",
+  "cleanWorktreesDays"
  ],
  "findTools": {
   "description": "Adds other Atrium tools to your tools, by name; then call them directly. The others: ",
@@ -4030,7 +4041,7 @@
   },
   {
    "name": "get_settings",
-   "description": "Reads Atrium settings that are safe to change: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to 40), how many of them runs of triggers and pipeline agents may take (forRuns: 2 are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy).",
+   "description": "Reads Atrium settings that are safe to change: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, gitModel, gitDraft, branchPrefix, cleanWorktreesDays. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to 40), how many of them runs of triggers and pipeline agents may take (forRuns: 2 are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy).",
    "inputSchema": {
     "type": "object",
     "properties": {}
@@ -4046,7 +4057,7 @@
   },
   {
    "name": "update_settings",
-   "description": "Changes some of these Atrium settings: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its 6 shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; railHidden: the pages taken off the rail, among pipelines, automata, tools, mods, dashboards, [] to show them all; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, 3 to 40, 2 of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.",
+   "description": "Changes some of these Atrium settings: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, gitModel, gitDraft, branchPrefix, cleanWorktreesDays. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its 6 shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; railHidden: the pages taken off the rail, among pipelines, automata, tools, mods, dashboards, [] to show them all; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, 3 to 40, 2 of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.",
    "inputSchema": {
     "type": "object",
     "properties": {
