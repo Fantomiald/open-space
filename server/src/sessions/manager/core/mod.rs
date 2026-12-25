@@ -17,6 +17,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use futures_util::future::join_all;
+use shared::lists::cuts::visible_events;
 use shared::types::{
     LimitQuestion, LoggedEvent, ModelChoice, Num, OfficeEvent, OwnMessage, PermissionDecision, ServerMessage, SessionInfo, SessionState, SlashCommand, ToastKind, WorkerInfo,
 };
@@ -27,7 +28,7 @@ use super::{Alarm, ManagerDeps, Place, SessionManager, SessionWorkers, State};
 use crate::agents::specs::limit_question::{LimitQuestions, random_id};
 use crate::base::json::Json;
 use crate::claude::stream::diffs::WholeRequest;
-use crate::files::guard::attachments::{ATTACHMENT_PATTERN, attachments_folder, named_in_logs, sweep_attachments};
+use crate::files::guard::attachments::{ATTACHMENT_PATTERN, attachments_folder, named_in_logs_and, sweep_attachments};
 use crate::files::guard::trust::TrustedFolders;
 use crate::files::guard::uploads::{UPLOAD_PATTERN, sweep_uploads, uploads_folder};
 use crate::git::worktrees::project_of;
@@ -80,6 +81,7 @@ impl SessionManager {
     pub fn new(deps: Rc<dyn ManagerDeps>) -> Rc<Self> {
         let data_dir = deps.config().data_dir.clone();
         Rc::new_cyclic(|this| Self {
+            checkpoints: Default::default(),
             state_file: data_dir.join("sessions.json"),
             logs_dir: data_dir.join("logs"),
             state: RefCell::new(State {
@@ -111,7 +113,9 @@ impl SessionManager {
                 agent_spent: HashMap::new(),
                 launched_browsers: HashMap::new(),
                 switching_browsers: HashSet::new(),
-                browser_requests: HashMap::new(),
+                relaunch_requests: HashMap::new(),
+                too_big: HashSet::new(),
+                refused_accounts: HashSet::new(),
                 workers: None,
                 trusted: TrustedFolders::new(data_dir.join("trusted-folders.json")),
                 conversation_tags: ConversationTags::new(data_dir.join("conversation-tags.json")),
@@ -173,9 +177,16 @@ impl SessionManager {
             if session.state() == SessionState::Closed {
                 log.release();
             }
-            let mut state = self.state.borrow_mut();
-            state.logs.insert(id.clone(), log);
-            state.sessions.insert(id, session);
+            let signed_out = session.snapshot().signed_out;
+            {
+                let mut state = self.state.borrow_mut();
+                state.logs.insert(id.clone(), log);
+                state.sessions.insert(id.clone(), session);
+            }
+            if signed_out {
+                let account = self.account_of(&id);
+                self.state.borrow_mut().refused_accounts.insert(account);
+            }
         }
         self.state.borrow_mut().loading = false;
         self.arm_release_timer();
@@ -349,7 +360,7 @@ impl SessionManager {
     async fn sweep_once(&self) {
         self.drop_old_threads().await;
         let data_dir = self.deps.config().data_dir.clone();
-        let named = match named_in_logs(&self.logs_dir, &[&ATTACHMENT_PATTERN, &UPLOAD_PATTERN]).await {
+        let named = match named_in_logs_and(&self.logs_dir, &[&ATTACHMENT_PATTERN, &UPLOAD_PATTERN], &[data_dir.join("teams.json")]).await {
             Ok(named) => named,
             Err(error) => return self.deps.log(&format!("cannot sweep the attachments: {error}")),
         };
@@ -440,7 +451,12 @@ impl SessionManager {
     pub fn last_said(&self, id: &str) -> String {
         let log = self.state.borrow().logs.get(id).cloned();
         let events = log.map(|log| log.in_memory()).unwrap_or_default();
-        events.into_iter().rev().find_map(|logged| if let OfficeEvent::Say { text, .. } = logged.ev { Some(text) } else { None }).unwrap_or_default()
+        // its own agent's, not those of a sub-agent still talking
+        let said = |logged: LoggedEvent| match logged.ev {
+            OfficeEvent::Say { who, text, .. } if who == "chef" => Some(text),
+            _ => None,
+        };
+        visible_events(&events).into_iter().rev().find_map(said).unwrap_or_default()
     }
 
     /// The name other Claude Code sessions reach a session by, when it is not its `name`.

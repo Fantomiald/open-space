@@ -8,7 +8,7 @@ mod tests;
 use shared::accounts::providers::{provider_can, relay_account};
 use shared::types::{Num, OwnMessage, ProviderCapability, Quota, QuotaWindow, SwitchReason};
 
-use super::SessionManager;
+use super::{ClaudeAccounts, SessionManager};
 use crate::i18n::st;
 use crate::sessions::session::relay::Switched;
 
@@ -40,9 +40,13 @@ impl SessionManager {
         let now = self.deps.now();
         let due = |at: f64| at + LIMIT_RESUME_DELAY_MS <= now;
         for session in self.all() {
-            if session.paused_until().is_some_and(due) {
+            let until = session.paused_until();
+            if until.is_some_and(due) {
                 session.resume_after_limit();
                 self.leave_limit_question(&session.id());
+            } else if until.is_some() && !self.automatic_relays(&session.snapshot()).is_empty() {
+                // another account can take it since its own reset
+                self.fall_back(&session.id());
             }
             let origin = session.get().info.limit_origin.clone();
             if let Some(origin) = origin
@@ -54,8 +58,27 @@ impl SessionManager {
         self.arm_limit_timer();
     }
 
+    /// When each subscription at its limit takes sessions again (epoch ms): once the last of its full windows has reset.
+    fn account_resets(&self) -> Vec<f64> {
+        let Some(accounts) = self.deps.accounts().filter(|_| self.deps.account_fallback()) else { return Vec::new() };
+        let now = self.deps.now();
+        std::iter::once(String::new())
+            .chain(accounts.ids())
+            .filter(|account| !accounts.on_key(account))
+            .filter_map(|account| {
+                let quota = self.quota_of(&account)?;
+                let five = (quota.five_hour.map_or(0.0, |used| used.0), quota.resets_at);
+                let full = std::iter::once(five).chain(quota.windows.iter().map(|window| (window.utilization.0, window.resets_at))).filter(|(used, _)| *used >= FULL_ACCOUNT);
+                let last = full.map(|(_, resets_at)| resets_at.map_or(f64::INFINITY, |at| in_ms(at.0))).max_by(f64::total_cmp)?;
+                // one that has just reset still counts: the sessions go on a minute later
+                (last.is_finite() && last + LIMIT_RESUME_DELAY_MS > now).then_some(last)
+            })
+            .collect()
+    }
+
     fn arm_limit_timer(&self) {
         self.state.borrow_mut().limit_timer = None;
+        let resets = if self.all().iter().any(|session| session.paused()) { self.account_resets() } else { Vec::new() };
         let first = self
             .all()
             .iter()
@@ -65,6 +88,7 @@ impl SessionManager {
             })
             .flatten()
             .map(|at| at.0)
+            .chain(resets)
             .min_by(f64::total_cmp);
         let Some(first) = first.filter(|_| !self.stopping()) else { return };
         // already due: an agent to go back to that is not signed in, looked at again in a minute
@@ -144,8 +168,13 @@ impl SessionManager {
         self.relays_in_order()
             .iter()
             .filter_map(|relay| relay_account(relay))
-            .find(|&id| id != besides && accounts.signed_in(id) && !accounts.on_key(id) && !self.full(id))
+            .find(|&id| id != besides && self.signed_in(&*accounts, id) && !accounts.on_key(id) && !self.full(id))
             .map(str::to_owned)
+    }
+
+    /// Signed in, and its sign-in not refused since.
+    pub(super) fn signed_in(&self, accounts: &dyn ClaudeAccounts, id: &str) -> bool {
+        accounts.signed_in(id) && !self.state.borrow().refused_accounts.contains(id)
     }
 
     /// A conversation goes from one account to another only between those that run Claude's models.
@@ -195,7 +224,11 @@ impl SessionManager {
                 let _ = self.set_account(&session.id(), "", true);
             }
         }
-        self.state.borrow_mut().quotas.remove(account);
+        {
+            let mut state = self.state.borrow_mut();
+            state.quotas.remove(account);
+            state.refused_accounts.remove(account);
+        }
         self.save();
     }
 

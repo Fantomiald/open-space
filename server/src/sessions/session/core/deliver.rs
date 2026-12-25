@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
+use shared::lists::cuts::visible_events;
 use shared::types::{Handoff, ImageUpload, Num, OfficeEvent, UploadedFile};
 
 use crate::agents::specs::handoff::{HandoffOptions, handoff_text};
@@ -61,6 +62,10 @@ impl Session {
             // a message calls a resting session back from the break room, and is news to read again
             inner.info.resting = None;
             inner.info.quiet_from = None;
+            // it goes on from here: nothing to undo nor another answer to show
+            inner.info.rewound = None;
+            inner.info.versions = None;
+            inner.info.unread = false;
             if let Some(command) = &command {
                 inner.info.command.clone_from(command);
             }
@@ -93,7 +98,7 @@ impl Session {
         if let Some(pending) = pending {
             let log = self.deps.log();
             let options = HandoffOptions { since: pending.since.map(|num| num.0), from: &pending.from, lost: Some(log.dropped_up_to()), ..HandoffOptions::default() };
-            let thread = handoff_text(&log.in_memory(), options);
+            let thread = handoff_text(&visible_events(&log.in_memory()), options);
             if !thread.is_empty() {
                 outgoing = format!("{thread}\n\n{outgoing}");
             }
@@ -134,6 +139,11 @@ impl Session {
         });
         if missing > 0 {
             self.note((st().sessions.uploads_gone)(missing as f64));
+        }
+        // the files as they are before its first turn, to go back before its first message
+        let untouched = self.get().info.turns.0 == 0.0 && self.get().info.checkpoint_from.is_none();
+        if untouched {
+            self.deps.on_checkpoint(0.0);
         }
         self.apply(if spawning { MachineInput::Spawn } else { MachineInput::Send }, None);
         let mentioned = if command.is_some() { String::new() } else { self.deps.mentioned(clean) };
@@ -194,6 +204,9 @@ impl Session {
             outgoing = workers_note(&workers, &self.deps.image_workers(), &self.deps.added_agents()) + &outgoing;
             self.set().info.told_workers = true;
         }
+        if std::mem::take(&mut self.set().info.files_moved_on) {
+            outgoing = format!("{}{outgoing}", st().prompt.files_moved_on);
+        }
         let notes = std::mem::take(&mut self.set().shell_notes);
         if !notes.is_empty() {
             outgoing = format!("{}\n\n{outgoing}", notes.join("\n\n"));
@@ -218,7 +231,7 @@ impl Session {
         let Some(until) = until else { return String::new() };
         let log = self.deps.log();
         let options = HandoffOptions { since: None, from: provider, until: Some(until), lost: Some(log.dropped_up_to()), ..HandoffOptions::default() };
-        handoff_text(&log.in_memory(), options)
+        handoff_text(&visible_events(&log.in_memory()), options)
     }
 
     pub(crate) fn start_process(&self) -> Result<(), String> {
@@ -267,6 +280,7 @@ impl Session {
             settings: self.deps.claude_settings(),
             prompt_suggestions: self.deps.prompt_suggestions() && info.trigger.is_none(),
             fork_of: info.fork_of,
+            fork_at: info.fork_at,
             worktree: info.worktree,
             agent: info.role,
             run: info.trigger.is_some(),

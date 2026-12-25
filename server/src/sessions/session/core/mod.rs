@@ -1,5 +1,6 @@
 //! Turns, permissions, process.
 
+mod back;
 mod deliver;
 mod events;
 mod lifecycle;
@@ -211,6 +212,9 @@ impl Session {
     pub fn set_account(&self, account: Option<String>, chosen: bool) {
         {
             let mut inner = self.set();
+            if account != inner.info.account {
+                inner.info.signed_out = false;
+            }
             inner.info.account = account;
             inner.info.account_chosen = chosen;
         }
@@ -221,10 +225,15 @@ impl Session {
     /// event.
     pub fn mark_seen(&self, seq: f64) {
         let seen = seq.min(self.deps.log().last_seq());
-        if seen <= self.get().info.seen_seq.map_or(0.0, |num| num.0) {
+        let before = self.get().info.seen_seq.map_or(0.0, |num| num.0);
+        if seen <= before && !self.get().info.unread {
             return;
         }
-        self.set().info.seen_seq = Some(Num(seen));
+        {
+            let mut inner = self.set();
+            inner.info.seen_seq = Some(Num(seen.max(before))).filter(|seen| seen.0 > 0.0);
+            inner.info.unread = false;
+        }
         self.publish();
     }
 
@@ -233,6 +242,12 @@ impl Session {
         let inner = self.get();
         let title = inner.info.title.as_ref().filter(|title| !inner.info.title_draft && !title.is_empty());
         title.unwrap_or(&inner.info.name).clone()
+    }
+
+    /// Its title, even a draft, else its name.
+    pub fn title_shown(&self) -> String {
+        let inner = self.get();
+        inner.info.title.as_ref().filter(|title| !title.is_empty()).unwrap_or(&inner.info.name).clone()
     }
 
     pub(crate) fn launch_name(&self) -> String {

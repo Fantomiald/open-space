@@ -1,5 +1,6 @@
 //! The tests of the old `sessions.test.ts` that open, save and close sessions, on a list given scripted processes and fake deps.
 
+mod back;
 mod create;
 mod mentions;
 mod places;
@@ -45,6 +46,7 @@ pub(super) struct Deps {
     /// the tools of the Tools page a session has: their names, and the runners asked about
     pub tools: RefCell<Vec<String>>,
     pub runners: RefCell<Vec<String>>,
+    pub keep_checkpoints: Cell<bool>,
 }
 
 impl ManagerDeps for Deps {
@@ -100,6 +102,9 @@ impl ManagerDeps for Deps {
     fn secrets(&self) -> Option<Rc<SecretStore>> {
         self.keys_asked.set(self.keys_asked.get() + 1);
         None
+    }
+    fn keep_checkpoints(&self) -> bool {
+        self.keep_checkpoints.get()
     }
     fn spawn_acp_process(&self) -> Option<AcpFactory> {
         self.agents.borrow().is_some().then(|| Rc::new(|_, _| Err("no agent is started by these tests".to_owned())) as AcpFactory)
@@ -181,6 +186,7 @@ impl World {
             keys_asked: Cell::new(0),
             tools: RefCell::default(),
             runners: RefCell::default(),
+            keep_checkpoints: Cell::new(true),
         });
         Server { manager: SessionManager::new(deps.clone()), deps }
     }

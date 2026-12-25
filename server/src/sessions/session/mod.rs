@@ -178,6 +178,15 @@ pub trait SessionDeps {
         GRACE_MS
     }
     fn on_turn_end(&self, _session: &SessionInfo, _how: TurnEnd) {}
+    /// a turn was recorded as ended (`turn`: its number, 0 before the first), queued messages or not: what its files are
+    /// now is kept
+    fn on_checkpoint(&self, _turn: f64) {}
+    /// its account's sign-in was refused (`false`), or the model answered on it (`true`)
+    fn on_sign_in(&self, _works: bool) {}
+    /// its account runs on an API key: there is no sign-in to refuse
+    fn on_key(&self) -> bool {
+        false
+    }
     /// every turn that ends on a session run on another agent than Claude Code
     fn on_agent_turn(&self, _tokens: Option<f64>) {}
     fn on_auto_compact_failed(&self) {}

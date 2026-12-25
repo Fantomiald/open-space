@@ -115,9 +115,11 @@ impl SessionManager {
             .collect();
         let home = self.deps.home().to_string_lossy().into_owned();
         let words = &st().prompt;
+        // SendMessage only joins two sessions of Claude Code
+        let on_agent = provider.is_some();
         let introduced = pipelines.iter().map(|(run, lead, mention)| {
             if lead.wake() {
-                (words.mention_pipeline)(mention, &run.name, &lead.shown_name(), &write_to(&lead.address_name()))
+                (words.mention_pipeline)(mention, &run.name, &lead.shown_name(), &write_to(lead, on_agent || lead.snapshot().provider.is_some()))
             } else {
                 (words.mention_asleep)(mention, &lead.shown_name())
             }
@@ -125,16 +127,19 @@ impl SessionManager {
         let sessions = found.iter().map(|(session, info, mention)| {
             if session.wake() {
                 let by_tag = !is_named_by(mention, Named { tags: &[], ..named(info) });
-                (words.mention)(mention, &session.shown_name(), &shortened(&info.cwd, &home), &write_to(&session.address_name()), &session.address_name(), by_tag)
+                let through = on_agent || info.provider.is_some();
+                let title = session.title_shown();
+                let address = if through { title.clone() } else { session.address_name() };
+                (words.mention)(mention, &title, &shortened(&info.cwd, &home), &write_to(session, through), &address, by_tag)
             } else {
-                (words.mention_asleep)(mention, &session.shown_name())
+                (words.mention_asleep)(mention, &session.title_shown())
             }
         });
         tools_said.chain(introduced).chain(sessions).collect::<Vec<_>>().join("\n")
     }
 }
 
-/// How a session writes to another through Claude Code's own tool.
-fn write_to(address: &str) -> String {
-    format!("SendMessage, to: \"{address}\"")
+/// How a session writes to another: through Claude Code's own tool, or through Atrium's when one of them runs on an agent.
+fn write_to(to: &Session, through_atrium: bool) -> String {
+    if through_atrium { format!("send_message (open-space), sessionId: \"{}\"", to.id()) } else { format!("SendMessage, to: \"{}\"", to.address_name()) }
 }

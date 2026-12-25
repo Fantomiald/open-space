@@ -49,7 +49,15 @@ impl SessionManager {
     /// words. `called_off`: set once nobody waits for the answer any more.
     pub async fn conversations(&self, directory: &str, query: Option<&str>, called_off: Arc<AtomicBool>) -> Result<Vec<Conversation>, String> {
         let cwd = self.allowed(directory).ok_or_else(|| st().sessions.outside_roots.to_owned())?;
-        let open: HashSet<String> = self.all().iter().map(|session| session.conversation_id()).collect();
+        let open: HashSet<String> = self
+            .all()
+            .iter()
+            .flat_map(|session| {
+                // what a session left by going back is not one more conversation to resume
+                let left = session.snapshot().left_conversations.unwrap_or_default();
+                left.into_iter().chain([session.conversation_id()])
+            })
+            .collect();
         let home = self.deps.home();
         let found = match query.filter(|query| !query.is_empty()) {
             Some(query) => {

@@ -8,7 +8,7 @@ use shared::accounts::providers::{is_worker_cli, provider_can, sign_in_command};
 use shared::automation::triggers::is_restricted;
 use shared::lists::session_names::is_numbered_name;
 use shared::types::{
-    Effort, FolderCode, ImageUpload, MergeState, OfficeEvent, OwnMessage, PermissionMode, ProviderCapability, SessionInfo, SessionOptions, SpawnedPolicy, Trust, WorkerCli,
+    ConversationPlace, Effort, FolderCode, ImageUpload, LoggedEvent, MergeState, OfficeEvent, OwnMessage, PermissionMode, ProviderCapability, SessionInfo, SessionOptions, SpawnedPolicy, Trust, WorkerCli,
 };
 use tokio::task::spawn_local;
 
@@ -353,17 +353,30 @@ impl SessionManager {
     /// under another name. It waits for a message. `recheck` (a linked device's copy): its folder must still be in the
     /// roots, as for `create`, and a folder no longer trusted runs without its settings.
     pub async fn duplicate(&self, id: &str, name: Option<&str>, recheck: bool) -> Result<SessionInfo, String> {
+        self.copy_of(id, name, recheck, None).await
+    }
+
+    /// A title no session shows yet: "Fix 2", "Fix 3".
+    fn next_title(&self, title: &str) -> String {
+        let numbered = title.rsplit_once(' ').filter(|(_, number)| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()));
+        let base = numbered.map_or(title, |(base, _)| base);
+        let taken: HashSet<String> = self.all().iter().map(|session| session.title_shown()).collect();
+        (2..).map(|number| format!("{base} {number}")).find(|title| !taken.contains(title)).unwrap_or_default()
+    }
+
+    /// `duplicate`, or with `from` a fork: the place its conversation goes on from, and the thread up to there.
+    pub(crate) async fn copy_of(&self, id: &str, name: Option<&str>, recheck: bool, from: Option<(ConversationPlace, Vec<LoggedEvent>)>) -> Result<SessionInfo, String> {
         if self.stopping() {
             return Err(st().sessions.stopping_no_create.to_owned());
         }
         self.require_can(id, &ProviderCapability::Duplicate)?;
         let source = self.session(id)?.snapshot();
-        if !source.resumable {
+        if from.is_none() && !source.resumable && source.fork_of.is_none() {
             return Err(st().sessions.nothing_to_duplicate.to_owned());
         }
         let cwd = if recheck { self.allowed(&source.cwd).ok_or_else(|| st().sessions.outside_roots.to_owned())? } else { source.cwd.clone() };
         let untrusted = source.untrusted == Some(true) || (recheck && !self.folder_trusted(&cwd));
-        let conversation = source.conversation_id.clone().unwrap_or_else(|| source.id.clone());
+        let conversation = source.fork_of.clone().or_else(|| source.conversation_id.clone()).unwrap_or_else(|| source.id.clone());
         let taken = self.names();
         let chosen = name.map(text::trim).filter(|name| !name.is_empty()).map(|name| self.free_name(&text::slice(name, 0, Some(MAX_NAME)), ""));
         let named = chosen.is_some();
@@ -372,6 +385,7 @@ impl SessionManager {
         let mut info = new_session_info(&new, &name, &cwd, &source.model, source.permission_mode.as_str(), self.deps.now());
         info.named = named;
         info.fork_of = Some(conversation.clone());
+        info.fork_at = source.fork_at.clone();
         info.introduced_as = Some(source.introduced_as.unwrap_or_else(|| source.name.clone()));
         info.context = source.context;
         (info.told_shared_browser, info.told_chrome, info.told_secrets, info.told_workers) =
@@ -380,12 +394,31 @@ impl SessionManager {
         info.untrusted = untrusted.then_some(true);
         (info.project, info.spawned, info.from_run) = (source.project, source.spawned, source.from_run);
         (info.tags, info.role, info.allowed_tools, info.restrict) = (source.tags, source.role, source.allowed_tools, source.restrict);
+        let title = source.title.as_ref().filter(|title| !title.is_empty()).unwrap_or(&source.name).clone();
+        if let Some((place, _)) = &from {
+            info.fork_of.clone_from(&place.fork_of);
+            info.fork_at.clone_from(&place.fork_at);
+            info.files_moved_on = true;
+            info.context = None;
+            info.title = Some(self.next_title(&title));
+            (info.told_shared_browser, info.told_chrome, info.told_secrets, info.told_workers) = (false, false, false, false);
+        }
         let log = self.open_log(&new).await;
+        // what only means something in the thread of its own session stays there: a cut names events by number
+        for LoggedEvent { at, ev, .. } in from.iter().flat_map(|(_, events)| events) {
+            if !matches!(ev, OfficeEvent::State { .. } | OfficeEvent::Checkpoint { .. } | OfficeEvent::Cut { .. } | OfficeEvent::Uncut { .. }) {
+                log.append(at.0, ev.clone());
+            }
+        }
         let session = self.insert(info, log);
         self.publish_new(&session);
-        let exchanges: Vec<(bool, String)> =
-            last_exchanges(&source.cwd, &conversation, HISTORY, &self.deps.home()).into_iter().map(|exchange| (matches!(exchange.who, Who::User), exchange.text)).collect();
-        session.show_history(&(st().sessions.duplicate_of)(&source.name), &exchanges);
+        if from.is_some() {
+            session.forked_from(&source.id, &title);
+        } else {
+            let exchanges: Vec<(bool, String)> =
+                last_exchanges(&source.cwd, &conversation, HISTORY, &self.deps.home()).into_iter().map(|exchange| (matches!(exchange.who, Who::User), exchange.text)).collect();
+            session.show_history(&(st().sessions.duplicate_of)(&source.name), &exchanges);
+        }
         self.remote_by_default(&session);
         Ok(session.snapshot())
     }

@@ -5,10 +5,13 @@
 //! All that changes sits in one `RefCell`, borrowed for a statement at a time. A session calls back into the list from
 //! inside its own methods (to be saved, to count the live ones), so none is called while the list is borrowed.
 
+mod back;
 pub mod branches;
 pub mod core;
 pub mod limits;
 pub mod tools;
+
+pub use back::RewindPreview;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -31,6 +34,7 @@ use crate::base::now_ms;
 use crate::claude::asides::{AsideRunner, AsideStop, ResultWriter, Tagger, Titler};
 use crate::claude::process::{CatalogProbe, ProcessFactory, ProcessHandle, ProcessHandlers, Ways};
 use crate::files::guard::trust::TrustedFolders;
+use crate::sessions::checkpoints::Turns;
 use crate::keys::secrets::SecretStore;
 use crate::scripts::shell::ShellRunner;
 use crate::sessions::session::{Caps, GRACE_MS, Session, TurnEnd};
@@ -132,6 +136,12 @@ pub trait ManagerDeps {
     fn on_subagent_left(&self, _session_id: &str, _kind: &str) {}
     /// a turn ended (before the list's own work on it)
     fn on_turn_end(&self, _session_id: &str, _how: TurnEnd) {}
+    /// whether a checkpoint is kept at the end of each turn (Preferences.keepCheckpoints)
+    fn keep_checkpoints(&self) -> bool {
+        true
+    }
+    /// an account's sign-in was refused, or works again (signed_out_accounts)
+    fn on_sign_in_changed(&self) {}
     /// a turn ended on a session run on another agent than Claude Code
     fn agent_turn(&self, _turn: AgentTurn) {}
     /// a session an automaton or a pipeline started rested on its own once done (its browser goes with it)
@@ -381,14 +391,28 @@ struct State {
     launched_browsers: HashMap<String, BrowserLaunch>,
     /// sessions whose process waits for the end of a turn to be released for other browsers
     switching_browsers: HashSet<String>,
-    /// the sessions switch_browser switches: they go on by themselves once relaunched
-    browser_requests: HashMap<String, AccountsBrowser>,
+    /// what each is told once relaunched: they go on by themselves
+    relaunch_requests: HashMap<String, Relaunch>,
+    /// the sessions told that their last turns had no checkpoint, their modified files being too big: said once, until one
+    /// is kept again
+    too_big: HashSet<String>,
+    refused_accounts: HashSet<String>,
     workers: Option<Rc<dyn SessionWorkers>>,
     trusted: TrustedFolders,
     conversation_tags: ConversationTags,
 }
 
+/// A session's process to replace once it waits; `always`: even with the browsers it has, for what else it gets at
+/// launch.
+#[derive(Debug, Clone)]
+struct Relaunch {
+    note: String,
+    always: bool,
+}
+
 pub struct SessionManager {
+    /// the checkpoint work of each session, one after the other
+    checkpoints: Turns,
     deps: Rc<dyn ManagerDeps>,
     state_file: PathBuf,
     logs_dir: PathBuf,

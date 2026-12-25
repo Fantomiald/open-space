@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use shared::accounts::agents::{effort_option, speed_option, switch_of};
+use shared::lists::cuts::visible_events;
 use shared::types::{Handoff, LimitOrigin, Num, OrEmpty, PendingSwitch, PermissionMode, Provider, QueuedMessage, Record, SessionState, SwitchReason, TuneChange, WorkerCli};
 
 use super::{After, Session, StopReason};
@@ -44,7 +45,7 @@ pub enum Switched {
 }
 
 /// The states a switch of provider waiting for its moment can happen in: between turns, the process gone or not.
-fn switchable(state: &SessionState) -> bool {
+pub(crate) fn switchable(state: &SessionState) -> bool {
     matches!(state, SessionState::Wait | SessionState::Error | SessionState::Done)
 }
 
@@ -231,7 +232,7 @@ impl Session {
         let since = self.seen_by(&to).map(Num);
         let log = self.deps.log();
         let options = HandoffOptions { since: since.map(|since| since.0), from: &from, lost: Some(log.dropped_up_to()), ..HandoffOptions::default() };
-        let thread = handoff_text(&log.in_memory(), options);
+        let thread = handoff_text(&visible_events(&log.in_memory()), options);
         self.move_to(&from, &to, &reason);
         self.queue_handoff(Handoff { from: from.clone(), since }, to, reason, thread);
         if self.alive() {

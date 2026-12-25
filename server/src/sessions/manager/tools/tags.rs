@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use shared::lists::cuts::visible_events;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{Language, OfficeEvent};
 use tokio::task::spawn_local;
@@ -122,7 +123,7 @@ impl SessionManager {
 
     fn said_in_last_turn(&self, id: &str) -> String {
         let log = self.state.borrow().logs.get(id).cloned();
-        let events = log.map(|log| log.in_memory()).unwrap_or_default();
+        let events = visible_events(&log.map(|log| log.in_memory()).unwrap_or_default());
         let start = events.iter().rposition(|logged| matches!(logged.ev, OfficeEvent::Start { .. })).map_or(0, |at| at + 1);
         let said = events[start..].iter().filter_map(|logged| match &logged.ev {
             OfficeEvent::Say { who, text, .. } if who == "chef" => Some(text.as_str()),

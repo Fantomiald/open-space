@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use shared::lists::cuts::visible_events;
 use shared::lists::js;
 use shared::lists::search::{fold_query, matches_all, snippet_of};
 use shared::types::{LoggedEvent, Num, OfficeEvent, SearchAuthor, SearchHit};
@@ -66,7 +67,7 @@ impl SessionManager {
             let state = self.state.borrow();
             state.sessions.iter().filter_map(|(id, _)| Some((id.to_owned(), state.logs.get(id)?.clone()))).collect()
         };
-        search_sessions(logs.into_iter().map(|(id, log)| (id, log.in_memory())), query, LIMIT)
+        search_sessions(logs.into_iter().map(|(id, log)| (id, visible_events(&log.in_memory()))), query, LIMIT)
     }
 }
 

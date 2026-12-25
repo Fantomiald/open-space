@@ -1,12 +1,12 @@
 //! The browsers a session's process gets, the Mac apps with them, and the relaunch when they change.
 
-use shared::types::AccountsBrowser;
+use shared::types::{AccountsBrowser, OfficeEvent};
 
 use crate::browser::session::has_shared_browser;
 use crate::computer::tools::{COMPUTER_TOOLS, has_computer_server, with_computer_server};
 use crate::i18n::st;
 use crate::mcp::server::BrowserSwitch;
-use crate::sessions::manager::{BrowserLaunch, SessionManager};
+use crate::sessions::manager::{BrowserLaunch, Relaunch, SessionManager};
 
 impl SessionManager {
     /// The browsers a session's process gets when it starts now: the browser of the accounts it uses, its own choice or
@@ -58,22 +58,23 @@ impl SessionManager {
     /// (Remote Control, background work), once a turn of it is over.
     pub(crate) fn switch_browsers(&self, id: &str) {
         let account = self.launched_on_other_account(id);
-        let session = self.get(id).filter(|session| session.alive() && (account || self.browsers_changed(id)));
+        let asked = self.state.borrow().relaunch_requests.get(id).cloned();
+        let always = asked.as_ref().is_some_and(|asked| asked.always);
+        let session = self.get(id).filter(|session| session.alive() && (account || always || self.browsers_changed(id)));
         let Some(session) = session else {
             let mut state = self.state.borrow_mut();
             state.switching_browsers.remove(id);
-            state.browser_requests.remove(id);
+            state.relaunch_requests.remove(id);
             return;
         };
-        let asked = self.state.borrow().browser_requests.get(id).cloned();
         let switched = match asked {
-            Some(browser) => session.relaunch((st().prompt.browser_switched)(browser.as_str()), st().sessions.stopped.relaunched),
+            Some(asked) => session.relaunch(asked.note, st().sessions.stopped.relaunched),
             None => session.release(&self.release_note(id, account), None),
         };
         let mut state = self.state.borrow_mut();
         if switched {
             state.switching_browsers.remove(id);
-            state.browser_requests.remove(id);
+            state.relaunch_requests.remove(id);
         } else {
             state.switching_browsers.insert(id.to_owned());
         }
@@ -106,13 +107,36 @@ impl SessionManager {
     pub fn switch_browser_on_request(&self, id: &str, browser: AccountsBrowser) -> Result<BrowserSwitch, String> {
         // called during the session's turn: set_accounts_browser leaves the switch for its end
         self.set_accounts_browser(id, browser.clone())?;
+        Ok(self.relaunch_with_browsers(id, (st().prompt.browser_switched)(browser.as_str())))
+    }
+
+    /// use_mac_apps, once the Mac's apps are on for the session: it goes on with them right after its turn.
+    pub fn mac_apps_on_request(&self, id: &str) -> BrowserSwitch {
+        self.relaunch_with_browsers(id, st().prompt.mac_apps_on.to_owned())
+    }
+
+    fn relaunch_with_browsers(&self, id: &str, note: String) -> BrowserSwitch {
         if !self.browsers_changed(id) {
-            return Ok(BrowserSwitch::Same);
+            return BrowserSwitch::Same;
         }
         let mut state = self.state.borrow_mut();
-        state.browser_requests.insert(id.to_owned(), browser);
+        state.relaunch_requests.insert(id.to_owned(), Relaunch { note, always: false });
         state.switching_browsers.insert(id.to_owned());
-        Ok(BrowserSwitch::Switching)
+        BrowserSwitch::Switching
+    }
+
+    /// The session goes on with `note` on a new process, which gets the tools connected meanwhile: now, or once its turn is
+    /// over.
+    pub fn go_on_relaunched(&self, id: &str, note: &str) {
+        let Some(session) = self.get(id) else { return };
+        if !session.alive() {
+            if let Err(why) = session.send(note, Vec::new(), Vec::new(), false) {
+                session.announce(OfficeEvent::Note { text: why });
+            }
+            return;
+        }
+        self.state.borrow_mut().relaunch_requests.insert(id.to_owned(), Relaunch { note: note.to_owned(), always: true });
+        self.switch_browsers(id);
     }
 
     /// Preferences.accountsBrowser changed: the sessions without a choice of their own switch.

@@ -6,6 +6,8 @@ use std::rc::{Rc, Weak};
 use futures_util::future::{LocalBoxFuture, ready};
 use shared::types::{AddedAgent, AttentionKind, ClaudeSettings, CodeRepo, ImageUpload, Quota, Record, SentFile, ServerMessage, SessionInfo, SlashCommand, WorkerCli};
 
+use tokio::task::spawn_local;
+
 use crate::claude::asides::Titler;
 use crate::claude::process::{LaunchOptions, ProcessHandle, ProcessHandlers, Ways};
 use crate::claude::stream::normalizer::AgentLaunch;
@@ -254,6 +256,27 @@ impl SessionDeps for Seat {
         if let Some(manager) = self.manager() {
             manager.record_agent_turn(&self.id, tokens);
         }
+    }
+
+    fn on_checkpoint(&self, turn: f64) {
+        if let Some(manager) = self.manager() {
+            let id = self.id.clone();
+            spawn_local(async move { manager.checkpoint(&id, turn).await });
+        }
+    }
+
+    fn on_sign_in(&self, works: bool) {
+        let Some(manager) = self.manager() else { return };
+        let account = manager.account_of(&self.id);
+        if works {
+            manager.account_signed_in(&account);
+        } else {
+            manager.sign_in_refused(&account);
+        }
+    }
+
+    fn on_key(&self) -> bool {
+        self.manager().zip(self.deps.accounts()).is_some_and(|(manager, accounts)| accounts.on_key(&manager.account_of(&self.id)))
     }
 
     fn on_auto_compact_failed(&self) {

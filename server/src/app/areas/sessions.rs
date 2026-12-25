@@ -12,7 +12,7 @@ use std::time::Duration;
 use shared::lists::list_sections::section_tags;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{
-    AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, OwnMessage, Relay, SavedTag, SentFile, ServerMessage,
+    AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Relay, SavedTag, SentFile, ServerMessage,
     SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
 };
 use tokio::task::spawn_local;
@@ -32,7 +32,7 @@ use crate::files::guard::hidden::hidden_paths;
 use crate::i18n::st;
 use crate::keys::secrets::{KeyConsent, SecretStore};
 use crate::scripts::shell::{Shell, ShellRunner};
-use crate::sessions::manager::{AcpFactory, BrowserLaunch, ClaudeAccounts, ManagerDeps, PipelineRun, Refused, SessionManager, Started};
+use crate::sessions::manager::{AcpFactory, BrowserLaunch, ClaudeAccounts, ManagerDeps, PipelineRun, Refused, RewindPreview, SessionManager, Started};
 use crate::sessions::session::TurnEnd;
 use crate::tools::catalog::NamedTool;
 
@@ -222,6 +222,18 @@ impl Area for Sessions {
             M::DismissPending { session_id, id } => manager.dismiss_pending(&session_id, &id)?,
             M::DismissSuggestedTag { session_id } => manager.dismiss_suggested_tag(&session_id)?,
             M::AccountsBrowser { session_id, browser } => manager.set_accounts_browser(&session_id, browser)?,
+            M::Unread { session_id } => manager.mark_unread(&session_id),
+            M::Fork { session_id, before } => {
+                manager.fork(&session_id, before.map(|before| before.0), from.from_device).await?;
+            }
+            M::PreviewRewind { session_id, before } => {
+                let RewindPreview { exchanges, files, why } = manager.preview_rewind(&session_id, before.0).await?;
+                reply(OwnMessage::RewindPreview { session_id, before, exchanges: Num(exchanges as f64), files, why });
+            }
+            M::Rewind { session_id, before, files } => manager.rewind(&session_id, before.0, files).await?,
+            M::UndoRewind { session_id } => manager.undo_rewind(&session_id).await?,
+            M::Retry { session_id, model } => manager.retry(&session_id, model.as_deref()).await?,
+            M::ShowVersion { session_id, version } => manager.show_version(&session_id, version.0 as usize).await?,
             // a device's copy goes through the roots and the trust again, as a new session would
             M::Duplicate { session_id } => {
                 manager.duplicate(&session_id, None, from.from_device).await?;
@@ -375,6 +387,17 @@ impl ManagerDeps for Deps {
             app.computer.turn_ended(session_id);
             app.accounts.turn_ended(session_id);
             app.branches.turn_ended(session_id, how);
+        }
+    }
+
+    fn keep_checkpoints(&self) -> bool {
+        self.hub.settings.borrow().preferences.keep_checkpoints != Some(false)
+    }
+
+    fn on_sign_in_changed(&self) {
+        // the accounts are told again, their list saying which sign-in was refused
+        if let Some(app) = self.app() {
+            app.accounts.quota_changed();
         }
     }
 

@@ -39,7 +39,7 @@ impl SessionManager {
         let WorktreeInfo { branch, base, root, main_root, home, .. } = worktree;
         let main_root = Path::new(main_root);
         let merged = what == BranchNews::Merged;
-        session.stop_for_move().await;
+        session.stop_for_move(st().sessions.stopped.moved).await;
         remove_worktree(main_root, Path::new(root), !merged).await.map_err(|error| error.0)?;
         match delete_branch(main_root, branch, merged.then_some(base)).await {
             Ok(true) => {}

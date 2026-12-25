@@ -51,6 +51,10 @@ impl Session {
                 inner.info.told_place.get_or_insert(before);
             }
             inner.info.cwd = cwd.to_owned();
+            // its checkpoints are of the folder it leaves: none is offered any more
+            inner.info.checkpoint_from = None;
+            inner.info.rewound = None;
+            inner.info.versions = None;
             inner.info.worktree = worktree;
             inner.checkout = checkout;
         }
@@ -60,11 +64,11 @@ impl Session {
 
     /// Stops the process (and Remote Control, the "!" commands) without closing the session: it waits, and its next message
     /// starts one again.
-    pub async fn stop_for_move(&self) {
+    pub async fn stop_for_move(&self, note: &str) {
         // Remote Control may refuse to be turned off: the process goes anyway
         let (_, ()) = futures_util::future::join(self.set_remote(false), self.stop_shells()).await;
         self.clear_idle_timer();
-        if let Some(stopping) = self.stop_process(StopReason::Idle, st().sessions.stopped.moved, None, GRACE_STOP) {
+        if let Some(stopping) = self.stop_process(StopReason::Idle, note, None, GRACE_STOP) {
             stopping.await;
         }
     }

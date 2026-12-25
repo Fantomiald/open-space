@@ -52,6 +52,7 @@ impl SessionManager {
             return Err(error);
         }
         self.close_aside(id);
+        self.drop_checkpoints_of(session.snapshot());
         let log = {
             let mut state = self.state.borrow_mut();
             state.sessions.remove(id);
@@ -59,7 +60,7 @@ impl SessionManager {
             state.launched_browsers.remove(id);
             state.launched_accounts.remove(id);
             state.switching_browsers.remove(id);
-            state.browser_requests.remove(id);
+            state.relaunch_requests.remove(id);
             state.awaiting_tag.remove(id);
             state.result_tries.remove(id);
             state.agent_spent.remove(id);

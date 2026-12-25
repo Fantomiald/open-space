@@ -184,6 +184,7 @@ impl Session {
             inner.info.active_model = init.model;
             inner.info.claude_version = Some(init.version).filter(|version| !version.is_empty());
             inner.info.fork_of = None;
+            inner.info.fork_at = None;
             let claude = inner.info.provider.is_none();
             if claude {
                 inner.info.resumable = true;

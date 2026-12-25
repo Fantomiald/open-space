@@ -197,7 +197,7 @@ async fn moves_to_another_folder_with_its_process_stopped() {
         std::fs::create_dir_all(&worktree).unwrap();
         let worktree = worktree.to_string_lossy().into_owned();
         assert!(context.session.relocate(&worktree, None).is_err(), "its process still runs");
-        context.session.stop_for_move().await;
+        context.session.stop_for_move(crate::i18n::st().sessions.stopped.moved).await;
         assert_eq!(*context.process(0).stop_calls.borrow(), [2000]);
         assert_eq!(context.state(), "wait");
         let info: shared::types::WorktreeInfo =

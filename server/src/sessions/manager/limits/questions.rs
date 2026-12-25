@@ -86,7 +86,7 @@ impl SessionManager {
 
     /// Who a stopped session goes on with without asking, first one first (Preferences.accountFallback,
     /// providerFallback).
-    fn automatic_relays(&self, info: &SessionInfo) -> Vec<Relay> {
+    pub(super) fn automatic_relays(&self, info: &SessionInfo) -> Vec<Relay> {
         let unattended = info.trigger.is_some() || info.team.is_some();
         let to_agents = self.deps.provider_fallback() && !unattended;
         let agents = if to_agents { self.relays_for(info) } else { Vec::new() };
@@ -100,7 +100,7 @@ impl SessionManager {
             None => agents.contains(relay),
             Some(account) if account == current => agents.iter().any(|agent| agent == "claude"),
             Some(account) => {
-                let Some(accounts) = self.deps.accounts().filter(|accounts| to_accounts && accounts.signed_in(account)) else { return false };
+                let Some(accounts) = self.deps.accounts().filter(|accounts| to_accounts && self.signed_in(&**accounts, account)) else { return false };
                 if accounts.on_key(account) { !unattended && !info.from_run && !accounts.over_budget(account) } else { !self.full(account) }
             }
         };

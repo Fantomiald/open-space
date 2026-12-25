@@ -57,10 +57,23 @@ impl Session {
         self.cancel_requests();
         let stopped = self.get().interrupted;
         self.record(OfficeEvent::End { ok: result.ok, text: text::slice(&result.text, 0, Some(20_000)), ms: Num(result.ms), stopped: stopped.then_some(true) });
+        let turns = self.get().info.turns.0;
+        self.deps.on_checkpoint(turns);
         {
             let mut inner = self.set();
             inner.info.turn_failed = !result.ok && !stopped;
             inner.interrupted = false;
+        }
+        // whether the account's sign-in still works, which only a turn tells; None: it says nothing of it
+        let refusable = self.get().info.provider.is_none() && !self.deps.on_key();
+        let sign_in = match (result.signed_out, result.ok && result.answered) {
+            (true, _) => Some(false),
+            (false, true) => Some(true),
+            (false, false) => None,
+        }
+        .filter(|_| refusable);
+        if let Some(works) = sign_in {
+            self.set().info.signed_out = !works;
         }
         let how = if stopped {
             TurnEnd::Interrupted
@@ -70,6 +83,9 @@ impl Session {
             TurnEnd::Failed
         };
         self.end_turn(!stopped, how);
+        if let Some(works) = sign_in {
+            self.deps.on_sign_in(works);
+        }
     }
 
     /// The turn is over: the queue leaves, or the session waits (`tell`: and the user hears it finished; `how`: how it
@@ -122,7 +138,7 @@ impl Session {
             self.resume_after_limit();
             return;
         }
-        let queued = self.get().info.queued.is_some() && !self.paused();
+        let queued = self.get().info.queued.is_some() && !self.paused() && !self.get().info.signed_out;
         // a mode the agent takes only at start, asked during the turn: released first, so the queue leaves in that mode
         if self.get().release_after_turn {
             let after = queued.then(|| Box::new(|session: std::rc::Rc<Session>| session.send_queued_or_say()) as crate::sessions::session::After);
