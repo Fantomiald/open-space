@@ -1,14 +1,19 @@
 //! What goes over HTTP, with the cookie of the pair link: uploads, attachments, pictures, sounds, the files of a
 //! session. Each call works on a thread of its own and answers later.
 
+use std::collections::hash_map::RandomState;
 use std::fs::File;
-use std::path::PathBuf;
+use std::hash::{BuildHasher, Hasher};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::channel::oneshot;
 use serde::Deserialize;
 use ureq::http::Response;
-use ureq::{Agent, Body};
+use ureq::{Agent, Body, SendBody};
 
 use super::link::{Link, Trouble};
 
@@ -37,6 +42,87 @@ pub struct Uploaded {
     pub size: u64,
 }
 
+/// The largest app the server takes, all its files together (MAX_APP_BYTES, server/dropped-apps.ts).
+pub const MAX_APP_BYTES: u64 = 1 << 30;
+/// How many files of an app leave at once.
+const SENT_AT_ONCE: usize = 6;
+
+/// An app on its way to the server. Dropped, it stops.
+pub struct AppSent {
+    /// the number it is kept under, once all of it is there
+    pub answer: Answer<String>,
+    way: Arc<Way>,
+}
+
+#[derive(Default)]
+struct Way {
+    sent: AtomicU64,
+    total: AtomicU64,
+    stopped: AtomicBool,
+}
+
+impl AppSent {
+    /// How much of it left, from 0 to 1; none until its files are counted.
+    pub fn share(&self) -> Option<f32> {
+        let total = self.way.total.load(Ordering::Relaxed);
+        (total > 0).then(|| self.way.sent.load(Ordering::Relaxed) as f32 / total as f32)
+    }
+}
+
+impl Drop for AppSent {
+    fn drop(&mut self) {
+        self.way.stopped.store(true, Ordering::Relaxed);
+    }
+}
+
+/// A file read on its way out: counts what leaves, and is cut once nobody waits for it.
+struct Leaving<'a> {
+    file: File,
+    way: &'a Way,
+}
+
+impl Read for Leaving<'_> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        if self.way.stopped.load(Ordering::Relaxed) {
+            return Err(io::Error::other("nobody waits for it any more"));
+        }
+        let read = self.file.read(into)?;
+        self.way.sent.fetch_add(read as u64, Ordering::Relaxed);
+        Ok(read)
+    }
+}
+
+/// Every file of an app, with its path from the app's own folder ("Hikes.app/Info.plist") and its size (`filesOf`,
+/// src/state/simulator-app.ts). A link inside is left out, as a browser does: it may lead anywhere.
+fn files_of(app: &Path) -> io::Result<Vec<(String, PathBuf, u64)>> {
+    let name = app.file_name().ok_or(io::ErrorKind::InvalidInput)?.to_string_lossy().into_owned();
+    let about = std::fs::metadata(app)?;
+    if !about.is_dir() {
+        return Ok(vec![(name, app.to_owned(), about.len())]);
+    }
+    let (mut found, mut left) = (vec![], vec![(name, app.to_owned())]);
+    while let Some((above, folder)) = left.pop() {
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            let (path, kind) = (format!("{above}/{}", entry.file_name().to_string_lossy()), entry.file_type()?);
+            if kind.is_dir() {
+                left.push((path, entry.path()));
+            } else if kind.is_file() {
+                found.push((path, entry.path(), entry.metadata()?.len()));
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// A number nothing else has, in the shape the server wants (APP_UPLOAD, shared/simulator-app.ts).
+fn upload_id() -> String {
+    // each has keys of its own, drawn at random
+    let part = || RandomState::new().build_hasher().finish();
+    let (a, b) = (part(), part());
+    format!("{:08x}-{:04x}-{:04x}-{:04x}-{:012x}", a >> 32, a >> 16 & 0xffff, a & 0xffff, b >> 48, b & 0xffff_ffff_ffff)
+}
+
 /// An answer to come. Dropping it does not stop the call.
 pub type Answer<T> = oneshot::Receiver<Result<T, Failure>>;
 
@@ -63,6 +149,40 @@ impl Link {
             let body = read(request.send(file))?;
             serde_json::from_slice(&body).map_err(|_| Failure::Unreachable)
         })
+    }
+
+    /// Sends every file of an app (a `.app` folder, an `.apk`), to be installed with
+    /// [`SimulatorAppAction::Install`](crate::protocol::SimulatorAppAction).
+    pub fn send_app(&self, app: PathBuf) -> AppSent {
+        let (link, way) = (self.clone(), Arc::new(Way::default()));
+        let on = way.clone();
+        let answer = later(move || {
+            let files = files_of(&app).map_err(|_| Failure::Vanished)?;
+            let total = files.iter().map(|(.., size)| size).sum();
+            if total > MAX_APP_BYTES || files.iter().any(|(.., size)| *size > MAX_UPLOAD_BYTES) {
+                return Err(Failure::TooBig);
+            }
+            on.total.store(total, Ordering::Relaxed);
+            let (agent, cookie) = link.web()?;
+            let (upload, left) = (upload_id(), Mutex::new(files));
+            let next = || left.lock().ok().and_then(|mut left| left.pop());
+            let send = || {
+                while let Some((name, path, size)) = next() {
+                    let mut leaving = Leaving { file: File::open(path).map_err(|_| Failure::Vanished)?, way: &on };
+                    let address = link.url(&format!("/simulator-app?upload={upload}&name={}", encoded(&name)));
+                    let request = agent.post(address).header("Cookie", &cookie).header("Origin", link.url("")).header("Content-Length", size.to_string());
+                    // one refused: the others are of no use
+                    read(request.send(SendBody::from_reader(&mut leaving))).inspect_err(|_| on.stopped.store(true, Ordering::Relaxed))?;
+                }
+                Ok(())
+            };
+            std::thread::scope(|threads| {
+                let all: Vec<_> = (0..SENT_AT_ONCE).map(|_| threads.spawn(send)).collect();
+                all.into_iter().try_for_each(|one| one.join().unwrap_or(Err(Failure::Unreachable)))
+            })?;
+            Ok(upload)
+        });
+        AppSent { answer, way }
     }
 
     /// The bytes of one of the addresses below, or of a sound (`/sounds/<name>`).
@@ -103,6 +223,7 @@ impl Link {
 fn read(answer: Result<Response<Body>, ureq::Error>) -> Result<Vec<u8>, Failure> {
     let mut answer = answer.map_err(|_| Failure::Unreachable)?;
     match answer.status().as_u16() {
+        204 => Ok(vec![]),
         200 => answer.body_mut().with_config().limit(MAX_UPLOAD_BYTES).read_to_vec().map_err(|error| match error {
             ureq::Error::BodyExceedsLimit(_) => Failure::TooBig,
             _ => Failure::Unreachable,
@@ -162,10 +283,9 @@ pub fn preview(session: &str, path: &str, loaded: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader, Read, Write};
+    use std::io::{BufRead, BufReader, Write};
     use std::net::{TcpListener, TcpStream};
-    use std::path::PathBuf;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     fn serving() -> (TcpListener, Link) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -243,6 +363,108 @@ mod tests {
         let path = file("huge.bin", MAX_UPLOAD_BYTES + 1);
         assert_eq!(wait(link.upload(path.clone(), None)), Err(Failure::TooBig));
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// An app with a file in a folder of its own.
+    fn app(name: &str, program: u64) -> PathBuf {
+        let app = std::env::temp_dir().join(format!("atrium-app-{}-{name}", std::process::id())).join("Hikes.app");
+        let _ = std::fs::remove_dir_all(&app);
+        std::fs::create_dir_all(app.join("fr.lproj")).unwrap();
+        for file in ["Info.plist", "fr.lproj/a.strings"] {
+            std::fs::write(app.join(file), "made up").unwrap();
+        }
+        File::create(app.join("Hikes")).unwrap().set_len(program).unwrap();
+        app
+    }
+
+    /// is read whole, a folder giving its files a part at a time
+    #[test]
+    fn is_read_whole() {
+        let app = app("whole", 3);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("..", app.join("loop")).unwrap();
+        let mut files: Vec<_> = files_of(&app).unwrap().into_iter().map(|(path, _, size)| (path, size)).collect();
+        files.sort();
+        assert_eq!(files, [("Hikes.app/Hikes".to_owned(), 3), ("Hikes.app/Info.plist".to_owned(), 7), ("Hikes.app/fr.lproj/a.strings".to_owned(), 7)]);
+        std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+    }
+
+    /// A server that takes the files of an app: their addresses, or `refuses` them all.
+    fn takes_apps(refuses: bool) -> (Link, std::sync::mpsc::Receiver<(String, u64)>) {
+        let (listener, link) = serving();
+        let (told, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            pairing(&listener);
+            loop {
+                let (head, mut stream) = request(&listener);
+                let told = told.clone();
+                std::thread::spawn(move || {
+                    let size = head.lines().find_map(|line| line.strip_prefix("content-length: ")).and_then(|size| size.parse().ok()).expect("its size");
+                    let came = std::io::copy(&mut (&mut stream).take(size), &mut std::io::sink()).unwrap();
+                    let _ = told.send((head.split(' ').nth(1).unwrap().to_owned(), came));
+                    reply(stream, if refuses { "400 Bad Request" } else { "204 No Content" }, "", b"");
+                });
+            }
+        });
+        (link, heard)
+    }
+
+    #[test]
+    fn an_app_of_1_gb_leaves_file_by_file_and_says_how_far_it_is() {
+        let (link, heard) = takes_apps(false);
+        let app = app("big", 100 << 20);
+        for at in 0..9 {
+            File::create(app.join(format!("asset-{at}"))).unwrap().set_len(100 << 20).unwrap();
+        }
+        let mut sent = link.send_app(app.clone());
+        let (mut seen, end) = (vec![], Instant::now() + Duration::from_secs(60));
+        let upload = loop {
+            seen.extend(sent.share());
+            if let Some(answer) = sent.answer.try_recv().unwrap() {
+                break answer.unwrap();
+            }
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        assert!(seen.is_sorted() && seen.iter().any(|share| *share > 0.2 && *share < 0.8), "{seen:?}");
+        assert_eq!(sent.share(), Some(1.0));
+        assert!(upload.len() == 36 && upload.split('-').map(str::len).eq([8, 4, 4, 4, 12]), "{upload}");
+        let all: Vec<_> = heard.try_iter().collect();
+        assert_eq!((all.len(), all.iter().map(|(_, size)| size).sum::<u64>()), (12, (1000 << 20) + 14));
+        assert!(all.iter().any(|(address, _)| *address == format!("/simulator-app?upload={upload}&name=hikes.app%2ffr.lproj%2fa.strings")), "{all:?}");
+        std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn an_app_refused_too_big_or_gone_is_not_said_to_be_there() {
+        let (link, heard) = takes_apps(true);
+        let app = app("refused", 3);
+        assert_eq!(wait_app(link.send_app(app.clone())), Err(Failure::Status(400)));
+        assert!(heard.try_iter().count() <= 3);
+        File::create(app.join("huge")).unwrap().set_len(MAX_UPLOAD_BYTES + 1).unwrap();
+        assert_eq!(wait_app(link.send_app(app.clone())), Err(Failure::TooBig));
+        std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+        assert_eq!(wait_app(link.send_app(app)), Err(Failure::Vanished));
+    }
+
+    #[test]
+    fn an_app_nobody_waits_for_stops_leaving() {
+        let (listener, link) = serving();
+        let app = app("left", 150 << 20);
+        for file in ["Info.plist", "fr.lproj/a.strings"] {
+            std::fs::remove_file(app.join(file)).unwrap();
+        }
+        let sent = link.send_app(app.clone());
+        pairing(&listener);
+        let (_, mut stream) = request(&listener);
+        drop(sent);
+        let came = std::io::copy(&mut stream, &mut std::io::sink()).unwrap_or(0);
+        assert!(came < 150 << 20, "{came}");
+        std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+    }
+
+    fn wait_app(mut sent: AppSent) -> Result<String, Failure> {
+        futures::executor::block_on(&mut sent.answer).expect("an answer")
     }
 
     #[test]

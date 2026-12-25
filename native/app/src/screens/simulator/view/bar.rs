@@ -15,7 +15,7 @@ use crate::kit::shown::kbd;
 use crate::kit::{Button, Choice, icon_button, segmented};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
-use crate::screens::simulator::{android, app as app_bar, eyes};
+use crate::screens::simulator::{android, eyes};
 use crate::theme::sizes;
 use crate::{Atrium, icons};
 
@@ -94,7 +94,6 @@ pub(super) fn device(app: &Atrium, id: &str, simulator: &SimulatorState, setting
         let of = id.to_owned();
         let tune = icon_button(settings_key(id), words.settings.open, icons::tune()).small().pressed(settings);
         tools = tools.child(tune.on_press(move |app: &mut Atrium, tx: &mut Tx| super::show_settings(app, &of, !settings, tx)).build(theme));
-        tools = tools.child(app_bar::menu(app, session_of_simulator(id), cx));
         let of = id.to_owned();
         let more = icon_button(format!("simulator-more-{id}"), words.settings.more, icons::more()).small().build(theme);
         tools = tools.child(menu_under(format!("simulator-more-{id}"), more, move |app| more_menu(app, &of)));

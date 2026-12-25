@@ -3,7 +3,7 @@
 //! A device is named by its session, or `<session>.<place>` for one beside it (`rules::simulator::simulator_id`).
 
 mod android;
-mod app;
+pub mod app;
 mod elements;
 pub mod pick;
 mod settings;

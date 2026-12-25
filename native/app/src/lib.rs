@@ -389,6 +389,11 @@ fn composed(app: &mut Atrium, ime: &Ime, tx: &mut Tx) -> bool {
     PLACES.iter().any(|place| (place.ime)(app, ime, tx))
 }
 
+/// Files are dragged over a window, or no longer are.
+fn files_over(app: &mut Atrium, over: bool, tx: &mut Tx) {
+    app.simulator_app.files_over(tx.drag_paths().filter(|_| over).unwrap_or_default());
+}
+
 fn pasted(app: &mut Atrium, words: &str, tx: &mut Tx) {
     PLACES.iter().any(|place| (place.paste)(app, words, tx));
 }
@@ -407,7 +412,7 @@ fn frame(view: fn(&Atrium, &mut Cx<Atrium>) -> El, app: &Atrium, cx: &mut Cx<Atr
     theme::dress(app, cx);
     let body = view(app, cx);
     // a paste with no text field focused is heard by the root only
-    let mut window = col().w_full().h_full().fill(app.look.theme.colors.floor).on_paste(pasted).child(body);
+    let mut window = col().w_full().h_full().fill(app.look.theme.colors.floor).on_paste(pasted).on_drop_hover_within(files_over).child(body);
     for place in PLACES {
         if let Some(over) = (place.overlay)(app, cx) {
             window = window.child(over);

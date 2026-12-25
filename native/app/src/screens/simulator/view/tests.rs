@@ -38,7 +38,9 @@ fn serve(mut stream: TcpStream, hello: &Value, view: &Sender<(String, TcpStream)
         while let Ok(one) = socket.read() {
             if let tungstenite::Message::Text(text) = one {
                 let value: Value = serde_json::from_str(&text).unwrap();
-                if value["t"].as_str().is_some_and(|kind| kind.starts_with("simulator")) {
+                // asked by the panel each time it opens (`simulator::app`)
+                let looks = value["t"] == "simulatorApp" && (value["action"]["kind"] == "look" || value["action"]["kind"] == "readLog");
+                if !looks && value["t"].as_str().is_some_and(|kind| kind.starts_with("simulator")) {
                     let _ = message.send(value);
                 }
             }

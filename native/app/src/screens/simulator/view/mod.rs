@@ -121,6 +121,9 @@ pub fn show_settings(app: &mut Atrium, id: &str, shown: bool, tx: &mut Tx) {
             tx.focus_when_shown(bar::settings_key(id), false);
         }
     }
+    if shown {
+        app_bar::show_installed(app, session_of_simulator(id), None, tx);
+    }
 }
 
 /// How often a picture being taken is looked for.
@@ -188,6 +191,8 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
         if asks {
             act(app, &session, SimulatorAction::Devices, false, tx);
         }
+        let id = current(app, &session);
+        app_bar::follow(app, &session, &id, tx);
     }
     screen::follow(app, tx);
 }
@@ -243,7 +248,10 @@ pub fn panel(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atriu
             app.simulator.panels.insert(on.clone(), Open { known, ..Open::default() });
             follow(app, tx);
         })
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| drop(app.simulator.panels.remove(&off)))
+        .on_unmount(move |app: &mut Atrium, _: &mut Tx| {
+            app.simulator.panels.remove(&off);
+            app_bar::leave(app, &off);
+        })
         .children(inside(app, session, draft, cx))
 }
 
@@ -262,7 +270,7 @@ fn inside(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>)
     if let Some(picking) = open.picking {
         return vec![picker::view(app, session, picking == Picking::Beside, cx)];
     }
-    let bar = app_bar::bar(app, session, cx);
+    let bar = app_bar::bar(app, session, &id, cx);
     let Some(simulator) = simulator else {
         let untrusted = app.state.sessions().iter().any(|each| each.id == session && each.untrusted);
         return bar.into_iter().chain([notes::no_device(app, session, untrusted, cx)]).collect();
@@ -274,7 +282,7 @@ fn inside(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>)
     }
     let settings = open.settings && live;
     all.push(bar::device(app, &id, simulator, settings, draft, cx));
-    if let Some(installed) = app_bar::installed(app, session, cx).filter(|_| live) {
+    if let Some(installed) = app_bar::installed(app, session, &id).filter(|_| live) {
         all.push(installed);
     } else if settings {
         all.push(col().key("simulator-set").w_full().grow(1.0).min_h(0.0).child(settings::panel(app, &id, cx)));
@@ -288,8 +296,8 @@ fn inside(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>)
             all.extend(settings::notification(app, &id, cx));
             all.extend(eyes::list(app, &id, cx));
         }
-        all.extend(app_bar::trouble(app, session, cx));
-        all.extend(app_bar::log(app, session, cx));
+        all.extend(app_bar::trouble(app, session, draft, cx));
+        all.extend(app_bar::log(app, session, draft, cx));
     }
     all
 }
@@ -315,7 +323,7 @@ fn beside(app: &Atrium, session: &str, id: &str, current: bool, alone: bool, cx:
         Some(at) => notes::away(app, id, at),
         None => {
             let screen = screen::stage(app, &Spot::new(Seat::Panel, id), alone, cx);
-            if drives && simulator.phase == SimulatorPhase::Live { app_bar::drop_target(app, id, screen, cx) } else { screen }
+            if drives && simulator.phase == SimulatorPhase::Live { app_bar::drop_target(app, id, screen) } else { screen }
         }
     };
     let share = if simulator.family == DeviceFamily::Ipad { 1.5 } else { 1.0 };
