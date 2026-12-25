@@ -156,7 +156,7 @@ impl Bench {
     /// What was sent to the server since last asked, but the ordinary life of the window.
     fn said(&mut self) -> Vec<Value> {
         let all: Vec<Value> = self.sent.try_iter().map(|one| serde_json::from_str(&one).expect("JSON")).collect();
-        all.into_iter().filter(|one| matches!(one["t"].as_str(), Some("preferences" | "createMod" | "deleteMod" | "modSeen"))).collect()
+        all.into_iter().filter(|one| matches!(one["t"].as_str(), Some("preferences" | "createMod" | "deleteMod" | "installMod" | "modSeen"))).collect()
     }
 
     /// The dashboards last asked for, and nothing else was.
