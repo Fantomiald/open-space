@@ -39,7 +39,6 @@ export const composer: Dictionary['composer'] = {
     signedOutElsewhere: 'Claude account signed out: sign in again from your computer.',
     goOnWith: (provider: string) => `Go on with ${provider}`,
     goOnWithTitle: (provider: string) => `${provider} takes the conversation over right away, on your subscription`,
-    onProvider: (provider: string) => `This session runs on ${provider}.`,
     /** after a command of the agent in the "/" menu: one of its skills ($name), or one of its commands */
     agentSkill: (agent: string) => `${agent} skill`,
     agentCommand: (agent: string) => `${agent} command`,

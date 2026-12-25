@@ -446,6 +446,6 @@ function resumeHeading({ name, title }: { name?: string; title: string }): strin
 
 /** The tags a conversation's session had when it left, as its session showed them. */
 function ResumeTags({ tags }: { tags: readonly string[] }) {
-  const hues = sessionTagHues(tags);
+  const hues = sessionTagHues(tags, useSessions((s) => s.preferences.savedTags));
   return tags.map((tag, index) => <span key={tag} className="cp-tag cp-resume__tag" data-hue={hues[index]}>{tag}</span>);
 }

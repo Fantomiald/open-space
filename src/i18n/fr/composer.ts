@@ -40,7 +40,6 @@ export const composer = {
     signedOutElsewhere: 'Compte Claude déconnecté: reconnecte-le depuis ton ordinateur.',
     goOnWith: (provider: string) => `Continuer avec ${provider}`,
     goOnWithTitle: (provider: string) => `${provider} reprend la conversation tout de suite, sur ton abonnement`,
-    onProvider: (provider: string) => `Cette session tourne sur ${provider}.`,
     /** after a command of the agent in the "/" menu: one of its skills ($name), or one of its commands */
     agentSkill: (agent: string) => `skill de ${agent}`,
     agentCommand: (agent: string) => `commande de ${agent}`,

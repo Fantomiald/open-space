@@ -16,7 +16,7 @@ const ADVANCE_MS = 220;
  * them, Previous and Next (or the arrow keys) in between. Picking the one choice of a question goes on to the next;
  * a question with several choices, or a free answer, goes on with Next. Mount with `key={prompt.requestId}`.
  */
-export function QuestionPrompt({ sessionId, prompt, session }: { sessionId: string; prompt: PermissionPrompt; session?: SessionInfo }) {
+export function QuestionPrompt({ sessionId, prompt, session, inCard = false }: { sessionId: string; prompt: PermissionPrompt; session?: SessionInfo; inCard?: boolean }) {
   const answerQuestions = useSessions((s) => s.answerQuestions);
   const answerPermission = useSessions((s) => s.answerPermission);
   const buttons = useAnswerButtons();
@@ -28,18 +28,23 @@ export function QuestionPrompt({ sessionId, prompt, session }: { sessionId: stri
   useEffect(() => { answersBegun.set(sessionId, { requestId: prompt.requestId, chosen, other, step }); }, [sessionId, prompt.requestId, chosen, other, step]);
   const advancing = useRef<number | undefined>(undefined);
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => { if (document.activeElement === document.body) form.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { if (!inCard && document.activeElement === document.body) form.current?.focus({ preventScroll: true }); }, [inCard]);
   const answers = questionAnswers(questions, chosen, other);
   const missing = questions.filter(({ question }) => !answers[question]).length;
   // with several questions, the step after the last one is the summary, where they are sent
   const many = questions.length > 1;
   const last = many ? questions.length : 0;
   const current = questions[step];
+  const direct = inCard && !many && !current?.multiSelect;
 
   const go = (to: number) => { window.clearTimeout(advancing.current); setStep(Math.max(0, Math.min(last, to))); };
   const send = () => { if (!missing) buttons.sent(answerQuestions(sessionId, prompt.requestId, answers)); };
 
   const pick = (index: number, { question, multiSelect }: Question, label: string) => {
+    if (direct) {
+      if (!buttons.disabled) buttons.sent(answerQuestions(sessionId, prompt.requestId, { [question]: label }));
+      return;
+    }
     const picked = chosen[question] ?? [];
     const next = multiSelect ? (picked.includes(label) ? picked.filter((item) => item !== label) : [...picked, label]) : [label];
     setChosen({ ...chosen, [question]: next });
@@ -111,7 +116,7 @@ export function QuestionPrompt({ sessionId, prompt, session }: { sessionId: stri
         </div>
       )}
 
-      <div className="cp-question__foot">
+      {(!direct || missing === 0) && <div className="cp-question__foot">
         {many && <button type="button" className="cp-button" disabled={step === 0} onClick={() => go(step - 1)}>{words.previous}</button>}
         {prompt.declinable && <button type="button" className="cp-button" disabled={buttons.disabled} onClick={() => buttons.sent(answerPermission(sessionId, prompt.requestId, 'deny'))}>{words.decline}</button>}
         <span className="cp-question__status" aria-live="polite">
@@ -120,7 +125,7 @@ export function QuestionPrompt({ sessionId, prompt, session }: { sessionId: stri
         {current && many
           ? <button type="submit" className="cp-button" data-variant={answers[current.question] ? 'primary' : undefined}>{words.next}</button>
           : <button type="submit" className="cp-button" data-variant="primary" disabled={missing > 0 || buttons.disabled}>{many ? words.sendAnswers : words.answer}</button>}
-      </div>
+      </div>}
     </form>
   );
 }

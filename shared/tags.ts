@@ -59,7 +59,10 @@ export function roomTags(tags: readonly string[]): { shown: string[]; more: numb
   return { shown: tags.slice(0, ROOM_TAGS), more: Math.max(0, tags.length - ROOM_TAGS) };
 }
 
-export interface SavedTag { name: string; hint: string }
+export interface SavedTag { name: string; hint: string; hue?: number }
+
+export const TAG_HUES = 12;
+const isTagHue = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) < TAG_HUES;
 
 export const MAX_SAVED_TAGS = 30;
 export const MAX_TAG_HINT = 140;
@@ -72,10 +75,10 @@ export function parseSavedTags(raw: unknown): SavedTag[] | undefined {
   const kept: SavedTag[] = [];
   for (const entry of raw) {
     if (!entry || typeof entry !== 'object') continue;
-    const { name, hint } = entry as { name?: unknown; hint?: unknown };
+    const { name, hint, hue } = entry as { name?: unknown; hint?: unknown; hue?: unknown };
     const tag = typeof name === 'string' ? name.trim().slice(0, MAX_TAG) : '';
     if (!tag || kept.some((other) => sameTag(other.name, tag))) continue;
-    kept.push({ name: tag, hint: typeof hint === 'string' ? hint.trim().slice(0, MAX_TAG_HINT) : '' });
+    kept.push({ name: tag, hint: typeof hint === 'string' ? hint.trim().slice(0, MAX_TAG_HINT) : '', ...(isTagHue(hue) && { hue }) });
   }
   return kept.slice(0, MAX_SAVED_TAGS);
 }
