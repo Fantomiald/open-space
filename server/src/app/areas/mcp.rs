@@ -127,7 +127,7 @@ impl Mcp {
         *self.bots.borrow_mut() = bots;
     }
 
-    fn bots(&self) -> Rc<dyn Bots> {
+    pub(crate) fn bots(&self) -> Rc<dyn Bots> {
         self.bots.borrow().clone()
     }
 
@@ -244,7 +244,7 @@ impl Mcp {
     // ── pull requests ──
 
     /// The pull requests the sessions link; None once the server is gone.
-    fn pull_requests(&self) -> Option<Rc<PullRequests>> {
+    pub(crate) fn pull_requests(&self) -> Option<Rc<PullRequests>> {
         if let Some(pull_requests) = self.pull_requests.borrow().clone() {
             return Some(pull_requests);
         }

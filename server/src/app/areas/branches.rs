@@ -1,24 +1,286 @@
-//! Branches: what a folder has in git, the branch of a session merged, asked for review or dropped, and the cleaning
-//! panel. The questions of the usage limits are answered by the sessions.
+//! Branches: what a folder has in git, the branch of a session merged, asked for review or dropped, the cleaning panel,
+//! and the Git panel with its autopilot. The questions of the usage limits are answered by the sessions.
 
+use std::cell::OnceCell;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use shared::types::{BranchAction, ClientMessage, OwnMessage, ToastKind};
+use futures_util::FutureExt;
+use futures_util::future::LocalBoxFuture;
+use shared::types::{BranchAction, ClientMessage, Forge, GitAction, GitOutcome, GitState, GitStyle, OwnMessage, SessionInfo, ToastKind};
+use tokio::task::spawn_local;
+use tokio::time::sleep;
 
 use super::{Area, Asker};
+use crate::app::App;
 use crate::app::hub::Hub;
+use crate::base::environment::build_claude_environment;
+use crate::claude::asides::{ask_haiku, haiku_args, read_haiku_answer};
+use crate::files::guard::paths::resolve_allowed_directory;
+use crate::git::changes::forges::run_cli;
+use crate::git::changes::pull_requests::{Asked, PULL_REQUEST_POLL};
+use crate::git::changes::run::CliResult;
+use crate::git::changes::shell_runs::ShellRun;
+use crate::git::changes::{logged_files, shell_runs, written_files};
+use crate::git::panel::autopilot::{Autopilot, AutopilotDeps, PullRequestPilots};
+use crate::git::panel::{GitPanel, PanelDeps, Writing};
+use crate::git::repo::failed;
+use crate::i18n::st;
+use crate::sessions::session::TurnEnd;
 
 pub struct Branches {
     hub: Rc<Hub>,
+    /// made at their first use, once the server is put together
+    git: OnceCell<(Rc<GitPanel>, Rc<Autopilot>)>,
 }
 
 impl Branches {
     pub fn new(hub: &Rc<Hub>) -> Self {
-        Self { hub: hub.clone() }
+        Self { hub: hub.clone(), git: OnceCell::new() }
+    }
+
+    /// The Git panel and its autopilot.
+    pub fn git(&self) -> &(Rc<GitPanel>, Rc<Autopilot>) {
+        self.git.get_or_init(|| {
+            let server = || Rc::new(Server { hub: self.hub.clone() });
+            (Rc::new(GitPanel::new(server())), Rc::new(Autopilot::new(server())))
+        })
+    }
+
+    /// A turn of this session ended: its review, its fix and its autopilot go on from there.
+    pub fn turn_ended(&self, session_id: &str, how: TurnEnd) {
+        let (panel, autopilot) = self.git().clone();
+        let session_id = session_id.to_owned();
+        spawn_local(async move {
+            panel.turn_ended(&session_id, how).await;
+            autopilot.turn_ended(&session_id, how).await;
+        });
+    }
+
+    /// The session is deleted: nothing of it goes on.
+    pub fn forgotten(&self, session_id: &str) {
+        let (panel, autopilot) = self.git();
+        autopilot.forget(session_id);
+        panel.forget(session_id);
+    }
+}
+
+/// What the Git panel and its autopilot need of the server.
+struct Server {
+    hub: Rc<Hub>,
+}
+
+impl Server {
+    fn app(&self) -> Option<Rc<App>> {
+        self.hub.app()
+    }
+
+    fn info(&self, session_id: &str) -> Option<SessionInfo> {
+        self.app()?.sessions.manager.list().into_iter().find(|session| session.id == session_id)
+    }
+
+    fn home(&self) -> PathBuf {
+        PathBuf::from(&self.hub.home)
+    }
+
+    /// The session's folder and the id its transcripts go by.
+    fn conversation(&self, session_id: &str) -> Option<(SessionInfo, String)> {
+        let info = self.info(session_id)?;
+        let id = info.conversation_id.clone().unwrap_or_else(|| info.id.clone());
+        Some((info, id))
+    }
+
+    /// Starts a turn on a prompt of Atrium's own.
+    fn ask_session(&self, session_id: &str, prompt: &str, shown: &str) -> Result<(), String> {
+        let Some(app) = self.app() else { return Err(st().sessions.not_found.to_owned()) };
+        let session = app.sessions.manager.session(session_id)?;
+        let info = session.snapshot();
+        if session.paused() {
+            return Err((st().limit.paused)(&info.name));
+        }
+        let waiting = info.queued.is_some_and(|queued| !queued.is_empty());
+        if session.busy() || session.is_preparing() || session.get().stop_request.is_some() || waiting {
+            return Err((st().worktree.wait_turn)(&info.name));
+        }
+        session.deliver(prompt, Vec::new(), Vec::new(), Some(shown.to_owned()), None, false)?;
+        session.publish();
+        Ok(())
+    }
+}
+
+impl PanelDeps for Server {
+    fn sessions(&self) -> Vec<SessionInfo> {
+        self.app().map(|app| app.sessions.manager.list()).unwrap_or_default()
+    }
+
+    fn written<'a>(&'a self, session_id: &'a str) -> LocalBoxFuture<'a, Vec<String>> {
+        async move {
+            let (Some(app), Some((info, id))) = (self.app(), self.conversation(session_id)) else { return Vec::new() };
+            // a session that ran on an agent has its edits in Atrium's log only
+            let ran_on_agent = info.provider.is_some() || info.provider_conversations.is_some();
+            let logged = if ran_on_agent { logged_files(&app.sessions.manager.read_log(session_id, 0.0).await.events, &info.cwd) } else { Vec::new() };
+            written_files(&info.cwd, &id, &self.home(), &logged).await
+        }
+        .boxed_local()
+    }
+
+    fn shell_runs<'a>(&'a self, session_id: &'a str) -> LocalBoxFuture<'a, Vec<ShellRun>> {
+        async move {
+            let Some((info, id)) = self.conversation(session_id) else { return Vec::new() };
+            shell_runs(&info.cwd, &id, &self.home()).await
+        }
+        .boxed_local()
+    }
+
+    fn allows(&self, folder: &str) -> bool {
+        resolve_allowed_directory(folder, &self.hub.config().roots, &self.hub.home).is_some()
+    }
+
+    fn instruct(&self, session_id: &str, prompt: &str, shown: &str) -> Result<(), String> {
+        self.ask_session(session_id, prompt, shown)
+    }
+
+    fn reaches(&self, host: &str) -> bool {
+        let Some(forges) = self.app().map(|app| app.accounts.forges()) else { return false };
+        let known = || forges.status().iter().any(|status| status.forge == Forge::Github && status.accounts.iter().any(|account| account.host == host));
+        forges.is_on(&Forge::Github) && (host == "github.com" || known())
+    }
+
+    fn gh<'a>(&'a self, args: Vec<String>) -> LocalBoxFuture<'a, Result<CliResult, String>> {
+        async move {
+            if !self.app().is_some_and(|app| app.accounts.forges().is_on(&Forge::Github)) {
+                return Err((st().forges.off)("github"));
+            }
+            Ok(run_cli("gh", &args, None::<&Path>).await)
+        }
+        .boxed_local()
+    }
+
+    fn link<'a>(&'a self, session_id: &'a str, url: &'a str) -> LocalBoxFuture<'a, Result<(), String>> {
+        async move {
+            let Some(pull_requests) = self.app().and_then(|app| app.mcp.pull_requests()) else { return Err(st().sessions.not_found.to_owned()) };
+            pull_requests.link(session_id, Asked::Url(url.to_owned()), false).await.map(drop)
+        }
+        .boxed_local()
+    }
+
+    fn write<'a>(&'a self, system: String, message: String) -> LocalBoxFuture<'a, Option<String>> {
+        async move {
+            let claude = self.hub.claude()?;
+            let environment = build_claude_environment(&self.hub.env, &self.hub.config().passthrough);
+            read_haiku_answer(&ask_haiku(&claude.binary, &environment, haiku_args(&system, &message)).await?)
+        }
+        .boxed_local()
+    }
+
+    fn writing(&self) -> Writing {
+        let settings = self.hub.settings.borrow();
+        let preferences = &settings.preferences;
+        Writing {
+            style: preferences.git_style.clone().unwrap_or(GitStyle::Repo),
+            rule: preferences.git_rule.clone().unwrap_or_default(),
+            pull_rule: preferences.git_pull_rule.clone().unwrap_or_default(),
+        }
+    }
+
+    fn autopilot(&self) -> Option<Rc<Autopilot>> {
+        self.app().map(|app| app.branches.git().1.clone())
+    }
+
+    fn stale(&self, session_id: &str) {
+        self.hub.broadcast(OwnMessage::GitStale { session_id: session_id.to_owned() });
+    }
+
+    fn log(&self, message: &str) {
+        self.hub.log(message, None);
+    }
+}
+
+impl AutopilotDeps for Server {
+    fn file(&self) -> PathBuf {
+        self.hub.config().data_dir.join("autopilots.json")
+    }
+
+    fn state<'a>(&'a self, session_id: &'a str) -> LocalBoxFuture<'a, GitState> {
+        async move {
+            match self.app() {
+                Some(app) => app.branches.git().0.state(session_id).await,
+                None => GitState { repos: Vec::new(), outside: Vec::new(), points: Vec::new(), reviewing: false, fixing: false },
+            }
+        }
+        .boxed_local()
+    }
+
+    fn act<'a>(&'a self, session_id: &'a str, action: GitAction) -> LocalBoxFuture<'a, GitOutcome> {
+        async move {
+            match self.app() {
+                Some(app) => app.branches.git().0.act(session_id, action).await,
+                None => failed(st().sessions.not_found),
+            }
+        }
+        .boxed_local()
+    }
+
+    fn session(&self, session_id: &str) -> Option<SessionInfo> {
+        self.info(session_id)
+    }
+
+    fn busy(&self, session_id: &str) -> bool {
+        let session = self.app().and_then(|app| app.sessions.manager.session(session_id).ok());
+        session.is_some_and(|session| session.busy() || session.is_preparing())
+    }
+
+    fn spent(&self, session_id: &str) -> f64 {
+        self.app().map_or(0.0, |app| app.sessions.manager.spent(session_id))
+    }
+
+    fn reviewer(&self, session: &SessionInfo) -> Option<String> {
+        let ready = self.app()?.accounts.agents_ready();
+        ready.into_iter().find(|cli| Some(cli) != session.provider.as_ref()).map(|cli| cli.as_str().to_owned())
+    }
+
+    fn reviews(&self) -> bool {
+        self.hub.settings.borrow().preferences.git_review.unwrap_or(true)
+    }
+
+    // the pull requests' part gives them
+    fn pilots(&self) -> Option<Rc<dyn PullRequestPilots>> {
+        None
+    }
+
+    fn notify(&self, session_id: &str, text: &str) {
+        if let Some(app) = self.app() {
+            app.mcp.bots().tell_followers(session_id, text);
+        }
+    }
+
+    fn stale(&self, session_id: &str) {
+        PanelDeps::stale(self, session_id);
+    }
+
+    fn log(&self, message: &str) {
+        self.hub.log(message, None);
     }
 }
 
 impl Area for Branches {
+    async fn loaded(&self) {
+        let Some(app) = self.hub.app() else { return };
+        let sessions = app.sessions.manager.list().into_iter().map(|session| session.id).collect();
+        self.git().1.load(&sessions);
+    }
+
+    fn listening(&self) {
+        let hub = Rc::downgrade(&self.hub);
+        spawn_local(async move {
+            loop {
+                sleep(PULL_REQUEST_POLL).await;
+                let Some(app) = hub.upgrade().filter(|hub| !hub.stopping()).and_then(|hub| hub.app()) else { return };
+                app.branches.git().1.poll().await;
+            }
+        });
+    }
+
     async fn handle(&self, message: ClientMessage, from: &Asker) -> Result<Option<ClientMessage>, String> {
         use ClientMessage as M;
         let Some(app) = self.hub.app() else { return Ok(Some(message)) };
@@ -51,6 +313,22 @@ impl Area for Branches {
                 let (root, branches) = manager.branches(&cwd).await?;
                 reply(OwnMessage::Branches { cwd, root, branches, failed: Some(failed).filter(|failed| !failed.is_empty()) });
             }
+            M::Git { session_id } => {
+                let state = self.git().0.state(&session_id).await;
+                reply(OwnMessage::Git { session_id, state });
+            }
+            M::GitFiles { session_id, root, range } => {
+                let files = self.git().0.files(&session_id, &root, &range).await;
+                reply(OwnMessage::GitFiles { session_id, root, range, files });
+            }
+            M::GitAct { session_id, id, action } => {
+                let suggestion = matches!(action, GitAction::Suggest { .. });
+                let outcome = self.git().0.act(&session_id, action).await;
+                reply(OwnMessage::GitDone { id, outcome });
+                if !suggestion {
+                    PanelDeps::stale(&Server { hub: self.hub.clone() }, &session_id);
+                }
+            }
             other => return Ok(Some(other)),
         }
         Ok(None)
@@ -65,10 +343,15 @@ mod tests {
 
     use serde_json::{Value, json};
 
+    use super::{Area, Asker};
     use crate::app::App;
     use crate::app::areas::terminal::tests::{on_a_session, screen};
     use crate::app::hub::Page;
+    use crate::claude::process::ClaudeBinary;
+    use crate::git::words::words;
+    use crate::git::worktrees::testing::sh;
     use crate::i18n::st;
+    use crate::sessions::session::TurnEnd;
 
     fn git(folder: &Path, args: &[&str]) {
         let status = Command::new("git").args(["-c", "user.name=Test", "-c", "user.email=test@example.com"]).args(args).current_dir(folder).status().unwrap();
@@ -132,6 +415,115 @@ mod tests {
             for _ in 0..2 {
                 assert_eq!(screen.next().await["text"], st().sessions.outside_roots);
             }
+        })
+        .await;
+    }
+
+    /// A page's message handed to this area, as `App` does once it lets it through.
+    async fn ask(app: &Rc<App>, page: &Rc<Page>, message: Value) {
+        let message = crate::web::messages::parse_client_message(&message, &app.hub.home).unwrap();
+        assert!(app.branches.handle(message, &Asker { page: page.clone(), from_device: false }).await.unwrap().is_none());
+    }
+
+    /// Claude Code as a script: its short answers, and a turn that goes on for a while.
+    fn claude(app: &App, folder: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let script = folder.join("claude");
+        std::fs::write(&script, "#!/bin/sh\ncase \"$*\" in *haiku*) echo '{\"result\":\"Say two\"}';; *) exec sleep 30;; esac\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        app.hub.set_claude(ClaudeBinary { path: script.to_string_lossy().into_owned(), version: "1.0.0".to_owned() });
+    }
+
+    /// A repository with a file the session "kept" wrote, and its conversation saying so.
+    fn work_to_commit(app: &App, work: &Path) -> String {
+        git(work, &["init", "-q", "-b", "main"]);
+        for pair in [["user.name", "Test"], ["user.email", "test@example.com"]] {
+            git(work, &["config", pair[0], pair[1]]);
+        }
+        git(work, &["commit", "-q", "--allow-empty", "-m", "start"]);
+        std::fs::write(work.join("a.txt"), "two\n").unwrap();
+        let root = work.to_string_lossy().into_owned();
+        let transcripts = crate::sessions::store::conversations::project_folder(&root, Path::new(&app.hub.home));
+        std::fs::create_dir_all(&transcripts).unwrap();
+        let line = json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "1", "name": "Write", "input": { "file_path": work.join("a.txt") } }] } });
+        std::fs::write(transcripts.join("kept.jsonl"), format!("{line}\n")).unwrap();
+        root
+    }
+
+    #[tokio::test]
+    async fn the_git_panel_is_told_the_session_s_work_and_a_commit_from_it_has_every_page_read_again() {
+        on_a_session(|app, work| async move {
+            let root = work_to_commit(&app, &work);
+            claude(&app, work.parent().unwrap());
+            let (page, mut screen) = screen(&app).await;
+            ask(&app, &page, json!({ "t": "git", "sessionId": "kept" })).await;
+            let told = screen.until("git").await;
+            let repo = &told["state"]["repos"][0];
+            assert_eq!((&told["t"], &repo["root"], &repo["files"][0]["path"], &repo["files"][0]["mine"]), (&json!("git"), &json!(root), &json!("a.txt"), &json!(true)), "{told}");
+            assert_eq!(repo["options"]["review"], true);
+            ask(&app, &page, json!({ "t": "gitAct", "sessionId": "kept", "id": "1", "action": { "kind": "suggest", "root": root, "files": ["a.txt"], "for": "commit" } })).await;
+            assert_eq!(screen.until("gitDone").await, json!({ "t": "gitDone", "id": "1", "outcome": { "ok": true, "text": "Say two" } }));
+            ask(&app, &page, json!({ "t": "gitAct", "sessionId": "kept", "id": "2", "action": { "kind": "commit", "root": root, "message": "two", "files": ["a.txt"], "push": false } })).await;
+            assert_eq!(screen.until("gitDone").await, json!({ "t": "gitDone", "id": "2", "outcome": { "ok": true } }));
+            assert_eq!(screen.until("gitStale").await["sessionId"], "kept");
+            ask(&app, &page, json!({ "t": "gitFiles", "sessionId": "kept", "root": root, "range": { "kind": "commit", "sha": sh(&work, &["rev-parse", "HEAD"]).trim() } })).await;
+            assert_eq!(screen.until("gitFiles").await["files"][0]["path"], "a.txt");
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn what_the_panel_hands_to_a_session_starts_a_turn_shown_in_a_few_words_never_during_one() {
+        on_a_session(|app, work| async move {
+            let root = work_to_commit(&app, &work);
+            let (page, mut screen) = screen(&app).await;
+            let repair = |id: &str| json!({ "t": "gitAct", "sessionId": "kept", "id": id, "action": { "kind": "repair", "root": root, "output": "lint: no" } });
+            claude(&app, work.parent().unwrap());
+            ask(&app, &page, repair("1")).await;
+            assert_eq!(screen.until("gitDone").await["outcome"], json!({ "ok": true }));
+            let log = app.sessions.manager.read_log("kept", 0.0).await.events;
+            let shown: Vec<Value> = log.iter().map(|event| serde_json::to_value(&event.ev).unwrap()).filter(|event| event["k"] == "start").collect();
+            assert_eq!(shown.last().unwrap()["text"], words().refused_shown, "{shown:?}");
+            ask(&app, &page, repair("2")).await;
+            assert_eq!(screen.until("gitDone").await["outcome"], json!({ "ok": false, "why": (st().worktree.wait_turn)("Alpha") }));
+            app.sessions.manager.shutdown().await;
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_autopilot_is_found_again_at_the_start_goes_on_at_the_end_of_a_turn_and_is_forgotten_with_its_session() {
+        on_a_session(|app, work| async move {
+            let root = work_to_commit(&app, &work);
+            let remote = work.parent().unwrap().join("remote.git");
+            std::fs::create_dir(&remote).unwrap();
+            git(&remote, &["init", "-q", "--bare", "--initial-branch=main"]);
+            git(&work, &["remote", "add", "origin", &remote.to_string_lossy()]);
+            git(&work, &["push", "-q", "origin", "main"]);
+            claude(&app, work.parent().unwrap());
+            let file = app.hub.config().data_dir.join("autopilots.json");
+            let flight = json!({ "options": { "review": true }, "attempts": 0, "costUsd": 0, "held": true });
+            std::fs::write(&file, json!({ format!("kept {root}"): flight, format!("gone {root}"): flight }).to_string()).unwrap();
+            app.branches.loaded().await;
+            let (page, mut screen) = screen(&app).await;
+            ask(&app, &page, json!({ "t": "git", "sessionId": "kept" })).await;
+            assert!(screen.until("git").await["state"]["repos"][0]["flight"].is_object());
+            // a turn that ends well lets it go on: the files leave on a branch of their own, then a review is asked
+            app.branches.turn_ended("kept", TurnEnd::Done);
+            let kept = || std::fs::read_to_string(&file).unwrap();
+            for _ in 0..500 {
+                if kept().contains("\"step\": \"review\"") {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            assert!(kept().contains("\"step\": \"review\""), "{}", kept());
+            assert_eq!(sh(&work, &["branch", "--show-current"]), "say-two\n");
+            assert_eq!(sh(&work, &["log", "--format=%s", "-1", "origin/say-two"]), "Say two\n");
+            assert!(!kept().contains("gone "));
+            app.branches.forgotten("kept");
+            assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), "{}");
+            app.sessions.manager.shutdown().await;
         })
         .await;
     }
