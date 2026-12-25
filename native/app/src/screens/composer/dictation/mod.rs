@@ -2,8 +2,9 @@
 //! come where the caret was, piece by piece while one speaks. They are heard by a model on the computer the server runs
 //! on, installed the first time it is asked for.
 //!
-//! A field draws `control` among its tools, and `note` above itself as long as it is on the screen: that tells when it
-//! leaves. It hides its other tools while `busy`. The box of a session is one: `Dictation::of`.
+//! A field draws `control` among its tools, and `note` beside itself as long as it is on the screen: that tells when it
+//! leaves, and what the shortcut can start in. It hides its other tools while `busy`. The box of a session is one
+//! (`message`), the field of a new session and the answer of a question are the others.
 
 mod send;
 #[cfg(test)]
@@ -18,15 +19,17 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use atrium_core::rules::dictation::DictationModel;
+use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::state::thread::dictation::{
     HOLD_MS, MAX_DICTATION_MS, Place as Written, RECOVERABLE_SECONDS, Segment, Speech, SpeechCutter, close_segments, heard_so_far, loudness, push_sample, seconds_of, wave_height,
 };
-use rune::{Cx, El, Key, KeyEvent, LiveRev, TextEdit, Tx};
+use rune::{Cx, El, Key, KeyEvent, LiveRev, Recorder, TextEdit, Tx};
 
 use crate::desktop::input::{Microphone, Trouble};
 use crate::screens::composer::r#box as message_box;
 use crate::screens::pipelines::room;
-use crate::{Atrium, Panel, Place, keys};
+use crate::screens::questions;
+use crate::{Atrium, MAIN, Panel, Place, keys};
 use send::{Ask, Reply};
 
 /// How long "nothing heard" stays, in seconds.
@@ -46,7 +49,25 @@ const LOOK: Duration = Duration::from_millis(33);
 pub struct Dictation {
     /// by the id of the field
     boxes: HashMap<String, One>,
+    /// the fields there are: twice while one moves from a place to another
+    placed: Vec<Placed>,
     model: Model,
+}
+
+/// A field in its window.
+struct Placed {
+    window: Option<String>,
+    field: Field,
+    /// it has a width: a session behind another keeps its box, without one
+    laid: bool,
+    /// neither that, nor under a page
+    seen: bool,
+}
+
+impl Placed {
+    fn is(&self, id: &str, tx: &Tx) -> bool {
+        self.field.id == id && self.window.as_deref() == tx.window_key()
+    }
 }
 
 /// The model of the server, one for all the fields.
@@ -68,12 +89,13 @@ pub type Write = Rc<dyn Fn(&mut Atrium, &str, usize, &mut Tx)>;
 pub type Keep = Rc<dyn Fn(&mut Atrium, &mut dyn FnMut(&str) -> String, &mut Tx)>;
 pub type Do = Rc<dyn Fn(&mut Atrium, &mut Tx)>;
 
-/// What dictation writes into (`DictationField` of useDictation.ts). Part "Main: dictation in every field" gives it the
-/// fields beyond the message box.
+/// What dictation writes into (`DictationField` of useDictation.ts).
 #[derive(Clone)]
 pub struct Field {
     /// the id of the field, and of its dictation
     pub id: String,
+    /// the key of what it is in: with the keyboard anywhere there, the shortcut is for it
+    pub form: String,
     /// its text and its caret; none once the field is gone
     pub edit: Edit,
     pub write: Write,
@@ -86,10 +108,11 @@ pub struct Field {
 }
 
 /// The message box of a session, or of the room of a pipeline.
-fn message(id: &str) -> Field {
+pub fn message(id: &str) -> Field {
     let [read, written, kept, sent, focused] = [(); 5].map(|()| id.to_owned());
     Field {
         id: id.to_owned(),
+        form: format!("tools-{id}"),
         edit: Rc::new(move |app| message_box::edit_of(app, &read)),
         write: Rc::new(move |app, words, caret, tx| message_box::dictated(app, &written, words, caret, tx)),
         keep: Rc::new(move |app, compose, tx| {
@@ -634,6 +657,24 @@ fn stop(app: &mut Atrium, id: &str, ending: Ending, tx: &mut Tx) {
     alone(app, id);
 }
 
+/// Gives up the dictation of this field, if there is one.
+pub fn cancel(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
+    let was = busy(app, id);
+    if was {
+        stop(app, id, Ending::Cancel, tx);
+    }
+    was
+}
+
+/// What the field holds is asked to go: while it is dictated to, it does once the words are written. Whether it waits.
+pub fn sends_later(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
+    let was = busy(app, id);
+    if was {
+        stop(app, id, Ending::Send, tx);
+    }
+    was
+}
+
 /// Sends again what could not be transcribed. Nothing was said yet: it starts.
 fn retry(app: &mut Atrium, id: &str, tx: &mut Tx) {
     let Some(one) = app.dictation.boxes.get_mut(id).filter(|one| one.idle()) else { return };
@@ -706,6 +747,14 @@ fn pressed(app: &mut Atrium, field: &Field, tx: &mut Tx) {
 
 /// The field left the screen: what was said is still written, in what it keeps.
 fn left(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let placed = &mut app.dictation.placed;
+    if let Some(at) = placed.iter().position(|one| one.is(id, tx)) {
+        placed.remove(at);
+    }
+    // it is still in another place of this window
+    if placed.iter().any(|one| one.is(id, tx)) {
+        return;
+    }
     // shown in another window meanwhile
     if app.dictation.boxes.get(id).is_some_and(|one| one.window.as_deref() == tx.window_key()) {
         leave(app, id, tx);
@@ -713,11 +762,16 @@ fn left(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 fn leave(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    if let Some(one) = app.dictation.boxes.get_mut(id).filter(|one| one.note != Some(Note::Failed)) {
+        one.hide();
+    }
+    out_of_sight(app, id, tx);
+}
+
+/// Nothing goes on listening where it is not seen. What was said above the field still is once it is back.
+fn out_of_sight(app: &mut Atrium, id: &str, tx: &mut Tx) {
     with(app, id, |one, app| {
         (one.left, one.down) = (true, false);
-        if one.note != Some(Note::Failed) {
-            one.hide();
-        }
         one.stop(app, Ending::Write, tx);
         if matches!(one.step, Step::Closing(..)) {
             // now: with its window closed, there may be none left to do it in a moment
@@ -726,48 +780,89 @@ fn leave(app: &mut Atrium, id: &str, tx: &mut Tx) {
     });
 }
 
+/// The place of a field was laid out, with a width or none.
+fn laid(app: &mut Atrium, id: &str, on: bool, tx: &mut Tx) {
+    match app.dictation.placed.iter_mut().find(|one| one.is(id, tx) && one.laid != on) {
+        Some(one) => one.laid = on,
+        None => return tx.live_only(),
+    }
+    tx.request_poll();
+}
+
+/// Follows which fields of this window can be seen.
+fn look(app: &mut Atrium, tx: &mut Tx) {
+    let ui = app.state.desk.ui();
+    let covered = tx.window_key().is_none_or(|key| key == MAIN) && (ui.settings_open || ui.sessions_covered());
+    let mut moved = vec![];
+    for one in app.dictation.placed.iter_mut().filter(|one| one.window.as_deref() == tx.window_key()) {
+        let seen = one.laid && !covered;
+        if std::mem::replace(&mut one.seen, seen) != seen {
+            moved.push((one.field.id.clone(), seen));
+        }
+    }
+    for (id, seen) in moved {
+        if !seen {
+            out_of_sight(app, &id, tx);
+        } else if let Some(one) = app.dictation.boxes.get_mut(&id) {
+            one.left = false;
+        }
+    }
+}
+
 /// The field is on the screen again: its keys are for it, and its words may still be on their way.
-fn back(app: &mut Atrium, id: &str, tx: &mut Tx) {
-    // another window takes it: it left the first one, which may not have said so yet
-    if app.dictation.boxes.get(id).is_some_and(|one| !one.left && one.window.as_deref() != tx.window_key()) {
+fn back(app: &mut Atrium, field: &Field, tx: &mut Tx) {
+    let (id, window) = (field.id.as_str(), tx.window_key().map(str::to_owned));
+    let twice = app.dictation.placed.iter().any(|one| one.is(id, tx));
+    app.dictation.placed.push(Placed { window: window.clone(), field: field.clone(), laid: true, seen: true });
+    // another place takes it: it left the first one, which may not have said so yet
+    if app.dictation.boxes.get(id).is_some_and(|one| !one.left && (twice || one.window != window)) {
         leave(app, id, tx);
     }
     if let Some(one) = app.dictation.boxes.get_mut(id) {
-        one.window = tx.window_key().map(str::to_owned);
+        one.window = window;
         one.left = false;
+        tx.request_poll();
     }
-    tx.request_poll();
 }
 
 /// A window closed: what it showed is not told that it left.
 pub fn window_closed(app: &mut Atrium, tx: &mut Tx) {
     let there: Vec<String> = app.dictation.boxes.iter().filter(|(_, one)| one.window.as_deref() == tx.window_key()).map(|(id, _)| id.clone()).collect();
+    app.dictation.placed.retain(|one| one.window.as_deref() != tx.window_key());
     there.iter().for_each(|id| left(app, id, tx));
 }
 
 /// The button of a field, and what takes its place while it listens.
-pub fn control(app: &Atrium, field: &Field, cx: &mut Cx<Atrium>) -> El {
-    view::control(app, field, cx)
+pub fn control(app: &Atrium, field: &Field) -> El {
+    view::control(app, field)
 }
 
-/// The shortcut in this field (`toggleDictation`): stops the dictation that runs, else starts one here. Whether it did
-/// anything.
-pub fn toggle(app: &mut Atrium, field: &Field, tx: &mut Tx) -> bool {
+/// The shortcut (`toggleDictation`): stops the dictation that runs, else starts one in the field that has the keyboard,
+/// the question of this session, then its box; with no session, in the new one. Whether it did anything.
+pub fn toggle(app: &mut Atrium, session: Option<&str>, tx: &mut Tx) -> bool {
     let running = app.dictation.boxes.iter().find(|(_, one)| matches!(one.step, Step::Recording(_))).map(|(id, _)| id.clone());
     if let Some(id) = running {
         stop(app, &id, Ending::Write, tx);
         return true;
     }
-    let idle = !busy(app, &field.id);
-    start(app, field, tx);
-    idle
+    if !Recorder::supported() {
+        return false;
+    }
+    let question = session.and_then(|id| questions::answer(app, id)).map(|field| field.id);
+    let own = session.unwrap_or(LAUNCHER_DRAFT);
+    let here = || app.dictation.placed.iter().filter(|one| one.seen && one.window.as_deref() == tx.window_key() && !busy(app, &one.field.id)).map(|one| &one.field);
+    let typed_in = |field: &&Field| (field.edit)(app).is_some_and(|edit| edit.focused) || tx.focus_within(&field.form);
+    let found = here().find(typed_in).or_else(|| here().find(|field| Some(&field.id) == question.as_ref())).or_else(|| here().find(|field| field.id == own));
+    let Some(field) = found.cloned() else { return false };
+    start(app, &field, tx);
+    true
 }
 
 /// The keys of a dictation, before any field reads them: Enter writes, Mod+Enter sends, Escape cancels. Not those typed
 /// elsewhere, nor on a button.
 pub fn capture(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     let (escape, mods) = (event.key == Key::Escape, event.mods);
-    if !(escape || event.key == Key::Enter) || mods.shift || mods.alt || keys::dialog(app) {
+    if !(escape || event.key == Key::Enter) || mods.shift || mods.alt || keys::dialog_in(app, tx.window_key()) {
         return false;
     }
     let nowhere = tx.focused_path().is_none();
@@ -796,6 +891,7 @@ pub fn capture(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 impl Place for Dictation {
     fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+        look(app, tx);
         let server = Server::of(app);
         let mut changed = app.dictation.model.poll(&server);
         let ids: Vec<String> = app.dictation.boxes.iter().filter(|(_, one)| one.left || one.window.as_deref() == tx.window_key()).map(|(id, _)| id.clone()).collect();
@@ -825,14 +921,24 @@ impl Place for Dictation {
 
 impl Panel for Dictation {
     /// The button of the message box with this id, and what takes its place while it listens.
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
-        control(app, &message(id), cx)
+    fn of(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
+        control(app, &message(id))
     }
 }
 
-/// What dictation has to say above the field with this id.
-pub fn note(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
-    view::note(app, id)
+/// What dictation has to say above a field.
+pub fn note(app: &Atrium, field: &Field) -> El {
+    view::note(app, field, false)
+}
+
+/// The same, under a field that is a line among others.
+pub fn note_under(app: &Atrium, field: &Field) -> El {
+    view::note(app, field, true)
+}
+
+/// Whether it says something of the field with this id: what else is said there makes room.
+pub fn noted(app: &Atrium, id: &str) -> bool {
+    app.dictation.boxes.get(id).is_some_and(|one| one.note.is_some())
 }
 
 /// Whether the field with this id is being dictated to: its other tools make room.

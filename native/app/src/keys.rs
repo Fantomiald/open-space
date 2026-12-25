@@ -1,8 +1,9 @@
 //! The keys of the whole window. Its `Place` hooks come before every screen's.
 
+use atrium_core::help::platform;
 use atrium_core::protocol::{ClientMessage, SessionExtras, SessionOptions, SessionState};
 use atrium_core::rules::folders::default_folder;
-use atrium_core::rules::shortcuts::{KeyPress, ShortcutAction, action_of, combo_of, resolve_shortcuts};
+use atrium_core::rules::shortcuts::{KeyNames, KeyPress, ShortcutAction, action_of, combo_keys, combo_of, resolve_shortcuts};
 use atrium_core::state::desk::{NewSessionDraft, PanelView, TeamView, ToastKind, View};
 use atrium_core::state::layout::docking::shift_slot;
 use atrium_core::state::layout::stack::Beside;
@@ -12,6 +13,7 @@ use atrium_core::state::thread::feed::{running_drawings, running_shells};
 use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, Mods, Tx, el};
 
+use crate::screens::composer::dictation;
 use crate::screens::conversation::thread::Thread;
 use crate::screens::sessions::card;
 use crate::screens::window::{out, tabs};
@@ -66,6 +68,24 @@ pub fn dialog(app: &Atrium) -> bool {
         || ui.trust.is_some()
         || ui.branches_for.is_some()
         || ui.mod_connecting.is_some()
+}
+
+/// A dialog over this window: most are over the main one alone.
+pub fn dialog_in(app: &Atrium, window: Option<&str>) -> bool {
+    if out::session_of(window).is_none() {
+        return dialog(app);
+    }
+    let ui = app.state.desk.ui();
+    ui.trust.is_some() || ui.branches_for.is_some() || ui.mod_connecting.is_some() || ui.secrets.is_some()
+}
+
+/// The keys of a shortcut as the user set them, empty when it has none.
+pub fn keys_of(app: &Atrium, action: ShortcutAction) -> String {
+    let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
+    let mac = cfg!(target_os = "macos");
+    let names = KeyNames { r#mod: platform::modifier(mac).into(), alt: platform::option(mac).into(), shift: platform::shift(mac).into(), mac };
+    let keys = resolve_shortcuts(&own).get(action.as_str()).map(|combo| combo_keys(combo, &names)).unwrap_or_default();
+    keys.join(if mac { "" } else { "+" })
 }
 
 fn selected(app: &Atrium, tx: &Tx) -> Option<String> {
@@ -179,8 +199,10 @@ fn run(app: &mut Atrium, action: ShortcutAction, tx: &mut Tx) -> bool {
             }
             focus_opened(app, tx);
         }
-        // the dictation of the field with the keyboard comes with the part "Main: dictation in every field"
-        ShortcutAction::Dictate => return false,
+        ShortcutAction::Dictate => {
+            let id = selected(app, tx).filter(|_| out::session_of(tx.window_key()).is_some() || !app.state.desk.ui().launcher_open);
+            return !dialog_in(app, tx.window_key()) && dictation::toggle(app, id.as_deref(), tx);
+        }
         ShortcutAction::TagSession => {
             let Some(id) = selected(app, tx) else { return false };
             app.shortcuts.tag = Some(id);
@@ -211,7 +233,7 @@ fn run(app: &mut Atrium, action: ShortcutAction, tx: &mut Tx) -> bool {
 }
 
 fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
-    if app.shortcuts.tag.take().is_some() || card::close(app, tx) {
+    if app.shortcuts.tag.take().is_some() || card::escape(app, tx) {
         return true;
     }
     if dialog(app) {
@@ -322,6 +344,11 @@ pub fn over_field(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     resolved(app, event, tx).is_some_and(|(action, plain)| !plain && run(app, action, tx))
+}
+
+/// The one shortcut of a session in its own window: its dictation.
+pub fn dictates(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    resolved(app, event, tx).is_some_and(|(action, _)| action == ShortcutAction::Dictate && run(app, action, tx))
 }
 
 fn project_digit(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {

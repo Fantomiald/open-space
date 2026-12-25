@@ -3,6 +3,7 @@
 //! question with several choices, or an answer of one's own, goes on with Next.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::time::Duration;
 
 use atrium_core::protocol::{PermissionDecision, PermissionPrompt, Question, Session};
@@ -19,6 +20,7 @@ use super::{Asked, asked, asked_mut, decide, give, held, key, lens_of, now, on, 
 use crate::Atrium;
 use crate::kit::shown::kbd;
 use crate::kit::{Button, Tone, ring};
+use crate::screens::composer::dictation;
 use crate::screens::shared::marks::session_pin;
 use crate::theme::{Theme, sizes};
 
@@ -65,6 +67,7 @@ fn pick(app: &mut Atrium, id: &str, request: &str, label: &str, direct: bool, tx
     }
     let Some(many) = super::prompt(app, id, request).map(|prompt| questions(prompt).len() > 1) else { return };
     let Some(asked) = asked_mut(app, id, request) else { return };
+    let step = asked.step;
     let chosen = asked.chosen.entry(question.question.clone()).or_default();
     if question.multi_select {
         match chosen.iter().position(|each| each == label) {
@@ -73,12 +76,53 @@ fn pick(app: &mut Atrium, id: &str, request: &str, label: &str, direct: bool, tx
         }
         return;
     }
+    let another = *chosen != [label];
     *chosen = vec![label.to_owned()];
-    asked.other.remove(&question.question);
+    if let Some(edit) = asked.other.get_mut(&question.question) {
+        edit.clear();
+    }
     if many {
         asked.next = Some((asked.step + 1, super::clock() + ADVANCE));
         tx.wake_after(ADVANCE);
     }
+    // it takes the place of what is being said
+    if another {
+        dictation::cancel(app, &answer_id(id, request, step), tx);
+    }
+}
+
+fn answer_id(id: &str, request: &str, step: usize) -> String {
+    format!("{}-{request}-{step}", other_key(id))
+}
+
+/// What dictation writes the answer of the question shown into. Its request gone, the words are for the message box.
+pub(super) fn answer(app: &Atrium, id: &str, request: &str) -> Option<dictation::Field> {
+    let (asks, step) = (current(app, id, request)?, asked(app, id, request)?.step);
+    let question = asks.question;
+    let (of, by, name) = (id.to_owned(), request.to_owned(), question.clone());
+    let several = asks.multi_select;
+    let (whose, what) = (id.to_owned(), request.to_owned());
+    let write = move |app: &mut Atrium, words: &str, caret: usize, _: &mut Tx| {
+        let Some(asked) = asked_mut(app, &whose, &what) else { return };
+        let edit = asked.other.entry(question.clone()).or_default();
+        // an undo away
+        edit.set_selection(0, edit.text.len());
+        edit.insert(words);
+        edit.set_caret(caret);
+        if !several && !js::trim(words).is_empty() {
+            asked.chosen.remove(&question);
+        }
+    };
+    let field = other_key(id);
+    Some(dictation::Field {
+        id: answer_id(id, request, step),
+        form: key(id),
+        edit: Rc::new(move |app| asked(app, &of, &by)?.other.get(&name)),
+        write: Rc::new(write),
+        keep: dictation::message(id).keep,
+        send: Rc::new(on(id, request, submit)),
+        focus: Rc::new(move |_, tx| tx.focus(field.clone(), false)),
+    })
 }
 
 /// An answer of one's own takes the place of the one choice.
@@ -94,6 +138,9 @@ fn written(app: &mut Atrium, id: &str, request: &str) {
 
 /// Next, or the answers sent once there is one to each question.
 fn submit(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
+    if asked(app, id, request).map(|asked| answer_id(id, request, asked.step)).is_some_and(|answer| dictation::sends_later(app, &answer, tx)) {
+        return;
+    }
     let Some(prompt) = super::prompt(app, id, request) else { return };
     let list = questions(prompt);
     let given = answers(list, asked(app, id, request));
@@ -171,7 +218,7 @@ pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt,
         move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| pressed(app, &id, &request, direct, event, tx)
     };
     let body = match list.get(step) {
-        Some(question) => one(id, request, question, state, direct, theme),
+        Some(question) => one(app, id, request, question, state, direct),
         None => summary(id, request, list, &answers, theme),
     };
     let foot = (!direct || !answers.is_empty()).then(|| foot(app, id, prompt, &answers, step, theme));
@@ -230,7 +277,8 @@ fn tabs(id: &str, request: &str, list: &[Question], answers: &BTreeMap<String, S
 }
 
 /// One question: its text, its choices (one, or several), and an answer of one's own at the end of the list.
-fn one(id: &str, request: &str, question: &Question, state: Option<&Asked>, direct: bool, theme: &Theme) -> El {
+fn one(app: &Atrium, id: &str, request: &str, question: &Question, state: Option<&Asked>, direct: bool) -> El {
+    let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.question;
     let picked = state.and_then(|asked| asked.chosen.get(&question.question)).map(Vec::as_slice).unwrap_or_default();
@@ -257,7 +305,14 @@ fn one(id: &str, request: &str, question: &Question, state: Option<&Asked>, dire
         button.build()
     });
     let options: Vec<El> = options.collect();
-    let own = own(id, request, question, state, theme);
+    let dictated = answer(app, id, request);
+    let mut own = own(id, request, question, state, theme);
+    if let Some(field) = &dictated {
+        // the field and the wave share the line
+        let control = row().min_w(0.0);
+        let control = if dictation::busy(app, &field.id) { control.grow(1.0).flex_basis(208.0).max_w(320.0) } else { control.shrink_by(0.0).ml(-6.0) };
+        own = own.child(control.child(dictation::control(app, field)));
+    }
     col()
         .key(format!("question-{}", question.question))
         .w_full()
@@ -268,6 +323,7 @@ fn one(id: &str, request: &str, question: &Question, state: Option<&Asked>, dire
         .children(question.multi_select.then(|| hint(said.several).mt(-4.0)))
         .children(options)
         .child(own)
+        .children(dictated.map(|field| dictation::note_under(app, &field)))
 }
 
 fn choice_row(number: usize, chosen: bool, theme: &Theme) -> El {

@@ -22,7 +22,7 @@ use rune_kit::headless;
 
 use super::lines::Kind;
 use super::{runs, session};
-use crate::screens::composer::r#box as message_box;
+use crate::screens::composer::{r#box as message_box, dictation};
 use crate::screens::shared::media::Prose;
 use crate::screens::{conversation::result, questions};
 use crate::theme::{Colors, sizes};
@@ -151,6 +151,12 @@ pub fn close(app: &mut Atrium, tx: &mut Tx) -> bool {
         app.act(tx, |desk| desk.peek(None));
     }
     was
+}
+
+/// Escape: a dictation in it is given up first, then it closes. False when there was no card.
+pub fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
+    let said = app.sessions.card.shown().and_then(|id| questions::answer(app, id));
+    said.is_some_and(|field| dictation::cancel(app, &field.id, tx)) || close(app, tx)
 }
 
 /// The pointer or the arrows left its row, or the pointer left it: it closes soon, unless something holds it.
@@ -301,7 +307,7 @@ pub fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             }
         })
         .on_escape(|app: &mut Atrium, tx: &mut Tx| {
-            close(app, tx);
+            escape(app, tx);
         })
         .focus_return("list");
     let placed = whole.anchored_rect(place, Side::Right, Align::Start, GAP).anchored_flip(false).anchored_flip_align(false).anchored_margin(EDGE).anchored_round();

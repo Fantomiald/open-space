@@ -3,15 +3,17 @@
 use atrium_core::help::platform::shortcut;
 use atrium_core::rules::dictation::{DictationModel, DictationProblem};
 use atrium_core::rules::js;
+use atrium_core::rules::shortcuts::ShortcutAction;
 use atrium_core::state::thread::dictation::elapsed_label;
 use atrium_core::words::t;
-use rune::{Color, Cursor, Cx, El, LoopSpec, Recorder, Shadow, TextStyle, Tx, canvas_with_live, col, el, row, text};
+use rune::{Color, Cursor, El, LoopSpec, Recorder, Shadow, TextStyle, Tx, canvas_with_live, col, el, row, text};
 use rune_kit::headless;
 
 use super::send::Ask;
-use super::{Ending, Field, Note, One, Step, back, install, left, pressed, pressing, recover, retry, start, stop};
+use super::{Ending, Field, Note, One, Step, back, install, laid, left, pressed, pressing, recover, retry, start, stop};
 use crate::Atrium;
 use crate::icons;
+use crate::keys::keys_of;
 use crate::kit::{Button, Tone, digits, icon_button, ring};
 use crate::theme::{Theme, sizes};
 
@@ -50,7 +52,8 @@ fn wave(one: &One, ink: Color) -> El {
 }
 
 /// The microphone. While it is held it stays under the capsule, out of sight: it is what hears it let go.
-fn microphone(field: &Field, under: bool, theme: &Theme) -> El {
+fn microphone(app: &Atrium, field: &Field, under: bool) -> El {
+    let theme = &app.look.theme;
     let (c, words) = (&theme.colors, &t().composer.composer);
     let (down, press) = (field.clone(), field.clone());
     let icon = icons::sized(icons::mic(), sizes::ICON_MD).color(c.text_muted).group_color(c.text);
@@ -58,8 +61,7 @@ fn microphone(field: &Field, under: bool, theme: &Theme) -> El {
     // the field keeps the keyboard, and its caret
     let face = ring(face.child(icon), theme).key(format!("dictate-{}", field.id)).preserve_focus_on_press(true);
     let face = face.on_pressing_change(move |app: &mut Atrium, on, tx: &mut Tx| pressing(app, &down, on, tx));
-    // the keys come with the shortcut (part "Main: dictation in every field")
-    let face = if under { face.absolute(0.0, 0.0).opacity(0.0).a11y_hidden() } else { face.help((words.dictate_hint)("").replace("  ", " ")) };
+    let face = if under { face.absolute(0.0, 0.0).opacity(0.0).a11y_hidden() } else { face.help((words.dictate_hint)(&keys_of(app, ShortcutAction::Dictate)).replace("  ", " ")) };
     headless::Button::new(face).label(words.dictate).on_press(move |app: &mut Atrium, tx: &mut Tx| pressed(app, &press, tx)).build()
 }
 
@@ -119,7 +121,7 @@ fn capsule(id: &str, one: &One, theme: &Theme) -> El {
     body.radius(sizes::RADIUS_MD).fill(c.tint_1).box_shadow(hairline(edge)).role("group").label(name).child(first).children(state).child(track).children(last)
 }
 
-pub(super) fn control(app: &Atrium, field: &Field, _: &mut Cx<Atrium>) -> El {
+pub(super) fn control(app: &Atrium, field: &Field) -> El {
     // a system Rune cannot record on has no button, as a browser without a microphone
     if !Recorder::supported() {
         return el();
@@ -127,9 +129,9 @@ pub(super) fn control(app: &Atrium, field: &Field, _: &mut Cx<Atrium>) -> El {
     let (theme, id) = (&app.look.theme, &field.id);
     let frame = row().key(frame_key(id)).items_center().min_w(0.0);
     let Some(one) = app.dictation.boxes.get(id).filter(|one| !one.idle()) else {
-        return frame.child(microphone(field, false, theme));
+        return frame.child(microphone(app, field, false));
     };
-    let frame = if one.down { frame.child(microphone(field, true, theme)) } else { frame };
+    let frame = if one.down { frame.child(microphone(app, field, true)) } else { frame };
     frame.grow(1.0).child(capsule(id, one, theme))
 }
 
@@ -219,16 +221,18 @@ fn line(app: &Atrium, id: &str, one: &One, note: Note) -> Option<Line> {
     Some(Line { icon, ink, title, detail: detail.to_owned(), role: "alert", act, share: None })
 }
 
-/// The place of what is said above a field. It is there as long as its field, also once a folded box has put its tools
+/// The place of what is said of a field, `under` it or above. It is there as long as its field, also once a folded box has put its tools
 /// away: it tells when the field leaves the screen, and when it is back.
-pub(super) fn note(app: &Atrium, id: &str) -> El {
-    let [gone, shown] = [(); 2].map(|()| id.to_owned());
+pub(super) fn note(app: &Atrium, field: &Field, under: bool) -> El {
+    let (id, gone, shown) = (&field.id, field.id.clone(), field.clone());
     let place = col().key(format!("dictation-of-{id}")).w_full();
     let place = place.on_unmount(move |app: &mut Atrium, tx: &mut Tx| left(app, &gone, tx)).on_mount(move |app: &mut Atrium, tx: &mut Tx| back(app, &shown, tx));
-    place.children(said(app, id))
+    let of = id.clone();
+    let place = place.on_layout_tx(move |app: &mut Atrium, [_, _, width, _]: [f32; 4], tx: &mut Tx| laid(app, &of, width > 0.0, tx));
+    place.children(said(app, id, under))
 }
 
-fn said(app: &Atrium, id: &str) -> Option<El> {
+fn said(app: &Atrium, id: &str, under: bool) -> Option<El> {
     let one = app.dictation.boxes.get(id)?;
     let Line { icon, ink, title, detail, role, act, share } = line(app, id, one, one.note?)?;
     let (theme, c) = (&app.look.theme, &app.look.theme.colors);
@@ -242,7 +246,8 @@ fn said(app: &Atrium, id: &str) -> Option<El> {
         }
     });
     let line = row().key(format!("dictation-note-{id}")).w_full().min_h(34.0).pl(12.0).pr(4.0).gap(8.0).items_center().role(role);
-    let line = line.border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2).child(icons::sized(icon, sizes::ICON_MD).color(ink)).child(said);
+    let line = if under { line.mt(4.0).radius(sizes::RADIUS_SM).fill(c.tint_1) } else { line.border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2) };
+    let line = line.child(icons::sized(icon, sizes::ICON_MD).color(ink)).child(said);
     let line = line.children(act.map(|button| button.small().build(theme))).child(hide.build(theme));
     let bar = share.map(|(share, name)| {
         let done = el().h_full().w_frac(share.clamp(0.0, 1.0) as f32).radius(1.0).fill(c.accent);

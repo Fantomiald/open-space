@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
 
 use atrium_core::protocol::{ClientMessage, Effort, PermissionMode};
 use atrium_core::rules::providers::{Capability, provider_can};
@@ -14,6 +15,7 @@ use rune::{Cx, El, TextEdit, Tx};
 use serde_json::json;
 
 use crate::screens::composer::r#box::{self as message_box, Attached};
+use crate::screens::composer::dictation;
 use crate::screens::menus::{AUTO, TuneChange, Tuned, Who};
 use crate::{Atrium, MAIN, Place};
 
@@ -153,6 +155,28 @@ pub fn field(app: &Atrium) -> &TextEdit {
 
 pub fn field_mut(app: &mut Atrium) -> &mut TextEdit {
     &mut app.new_session.edit
+}
+
+/// What dictation writes into: the words stay when the launcher goes.
+fn dictated() -> dictation::Field {
+    let write = |app: &mut Atrium, words: &str, caret, tx: &mut Tx| {
+        let edit = &mut app.new_session.edit;
+        // an undo away, unlike `replace_text`
+        edit.set_selection(0, edit.text.len());
+        edit.insert(words);
+        edit.set_caret(caret);
+        keep(app, tx);
+    };
+    dictation::Field {
+        id: LAUNCHER_DRAFT.to_owned(),
+        form: "launcher-box".to_owned(),
+        edit: Rc::new(|app| Some(field(app))),
+        write: Rc::new(write),
+        // its text is always there
+        keep: Rc::new(|_, _, _| {}),
+        send: Rc::new(start),
+        focus: Rc::new(|_, tx| tx.focus(FIELD, false)),
+    }
 }
 
 /// The computer picked; none: this one.

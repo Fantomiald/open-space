@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 
 use atrium_core::net::link::{Link, News, Outbox};
 use atrium_core::protocol;
-use atrium_core::state::desk::PanelView;
+use atrium_core::state::desk::{PanelView, View};
 use atrium_core::state::layout::out::OutTarget;
+use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row};
@@ -20,6 +21,8 @@ use crate::desktop::input::{Trouble, device};
 use crate::screens::composer::r#box::MessageBox;
 use crate::testing::nowhere;
 use crate::{Atrium, Panel};
+
+mod fields;
 
 const READY: &str = r#"{"state":"ready"}"#;
 const MISSING: &str = r#"{"state":"missing","total":671607441,"canInstall":true}"#;
@@ -832,8 +835,8 @@ fn the_shortcut_starts_one_and_stops_the_one_that_runs() {
     let mut desk = Desk::new();
     desk.both();
     let toggle = |desk: &mut Desk, id: &str| {
-        let (field, mut did) = (super::message(id), false);
-        desk.rt.update(|app, tx| did = super::toggle(app, &field, tx));
+        let mut did = false;
+        desk.rt.update(|app, tx| did = super::toggle(app, Some(id), tx));
         desk.pass(0.05);
         did
     };

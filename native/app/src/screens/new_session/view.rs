@@ -17,12 +17,13 @@ use rune_kit::headless::text_field::TextField;
 use super::choice::{self, Choice};
 use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
 
-use super::{FIELD, choose_machine, choose_who, insert, keep, pick_conversation, start, tune};
+use super::{FIELD, choose_machine, choose_who, dictated, insert, keep, pick_conversation, start, tune};
 use crate::icons::fibre::fibre;
 use crate::icons::marks::atrium;
 use crate::kit::shown::{kbd, skeleton_rows};
 use crate::kit::{Button, Tone, digits, icon_button, ring, switch};
 use crate::screens::composer::r#box::{self as message_box, drop_overlay};
+use crate::screens::composer::dictation;
 use crate::screens::conversation::message::quotes;
 use crate::screens::menus::{FolderMenuProps, Item, MenuItems, PersonPickerProps, folder_menu, menu_under, tune_menu, who_picker};
 use crate::screens::rail::saved_tags;
@@ -176,20 +177,25 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
     if now.team.is_none() {
         options = options.child(add_menu(theme));
     }
-    if frame.compact {
+    options = options.child(dictation::control(app, &dictated()));
+    // the wave takes the room of the others
+    let others = !dictation::busy(app, LAUNCHER_DRAFT);
+    if others && frame.compact {
         options = options.children(machine_menu(app, now)).children(folder(app, now));
     }
     let agents = app.state.teams.agents();
     let people = PersonPickerProps { agents: agents.to_vec(), teams: teams(app, now), chosen: choice::who(now), ..PersonPickerProps::default() };
-    if now.machine.is_none() && !(people.agents.is_empty() && people.teams.is_empty()) {
+    if others && now.machine.is_none() && !(people.agents.is_empty() && people.teams.is_empty()) {
         let fresh = |app: &Atrium| {
             let now = Choice::of(app);
             PersonPickerProps { agents: app.state.teams.agents().to_vec(), teams: teams(app, &now), chosen: choice::who(&now), ..PersonPickerProps::default() }
         };
         options = options.child(who_picker(app, "launcher-who", fresh, |app, who, _| choose_who(app, who)));
     }
-    let tuning = tune_menu(app, "launcher-tune", |app| Choice::of(app).tuning(), |app, tuned, _| tune(app, tuned));
-    options = options.child(el().grow(1.0)).children(tuning).child(send(now, theme));
+    if others {
+        let tuning = tune_menu(app, "launcher-tune", |app| Choice::of(app).tuning(), |app, tuned, _| tune(app, tuned));
+        options = options.child(el().grow(1.0)).children(tuning).child(send(now, theme));
+    }
 
     let line = |spread, color, inset| Shadow { x: 0.0, y: 0.0, blur: 0.0, spread, color, inset };
     let shade = Shadow { y: 16.0, blur: 40.0, ..line(-16.0, c.shade_3, false) };
@@ -201,6 +207,7 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
         .box_shadow(shade)
         .box_shadow(line(1.0, c.tint_3, true))
         .focus_within_ring(4.0, 0.0, c.tint_1)
+        .child(dictation::note(app, &dictated()))
         .children(quotes(app, LAUNCHER_DRAFT, cx))
         .children(message_box::strip(app, LAUNCHER_DRAFT))
         .child(message_box::assisted_box(LAUNCHER_DRAFT, field))

@@ -321,12 +321,13 @@ fn list(app: &Atrium, key: &str, out: bool) {
     }
 }
 
-/// A key no element took. The shortcuts are those of the main window: here, only the places' own keys and Escape.
+/// A key no element took. The shortcuts are those of the main window: here, only the places' own keys, that of the
+/// dictation and Escape.
 fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     type Hook = fn(&mut Atrium, &KeyEvent, &mut Tx) -> bool;
     let shortcuts: Hook = <Shortcuts as Place>::key;
     let taken = crate::PLACES.iter().filter(|place| !std::ptr::fn_addr_eq(place.key, shortcuts)).any(|place| (place.key)(app, event, tx));
-    taken || (event.key == Key::Escape && escape(app, tx))
+    taken || (session_of(tx.window_key()).is_some() && crate::keys::dictates(app, event, tx)) || (event.key == Key::Escape && escape(app, tx))
 }
 
 /// What Escape does to the session shown, as in the main window.

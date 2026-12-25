@@ -31,6 +31,13 @@ pub(crate) fn pass(seconds: f64) {
     CLOCK.set(CLOCK.get() + Duration::from_secs_f64(seconds));
 }
 
+/// What is written as an answer of one's own to the question at this place, of what the session asks.
+pub(crate) fn own_answer(app: &Atrium, id: &str, at: usize) -> String {
+    let asked = &app.questions.asked[id];
+    let question = &super::prompt(app, id, &asked.request).expect("a request").questions.as_ref().expect("questions")[at].question;
+    asked.other.get(question).map(|edit| edit.text.clone()).unwrap_or_default()
+}
+
 thread_local! {
     /// the session that shows, none for both
     static SHOWN: Cell<Option<&'static str>> = const { Cell::new(None) };

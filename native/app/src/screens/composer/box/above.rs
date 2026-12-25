@@ -114,8 +114,10 @@ fn above(app: &Atrium, session: &Session, folded: bool, cx: &mut Cx<Atrium>) -> 
     }
     lines.extend(origin(app, session).filter(|_| !paused && session.pending_switch.is_none()));
     lines.extend(switching(app, session));
-    lines.extend(compact_hint(app, session).filter(|_| provider_can(provider, Capability::Compact)));
-    if provider_can(provider, Capability::CacheTimer) {
+    // a word of the dictation takes their place
+    let noted = dictation::noted(app, id);
+    lines.extend(compact_hint(app, session).filter(|_| !noted && provider_can(provider, Capability::Compact)));
+    if !noted && provider_can(provider, Capability::CacheTimer) {
         let (open, toggled) = (app.message_box.drafts.get(id).is_some_and(|draft| draft.cache_open), id.clone());
         let toggle = move |app: &mut Atrium, open, _: &mut Tx| app.message_box.draft(&toggled).cache_open = open;
         let band = cache_band(&format!("cache-{id}"), session, app.message_box.now, app.state.store.preferences(), open, &app.look.theme, clock(app), toggle);
@@ -128,7 +130,7 @@ fn above(app: &Atrium, session: &Session, folded: bool, cx: &mut Cx<Atrium>) -> 
 /// What is right over the field of `id`, a session's or a pipeline's: a word of the dictation, then what leaves with the
 /// message, what it quotes and its files.
 pub fn over(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> Vec<El> {
-    let note = col().key("box-dictation").w_full().child(dictation::note(app, id, cx));
+    let note = col().key("box-dictation").w_full().child(dictation::note(app, &dictation::message(id)));
     [note].into_iter().chain(message::quotes(app, id, cx)).chain(files::strip(app, id)).collect()
 }
 

@@ -11,6 +11,7 @@ use atrium_core::protocol::{PermissionDecision, PermissionPrompt, Session};
 use atrium_core::state::{Change, desk, store};
 use rune::{Cx, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, text};
 
+use crate::screens::composer::dictation::Field;
 use crate::theme::sizes;
 use crate::{Atrium, Panel, Place};
 
@@ -119,6 +120,12 @@ pub fn in_card(app: &Atrium, session: &Session) -> Option<El> {
     Some(col().key(format!("request-{}", prompt.request_id)).w_full().on_mount(shown).child(asked))
 }
 
+/// The answer of one's own to the question this session shows, for dictation.
+pub fn answer(app: &Atrium, id: &str) -> Option<Field> {
+    let prompt = session(app, id)?.permissions.first()?;
+    choices::answer(app, id, &prompt.request_id)
+}
+
 fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
@@ -173,7 +180,8 @@ fn arrived(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
     let Some(prompt) = prompt(app, id, request) else { return };
     let rows = KeyRows::asked(prompt);
     if asked(app, id, request).is_none() {
-        app.questions.asked.insert(id.to_owned(), Asked { request: request.to_owned(), ..Asked::default() });
+        let other = prompt.questions.iter().flatten().map(|question| (question.question.clone(), TextEdit::default())).collect();
+        app.questions.asked.insert(id.to_owned(), Asked { request: request.to_owned(), other, ..Asked::default() });
         app.questions.rows.remove(&keys::place(id));
         if let Some(rows) = rows {
             app.questions.rows.insert(keys::place(id), rows);
