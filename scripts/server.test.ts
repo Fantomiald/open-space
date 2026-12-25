@@ -223,7 +223,10 @@ test('contract/ is run on the Node its MCP tests need, 22.21 or later', () => {
   assert.deepEqual(['22.18.0', '22.20.9', '22.21.0', '24.0.0', '25.1.0'].map(runsContract), [false, false, true, true, true]);
 });
 
-test('contract says so without Rust, fails in CI, and runs nothing on a build that failed', unix, (t) => {
+// a Node too old for contract/ leaves it out before it looks for cargo
+const contractRuns = { skip: unix.skip || !runsContract(process.versions.node) };
+
+test('contract says so without Rust, fails in CI, and runs nothing on a build that failed', contractRuns, (t) => {
   assert.equal(run('contract', folderWith(t)).status, 0);
   assert.equal(run('contract', folderWith(t), { CI: 'true' }).status, 1);
   assert.equal(run('contract', folderWith(t, 'exit 101')).status, 101);

@@ -1,0 +1,2 @@
+# compared byte for byte by contract/samples.test.ts: no CRLF on a Windows checkout
+contract/samples/** text eol=lf

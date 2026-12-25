@@ -167,10 +167,11 @@ async function start(args: string[]): Promise<number> {
   const program = buildHere('release');
   if (program === null) console.error(`${NO_RUST}: the server cannot be built.`);
   if (typeof program !== 'string') return program ?? 1;
+  // set before the server says anything: a signal that comes as it starts must not end this process alone
+  for (const signal of SIGNALS) process.on(signal, () => { if (process.platform !== 'win32') server.kill(signal); });
   const server = spawn(program, args, { stdio: 'inherit' });
   // asked to end, the server is asked too, and waited for while it saves its sessions. Windows has no such signal to
   // pass on: Ctrl+C reaches both
-  for (const signal of SIGNALS) process.on(signal, () => { if (process.platform !== 'win32') server.kill(signal); });
   const [code] = await once(server, 'exit') as [number | null];
   return code ?? 1;
 }
