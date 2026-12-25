@@ -466,7 +466,7 @@ test('the accounts and their keys', OFFLINE, async (t) => {
 });
 
 test('the mods, their variables and what their pages saved', OFFLINE, async (t) => {
-  const { server, page, hello, given, text, json, was, isMode, written, stop } = await office(t);
+  const { server, page, hello, given, at, text, json, was, isMode, written, stop } = await office(t);
   assert.deepEqual(hello.mods?.map(({ id, name, description, envSet, unread }) => ({ id, name, description, envSet, unread })), [
     { id: 'notes', name: 'Notes', description: 'A list of things', envSet: ['NOTES_KEY'], unread: true },
     { id: 'spare', name: 'Spare', description: '', envSet: ['SPARE_KEY'], unread: false },
@@ -486,14 +486,17 @@ test('the mods, their variables and what their pages saved', OFFLINE, async (t) 
   await page.wait('mods', { mods: { 0: { unread: false } } });
   const emptied = await ask(page, { t: 'deleteMod', id: 'spare' }, 'mods');
   assert.deepEqual(emptied.mods.map((mod) => mod.id), ['notes']);
-  await written('mods-trashed.json', 'spare');
+  // Windows: the Recycle Bin, which cannot tell when it is emptied: nothing is recorded and the variables go at once
+  if (WINDOWS) await until('the variables of spare to go', 10, () => !text('mods-env.json').includes('spare'));
+  else await written('mods-trashed.json', 'spare');
   await stop();
 
   assert.deepEqual(json('mods/notes/mod.json'), { ...was('mods/notes/mod.json'), name: 'Lists', description: 'Two lists', refresh: 0, refreshTrigger: null });
   isMode('mods/notes/mod.json', ...READABLE_OR_PRIVATE);
   // a variable left empty keeps its value; those of a mod that is neither there nor in the Trash are forgotten
   // those of a mod in the Trash stay, for it may be put back
-  assert.deepEqual(json('mods-env.json'), { notes: { NOTES_KEY: 'made-up-notes-key', SECOND_KEY: 'made-up-second-key' }, oldmod: { OLD_KEY: 'made-up-old-key' }, spare: { SPARE_KEY: 'made-up-spare-key' } });
+  const stay = WINDOWS ? {} : { spare: { SPARE_KEY: 'made-up-spare-key' } };
+  assert.deepEqual(json('mods-env.json'), { notes: { NOTES_KEY: 'made-up-notes-key', SECOND_KEY: 'made-up-second-key' }, oldmod: { OLD_KEY: 'made-up-old-key' }, ...stay });
   isMode('mods-env.json', '600');
   assert.deepEqual(json('mods/notes/.store/done.json'), ['stamps']);
   assert.equal(text('mods/notes/.store/list.json'), given.get('mods/notes/.store/list.json'));
@@ -502,9 +505,11 @@ test('the mods, their variables and what their pages saved', OFFLINE, async (t) 
   assert.ok(seen.notes > 1);
   isMode('mods-seen.json', ...READABLE_OR_PRIVATE);
   const spare = path.join(server.home, '.Trash', 'spare');
-  assert.deepEqual(json('mods-trashed.json'), { ...was('mods-trashed.json'), spare: { name: 'Spare', path: spare } });
+  const recorded = WINDOWS ? {} : { spare: { name: 'Spare', path: spare } };
+  assert.deepEqual(json('mods-trashed.json'), { ...was('mods-trashed.json'), ...recorded });
   isMode('mods-trashed.json', ...READABLE_OR_PRIVATE);
-  assert.ok(existsSync(path.join(spare, 'mod.json')));
+  assert.ok(!existsSync(at('mods/spare')));
+  if (!WINDOWS) assert.ok(existsSync(path.join(spare, 'mod.json')));
 });
 
 test('what was spent, what the agents offer, and when the user was last there', OFFLINE, async (t) => {
