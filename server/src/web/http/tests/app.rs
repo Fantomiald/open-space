@@ -80,7 +80,7 @@ fn filled(options: &mut Options, base: &Path, ports: [u16; 3]) {
             Ok(format!("{} ({locale})", String::from_utf8_lossy(&bytes)))
         })
     }));
-    options.dictation = Some(Rc::new(Heard::default()));
+    options.dictation = Some(Rc::new(Heard));
     options.mods = Some(Rc::new(Ventes { kit: base.join("mod-kit"), folder: base.join("mods/ventes"), port: ports[2] }));
 }
 
@@ -442,7 +442,6 @@ thread_local! {
 }
 
 /// A dictation that says what was asked of it, and hears the bytes it is given.
-#[derive(Default)]
 struct Heard;
 
 impl Dictates for Heard {

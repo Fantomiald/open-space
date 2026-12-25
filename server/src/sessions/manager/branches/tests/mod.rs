@@ -65,7 +65,7 @@ impl ManagerDeps for Deps {
         self.choices.borrow().clone()
     }
     fn run_shell(&self) -> Option<Rc<dyn ShellRunner>> {
-        let env = [("PATH", "/usr/bin:/bin"), ("SHELL", "/bin/sh")].map(|(name, value)| (name.to_owned(), value.to_owned().into()));
+        let env = [("PATH", "/usr/bin:/bin"), ("SHELL", "/bin/sh")].map(|(name, value)| (name.to_owned(), value.to_owned()));
         Some(Rc::new(Shell::new(env.into_iter().collect())))
     }
     fn before_worktree_removal(&self, session_id: &str) {

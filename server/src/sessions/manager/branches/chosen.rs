@@ -41,8 +41,8 @@ impl SessionManager {
         if command.is_empty() || !root.exists() {
             return None;
         }
-        let said = |path: &Path| path.to_string_lossy().into_owned().into();
-        let env = [("ATRIUM_MAIN_ROOT", said(main_root)), ("ATRIUM_WORKTREE", said(root)), ("ATRIUM_BRANCH", branch.to_owned().into())];
+        let said = |path: &Path| path.to_string_lossy().into_owned();
+        let env = [("ATRIUM_MAIN_ROOT", said(main_root)), ("ATRIUM_WORKTREE", said(root)), ("ATRIUM_BRANCH", branch.to_owned())];
         let timeout = Some(if which == Script::Setup { SETUP_LIMIT } else { ARCHIVE_LIMIT });
         let options = ShellOptions { input: None, timeout, env: env.into_iter().map(|(name, value)| (name.to_owned(), value)).collect() };
         let result = runner.run(&command, root, Vec::new(), Some(options)).await;

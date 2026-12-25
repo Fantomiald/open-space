@@ -728,6 +728,17 @@
       }
      },
      "maxLive": 20,
+     "notifyAsks": true,
+     "notifyDone": true,
+     "notifyErrors": true,
+     "keepAwake": true,
+     "sendKey": "enter",
+     "threadSize": "medium",
+     "threadWidth": "full",
+     "gitModel": "haiku",
+     "gitDraft": false,
+     "branchPrefix": "os/",
+     "cleanWorktreesDays": 0,
      "places": {
       "max": 20,
       "forRuns": 18,
@@ -1879,10 +1890,43 @@
    "Give `url`, the pull request’s address."
   ],
   "install_mod: good, the catalogue": [
-   []
+   {
+    "indented": [
+     {
+      "entry": "costs",
+      "name": "Costs",
+      "description": "What your sessions cost, your limits and your monthly budget",
+      "installed": []
+     },
+     {
+      "entry": "jira",
+      "name": "Jira",
+      "description": "Your Jira issues by status: drag them, assign them, comment on them, create new ones",
+      "installed": []
+     },
+     {
+      "entry": "kanban",
+      "name": "Kanban",
+      "description": "Your tasks by status, with labels, due dates and subtasks",
+      "installed": []
+     },
+     {
+      "entry": "linear",
+      "name": "Linear",
+      "description": "Your Linear issues by status: drag them, assign them, comment on them, create new ones",
+      "installed": []
+     },
+     {
+      "entry": "sentry",
+      "name": "Sentry",
+      "description": "Your Sentry errors: resolve them, assign them, fix them",
+      "installed": []
+     }
+    ]
+   }
   ],
   "install_mod: refused": [
-   "No mod \"nope\" in the catalogue. The catalogue: ."
+   "No mod \"nope\" in the catalogue. The catalogue: costs, jira, kanban, linear, sentry."
   ],
   "read_mod: good": [
    {
