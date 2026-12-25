@@ -1,6 +1,8 @@
 //! What is not drawing: the wire to the server, what the server said, and the logic of each place. No user
 //! interface here.
 
+#[doc(hidden)]
+pub mod ahead;
 pub mod help;
 pub mod net;
 pub mod protocol;
