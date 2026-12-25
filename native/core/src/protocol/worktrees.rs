@@ -142,6 +142,8 @@ pub struct PullRequestLink {
     pub review: ReviewState,
     pub head_sha: Option<String>,
     pub changes_at: Option<String>,
+    /// it conflicts with its base; none: not known
+    pub conflicts: Option<bool>,
     pub watched: bool,
     pub checked_at: f64,
 }

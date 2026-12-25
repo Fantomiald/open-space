@@ -62,6 +62,19 @@ pub enum Message {
         #[serde(default, deserialize_with = "or_default")]
         browser_available: bool,
         #[serde(default, deserialize_with = "or_default")]
+        simulators: Option<BTreeMap<String, SimulatorState>>,
+        #[serde(default, deserialize_with = "or_default")]
+        simulator_apps: Option<BTreeMap<String, SimulatorApp>>,
+        #[serde(default, deserialize_with = "or_default")]
+        simulator_support: Option<SimulatorSupport>,
+        #[serde(default, deserialize_with = "or_default")]
+        android_support: Option<AndroidSupport>,
+        /// the sessions' folders that hold an iOS app
+        #[serde(default, deserialize_with = "or_default")]
+        ios_folders: Option<Vec<String>>,
+        #[serde(default, deserialize_with = "or_default")]
+        mod_catalog: Option<Vec<CatalogMod>>,
+        #[serde(default, deserialize_with = "or_default")]
         machines: Option<Vec<Machine>>,
         /// none from a server older than the mods
         #[serde(default, deserialize_with = "those_read")]
@@ -412,6 +425,8 @@ pub enum Message {
         text: String,
         r#ref: Option<String>,
         machine: Option<String>,
+        /// what was typed for a session of a machine and did not reach it: back in its field
+        back: Option<Vec<TypedText>>,
     },
     Logs {
         #[serde(default)]
@@ -449,8 +464,125 @@ pub enum Message {
         #[serde(default)]
         waiting: Vec<PlaceWait>,
     },
+    /// this window's own link to a machine dropped: nothing passes until the next snapshot
+    MachineCut {
+        id: String,
+    },
+    Tools {
+        #[serde(default)]
+        state: ToolsState,
+    },
+    Git {
+        session_id: String,
+        #[serde(default)]
+        state: GitState,
+    },
+    /// something changed in the session's repositories: what shows them asks again
+    GitStale {
+        session_id: String,
+    },
+    GitFiles {
+        session_id: String,
+        root: String,
+        range: GitRange,
+        #[serde(default)]
+        files: Vec<GitFile>,
+    },
+    GitDone {
+        id: String,
+        outcome: GitOutcome,
+    },
+    Pr {
+        session_id: String,
+        url: String,
+        detail: Option<Box<PrDetail>>,
+        #[serde(default)]
+        pilot: Box<PrPilot>,
+        error: Option<String>,
+    },
+    PrFiles {
+        session_id: String,
+        url: String,
+        #[serde(default)]
+        files: Vec<GitFile>,
+        error: Option<String>,
+    },
+    ModAnswer {
+        call: String,
+        answer: ModAnswer,
+    },
+    /// what going back before a message would take out; `files` none: they cannot come back, `why` says it
+    RewindPreview {
+        session_id: String,
+        before: u64,
+        #[serde(default)]
+        exchanges: u64,
+        files: Option<Vec<String>>,
+        why: Option<String>,
+    },
+    Simulator {
+        session_id: String,
+        /// none: it has none any more
+        simulator: Option<Box<SimulatorState>>,
+    },
+    SimulatorDevices {
+        #[serde(default)]
+        devices: Vec<SimulatorDevice>,
+    },
+    SimulatorElements {
+        session_id: String,
+        udid: String,
+        /// none: iOS does not tell
+        elements: Option<Vec<ScreenElement>>,
+    },
+    SimulatorSupport {
+        support: SimulatorSupport,
+    },
+    AndroidSupport {
+        support: AndroidSupport,
+    },
+    SimulatorApp {
+        session_id: String,
+        /// none: the session is over
+        app: Option<Box<SimulatorApp>>,
+    },
+    SimulatorSettings {
+        session_id: String,
+        #[serde(default)]
+        settings: SimulatorSettings,
+    },
+    SimulatorLog {
+        session_id: String,
+        #[serde(default)]
+        entries: Vec<AppLog>,
+        /// they replace those the window has
+        #[serde(default)]
+        cleared: bool,
+    },
+    InstalledApps {
+        session_id: String,
+        #[serde(default)]
+        apps: Vec<InstalledApp>,
+    },
+    IosFolders {
+        #[serde(default)]
+        folders: Vec<String>,
+    },
+    /// the apps of the Mac agreed to for good
+    ComputerApps {
+        #[serde(default)]
+        apps: Vec<ComputerApp>,
+    },
     #[serde(other)]
     Unknown,
+}
+
+/// What was typed for a session, given back.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TypedText {
+    pub session_id: String,
+    pub text: Secret,
 }
 
 /// From when to when the user was away.

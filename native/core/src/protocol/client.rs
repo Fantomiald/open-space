@@ -642,4 +642,159 @@ pub enum ClientMessage {
     TerminalClose {
         terminal_id: String,
     },
+    /// the Tools page is opened; `again`: even the servers just read; `list`: only which there are
+    Tools {
+        #[serde(default, skip_serializing_if = "is_false")]
+        again: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        list: bool,
+    },
+    /// signs in to a tool of the catalogue: a new connection each time
+    AddTool {
+        tool: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        account: Option<String>,
+    },
+    AddServer {
+        name: String,
+        url: Secret,
+    },
+    Connection {
+        id: String,
+        r#do: ConnectionDo,
+    },
+    NameConnection {
+        id: String,
+        label: String,
+    },
+    RemoveServer {
+        name: String,
+    },
+    ServerLogin {
+        name: String,
+        account: String,
+    },
+    ServerLoginCancel {
+        name: String,
+        account: String,
+    },
+    ServerLogout {
+        name: String,
+        account: String,
+    },
+    Unread {
+        session_id: String,
+    },
+    /// a new session that goes on from this one's conversation before the message `before` (none: as it is now)
+    Fork {
+        session_id: String,
+        before: Option<u64>,
+    },
+    PreviewRewind {
+        session_id: String,
+        before: u64,
+    },
+    Rewind {
+        session_id: String,
+        before: u64,
+        files: bool,
+    },
+    UndoRewind {
+        session_id: String,
+    },
+    /// asks the last message again; the answer before stays as another version
+    Retry {
+        session_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
+    ShowVersion {
+        session_id: String,
+        version: u64,
+    },
+    Git {
+        session_id: String,
+    },
+    GitFiles {
+        session_id: String,
+        root: String,
+        range: GitRange,
+    },
+    /// `id` comes back in `gitDone`
+    GitAct {
+        session_id: String,
+        id: String,
+        action: GitAction,
+    },
+    /// a linked pull request read in detail; `known`: what is known is enough if recent
+    Pr {
+        session_id: String,
+        url: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        known: bool,
+    },
+    PrFiles {
+        session_id: String,
+        url: String,
+    },
+    PrAct {
+        session_id: String,
+        url: String,
+        id: String,
+        action: PrAction,
+    },
+    /// `another`: one more copy, for another account
+    InstallMod {
+        entry: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        another: bool,
+    },
+    UpdateMod {
+        id: String,
+    },
+    /// with the variables it asked for, or with a connection of the Tools page
+    ConnectMod {
+        id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        env: Option<Vec<ModEnvValue>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        connection: Option<String>,
+    },
+    DisconnectMod {
+        id: String,
+    },
+    ModCall {
+        id: String,
+        call: String,
+        operation: String,
+        args: Secret<serde_json::Value>,
+    },
+    LinkTriggerKeys {
+        id: String,
+        keys: Vec<String>,
+    },
+    /// `all`: every device of the session
+    Simulator {
+        session_id: String,
+        action: SimulatorAction,
+        #[serde(default, skip_serializing_if = "is_false")]
+        all: bool,
+    },
+    SimulatorInput {
+        session_id: String,
+        input: SimulatorInput,
+        #[serde(default, skip_serializing_if = "is_false")]
+        all: bool,
+    },
+    SimulatorApp {
+        session_id: String,
+        action: SimulatorAppAction,
+    },
+    SimulatorSettings {
+        session_id: String,
+        action: SimulatorSettingsAction,
+    },
+    ComputerForget {
+        bundle_id: String,
+    },
 }

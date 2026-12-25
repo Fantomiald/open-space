@@ -1,9 +1,15 @@
 // What the native window says (native/core/src/protocol/samples/client.jsonl, which its Rust types read and write back
-// as it is) is taken by the server: no message refused, and none of its fields dropped.
+// as it is) is taken by the server of the commit the window is ahead on: no message refused, and none of its fields
+// dropped.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
-import { parseClientMessage } from '../../server/messages.ts';
+import { pathToFileURL } from 'node:url';
+import type { parseClientMessage as Parse } from '../../server/messages.ts';
+import { ahead } from './ahead.ts';
+
+const { parseClientMessage } = (await import(pathToFileURL(path.join(ahead(), 'server', 'messages.ts')).href)) as { parseClientMessage: typeof Parse };
 
 const samples = readFileSync(new URL('../core/src/protocol/samples/client.jsonl', import.meta.url), 'utf8').trim().split('\n');
 

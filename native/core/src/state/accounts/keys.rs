@@ -15,7 +15,8 @@ pub fn sort_keys(keys: &[StoredKey]) -> Vec<StoredKey> {
         KeyScope::Trigger => 2,
         KeyScope::Mod => 3,
         KeyScope::Account => 4,
-        KeyScope::Other(_) => 5,
+        KeyScope::Tool => 5,
+        KeyScope::Other(_) => 6,
     };
     let owner = |key: &StoredKey| key.owner.clone().unwrap_or_default();
     let mut sorted = keys.to_vec();

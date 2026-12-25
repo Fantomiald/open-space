@@ -116,6 +116,8 @@ fn save(app: &mut Atrium, tx: &mut Tx) {
         name,
         description: js::trim(&form.description.text).to_owned(),
         icon: ModIcon::from(form.icon.as_str()),
+        // left out: the server keeps the logo it has
+        logo: None,
         refresh: form.refresh,
         refresh_trigger: form.trigger.clone(),
         // a variable asked for but left empty, never given: nothing to keep

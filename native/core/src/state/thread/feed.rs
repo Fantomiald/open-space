@@ -375,7 +375,7 @@ impl Feed {
                 self.turn_first = 0;
                 Some(added)
             }
-            Event::Files { who, caption, files, generated } => {
+            Event::Files { who, caption, files, generated, .. } => {
                 let run = generated.as_ref().and_then(|generated| generated.run.as_ref()).and_then(|run| self.subagents.get(run)).copied();
                 if let (Some(at), Some(generated)) = (run, generated)
                     && let Kind::Subagent(card) = &mut self.items[at].kind
@@ -430,6 +430,8 @@ impl Feed {
                 Some(self.add(id, at, Kind::Notice(Notice::Said(reason.clone()))))
             }
             Event::State { .. } | Event::Init { .. } | Event::Think { .. } | Event::Other => None,
+            // drawn with the screen of checkpoints, rewind and fork
+            Event::Checkpoint { .. } | Event::Cut { .. } | Event::Uncut { .. } | Event::Forked { .. } => None,
         }
     }
 

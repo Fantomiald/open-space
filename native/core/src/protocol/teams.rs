@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Effort, Language, Manual, PermissionMode, Script, ScriptOutcome, SentFile, SpawnedPolicy, TriggerRestrict, WorkerCli};
+use super::{Effort, GeneratedPicture, Language, Manual, PermissionMode, ResultInfo, Script, ScriptOutcome, SentFile, SpawnedPolicy, TriggerRestrict, UploadedFile, WorkerCli};
 
 words!(KoPolicy { Halt = "halt", Lead = "lead", Continue = "continue" });
 words!(PullRequestEvent { Opened = "opened", ChecksPassed = "checksPassed", Approved = "approved", Merged = "merged" });
@@ -201,6 +201,8 @@ pub struct TeamRunMember {
     pub return_to: Option<String>,
     pub takes_back: Option<Vec<String>>,
     pub blocked: Option<Vec<String>>,
+    /// the same lines as when its turn before ended: the user already saw them
+    pub blocked_again: Option<bool>,
     pub verdict: Option<Verdict>,
     pub reason: Option<String>,
     pub ready_at: Option<f64>,
@@ -220,6 +222,23 @@ pub struct TeamPost {
     pub text: Option<String>,
     pub members: Option<Vec<String>>,
     pub files: Option<Vec<SentFile>>,
+    /// the result card a member showed, with `files`
+    pub result: Option<ResultInfo>,
+    pub generated: Option<GeneratedPicture>,
+    pub page: Option<PostPage>,
+    pub images: Option<Vec<String>>,
+    pub uploads: Option<Vec<UploadedFile>>,
+    pub cut: bool,
+}
+
+/// A page a member published.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PostPage {
+    pub title: String,
+    pub url: String,
+    pub stored: Option<String>,
+    pub bundle: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

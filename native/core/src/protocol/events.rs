@@ -3,11 +3,15 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{FileDiff, GeneratedPicture, KeysCard, Question, SentFile, SessionState, ToolOutput, UploadedFile, WorkerCli};
+use super::{FileDiff, GeneratedPicture, KeysCard, Question, ResultInfo, SentFile, SessionState, ToolOutput, UploadedFile, WorkerCli};
 
 words!(PlanStatus { Pending = "pending", InProgress = "in_progress", Completed = "completed" });
 words!(ImageFailureCause { Limit = "limit", SignedOut = "signedOut", NoImage = "noImage", Error = "error" });
 words!(BranchNews { Moved = "moved", Merged = "merged", Discarded = "discarded", Kept = "kept", Cleaned = "cleaned" });
+words!(
+    /// Why events are out of the thread.
+    CutReason { Rewind = "rewind", Retry = "retry", Version = "version" }
+);
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -202,6 +206,7 @@ pub enum Event {
         #[serde(default)]
         files: Vec<SentFile>,
         generated: Option<GeneratedPicture>,
+        result: Option<Box<ResultInfo>>,
     },
     Artifact {
         #[serde(default)]
@@ -240,6 +245,40 @@ pub enum Event {
         #[serde(default)]
         state: SessionState,
         reason: Option<String>,
+    },
+    /// what its repository held at the end of turn `turn`, kept as checkpoint `n`; with `undo`, the files were brought
+    /// back to the end of turn `undo`
+    Checkpoint {
+        #[serde(default)]
+        n: u64,
+        #[serde(default)]
+        turn: u64,
+        #[serde(default)]
+        files: u64,
+        undo: Option<u64>,
+    },
+    /// the events `from` to `to` are out of the thread, kept in the log
+    Cut {
+        #[serde(default)]
+        why: CutReason,
+        #[serde(default)]
+        from: u64,
+        #[serde(default)]
+        to: u64,
+        exchanges: Option<u64>,
+        files: Option<u64>,
+    },
+    /// the cut `of` no longer holds
+    Uncut {
+        #[serde(default)]
+        of: u64,
+    },
+    /// a new session that goes on from a message of the session `from`
+    Forked {
+        #[serde(default)]
+        from: String,
+        #[serde(default)]
+        name: String,
     },
     #[serde(other)]
     Other,

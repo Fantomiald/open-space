@@ -71,6 +71,43 @@ pub struct ToolOutput {
     pub total: u64,
     pub read: bool,
     pub image: Option<String>,
+    /// its last lines, when `lines` stops before them
+    pub end: Option<Vec<String>>,
+    /// what a test runner counted
+    pub tests: Option<TestCount>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TestCount {
+    pub passed: u64,
+    pub failed: u64,
+}
+
+words!(
+    /// Read from the session's own commands, never from what the agent says.
+    CheckStatus { Passed = "passed", Failed = "failed", Stale = "stale", Unseen = "unseen" }
+);
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ResultCheck {
+    pub command: String,
+    /// what it checks, in the agent's words
+    pub label: Option<String>,
+    pub status: CheckStatus,
+    pub output: Option<ToolOutput>,
+    /// it failed earlier in the session, and passes now
+    pub fixed: bool,
+}
+
+/// A result card: `labels` name its files, in their order.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ResultInfo {
+    pub title: String,
+    pub labels: Vec<String>,
+    pub checks: Vec<ResultCheck>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

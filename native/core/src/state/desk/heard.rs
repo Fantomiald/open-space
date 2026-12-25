@@ -93,7 +93,7 @@ impl Click<'_> {
                     self.changed(Change::Dialogs);
                 }
             }
-            Message::Toast { kind, text, r#ref, machine } => {
+            Message::Toast { kind, text, r#ref, machine, .. } => {
                 let kind = if *kind == LogLevel::Error { ToastKind::Error } else { ToastKind::Info };
                 self.server_toast(kind, text, r#ref.as_deref(), machine.as_deref());
             }

@@ -6,9 +6,12 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use super::{ClientMessage, Message, SessionState, parse};
+use crate::ahead::page;
 
-const PROTOCOL: &str = include_str!("../../../../shared/protocol.ts");
-const MACHINES: &str = include_str!("../../../../shared/machines.ts");
+/// `shared/protocol.ts` of the commit of main the window is ahead on.
+fn protocol_ts() -> String {
+    page("shared/protocol.ts")
+}
 
 /// What this window never says nor hears, and why.
 const IGNORED: &[(&str, &str)] = &[
@@ -121,7 +124,7 @@ fn names(sources: &[String], name: &str, found: &mut BTreeSet<String>) {
 }
 
 fn union(protocol: &str, name: &str) -> BTreeSet<String> {
-    let sources = [code(protocol), code(MACHINES)];
+    let sources = [code(protocol), code(&page("shared/machines.ts"))];
     let mut found = BTreeSet::new();
     names(&sources, name, &mut found);
     found
@@ -142,10 +145,11 @@ fn missing(protocol: &str) -> Vec<String> {
 
 #[test]
 fn every_message_of_the_two_unions_is_here_or_ignored_with_a_reason() {
-    assert_eq!(missing(PROTOCOL), Vec::<String>::new());
+    let protocol = protocol_ts();
+    assert_eq!(missing(&protocol), Vec::<String>::new());
     // the reading of the file finds them
-    let (heard, said) = (union(PROTOCOL, "ServerMessage"), union(PROTOCOL, "ClientMessage"));
-    assert!(heard.len() > 60 && said.len() > 140, "{} heard, {} said", heard.len(), said.len());
+    let (heard, said) = (union(&protocol, "ServerMessage"), union(&protocol, "ClientMessage"));
+    assert!(heard.len() > 80 && said.len() > 180, "{} heard, {} said", heard.len(), said.len());
     for name in ["hello", "machine", "tune"] {
         assert!(heard.contains(name) || said.contains(name), "{name}");
     }
@@ -153,9 +157,10 @@ fn every_message_of_the_two_unions_is_here_or_ignored_with_a_reason() {
 
 #[test]
 fn a_message_added_to_the_protocol_is_named() {
-    let heard = PROTOCOL.replacen("  | MachineSnapshot\n", "  | MachineSnapshot\n  | { t: 'madeUp'; word: string }\n", 1);
+    let protocol = protocol_ts();
+    let heard = protocol.replacen("  | MachineSnapshot\n", "  | MachineSnapshot\n  | { t: 'madeUp'; word: string }\n", 1);
     assert_eq!(missing(&heard), ["madeUp"]);
-    let said = PROTOCOL.replacen("  | { t: 'interrupt'; sessionId: string }\n", "  | { t: 'interrupt'; sessionId: string }\n  | { t: 'madeUpToo' }\n", 1);
+    let said = protocol.replacen("  | { t: 'interrupt'; sessionId: string }\n", "  | { t: 'interrupt'; sessionId: string }\n  | { t: 'madeUpToo' }\n", 1);
     assert_eq!(missing(&said), ["madeUpToo"]);
 }
 
@@ -216,7 +221,7 @@ fn every_message_of_a_server_is_read_whole() {
         lost(&said, &serde_json::to_value(&read).expect("written"), &name, &mut wrong);
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    let unsampled: Vec<String> = union(PROTOCOL, "ServerMessage").into_iter().filter(|name| !ignored(name) && !seen.contains(name)).collect();
+    let unsampled: Vec<String> = union(&protocol_ts(), "ServerMessage").into_iter().filter(|name| !ignored(name) && !seen.contains(name)).collect();
     assert_eq!(unsampled, Vec::<String>::new(), "a sample is wanted in protocol/samples");
 }
 
@@ -233,7 +238,7 @@ fn what_is_said_is_written_as_the_page_writes_it() {
         lost(&written, &said, "", &mut wrong);
         assert!(wrong.is_empty() && keys(&said) == keys(&written), "{said}\n{written}\n{wrong:?}");
     }
-    let unsampled: Vec<String> = union(PROTOCOL, "ClientMessage").into_iter().filter(|name| !ignored(name) && !seen.contains(name)).collect();
+    let unsampled: Vec<String> = union(&protocol_ts(), "ClientMessage").into_iter().filter(|name| !ignored(name) && !seen.contains(name)).collect();
     assert_eq!(unsampled, Vec::<String>::new(), "a sample is wanted in protocol/samples/client.jsonl");
 }
 
@@ -306,6 +311,12 @@ fn no_key_is_printed() {
         json!({ "t": "browserInput", "sessionId": "a", "lane": 0, "input": { "kind": "text", "text": KEY } }),
         json!({ "t": "browserInput", "sessionId": "a", "lane": 0, "input": { "kind": "key", "type": "keyDown", "key": KEY, "code": KEY, "modifiers": 0 } }),
         json!({ "t": "preferences", "preferences": { "agents": [{ "id": "custom", "name": "C", "command": format!("agent --token {KEY}"), "on": true, "model": "" }] } }),
+        json!({ "t": "addServer", "name": "mine", "url": format!("https://mcp.example.com/mcp?key={KEY}") }),
+        json!({ "t": "connectMod", "id": "m", "env": [{ "name": "TOKEN", "value": KEY }] }),
+        json!({ "t": "modCall", "id": "m", "call": "c", "operation": "o", "args": { "token": KEY } }),
+        json!({ "t": "simulatorInput", "sessionId": "a", "input": { "kind": "text", "text": KEY } }),
+        json!({ "t": "simulatorSettings", "sessionId": "a", "action": { "kind": "open", "url": format!("app://x?key={KEY}") } }),
+        json!({ "t": "simulatorSettings", "sessionId": "a", "action": { "kind": "notify", "bundleId": "a.b", "payload": KEY } }),
     ];
     for message in said {
         let read: ClientMessage = serde_json::from_value(message.clone()).unwrap_or_else(|error| panic!("{message}: {error}"));
@@ -323,6 +334,12 @@ fn no_key_is_printed() {
         json!({ "t": "devices", "state": { "pairing": { "url": format!("https://box.example.ts.net/link#id.{KEY}"), "request": { "id": "r", "code": KEY } } } }),
         json!({ "t": "machines", "machines": [], "linking": { "code": KEY } }),
         json!({ "t": "triggers", "state": { "messengers": [{ "id": "b", "linkCode": KEY }] } }),
+        json!({ "t": "toast", "kind": "error", "text": "not sent", "back": [{ "sessionId": "a", "text": KEY }] }),
+        json!({ "t": "tools", "state": { "connected": [{ "name": "x", "connections": [{ "id": "c", "waiting": { "link": format!("https://example.com/?state={KEY}") } }] }] } }),
+        json!({ "t": "modAnswer", "call": "c", "answer": { "ok": true, "value": { "token": KEY } } }),
+        json!({ "t": "simulatorLog", "sessionId": "a", "entries": [{ "n": 1, "text": KEY }] }),
+        json!({ "t": "simulatorElements", "sessionId": "a", "udid": "u", "elements": [{ "value": KEY }] }),
+        json!({ "t": "computer", "sessionId": "a", "computer": { "card": { "asked": { "kind": "type", "text": KEY } } } }),
     ];
     for message in heard {
         let read = parse(&message.to_string()).unwrap_or_else(|| panic!("{message}"));

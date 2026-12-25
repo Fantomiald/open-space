@@ -25,6 +25,7 @@ pub struct ClaudeAccount {
     pub org_id: Option<String>,
     pub plan: Option<String>,
     pub via: Option<String>,
+    pub signed_in_until: Option<String>,
     pub busy: Option<LoginStep>,
     pub failed: Option<String>,
 }
@@ -53,6 +54,8 @@ pub struct AccountApi {
 pub struct AccountInfo {
     #[serde(flatten)]
     pub claude: ClaudeAccount,
+    /// signed in as far as Claude Code knows, but Claude refused it
+    pub expired: bool,
     pub id: String,
     pub name: String,
     pub quota: Option<Quota>,
@@ -61,6 +64,12 @@ pub struct AccountInfo {
     pub uncounted: Option<Vec<String>>,
     pub pinned_email: Option<String>,
     pub color: Option<AccountColor>,
+}
+
+impl AccountInfo {
+    pub fn needs_sign_in(&self) -> bool {
+        !self.claude.logged_in || self.expired
+    }
 }
 
 /// Where the Mac app is with a new version.

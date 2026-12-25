@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{AccountsBrowser, Effort, Messenger, PermissionMode, Secret, WorkerCli, is_false};
+use super::{AccountsBrowser, Effort, KeyLink, Messenger, PermissionMode, Secret, WorkerCli, is_false};
 
 words!(TriggerKind { Cron = "cron", Webhook = "webhook" });
 words!(SpawnedPolicy { Close = "close", Hide = "hide", Keep = "keep" });
@@ -176,6 +176,10 @@ pub struct TriggersState {
     pub messengers: Vec<Messenger>,
     /// the names of each trigger's keys
     pub keys: BTreeMap<String, Vec<String>>,
+    /// the saved keys linked to each trigger, by trigger id
+    pub links: BTreeMap<String, Vec<KeyLink>>,
+    /// the project of each trigger, whose saved keys it may be linked to; empty without a vault
+    pub projects: BTreeMap<String, String>,
     pub hook_base: String,
     pub hooks_port: Option<u64>,
     /// the MCP address another program uses, with its key

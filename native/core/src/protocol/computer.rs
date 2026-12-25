@@ -2,11 +2,54 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::Secret;
+
 words!(ComputerPhase { Off = "off", Missing = "missing", Installing = "installing", Ready = "ready", Waiting = "waiting", Acting = "acting", Paused = "paused" });
 words!(ComputerMissing { System = "system", Npm = "npm", Install = "install", Screen = "screen", Accessibility = "accessibility" });
-words!(ComputerReason { New = "new", Passwords = "passwords", System = "system", Terminal = "terminal", Automation = "automation", Atrium = "atrium", Unidentified = "unidentified" });
+words!(ComputerReason { New = "new", Files = "files", Passwords = "passwords", System = "system", Terminal = "terminal", Code = "code", Automation = "automation", Atrium = "atrium", Unidentified = "unidentified" });
 words!(ComputerSupport { Yes = "yes", NotMac = "notMac", OldMac = "oldMac" });
-words!(ComputerAnswer { Allow = "allow", Refuse = "refuse" });
+words!(ComputerAnswer { Allow = "allow", Always = "always", Refuse = "refuse" });
+words!(ClickButton { Left = "left", Right = "right", Middle = "middle" });
+words!(ScrollDirection { Up = "up", Down = "down", Left = "left", Right = "right" });
+
+/// Where a click lands, in the pixels of a picture of this size.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClickSpot {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// What the agent wants to do, as its card says it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ComputerAsked {
+    Open,
+    Look,
+    Type {
+        #[serde(default)]
+        text: Secret,
+    },
+    Press {
+        #[serde(default)]
+        keys: String,
+    },
+    Click {
+        #[serde(default)]
+        button: ClickButton,
+        #[serde(default)]
+        double: bool,
+        at: Option<ClickSpot>,
+    },
+    Scroll {
+        #[serde(default)]
+        direction: ScrollDirection,
+    },
+    #[serde(other)]
+    Other,
+}
 words!(ComputerCommand {
     On = "on",
     Off = "off",
@@ -33,6 +76,10 @@ pub struct ComputerCard {
     pub app: ComputerApp,
     pub once: bool,
     pub reason: ComputerReason,
+    /// it may be agreed to for good
+    pub always: bool,
+    /// none from an older server
+    pub asked: Option<ComputerAsked>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

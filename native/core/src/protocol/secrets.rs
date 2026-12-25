@@ -8,7 +8,11 @@ use super::{Secret, is_false};
 
 words!(PasteScope { Session = "session", Project = "project", All = "all" });
 words!(OfferScope { Project = "project", All = "all", Account = "account" });
-words!(KeyScope { Project = "project", All = "all", Trigger = "trigger", Mod = "mod", Account = "account" });
+words!(KeyScope { Project = "project", All = "all", Trigger = "trigger", Mod = "mod", Account = "account", Tool = "tool" });
+words!(
+    /// Why a linked key cannot be given.
+    KeyLinkProblem { Gone = "gone", Unreadable = "unreadable", OtherProject = "otherProject" }
+);
 words!(KeysStorage { Keychain = "keychain", Windows = "windows", Linux = "linux", Memory = "memory" });
 
 /// A key as typed in the box.
@@ -51,6 +55,7 @@ pub enum VaultScope {
     Trigger { id: String },
     Mod { id: String },
     Account { id: String },
+    Tool { id: String },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -69,7 +74,21 @@ pub struct StoredKey {
     pub scope: KeyScope,
     pub owner: Option<String>,
     pub used_in: Vec<String>,
+    /// the triggers it is linked to, by id
+    pub triggers: Option<Vec<String>>,
+    /// its value cannot be opened on this computer any more
+    pub unreadable: bool,
     pub last_used: Option<KeyUse>,
+}
+
+/// A saved key the user linked to a trigger: its name and scope, never a copy of its value.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeyLink {
+    pub name: String,
+    pub scope: KeyScope,
+    pub project: Option<String>,
+    pub problem: Option<KeyLinkProblem>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

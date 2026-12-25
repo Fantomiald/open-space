@@ -78,6 +78,7 @@ mod dashboards;
 mod devices;
 mod events;
 mod files;
+mod git;
 mod journal;
 mod machines;
 mod messengers;
@@ -87,8 +88,10 @@ mod providers;
 mod secrets;
 mod server;
 mod session;
+mod simulator;
 mod teams;
 mod terminal;
+mod tools;
 mod triggers;
 mod usage;
 mod worktrees;
@@ -105,6 +108,7 @@ pub use dashboards::*;
 pub use devices::*;
 pub use events::*;
 pub use files::*;
+pub use git::*;
 pub use journal::*;
 pub use machines::*;
 pub use messengers::*;
@@ -114,8 +118,10 @@ pub use providers::*;
 pub use secrets::*;
 pub use server::*;
 pub use session::*;
+pub use simulator::*;
 pub use teams::*;
 pub use terminal::*;
+pub use tools::*;
 pub use triggers::*;
 pub use usage::*;
 pub use worktrees::*;
@@ -153,6 +159,11 @@ impl<T> From<T> for Secret<T> {
 
 fn is_false(flag: &bool) -> bool {
     !flag
+}
+
+/// A field written as null says something else than one left out: `Some(None)`.
+fn present<'de, D: serde::Deserializer<'de>, T: serde::Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 // What follows is for the two big messages, the first of a connection and a log: a newer server that changed the shape

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{AccountsBrowser, AddedAgent, Dashboard, DevicePermissions, Effort, PermissionMode, TerminalKind, TerminalMode};
+use super::{AccountsBrowser, AddedAgent, Dashboard, DevicePermissions, Effort, MergeMethod, ModSort, PermissionMode, TerminalKind, TerminalMode};
 
 words!(Language { Fr = "fr", En = "en" });
 words!(TimeFormat { Auto = "auto", H24 = "24h", H12 = "12h" });
@@ -35,6 +35,12 @@ words!(CacheCostStyle { Usd = "usd", Times = "times" });
 words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Session = "session" });
 words!(WorkflowSize { Small = "small", Medium = "medium", Large = "large", Unrestricted = "unrestricted" });
 words!(InboundPolicy { Accept = "accept", Hold = "hold", Refuse = "refuse" });
+words!(GitStyle { Repo = "repo", Conventional = "conventional", Short = "short" });
+words!(SessionLayout { Windows = "windows", Tabs = "tabs" });
+words!(
+    /// The pages of the rail that can be hidden.
+    RailPage { Pipelines = "pipelines", Automata = "automata", Tools = "tools", Mods = "mods", Dashboards = "dashboards" }
+);
 
 /// The six colours of a style of one's own, and some more.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -257,4 +263,24 @@ partial!(Preferences {
     cache_cost_limit: f64,
     cache_cost_style: CacheCostStyle,
     forges: BTreeMap<String, bool>,
+    git_suggest: bool,
+    git_style: GitStyle,
+    git_rule: String,
+    git_pull_rule: String,
+    git_review: bool,
+    git_merge: MergeMethod,
+    session_layout: SessionLayout,
+    tabs_by_section: bool,
+    quiet_tabs: u64,
+    restore_tabs: bool,
+    next_after_answer: bool,
+    keep_checkpoints: bool,
+    mod_sort: ModSort,
+    rail_hidden: Vec<RailPage>,
+    /// the user's servers each account's sessions start without, by account id
+    hidden_servers: BTreeMap<String, Vec<String>>,
+    /// the connection each account or agent uses of each tool, by runner then tool name
+    tool_uses: BTreeMap<String, BTreeMap<String, String>>,
+    /// the pictures chosen for the user's own servers
+    tool_logos: BTreeMap<String, String>,
 });

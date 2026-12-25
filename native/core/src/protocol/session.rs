@@ -200,6 +200,44 @@ pub struct PendingSwitch {
     pub reason: SwitchReason,
 }
 
+/// Where a session is in its Claude Code conversations.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ConversationPlace {
+    pub conversation_id: Option<String>,
+    pub fork_of: Option<String>,
+    pub fork_at: Option<String>,
+    pub resumable: bool,
+}
+
+/// A rewind that can still be undone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rewound {
+    pub cut: u64,
+    pub place: ConversationPlace,
+    pub checkpoint: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AnswerVersion {
+    pub from: u64,
+    pub to: u64,
+    pub model: String,
+    pub place: ConversationPlace,
+    /// its cut, while another one is shown
+    pub cut: Option<u64>,
+    pub checkpoint: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AnswerVersions {
+    pub shown: u64,
+    pub list: Vec<AnswerVersion>,
+}
+
 /// A session, with all the server says of it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -212,6 +250,8 @@ pub struct Session {
     pub model: String,
     pub active_model: String,
     pub fork_of: Option<String>,
+    /// with `fork_of`: the message of that conversation it goes on from; none: its end
+    pub fork_at: Option<String>,
     pub claude_version: Option<String>,
     pub compacting: Option<Compacting>,
     pub quiet_from: Option<u64>,
@@ -265,9 +305,13 @@ pub struct Session {
     pub result: Option<TurnResult>,
     pub error: Option<String>,
     pub turn_failed: bool,
+    /// Claude refused its account's sign-in: it goes on once the account is signed in again
+    pub signed_out: bool,
     pub resumable: bool,
     pub last_seq: u64,
     pub seen_seq: Option<u64>,
+    /// the user marked it to read again
+    pub unread: bool,
     pub conversation_id: Option<String>,
     pub context: Option<ContextFill>,
     pub agent_cost_usd: Option<f64>,
@@ -290,8 +334,18 @@ pub struct Session {
     pub pending_switch: Option<PendingSwitch>,
     pub account_chosen: bool,
     pub worktree: Option<WorktreeInfo>,
+    /// the oldest of its checkpoints still kept; none when it has none
+    pub checkpoint_from: Option<u64>,
+    /// the conversations a rewind or another answer left behind
+    pub left_conversations: Option<Vec<String>>,
+    /// it went back before a message and has not worked since: what undoing it brings back
+    pub rewound: Option<Rewound>,
+    /// the versions of its last answer, once it was asked again
+    pub versions: Option<AnswerVersions>,
     pub checkout: Option<String>,
     pub told_place: Option<String>,
+    /// it went back without its files, or was forked: its next message says the files moved on
+    pub files_moved_on: bool,
     pub told_shared_browser: bool,
     pub told_chrome: bool,
     pub told_secrets: bool,
