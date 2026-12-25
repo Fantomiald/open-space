@@ -346,12 +346,12 @@ fn tab(shown: &Shown, tool: &Tool, current: bool, theme: &Theme) -> El {
 /// The plus: the tabs there is no room for, then the tools that are not open.
 fn others(id: &str, room: f32, live: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    let mut plus = large(icons::plus(), theme);
+    let mut plus = row().center().child(icons::sized(icons::plus(), sizes::ICON_SM).color(c.text_muted).group_color(c.text));
     if live {
-        plus = plus.child(el().size(6.0, 6.0).radius(3.0).fill(c.working).absolute(12.0, -2.0));
+        plus = plus.child(el().size(6.0, 6.0).radius(3.0).fill(c.working).absolute(11.0, -3.0));
     }
     let owned = id.to_owned();
-    menu_under(format!("add-tab-{id}"), icon_button(format!("add-tab-{id}"), t().focus.open_tab, plus).build(theme), move |app| {
+    menu_under(format!("add-tab-{id}"), icon_button(format!("add-tab-{id}"), t().focus.open_tab, plus).build(theme).size(HEIGHT, HEIGHT).radius(sizes::RADIUS_SM), move |app| {
         let menu = MenuItems::new(t().focus.open_tab).placement(Placement::BottomStart).min_width(184.0);
         let Some(session) = find(app, &owned) else { return menu };
         let tools = Tools::of(app, session);

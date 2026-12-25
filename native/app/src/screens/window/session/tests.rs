@@ -529,6 +529,7 @@ fn the_head_keeps_its_name_and_its_buttons_however_narrow() {
         desk.logs("a", &helpers());
         desk.hears(changes("a"));
         let head = desk.rect("head-a");
+        assert_eq!(desk.there("tags-a-add"), width != 400.0, "{width}: the tags, and the button that adds one, while there is room");
         for key in ["name-a", "agents-a", "git-a", "tools-a", "more-a-trigger", "close-a", "chip-a-keys"] {
             let [x, y, w, h] = desk.rect(key);
             assert!(
@@ -538,6 +539,45 @@ fn the_head_keeps_its_name_and_its_buttons_however_narrow() {
             );
         }
     }
+}
+
+#[test]
+fn a_cut_leaves_the_tools_as_they_were_and_a_session_gone_takes_its_list_with_it() {
+    let hello = |sessions: Value| json!({ "t": "hello", "sessions": sessions, "browserAvailable": true, "preferences": { "language": "en" } });
+    let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
+    desk.hears(changes("a"));
+    desk.tool("a", "files");
+    desk.press("git-a");
+    desk.press("tools-a");
+    desk.rt.update(|app, tx| app.hear(News::Gone, tx));
+    desk.draw();
+    assert_eq!(desk.view("a"), PanelView::Changes);
+    desk.press("tools-a-row-browser-0");
+    assert_eq!(desk.view("a"), PanelView::Browser, "what is only shown does not wait for the server");
+    let words = &t().focus.tabs;
+    assert_eq!(desk.tabs(), [&format!("{}, 1", words.changes), words.files, words.browser]);
+    desk.hears(hello(json!([session("a", json!({}))])));
+    assert_eq!((desk.tabs().len(), desk.view("a")), (3, PanelView::Browser));
+    // the server starts again without it, its list open
+    desk.press("tools-a");
+    desk.hears(hello(json!([session("b", json!({}))])));
+    assert!(!desk.there("tools-a-row-files") && desk.rt.state.session_window.open.is_none());
+    assert!(desk.rt.state.session_window.changes.is_empty());
+}
+
+#[test]
+fn a_simulator_that_goes_gives_way_to_the_conversation() {
+    let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
+    let told = |simulator: Value| json!({ "t": "simulator", "sessionId": "a", "simulator": simulator });
+    desk.hears(told(json!({ "udid": "u", "name": "Phone", "phase": "live", "act": "touch" })));
+    assert!(desk.there("tools-a-dot"), "its agent is at work there");
+    desk.tool("a", "simulator");
+    desk.press("panel-expand-a");
+    assert!(desk.there("panel-a-simulator") && !desk.there("s-a/feed"));
+    desk.hears(told(Value::Null));
+    assert!(desk.there("s-a/feed") && !desk.there("work-a"));
+    desk.tool("a", "files");
+    assert!(desk.there("s-a/feed"), "no longer expanded");
 }
 
 #[test]

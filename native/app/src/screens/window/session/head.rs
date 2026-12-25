@@ -64,7 +64,7 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         // no room for the tags
         first = first.child(row().grow(1.0));
     } else {
-        first = first.child(row().grow(1.0).shrink().min_w(0.0).child(rail::tag_editor(app, id, cx)));
+        first = first.child(row().grow(1.0).min_w(0.0).child(rail::session_tags(app, id, cx)));
     }
     let mut rows = col().w_full().px(sizes::SPACE_3 + 2.0);
     if two {

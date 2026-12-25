@@ -261,7 +261,7 @@ impl Place for SessionWindow {
                 follow(app);
                 ask(app, tx);
             }
-            Change::Desk(desk::Change::Views) => follow(app),
+            Change::Desk(desk::Change::Views) | Change::Simulator(_) | Change::Teams(_) => follow(app),
             Change::Git(git::Change::Stale(_)) => ask(app, tx),
             Change::Thread(thread::Change::Rows(id, _)) => read(app, id, tx),
             Change::Store(_) => ask(app, tx),
