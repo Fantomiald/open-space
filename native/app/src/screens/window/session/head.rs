@@ -98,6 +98,7 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
 
     let mut head = col()
         .w_full()
+        .hover_group()
         .pt(if in_tabs { 8.0 } else { 10.0 })
         .pb(if in_tabs && !under { 8.0 } else { 10.0 })
         .fill(if shown.several && shown.active { c.head_active } else { c.head })

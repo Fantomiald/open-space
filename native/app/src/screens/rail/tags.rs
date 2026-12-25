@@ -391,6 +391,10 @@ pub fn session_tags(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
         let add = headless::Button::new(ring(add, theme).help(format!("{} (T)", words.add_tag))).label(words.add_tag);
         let add = add.on_press(move |app: &mut Atrium, _: &mut Tx| app.shortcuts.tag = (!open).then(|| of.clone())).build();
         anchor = anchor.child(add.expanded(open).has_popup(rune::HasPopup::Dialog));
+        // once there are tags, it waits for the pointer or the keyboard on the head
+        if !open && !tags.is_empty() {
+            anchor = anchor.group_opacity(0.0, 1.0);
+        }
     }
     line.child(anchor)
 }

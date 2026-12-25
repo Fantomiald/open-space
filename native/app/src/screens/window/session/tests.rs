@@ -926,3 +926,23 @@ fn with_three_sessions_open_stop_is_whole() {
         }
     }
 }
+
+#[test]
+fn the_button_that_adds_a_tag_waits_for_the_pointer_on_the_head_once_there_are_tags() {
+    let opacity = |desk: &Desk| desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("tags-a-add")).map(|one| one.layer_opacity * one.opacity).expect("the button");
+    // without a tag it says that there may be one
+    let desk = Desk::with(WIDE, &[session("a", json!({}))]);
+    assert!(opacity(&desk) > 0.5, "{}", opacity(&desk));
+    let mut desk = Desk::with(WIDE, &[session("a", json!({ "tags": ["billing"] }))]);
+    desk.rt.pointer_move(1.0, 800.0);
+    desk.draw();
+    assert!(opacity(&desk) < 0.05, "{}", opacity(&desk));
+    let (x, y) = desk.at("name-a");
+    desk.rt.pointer_move(x, y);
+    desk.draw();
+    assert!(opacity(&desk) > 0.5, "over the head: {}", opacity(&desk));
+    desk.rt.pointer_move(1.0, 800.0);
+    desk.draw();
+    desk.focus("tags-a-add");
+    assert!(opacity(&desk) > 0.5, "from the keyboard: {}", opacity(&desk));
+}
