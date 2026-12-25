@@ -35,3 +35,19 @@ In `app/assets/fonts`, unchanged, under the SIL Open Font License 1.1 (`OFL.txt`
 | JetBrains Mono | [JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono) |
 | Kalam | Indian Type Foundry |
 | Plus Jakarta Sans | [tokotype/PlusJakartaSans](https://github.com/tokotype/PlusJakartaSans) |
+
+## Icons
+
+In `app/assets/icons`, from [Lucide](https://lucide.dev) 1.50.0, under the ISC licence (`LICENSE` beside them), but for the marks of `brand-*.svg` ([README](app/assets/icons/README.md)).
+
+## Logos of the tools
+
+In `app/assets/tools`, as the page has them in `public/tools`. Each is the mark of its owner, shown only to name the tool. In `amplitude`, `growthbook` and `sonarqube` the colours are written another way, which Rune reads, and the green of `intercom` is one step lower; the shapes are the same.
+
+| Logos | From | Licence |
+| --- | --- | --- |
+| airtable, atlassian, cloudflare, figma, github, linear, notion, posthog, sentry, stripe, supabase, vercel | [gilbarbara/logos](https://github.com/gilbarbara/logos) | CC0-1.0 |
+| gitlab | [Devicon](https://github.com/devicons/devicon), copyright (c) 2015 konpa | MIT |
+| file, folder, server | [Lucide](https://lucide.dev) | ISC |
+| amplitude, growthbook, playwright, scrapegraph, slack, sonarqube | their owners' own marks | the page names no source |
+| all the others, and stripe-small | [Simple Icons](https://simpleicons.org) | CC0-1.0 |

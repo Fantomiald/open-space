@@ -2,7 +2,10 @@
 
 use super::fibre::{fibre, fibre_line};
 use super::marks::{Badge, ChatApp, MarkSize, ROBOT, agent_badge, agent_logo, agent_mark, atrium, chat_app, kind_icon, logo};
+use super::tools::{Tile, mod_logo, mod_mark, tool_logo};
 use super::*;
+use crate::theme::Theme;
+use atrium_core::ahead::page;
 use rune::text::icon::icon_coverage;
 use rune::{AppSpec, Color, Cx, Env, el};
 use std::path::{Path, PathBuf};
@@ -11,7 +14,8 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn page(file: &str) -> String {
+/// A file of the window itself.
+fn here(file: &str) -> String {
     let file = root().join(file);
     std::fs::read_to_string(&file).unwrap_or_else(|why| panic!("{}: {why}", file.display()))
 }
@@ -26,6 +30,12 @@ fn apart(name: &str, by: char) -> String {
         out.push(letter.to_ascii_lowercase());
     }
     out
+}
+
+/// The file of a Lucide icon the page imports, maybe under another name (`Map as MapShape`).
+fn lucide(source: &str, name: &str) -> String {
+    let renamed = source.split(',').find_map(|one| one.trim().strip_suffix(&format!(" as {name}")));
+    apart(renamed.unwrap_or(name), '-')
 }
 
 /// What stands between `from` and the next `to`.
@@ -64,12 +74,14 @@ fn every_icon_of_the_page_is_here_with_the_same_shape() {
     let mut asked = 0;
     for line in source.lines() {
         let Some((name, shape)) = line.trim_start_matches("export ").strip_prefix("const ").and_then(|line| line.split_once("Icon = icon(")) else { continue };
-        let (name, shape) = (apart(name, '_'), apart(shape.trim_end_matches(");"), '-'));
+        let (name, shape) = (apart(name, '_'), lucide(&source, shape.trim_end_matches(");")));
         let found = ALL.iter().find(|(it, ..)| it.trim_start_matches("r#") == name);
         assert_eq!(found.map(|(_, file, _)| *file), Some(shape.as_str()), "{name}");
         asked += 1;
     }
-    assert!(asked > 150 && asked == ALL.len(), "{asked} on the page, {} here", ALL.len());
+    // the page's OverviewIcon took its place; the header of a session here still draws it
+    let left = ["panel_right"];
+    assert!(asked > 170 && asked + left.len() == ALL.len(), "{asked} on the page, {} here", ALL.len());
 }
 
 #[test]
@@ -92,10 +104,16 @@ fn every_icon_file_is_drawn() {
 fn a_mod_and_an_account_have_the_icon_of_the_page() {
     let source = page("src/command/Icons.tsx");
     let mods = page("shared/mods.ts");
-    let ours = page("native/app/src/icons/mod.rs");
-    for name in quoted(between(&mods, "MOD_ICONS = [", "]")) {
-        let shape = between(between(&source, "MOD_ICONS: Record<ModIcon, () => ReactNode> = {", "};"), &format!("{name}: icon("), ")");
-        let shape = format!("shape!(\"{}\")", apart(shape, '-'));
+    let ours = here("native/app/src/icons/mod.rs");
+    let pictures = between(&source, "MOD_ICONS: Record<ModIcon, () => ReactNode> = {", "};");
+    let names = quoted(between(&mods, "MOD_ICONS = [", "] as const"));
+    assert_eq!(names.len(), 102);
+    for name in names {
+        let shape = pictures.split(',').find_map(|one| {
+            let (key, shape) = one.trim().split_once(": icon(")?;
+            (key.trim_matches('\'') == name).then(|| lucide(&source, shape.trim_end_matches(')')))
+        });
+        let shape = format!("shape!(\"{}\")", shape.unwrap_or_else(|| panic!("{name} has no picture on the page")));
         let name = if name == "puzzle" { "_".into() } else { format!("\"{name}\"") };
         assert!(between(&ours, "pub fn mod_icon", "\n}").contains(&format!("{name} => {shape}")), "{name} is {shape}");
     }
@@ -134,7 +152,7 @@ fn an_agent_without_a_mark_has_the_robot() {
 fn each_kind_of_agent_has_the_icon_of_the_page() {
     let source = page("src/command/AgentMark.tsx");
     let icons = between(&source, "Record<MarkKind, () => ReactNode> = {", "};");
-    let ours = page("native/app/src/icons/marks.rs");
+    let ours = here("native/app/src/icons/marks.rs");
     let ours = between(&ours, "pub fn kind_icon", "\n}");
     let mut seen = 0;
     for pair in icons.split(',').filter(|pair| pair.contains(':')) {
@@ -150,7 +168,7 @@ fn each_kind_of_agent_has_the_icon_of_the_page() {
 #[test]
 fn a_decoration_is_silent_and_a_mark_with_a_title_is_named() {
     let empty = tree(el);
-    let silent: [(&str, Drawn); 9] = [
+    let silent: [(&str, Drawn); 13] = [
         ("icon", plus),
         ("spinner", starting),
         ("logo", || agent_logo("acp-goose", 16.0)),
@@ -159,6 +177,10 @@ fn a_decoration_is_silent_and_a_mark_with_a_title_is_named() {
         ("mark", || agent_mark(kind_icon("lead"), Color::WHITE, MarkSize::Md, None)),
         ("chat app", || chat_app(ChatApp::Slack, 20.0)),
         ("Atrium", || atrium(20.0)),
+        ("tool", || tool_logo(Some("slack"), false, Tile::Large, &Theme::default())),
+        ("tool without a logo", || tool_logo(None, true, Tile::Normal, &Theme::default())),
+        ("mod", || mod_logo(Some("jira"), "coffee", None, &Theme::default())),
+        ("mod in a menu", || mod_mark(None, "coffee", None, 16.0, Color::WHITE)),
         ("light", || el().size(40.0, 40.0).child(fibre(&[(0.0, Color::WHITE), (1.0, Color::WHITE)], 1.0, 8.0, 4.0))),
     ];
     for (what, it) in silent {
