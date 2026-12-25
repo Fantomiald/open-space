@@ -401,12 +401,13 @@ impl Messengers {
     }
 
     /// Whether the bot is told what a pipeline's session waits for, though it does not follow it: nobody else would be,
-    /// and it would wait unheard. Nothing else of the session is told. Not one /unfollow dropped, nor one it started or
-    /// wrote to with Remote Control on.
+    /// and it would wait unheard. Nothing else of the session is told. Not one /unfollow dropped, nor one it started,
+    /// wrote to or answered with Remote Control on.
     pub(super) fn hears_waits(&self, bot_id: &str, session: &SessionInfo) -> bool {
         let key = format!("{bot_id}|{}", session.id);
         let state = self.state.borrow();
-        session.team.is_some() && state.forced.get(&key) != Some(&FollowMode::Unfollow) && !((state.started.contains(&key) || state.replied.contains(&key)) && remote_on(session))
+        let reached = [&state.started, &state.replied, &state.answered_unfollowed].iter().any(|keys| keys.contains(&key));
+        session.team.is_some() && state.forced.get(&key) != Some(&FollowMode::Unfollow) && !(reached && remote_on(session))
     }
 
     /// A session's text leads with its name and a reply to it goes back to that session; with no session (the external

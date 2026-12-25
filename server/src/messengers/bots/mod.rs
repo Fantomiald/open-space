@@ -161,6 +161,9 @@ struct State {
     scripted: Vec<Scripted>,
     /// the sessions a bot passed a reply or an answer to a question: it hears of them like those it started
     replied: HashSet<String>,
+    /// the pipeline sessions a bot answered a question of without following them: not one to follow for that, but left to
+    /// the Claude app like those it wrote to
+    answered_unfollowed: HashSet<String>,
     /// the sessions a bot was told to follow (`/follow`) or to leave alone (`/unfollow`), whatever else says
     forced: HashMap<String, FollowMode>,
     awaited: HashMap<String, Awaited>,

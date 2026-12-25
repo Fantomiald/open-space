@@ -1339,3 +1339,27 @@ async fn asks_nothing_of_an_unlinked_chat_about_a_pipeline_agent() {
     })
     .await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn leaves_to_the_claude_app_a_pipeline_agent_whose_question_it_answered_with_remote_control_on() {
+    local(async {
+        let wait = questions(&[question("Which one?", &["This", "That"])]);
+        let rig = following(pipeline_agent(&wait, json!({ "remoteSession": "cse_1" })), false).await;
+        tick(&rig).await;
+        let asked = message(&rig, "Which one?");
+        press(&rig, &keyboard(&asked)[0].1, asked.id).await;
+        forget_calls(&rig);
+        set_waits(&rig, vec![command("r2", "git push")]);
+        tick(&rig).await;
+        assert!(rig.fake.got().is_empty(), "answered with Remote Control on, yet asked again: {:?}", rig.fake.texts());
+        // without Remote Control nobody else would tell it: heard again, its turns still not
+        rig.host.sessions.borrow_mut()[0].remote_session = None;
+        tick(&rig).await;
+        assert!(rig.fake.said("git push"));
+        forget_calls(&rig);
+        set_waits(&rig, Vec::new());
+        turn(&rig).await;
+        assert!(rig.fake.got().is_empty(), "its end is not told: {:?}", rig.fake.texts());
+    })
+    .await;
+}

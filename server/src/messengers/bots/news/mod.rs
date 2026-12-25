@@ -49,13 +49,14 @@ impl Messengers {
         let triggers = self.host.triggers();
         {
             let mut state = self.state.borrow_mut();
-            let State { awaited, seen, forced, started, replied, .. } = &mut *state;
+            let State { awaited, seen, forced, started, replied, answered_unfollowed, .. } = &mut *state;
             let session_of = |key: &str| key.split_once('|').and_then(|(_, id)| sessions.iter().find(|each| each.id == id));
             awaited.retain(|key, _| session_of(key).is_some_and(|session| session.state != SessionState::Closed));
             seen.retain(|key, _| session_of(key).is_some());
             forced.retain(|key, _| session_of(key).is_some());
             started.retain(|key| session_of(key).is_some());
             replied.retain(|key| session_of(key).is_some());
+            answered_unfollowed.retain(|key| session_of(key).is_some());
         }
         self.tell_scripted().await;
         for (bot_id, _) in self.linked_bots() {
@@ -464,9 +465,9 @@ impl Messengers {
             self.host.reply(&session_id, &request_id, &Value::Object(answers))?;
             {
                 let mut state = self.state.borrow_mut();
-                if !only_waits {
-                    state.replied.insert(format!("{bot_id}|{session_id}"));
-                }
+                let State { replied, answered_unfollowed, .. } = &mut *state;
+                let answered = if only_waits { answered_unfollowed } else { replied };
+                answered.insert(format!("{bot_id}|{session_id}"));
                 state.choices.remove(number);
             }
             self.settle(bot_id, &key, &(st().messengers.answered)(&said.join(" · "))).await;
