@@ -424,7 +424,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "browserInput" => M::BrowserInput { session_id: session()?, lane: lane(&raw["lane"]), input: browser_input(&raw["input"])? },
         "computer" => M::Computer {
             session_id: session()?,
-            action: word::<ComputerCommand>(&raw["action"], &["on", "off", "install", "check", "askScreen", "askAccessibility", "openScreen", "openAccessibility"])?,
+            action: word::<ComputerCommand>(&raw["action"], &["on", "off", "resume", "install", "check", "askScreen", "askAccessibility", "openScreen", "openAccessibility"])?,
         },
         "computerAnswer" => {
             M::ComputerAnswer { session_id: session()?, card_id: identifier(&raw["cardId"])?, answer: word::<ComputerAnswer>(&raw["answer"], &["allow", "always", "refuse"])? }

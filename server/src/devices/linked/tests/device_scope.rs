@@ -666,6 +666,7 @@ fn turns_the_mac_apps_on_at_the_computer_only() {
         assert!(may_json(json!({ "t": "computerStop", "sessionId": "s1" }), &permissions));
         for message in [
             json!({ "t": "computer", "sessionId": "s1", "action": "on" }),
+            json!({ "t": "computer", "sessionId": "s1", "action": "resume" }),
             json!({ "t": "computerForget", "bundleId": "com.apple.Notes" }),
             json!({ "t": "computerAnswer", "sessionId": "s1", "cardId": "c1", "answer": "allow" }),
         ] {
