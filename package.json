@@ -66,6 +66,7 @@
     "mermaid": "^13.0.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "serve-sim": "0.1.50",
     "zustand": "^5.0.15"
   },
   "devDependencies": {

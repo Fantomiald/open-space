@@ -1,7 +1,7 @@
 import { copyFileSync } from 'node:fs';
 
-for (const [source, target] of [['preload.cjs', 'preload.cjs'], ['build/icon.png', 'icon.png']]) {
-  copyFileSync(new URL(`../desktop/${source}`, import.meta.url), new URL(`../out/desktop/${target}`, import.meta.url));
+for (const [source, target] of [['preload.cjs', 'desktop/preload.cjs'], ['build/icon.png', 'desktop/icon.png'], ['simulator-host.mjs', 'desktop/simulator-host.mjs'], ['licenses/serve-sim.LICENSE', 'serve-sim.LICENSE']]) {
+  copyFileSync(new URL(`../desktop/${source}`, import.meta.url), new URL(`../out/${target}`, import.meta.url));
 }
 
 for (const [source, target] of [['dist/index.js', 'codex-acp.mjs'], ['LICENSE', 'codex-acp.LICENSE']]) {

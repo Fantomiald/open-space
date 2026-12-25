@@ -1,6 +1,7 @@
 # The macOS app (npm run app): release/Open Space-<version>-<arch>.dmg, plus the .zip and latest-mac.yml that
 # electron-updater reads from the GitHub release. The Windows app (npm run app:win): the NSIS installer, its .blockmap
-# and latest.yml. The app's main process is bundled in out/ (vite.desktop.config.ts), so no node_modules ships. Its
+# and latest.yml. The app's main process is bundled in out/ (vite.desktop.config.ts), so no node_modules ships but the
+# one of the iOS simulators. Its
 # server is a program (server/), built for each system as it is packaged and shipped beside the archive with the page
 # it serves and the adapter of Codex, a script the computer's own Node runs.
 appId: io.github.fantomiald.open-space
@@ -16,7 +17,17 @@ files:
   # beside the archive, not in it (extraResources)
   - "!out/{dist,native}/**/*"
   - "!out/codex-acp.*"
-# nothing of node_modules ships, so nothing is rebuilt for Electron
+  # the iOS simulators (desktop/simulator-host.mjs), on the Mac only (see win.files): serve-sim's middleware, its native
+  # module (arm64) and the ws it asks for
+  - node_modules/serve-sim/package.json
+  - node_modules/serve-sim/dist/middleware.js
+  - node_modules/serve-sim/dist/native/**/*
+  - node_modules/serve-sim/dist/simduo/**/*
+  - node_modules/ws/package.json
+  - node_modules/ws/wrapper.mjs
+  - node_modules/ws/index.js
+  - node_modules/ws/lib/**/*
+# nothing of node_modules is built for Electron (serve-sim's module is N-API), so nothing is rebuilt
 npmRebuild: false
 beforePack: ./scripts/server.ts
 extraResources:
@@ -48,6 +59,10 @@ mac:
     - target: zip
       arch: [arm64, x64]
   hardenedRuntime: true
+  # read and run from disk
+  asarUnpack:
+    - node_modules/serve-sim/dist/native/**/*
+    - node_modules/serve-sim/dist/simduo/**/*
   entitlements: desktop/build/entitlements.mac.plist
   entitlementsInherit: desktop/build/entitlements.mac.plist
   extendInfo:
@@ -58,6 +73,9 @@ dmg:
   artifactName: Atrium-${version}-${arch}.${ext}
 win:
   icon: desktop/build/icon.ico
+  files:
+    - "!node_modules/serve-sim/**/*"
+    - "!node_modules/ws/**/*"
   target:
     - target: nsis
       arch: [x64]

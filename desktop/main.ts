@@ -7,9 +7,9 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, session, shell } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron';
 import electronUpdater from 'electron-updater';
-import type { AppMessage } from '../shared/app-port.ts';
+import { hostEnvironment, type AppMessage } from '../shared/app-port.ts';
 import type { AppUpdate } from '../shared/protocol.ts';
 import { loadConfig } from '../shared/config.ts';
 import { APP_PALETTE } from '../src/design/app-palette.ts';
@@ -137,6 +137,22 @@ async function answerVault(child: ServerChild, message: Extract<AppMessage, { t:
   child.post({ t: 'opened', id: message.id, texts });
 }
 
+const simulatorHosts = new Map<boolean, UtilityProcess>();
+
+/** The process that shows the iOS simulators (desktop/simulator-host.mjs), and the one of their light picture, for the bridge: the app cannot run as plain Node. */
+function runSimulatorHost(child: ServerChild, id: number, light: boolean, on: boolean) {
+  simulatorHosts.get(light)?.kill();
+  simulatorHosts.delete(light);
+  if (!on) return;
+  const host = utilityProcess.fork(path.join(OUT, 'desktop', 'simulator-host.mjs'), [], { env: hostEnvironment(process.env, light), stdio: 'pipe', serviceName: 'Atrium Simulator' });
+  simulatorHosts.set(light, host);
+  const tellBridge = (address: string | null) => { if (bridge === child) child.post({ t: 'simulatorHost', id, light, address }); };
+  host.stdout?.on('data', () => {});
+  host.stderr?.on('data', (chunk: Buffer) => log(chunk.toString().trimEnd()));
+  host.once('message', (message: { address: string }) => { if (simulatorHosts.get(light) === host) tellBridge(message.address); });
+  host.once('exit', () => { if (simulatorHosts.get(light) === host) { simulatorHosts.delete(light); tellBridge(null); } });
+}
+
 /** Starts the bridge; resolves with its /pair link once it listens. It is started again if it stops on its own. */
 function startBridge(environment: NodeJS.ProcessEnv): Promise<string> {
   const startedAt = Date.now();
@@ -149,9 +165,11 @@ function startBridge(environment: NodeJS.ProcessEnv): Promise<string> {
         else if (message.t === 'restart' && update?.state === 'ready') { installing = true; quitting = true; child.stop(); }
         else if (message.t === 'check') checkNow();
         else if (message.t === 'seal' || message.t === 'open') void answerVault(child, message);
+        else if (message.t === 'simulatorHost') runSimulatorHost(child, message.id, message.light, message.on);
       },
       exit: (why) => {
         bridge = null;
+        for (const light of [...simulatorHosts.keys()]) runSimulatorHost(child, 0, light, false);
         // the sessions are saved: Squirrel (Mac) or the silent NSIS installer (Windows) replaces the app and opens the new one
         if (installing) { electronUpdater.autoUpdater.quitAndInstall(true, true); return; }
         if (quitting) { app.quit(); return; }
