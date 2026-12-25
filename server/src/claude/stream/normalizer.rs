@@ -1151,7 +1151,7 @@ pub fn chrome_sight(content: &Value) -> Option<ChromeSight> {
 }
 
 /// What a session on an agent says of a picture its agent made, when it is well formed.
-fn generated_of(value: &Value) -> Option<GeneratedPicture> {
+pub(crate) fn generated_of(value: &Value) -> Option<GeneratedPicture> {
     let by = as_string(&value["by"], "");
     if !is_worker_cli(by) {
         return None;

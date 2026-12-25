@@ -13,6 +13,7 @@ pub mod tools;
 
 pub use back::RewindPreview;
 
+use shared::types::{GeneratedPicture, PostPage, ResultInfo};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -132,7 +133,8 @@ pub trait ManagerDeps {
     }
     /// a session now waits for the user
     fn on_attention(&self, _kind: AttentionKind, _session: &SessionInfo) {}
-    fn on_files(&self, _session_id: &str, _caption: &str, _files: &[SentFile]) {}
+    fn on_files(&self, _session_id: &str, _caption: &str, _files: &[SentFile], _result: Option<&ResultInfo>, _generated: Option<&GeneratedPicture>) {}
+    fn on_page(&self, _session_id: &str, _page: PostPage) {}
     fn on_subagent_left(&self, _session_id: &str, _kind: &str) {}
     /// a turn ended (before the list's own work on it)
     fn on_turn_end(&self, _session_id: &str, _how: TurnEnd) {}

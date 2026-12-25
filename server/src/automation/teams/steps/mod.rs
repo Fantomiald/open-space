@@ -10,7 +10,7 @@ mod tests;
 use std::rc::Rc;
 
 use futures_util::future::LocalBoxFuture;
-use shared::automation::teams::{DEFAULT_KO, LEAD, MAX_POST, MEMBER_ENDS, STUCK_STEPS, can_send_back, is_downstream, scripts_to_pass};
+use shared::automation::teams::{DEFAULT_KO, LEAD, MEMBER_ENDS, STUCK_STEPS, can_send_back, is_downstream, scripts_to_pass};
 use shared::lists::js;
 use shared::types::{Finish, KoPolicy, MemberStep, Num, PostKind, TeamMember, TeamPost, TeamRunMember, Verdict};
 
@@ -18,7 +18,7 @@ use super::runs::defused;
 use super::runs::launch::whole;
 use super::runs::orders::member_of;
 use super::runs::stored::blocked_of;
-use super::runs::words::{LAST_WORDS, member_mut, note, plain};
+use super::runs::words::{last_words_of, member_mut, note, plain};
 use super::{Run, TeamPlan, Teams};
 use crate::sessions::session::TurnEnd;
 
@@ -104,7 +104,7 @@ impl Teams {
         }
         let plan = self.plan_of(&run);
         let words = self.words(&run);
-        let said = js::head(&defused(&self.host.last_words(session_id)), MAX_POST);
+        let said = defused(&self.host.last_words(session_id));
         let (replying, spoke, updated, asker) = {
             let held = &mut *run.borrow_mut();
             let asker = held.asked_by.as_mut().and_then(|asked| asked.remove(&id));
@@ -113,7 +113,17 @@ impl Teams {
         let answered = how == TurnEnd::Done && !said.is_empty() && replying && !spoke;
         let repeats = updated && self.only_waits(plan.as_ref(), &run, &id, session_id) && !said.contains(['?', '@']);
         if answered && !repeats {
-            self.post(&run, TeamPost { from: Some(id.clone()), text: Some(said.clone()), ..note(PostKind::Say) });
+            // a part still open passes its tags on once it ends (end_step), when it is known who gets the work anyway
+            let done = member_of(&run, &id).filter(|_| id != LEAD).is_some_and(|member| member.step != MemberStep::Started && !STUCK_STEPS.contains(&member.step));
+            let skipped: Vec<&str> = std::iter::once(id.as_str()).chain(asker.as_deref()).collect();
+            let asked = plan.as_ref().filter(|_| done).map_or_else(Vec::new, |plan| self.asked_in_reply(&run, plan, &said, &skipped));
+            let members = Some(asked.clone()).filter(|asked| !asked.is_empty());
+            self.post(&run, TeamPost { from: Some(id.clone()), text: Some(said.clone()), members, ..note(PostKind::Say) });
+            if let Some(plan) = &plan {
+                for each in asked {
+                    self.deliver(&run, &each, &(words.message)(&self.name_of(plan, &id), &said), true, None);
+                }
+            }
         }
         if let (Some(asker), true, Some(plan)) = (asker, answered, &plan) {
             self.deliver(&run, &asker, &(words.message)(&self.name_of(plan, &id), &said), false, None);
@@ -154,7 +164,7 @@ impl Teams {
         let pending = blocked_of(&self.host.pending(session_id));
         if !pending.is_empty() {
             let again = member.blocked.as_ref().is_some_and(|blocked| blocked.join("\n") == pending.join("\n"));
-            changed(&run, &id, |member| (member.step, member.blocked) = (MemberStep::Blocked, Some(pending.clone())));
+            changed(&run, &id, |member| (member.step, member.blocked, member.blocked_again) = (MemberStep::Blocked, Some(pending.clone()), again.then_some(true)));
             if !again {
                 self.post(&run, TeamPost { from: Some(id), text: Some(pending.join("\n")), ..note(PostKind::Blocked) });
                 self.tell_lead(&run, &(words.member_blocked)(&name, &pending, &self.host.user()), false);
@@ -162,6 +172,8 @@ impl Teams {
             return self.store();
         }
         if on_verdict(plan.as_ref(), &id) && member.verdict.is_none() {
+            // one that was blocked and ends its turn clear is at work again
+            changed(&run, &id, |member| (member.step, member.blocked, member.error) = (MemberStep::Started, None, None));
             if !said.is_empty() && !answered && !spoke && !repeats {
                 self.post(&run, TeamPost { from: Some(id.clone()), text: Some(said.clone()), ..note(PostKind::Say) });
             }
@@ -200,9 +212,14 @@ impl Teams {
         let targets = plan.map_or_else(Vec::new, |plan| self.ko_targets(plan, run, &member));
         let recheck = plan.map_or_else(Vec::new, |plan| to_recheck(plan, run, &member));
         let report = reports(run, &member, &ending, script);
+        let already: Vec<&String> = recheck.iter().chain(targets.iter().map(|(id, _)| id)).collect();
         if report {
-            let already: Vec<&String> = recheck.iter().chain(targets.iter().map(|(id, _)| id)).collect();
             self.post_report(run, id, &ending.said, plan.filter(|_| !script), &already);
+        } else if let Some(plan) = plan.filter(|_| ending.answered) {
+            let skipped: Vec<&str> = [id, LEAD].into_iter().chain(already.iter().map(|each| each.as_str())).chain(member.return_to.as_deref()).collect();
+            for each in self.asked_in_reply(run, plan, &ending.said, &skipped) {
+                self.deliver(run, &each, &(self.words(run).message)(&name, &ending.said), true, None);
+            }
         }
         self.post_end(run, id, &ending, report);
         if self.tell_end(run, &member, &name, &told, ending.spoke, script, &targets, own) {
@@ -425,7 +442,7 @@ impl Teams {
             let mut texts: Vec<String> = (redone.iter())
                 .filter_map(|redone| {
                     let done = member_of(run, redone)?;
-                    let said = done.session_id.map_or_else(String::new, |session| js::head(&defused(&self.host.last_words(&session)), LAST_WORDS));
+                    let said = done.session_id.map_or_else(String::new, |session| last_words_of(&self.host.last_words(&session)));
                     Some((words.returned)(&self.name_of(plan, redone), &said))
                 })
                 .collect();

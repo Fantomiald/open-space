@@ -3,8 +3,7 @@
 use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
-use shared::automation::teams::{DEFAULT_KO, LEAD, MAX_CHATTER, MAX_POST, MEMBER_ENDS, held_by_ko, tagged_names, waits_for_user};
-use shared::lists::js;
+use shared::automation::teams::{DEFAULT_KO, LEAD, MAX_CHATTER, MEMBER_ENDS, held_by_ko, tagged_names, waits_for_user};
 use shared::types::{Finish, MemberStep, Num, PostKind, TeamPost};
 
 use crate::automation::teams::runs::orders::member_of;
@@ -32,7 +31,7 @@ impl Teams {
             return Err(TeamGone::Ended);
         }
         let name = self.name_of(&plan, &from);
-        let said = js::head(&defused(&unsigned(text::trim(words), &name)), MAX_POST);
+        let said = defused(&unsigned(text::trim(words), &name));
         let halted = run.borrow().halted == Some(true);
         let update = news && from != LEAD && self.tagged(&plan, words).is_empty();
         let message =
@@ -90,7 +89,12 @@ impl Teams {
             let held = &mut *run.borrow_mut();
             (held.chatter, held.auto) = (Some(Num(0.0)), None);
         }
-        self.post(&run, TeamPost { text: said.then(|| words.to_owned()), members: Some(to.clone()), ..note(PostKind::User) });
+        let (images, uploads) = self.host.keep_attached(&attached).unwrap_or_else(|error| {
+            self.host.log("teams: cannot keep what the user attached", Some(&error));
+            Default::default()
+        });
+        let post = TeamPost { text: said.then(|| words.to_owned()), members: Some(to.clone()), ..note(PostKind::User) };
+        self.post(&run, TeamPost { images: Some(images).filter(|images| !images.is_empty()), uploads: Some(uploads).filter(|uploads| !uploads.is_empty()), ..post });
         for id in &to {
             self.deliver(&run, id, words, true, Some(attached.clone()));
         }
@@ -98,9 +102,47 @@ impl Teams {
         true
     }
 
+    /// What these lines of the room came with: the user's pictures and files, once each.
+    pub(crate) fn attached_to<'a>(&self, posts: impl IntoIterator<Item = &'a TeamPost>) -> Option<Attached> {
+        let (mut names, mut files): (Vec<&String>, Vec<String>) = (Vec::new(), Vec::new());
+        for post in posts {
+            for name in post.images.iter().flatten() {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            for upload in post.uploads.iter().flatten() {
+                if !files.contains(&upload.id) {
+                    files.push(upload.id.clone());
+                }
+            }
+        }
+        let images: Vec<_> = names.into_iter().filter_map(|name| self.host.kept_image(name)).collect();
+        (!images.is_empty() || !files.is_empty()).then_some(Attached { images, files })
+    }
+
+    /// Those an answer tags with @Name, `skipped` aside. It counts as the room's chatter: two agents could thank each
+    /// other forever.
+    pub(super) fn asked_in_reply(self: &Rc<Self>, run: &Run, plan: &TeamPlan, words: &str, skipped: &[&str]) -> Vec<String> {
+        let asked: Vec<String> = self.tagged(plan, words).into_iter().filter(|id| !skipped.contains(&id.as_str())).collect();
+        if asked.is_empty() || run.borrow().halted == Some(true) {
+            return Vec::new();
+        }
+        let chatter = {
+            let held = &mut *run.borrow_mut();
+            let chatter = held.chatter.map_or(0.0, |count| count.0) + 1.0;
+            held.chatter = Some(Num(chatter));
+            chatter
+        };
+        if chatter == f64::from(MAX_CHATTER) {
+            self.tell_lead(run, &(self.words(run).paused)(f64::from(MAX_CHATTER), &self.host.user()), true);
+        }
+        if chatter > f64::from(MAX_CHATTER) { Vec::new() } else { asked }
+    }
+
     /// Hands a message to a session of the run; an agent's next turn then answers it in the room. One not started gets it
     /// when it starts (its prompt reads the room).
-    pub(super) fn deliver(self: &Rc<Self>, run: &Run, id: &str, words: &str, answer: bool, attached: Option<Attached>) {
+    pub(crate) fn deliver(self: &Rc<Self>, run: &Run, id: &str, words: &str, answer: bool, attached: Option<Attached>) {
         let session = {
             let held = run.borrow();
             if id == LEAD { held.lead_session_id.clone() } else { held.members.iter().find(|member| member.member_id == id).and_then(|member| member.session_id.clone()) }

@@ -9,6 +9,7 @@ pub mod core;
 pub mod relay;
 pub mod tune;
 
+use shared::types::{GeneratedPicture, PostPage, ResultInfo};
 use std::cell::{Ref, RefCell, RefMut};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -88,7 +89,9 @@ pub trait SessionDeps {
     /// a sub-agent is done (`kind`: its subagent_type)
     fn on_subagent_left(&self, _kind: &str) {}
     /// files Claude sent the user, once stored
-    fn on_files(&self, _caption: &str, _files: &[SentFile]) {}
+    fn on_files(&self, _caption: &str, _files: &[SentFile], _result: Option<&ResultInfo>, _generated: Option<&GeneratedPicture>) {}
+    /// a page it published
+    fn on_page(&self, _page: PostPage) {}
     /// whether the session's process was launched with the shared browser
     fn shared_browser(&self) -> bool {
         false

@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
-use shared::types::{Effort, ImageUpload, PermissionMode, PullRequestLink, SessionState, Team, TeamRun, TeamRunAgent, TeamRunCrew, TriggerRestrict, WorkerCli};
+use shared::types::{Effort, ImageUpload, PermissionMode, PullRequestLink, SessionState, Team, TeamRun, TeamRunAgent, TeamRunCrew, TriggerRestrict, UploadedFile, WorkerCli};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -55,6 +55,8 @@ pub struct StartAsked {
     pub model: String,
     pub effort: Option<Effort>,
     pub prompt: String,
+    /// what the user attached for it before it started
+    pub attached: Option<Attached>,
     pub agent: Option<String>,
     pub copy: Option<usize>,
     /// the folder it runs in: the member's own, else the team's
@@ -76,6 +78,13 @@ pub trait TeamsHost {
     /// Starts a session and gives its id. `on_wait`: called when it waits for a place among the live ones.
     fn start(&self, asked: StartAsked, on_wait: OnWait) -> LocalBoxFuture<'static, Result<String, String>>;
     fn send(&self, session_id: &str, text: &str, attached: Option<&Attached>) -> Result<(), String>;
+    /// keeps what the user attached to a message of the room: the names its pictures are kept under, and its files
+    fn keep_attached(&self, _attached: &Attached) -> Result<(Vec<String>, Vec<UploadedFile>), String> {
+        Ok((Vec::new(), Vec::new()))
+    }
+    fn kept_image(&self, _name: &str) -> Option<ImageUpload> {
+        None
+    }
     fn session_state(&self, session_id: &str) -> Option<SessionState>;
     fn last_words(&self, session_id: &str) -> String;
     /// the real path of a folder of the allowed roots

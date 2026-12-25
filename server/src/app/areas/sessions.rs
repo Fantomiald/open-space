@@ -1,5 +1,6 @@
 //! Sessions.
 
+use shared::types::{GeneratedPicture, PostPage, ResultInfo};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
@@ -430,9 +431,15 @@ impl ManagerDeps for Deps {
         self.hub.tell_attention(kind, session);
     }
 
-    fn on_files(&self, session_id: &str, caption: &str, files: &[SentFile]) {
+    fn on_files(&self, session_id: &str, caption: &str, files: &[SentFile], result: Option<&ResultInfo>, generated: Option<&GeneratedPicture>) {
         if let Some(app) = self.app() {
-            app.automation.files_sent(session_id, caption, files);
+            app.automation.files_sent(session_id, caption, files, result, generated.cloned());
+        }
+    }
+
+    fn on_page(&self, session_id: &str, page: PostPage) {
+        if let Some(app) = self.app() {
+            app.automation.page_published(session_id, page);
         }
     }
 

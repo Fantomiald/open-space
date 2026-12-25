@@ -18,8 +18,8 @@ use tokio::task::spawn_local;
 
 use super::pipelines::new_id;
 use super::stored::run_key;
-use super::words::{agents_of, current_language, member_mut, note};
-use crate::automation::teams::{OnWait, Run, StartAsked, TeamPlan, Teams};
+use super::words::{agents_of, current_language, member_mut, note, posts_to};
+use crate::automation::teams::{Attached, OnWait, Run, StartAsked, TeamPlan, Teams};
 use crate::base::text;
 use crate::i18n::st;
 
@@ -167,6 +167,7 @@ impl Teams {
             model: lead.model.clone(),
             effort: lead.effort.0.clone(),
             prompt: self.lead_prompt(&plan, &run),
+            attached: None,
             cwd: plan.crew.cwd.clone(),
             account: lead.account.clone().filter(|account| !account.is_empty()),
             agent: None,
@@ -185,6 +186,13 @@ impl Teams {
                 run.borrow_mut().lead_session_id = Some(session_id.clone());
                 if self.drop_session(&run, &session_id) {
                     return;
+                }
+                // what the user wrote while it waited for a place
+                let waiting: Vec<(String, Option<Attached>)> = (posts_to(&run.borrow().feed, LEAD).filter(|post| post.kind == PostKind::User))
+                    .map(|post| (post.text.clone().unwrap_or_default(), self.attached_to([post])))
+                    .collect();
+                for (words, attached) in waiting {
+                    self.deliver(&run, LEAD, &words, true, attached);
                 }
                 if run.borrow().halted == Some(true) {
                     self.cut_later(&run, LEAD, &session_id);
@@ -375,6 +383,7 @@ impl Teams {
             model: Some(&own.model).filter(|model| !model.is_empty()).or(agent.map(|agent| &agent.model)).cloned().unwrap_or_default(),
             effort: own.effort.0.clone().or_else(|| agent.and_then(|agent| agent.effort.0.clone())),
             prompt: self.member_prompt(plan, run, own),
+            attached: self.attached_to(posts_to(&run.borrow().feed, &own.id)),
             agent: agent.and(own.agent.clone()),
             copy: Some(agent_copy(&plan.crew.members, &own.name)).filter(|copy| *copy > 0),
             cwd: own.cwd.clone().filter(|cwd| !cwd.is_empty()).unwrap_or_else(|| plan.crew.cwd.clone()),

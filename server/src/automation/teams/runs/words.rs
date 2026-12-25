@@ -7,18 +7,34 @@ use std::time::Duration;
 
 use fancy_regex::Regex;
 use ring::rand::{SecureRandom, SystemRandom};
-use shared::automation::teams::{DEFAULT_KO, KEPT_POSTS, LEAD, waits_for_user};
+use shared::automation::teams::{DEFAULT_KO, KEPT_POSTS, LEAD, MAX_POST, waits_for_user};
+use shared::lists::cut_markdown::cut_markdown;
 use shared::lists::js;
 use shared::types::{Finish, KoPolicy, Language, LateAction, Num, PostKind, PullRequestEvent, TeamMember, TeamPost, TeamRunMember, TeamWait, Verdict};
 use tokio::task::spawn_local;
 use tokio::time::sleep;
 
+use super::stored::within_limits;
 use crate::automation::teams::{Attached, Run, TeamPlan, Teams};
 use crate::base::text;
 use crate::i18n::{EN, FR, LeadPrompt, MemberPrompt, MemberPromptWays, ServerDictionary, Teams as TeamWords, st};
 
 pub(crate) const LAST_WORDS: usize = 4000;
 const RETRY: Duration = Duration::from_secs(3);
+/// The longest message handed to a session: a whole line of the room, and what is said around it.
+const MAX_HANDED: usize = MAX_POST + 1000;
+
+/// An agent's last words as another gets them.
+pub(crate) fn last_words_of(said: &str) -> String {
+    cut_markdown(&defused(said), LAST_WORDS)
+}
+
+/// What the room said to this member (or the lead), in order.
+pub(crate) fn posts_to<'a>(feed: &'a Option<Vec<TeamPost>>, id: &'a str) -> impl Iterator<Item = &'a TeamPost> {
+    (feed.iter().flatten())
+        .filter(|post| matches!(post.kind, PostKind::Message | PostKind::Say | PostKind::User | PostKind::SentBack) || (post.kind == PostKind::Go && post.text.is_some()))
+        .filter(move |post| post.members.iter().flatten().any(|each| each == id))
+}
 
 /// A line of a text that claims to come from Atrium: it becomes plain words.
 pub fn defused(text: &str) -> String {
@@ -148,7 +164,7 @@ impl Teams {
         let mut run = run.borrow_mut();
         let feed = run.feed.get_or_insert_default();
         let id = Num(feed.last().map_or(0.0, |last| last.id.0) + 1.0);
-        feed.push(TeamPost { id, at, ..post });
+        feed.push(TeamPost { id, at, ..within_limits(post) });
         feed.drain(..feed.len().saturating_sub(KEPT_POSTS));
     }
 
@@ -169,8 +185,9 @@ impl Teams {
 
     /// Gives a session a message, tried three times.
     pub(crate) fn hand(self: &Rc<Self>, session_id: &str, message: &str, attached: Option<Attached>) {
-        let Err(mut error) = self.host.send(session_id, message, attached.as_ref()) else { return };
-        let (teams, session_id, message) = (self.clone(), session_id.to_owned(), message.to_owned());
+        let message = cut_markdown(message, MAX_HANDED);
+        let Err(mut error) = self.host.send(session_id, &message, attached.as_ref()) else { return };
+        let (teams, session_id) = (self.clone(), session_id.to_owned());
         spawn_local(async move {
             for _ in 0..2 {
                 sleep(RETRY).await;
@@ -308,10 +325,7 @@ impl Teams {
         let news = self.host.news();
         let held = run.borrow().clone();
         // what the room said to this one before it started
-        let mine: Vec<&TeamPost> = (held.feed.iter().flatten())
-            .filter(|post| matches!(post.kind, PostKind::Message | PostKind::Say | PostKind::User | PostKind::SentBack) || (post.kind == PostKind::Go && post.text.is_some()))
-            .filter(|post| post.members.iter().flatten().any(|id| *id == member.id))
-            .collect();
+        let mine: Vec<&TeamPost> = posts_to(&held.feed, &member.id).collect();
         let inbox = mine.iter().map(|post| {
             let text = post.text.clone().unwrap_or_default();
             let from = post.from.as_deref();
@@ -326,7 +340,7 @@ impl Teams {
             .filter(|id| !mine.iter().any(|post| post.from.as_ref() == Some(id)))
             .filter_map(|id| {
                 let session = held.members.iter().find(|each| each.member_id == *id)?.session_id.as_ref()?;
-                Some(format!("{}: {}", self.name_of(plan, id), js::head(&defused(&self.host.last_words(session)), LAST_WORDS)))
+                Some(format!("{}: {}", self.name_of(plan, id), last_words_of(&self.host.last_words(session))))
             })
             .collect();
         // the script steps it waited for, and those whose KO started it

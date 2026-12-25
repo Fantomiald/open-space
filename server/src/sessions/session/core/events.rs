@@ -1,5 +1,6 @@
 //! What the process says, read by the normalizer and acted on.
 
+use shared::types::PostPage;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::future::Future;
@@ -292,8 +293,14 @@ impl Session {
                 self.arm_idle_timer();
             }
         }
-        if let OfficeEvent::Files { caption, files, .. } = &ev {
-            self.deps.on_files(caption.as_deref().unwrap_or(""), files);
+        match &ev {
+            OfficeEvent::Files { caption, files, result, generated, .. } => {
+                self.deps.on_files(caption.as_deref().unwrap_or(""), files, result.as_ref(), generated.as_ref());
+            }
+            OfficeEvent::Artifact { title, url, stored, bundle, .. } => {
+                self.deps.on_page(PostPage { title: title.clone(), url: url.clone(), stored: stored.clone(), bundle: bundle.clone() });
+            }
+            _ => {}
         }
         let (told, left) = (matches!(ev, OfficeEvent::Hire { .. } | OfficeEvent::Leave { .. } | OfficeEvent::Say { .. }), matches!(ev, OfficeEvent::Leave { .. }));
         self.record(ev);

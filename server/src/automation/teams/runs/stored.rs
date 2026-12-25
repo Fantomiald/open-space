@@ -6,22 +6,63 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 use shared::automation::scripts::MAX_SCRIPT_OUTPUT;
-use shared::automation::teams::{KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_TEAMS, MAX_VERDICT, MEMBER_STEPS, POST_KINDS, is_team_id, parse_team_input};
+use shared::automation::teams::{KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_STEPS, POST_KINDS, is_team_id, parse_team_input};
 use shared::automation::triggers::spawned_policy_of;
+use shared::lists::cut_markdown::cut_markdown;
 use shared::lists::js;
 use shared::lists::tags::{parse_tags_by_hand, stored_tags};
 use shared::types::{
     Effort, Language, Manual, MemberStep, Num, OrEmpty, PostKind, Record, ScriptOutcome, SentFile, SessionState, Team, TeamPost, TeamRun, TeamRunAgent, TeamRunCrew, TeamRunMember,
-    TeamsState, Verdict,
+    TeamsState, UploadedFile, Verdict, PostPage,
 };
 
 use super::words::note;
 use crate::automation::teams::{Run, Teams};
+use crate::claude::stream::normalizer::generated_of;
+use crate::claude::stream::result_card::stored_result;
+use crate::files::guard::uploads::is_upload_id;
 use crate::base::stored_file::{read_stored_json, write_whole};
 use crate::base::{json, text};
 
 /// How many files a line of the room shows.
-pub(super) const MAX_POST_FILES: usize = 10;
+pub(super) const MAX_POST_FILES: usize = 50;
+
+/// A line of the room cut to what it holds, saying so when something was left out.
+pub(super) fn within_limits(mut post: TeamPost) -> TeamPost {
+    if let Some(text) = &post.text {
+        let cut = cut_markdown(text, MAX_POST);
+        if cut != *text {
+            (post.text, post.cut) = (Some(cut), true);
+        }
+    }
+    if let Some(files) = post.files.as_mut().filter(|files| files.len() > MAX_POST_FILES) {
+        files.truncate(MAX_POST_FILES);
+        post.cut = true;
+    }
+    post
+}
+
+/// 64 hex characters, then a short extension: nothing else names a stored file.
+fn is_stored(name: &str) -> bool {
+    name.split_once('.').is_some_and(|(hash, extension)| {
+        hash.len() == 64
+            && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            && (1..=8).contains(&extension.len())
+            && extension.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    })
+}
+
+fn upload_of(raw: &Value) -> Option<UploadedFile> {
+    let (id, name, size) = (raw["id"].as_str().filter(|id| is_upload_id(id))?, raw["name"].as_str()?, raw["size"].as_f64()?);
+    Some(UploadedFile { id: id.to_owned(), name: name.to_owned(), size: Num(size) })
+}
+
+/// A published page, only at an https address.
+fn page_of(raw: &Value) -> Option<PostPage> {
+    let url = raw["url"].as_str().filter(|url| url.starts_with("https://"))?;
+    let kept = |name: &Value| name.as_str().filter(|name| is_stored(name)).map(str::to_owned);
+    Some(PostPage { title: js::head(string(&raw["title"]), 200), url: url.to_owned(), stored: kept(&raw["stored"]), bundle: kept(&raw["bundle"]) })
+}
 
 fn list(value: &Value) -> &[Value] {
     json::as_array(value)
@@ -65,15 +106,7 @@ pub(crate) fn blocked_of(items: &[String]) -> Vec<String> {
 
 fn sent_file_of(raw: &Value) -> Option<SentFile> {
     let (title, size, image) = (raw["title"].as_str()?, raw["size"].as_f64()?, raw["image"].as_bool()?);
-    // 64 hex characters, then a short extension: nothing else names a stored file
-    let stored = raw["stored"].as_str().filter(|stored| {
-        stored.split_once('.').is_some_and(|(hash, extension)| {
-            hash.len() == 64
-                && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-                && (1..=8).contains(&extension.len())
-                && extension.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-        })
-    });
+    let stored = raw["stored"].as_str().filter(|stored| is_stored(stored));
     Some(SentFile {
         title: js::head(title, 200),
         stored: stored.map(str::to_owned),
@@ -115,22 +148,29 @@ fn member_of(raw: &Value) -> Option<TeamRunMember> {
         late: flag(&raw["late"]),
         nudged: flag(&raw["nudged"]),
         script: outcome_of(&raw["script"]),
-        blocked_again: None,
+        blocked_again: flag(&raw["blockedAgain"]),
     })
 }
 
 fn post_of(raw: &Value) -> Option<TeamPost> {
     let kind: PostKind = POST_KINDS.into_iter().find(|known| raw["kind"].as_str() == Some(known.as_str()))?;
-    let files: Vec<SentFile> = list(&raw["files"]).iter().filter_map(sent_file_of).take(MAX_POST_FILES).collect();
-    Some(TeamPost {
+    let files: Vec<SentFile> = list(&raw["files"]).iter().filter_map(sent_file_of).collect();
+    let images: Vec<String> = texts(&raw["images"]).into_iter().filter(|name| is_stored(name)).collect();
+    Some(within_limits(TeamPost {
         id: Num(json::as_number(&raw["id"], 0.0)),
         at: Num(json::as_number(&raw["at"], 0.0)),
         from: optional(&raw["from"], usize::MAX),
-        text: optional(&raw["text"], shared::automation::teams::MAX_POST),
+        text: optional(&raw["text"], usize::MAX),
         members: some(texts(&raw["members"])),
         files: some(files),
+        result: stored_result(&raw["result"]),
+        generated: generated_of(&raw["generated"]),
+        page: page_of(&raw["page"]),
+        images: some(images),
+        uploads: some(list(&raw["uploads"]).iter().filter_map(upload_of).collect()),
+        cut: raw["cut"] == Value::Bool(true),
         ..note(kind)
-    })
+    }))
 }
 
 fn crew_of(raw: &Value) -> Option<TeamRunCrew> {

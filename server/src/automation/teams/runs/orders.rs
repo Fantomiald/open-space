@@ -2,15 +2,16 @@
 
 use std::rc::Rc;
 
-use shared::automation::teams::{LEAD, MAX_POST, MAX_VERDICT, MEMBER_ENDS, can_relaunch, can_send_back, held_by_ko, is_downstream, unknown_tags, waits_for_user};
+use shared::automation::teams::{LEAD, MAX_VERDICT, MEMBER_ENDS, can_relaunch, can_send_back, held_by_ko, is_downstream, unknown_tags, waits_for_user};
 use shared::lists::js;
 use shared::lists::tags::{renamed_tags, renamed_tags_by_hand, stored_tags, tags_by_hand};
-use shared::types::{Manual, MemberStep, Num, PostKind, SentFile, SessionState, TagsByHand, TeamMember, TeamPost, TeamRunMember, Verdict};
+use shared::types::{GeneratedPicture, Manual, MemberStep, Num, PostKind, PostPage, ResultInfo, SentFile, SessionState, TagsByHand, TeamMember, TeamPost, TeamRunMember, Verdict};
 
-use super::stored::{MAX_POST_FILES, alive, run_key};
+use super::stored::{alive, blocked_of, run_key};
 use super::words::{agents_of, defused, member_mut, note};
 use crate::automation::teams::{Run, TeamPlan, Teams};
 use crate::base::text;
+use crate::claude::stream::result_card::short_result;
 use crate::i18n::st;
 
 /// Before a member's id in `cut`: its send back was written down in a stopped run, and its note has not left.
@@ -41,9 +42,9 @@ pub(crate) fn working(state: Option<SessionState>) -> bool {
     matches!(state, Some(SessionState::Work | SessionState::Perm | SessionState::Starting))
 }
 
-/// What a message carries, kept from passing for Atrium and cut to what a line of the room holds.
+/// What a message carries, kept from passing for Atrium: whole, a line of the room cuts it to what it holds.
 fn said(text: &str) -> String {
-    js::head(&defused(text::trim(text)), MAX_POST)
+    defused(text::trim(text))
 }
 
 fn optional(text: String) -> Option<String> {
@@ -411,14 +412,45 @@ impl Teams {
         self.store();
     }
 
-    /// What a member sent the user (its SendUserFile): shown in the room too, under its name, sent to nobody.
-    pub fn files_sent(&self, session_id: &str, caption: &str, mut files: Vec<SentFile>) {
+    /// What a member sent the user (its SendUserFile, or a result card): shown in the room too, under its name, sent to
+    /// nobody.
+    pub fn files_sent(&self, session_id: &str, caption: &str, files: Vec<SentFile>, result: Option<&ResultInfo>, generated: Option<GeneratedPicture>) {
         let Some((run, from)) = self.run_of(session_id) else { return };
-        if run.borrow().ended == Some(true) || files.is_empty() {
+        if run.borrow().ended == Some(true) || (files.is_empty() && result.is_none()) {
             return;
         }
-        files.truncate(MAX_POST_FILES);
-        self.post(&run, TeamPost { from: Some(from), text: optional(said(caption)), files: Some(files), ..note(PostKind::Message) });
+        let files = Some(files).filter(|files| !files.is_empty());
+        self.post(&run, TeamPost { from: Some(from), text: optional(said(caption)), files, result: result.map(short_result), generated, ..note(PostKind::Message) });
+        self.store();
+    }
+
+    /// A page a member published: shown in the room once, however often it is published.
+    pub fn page_published(&self, session_id: &str, page: PostPage) {
+        let Some((run, from)) = self.run_of(session_id) else { return };
+        if run.borrow().ended == Some(true) {
+            return;
+        }
+        let url = page.url.clone();
+        self.post(&run, TeamPost { from: Some(from), page: Some(page), ..note(PostKind::Message) });
+        if let Some(feed) = &mut run.borrow_mut().feed {
+            let shown = feed.last().map(|post| post.id);
+            feed.retain(|post| Some(post.id) == shown || post.page.as_ref().is_none_or(|page| page.url != url));
+        }
+        self.store();
+    }
+
+    /// An agent changed what it leaves pending (set_pending): a blocked one with nothing left is at work again, without
+    /// waiting for its turn to end.
+    pub fn pending_changed(&self, session_id: &str) {
+        let Some((run, id)) = self.run_of(session_id) else { return };
+        if run.borrow().ended == Some(true) || !blocked_of(&self.host.pending(session_id)).is_empty() {
+            return;
+        }
+        {
+            let mut held = run.borrow_mut();
+            let Some(member) = member_mut(&mut held, &id).filter(|member| member.step == MemberStep::Blocked) else { return };
+            (member.step, member.blocked) = (MemberStep::Started, None);
+        }
         self.store();
     }
 

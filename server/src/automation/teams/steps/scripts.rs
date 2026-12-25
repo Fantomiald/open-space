@@ -3,7 +3,6 @@
 use std::rc::Rc;
 
 use serde_json::json;
-use shared::automation::teams::MAX_POST;
 use shared::lists::js;
 use shared::types::{MemberStep, Num, ScriptOutcome, TeamMember, Verdict};
 use tokio::sync::watch;
@@ -101,7 +100,7 @@ impl Teams {
         let code = outcome.code.map(|code| code.0);
         let ko = outcome.timed_out || code != Some(0.0);
         outcome.output = defused(&outcome.output);
-        let said = text::slice(text::trim(&outcome.output), -(MAX_POST as i64), None);
+        let said = text::trim(&outcome.output).to_owned();
         {
             let held = &mut *run.borrow_mut();
             let Some(member) = member_mut(held, &own.id) else { return };

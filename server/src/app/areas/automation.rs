@@ -3,6 +3,9 @@
 //! All of it reaches the rest through [`Host`], which holds the hub only: each part finds the others on the app when it
 //! needs them, so that none of them keeps another alive.
 
+use crate::files::guard::attachments::{attachments_folder, kept_image, save_attachment};
+use crate::files::guard::uploads::{upload_path, uploads_folder};
+use shared::types::{GeneratedPicture, ImageUpload, PostPage, ResultInfo, UploadedFile};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io;
@@ -283,9 +286,14 @@ impl Automation {
         let _ = self.teams.turn_ended(session_id, how).now_or_never();
     }
 
-    /// A session sent files to the user.
-    pub fn files_sent(&self, session_id: &str, caption: &str, files: &[SentFile]) {
-        self.teams.files_sent(session_id, caption, files.to_vec());
+    /// A session sent files to the user, or showed a result card.
+    pub fn files_sent(&self, session_id: &str, caption: &str, files: &[SentFile], result: Option<&ResultInfo>, generated: Option<GeneratedPicture>) {
+        self.teams.files_sent(session_id, caption, files.to_vec(), result, generated);
+    }
+
+    /// A session published a page.
+    pub fn page_published(&self, session_id: &str, page: PostPage) {
+        self.teams.page_published(session_id, page);
     }
 
     /// The triggers' webhooks.
@@ -927,6 +935,10 @@ impl teams::TeamsHost for Host {
                     };
                     let permission_mode = asked.permission_mode.unwrap_or(asked.team.crew.permission_mode.clone());
                     let mut options = session_options(asked.cwd, asked.prompt, asked.name, permission_mode);
+                    if let Some(attached) = asked.attached {
+                        options.images = Some(attached.images).filter(|images| !images.is_empty());
+                        options.files = Some(attached.files).filter(|files| !files.is_empty());
+                    }
                     options.fast_mode = asked.fast_mode.then_some(true);
                     options.ultracode = asked.ultracode.then_some(true);
                     let model = Some(asked.model).filter(|model| !model.is_empty());
@@ -967,6 +979,23 @@ impl teams::TeamsHost for Host {
         let (id, text, manager) = (session_id.to_owned(), text.to_owned(), app.sessions.manager.clone());
         let send: Delivery = Box::new(move || manager.send(&id, &text, attached.images, attached.files, false));
         app.automation.wakes.send(session_id, send, false)
+    }
+
+    fn keep_attached(&self, attached: &Attached) -> Result<(Vec<String>, Vec<UploadedFile>), String> {
+        let data = self.hub.config().data_dir.clone();
+        let folder = attachments_folder(&data);
+        let images = attached.images.iter().map(|image| save_attachment(&folder, image).map_err(|error| error.to_string())).collect::<Result<_, _>>()?;
+        let uploads = uploads_folder(&data);
+        let kept = attached.files.iter().filter_map(|id| {
+            let file = upload_path(&uploads, id)?;
+            let size = std::fs::metadata(&file).ok()?.len();
+            Some(UploadedFile { id: id.clone(), name: file.file_name()?.to_string_lossy().into_owned(), size: Num(size as f64) })
+        });
+        Ok((images, kept.collect()))
+    }
+
+    fn kept_image(&self, name: &str) -> Option<ImageUpload> {
+        kept_image(&attachments_folder(&self.hub.config().data_dir), name)
     }
 
     fn session_state(&self, session_id: &str) -> Option<SessionState> {

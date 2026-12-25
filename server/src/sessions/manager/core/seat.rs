@@ -1,5 +1,6 @@
 //! What each session is given: its process, its log, and the rest of the server through the list.
 
+use shared::types::{GeneratedPicture, PostPage, ResultInfo};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 
@@ -132,8 +133,12 @@ impl SessionDeps for Seat {
         self.deps.on_subagent_left(&self.id, kind);
     }
 
-    fn on_files(&self, caption: &str, files: &[SentFile]) {
-        self.deps.on_files(&self.id, caption, files);
+    fn on_files(&self, caption: &str, files: &[SentFile], result: Option<&ResultInfo>, generated: Option<&GeneratedPicture>) {
+        self.deps.on_files(&self.id, caption, files, result, generated);
+    }
+
+    fn on_page(&self, page: PostPage) {
+        self.deps.on_page(&self.id, page);
     }
 
     fn shared_browser(&self) -> bool {

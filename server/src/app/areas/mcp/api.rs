@@ -401,7 +401,10 @@ impl OpenSpaceApi for Api {
     }
 
     fn set_pending(&self, session_id: &str, items: &[Value]) -> Result<Vec<String>, String> {
-        self.manager().set_pending(session_id, &Value::Array(items.to_vec()))
+        let removed = self.manager().set_pending(session_id, &Value::Array(items.to_vec()))?;
+        // a pipeline's blocked agent with nothing left is at work again
+        self.app().automation.teams().pending_changed(session_id);
+        Ok(removed)
     }
 
     fn finish(&self, session_id: &str, quiet: bool) {
