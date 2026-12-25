@@ -55,13 +55,7 @@ pub struct App {
 /// answers one of these takes it out of the list.
 fn not_yet(message: &ClientMessage) -> bool {
     use ClientMessage as M;
-    matches!(
-        message,
-        M::Simulator { .. }
-            | M::SimulatorInput { .. }
-            | M::SimulatorApp { .. }
-            | M::SimulatorSettings { .. }
-    )
+    matches!(message, M::Simulator { .. } | M::SimulatorInput { .. } | M::SimulatorApp { .. } | M::SimulatorSettings { .. })
 }
 
 /// The same with every area, in the order they start: what the sessions need before them, what needs them after.
