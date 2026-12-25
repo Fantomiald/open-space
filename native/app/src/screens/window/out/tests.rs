@@ -389,3 +389,11 @@ fn escape_stops_the_commands_of_the_session_of_the_window_too() {
     types(&mut window, "session:a", Key::Escape, Mods::NONE);
     assert_eq!(sent(&messages, "stopShell"), [json!({ "t": "stopShell", "sessionId": "a", "shellId": "sh1" })]);
 }
+
+#[test]
+fn an_agent_shown_in_a_window_taken_out_is_the_one_searched() {
+    let (mut window, _sent) = run_out();
+    there(&mut window, "session:lead", |other| other.update(|app, tx| super::team_tab(app, "run1", "lead", Some("dev"), "lead", tx)));
+    types(&mut window, "session:lead", Key::Command('f'), Mods { cmd: true, ..Mods::NONE });
+    assert!(there(&mut window, "session:lead", |other| other.find("find").is_some()), "the search opens in what the window shows");
+}

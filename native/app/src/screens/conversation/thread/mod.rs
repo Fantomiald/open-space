@@ -445,7 +445,7 @@ impl Place for Thread {
         if app.part.is_some() {
             return false;
         }
-        let Some(id) = out::session_of(tx.window_key()).or(app.state.opened()).map(str::to_owned) else { return false };
+        let Some(id) = out::shown_in(app, tx.window_key()).or(app.state.opened()).map(str::to_owned) else { return false };
         let spot = drawn(app, &id);
         match event.key {
             Key::Command('f') => find::open(app, &spot, None, tx),
