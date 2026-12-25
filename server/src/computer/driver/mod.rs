@@ -28,6 +28,7 @@ mod install_tests;
 mod tests;
 
 pub use cua::start_driver;
+pub(crate) use install::Pipe;
 pub use install::{Download, Https, Release, driver_installed, install_driver};
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);

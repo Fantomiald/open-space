@@ -23,6 +23,7 @@ use hub::{Hub, Page, Presence, Started};
 use crate::base::once::Once;
 use crate::devices::linked::computer_scope::computer_may;
 use crate::devices::linked::device_scope::device_may;
+use crate::dictation::Dictation;
 use crate::i18n::st;
 use crate::tools::area::Tools;
 use crate::web::http::Connection;
@@ -47,6 +48,8 @@ pub struct App {
     pub simulator: Simulator,
     pub power: Power,
     pub tools: Tools,
+    /// what is dictated, heard on this computer
+    pub dictation: Rc<Dictation>,
     /// the messages of the linked computers already applied
     once: Once,
     /// all that is kept was read
@@ -151,6 +154,10 @@ impl App {
                 simulator: Simulator::new(&hub),
                 power: Power::new(&hub),
                 tools: Tools::new(&hub),
+                dictation: {
+                    let (data, logs) = (hub.config().data_dir.clone(), hub.clone());
+                    crate::dictation::of_this_computer(&data, &hub.env, &hub.home, hub.app_port.clone(), Box::new(move |said| logs.log(said, None)))
+                },
                 once: Once::default(),
                 ready: Cell::default(),
                 hub,
@@ -360,6 +367,7 @@ impl App {
     pub async fn shutdown(&self) {
         self.usage.shutdown().await;
         self.terminal.shutdown().await;
+        self.dictation.stop();
         self.computer.shutdown().await;
         // its builds and Metros, then the devices Atrium turned on
         self.simulator.shutdown().await;

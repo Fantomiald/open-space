@@ -10,6 +10,7 @@ fn worktree_note(Place { branch, base, root, main_root }: Place<'_>) -> String {
 
 pub static FR: ServerDictionary = ServerDictionary {
     lid_password: "Atrium veut garder ton Mac éveillé capot fermé, tant qu’une session travaille.",
+    dictation_needs_node: "La dictée demande Node sur cet ordinateur quand Atrium tourne sans son app.",
     prompt: Prompt {
         pending: |user| {
             format!(

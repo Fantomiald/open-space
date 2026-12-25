@@ -1,5 +1,7 @@
 //! The page and its files.
 
+use crate::dictation::{Dictates, HearError};
+use shared::types::DictationModel;
 use std::cell::RefCell;
 use std::fs;
 use std::path::Path;
@@ -78,6 +80,7 @@ fn filled(options: &mut Options, base: &Path, ports: [u16; 3]) {
             Ok(format!("{} ({locale})", String::from_utf8_lossy(&bytes)))
         })
     }));
+    options.dictation = Some(Rc::new(Heard::default()));
     options.mods = Some(Rc::new(Ventes { kit: base.join("mod-kit"), folder: base.join("mods/ventes"), port: ports[2] }));
 }
 
@@ -405,6 +408,64 @@ async fn keeps_a_file_sent_from_the_page() {
         assert_eq!(send(site.port, "PATCH", target, &chunked, b"").await.status, 405);
     })
     .await;
+}
+
+/// hears what is dictated and installs its model, only from Atrium's own page
+#[tokio::test]
+async fn hears_what_is_dictated_and_installs_its_model() {
+    local(async {
+        let site = site(filled).await;
+        let origin = site.origin();
+        let own = [COOKIE, ("Origin", origin.as_str())];
+        let speech = [COOKIE, ("Origin", origin.as_str()), ("Content-Type", "audio/l16;rate=16000")];
+        let heard = site.post("/transcribe", &speech, "ab").await;
+        assert_eq!((heard.status, heard.json()), (200, serde_json::json!({ "text": "ab at 16000" })));
+        let missing = site.post("/transcribe", &speech, "").await;
+        assert_eq!((missing.status, missing.json()), (503, serde_json::json!({ "model": "missing" })));
+        let status = site.get_with("/dictation/model", &[COOKIE]).await;
+        assert_eq!((status.status, status.json()), (200, serde_json::json!({ "state": "missing", "total": 5, "canInstall": true })));
+        assert_eq!(site.get_with("/dictation/model", &[]).await.status, 403, "no cookie");
+        assert_eq!(site.post("/dictation/model", &[COOKIE, ("Origin", "https://evil.example")], "").await.status, 403);
+        assert!(site.get_with("/dictation/model", &[COOKIE]).await.json()["problem"].is_null());
+        for (method, route) in [("POST", "model"), ("DELETE", "model"), ("POST", "warm")] {
+            assert_eq!(send(site.port, method, &format!("/dictation/{route}"), &own, b"").await.status, 200, "{method} {route}");
+        }
+        // what was asked of it, and nothing refused above
+        assert_eq!(DICTATED.with_borrow(Vec::clone), ["install", "cancel", "warm"]);
+        assert_eq!(site.get_with("/dictation/other", &own).await.status, 404);
+    })
+    .await;
+}
+
+thread_local! {
+    static DICTATED: std::cell::RefCell<Vec<&'static str>> = std::cell::RefCell::default();
+}
+
+/// A dictation that says what was asked of it, and hears the bytes it is given.
+#[derive(Default)]
+struct Heard;
+
+impl Dictates for Heard {
+    fn status(&self, can_install: bool) -> DictationModel {
+        DictationModel::Missing { total: shared::types::Num(5.0), can_install, problem: None }
+    }
+    fn install(&self) {
+        DICTATED.with_borrow_mut(|told| told.push("install"));
+    }
+    fn cancel_install(&self) {
+        DICTATED.with_borrow_mut(|told| told.push("cancel"));
+    }
+    fn warm(&self) {
+        DICTATED.with_borrow_mut(|told| told.push("warm"));
+    }
+    fn hear(&self, speech: Vec<u8>, rate: u32) -> LocalBoxFuture<'static, Result<String, HearError>> {
+        Box::pin(async move {
+            if speech.is_empty() {
+                return Err(HearError::Missing);
+            }
+            Ok(format!("{} at {rate}", String::from_utf8_lossy(&speech)))
+        })
+    }
 }
 
 /// makes a recording from Atrium’s own page into text, and says which tool is missing

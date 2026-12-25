@@ -46,6 +46,7 @@ use tokio::task::spawn_local;
 use url::Url;
 
 use crate::devices::linked::answers::Held;
+use crate::dictation::Dictates;
 use crate::messengers::telegram::voice::Transcriber;
 use crate::web::security::{AccessPolicy, HostKind, Principal, host_allowed, host_kind, origin_allowed, parse_request_url, principal_of};
 use sides::{Browsers, Computer, Devices, Hooks, MachineCaller, MachineFiles, Mcp, Mods, Secrets, Simulators, Tools};
@@ -91,6 +92,8 @@ pub struct Options {
     /// what Settings > Devices lets the phones do now: a device reads /files/ only with `files` or `full`
     pub device_permissions: Option<Box<dyn Fn() -> DevicePermissions>>,
     pub transcribe: Option<Transcriber>,
+    /// what is dictated, heard on this computer (POST /transcribe with raw speech, /dictation/)
+    pub dictation: Option<Rc<dyn Dictates>>,
     /// the updates of the mobile app ([`mobile_updates`]): served without a cookie, under this computer's own names only,
     /// as expo-updates makes its own requests
     pub mobile_updates_dir: Option<PathBuf>,
@@ -122,6 +125,7 @@ impl Options {
             machine_files: None,
             device_permissions: None,
             transcribe: None,
+            dictation: None,
             mobile_updates_dir: None,
             mods: None,
             secrets: None,
@@ -391,6 +395,7 @@ impl Server {
             "/link" | "/link/computer" | "/link/claim" | "/link/tailscale" => self.link(call).await,
             _ if under("/device/") => self.link(call).await,
             "/upload" => self.upload(call).await,
+            _ if under("/dictation/") => Ok(self.dictation(call)),
             "/transcribe" => self.transcribe(call).await,
             _ if under("/attachments/") => self.attachment(call).await,
             _ if under("/uploads/") => self.uploaded(call).await,

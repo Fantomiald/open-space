@@ -214,6 +214,7 @@ fn web_server(app: &Rc<App>) -> Rc<Server> {
     options.session_file = app.files.web();
     options.machine_files = app.machines.web();
     options.transcribe = app.messengers.web();
+    options.dictation = Some(app.dictation.clone());
     options.mods = app.mods.web();
     options.secrets = app.mcp.web_secrets();
     options.hooks = app.automation.web();

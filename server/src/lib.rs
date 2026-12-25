@@ -9,6 +9,7 @@ pub mod claude;
 pub mod cli;
 pub mod computer;
 pub mod devices;
+pub mod dictation;
 pub mod files;
 pub mod git;
 pub mod i18n;

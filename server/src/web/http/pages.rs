@@ -9,10 +9,12 @@ use hyper::{Response, StatusCode};
 use serde_json::json;
 use shared::accounts::browser::{MANIFEST, SERVICE_WORKER};
 use shared::accounts::mods::PHONE_MODS_PORT;
+use shared::lists::dictation::speech_rate;
 
 use super::mobile_updates::{latest_update, manifest_answer, open_asset};
 use super::served::{self, attachment_answer, page, page_csp, preview_answer, preview_type, upload_answer};
 use super::{Body, Call, Handled, Server, decode_uri_component, reply};
+use crate::dictation::HearError;
 use crate::files::guard::attachments::{is_attachment_name, read_bundle};
 use crate::files::guard::paths::resolve_inside;
 use crate::files::guard::uploads::{MAX_UPLOAD_BYTES, save_upload, upload_path};
@@ -76,6 +78,33 @@ impl Server {
         Ok(reply::json(StatusCode::OK, &json!({ "id": id, "size": size })))
     }
 
+    /// /dictation/model: the state of the dictation's model, installed or not; only the desktop's own page installs it.
+    /// /dictation/warm: the microphone is opened.
+    pub(super) fn dictation(&self, call: &Call) -> Response<Body> {
+        let caller = self.principal(call).filter(|caller| !self.is_computer(caller));
+        let Some(caller) = caller else { return reply::empty(StatusCode::FORBIDDEN) };
+        let Some(dictation) = &self.options.dictation else { return reply::empty(StatusCode::NOT_FOUND) };
+        let can_install = matches!(caller, Principal::Master);
+        let path = call.url().path();
+        if call.method() == "GET" {
+            if path != "/dictation/model" {
+                return reply::empty(StatusCode::NOT_FOUND);
+            }
+        } else {
+            if !self.origin_allowed(call) {
+                return reply::empty(StatusCode::FORBIDDEN);
+            }
+            match (call.method(), path) {
+                ("POST", "/dictation/warm") => dictation.warm(),
+                ("POST" | "DELETE", "/dictation/model") if !can_install => return reply::empty(StatusCode::FORBIDDEN),
+                ("POST", "/dictation/model") => dictation.install(),
+                ("DELETE", "/dictation/model") => dictation.cancel_install(),
+                _ => return reply::empty(StatusCode::NOT_FOUND),
+            }
+        }
+        reply::json(StatusCode::OK, &serde_json::to_value(dictation.status(can_install)).unwrap_or_default())
+    }
+
     pub(super) async fn transcribe(&self, call: &mut Call) -> Handled {
         if call.method() != "POST" {
             return Ok(reply::headers(reply::empty(StatusCode::METHOD_NOT_ALLOWED), &[(ALLOW, "POST")]));
@@ -83,6 +112,23 @@ impl Server {
         let phone_or_master = self.principal(call).is_some_and(|caller| !self.is_computer(&caller));
         if !self.origin_allowed(call) || !phone_or_master {
             return Ok(reply::empty(StatusCode::FORBIDDEN));
+        }
+        // raw speech is for the dictation's model, anything else for the tool of the chat bots
+        let rate = speech_rate(call.header(CONTENT_TYPE).as_deref());
+        if let Some(rate) = rate {
+            let Some(dictation) = self.options.dictation.clone() else { return not_found() };
+            if call.declared().is_none_or(|declared| declared > MAX_RECORDING_BYTES as u64) {
+                return Ok(reply::empty(StatusCode::PAYLOAD_TOO_LARGE));
+            }
+            let speech = call.read(MAX_RECORDING_BYTES).await?;
+            return Ok(match dictation.hear(speech, rate).await {
+                Ok(text) => reply::json(StatusCode::OK, &json!({ "text": text })),
+                Err(HearError::Missing) => reply::json(StatusCode::SERVICE_UNAVAILABLE, &json!({ "model": "missing" })),
+                Err(HearError::Failed(error)) => {
+                    self.log("http: cannot transcribe a recording", Some(&error));
+                    reply::empty(StatusCode::INTERNAL_SERVER_ERROR)
+                }
+            });
         }
         let Some(transcribe) = self.options.transcribe.clone() else { return not_found() };
         let locale = call.query("locale").unwrap_or_default();

@@ -56,6 +56,13 @@ pub enum AppMessage {
         light: bool,
         on: bool,
     },
+    /// starts or stops the process that hears what is dictated (desktop/dictation-host.mjs), its model in `model`
+    #[serde(rename = "dictationHost")]
+    DictationHost {
+        id: u64,
+        model: String,
+        on: bool,
+    },
     /// how many sessions work, and whether that keeps the computer awake
     Host {
         working: usize,
@@ -83,6 +90,11 @@ enum AppNews {
     /// where that process listens, behind an address nobody else knows; null once it stopped on its own
     #[serde(rename = "simulatorHost")]
     SimulatorHost {
+        id: u64,
+        address: Option<Secret>,
+    },
+    #[serde(rename = "dictationHost")]
+    DictationHost {
         id: u64,
         address: Option<Secret>,
     },
@@ -180,7 +192,7 @@ impl AppPort {
             }
             Some(AppNews::Sealed { id, sealed }) => (id, Answer::Sealed(sealed)),
             Some(AppNews::Opened { id, texts }) => (id, Answer::Opened(texts)),
-            Some(AppNews::SimulatorHost { id, address }) => {
+            Some(AppNews::SimulatorHost { id, address } | AppNews::DictationHost { id, address }) => {
                 if let Some(host) = self.hosts.borrow().get(&id) {
                     let _ = host.send(address);
                 }
@@ -226,6 +238,22 @@ impl AppPort {
     pub fn stop_simulator_host(&self, id: u64, light: bool) {
         if self.hosts.borrow_mut().remove(&id).is_some() {
             self.post(AppMessage::SimulatorHost { id, light, on: false });
+        }
+    }
+
+    pub fn start_dictation_host(&self, model: String) -> (u64, UnboundedReceiver<Option<Secret>>) {
+        let (told, news) = unbounded_channel();
+        let id = self.next.replace(self.next.get() + 1);
+        if !self.gone.get() {
+            self.hosts.borrow_mut().insert(id, told);
+            self.post(AppMessage::DictationHost { id, model, on: true });
+        }
+        (id, news)
+    }
+
+    pub fn stop_dictation_host(&self, id: u64, model: String) {
+        if self.hosts.borrow_mut().remove(&id).is_some() {
+            self.post(AppMessage::DictationHost { id, model, on: false });
         }
     }
 

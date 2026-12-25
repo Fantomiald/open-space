@@ -119,7 +119,7 @@ async fn under_node_it_stopped_before_it_listens_tells_who_waits_and_leaves_no_p
             )
             .unwrap();
             let env: Environment = crate::base::environment::current();
-            let host = NodeHost::new(script.clone(), env.clone(), std::env::home_dir().unwrap(), Vec::new(), false, || "needs Node".to_owned());
+            let host = NodeHost::new(script.clone(), env.clone(), std::env::home_dir().unwrap(), Vec::new(), host_environment(&env, false), || "needs Node".to_owned());
             let gone = Rc::new(Cell::new(0));
             let count = |gone: &Rc<Cell<u32>>| {
                 let gone = gone.clone();
@@ -153,7 +153,7 @@ async fn under_node_it_stopped_before_it_listens_tells_who_waits_and_leaves_no_p
             }
             assert_eq!(gone.get(), 1);
 
-            let without = NodeHost::new(script, Environment::default(), folder.path().to_owned(), Vec::new(), false, || "needs Node".to_owned());
+            let without = NodeHost::new(script, Environment::default(), folder.path().to_owned(), Vec::new(), Vec::new(), || "needs Node".to_owned());
             assert_eq!(without.start(Box::new(|| {})).await, Err("needs Node".to_owned()));
         })
         .await;

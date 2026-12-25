@@ -57,23 +57,37 @@ pub fn host_environment(source: &Environment, light: bool) -> Vec<(String, Strin
     environment
 }
 
+/// Which process the desktop app is asked for: a simulator's picture (`light`: the capped one), or the one that hears
+/// what is dictated, with its model's folder.
+pub enum HostKind {
+    Simulator { light: bool },
+    Dictation { model: PathBuf },
+}
+
 /// Run by the app's main process.
 pub struct AppHost {
     port: Rc<AppPort>,
-    light: bool,
+    kind: HostKind,
     current: Cell<Option<u64>>,
 }
 
 impl AppHost {
     pub fn new(port: Rc<AppPort>, light: bool) -> Self {
-        Self { port, light, current: Cell::new(None) }
+        Self::of(port, HostKind::Simulator { light })
+    }
+
+    pub fn of(port: Rc<AppPort>, kind: HostKind) -> Self {
+        Self { port, kind, current: Cell::new(None) }
     }
 }
 
 impl Host for AppHost {
     fn start(&self, on_gone: Gone) -> LocalBoxFuture<'static, Result<String, String>> {
         self.stop();
-        let (id, mut news) = self.port.start_simulator_host(self.light);
+        let (id, mut news) = match &self.kind {
+            HostKind::Simulator { light } => self.port.start_simulator_host(*light),
+            HostKind::Dictation { model } => self.port.start_dictation_host(model.to_string_lossy().into_owned()),
+        };
         self.current.set(Some(id));
         async move {
             match news.recv().await {
@@ -98,20 +112,24 @@ impl Host for AppHost {
 
     fn stop(&self) {
         if let Some(id) = self.current.take() {
-            self.port.stop_simulator_host(id, self.light);
+            match &self.kind {
+                HostKind::Simulator { light } => self.port.stop_simulator_host(id, *light),
+                HostKind::Dictation { model } => self.port.stop_dictation_host(id, model.to_string_lossy().into_owned()),
+            }
         }
     }
 }
 
 /// Run by the computer's own Node, told to end by the end of its standard input.
 pub struct NodeHost {
-    /// desktop/simulator-host.mjs, beside which (or above which) serve-sim is installed
+    /// desktop/simulator-host.mjs or dictation-host.mjs, beside which (or above which) its Node package is installed
     pub script: PathBuf,
     pub env: Environment,
     pub home: PathBuf,
     /// where Node is looked for after the PATH
     pub system: Vec<PathBuf>,
-    pub light: bool,
+    /// what the process gets of the environment, none of the user's keys
+    pub given: Vec<(String, String)>,
     /// said when this computer has no Node
     pub needs_node: fn() -> String,
     /// dropped to end the process started last
@@ -119,8 +137,8 @@ pub struct NodeHost {
 }
 
 impl NodeHost {
-    pub fn new(script: PathBuf, env: Environment, home: PathBuf, system: Vec<PathBuf>, light: bool, needs_node: fn() -> String) -> Self {
-        Self { script, env, home, system, light, needs_node, running: RefCell::default() }
+    pub fn new(script: PathBuf, env: Environment, home: PathBuf, system: Vec<PathBuf>, given: Vec<(String, String)>, needs_node: fn() -> String) -> Self {
+        Self { script, env, home, system, given, needs_node, running: RefCell::default() }
     }
 }
 
@@ -135,7 +153,7 @@ impl Host for NodeHost {
         let (stop, mut stopped) = oneshot::channel();
         *self.running.borrow_mut() = Some(stop);
         let (listening, address) = oneshot::channel();
-        let (script, env, home, system, light, needs_node) = (self.script.clone(), self.env.clone(), self.home.clone(), self.system.clone(), self.light, self.needs_node);
+        let (script, env, home, system, given, needs_node) = (self.script.clone(), self.env.clone(), self.home.clone(), self.system.clone(), self.given.clone(), self.needs_node);
         spawn_local(async move {
             let mut listening = Some(listening);
             let ran = async {
@@ -143,7 +161,7 @@ impl Host for NodeHost {
                     return Err(needs_node());
                 };
                 let mut command = Command::new(node);
-                command.arg(&script).env_clear().envs(host_environment(&env, light));
+                command.arg(&script).env_clear().envs(given);
                 command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
                 #[cfg(windows)]
                 command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);

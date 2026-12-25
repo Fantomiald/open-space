@@ -32,7 +32,7 @@ use crate::simulators::apps::projects::{IosProjects, SessionPlaces, is_ios_proje
 use crate::simulators::apps::{Deps as AppsDeps, OnLine, Program, SimulatorApps, Start, Started, mark, metro, starter};
 use crate::simulators::devices::{place_of_simulator, session_of_simulator};
 use crate::simulators::film::film_screen;
-use crate::simulators::host::{AppHost, Host, NodeHost};
+use crate::simulators::host::{AppHost, Host, NodeHost, host_environment};
 use crate::simulators::manager::{Picture, Quality};
 use crate::simulators::phones::Phones;
 use crate::simulators::settings::{SettingsControl, SettingsDeps};
@@ -109,7 +109,8 @@ fn hosts(hub: &Hub) -> (Rc<dyn Host>, Rc<dyn Host>) {
             None => {
                 let system = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from).to_vec();
                 let needs_node = || st().simulator.needs_node.to_owned();
-                Rc::new(NodeHost::new(script.clone(), hub.env.clone(), PathBuf::from(&hub.home), system, light, needs_node))
+                let given = host_environment(&hub.env, light);
+                Rc::new(NodeHost::new(script.clone(), hub.env.clone(), PathBuf::from(&hub.home), system, given, needs_node))
             }
         }
     };

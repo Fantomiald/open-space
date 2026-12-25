@@ -91,9 +91,9 @@ fn goes_around(entry: &str, host: &str) -> bool {
     entry == "*" || (!name.is_empty() && (host == name || host.ends_with(&format!(".{name}"))))
 }
 
-trait Stream: AsyncRead + AsyncWrite + Unpin {}
+pub(crate) trait Stream: AsyncRead + AsyncWrite + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Unpin> Stream for T {}
-type Pipe = Box<dyn Stream>;
+pub(crate) type Pipe = Box<dyn Stream>;
 
 /// A user name or a password of the proxy's address, its `%xx` read.
 fn decoded(part: &str) -> String {
@@ -132,7 +132,7 @@ impl Https {
     }
 
     /// A stream to `host`, TLS begun: straight, or through a tunnel the proxy opens.
-    async fn connect(&self, host: &str, port: u16) -> io::Result<Pipe> {
+    pub(crate) async fn connect(&self, host: &str, port: u16) -> io::Result<Pipe> {
         let Some(proxy) = proxy_of(&self.environment, host) else {
             return self.secure(host, Box::new(TcpStream::connect((host, port)).await?)).await;
         };
