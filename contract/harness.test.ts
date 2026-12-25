@@ -1,10 +1,12 @@
 // The judge judged: it fails with what the server said, and it leaves nothing behind when it is stopped.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { stable, start } from './harness.ts';
+import { claim, stable, start } from './harness.ts';
 
 test('a server command that ends at once fails with what it printed', { timeout: 60_000 }, async (t) => {
   const command = `"${process.execPath}" -e "console.error('no server here'); process.exit(3)"`;
@@ -17,6 +19,37 @@ test('volatile values are replaced before a comparison, each id by the same name
   assert.deepEqual(stable(value, { '/made/up': '<root>', '51234': '<port>' }), {
     id: '<id1>', other: '<id2>', again: 'session <id1>', at: '<time>', ms: '<ms>', turns: 1, url: 'http://127.0.0.1:<port>/x', cwd: '<root>/work/app',
   });
+});
+
+// a system hands the ports from 32768 up (Linux, 49152 elsewhere) to whoever asks for any, another test included
+test('the ports of a server are none the system hands out by itself', { timeout: 60_000 }, async (t) => {
+  const { port, hooksPort, modsPort } = await start(t);
+  const ports = [port, hooksPort, modsPort];
+  assert.ok(ports.every((each) => each >= 20_000 && each < 26_000), ports.join());
+  assert.equal(new Set(ports).size, 3, ports.join());
+});
+
+// a server binds its port some time after it was chosen, and again after a restart: the test files run side by side
+test('a port given to a test process is given to no other while it runs', { timeout: 60_000 }, async () => {
+  let port = 20_000;
+  while (!(await claim(port))) port++;
+  const script = `import { claim } from ${JSON.stringify(new URL('./harness.ts', import.meta.url).href)}; process.exit((await claim(${port})) ? 1 : 0);`;
+  assert.equal(spawnSync(process.execPath, ['--input-type=module', '-e', script], { stdio: 'inherit' }).status, 0, `${port} was given twice`);
+});
+
+// a test reads served.json while the stand-in is run again
+test('the stand-in for Tailscale replaces its file whole, never rewrites it in place', (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'atrium-tailscale-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const serve = (...args: string[]) => assert.equal(spawnSync(process.execPath, [path.join(import.meta.dirname, 'fake-tailscale.ts'), 'serve', ...args], { env: { ...process.env, HOME: home }, stdio: 'inherit' }).status, 0);
+  const file = path.join(home, 'served.json'), before = path.join(home, 'before.json');
+  serve('--bg', '--https=443', 'http://127.0.0.1:1');
+  const written = readFileSync(file, 'utf8');
+  // a second name of the file as it is now: what a reader that opened it then would get
+  linkSync(file, before);
+  serve('--https=443', 'off');
+  assert.equal(readFileSync(before, 'utf8'), written);
+  assert.equal(readFileSync(file, 'utf8'), '{}');
 });
 
 // Windows removes no folder a program is still in, and one that was stopped may stay there a moment

@@ -12,7 +12,8 @@ The command is run by a shell from the repository. It must print its `/pair?secr
 nothing of your environment:
 
 - a throwaway `HOME`, `OFFICE_DIR` (with a `settings.json` past the welcome) and `OFFICE_ROOTS`, removed afterwards
-- free ports in `PORT`, `OFFICE_HOOKS_PORT` and `OFFICE_MODS_PORT`
+- free ports in `PORT`, `OFFICE_HOOKS_PORT` and `OFFICE_MODS_PORT`, from 20000 to 25999, each reserved by the port 6000
+  higher so that no other test file is given it
 - `CLAUDE_BIN`, the stand-in `fake-claude.ts`, and the fake Mac for the Mac apps
 - a `PATH` with the folder of `node` and the system's own
 

@@ -1,15 +1,16 @@
 // A server started and spoken to from the outside only, as a page does: nothing here knows how it is written, so the
 // same tests judge any server. ATRIUM_SERVER_CMD: the command to run instead of the program `npm run contract` builds.
 import { type ChildProcess, spawn } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { until } from '../scripts/bench/chrome.ts';
-import { freePort } from '../scripts/bench/server.ts';
 import { throwaway } from '../scripts/bench/throwaway.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
 import { claudeBin, systemPath, WINDOWS } from './stand-in.ts';
@@ -25,6 +26,39 @@ const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const DATE = /\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)?/g;
 /** one folder for the whole test file, removed with every server in it however the run ends */
 const here = throwaway();
+
+// the ports of servers and, this much higher, the one that reserves each
+const PORTS = 20_000, RESERVE = 6000;
+
+/** A listener on `port` of this computer; null when it is in use, or one Windows keeps for itself. */
+async function listening(port: number): Promise<net.Server | null> {
+  const server = net.createServer().listen(port, '127.0.0.1');
+  return once(server, 'listening').then(() => server, () => null);
+}
+
+/**
+ * Whether `port` is now this process's to give to a server: no other test process is given it before this one ends, and
+ * the system frees the reservation however it ends.
+ */
+export async function claim(port: number): Promise<boolean> {
+  const reservation = await listening(port + RESERVE);
+  if (!reservation) return false;
+  reservation.unref();
+  const probe = await listening(port);
+  probe?.close();
+  return probe !== null;
+}
+
+/**
+ * A port for a server to bind later. Never one the system hands out by itself (from 32768 up on Linux, from 49152 on macOS
+ * and Windows): asked for any port, another test or an outgoing connection could take it before the server does.
+ */
+async function freePort(): Promise<number> {
+  for (;;) {
+    const port = randomInt(PORTS, PORTS + RESERVE);
+    if (await claim(port)) return port;
+  }
+}
 
 /** `value` with what changes from a run to the next replaced: ids (the same one by the same name), dates, durations, and `replaced`. */
 export function stable(value: unknown, replaced: Record<string, string> = {}): unknown {
