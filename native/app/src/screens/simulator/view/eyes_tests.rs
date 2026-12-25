@@ -46,7 +46,8 @@ fn shows(desk: &mut Desk, view: PanelView) {
 #[test]
 fn a_film_started_from_the_menu_then_stopped_is_attached_to_the_message_of_its_session() {
     let words = &t().session.simulator.film;
-    let server = Server::start(&[("/simulator/a/film?v=v1", b"the film")]);
+    let named: String = words.name.bytes().map(|byte| if byte.is_ascii_alphanumeric() { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect();
+    let server = Server::start(&[("/simulator/a/film?v=v1", b"the film"), (&format!("/upload?name={named}.mp4"), br#"{ "id": "up-1", "size": 8 }"#)]);
     let mut desk = Desk::new(Some(server.link()), device(json!({})));
     enter(&mut desk, "simulator-more-a-trigger");
     assert_eq!(desk.node("simulator-film-start").expect("in the menu")["name"], words.start);
@@ -63,9 +64,8 @@ fn a_film_started_from_the_menu_then_stopped_is_attached_to_the_message_of_its_s
     desk.device(made());
     assert_eq!(desk.node("simulator-film-attach").expect("a button")["name"], words.attach);
     enter(&mut desk, "simulator-film-attach");
-    until(&mut desk, "attached", |desk| desk.rt.state.message_box.has_files("a"));
-    // this server takes no upload: that it is asked to is enough
-    until(&mut desk, "sent", |_| server.heard.lock().unwrap().iter().any(|asked| asked.starts_with("/upload?name=") && asked.ends_with(".mp4")));
+    until(&mut desk, "attached", |desk| desk.rt.state.message_box.attached("a").1.is_some());
+    assert_eq!(desk.rt.state.message_box.attached("a").1, Some(vec!["up-1".to_owned()]));
 }
 
 #[test]
