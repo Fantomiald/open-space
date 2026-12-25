@@ -20,11 +20,28 @@ pub async fn script(script: &str, values: &[(&str, &str)], timeout: Duration) ->
     run(Path::new(system_root.as_deref().unwrap_or("C:\\Windows")), script, values, timeout).await
 }
 
-/// Sends a file or a folder to the Recycle Bin. On a drive without one (network share, some USB keys), Windows deletes it,
-/// as the Mac does without a Trash.
+/// `COPYENGINE_E_RECYCLE_FORCE_NUKE`: the drive has no Recycle Bin.
+const NO_RECYCLE_BIN: i32 = 0x8027_0036_u32 as i32;
+
+/// Sends a file or a folder to the Recycle Bin, by the shell itself (a PowerShell started for it did not always answer
+/// in time). On a drive without one (network share, some USB keys) it is deleted, as the Mac does without a Trash. What
+/// the Recycle Bin refuses for another reason (too large, in use) stays where it is.
 pub async fn recycle(target: &Path, folder: bool) -> Result<(), String> {
-    let target = target.to_str().ok_or("the path is no text")?;
-    script(&recycle_source(folder), &[("OPEN_SPACE_RECYCLE_FILE", target)], TIMEOUT).await.map(drop)
+    let target = target.to_owned();
+    // on a thread of its own: the shell takes its time with a large folder or a slow share
+    tokio::task::spawn_blocking(move || recycled(trash::delete(&target), &target, folder)).await.map_err(|error| error.to_string())?
+}
+
+/// What the Recycle Bin answered.
+fn recycled(done: Result<(), trash::Error>, target: &Path, folder: bool) -> Result<(), String> {
+    match done {
+        Err(trash::Error::Os { code: NO_RECYCLE_BIN, .. }) => {
+            let removed = if folder { std::fs::remove_dir_all(target) } else { std::fs::remove_file(target) };
+            removed.map_err(|error| error.to_string())
+        }
+        Err(trash::Error::Os { description, .. }) => Err(description),
+        done => done.map_err(|error| error.to_string()),
+    }
 }
 
 async fn run(system_root: &Path, script: &str, values: &[(&str, &str)], timeout: Duration) -> Result<String, String> {
@@ -53,13 +70,6 @@ fn encoded(source: &str) -> String {
     STANDARD.encode(source.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())
 }
 
-fn recycle_source(folder: bool) -> String {
-    let method = if folder { "DeleteDirectory" } else { "DeleteFile" };
-    format!(
-        "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::{method}($env:OPEN_SPACE_RECYCLE_FILE, 'OnlyErrorDialogs', 'SendToRecycleBin', 'ThrowException')"
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,11 +81,24 @@ mod tests {
     }
 
     #[test]
-    fn never_writes_the_path_into_the_source() {
-        for (folder, method) in [(true, "::DeleteDirectory($env:OPEN_SPACE_RECYCLE_FILE, "), (false, "::DeleteFile($env:OPEN_SPACE_RECYCLE_FILE, ")] {
-            let source = recycle_source(folder);
-            assert!(source.contains(method) && source.contains("'SendToRecycleBin', 'ThrowException'"), "{source}");
+    fn deletes_only_where_there_is_no_recycle_bin() {
+        let base = tempfile::tempdir().unwrap();
+        let (file, folder) = (base.path().join("a.txt"), base.path().join("docs"));
+        std::fs::write(&file, "made up").unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("b.txt"), "made up").unwrap();
+        let refused = |code: u32| Err(trash::Error::Os { code: code as i32, description: "refused".to_owned() });
+        // access denied, too large for the Recycle Bin, the Recycle Bin not found: all of it stays
+        for code in [0x8027_0021, 0x8027_0037, 0x8027_003a] {
+            assert!(recycled(refused(code), &file, false).unwrap_err().contains("refused"));
+            assert!(recycled(refused(code), &folder, true).is_err());
         }
+        assert_eq!(recycled(Ok(()), &file, false), Ok(()));
+        assert!(file.exists() && folder.join("b.txt").exists());
+        // a drive without one: a network share, some USB keys
+        assert_eq!(recycled(refused(0x8027_0036), &file, false), Ok(()));
+        assert_eq!(recycled(refused(0x8027_0036), &folder, true), Ok(()));
+        assert!(!file.exists() && !folder.exists());
     }
 
     /// A SystemRoot whose PowerShell is a shell script.
