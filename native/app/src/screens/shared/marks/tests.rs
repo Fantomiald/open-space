@@ -498,6 +498,7 @@ fn a_machine_badge_distinguishes_online_offline_and_offline_since() {
 
 #[test]
 fn a_machine_is_said_in_words_with_since_when_it_is_away() {
+    words::follow(Some("en"));
     let said = |state, seen| {
         let desk = machine_desk(state, seen);
         machine_text(&desk.state.store.machine(MACHINE).expect("a machine").listed, offline_text)

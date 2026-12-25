@@ -306,6 +306,7 @@ fn the_link_of_a_pairing_is_written_only_when_asked_for() {
 
 #[test]
 fn a_server_that_goes_in_the_middle_ends_the_code_and_says_so() {
+    words::follow(Some("en"));
     let words = &t().settings.devices;
     for shown in [true, false] {
         let mut desk = Desk::at(SettingsSection::Devices);
