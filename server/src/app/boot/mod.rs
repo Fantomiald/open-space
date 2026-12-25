@@ -21,6 +21,7 @@ use crate::base::config::load_config;
 use crate::base::environment::{self, Environment};
 use crate::claude::process::{find_claude, read_claude_defaults};
 use crate::files::guard::attachments::attachments_folder;
+use crate::files::guard::paths::real_path;
 use crate::files::guard::uploads::uploads_folder;
 use crate::i18n::{set_server_language, st};
 use crate::keys::app_port::{self, AppEvent, AppMessage, AppPort};
@@ -101,10 +102,11 @@ async fn assemble(env: Environment, app_port: Option<Rc<AppPort>>, dev: bool) ->
     let mut settings = Settings::new(config.data_dir.join("settings.json"), home.clone());
     settings.load();
     set_server_language(settings.preferences.language.as_ref().map_or("fr", |language| language.as_str()));
-    // the mods' folder, where sessions run too, by its real path: what a session running there has as its own
+    // the mods' folder, where sessions run too, by its real path: what a session running there has as its own. As
+    // `real_path` writes it, which the paths asked for are compared to: Windows' `canonicalize` gives a `\\?\` one
     let mods = mods_folder(&config.data_dir);
     make_private(&mods)?;
-    config.own_roots = vec![fs::canonicalize(mods)?];
+    config.own_roots = vec![real_path(&mods)?];
     let mut crew = Crew::new(config.data_dir.join("crew.json"));
     crew.load();
     let mut agents = Agents::new(config.data_dir.join("agents.json"));
