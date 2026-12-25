@@ -94,7 +94,7 @@ fn bot<'a>(app: &'a Atrium, id: &str) -> Option<&'a Messenger> {
 }
 
 /// The one being linked, once the server has it.
-fn linked<'a>(app: &'a Atrium) -> Option<&'a Messenger> {
+fn linked(app: &Atrium) -> Option<&Messenger> {
     match &app.links.open.bots.asked {
         Some(Asked::Link(Some(id))) => bot(app, id),
         _ => None,
@@ -303,7 +303,7 @@ fn invitation(room: f32, look: Look) -> El {
         card.child(said.w_full()).child(line().w_full().h(1.0)).child(lit(stage.w_full().h(208.0), [room, 208.0], look.theme))
     } else {
         let half = |side: El| side.grow(1.0).flex_basis(0.0).min_w(0.0);
-        card.child(half(said)).child(line().w(1.0)).child(lit(half(stage), [room / 2.0, 240.0], look.theme))
+        card.child(half(col().justify_center().child(said))).child(line().w(1.0)).child(lit(half(stage), [room / 2.0, 240.0], look.theme))
     };
     row().w_full().pt(12.0).px(look.side()).child(card)
 }
@@ -457,15 +457,15 @@ fn linking(app: &Atrium, look: Look, cx: &Cx<Atrium>) -> El {
     }
 
     let first = vec![look.small(words.steps.create_text).mt(-6.0), page("bot-father", words.open_father, FATHER.to_owned()).build(look.theme)];
-    let field = Field::new("bot-token", words.token, &open.token).secret().placeholder(words.token_placeholder).disabled(open.checking).error(open.wrong).tall();
+    let field = Field::new("bot-token", words.token, &open.token).secret().placeholder(words.token_placeholder).disabled(open.checking).tall();
     let field = field.on_edit(|app: &mut Atrium| &mut app.links.open.bots.linking.token).on_submit(submit);
     let mut second = vec![field.on_change(|app: &mut Atrium, _: &mut Tx| app.links.open.bots.linking.wrong = None).build(look.theme)];
     let refused = bot.is_some_and(|bot| bot.problem == Some(MessengerProblem::Token)) && open.token.text.is_empty();
     if open.checking {
         second.push(waits(words.checking, look));
-    } else if refused {
-        second.push(look.warning("bot-refused", words.problems.token, true));
-    } else if open.wrong.is_none() {
+    } else if let Some(problem) = open.wrong.or(refused.then_some(words.problems.token)) {
+        second.push(look.warning("bot-wrong", problem, true));
+    } else {
         second.push(look.small(words.token_hint));
     }
     let third = bot.map(|bot| phone(app, bot, look)).unwrap_or_default();
@@ -527,6 +527,7 @@ fn settings(app: &Atrium, look: Look, cx: &Cx<Atrium>) -> Option<El> {
     });
     let model = if bot.model.is_empty() { MODEL } else { &bot.model };
     let model = select("bot-model", words.model, MODELS.iter().map(|(id, name)| Opt::new(*id, *name)).collect(), Some(model), open.model_open)
+        .list_width(FIELD)
         .on_open(|app: &mut Atrium, open, _| app.links.open.bots.model_open = open)
         .on_choose(|app: &mut Atrium, model, tx| {
             save(app, tx, |input| input.model = model.to_owned());

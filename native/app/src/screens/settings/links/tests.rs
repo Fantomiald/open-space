@@ -842,6 +842,10 @@ fn each_problem_of_a_bot_has_its_words_and_what_sets_it_right() {
     assert_eq!(desk.said(), [json!({ "t": "relinkMessenger", "id": ONE })]);
     desk.hears(&triggers(&[bot(ONE, json!({ "linked": false, "linkCode": "abcd1234", "problem": "network" }))], Value::Null));
     assert!(desk.there("bot-linking-dialog") && desk.reads(words.qr_label) && desk.reads(words.problems.network));
+    // nothing but its words to be on: the keyboard still closes it
+    desk.hears(&triggers(&[bot(ONE, json!({ "linked": false, "username": null, "problem": "network" }))], Value::Null));
+    desk.key(Key::Escape);
+    assert!(!desk.there("bot-linking-dialog"));
 }
 
 #[test]
