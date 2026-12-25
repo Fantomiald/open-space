@@ -26,6 +26,8 @@ From the root of the repository, `npm run check`, `npm run lint` and `npm test` 
 cd native && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings
 ```
 
+Run by hand, `cargo test` is started in `native/`: `.cargo/config.toml` gives the threads of the tests the 8 MiB of stack the window has, and cargo reads it from there only.
+
 On Linux the build needs the headers of GTK 3 and WebKitGTK 4.1 (`libgtk-3-dev libwebkit2gtk-4.1-dev`). Mods are drawn there by a second program, `atrium-webview`, looked for beside the first: `cargo run` alone does not build it, `cargo build -p atrium-rune` builds both.
 
 The libraries are declared once, in the two `Cargo.toml`; their licences are in [NOTICES.md](NOTICES.md).

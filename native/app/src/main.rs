@@ -147,6 +147,15 @@ mod tests {
         }
     }
 
+    /// Its size is in the header of the program, `SizeOfStackReserve`: build.rs asks the linker for it.
+    #[cfg(target_env = "msvc")]
+    #[test]
+    fn the_thread_of_the_window_has_as_much_stack_on_windows_as_elsewhere() {
+        let program = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        let header = u32::from_le_bytes(program[0x3c..0x40].try_into().unwrap()) as usize;
+        assert_eq!(u64::from_le_bytes(program[header + 96..header + 104].try_into().unwrap()), 8 << 20);
+    }
+
     #[test]
     fn what_is_not_known_is_refused() {
         for given in [&["--shot"][..], &["--after", "2"], &["--after", "-1", "--shot", "a"], &["--snap", "a"], &["http://127.0.0.1:1/pair?secret=a"]] {
