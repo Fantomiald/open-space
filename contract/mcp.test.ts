@@ -163,7 +163,7 @@ function group({ server, stable, names }: Office, name: string) {
     good: (door: Door, tool: string, args: object = {}, label = '', learn?: (result: Result) => Record<string, string>) => check('good', door, tool, args, label, learn),
     refused: (door: Door, tool: string, args: object = {}, label = '', learn?: (result: Result) => Record<string, string>) => check('refused', door, tool, args, label, learn),
     /** every call of the reference was made */
-    done: () => { if (!RECORD) assert.deepEqual([...seen].sort(), Object.keys(known).sort()); },
+    done: () => { if (!RECORD) assert.deepEqual([...seen].sort(), Object.keys(known).filter((title) => !ELSEWHERE.some((tool) => title.startsWith(`${tool}:`))).sort()); },
   };
 }
 
@@ -745,7 +745,7 @@ test('the tools on going back, linked computers, result cards, mods\' services a
   await asks.good(external, 'list_machines');
   await asks.refused(messenger, 'list_machines', {}, 'not for this caller');
   await asks.refused(me, 'start_on_machine', { machine: 'Nowhere', cwd: server.work, prompt: 'go' });
-  await asks.refused(me, 'use_mac_apps', { reason: 'Notes' }, 'no yes was given');
+  if (!ELSEWHERE.includes('use_mac_apps')) await asks.refused(me, 'use_mac_apps', { reason: 'Notes' }, 'no yes was given');
   await asks.refused(me, 'connect_tool', { tool: 'figma' });
 
   writeFileSync(path.join(server.work, 'after.png'), 'not really a picture');
