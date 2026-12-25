@@ -123,11 +123,13 @@ test('the archive of the server alone holds the program, the pages, the adapter 
   put('dist/mod-kit/GUIDE.md', 'kit');
   put('node_modules/@agentclientprotocol/codex-acp/dist/index.js', 'adapter');
   put('node_modules/@agentclientprotocol/codex-acp/LICENSE', 'the adapter licence');
+  for (const file of ['desktop/dictation-host.mjs', 'desktop/licenses/sherpa-onnx.LICENSE', 'node_modules/sherpa-onnx-node/package.json', 'node_modules/sherpa-onnx-linux-arm64/package.json']) put(file, 'x');
   const file = archive('linux-arm64', root);
   assert.equal(file, path.join(root, 'release', 'atrium-server-9.8.7-linux-arm64.tar.gz'));
   const listed = spawnSync('/usr/bin/tar', ['-tzf', file], { encoding: 'utf8' }).stdout.split('\n').map((name) => name.replace(/\/$/, '')).filter(Boolean).sort();
   const top = 'atrium-server-9.8.7-linux-arm64';
-  assert.deepEqual(listed, ['', 'LICENSE', 'atrium-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dist', 'dist/index.html', 'dist/mod-kit', 'dist/mod-kit/GUIDE.md']
+  assert.deepEqual(listed, ['', 'LICENSE', 'atrium-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dictation-host.mjs', 'dist', 'dist/index.html', 'dist/mod-kit', 'dist/mod-kit/GUIDE.md',
+    'node_modules', 'node_modules/sherpa-onnx-linux-arm64', 'node_modules/sherpa-onnx-linux-arm64/package.json', 'node_modules/sherpa-onnx-node', 'node_modules/sherpa-onnx-node/package.json', 'sherpa-onnx.LICENSE']
     .map((name) => (name ? `${top}/${name}` : top)));
 });
 
@@ -137,7 +139,8 @@ test('the archive for a Mac with Apple Silicon also holds the simulators’ proc
   put('package.json', '{"version":"9.8.7"}');
   for (const file of ['LICENSE', 'dist/index.html', 'node_modules/@agentclientprotocol/codex-acp/dist/index.js', 'node_modules/@agentclientprotocol/codex-acp/LICENSE',
     'desktop/simulator-host.mjs', 'desktop/licenses/serve-sim.LICENSE', 'node_modules/serve-sim/package.json', 'node_modules/serve-sim/dist/middleware.js', 'node_modules/serve-sim/dist/serve-sim.js',
-    'node_modules/serve-sim/dist/native/serve-sim-native.node', 'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/ws/package.json', 'node_modules/ws/index.js', 'node_modules/ws/wrapper.mjs', 'node_modules/ws/lib/websocket.js']) put(file, 'x');
+    'node_modules/serve-sim/dist/native/serve-sim-native.node', 'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/ws/package.json', 'node_modules/ws/index.js', 'node_modules/ws/wrapper.mjs', 'node_modules/ws/lib/websocket.js',
+    'desktop/dictation-host.mjs', 'desktop/licenses/sherpa-onnx.LICENSE', 'node_modules/sherpa-onnx-node/package.json', 'node_modules/sherpa-onnx-darwin-arm64/package.json']) put(file, 'x');
   const listed = spawnSync('/usr/bin/tar', ['-tzf', archive('darwin-arm64', root)], { encoding: 'utf8' }).stdout.split('\n').map((name) => name.replace(/^[^/]+\//, '').replace(/\/$/, ''));
   for (const file of ['simulator-host.mjs', 'serve-sim.LICENSE', 'node_modules/serve-sim/package.json', 'node_modules/serve-sim/dist/middleware.js', 'node_modules/serve-sim/dist/native/serve-sim-native.node',
     'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/ws/package.json', 'node_modules/ws/index.js', 'node_modules/ws/wrapper.mjs', 'node_modules/ws/lib/websocket.js']) assert.ok(listed.includes(file), file);

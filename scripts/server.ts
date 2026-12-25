@@ -93,6 +93,21 @@ function addSimulators(root: string, folder: string) {
   }
 }
 
+/**
+ * What the server alone needs to hear what is dictated: the script the computer's own Node runs, sherpa-onnx and its
+ * engine for this system (fetched by its lock file's hash when npm left it out, as for another system than this one).
+ */
+function addDictation(root: string, folder: string, system: string) {
+  const engine = path.join('node_modules', `sherpa-onnx-${system}`);
+  if (!existsSync(path.join(root, engine))) {
+    const fetched = spawnSync(process.execPath, [path.join(root, 'scripts', 'speech-engines.mjs'), system], { stdio: 'inherit' });
+    if (fetched.status !== 0) throw new Error(`the speech engine of ${system} could not be fetched`);
+  }
+  copyFileSync(path.join(root, 'desktop', 'dictation-host.mjs'), path.join(folder, 'dictation-host.mjs'));
+  copyFileSync(path.join(root, 'desktop', 'licenses', 'sherpa-onnx.LICENSE'), path.join(folder, 'sherpa-onnx.LICENSE'));
+  for (const each of [path.join('node_modules', 'sherpa-onnx-node'), engine]) cpSync(path.join(root, each), path.join(folder, each), { recursive: true });
+}
+
 /** The server alone, for a computer without the app: the program, the pages, the adapter of Codex and the licences. */
 export function archive(system: string, root = ROOT): string {
   const pages = path.join(root, 'dist');
@@ -112,6 +127,7 @@ export function archive(system: string, root = ROOT): string {
     copyFileSync(path.join(adapter, 'LICENSE'), path.join(folder, 'codex-acp.LICENSE'));
     copyFileSync(path.join(root, 'LICENSE'), path.join(folder, 'LICENSE'));
     if (system === 'darwin-arm64') addSimulators(root, folder);
+    addDictation(root, folder, system);
     mkdirSync(path.join(root, 'release'), { recursive: true });
     const file = path.join(root, 'release', `${name}.tar.gz`);
     // COPYFILE_DISABLE: macOS's tar would add a ._ file beside each one that carries attributes
