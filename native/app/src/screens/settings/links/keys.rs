@@ -194,7 +194,7 @@ fn list(app: &Atrium, state: &KeysState, keys: &[StoredKey], look: Look) -> El {
             let ends = |first: El, last: El| row().w_full().gap(8.0).items_center().child(row().grow(1.0).min_w(0.0).child(first)).child(last);
             return (line, vec![col().w_full().padding(12.0).gap(4.0).role("listitem").child(ends(name, pill)).child(used.wrap()).child(ends(when, actions))]);
         }
-        (line, vec![name, pill, used.truncate().shrink(), when, actions])
+        (line, vec![name, pill, used.wrap().shrink().min_w(0.0), when, actions])
     });
     if look.narrow {
         return col().key("keys-list").w_full().role("list").label(t().settings.prefs.sections.keys).children(look.lines(rows.map(|(line, mut cells)| (line, cells.remove(0)))));

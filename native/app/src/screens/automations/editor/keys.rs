@@ -176,7 +176,7 @@ fn held_key(id: &str, name: &str, link: Option<&KeyLink>, theme: &Theme) -> El {
                 Some(problem) => (icons::alert(), c.permission, problem_words(problem).to_owned()),
                 None => (icons::link(), c.text_muted, scope_words(&link.scope, link.project.as_deref())),
             };
-            let icon = icons::sized(icon, sizes::ICON_SM).color(ink);
+            let icon = icons::sized(icon, sizes::ICON_SM).color(if link.problem.is_some() { ink } else { c.text });
             body.child(icon).child(said).child(text(state).font(sizes::SMALL).color(ink).truncate().shrink())
         }
         None => body.child(said),
