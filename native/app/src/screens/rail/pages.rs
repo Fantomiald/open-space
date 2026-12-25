@@ -4,6 +4,7 @@ use atrium_core::help::media::is_small;
 use atrium_core::protocol::{Preferences, RailPage};
 use atrium_core::rules::dashboards::{has_news, unread_mods};
 use atrium_core::state::desk::{AddonsPage, ToastKind, View};
+use atrium_core::state::list::list_groups::listed_count;
 use atrium_core::state::list::queue::{AttentionItem, SessionsSignal, is_paused, is_working, sessions_signal};
 use atrium_core::state::list::status::{RunReason, SessionPlace, not_hidden, state_groups, user_queue};
 use atrium_core::state::store::Connection;
@@ -88,7 +89,8 @@ pub(super) fn nav(name: &str, buttons: impl IntoIterator<Item = El>, theme: &The
 /// What the Sessions button says of the sessions and Automatons of theirs.
 struct Counts {
     waiting: usize,
-    active: usize,
+    /// the sessions the list shows, a pipeline run once
+    listed: usize,
     signal: Option<SessionsSignal>,
     automata: usize,
 }
@@ -117,7 +119,9 @@ fn counts(app: &Atrium) -> Counts {
     let queue: Vec<AttentionItem> = user_queue(shown(), &app.state.teams.pipelines().runs, seen, |run| reason(run_progress(run, sessions, seen).reason));
     let active: Vec<_> = state_groups(shown(), seen, SessionPlace::Active).into_iter().flatten().collect();
     let automata = state_groups(shown(), seen, SessionPlace::Automata).iter().map(Vec::len).sum::<usize>() + seated_runs(app.state.teams.automata()).len();
-    Counts { waiting: queue.len(), active: active.len(), signal: sessions_signal(&queue, active.iter().any(|session| is_working(session) && !is_paused(session))), automata }
+    let sections = app.state.store.preferences().and_then(|preferences| preferences.list_sections.as_ref());
+    let listed = listed_count(sessions.iter(), &app.state.teams.pipelines().runs, seen, sections, |run| reason(run_progress(run, sessions, seen).reason));
+    Counts { waiting: queue.len(), listed, signal: sessions_signal(&queue, active.iter().any(|session| is_working(session) && !is_paused(session))), automata }
 }
 
 fn badge(count: usize, hot: bool, signal: Option<SessionsSignal>, pressed: bool, theme: &Theme) -> Option<El> {
@@ -248,12 +252,12 @@ fn pages(app: &Atrium) -> El {
     let theme = &app.look.theme;
     let words = &t().common.header;
     let ui = app.state.desk.ui();
-    let Counts { waiting, active, signal, automata } = counts(app);
+    let Counts { waiting, listed, signal, automata } = counts(app);
     // the settings cover the page there was
     let lit = |shown: bool| shown && !ui.settings_open;
     let sessions = ui.view == View::Focus && !ui.sessions_covered();
     let mut first = Tab::new("rail-sessions", words.sessions_tab, icons::sessions(), lit(sessions));
-    let count = if waiting > 0 { waiting } else { active };
+    let count = if waiting > 0 { waiting } else { listed };
     first.count = badge(count, sessions && waiting > 0, signal.filter(|_| !sessions), first.pressed, theme);
     let mut buttons = vec![first.build(theme, |app, tx| app.act(tx, |desk| desk.set_view(View::Focus)))];
 

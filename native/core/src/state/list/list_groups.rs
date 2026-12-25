@@ -6,11 +6,11 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use super::queue::{AttentionKind, Seen, attention_kind, by_latest, display_name, is_working};
-use super::status::{RunStatuses, SessionPlace, Status, attention_of, state_groups};
+use super::status::{RunReason, RunStatuses, SessionPlace, Status, attention_of, outside_ended_runs, run_statuses, state_groups};
 use super::text_key;
 use crate::protocol::SessionState::Closed;
-use crate::protocol::{ListSections, SavedTag, Session};
-use crate::rules::list_sections::{Listed, is_pinned, placement_of};
+use crate::protocol::{ListSections, SavedTag, Session, TeamRun};
+use crate::rules::list_sections::{Listed, filed_runs, is_pinned, placement_of};
 use crate::rules::tags::fold_tag;
 
 /// What a group asks of the user, the most urgent first.
@@ -209,6 +209,22 @@ pub fn list_groups<'a>(all: impl IntoIterator<Item = &'a Session>, seen: &Seen, 
         groups.push(group("automata".into(), GroupKind::Automata, None, None, automata));
     }
     groups
+}
+
+/// The sessions the list shows, a pipeline run once: what the rail counts when nothing waits. Neither the ended runs
+/// (but those filed in a section) nor the triggers' runs.
+pub fn listed_count<'a>(
+    all: impl IntoIterator<Item = &'a Session>,
+    runs: &[TeamRun],
+    seen: &Seen,
+    sections: Option<&ListSections>,
+    reason: impl Fn(&TeamRun) -> RunReason,
+) -> usize {
+    let kept = sections.map(|sections| filed_runs(sections).into_iter().collect()).unwrap_or_default();
+    let statuses = run_statuses(runs, reason);
+    let options = ListOptions { sections, runs: Some(&statuses), ..ListOptions::default() };
+    let groups = list_groups(outside_ended_runs(all, runs, &kept), seen, &options);
+    groups.iter().filter(|group| group.kind != GroupKind::Automata).map(|group| group.sessions.len()).sum()
 }
 
 /// The agent each open run shows: one that needs the user, else one at work, the lead first, then the latest.

@@ -8,7 +8,7 @@ use super::{read, with};
 use crate::protocol::{ListSections, SavedTag, Session};
 use crate::state::list::list_groups::*;
 use crate::state::list::queue::Seen;
-use crate::state::list::status::Status;
+use crate::state::list::status::{RunReason, Status};
 
 /// A session of one turn in the same folder as the others, never changed.
 fn session(id: &str, more: Value) -> Session {
@@ -250,4 +250,16 @@ fn groups_and_sorts_2300_sessions_in_under_5_ms() {
         println!("{sort:?}: {best:?}");
         assert!(best < std::time::Duration::from_millis(bound), "{sort:?}: {best:?}");
     }
+}
+
+/// counts a pipeline run once, without the ended runs nor the triggers
+#[test]
+fn counts_a_pipeline_run_once_without_the_ended_runs_nor_the_triggers() {
+    let agents = ["lead", "m1", "m2"].map(|member| session(member, team(member)));
+    let others = [session("u", json!({ "lastSeq": 2 })), session("r", json!({})), session("t", json!({ "trigger": { "id": "t1", "name": "Night" } }))];
+    let all: Vec<&Session> = others.iter().chain(&agents).collect();
+    let run = json!({ "id": "abcdefgh12", "teamId": "team1234", "teamName": "Ship", "at": 0, "task": "", "leadSessionId": "lead", "members": [], "feed": [] });
+    let count = |run: Value| listed_count(all.iter().copied(), &[read(run)], &seen(&["r"]), None, |_| RunReason::Working);
+    assert_eq!(count(run.clone()), 3);
+    assert_eq!(count(with(run, json!({ "ended": true }))), 2);
 }
