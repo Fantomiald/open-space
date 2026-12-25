@@ -248,7 +248,7 @@ fn check(app: &Atrium, session: &str, key: &str, check: &ResultCheck) -> El {
     let named = named.truncate().shrink().min_w(0.0).help(check.command.clone());
     let fixed = check.fixed.then_some(words.fixed);
     let ended = note(&state, if check.status == CheckStatus::Failed { c.error } else { c.text_muted });
-    let line = row().w_full().min_w(0.0).min_h(28.0).items_center().gap(sizes::SPACE_2);
+    let line = row().w_full().min_w(0.0).min_h(36.0).items_center().gap(sizes::SPACE_2);
     let line = line.child(icons::sized(icon, sizes::ICON_SM).color(ink)).child(named).children(fixed.map(|fixed| pill(fixed, c))).child(ended);
     let said = [Some(label.unwrap_or(&check.command)), fixed, Some(&state)].into_iter().flatten().collect::<Vec<_>>().join(", ");
     let whole = col().key(key.to_owned()).w_full().min_w(0.0).role("listitem");

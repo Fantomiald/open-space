@@ -432,20 +432,22 @@ fn decorations(ctx: &InlineTextCtx, content: &str, mentioned: &Mentioned, size: 
             let tint = logo.as_deref().map_or(colors.peer, |logo| tools::tint(logo).unwrap_or(colors.text_muted));
             let ink = tint.mix(colors.text, 0.4);
             out.push_span(Span::new(start, end).color(ink).weight(sizes::MEDIUM));
-            out.push_highlight(TextHighlight::new(start..end, tint.alpha(0.17)).color(ink).radius(sizes::RADIUS_SM).pad(4.0));
+            out.push_highlight(TextHighlight::new(start..end, tint.alpha(0.17)).radius(sizes::RADIUS_SM).pad(4.0));
+            // the room its ground takes on both sides
+            let mut before = row().w(4.0);
             if let Some(logo) = logo {
-                // the logo stands for the "@", and for the quotes of a path with a space: they are still read and copied
-                let quoted = content[start..].starts_with("@\"");
-                let mark = row().w(size).h(size * 0.8).items_center().child(tools::tool_mark(&logo, size * 0.8, true, ink));
-                out.push_inline_box(InlineBoxItem::replace(
-                    start..start + 1 + usize::from(quoted),
-                    InlineBox::new(size, size * 0.8).align(InlineAlign::TextCenter).keep_with_next(true),
-                    mark,
-                ));
-                if quoted {
-                    out.push_inline_box(InlineBoxItem::replace(end - 1..end, InlineBox::new(0.0, 0.0).keep_with_prev(true), el()));
+                // over the "@", which keeps its place and is still read and copied; the quotes of a path are taken away
+                out.push_span(Span::new(start, start + 1).color(Color::TRANSPARENT));
+                before = before.child(row().absolute(4.0, 0.0).child(tools::tool_mark(&logo, size * 0.8, true, ink)));
+                if content[start..].starts_with("@\"") {
+                    for quote in [start + 1, end - 1] {
+                        out.push_inline_box(InlineBoxItem::replace(quote..quote + 1, InlineBox::new(0.0, 0.0).keep_with_prev(true), el()));
+                    }
                 }
             }
+            let before_slot = InlineBox::new(4.0, size * 0.8).align(InlineAlign::TextCenter).keep_with_next(true);
+            out.push_inline_box(InlineBoxItem::at(start, before_slot, before.h(size * 0.8)));
+            out.push_inline_box(InlineBoxItem::at(end, InlineBox::new(4.0, 1.0).keep_with_prev(true), el()));
         }
     }
     for &(start, end, style) in ctx.spans() {
