@@ -11,10 +11,12 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use shared::accounts::api::{counts_at_end, is_free_api, runs_claude};
 use shared::accounts::claude_settings::changed_settings;
+use shared::accounts::machines::machine_of;
 use shared::accounts::providers::{account_relay, added_agent, is_built_in};
 use shared::lists::list_sections::{keep_open_sessions, rename_tag_sections};
 use shared::lists::tags::renamed_saved_tags;
 use shared::types::{
+    MachineKnown, MachineState,
     AccountInfo, AgentProgram, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret, SecretEntry, WorkerCli,
     WorkerDetails, WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
 };
@@ -987,7 +989,10 @@ impl Accounts {
         }
         spawn_local(async move {
             let Some(current) = app.hub.settings.borrow().preferences.list_sections.clone() else { return };
-            let open: HashSet<String> = app.sessions.manager.list().into_iter().map(|session| session.id).collect();
+            let mut open: HashSet<String> = app.sessions.manager.list().into_iter().map(|session| session.id).collect();
+            let machines = app.machines.list();
+            let filed = current.placed.iter().map(|(key, _)| key).chain(current.pinned.iter().flatten().map(String::as_str));
+            open.extend(filed.filter(|id| on_a_machine(&machines, id)).map(str::to_owned));
             let mut runs: Record<Vec<String>> = if app.ready() {
                 let runs = app.automation.teams().state().runs.into_iter();
                 runs.map(|run| (run.id, run.lead_session_id.into_iter().chain(run.members.into_iter().filter_map(|member| member.session_id)).collect())).collect()
@@ -1576,6 +1581,12 @@ fn shipped_codex_script(beside: Option<&Path>, sources: &Path) -> Option<PathBuf
     beside.and_then(codex_acp_script).or_else(|| codex_acp_script(sources))
 }
 
+/// Whether a linked computer may still have this session: it alone says which are gone, so one that is away keeps all.
+fn on_a_machine(machines: &[MachineKnown], id: &str) -> bool {
+    let machine = machine_of(id).and_then(|of| machines.iter().find(|machine| machine.info.id == of));
+    machine.is_some_and(|machine| machine.info.state != MachineState::Online || machine.sessions.iter().any(|session| session.id == id))
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -1606,6 +1617,24 @@ mod tests {
         let answer = tokio::time::timeout(Duration::from_secs(5), screen.next()).await.expect("an answer").expect("connected").unwrap();
         let Message::Text(text) = answer else { panic!("not a text answer") };
         serde_json::from_str(&text).unwrap()
+    }
+
+    /// keeps a linked computer's session while the computer is away or still lists it
+    #[test]
+    fn keeps_what_a_linked_computer_may_still_have() {
+        let machine = |id: &str, state: &str, sessions: &[&str]| -> MachineKnown {
+            let sessions: Vec<Value> = sessions
+                .iter()
+                .map(|id| {
+                    serde_json::json!({ "id": id, "name": "Lina", "cwd": "/w", "model": "", "activeModel": "", "permissionMode": "auto", "state": "wait", "stateSince": 1,
+                        "createdAt": 1, "turns": 0, "permissions": [], "subagents": [], "command": "", "lastMessage": "", "resumable": true, "lastSeq": 0 })
+                })
+                .collect();
+            serde_json::from_value(serde_json::json!({ "id": id, "name": "Box", "state": state, "sessions": sessions })).unwrap()
+        };
+        let machines = [machine("box00001", "online", &["box00001_open"]), machine("box00002", "offline", &[]), machine("box00003", "older", &[])];
+        let kept = ["box00001_open", "box00001_closed", "box00002_any", "box00003_any", "gone0001_any", "local", "run:r1"].map(|id| on_a_machine(&machines, id));
+        assert_eq!(kept, [true, false, true, true, false, false, false]);
     }
 
     /// library agent messages change the saved library

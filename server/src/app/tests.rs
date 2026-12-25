@@ -208,3 +208,31 @@ async fn what_a_cut_page_had_already_sent_is_not_run() {
     })
     .await;
 }
+
+/// What is filed or pinned from a linked computer stays while it is away: it alone says which of its sessions are gone.
+#[tokio::test]
+async fn a_start_keeps_the_sections_of_a_linked_computers_sessions() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("machines.json"), r#"{"machines":[{"id":"box00001","name":"Build box","address":"https://made-up-box.invalid.ts.net"}]}"#).unwrap();
+    let app = app(folder.path());
+    app.hub.settings.borrow_mut().preferences.list_sections = Some(
+        serde_json::from_value(json!({
+            "sections": [{ "id": "s1", "name": "Work" }],
+            "placed": { "box00001_a": "s1", "gone0001_a": "s1", "closed": "s1" },
+            "pinned": ["box00001_a", "box00001_only-pinned", "gone0001_a", "closed"],
+        }))
+        .unwrap(),
+    );
+    LocalSet::new()
+        .run_until(async {
+            app.start().await.unwrap();
+            app.listening();
+            for _ in 0..50 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let kept = serde_json::to_value(&app.hub.settings.borrow().preferences.list_sections).unwrap();
+            assert_eq!(kept["placed"], json!({ "box00001_a": "s1" }));
+            assert_eq!(kept["pinned"], json!(["box00001_a", "box00001_only-pinned"]));
+        })
+        .await;
+}
