@@ -379,7 +379,7 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
     let head = row().w_full().h(48.0).pl(16.0).pr(10.0).gap(12.0).items_center().fill(c.head).child(left).child(middle).child(right);
     let side = if narrow { 24.0 } else { 40.0 };
     let page_of = col().grow(1.0).min_w(0.0).pl(side).children(intro.map(|intro| intro.key("settings-intro"))).child(content);
-    let sheet = row().w_full().pr(if narrow { 24.0 } else { 32.0 }).pt(28.0).pb(64.0).gap(56.0).items_start().child(page_of);
+    let sheet = row().w_full().pr(if narrow { 24.0 } else { 32.0 }).pt(if found.is_some() { 0.0 } else { 28.0 }).pb(64.0).gap(56.0).items_start().child(page_of);
     // beside what scrolls, not in it: it stays in sight
     let toc = toc.map(|toc| col().pin(None, Some(28.0), Some(32.0), None).child(toc));
     let sheet = if found.is_some() || is_wide(section) || narrow { sheet } else { sheet.child(el().w(184.0)) };

@@ -163,7 +163,7 @@ fn lid_awake(draw: &Drawer, awake: bool) -> El {
 /// How wide a menu is: in a window with less room, no wider than its longest choice asks.
 fn menu_width(options: &[(String, String)], window: f32) -> f32 {
     let longest = options.iter().map(|(_, name)| name.chars().count()).max().unwrap_or_default();
-    if window <= NARROW { (36.0 + 6.2 * longest as f32).clamp(176.0, CONTROL) } else { CONTROL }
+    if window <= NARROW { (40.0 + 6.8 * longest as f32).clamp(176.0, CONTROL) } else { CONTROL }
 }
 
 /// A row of an agent, which lives in Accounts: a search finds it, and leads there.
