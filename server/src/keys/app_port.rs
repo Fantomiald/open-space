@@ -48,6 +48,14 @@ pub enum AppMessage {
         id: u64,
         sealed: Vec<String>,
     },
+    /// starts or stops the process that shows the iOS simulators; `light`: the one of the light picture; `id`: which start,
+    /// given back in what is told of it
+    #[serde(rename = "simulatorHost")]
+    SimulatorHost {
+        id: u64,
+        light: bool,
+        on: bool,
+    },
 }
 
 /// From the app to the server: `sealed` in base64, null when sealing failed; `texts` null where a value could not be
@@ -55,10 +63,24 @@ pub enum AppMessage {
 #[derive(Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
 enum AppNews {
-    Update { update: AppUpdate },
+    Update {
+        update: AppUpdate,
+    },
     Shutdown,
-    Sealed { id: u64, sealed: Option<String> },
-    Opened { id: u64, texts: Vec<Option<Secret>> },
+    Sealed {
+        id: u64,
+        sealed: Option<String>,
+    },
+    Opened {
+        id: u64,
+        texts: Vec<Option<Secret>>,
+    },
+    /// where that process listens, behind an address nobody else knows; null once it stopped on its own
+    #[serde(rename = "simulatorHost")]
+    SimulatorHost {
+        id: u64,
+        address: Option<Secret>,
+    },
 }
 
 /// What the app says that the server acts on.
@@ -87,6 +109,8 @@ pub struct AppPort {
     next: Cell<u64>,
     /// the seals and opens not answered yet
     waiting: RefCell<HashMap<u64, oneshot::Sender<Answer>>>,
+    /// the processes of the simulators asked for and not stopped, which may be told of more than once
+    hosts: RefCell<HashMap<u64, UnboundedSender<Option<Secret>>>>,
     gone: Cell<bool>,
 }
 
@@ -122,7 +146,7 @@ impl AppPort {
                 }
             }
         });
-        let port = Rc::new(Self { out, next: Cell::new(0), waiting: RefCell::default(), gone: Cell::new(false) });
+        let port = Rc::new(Self { out, next: Cell::new(0), waiting: RefCell::default(), hosts: RefCell::default(), gone: Cell::new(false) });
         let (events, news) = unbounded_channel();
         let hearing = port.clone();
         spawn_local(async move {
@@ -132,6 +156,7 @@ impl AppPort {
             // nothing that waits for the app will be answered
             hearing.gone.set(true);
             hearing.waiting.borrow_mut().clear();
+            hearing.hosts.borrow_mut().clear();
             let _ = events.send(AppEvent::Stop);
         });
         (port, news)
@@ -150,6 +175,12 @@ impl AppPort {
             }
             Some(AppNews::Sealed { id, sealed }) => (id, Answer::Sealed(sealed)),
             Some(AppNews::Opened { id, texts }) => (id, Answer::Opened(texts)),
+            Some(AppNews::SimulatorHost { id, address }) => {
+                if let Some(host) = self.hosts.borrow().get(&id) {
+                    let _ = host.send(address);
+                }
+                return;
+            }
             // the line may hold a value: not a word of it
             None => {
                 // not eprintln!, which panics once the app, and so the pipe behind stderr, is gone
@@ -172,6 +203,24 @@ impl AppPort {
         let (written, done) = oneshot::channel();
         if self.out.send(Out::Flush(written)).is_ok() {
             let _ = tokio::time::timeout(FLUSH_TIMEOUT, done).await;
+        }
+    }
+
+    /// Asks the app for the process of the simulators: its id, and what the app says of it, its address then `None` if it
+    /// stops on its own. What it says ends once the process is stopped or the app is gone.
+    pub fn start_simulator_host(&self, light: bool) -> (u64, UnboundedReceiver<Option<Secret>>) {
+        let (told, news) = unbounded_channel();
+        let id = self.next.replace(self.next.get() + 1);
+        if !self.gone.get() {
+            self.hosts.borrow_mut().insert(id, told);
+            self.post(AppMessage::SimulatorHost { id, light, on: true });
+        }
+        (id, news)
+    }
+
+    pub fn stop_simulator_host(&self, id: u64, light: bool) {
+        if self.hosts.borrow_mut().remove(&id).is_some() {
+            self.post(AppMessage::SimulatorHost { id, light, on: false });
         }
     }
 
@@ -396,6 +445,32 @@ mod tests {
             assert!(port.open(vec![]).await.is_empty());
             port.post(AppMessage::Check);
             assert_eq!(app.hears().await, json!({ "t": "check" }));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn asks_for_the_process_of_the_simulators_and_hears_of_it_until_it_is_stopped() {
+        local(async {
+            let (mut app, port, _events) = connected();
+            let (id, mut news) = port.start_simulator_host(true);
+            assert_eq!(app.hears().await, json!({ "t": "simulatorHost", "id": id, "light": true, "on": true }));
+            app.says(&json!({ "t": "simulatorHost", "id": id + 1, "light": true, "address": "http://127.0.0.1:1/other" }).to_string());
+            app.says(&json!({ "t": "simulatorHost", "id": id, "light": true, "address": "http://127.0.0.1:1/secret" }).to_string());
+            assert_eq!(news.recv().await.map(|told| told.map(|address| address.expose().to_owned())), Some(Some("http://127.0.0.1:1/secret".to_owned())));
+            app.says(&json!({ "t": "simulatorHost", "id": id, "light": true, "address": null }).to_string());
+            assert_eq!(news.recv().await, Some(None));
+            port.stop_simulator_host(id, true);
+            assert_eq!(app.hears().await, json!({ "t": "simulatorHost", "id": id, "light": true, "on": false }));
+            assert_eq!(news.recv().await, None);
+            // stopped twice: said once
+            port.stop_simulator_host(id, true);
+            port.post(AppMessage::Check);
+            assert_eq!(app.hears().await, json!({ "t": "check" }));
+            let (_, mut left) = port.start_simulator_host(false);
+            app.hears().await;
+            drop(app.to_server);
+            assert_eq!(left.recv().await, None, "nothing waits for an app that is gone");
         })
         .await;
     }
