@@ -3,7 +3,8 @@ import { browserId, lanesOf, sessionOfBrowser, shownFormat } from '../../shared/
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { fitPip, placePip, resizePip, showsPage } from '../state/pip.ts';
+import { closePhoneKeyboard, typesInBrowser } from './BrowserKeys.tsx';
+import { fitPip, PIP_MARGIN, placePip, resizePip, showsPage } from '../state/pip.ts';
 import type { Box } from '../state/room-frame.ts';
 import { showsBrowser, useSessions } from '../state/sessions.ts';
 import type { Edge } from '../state/windows.ts';
@@ -19,6 +20,11 @@ import { displayName } from '../state/queue.ts';
 
 /** how far a press on its title bar goes before it carries the window rather than clicking a name */
 const CARRY_AFTER = 4;
+const abovePhoneKeyboard = (box: Box): Box => {
+  const surface = floatingSurface(), visual = window.visualViewport;
+  const bottom = visual ? visual.offsetTop + visual.height : surface.height;
+  return { ...box, top: Math.max(surface.top ?? PIP_MARGIN, Math.min(box.top, bottom - box.height - PIP_MARGIN)) };
+};
 /** where the user left it, and folded or not */
 interface Placement { box: Box | null; folded: boolean }
 
@@ -60,7 +66,11 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
   const turned = useSessions((s) => s.simulators[session.id]?.orientation === 'landscape_left');
   const format = simulator ? (turned ? 'desktop' : 'mobile') : browser ? shownFormat(browser) : 'desktop';
   const [placement, setPlacement] = useState<Placement>(() => readPreference<Placement>('pip-placement', { box: null, folded: false }));
-  const box = placement.box ? placePip(placement.box, floatingSurface()) : fitPip(null, format, floatingSurface());
+  const [, setSight] = useState(0);
+  const before = useRef<Box | null>(null);
+  const settled = before.current && typesInBrowser() ? before.current : placement.box ? placePip(placement.box, floatingSurface()) : fitPip(null, format, floatingSurface());
+  before.current = settled;
+  const box = typesInBrowser() ? abovePhoneKeyboard(settled) : settled;
   const place = (next: Placement) => { setPlacement(next); writePreference('pip-placement', next); };
   const carried = useRef<{ start: Box; x: number; y: number; edge: Edge | null; started: boolean } | null>(null);
   const [moving, setMoving] = useState(false);
@@ -74,9 +84,13 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
   });
   // a smaller window: it stays within reach
   useEffect(() => {
-    const keep = () => setPlacement((now) => (now.box ? { ...now, box: placePip(now.box, floatingSurface()) } : now));
-    window.addEventListener('resize', keep);
-    return () => window.removeEventListener('resize', keep);
+    const keep = () => {
+      setSight(window.visualViewport?.height ?? window.innerHeight);
+      if (!typesInBrowser()) setPlacement((now) => (now.box ? { ...now, box: placePip(now.box, floatingSurface()) } : now));
+    };
+    const views = [window, window.visualViewport];
+    for (const view of views) view?.addEventListener('resize', keep);
+    return () => { for (const view of views) view?.removeEventListener('resize', keep); };
   }, []);
 
 
@@ -84,6 +98,7 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
   const grab = (edge: Edge | null, event: ReactPointerEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
     if (event.button !== 0 || (!edge && target.closest(INTERACTIVE) && !target.closest('.cp-pip__lanes'))) return;
+    closePhoneKeyboard();
     carried.current = { start: box, x: event.clientX, y: event.clientY, edge, started: false };
   };
   const drag = (event: ReactPointerEvent<HTMLElement>) => {
