@@ -108,6 +108,7 @@ fn reads_gh_pr_view() {
             head: None,
             head_sha: None,
             changes_at: None,
+            conflicts: None,
         })
     );
     let running = json!([merged["statusCheckRollup"][0], { "__typename": "CheckRun", "conclusion": "", "status": "IN_PROGRESS" }]);
@@ -164,4 +165,12 @@ fn reads_the_accounts() {
         gt_accounts(&json!([{ "active": true, "host": "http://10.0.0.5:3000", "user": "me" }, { "active": true, "host": "https://git.example.com/", "user": "alice" }])),
         [account("http://10.0.0.5:3000", "me"), account("https://git.example.com", "alice")]
     );
+}
+
+/// says whether it conflicts with its base, once GitHub worked it out
+#[test]
+fn says_whether_a_pull_request_conflicts_with_its_base() {
+    let conflicts = |mergeable: &str| from_gh(&json!({ "number": 1, "url": "https://github.com/a/b/pull/1", "mergeable": mergeable })).unwrap().conflicts;
+    assert_eq!((conflicts("CONFLICTING"), conflicts("MERGEABLE"), conflicts("UNKNOWN")), (Some(true), Some(false), None));
+    assert!(GH_FIELDS.split(',').any(|field| field == "mergeable"));
 }

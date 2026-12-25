@@ -151,9 +151,11 @@ pub struct PullRequestRead {
     pub head: Option<String>,
     pub head_sha: Option<String>,
     pub changes_at: Option<String>,
+    /// it conflicts with its base; None: not known
+    pub conflicts: Option<bool>,
 }
 
-pub const GH_FIELDS: &str = "number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName,headRefOid";
+pub const GH_FIELDS: &str = "number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName,headRefOid,mergeable";
 pub const GT_FIELDS: &str = "number,title,url,state,draft,merged,review_decision,reviews";
 
 /// The checks of a head commit taken together: one failed, else one still running (or unknown), else all passed; none reported.
@@ -256,6 +258,12 @@ pub fn from_gh(raw: &Value) -> Option<PullRequestRead> {
         head: short(field("headRefName"), 200),
         head_sha: short(field("headRefOid"), 100),
         changes_at: changes_at(&reviews),
+        // UNKNOWN while GitHub works it out: what was known stays
+        conflicts: match field("mergeable") {
+            "CONFLICTING" => Some(true),
+            "MERGEABLE" => Some(false),
+            _ => None,
+        },
     })
 }
 
@@ -290,6 +298,7 @@ pub fn from_gt(raw: &Value, checks: &Value) -> Option<PullRequestRead> {
         head: None,
         head_sha: None,
         changes_at: changes_at(&reviews),
+        conflicts: None,
     })
 }
 

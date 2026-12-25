@@ -111,6 +111,12 @@ struct Harness {
     sessions: RefCell<Vec<Linked>>,
     woken: RefCell<Vec<String>>,
     told: RefCell<Vec<String>>,
+    /// a computer and phones to show the news on, and what they were shown
+    screen: Cell<bool>,
+    shown: RefCell<Vec<String>>,
+    /// a pilot drives the pull request alone, and how often it was asked to
+    driven: Cell<bool>,
+    drives: Cell<u32>,
 }
 
 impl PullRequestsDeps for Harness {
@@ -136,6 +142,23 @@ impl PullRequestsDeps for Harness {
     fn now(&self) -> f64 {
         self.clock.get()
     }
+
+    fn driven(&self, _session_id: &str, _url: &str) -> bool {
+        self.driven.get()
+    }
+
+    fn drive<'a>(&'a self, _session_id: &'a str, _url: &'a str) -> LocalBoxFuture<'a, Result<(), String>> {
+        self.drives.set(self.drives.get() + 1);
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn shows(&self) -> bool {
+        self.screen.get()
+    }
+
+    fn show(&self, _session_id: &str, text: &str) {
+        self.shown.borrow_mut().push(text.to_owned());
+    }
 }
 
 impl Harness {
@@ -154,7 +177,16 @@ impl Harness {
 
 fn harness(runner: &Rc<Runner>) -> (Rc<Harness>, Rc<PullRequests>) {
     let session = Linked { id: "s1".to_owned(), name: "Ada".to_owned(), cwd: "/work/app".to_owned(), closed: false, pull_requests: Vec::new() };
-    let harness = Rc::new(Harness { clock: Cell::new(1_000.0), sessions: RefCell::new(vec![session]), woken: RefCell::default(), told: RefCell::default() });
+    let harness = Rc::new(Harness {
+        clock: Cell::new(1_000.0),
+        sessions: RefCell::new(vec![session]),
+        woken: RefCell::default(),
+        told: RefCell::default(),
+        screen: Cell::default(),
+        shown: RefCell::default(),
+        driven: Cell::default(),
+        drives: Cell::default(),
+    });
     let forges = Rc::new(Forges::new(runner.clone()));
     let pull_requests = Rc::new(PullRequests::new(forges, harness.clone()));
     (harness, pull_requests)
@@ -480,6 +512,67 @@ async fn leaves_alone_a_pull_request_unlinked_while_it_was_read() {
         tokio::join!(pull_requests.poll(), meanwhile);
         assert_eq!(harness.links(), []);
         assert_eq!(harness.woken.borrow().len(), 0);
+    })
+    .await;
+}
+
+/// tells a conflict with the base once, when it appears
+#[test]
+fn tells_a_conflict_when_it_appears() {
+    let before = link("open", "success", "none");
+    let mut after = before.clone();
+    after.conflicts = Some(true);
+    assert_eq!(pull_request_news(&before, &after), [PullRequestNews::Conflicts]);
+    assert_eq!(pull_request_news(&after, &after), []);
+    let kept = parse_pull_request_links(&serde_json::to_value([&after]).unwrap()).unwrap();
+    assert_eq!(kept[0].conflicts, Some(true), "a restart does not tell it again");
+}
+
+/// shows the news of a pull request nobody watches, read every three minutes for that alone
+#[tokio::test]
+async fn shows_the_news_of_a_pull_request_nobody_watches() {
+    let (world, runner) = github();
+    let (harness, pull_requests) = harness(&runner);
+    local(async {
+        pull_requests.link("s1", url(PR_URL), false).await.unwrap();
+        world.set("statusCheckRollup", check_run("COMPLETED", "FAILURE"));
+        world.set("mergeable", json!("CONFLICTING"));
+        // nothing to show it on: it is not read
+        harness.pass(200_000.0);
+        pull_requests.poll().await;
+        assert_eq!(harness.links()[0].checks, ChecksState::Pending);
+        harness.screen.set(true);
+        pull_requests.poll().await;
+        assert_eq!((harness.links()[0].checks.clone(), harness.links()[0].conflicts), (ChecksState::Failure, Some(true)));
+        let news = &st().forges.news;
+        assert_eq!(*harness.shown.borrow(), [(st().forges.shown)(12.0, "acme/app", &[news.checks_failed.to_owned(), news.conflicts.to_owned()])]);
+        assert!(harness.woken.borrow().is_empty() && harness.told.borrow().is_empty(), "nobody asked to be woken");
+        // not again within three minutes; unknown to GitHub for now, what was known stays
+        world.set("mergeable", json!("UNKNOWN"));
+        world.set("statusCheckRollup", check_run("COMPLETED", "SUCCESS"));
+        harness.pass(100_000.0);
+        pull_requests.poll().await;
+        assert_eq!(harness.links()[0].checks, ChecksState::Failure);
+        // asked for after something was done to it: read at once
+        pull_requests.refresh("s1", PR_URL).await.unwrap();
+        assert_eq!((harness.links()[0].checks.clone(), harness.links()[0].conflicts), (ChecksState::Success, Some(true)));
+    })
+    .await;
+}
+
+/// leaves a driven pull request to its pilot: read at each pass, nothing else told
+#[tokio::test]
+async fn leaves_a_driven_pull_request_to_its_pilot() {
+    let (world, runner) = github();
+    let (harness, pull_requests) = harness(&runner);
+    local(async {
+        pull_requests.link("s1", url(PR_URL), true).await.unwrap();
+        harness.screen.set(true);
+        harness.driven.set(true);
+        world.set("statusCheckRollup", check_run("COMPLETED", "FAILURE"));
+        pull_requests.poll().await;
+        assert_eq!((harness.drives.get(), harness.links()[0].checks.clone()), (1, ChecksState::Failure));
+        assert!(harness.woken.borrow().is_empty() && harness.shown.borrow().is_empty());
     })
     .await;
 }

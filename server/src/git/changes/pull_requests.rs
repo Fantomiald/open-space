@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
+use futures_util::future::LocalBoxFuture;
 use serde_json::json;
 use shared::types::{ChecksState, Forge, Num, PullRequestLink, PullRequestState, ReviewState};
 
@@ -26,6 +27,8 @@ pub const MAX_PULL_REQUESTS: usize = 20;
 pub const PULL_REQUEST_POLL: Duration = Duration::from_secs(60);
 /// The longest a pull request whose reads fail waits before the next try.
 const MAX_BACKOFF_MS: f64 = 30.0 * 60_000.0;
+/// A pull request nobody watches is read this often, for the user's notifications alone.
+const FOLLOW_EVERY_MS: f64 = 3.0 * 60_000.0;
 
 // ── what changed ──
 
@@ -36,6 +39,7 @@ pub enum PullRequestNews {
     Approved,
     ChangesRequested,
     Commented,
+    Conflicts,
     Merged,
     Closed,
 }
@@ -49,6 +53,7 @@ impl PullRequestNews {
             Self::Approved => news.approved,
             Self::ChangesRequested => news.changes_requested,
             Self::Commented => news.commented,
+            Self::Conflicts => news.conflicts,
             Self::Merged => news.merged,
             Self::Closed => news.closed,
         }
@@ -63,6 +68,12 @@ impl PullRequestNews {
     /// The news the user is told on the chat too: what waits for them.
     fn for_the_user(self) -> bool {
         matches!(self, Self::Merged | Self::ChangesRequested | Self::ChecksFailed)
+    }
+
+    /// The news shown on the computer and the phones for a pull request nobody drives: what waits for the user, or what
+    /// they waited for.
+    fn on_the_desk(self) -> bool {
+        matches!(self, Self::ChecksFailed | Self::ChangesRequested | Self::Commented | Self::Approved | Self::Conflicts | Self::Closed)
     }
 }
 
@@ -95,6 +106,9 @@ pub fn pull_request_news(before: &PullRequestLink, after: &PullRequestLink) -> V
             ReviewState::Commented => news.push(PullRequestNews::Commented),
             _ => {}
         }
+    }
+    if after.conflicts == Some(true) && before.conflicts != Some(true) {
+        news.push(PullRequestNews::Conflicts);
     }
     news
 }
@@ -142,6 +156,34 @@ pub trait PullRequestsDeps {
     fn follows_all(&self) -> bool {
         false
     }
+    /// whether the pilot drives it alone (pilot.rs): it is read every minute, and the pilot acts in place of a wake
+    fn driven(&self, _session_id: &str, _url: &str) -> bool {
+        false
+    }
+    fn drive<'a>(&'a self, _session_id: &'a str, _url: &'a str) -> LocalBoxFuture<'a, Result<(), String>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+    /// whether there is a computer or a phone to show the news of any linked pull request on; without it, only the watched
+    /// ones are read
+    fn shows(&self) -> bool {
+        false
+    }
+    fn show(&self, _session_id: &str, _text: &str) {}
+}
+
+/// The link with what was just read of it: what this read does not say keeps what was known.
+fn updated(before: &PullRequestLink, fresh: PullRequestRead, now: f64) -> PullRequestLink {
+    let mut after = before.clone();
+    after.watched = before.watched && !ended(&fresh.state);
+    after.checked_at = Num(now);
+    (after.number, after.title, after.state) = (Num(fresh.number), fresh.title, fresh.state);
+    (after.checks, after.review) = (fresh.checks, fresh.review);
+    after.base = fresh.base.or(after.base);
+    after.head = fresh.head.or(after.head);
+    after.head_sha = fresh.head_sha.or(after.head_sha);
+    after.changes_at = fresh.changes_at.or(after.changes_at);
+    after.conflicts = fresh.conflicts.or(after.conflicts);
+    after
 }
 
 /// Lowers the flag when the poll ends, or is dropped before its end.
@@ -194,7 +236,7 @@ impl PullRequests {
         // OWNER/REPO as the forge writes it, whatever the case it was asked in
         let repo = parse_pull_request_url(&fresh.url).map_or(repo, |found| found.repo);
         let watched = watch && !ended(&fresh.state);
-        let PullRequestRead { number, title, url, state, checks, review, base, head, head_sha, changes_at } = fresh;
+        let PullRequestRead { number, title, url, state, checks, review, base, head, head_sha, changes_at, conflicts } = fresh;
         let ForgeTarget { forge, host } = target;
         let link = PullRequestLink {
             forge,
@@ -212,7 +254,7 @@ impl PullRequests {
             changes_at,
             watched,
             checked_at: Num(self.deps.now()),
-            conflicts: None,
+            conflicts,
         };
         let mut links = self.links(session_id);
         match links.iter_mut().find(|each| same_pull_request(each, &link.url)) {
@@ -247,14 +289,17 @@ impl PullRequests {
             return;
         }
         let _polling = Polling(&self.polling);
-        let follows_all = self.deps.follows_all();
+        let (follows_all, shows, now) = (self.deps.follows_all(), self.deps.shows(), self.deps.now());
         let due: Vec<(String, PullRequestLink)> = self
             .deps
             .sessions()
             .into_iter()
             .filter(|session| !session.closed)
             .flat_map(|session| session.pull_requests.into_iter().map(move |link| (session.id.clone(), link)))
-            .filter(|(_, link)| (link.watched || follows_all) && !ended(&link.state) && self.forges.is_on(&link.forge))
+            .filter(|(session_id, link)| {
+                let wanted = link.watched || follows_all || self.deps.driven(session_id, &link.url) || (shows && now - link.checked_at.0 >= FOLLOW_EVERY_MS);
+                wanted && !ended(&link.state) && self.forges.is_on(&link.forge)
+            })
             .collect();
         for (session_id, link) in due {
             self.poll_one(&session_id, &link).await;
@@ -281,29 +326,40 @@ impl PullRequests {
         self.failures.borrow_mut().remove(&link.url);
         // unwatched or unlinked while it was read
         let mut links = self.links(session_id);
-        let follows_all = self.deps.follows_all();
-        let Some(at) = links.iter().position(|each| each.url == link.url).filter(|&at| links[at].watched || follows_all) else { return };
+        let driven = self.deps.driven(session_id, &link.url);
+        let kept = driven || self.deps.follows_all() || self.deps.shows();
+        let Some(at) = links.iter().position(|each| each.url == link.url).filter(|&at| links[at].watched || kept) else { return };
         let before = links[at].clone();
-        let mut after = before.clone();
-        after.watched = before.watched && !ended(&fresh.state);
-        after.checked_at = Num(self.deps.now());
-        (after.number, after.title, after.state) = (Num(fresh.number), fresh.title, fresh.state);
-        (after.checks, after.review) = (fresh.checks, fresh.review);
-        // what this read does not say keeps what was known
-        after.base = fresh.base.or(after.base);
-        after.head = fresh.head.or(after.head);
-        after.head_sha = fresh.head_sha.or(after.head_sha);
-        after.changes_at = fresh.changes_at.or(after.changes_at);
+        let after = updated(&before, fresh, self.deps.now());
         links[at] = after.clone();
         self.deps.set_links(session_id, links);
-        if before.watched {
+        if !driven {
             self.tell(session_id, &before, &after);
+        } else if let Err(error) = self.deps.drive(session_id, &link.url).await {
+            self.deps.log(&format!("pull request {}: its pilot failed: {error}", link.url));
         }
+    }
+
+    /// Reads one linked pull request again now, after something was done to it.
+    pub async fn refresh(&self, session_id: &str, url: &str) -> Result<(), String> {
+        let Some(link) = self.links(session_id).into_iter().find(|each| each.url == url) else { return Ok(()) };
+        let target = ForgeTarget { forge: link.forge, host: link.host };
+        let fresh = self.forges.read(&target, &link.repo, link.number.0).await?;
+        let mut links = self.links(session_id);
+        if let Some(at) = links.iter().position(|each| each.url == url) {
+            links[at] = updated(&links[at], fresh, self.deps.now());
+            self.deps.set_links(session_id, links);
+        }
+        Ok(())
     }
 
     fn tell(&self, session_id: &str, before: &PullRequestLink, after: &PullRequestLink) {
         let news = pull_request_news(before, after);
-        if news.is_empty() {
+        let shown: Vec<String> = news.iter().filter(|news| news.on_the_desk()).map(|news| news.words().to_owned()).collect();
+        if !shown.is_empty() {
+            self.deps.show(session_id, &(st().forges.shown)(after.number.0, &after.repo, &shown));
+        }
+        if !before.watched || news.is_empty() {
             return;
         }
         let words: Vec<String> = news.iter().map(|news| news.words().to_owned()).collect();
@@ -342,7 +398,8 @@ fn parse_pull_request_link(item: &Value) -> Option<PullRequestLink> {
     let link: PullRequestLink = serde_json::from_value(json!({
         "forge": field("forge"), "host": host, "repo": repo, "number": number, "url": address, "title": text::slice(field("title"), 0, Some(300)),
         "state": field("state"), "base": short("base", 200), "head": short("head", 200), "checks": field("checks"), "review": field("review"),
-        "headSha": short("headSha", 100), "changesAt": short("changesAt", 100), "watched": item["watched"] == true,
+        "headSha": short("headSha", 100), "changesAt": short("changesAt", 100), "conflicts": (item["conflicts"] == true).then_some(true),
+        "watched": item["watched"] == true,
         "checkedAt": as_number(&item["checkedAt"], 0.0).max(0.0),
     }))
     .ok()?;
