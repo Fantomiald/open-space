@@ -34,6 +34,9 @@ export function ToolPanel({ opened, onClose }: { opened: string; onClose: () => 
   if (!shown) return waited ? <aside className="cp-addons__panel" aria-label={name}><PanelHead crumb={t.addons.tools.own} onClose={onClose} /><div className="cp-tool-panel"><p className="cp-tool__state" role="status"><StartingIcon />{t.addons.tools.states.installing}</p></div></aside> : null;
   const { tool, server, connected } = shown;
   const isForge = isGithub(tool);
+  const own = connected ?? server;
+  const recognised = !!tool || !!own?.logo;
+  const logo = shownLogo(shown, logos);
   const isIn = server !== null || connected !== null || (isForge && github.problem !== 'off');
   const words = t.addons.panel;
   return (
@@ -43,13 +46,14 @@ export function ToolPanel({ opened, onClose }: { opened: string; onClose: () => 
       </PanelHead>
       <div className="cp-tool-panel">
         <header className="cp-tool-panel__who">
-          <ToolLogo logo={shownLogo(shown, logos)} local={server?.kind === 'local'} size="large" />
+          {recognised
+            ? <ToolLogo logo={logo} size="large" />
+            : <OwnToolLogo key={opened} name={own?.name ?? ''} logo={logo} local={server?.kind === 'local'} />}
           <div>
             <h3>{name}</h3>
             {isIn && !(isForge && github.account) ? <ToolState summary={summary(shown)} /> : <span className="cp-tool__state" data-tone={github.account && isForge ? 'on' : undefined}>{isForge && github.account ? words.github.as(github.account) : tool?.line[language]}</span>}
           </div>
         </header>
-        {!tool && <OwnToolLogo key={opened} name={connected?.name ?? server?.name ?? ''} />}
         {tool && <p className="cp-tool-panel__about">{tool.about[language]}</p>}
         {tool && !isIn && (
           <div className="cp-tool-panel__start">

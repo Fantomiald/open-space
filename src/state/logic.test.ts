@@ -182,6 +182,7 @@ describe('the usage limit questions in “your turn”', () => {
   it('never offers an agent at its limit too, nor one switched off', () => {
     assert.deepEqual(relays({ limited: ['codex'] }), ['gemini']);
     assert.deepEqual(relays({ preferences: { providerFallbackOrder: ['claude', 'codex', 'gemini'], geminiWorker: false } }), ['codex']);
+    assert.deepEqual(relays({ preferences: { providerFallbackOrder: ['claude', 'codex', 'gemini'], relaysOff: ['codex'] } }), ['gemini']);
     assert.deepEqual(agentsAtLimit([{ provider: 'codex', pausedUntil: 20 }, { pausedUntil: 20 }, { limitOrigin: { agent: 'gemini', backAt: 20 } }, { limitOrigin: { agent: 'kimi', backAt: 5 } }], 10), ['codex', 'gemini']);
   });
 

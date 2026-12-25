@@ -108,7 +108,7 @@
 .cp-git__see .cp-icon { width: 0.875rem; height: 0.875rem; }
 .cp-git__files > li > .cp-git__see { margin-left: 1.5rem; }
 .cp-git__who { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; padding: 0 0.4375rem; border-radius: var(--radius-sm); background: var(--tint-2); color: var(--color-text-secondary); font-size: 0.6875rem; line-height: 1.7; white-space: nowrap; }
-.cp-git-file[data-off] > :not(.cp-git-tick) { opacity: 0.55; }
+.cp-git-file[data-off] > :not(.cp-git-tick), .cp-git-file[data-off] > :not(.cp-git-tick) * { color: var(--color-text-muted); }
 .cp-git__name { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
 .cp-git__title { display: flex; align-items: center; gap: var(--space-1); }
 .cp-git-connect { display: grid; justify-items: start; gap: var(--space-2); }
@@ -243,7 +243,7 @@
 .cp-git__go { display: flex; gap: 1px; }
 .cp-app[data-mode='focus'][data-view] .cp-git__go.cp-git__go .cp-button.cp-button { flex: 1; min-width: 0; height: 2.25rem; justify-content: center; font-size: var(--text-sm); }
 .cp-git__go > .cp-git-menu { flex: none; }
-.cp-git__go .cp-kbd { padding: 0; border: 0; background: none; box-shadow: none; color: inherit; opacity: 0.5; }
+.cp-git__go .cp-kbd { padding: 0; border: 0; background: none; box-shadow: none; color: inherit; }
 .cp-app[data-mode='focus'][data-view] .cp-git__go.cp-git__go[data-split] > .cp-button.cp-button { border-start-end-radius: 2px; border-end-end-radius: 2px; }
 .cp-app[data-mode='focus'][data-view] .cp-git__go.cp-git__go .cp-button.cp-button.cp-git__more { flex: none; width: 2.25rem; padding: 0; box-shadow: none; border-start-start-radius: 2px; border-end-start-radius: 2px; background: var(--color-accent); color: var(--color-accent-text); }
 .cp-app[data-mode='focus'][data-view] .cp-git__go.cp-git__go .cp-button.cp-button.cp-git__more:hover { background: color-mix(in srgb, var(--color-accent), var(--color-accent-text) 12%); }
@@ -288,7 +288,7 @@
 .cp-git-thread__answer { display: flex; gap: 0.375rem; }
 .cp-git-thread__answer input { flex: 1; height: 2rem; min-height: 0; padding: 0 0.625rem; }
 .cp-git-thread + .cp-line-comment { margin-top: var(--space-2); }
-.cp-git-thread[data-resolved] { opacity: 0.65; }
+.cp-git-thread[data-resolved] .cp-git-thread__said, .cp-git-thread[data-resolved] .cp-git-thread__said * { color: var(--color-text-muted); }
 .cp-git-thread__said > header { display: flex; align-items: center; gap: 0.375rem; margin-bottom: 0.125rem; color: var(--color-text-muted); font-size: var(--text-xs); }
 .cp-git-thread__said > header b { font-weight: var(--weight-medium); color: var(--color-text-secondary); }
 .cp-git-thread__said > header .cp-icon { width: 0.875rem; height: 0.875rem; }

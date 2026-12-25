@@ -101,7 +101,7 @@ function TagPicker({ tags, suggested, onChange, onClose }: { tags: readonly stri
     const box = (
       <button key={`${item.kind}-${item.name}`} type="button" role="menuitemcheckbox" aria-checked={checked} className="cp-tag-picker__item" data-active={item.kind !== 'session' && index === current ? true : undefined} data-kind={item.kind} onPointerMove={() => setActive(index)} onClick={() => pick(item)}>
         <span className="cp-tag-picker__check" aria-hidden="true" />
-        <i className="cp-tag-dot" data-hue={tagHue(item.name)} aria-hidden="true" />
+        <i className="cp-tag-dot" data-hue={tagHue(item.name, saved)} aria-hidden="true" />
         <span className="cp-tag-picker__name">{item.name}</span>
         {digit > 0 && digit <= 9 && !typed && <kbd className="cp-kbd">{digit}</kbd>}
         {item.kind === 'suggested' && index === current && <kbd className="cp-kbd">↵</kbd>}
@@ -173,7 +173,7 @@ export function TagEditor({ tags, onChange, id, suggested, onDropSuggested }: { 
     window.addEventListener(TAG_PICKER_EVENT, onOpen);
     return () => window.removeEventListener(TAG_PICKER_EVENT, onOpen);
   }, [id]);
-  const hues = sessionTagHues([...tags]);
+  const hues = sessionTagHues(tags, useSessions((s) => s.preferences.savedTags));
   const words = t.session.detail;
   const field = (tag: string) => (
     <form className="cp-detail__edit" data-kind="tag" onSubmit={(e) => {

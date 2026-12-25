@@ -163,6 +163,7 @@ pub struct CommonAccounts {
     pub sessions: fn(f64) -> String,
     pub fallback: &'static str,
     pub fallback_hint: &'static str,
+    pub uses: &'static str,
     pub automata: &'static str,
     pub automata_hint: &'static str,
     pub automata_default: &'static str,
@@ -399,16 +400,10 @@ pub struct CommonAccountsAgents {
     pub remove_custom: &'static str,
     pub at_limit: &'static str,
     pub at_limit_hint: &'static str,
-    pub relays: &'static str,
-    pub relay_first: &'static str,
-    pub relay_accounts_off: &'static str,
-    pub relay_paid: &'static str,
-    pub relay_paid_off: &'static str,
+    pub relay: &'static str,
+    pub relay_note: &'static str,
+    pub relay_drag: &'static str,
     pub relay_use: fn(&str) -> String,
-    pub relay_ready: &'static str,
-    pub relay_signed_out: &'static str,
-    pub ask: &'static str,
-    pub go: &'static str,
     pub images: CommonAccountsAgentsImages,
 }
 
@@ -448,8 +443,6 @@ pub struct CommonAccountsAgentsImages {
     pub others: fn(&[String]) -> String,
     pub relay: &'static str,
     pub relay_hint: &'static str,
-    pub relay_off: &'static str,
-    pub relay_auto: &'static str,
 }
 
 pub struct CommonAccountsAgentsImagesTool {
@@ -3333,6 +3326,14 @@ pub struct SessionList {
     pub section_up: &'static str,
     pub section_down: &'static str,
     pub pinned: &'static str,
+    pub mark_read: &'static str,
+    pub seen: &'static str,
+    pub reply: &'static str,
+    pub reply_to: fn(&str) -> String,
+    pub send_reply: &'static str,
+    pub wants_to_run: &'static str,
+    pub wants_to_edit: &'static str,
+    pub wants_keys: fn(&[String]) -> String,
     pub empty_section: &'static str,
     pub unsorted: &'static str,
     pub new_here: &'static str,
@@ -3623,24 +3624,38 @@ pub struct Composer {
 
 pub struct ComposerComposer {
     pub dictate: &'static str,
-    pub dictate_hint: &'static str,
+    pub dictate_hint: fn(&str) -> String,
     pub dictate_stop: &'static str,
+    pub dictate_send: &'static str,
     pub dictate_cancel: &'static str,
     pub dictating: fn(&str) -> String,
     pub transcribing: &'static str,
+    pub transcribing_to_send: &'static str,
     pub dictate_release: &'static str,
     pub cancel_transcription: &'static str,
     pub dictation_empty: &'static str,
     pub dictation_empty_help: &'static str,
     pub dictation_denied: &'static str,
     pub dictation_denied_help: &'static str,
+    pub dictation_absent: &'static str,
+    pub dictation_absent_help: &'static str,
     pub dictation_failed: &'static str,
     pub dictation_kept: &'static str,
     pub dictation_retry: &'static str,
-    pub dictation_unavailable: fn(&[String]) -> String,
-    pub dictation_on_mac: &'static str,
-    pub dictation_copy: &'static str,
-    pub dictation_copied: &'static str,
+    pub dictation_cancelled: &'static str,
+    pub dictation_recover: &'static str,
+    pub model_missing: &'static str,
+    pub model_help: fn(f64) -> String,
+    pub model_elsewhere: &'static str,
+    pub model_install: &'static str,
+    pub model_installing: &'static str,
+    pub model_progress: fn(f64, f64) -> String,
+    pub model_cancel: &'static str,
+    pub model_ready: &'static str,
+    pub model_failed: &'static str,
+    pub model_network: &'static str,
+    pub model_disk: fn(f64) -> String,
+    pub model_damaged: &'static str,
     pub dictation_hide: &'static str,
     pub placeholder_stopped: &'static str,
     pub placeholder_permission: &'static str,
@@ -3659,7 +3674,6 @@ pub struct ComposerComposer {
     pub signed_out_elsewhere: &'static str,
     pub go_on_with: fn(&str) -> String,
     pub go_on_with_title: fn(&str) -> String,
-    pub on_provider: fn(&str) -> String,
     pub agent_skill: fn(&str) -> String,
     pub agent_command: fn(&str) -> String,
     pub at_limit: fn(&str, &str) -> String,
@@ -4528,7 +4542,6 @@ impl SettingsDevicesPushDetailExamples {
 
 pub struct SettingsDevicesPermissions {
     pub title: &'static str,
-    pub always: &'static str,
     pub notes: SettingsDevicesPermissionsNotes,
     pub files: SettingsDevicesPermissionsFiles,
     pub branches: SettingsDevicesPermissionsBranches,
@@ -4717,17 +4730,16 @@ pub struct SettingsPrefs {
     pub intros: SettingsPrefsIntros,
     pub groups: SettingsPrefsGroups,
     pub inherit: fn(&str) -> String,
-    pub inherit_action: &'static str,
     pub on: &'static str,
     pub off: &'static str,
-    pub claude_says: fn(&str) -> String,
     pub update: SettingsPrefsUpdate,
     pub rows: SettingsPrefsRows,
     pub shortcuts: SettingsPrefsShortcuts,
 }
 
 pub struct SettingsPrefsNavGroups {
-    pub sessions: &'static str,
+    pub agents: &'static str,
+    pub code: &'static str,
     pub access: &'static str,
     pub follow: &'static str,
 }
@@ -4736,7 +4748,8 @@ impl SettingsPrefsNavGroups {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
-            "sessions" => Some(self.sessions),
+            "agents" => Some(self.agents),
+            "code" => Some(self.code),
             "access" => Some(self.access),
             "follow" => Some(self.follow),
             _ => None,
@@ -4760,6 +4773,9 @@ pub struct SettingsPrefsSections {
     pub about: &'static str,
     pub git: &'static str,
     pub tags: &'static str,
+    pub worktrees: &'static str,
+    pub browser: &'static str,
+    pub snippets: &'static str,
 }
 
 impl SettingsPrefsSections {
@@ -4781,6 +4797,9 @@ impl SettingsPrefsSections {
             "about" => Some(self.about),
             "git" => Some(self.git),
             "tags" => Some(self.tags),
+            "worktrees" => Some(self.worktrees),
+            "browser" => Some(self.browser),
+            "snippets" => Some(self.snippets),
             _ => None,
         }
     }
@@ -4801,6 +4820,9 @@ impl SettingsPrefsKeywords {
 }
 
 pub struct SettingsPrefsIntros {
+    pub snippets: &'static str,
+    pub browser: &'static str,
+    pub worktrees: &'static str,
     pub general: &'static str,
     pub git: &'static str,
     pub tags: &'static str,
@@ -4822,6 +4844,9 @@ impl SettingsPrefsIntros {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
+            "snippets" => Some(self.snippets),
+            "browser" => Some(self.browser),
+            "worktrees" => Some(self.worktrees),
             "general" => Some(self.general),
             "git" => Some(self.git),
             "tags" => Some(self.tags),
@@ -4843,6 +4868,18 @@ impl SettingsPrefsIntros {
 }
 
 pub struct SettingsPrefsGroups {
+    pub app: &'static str,
+    pub checkup: &'static str,
+    pub snippets: &'static str,
+    pub cleanup: &'static str,
+    pub scripts: &'static str,
+    pub creation: &'static str,
+    pub running: &'static str,
+    pub motion: &'static str,
+    pub theme: &'static str,
+    pub news: &'static str,
+    pub input: &'static str,
+    pub locale: &'static str,
     pub open_sessions: &'static str,
     pub appearance: &'static str,
     pub alerts: &'static str,
@@ -4857,7 +4894,7 @@ pub struct SettingsPrefsGroups {
     pub rules: &'static str,
     pub your_tags: &'static str,
     pub auto_tag: &'static str,
-    pub by_tag: &'static str,
+    pub accounts: &'static str,
     pub branches: &'static str,
     pub checkpoints: &'static str,
     pub commits: &'static str,
@@ -4880,6 +4917,18 @@ impl SettingsPrefsGroups {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
+            "app" => Some(self.app),
+            "checkup" => Some(self.checkup),
+            "snippets" => Some(self.snippets),
+            "cleanup" => Some(self.cleanup),
+            "scripts" => Some(self.scripts),
+            "creation" => Some(self.creation),
+            "running" => Some(self.running),
+            "motion" => Some(self.motion),
+            "theme" => Some(self.theme),
+            "news" => Some(self.news),
+            "input" => Some(self.input),
+            "locale" => Some(self.locale),
             "openSessions" => Some(self.open_sessions),
             "appearance" => Some(self.appearance),
             "alerts" => Some(self.alerts),
@@ -4894,7 +4943,7 @@ impl SettingsPrefsGroups {
             "rules" => Some(self.rules),
             "yourTags" => Some(self.your_tags),
             "autoTag" => Some(self.auto_tag),
-            "byTag" => Some(self.by_tag),
+            "accounts" => Some(self.accounts),
             "branches" => Some(self.branches),
             "checkpoints" => Some(self.checkpoints),
             "commits" => Some(self.commits),
@@ -4937,6 +4986,24 @@ pub struct SettingsPrefsUpdate {
 }
 
 pub struct SettingsPrefsRows {
+    pub send_key: SettingsPrefsRowsSendKey,
+    pub notify_asks: SettingsPrefsRowsNotifyAsks,
+    pub notify_done: SettingsPrefsRowsNotifyDone,
+    pub notify_errors: SettingsPrefsRowsNotifyErrors,
+    pub keep_awake: SettingsPrefsRowsKeepAwake,
+    pub lid_awake: SettingsPrefsRowsLidAwake,
+    pub confirm_quit: SettingsPrefsRowsConfirmQuit,
+    pub thread_size: SettingsPrefsRowsThreadSize,
+    pub thread_width: SettingsPrefsRowsThreadWidth,
+    pub git_model: SettingsPrefsRowsGitModel,
+    pub git_draft: SettingsPrefsRowsGitDraft,
+    pub branch_prefix: SettingsPrefsRowsBranchPrefix,
+    pub worktrees_folder: SettingsPrefsRowsWorktreesFolder,
+    pub clean_worktrees_days: SettingsPrefsRowsCleanWorktreesDays,
+    pub project_scripts: SettingsPrefsRowsProjectScripts,
+    pub snippets: SettingsPrefsRowsSnippets,
+    pub auto_update: SettingsPrefsRowsAutoUpdate,
+    pub checkup: SettingsPrefsRowsCheckup,
     pub terminal_mode: SettingsPrefsRowsTerminalMode,
     pub terminal: SettingsPrefsRowsTerminal,
     pub language: SettingsPrefsRowsLanguage,
@@ -5024,7 +5091,6 @@ pub struct SettingsPrefsRows {
     pub run_permission_minutes: SettingsPrefsRowsRunPermissionMinutes,
     pub hooks_address: SettingsPrefsRowsHooksAddress,
     pub tailscale_trust: SettingsPrefsRowsTailscaleTrust,
-    pub phone_access: SettingsPrefsRowsPhoneAccess,
     pub journal_folder: SettingsPrefsRowsJournalFolder,
     pub automata_folder: SettingsPrefsRowsAutomataFolder,
     pub version: SettingsPrefsRowsVersion,
@@ -5032,7 +5098,342 @@ pub struct SettingsPrefsRows {
     pub account: SettingsPrefsRowsAccount,
     pub links: SettingsPrefsRowsLinks,
     pub star: SettingsPrefsRowsStar,
-    pub dock_app: SettingsPrefsRowsDockApp,
+}
+
+pub struct SettingsPrefsRowsSendKey {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsSendKeyOptions,
+}
+
+pub struct SettingsPrefsRowsSendKeyOptions {
+    pub enter: &'static str,
+    pub r#mod: &'static str,
+}
+
+impl SettingsPrefsRowsSendKeyOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "enter" => Some(self.enter),
+            "mod" => Some(self.r#mod),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsNotifyAsks {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsNotifyAsks {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsNotifyDone {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsNotifyDone {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsNotifyErrors {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsNotifyErrors {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsKeepAwake {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsKeepAwake {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsLidAwake {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsLidAwake {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsConfirmQuit {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsConfirmQuit {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsThreadSize {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsThreadSizeOptions,
+}
+
+pub struct SettingsPrefsRowsThreadSizeOptions {
+    pub small: &'static str,
+    pub medium: &'static str,
+    pub large: &'static str,
+    pub larger: &'static str,
+}
+
+impl SettingsPrefsRowsThreadSizeOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "small" => Some(self.small),
+            "medium" => Some(self.medium),
+            "large" => Some(self.large),
+            "larger" => Some(self.larger),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsThreadWidth {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsThreadWidthOptions,
+}
+
+pub struct SettingsPrefsRowsThreadWidthOptions {
+    pub narrow: &'static str,
+    pub medium: &'static str,
+    pub full: &'static str,
+}
+
+impl SettingsPrefsRowsThreadWidthOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "narrow" => Some(self.narrow),
+            "medium" => Some(self.medium),
+            "full" => Some(self.full),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsGitModel {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsGitModelOptions,
+}
+
+pub struct SettingsPrefsRowsGitModelOptions {
+    pub haiku: &'static str,
+    pub sonnet: &'static str,
+    pub opus: &'static str,
+}
+
+impl SettingsPrefsRowsGitModelOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "haiku" => Some(self.haiku),
+            "sonnet" => Some(self.sonnet),
+            "opus" => Some(self.opus),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsGitDraft {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsGitDraft {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsBranchPrefix {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub invalid: &'static str,
+}
+
+impl SettingsPrefsRowsBranchPrefix {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            "invalid" => Some(self.invalid),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsWorktreesFolder {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub placeholder: &'static str,
+    pub invalid: &'static str,
+}
+
+impl SettingsPrefsRowsWorktreesFolder {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            "placeholder" => Some(self.placeholder),
+            "invalid" => Some(self.invalid),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsCleanWorktreesDays {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub never: &'static str,
+    pub after: fn(f64) -> String,
+}
+
+pub struct SettingsPrefsRowsProjectScripts {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub add: &'static str,
+    pub pick: &'static str,
+    pub other: &'static str,
+    pub none: &'static str,
+    pub setup: &'static str,
+    pub archive: &'static str,
+    pub setup_placeholder: &'static str,
+    pub archive_placeholder: &'static str,
+    pub remove: fn(&str) -> String,
+    pub invalid: &'static str,
+}
+
+pub struct SettingsPrefsRowsSnippets {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub add: &'static str,
+    pub name: &'static str,
+    pub text: &'static str,
+    pub name_placeholder: &'static str,
+    pub text_placeholder: &'static str,
+    pub remove: fn(&str) -> String,
+    pub full: &'static str,
+}
+
+pub struct SettingsPrefsRowsAutoUpdate {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsAutoUpdate {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsCheckup {
+    pub update: &'static str,
+    pub updating: &'static str,
+    pub update_all: &'static str,
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub again: &'static str,
+    pub checking: &'static str,
+    pub ready: &'static str,
+    pub missing: &'static str,
+    pub signed_out: &'static str,
+    pub off: &'static str,
+    pub git: &'static str,
+    pub gh: &'static str,
+    pub turn_on: &'static str,
+}
+
+impl SettingsPrefsRowsCheckup {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "update" => Some(self.update),
+            "updating" => Some(self.updating),
+            "updateAll" => Some(self.update_all),
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            "again" => Some(self.again),
+            "checking" => Some(self.checking),
+            "ready" => Some(self.ready),
+            "missing" => Some(self.missing),
+            "signedOut" => Some(self.signed_out),
+            "off" => Some(self.off),
+            "git" => Some(self.git),
+            "gh" => Some(self.gh),
+            "turnOn" => Some(self.turn_on),
+            _ => None,
+        }
+    }
 }
 
 pub struct SettingsPrefsRowsTerminalMode {
@@ -5882,6 +6283,10 @@ pub struct SettingsPrefsRowsSavedTags {
     pub remove: fn(&str) -> String,
     pub up: fn(&str) -> String,
     pub full: &'static str,
+    pub color: &'static str,
+    pub color_of: fn(&str) -> String,
+    pub color_number: fn(f64) -> String,
+    pub color_auto: &'static str,
 }
 
 pub struct SettingsPrefsRowsTagRules {
@@ -6668,24 +7073,6 @@ impl SettingsPrefsRowsTailscaleTrust {
     }
 }
 
-pub struct SettingsPrefsRowsPhoneAccess {
-    pub title: &'static str,
-    pub hint: &'static str,
-    pub open: &'static str,
-}
-
-impl SettingsPrefsRowsPhoneAccess {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "title" => Some(self.title),
-            "hint" => Some(self.hint),
-            "open" => Some(self.open),
-            _ => None,
-        }
-    }
-}
-
 pub struct SettingsPrefsRowsJournalFolder {
     pub title: &'static str,
     pub hint: &'static str,
@@ -6720,10 +7107,28 @@ impl SettingsPrefsRowsAutomataFolder {
 
 pub struct SettingsPrefsRowsVersion {
     pub title: &'static str,
+    pub tagline: &'static str,
     pub hint: &'static str,
 }
 
 impl SettingsPrefsRowsVersion {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "tagline" => Some(self.tagline),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsClaude {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsClaude {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -6734,30 +7139,32 @@ impl SettingsPrefsRowsVersion {
     }
 }
 
-pub struct SettingsPrefsRowsClaude {
-    pub title: &'static str,
-    pub missing: &'static str,
-    pub missing_agents: fn(&str) -> Vec<String>,
-}
-
 pub struct SettingsPrefsRowsAccount {
-    pub title: &'static str,
-    pub hint: &'static str,
-    pub signed_out: &'static str,
-    pub via: fn(&str) -> String,
     pub login: &'static str,
     pub switch: &'static str,
     pub logout: &'static str,
     pub waiting: &'static str,
     pub logout_question: &'static str,
     pub logout_warning: &'static str,
-    pub failed: fn(&str) -> String,
-    pub failed_on_computer: &'static str,
+}
+
+impl SettingsPrefsRowsAccount {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "login" => Some(self.login),
+            "switch" => Some(self.switch),
+            "logout" => Some(self.logout),
+            "waiting" => Some(self.waiting),
+            "logoutQuestion" => Some(self.logout_question),
+            "logoutWarning" => Some(self.logout_warning),
+            _ => None,
+        }
+    }
 }
 
 pub struct SettingsPrefsRowsLinks {
     pub title: &'static str,
-    pub source: &'static str,
     pub intro: &'static str,
 }
 
@@ -6766,7 +7173,6 @@ impl SettingsPrefsRowsLinks {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "title" => Some(self.title),
-            "source" => Some(self.source),
             "intro" => Some(self.intro),
             _ => None,
         }
@@ -6791,24 +7197,6 @@ impl SettingsPrefsRowsStar {
     }
 }
 
-pub struct SettingsPrefsRowsDockApp {
-    pub title: &'static str,
-    pub hint: &'static str,
-    pub command: &'static str,
-}
-
-impl SettingsPrefsRowsDockApp {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "title" => Some(self.title),
-            "hint" => Some(self.hint),
-            "command" => Some(self.command),
-            _ => None,
-        }
-    }
-}
-
 pub struct SettingsPrefsShortcuts {
     pub search: &'static str,
     pub settings: &'static str,
@@ -6820,6 +7208,7 @@ pub struct SettingsPrefsShortcuts {
     pub tag_session: &'static str,
     pub next_waiting: &'static str,
     pub last_tab: &'static str,
+    pub dictate: &'static str,
     pub window_left: &'static str,
     pub window_right: &'static str,
     pub window_zoom: &'static str,
@@ -7511,6 +7900,7 @@ pub struct ModsShortcutsKinds {
     pub pipeline: &'static str,
     pub trigger: &'static str,
     pub command: &'static str,
+    pub snippet: &'static str,
     pub session: &'static str,
 }
 
@@ -7521,6 +7911,7 @@ impl ModsShortcutsKinds {
             "pipeline" => Some(self.pipeline),
             "trigger" => Some(self.trigger),
             "command" => Some(self.command),
+            "snippet" => Some(self.snippet),
             "session" => Some(self.session),
             _ => None,
         }
@@ -7531,6 +7922,7 @@ pub struct ModsShortcutsPick {
     pub pipeline: &'static str,
     pub trigger: &'static str,
     pub command: &'static str,
+    pub snippet: &'static str,
     pub session: &'static str,
 }
 
@@ -7541,6 +7933,7 @@ impl ModsShortcutsPick {
             "pipeline" => Some(self.pipeline),
             "trigger" => Some(self.trigger),
             "command" => Some(self.command),
+            "snippet" => Some(self.snippet),
             "session" => Some(self.session),
             _ => None,
         }
@@ -7551,6 +7944,7 @@ pub struct ModsShortcutsNone {
     pub pipeline: &'static str,
     pub trigger: &'static str,
     pub command: &'static str,
+    pub snippet: &'static str,
     pub session: &'static str,
 }
 
@@ -7561,6 +7955,7 @@ impl ModsShortcutsNone {
             "pipeline" => Some(self.pipeline),
             "trigger" => Some(self.trigger),
             "command" => Some(self.command),
+            "snippet" => Some(self.snippet),
             "session" => Some(self.session),
             _ => None,
         }
@@ -7571,6 +7966,7 @@ pub struct ModsShortcutsLabels {
     pub pipeline: fn(&str) -> String,
     pub trigger: fn(&str) -> String,
     pub command: fn(&str) -> String,
+    pub snippet: fn(&str) -> String,
     pub session: fn(&str) -> String,
 }
 
@@ -8682,35 +9078,37 @@ impl AutomataTriggersSource {
 
 pub struct AutomataConnections {
     pub head: &'static str,
+    pub title: &'static str,
+    pub invite_title: &'static str,
     pub intro: &'static str,
-    pub bots: &'static str,
-    pub soon: &'static str,
+    pub link: &'static str,
+    pub preview: AutomataConnectionsPreview,
+    pub soon: fn(&[String]) -> String,
     pub add: &'static str,
-    pub add_telegram: &'static str,
-    pub guide: &'static str,
-    pub steps: &'static [&'static str],
+    pub steps: AutomataConnectionsSteps,
+    pub checking: &'static str,
+    pub next: &'static str,
+    pub settings: &'static str,
+    pub link_phone: &'static str,
+    pub done_title: &'static str,
+    pub scan: &'static str,
+    pub qr_label: &'static str,
+    pub open_here: &'static str,
+    pub waiting_phone: &'static str,
     pub open_father: &'static str,
     pub token: &'static str,
     pub token_placeholder: &'static str,
     pub token_hint: &'static str,
     pub name: &'static str,
-    pub name_hint: &'static str,
-    pub name_placeholder: &'static str,
-    pub save: &'static str,
-    pub cancel: &'static str,
     pub waiting: &'static str,
     pub linked: &'static str,
     pub problem: &'static str,
-    pub link_title: &'static str,
-    pub link_text: &'static str,
-    pub open: fn(&str) -> String,
     pub by_hand: &'static str,
     pub by_hand_text: fn(Option<&str>) -> String,
     pub linked_text: &'static str,
     pub test: &'static str,
     pub relink: &'static str,
     pub replace_token: &'static str,
-    pub replace: &'static str,
     pub problems: AutomataConnectionsProblems,
     pub mark_relayed: &'static str,
     pub mark_relayed_hint: &'static str,
@@ -8718,11 +9116,50 @@ pub struct AutomataConnections {
     pub all_sessions_hint: &'static str,
     pub model: &'static str,
     pub model_hint: &'static str,
-    pub remove: &'static str,
     pub confirm_title: fn(&str) -> String,
     pub confirm: &'static str,
     pub confirm_remove: &'static str,
     pub errors: AutomataConnectionsErrors,
+}
+
+pub struct AutomataConnectionsPreview {
+    pub asks: &'static str,
+    pub allow: &'static str,
+    pub deny: &'static str,
+    pub answer: &'static str,
+}
+
+impl AutomataConnectionsPreview {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "asks" => Some(self.asks),
+            "allow" => Some(self.allow),
+            "deny" => Some(self.deny),
+            "answer" => Some(self.answer),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataConnectionsSteps {
+    pub create: &'static str,
+    pub create_text: &'static str,
+    pub token: &'static str,
+    pub phone: &'static str,
+}
+
+impl AutomataConnectionsSteps {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "create" => Some(self.create),
+            "createText" => Some(self.create_text),
+            "token" => Some(self.token),
+            "phone" => Some(self.phone),
+            _ => None,
+        }
+    }
 }
 
 pub struct AutomataConnectionsProblems {
@@ -8768,15 +9205,14 @@ impl AutomataConnectionsErrors {
 pub struct AutomataAccess {
     pub head: &'static str,
     pub intro: &'static str,
-    pub off: &'static str,
+    pub title: &'static str,
     pub enable: &'static str,
     pub regenerate: &'static str,
     pub regenerate_hint: &'static str,
     pub disable: &'static str,
+    pub connect: &'static str,
+    pub secret: &'static str,
     pub url: &'static str,
-    pub config: &'static str,
-    pub command: &'static str,
-    pub local: &'static str,
 }
 
 impl AutomataAccess {
@@ -8785,15 +9221,14 @@ impl AutomataAccess {
         match key {
             "head" => Some(self.head),
             "intro" => Some(self.intro),
-            "off" => Some(self.off),
+            "title" => Some(self.title),
             "enable" => Some(self.enable),
             "regenerate" => Some(self.regenerate),
             "regenerateHint" => Some(self.regenerate_hint),
             "disable" => Some(self.disable),
+            "connect" => Some(self.connect),
+            "secret" => Some(self.secret),
             "url" => Some(self.url),
-            "config" => Some(self.config),
-            "command" => Some(self.command),
-            "local" => Some(self.local),
             _ => None,
         }
     }
@@ -10493,7 +10928,6 @@ pub struct Focus {
     pub resting_hide: &'static str,
     pub resting_group: &'static str,
     pub go_on_title: fn(&str) -> String,
-    pub quick_answer: fn(&str) -> String,
     pub more: fn(f64) -> String,
     pub more_title: &'static str,
     pub background: fn(f64) -> String,

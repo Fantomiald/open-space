@@ -38,6 +38,7 @@ import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
 import { isTyping } from './lib/typing.ts';
+import { toggleDictation } from './command/useDictation.ts';
 import { stopOnEscape } from './command/stopOnEscape.ts';
 import { focusSession } from './command/focusSession.ts';
 import { dashboardsClosed } from './state/dashboards-shown.ts';
@@ -187,6 +188,10 @@ export function App() {
             if (dialogOpen() || !state.showLastTab()) return false;
             e.preventDefault();
             focusSession(useSessions.getState().selectedId);
+            return true;
+          case 'dictate':
+            if (dialogOpen() || !toggleDictation(state.launcherOpen ? null : state.selectedId)) return false;
+            e.preventDefault();
             return true;
           case 'windowLeft': case 'windowRight': {
             if (!state.selectedId || state.zoomedId || selectSessionsCovered(state) || dialogOpen()) return false;

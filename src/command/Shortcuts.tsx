@@ -57,7 +57,7 @@ export function Shortcuts() {
   const groups: readonly (readonly [string, readonly Row[]])[] = [
     [words.groups.everywhere, [{ action: 'search' }, { action: 'settings' }, { action: 'usage' }, { action: 'terminal' }]],
     [words.groups.sessions, [
-      { action: 'newSession' }, { action: 'quickSession' }, { action: 'tagSession' }, { action: 'nextWaiting' }, { action: 'lastTab' }, { label: words.projectSession, keys: [OPTION, '1…9'] }, { label: words.command, keys: ['/'] },
+      { action: 'newSession' }, { action: 'quickSession' }, { action: 'tagSession' }, { action: 'nextWaiting' }, { action: 'lastTab' }, { action: 'dictate' }, { label: words.projectSession, keys: [OPTION, '1…9'] }, { label: words.command, keys: ['/'] },
       { action: 'threadSearch' }, { label: words.interrupt, keys: ['esc'] }, { label: words.openAlone, keys: [SHIFT, words.click] }, { label: words.openBeside, keys: [MODIFIER, words.click] },
       { label: words.closeTab, keys: IS_MAC ? ['fn', '⌫'] : [words.deleteKey] },
     ]],
@@ -116,6 +116,7 @@ export function Shortcuts() {
           <UndoIcon /> {words.resetAll}
         </button>
       )}
+      <p className="cp-sr-only" aria-live="polite">{listening ? words.listeningFor(words[listening]) : problem?.text ?? ''}</p>
     </>
   );
 }

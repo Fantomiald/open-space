@@ -13,7 +13,6 @@ export const focus: Dictionary['focus'] = {
   restingHide: 'Hide the sleeping sessions',
   restingGroup: 'Asleep',
   goOnTitle: (names) => `Give ${names} the go`,
-  quickAnswer: (answer) => `Answer “${answer}”`,
   more: (count) => `+${count}`,
   moreTitle: 'Other session details',
   background: (count) => `${count} in background`,

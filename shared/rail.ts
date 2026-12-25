@@ -4,7 +4,7 @@ export type RailPage = (typeof RAIL_PAGES)[number];
 
 export const parseRailHidden = (raw: unknown): RailPage[] | null => (Array.isArray(raw) ? RAIL_PAGES.filter((page) => raw.includes(page)) : null);
 
-export const RAIL_SHORTCUT_KINDS = ['pipeline', 'trigger', 'command', 'session'] as const;
+export const RAIL_SHORTCUT_KINDS = ['pipeline', 'trigger', 'command', 'snippet', 'session'] as const;
 export type RailShortcutKind = (typeof RAIL_SHORTCUT_KINDS)[number];
 export interface RailShortcut { kind: RailShortcutKind; id: string }
 

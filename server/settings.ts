@@ -10,6 +10,7 @@ import { isAutomataFolder } from '../shared/automata.ts';
 import { hooksAddressOf } from '../shared/triggers.ts';
 import { NOTE_NAME } from '../shared/journal.ts';
 import { MAX_CUSTOM_COMMAND } from '../shared/custom-command.ts';
+import { DEFAULT_APP_PREFERENCES, parseAppPreferences } from '../shared/app-preferences.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
@@ -30,6 +31,7 @@ import { MERGE_METHODS } from '../shared/git.ts';
 import { asArray, isJson } from './json.ts';
 import { readStoredJson } from './stored-file.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
+import { isInside } from '../shared/worktrees.ts';
 import { TERMINAL_MODES, TERMINALS, type TerminalKind, type TerminalMode } from '../shared/terminal.ts';
 
 const MAX_HIDDEN_SERVERS = 100;
@@ -95,6 +97,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   imageRelay: true,
   defaultProvider: 'claude',
   ...CACHE_PREFERENCES,
+  ...DEFAULT_APP_PREFERENCES,
 };
 
 export const MAX_AGENT_NOTE = 600;
@@ -128,9 +131,14 @@ function parseAgents(raw: readonly unknown[]): AddedAgent[] {
 export const withSingleAgent = (raw: unknown): unknown => (isJson(raw) && !raw.agents && typeof raw.customCommand === 'string' && raw.customCommand.trim()
   ? { ...raw, agents: [{ id: 'custom', name: raw.customName, command: raw.customCommand, on: raw.customWorker, model: raw.customModel }] } : raw);
 
+const isRelay = (raw: unknown): raw is Relay => raw === 'claude' || isWorkerCli(raw) || (typeof raw === 'string' && /^account:[a-z0-9-]{1,24}$/.test(raw));
+
 export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Preferences> {
   if (!isJson(raw)) return {};
-  const found: Partial<Preferences> = {};
+  const found: Partial<Preferences> = parseAppPreferences(raw);
+  if (found.projectScripts) found.projectScripts = Object.fromEntries(Object.entries(found.projectScripts).map(([root, scripts]) => [path.resolve(expandHomePath(root, home)), scripts]));
+  if (found.worktreesFolder) found.worktreesFolder = path.resolve(expandHomePath(found.worktreesFolder, home));
+  if (found.worktreesFolder && isInside(home, found.worktreesFolder)) delete found.worktreesFolder;
   if (TERMINALS.includes(raw.terminal as TerminalKind)) found.terminal = raw.terminal as TerminalKind;
   if (TERMINAL_MODES.includes(raw.terminalMode as TerminalMode)) found.terminalMode = raw.terminalMode as TerminalMode;
   if (typeof raw.notifications === 'boolean') found.notifications = raw.notifications;
@@ -210,8 +218,9 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (raw.defaultProvider === 'claude' || isWorkerCli(raw.defaultProvider)) found.defaultProvider = raw.defaultProvider;
   if (Array.isArray(raw.agents)) found.agents = parseAgents(raw.agents);
   if (typeof raw.providerFallback === 'boolean') found.providerFallback = raw.providerFallback;
+  if (Array.isArray(raw.relaysOff)) found.relaysOff = [...new Set(raw.relaysOff.filter(isRelay))];
   if (Array.isArray(raw.providerFallbackOrder)) {
-    const order = raw.providerFallbackOrder.filter((each): each is Relay => each === 'claude' || isWorkerCli(each) || (typeof each === 'string' && /^account:[a-z0-9-]{1,24}$/.test(each)));
+    const order = raw.providerFallbackOrder.filter(isRelay);
     // an order saved before Claude was in it
     found.providerFallbackOrder = [...new Set([...(order.includes('claude') ? order : ['claude' as const, ...order]), ...BUILT_IN_CLIS])];
   }

@@ -40,9 +40,10 @@ import type { ClaudeDefaults } from '../../shared/claude-settings.ts';
 import { setClockFormat } from '../lib/format.ts';
 import { languageOf, type Language } from '../../shared/i18n.ts';
 import type { EditorChoice, TerminalChoice } from '../../shared/terminal.ts';
+import { DEFAULT_APP_PREFERENCES, wantsNews } from '../../shared/app-preferences.ts';
 import { DEFAULT_LAYOUT_PREFERENCES, DEFAULT_WORKER_PREFERENCES, MAX_SERVER_LOG } from '../../shared/protocol.ts';
 import { providerCan } from '../../shared/providers.ts';
-import type { TypedText, AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
+import type { AgentProgram, TypedText, AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -98,7 +99,7 @@ export function withBoxOf(free: FreeLayout, previous: string, next: string): Fre
 export const maxColumnsHere = () => maxColumns(window.innerWidth, TILING);
 
 /** The parts of the settings dialog, in the order of its menu. */
-export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'tags', 'git', 'claude', 'accounts', 'folders', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'browser', 'snippets', 'tags', 'folders', 'worktrees', 'git', 'accounts', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export interface RuleDraft { repo?: string; branch?: string; tags: string[] }
 
@@ -334,6 +335,8 @@ export interface CommandPostState {
   claudeDefaults: ClaudeDefaults;
   /** where the last `claude update` asked from the page is (null: none since the page opened) */
   claudeUpdate: ClaudeUpdate | null;
+  agentPrograms: Partial<Record<WorkerCli, AgentProgram>>;
+  agentUpdates: Partial<Record<WorkerCli, ClaudeUpdate>>;
   /** who Claude Code is signed in as (null until the server has asked it) */
   claudeAccount: ClaudeAccount | null;
   /** the Claude accounts the sessions can run on, the main one first */
@@ -1135,7 +1138,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   project: readPreference('project', ''),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', gitSuggest: true, gitStyle: 'repo', gitRule: '', gitPullRule: '', gitReview: true, gitMerge: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, ...DEFAULT_LAYOUT_PREFERENCES, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: providerOrder({}), imageAgent: 'off', imageRelay: true, ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', gitSuggest: true, gitStyle: 'repo', gitRule: '', gitPullRule: '', gitReview: true, gitMerge: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, ...DEFAULT_LAYOUT_PREFERENCES, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: providerOrder({}), imageAgent: 'off', imageRelay: true, ...CACHE_PREFERENCES, ...DEFAULT_APP_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -1145,6 +1148,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   limitQuestions: [],
   claudeDefaults: { current: {}, outputStyles: [] },
   claudeUpdate: null,
+  agentPrograms: {},
+  agentUpdates: {},
   claudeAccount: null,
   accounts: [],
   appUpdate: null,
@@ -1318,8 +1323,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         // only the window the user is in: another open one that finishes still rings and waits to be seen
         if (s.selectedId === message.session.id && isVisible() && !s.recapOpen) get().markSeen(message.session.id);
         const waiting = newlyWaiting(previous, [message.session], get().seen);
-        if (s.sound) chime(waiting.filter((item) => concernsUser(item) && notHidden(item.session)));
-        if (s.sound && previous[message.session.id] && previous[message.session.id].state !== 'error' && message.session.state === 'error') errorChime();
+        if (s.sound) chime(waiting.filter((item) => wantsNews(item.kind, s.preferences) && concernsUser(item) && notHidden(item.session)));
+        if (s.sound && s.preferences.notifyErrors && previous[message.session.id] && previous[message.session.id].state !== 'error' && message.session.state === 'error') errorChime();
         break;
       }
       case 'workerStatus': set({ workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}), ...(message.catalogFound ? { catalogFound: message.catalogFound } : {}) }); break;
@@ -1336,7 +1341,11 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       }
       case 'preferences': set({ ...languageState(message.preferences), preferences: message.preferences, roots: message.roots, onboarded: message.onboarded, claudeDefaults: message.claudeDefaults }); break;
       case 'rootSuggestions': set({ rootSuggestions: message.suggestions }); break;
-      case 'setup': set((s) => ({ setupGit: message.git, setupChecks: s.setupChecks + 1 })); break;
+      case 'setup': set((s) => ({ setupGit: message.git, setupChecks: s.setupChecks + 1, agentPrograms: message.agents ?? s.agentPrograms })); break;
+      case 'agentUpdate': set((s) => ({
+        agentUpdates: { ...s.agentUpdates, [message.cli]: message.update },
+        ...(message.update.state === 'updated' ? { agentPrograms: { ...s.agentPrograms, [message.cli]: { updates: true, version: message.update.version } } } : {}),
+      })); break;
       case 'terminals': set({ terminals: message.choices }); break;
       case 'forges': set({ forges: message.forges }); break;
       case 'tools': set({ tools: message.state }); break;

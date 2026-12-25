@@ -8,12 +8,12 @@ import { isDevice } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AccessStatus } from './AccessStatus.tsx';
 import { ComputerGhost, LinkedDeviceTile, MachineTile, PhoneGhost, RemoveDialog, ThisComputerTile } from './DeviceTiles.tsx';
-import { AutomatonIcon, BellIcon, BranchIcon, FolderIcon, GlobeIcon, KeyIcon, NotesIcon, PaletteIcon, PlusIcon } from './Icons.tsx';
+import { AutomatonIcon, BellIcon, BranchIcon, FolderIcon, GlobeIcon, KeyIcon, NotesIcon, PaletteIcon, PhoneIcon, PlusIcon } from './Icons.tsx';
 import { LinkDialog, type LinkGoal } from './LinkDialog.tsx';
 import { Choice, Row } from './PrefsRow.tsx';
 import { Switch } from './Switch.tsx';
 
-type Wanted = Pick<Preferences, 'phoneAccess' | 'devicePermissions' | 'pushDetail'>;
+type Wanted = Pick<Preferences, 'phoneAccess' | 'tailscaleTrust' | 'devicePermissions' | 'pushDetail'>;
 
 export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (changes: Partial<Preferences>) => void }) {
   const { devices, pairing, access } = useSessions((s) => s.devices);
@@ -47,7 +47,11 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
       </ul>
       {devices.length > 0 && <p className="cp-devices__foot">{words.expiry}</p>}
 
-      <RemoteAccess state={tailscale} on={wanted.phoneAccess} onToggle={(phoneAccess) => change({ phoneAccess })} />
+      <RemoteAccess state={tailscale} on={wanted.phoneAccess} onToggle={(phoneAccess) => change({ phoneAccess })}>
+        <Row id="tailscaleTrust" icon={<PhoneIcon />} title={t.settings.prefs.rows.tailscaleTrust.title} hint={t.settings.prefs.rows.tailscaleTrust.hint}>
+          <Switch checked={wanted.tailscaleTrust} onChange={(tailscaleTrust) => change({ tailscaleTrust })} label={t.settings.prefs.rows.tailscaleTrust.title} />
+        </Row>
+      </RemoteAccess>
       <PushDetailChoice detail={wanted.pushDetail} onChange={(pushDetail) => change({ pushDetail })} />
       {!onDevice && <Permissions permissions={wanted.devicePermissions} onChange={(devicePermissions) => change({ devicePermissions })} />}
 
@@ -61,7 +65,7 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
   );
 }
 
-function RemoteAccess({ state, on, onToggle }: { state: AccessState; on: boolean; onToggle: (on: boolean) => void }) {
+function RemoteAccess({ state, on, onToggle, children }: { state: AccessState; on: boolean; onToggle: (on: boolean) => void; children: ReactNode }) {
   const words = t.settings.devices;
   return (
     <>
@@ -70,6 +74,7 @@ function RemoteAccess({ state, on, onToggle }: { state: AccessState; on: boolean
         <Row id="device-access" icon={<GlobeIcon />} title={words.tailscale.title} hint={words.tailscale.hint} extra={<div className="cp-access"><AccessStatus state={state} /></div>}>
           <button type="button" className="cp-button" onClick={() => onToggle(!on)}>{on ? words.turnOff : words.turnOn}</button>
         </Row>
+        {children}
       </div>
     </>
   );
@@ -107,7 +112,6 @@ function Permissions({ permissions, onChange }: { permissions: DevicePermissions
           );
         })}
       </div>
-      <p className="cp-devices__foot">{words.always}</p>
     </>
   );
 }

@@ -2,6 +2,8 @@
 // the slash command cache, and a clean shutdown of every process.
 //
 // On disk (OFFICE_DIR):  sessions.json  (the list, rewritten atomically)   logs/<session id>.jsonl  (one event per line)
+import { type AppPreferences, DEFAULT_APP_PREFERENCES, type ProjectScripts } from '../shared/app-preferences.ts';
+import { isInside } from '../shared/worktrees.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -65,7 +67,7 @@ import { SessionLog, switchedOffFolder } from './session-log.ts';
 import { searchSessions } from './search.ts';
 import {
   borrowedPlace, branchStatus, canOpenPullRequest, checkOnBranch, commitWork, copyIncluded, createWorktree, deleteBranch, dropBranch, folderRepo, keptBranchOf, landBranch,
-  listBranches, moveConversation, projectOf, recreateWorktree, removeWorktree, setBranchNote,
+  isAbsorbed, listBranches, moveConversation, projectOf, recreateWorktree, worktreeMadeAt, removeWorktree, setBranchNote,
 } from './worktrees.ts';
 import { agentLabel, isModelName, orphanWorkerIds, type WorkerHost, type Workers } from './workers/registry.ts';
 
@@ -92,6 +94,9 @@ const SWITCHED_OFF_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** The browser options of a session's launch (SessionManagerDeps.browserMcp). */
 type BrowserLaunch = Pick<LaunchOptions, 'mcpConfig' | 'agents' | 'chrome'>;
+
+/** Installing a project's dependencies may take a while; putting one away should not. */
+const SCRIPT_LIMITS_MS: Readonly<Record<keyof ProjectScripts, number>> = { setup: 15 * 60_000, archive: 2 * 60_000 };
 
 export interface SessionManagerDeps {
   config: Config;
@@ -120,6 +125,8 @@ export interface SessionManagerDeps {
   agentTurn?: (turn: AgentTurn) => void;
   /** a session launched by an automaton or a pipeline rested on its own once done (its browser goes with it) */
   onRestedAlone?: (sessionId: string) => void;
+  /** what the user chose for the worktrees; absent: the defaults */
+  worktrees?: () => Pick<AppPreferences, 'branchPrefix' | 'worktreesFolder' | 'cleanWorktreesDays' | 'projectScripts'>;
   /** the session's worktree is about to be removed, its safety checks passed: whatever runs in it (a terminal) must go first */
   beforeWorktreeRemoval?: (sessionId: string) => void;
   /** the user's first name and their note for every agent */
@@ -183,6 +190,7 @@ export interface SessionManagerDeps {
   providerFallback?: () => boolean;
   /** Preferences.providerFallbackOrder */
   providerFallbackOrder?: () => Relay[];
+  relaysOff?: () => Relay[];
   /** Preferences.defaultProvider: the first to take over at a usage limit */
   defaultProvider?: () => Provider;
   /** the agents found and signed in, that a session may go on with */
@@ -363,6 +371,8 @@ export class SessionManager {
 
   private providersInOrder(): Provider[] { return relayOrder(this.savedOrder().filter(isProvider), this.deps.defaultProvider?.()); }
 
+  private takesOver(relay: Relay): boolean { return !this.deps.relaysOff?.().includes(relay); }
+
   private relaysInOrder(): Relay[] {
     const { accounts, defaultAccount, defaultProvider } = this.deps;
     const agent = defaultProvider?.() ?? 'claude';
@@ -382,7 +392,7 @@ export class SessionManager {
       const account = relayAccount(each);
       if (account === null) return agents.includes(each as Provider);
       if (account === current) return agents.includes('claude');
-      if (!toAccounts || !this.deps.accounts?.signedIn(account)) return false;
+      if (!toAccounts || !this.takesOver(each) || !this.deps.accounts?.signedIn(account)) return false;
       return this.deps.accounts.onKey?.(account) ? !unattended && !info.fromRun && !this.deps.accounts.overBudget?.(account) : !this.full(account);
     });
   }
@@ -391,8 +401,8 @@ export class SessionManager {
   private relaysFor(info: SessionInfo): Provider[] {
     const now = this.now();
     const limited = agentsAtLimit(this.list(), now);
-    const ready = (info.untrusted || !this.deps.spawnAcpProcess ? [] : this.deps.agentsReady?.() ?? []).filter((cli) => cli !== info.provider && !limited.includes(cli));
-    const claude = !!info.provider && this.claudeCanResume(info);
+    const ready = (info.untrusted || !this.deps.spawnAcpProcess ? [] : this.deps.agentsReady?.() ?? []).filter((cli) => cli !== info.provider && !limited.includes(cli) && this.takesOver(cli));
+    const claude = !!info.provider && this.takesOver(accountRelay(this.accountOf(info.id))) && this.claudeCanResume(info);
     return this.providersInOrder().filter((each) => (each === 'claude' ? claude : ready.includes(each)));
   }
 
@@ -405,7 +415,7 @@ export class SessionManager {
     const limited = info.provider;
     if (info.trigger || info.team) return;
     const relays = this.relaysFor(info);
-    if (!relays.length && (limited || !this.keyAccounts().length)) return;
+    if (!relays.length && (limited || !this.keyAccounts().some((key) => this.takesOver(accountRelay(key))))) return;
     const account = limited ? `agent:${limited}` : this.accountOf(id);
     if (this.deps.providerFallback?.() && relays[0]) return;
     this.limitQuestions.forget(account, 'back');
@@ -508,7 +518,7 @@ export class SessionManager {
   private otherAccounts(): string[] {
     const keys = this.keyAccounts();
     const subscriptions = [MAIN_ACCOUNT, ...(this.deps.accounts?.ids() ?? [])].filter((id) => !this.deps.accounts?.onKey?.(id) && this.deps.accounts?.signedIn(id) && !this.full(id, 1));
-    return [...subscriptions, ...keys];
+    return [...subscriptions, ...keys].filter((id) => this.takesOver(accountRelay(id)));
   }
 
   /** A paused session goes on now on this account, its conversation kept; one on an agent comes back to Claude on it. false: it cannot now. */
@@ -800,7 +810,7 @@ export class SessionManager {
   /** The first signed-in subscription of the order other than `besides` and not at its limit, or null. */
   private spareAccount(besides: string): string | null {
     const ids = this.relaysInOrder().map(relayAccount).filter((id) => id !== null);
-    return ids.find((id) => id !== besides && this.deps.accounts?.signedIn(id) && !this.deps.accounts.onKey?.(id) && !this.full(id)) ?? null;
+    return ids.find((id) => id !== besides && this.takesOver(accountRelay(id)) && this.deps.accounts?.signedIn(id) && !this.deps.accounts.onKey?.(id) && !this.full(id)) ?? null;
   }
 
   /**
@@ -1631,7 +1641,13 @@ export class SessionManager {
 
   /** The folders a session may run in: the user's, and Open Space's own. */
   private roots(): string[] {
-    return [...this.deps.config.roots, ...(this.deps.config.ownRoots ?? [])];
+    const allowed = [...this.deps.config.roots, ...(this.deps.config.ownRoots ?? [])];
+    // a worktree made while the user kept them in another folder: its session goes on there
+    const elsewhere = [...this.sessions.values()].flatMap((session) => {
+      const worktree = session.isolatedIn;
+      return worktree && !allowed.some((root) => isInside(worktree.root, root)) && allowed.some((root) => isInside(worktree.mainRoot, root)) ? [worktree.root] : [];
+    });
+    return [...allowed, ...elsewhere];
   }
 
   // ── commands from clients ──
@@ -1830,6 +1846,54 @@ export class SessionManager {
     session.setRemote(true).catch((error) => this.deps.log(`cannot turn Remote Control on for ${session.snapshot().name}`, error));
   }
 
+  private worktreeChoices() {
+    const { branchPrefix: prefix, worktreesFolder: folder } = this.deps.worktrees?.() ?? DEFAULT_APP_PREFERENCES;
+    return { prefix, folder };
+  }
+
+  /** Runs the user's own command for this repository in one of its worktrees; what went wrong, or null. */
+  private async runProjectScript(which: keyof ProjectScripts, mainRoot: string, root: string, branch: string): Promise<string | null> {
+    const command = this.projectScript(which, mainRoot);
+    if (!command || !this.deps.runShell || !existsSync(root)) return null;
+    const result = await this.deps.runShell(command, root, undefined, { timeoutMs: SCRIPT_LIMITS_MS[which], env: { ATRIUM_MAIN_ROOT: mainRoot, ATRIUM_WORKTREE: root, ATRIUM_BRANCH: branch } });
+    if (result.code === 0) return null;
+    return (result.timedOut ? st.worktree.scriptTimedOut : result.output.trim().split('\n').slice(-3).join('\n').slice(-300)) || `exit ${result.code}`;
+  }
+
+  private projectScript(which: keyof ProjectScripts, mainRoot: string) {
+    const scripts = this.deps.worktrees?.().projectScripts ?? {};
+    return Object.entries(scripts).find(([project]) => projectOf(project) === projectOf(mainRoot))?.[1][which].trim() ?? '';
+  }
+
+  private async archiveWorktree(mainRoot: string, root: string, branch: string) {
+    const failure = await this.runProjectScript('archive', mainRoot, root, branch);
+    if (failure) this.deps.log(`the archive script failed in ${root}: ${failure}`);
+  }
+
+  /**
+   * Removes the worktrees Atrium made that nothing needs any more: untouched for the days the user chose, nothing
+   * uncommitted, and all their commits already in the base. Any doubt keeps them.
+   */
+  async cleanOldWorktrees(now = Date.now()): Promise<number> {
+    const days = this.deps.worktrees?.().cleanWorktreesDays ?? 0;
+    if (!days) return 0;
+    const old = now - days * 86_400_000;
+    const mainRoots = new Set([...this.sessions.values()].map((session) => session.snapshot()).map((info) => info.worktree?.mainRoot ?? projectOf(info.cwd)));
+    let removed = 0;
+    for (const mainRoot of mainRoots) {
+      if (!resolveAllowedDirectory(mainRoot, this.roots())) continue;
+      for (const row of await listBranches(mainRoot).catch(() => [] as BranchRow[])) {
+        if (!row.folder || row.claude || row.inUse || row.dirty || !row.base || row.at > old || await worktreeMadeAt(row.folder) > old) continue;
+        const session = this.sessionOn(mainRoot, row);
+        if (session && (session.snapshot().stateSince > old || session.snapshot().worktree?.borrowed)) continue;
+        if (!row.merged && !await isAbsorbed(mainRoot, row.base, row.head)) continue;
+        if (await checkOnBranch(row.folder, row.branch).then(() => false, () => true)) continue;
+        if (!(await this.cleanBranches(mainRoot, [{ branch: row.branch, folder: row.folder, head: row.head, dirty: 0 }])).length) removed++;
+      }
+    }
+    return removed;
+  }
+
   // ── worktrees: a branch and a folder of its own per session (server/worktrees.ts) ──
   /** Makes the worktree of a new isolated session, then lets its first message go; on failure it stays in the main checkout, its message queued. */
   private async prepareWorktree(id: string, cwd: string, repo: Omit<FolderRepo, 'merged'> | null, asked: string | undefined, about: string) {
@@ -1842,7 +1906,7 @@ export class SessionManager {
       const base = asked || repo.branch;
       if (!base) throw new Error(repo.branches.length ? st.worktree.noBase : st.worktree.noCommit);
       if (!repo.branches.includes(base)) throw new Error(st.worktree.unknownBase(base));
-      const made = await createWorktree({ mainRoot: repo.root, name: info.name, about: info.tags?.[0] || about, base, note: { name: info.name, sub: repo.sub, conversation: info.id } });
+      const made = await createWorktree({ mainRoot: repo.root, name: info.name, about: info.tags?.[0] || about, base, note: { name: info.name, sub: repo.sub, conversation: info.id }, ...this.worktreeChoices() });
       await this.settleWorktree(session, repo, made.root, made.branch, base, cwd);
     } catch (error) {
       session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), path.basename(cwd)) });
@@ -1857,7 +1921,7 @@ export class SessionManager {
     const info = session.snapshot();
     try {
       this.checkRepoAllowed(repo);
-      const root = await recreateWorktree(repo.root, branch);
+      const root = await recreateWorktree(repo.root, branch, this.worktreeChoices().folder);
       session.announce({ k: 'note', text: st.worktree.revived(branch) });
       await this.settleWorktree(session, repo, root, branch, base || repo.branch, info.cwd);
     } catch (error) {
@@ -1900,11 +1964,20 @@ export class SessionManager {
     if (this.sessions.get(session.id) !== session && borrowed) return;
     // switched off while its folder was made: the folder goes, and the branch too when it holds nothing of its own
     if (this.sessions.get(session.id) !== session) {
-      await removeWorktree(repo.root, root, false).catch((error) => this.deps.log(`cannot remove the worktree ${root}`, error));
-      await deleteBranch(repo.root, branch, base).catch((error) => this.deps.log(`cannot delete the branch ${branch}`, error));
+      await this.putAwayUnused(repo.root, root, branch, base);
       return;
     }
     if (copied.failed) session.announce({ k: 'note', text: st.worktree.notCopied });
+    const setup = borrowed ? '' : this.projectScript('setup', repo.root);
+    if (setup) {
+      session.announce({ k: 'note', text: st.worktree.settingUp(setup.split('\n')[0]!.slice(0, 80)) });
+      const failure = await this.runProjectScript('setup', repo.root, root, branch);
+      if (failure) session.announce({ k: 'note', text: st.worktree.setupFailed(failure) });
+      if (this.sessions.get(session.id) !== session) {
+        await this.putAwayUnused(repo.root, root, branch, base);
+        return;
+      }
+    }
     const worktree: WorktreeInfo = { branch, base, root, mainRoot: repo.root, home, canPr: await canOpenPullRequest(repo.root).catch(() => false), ...(borrowed ? { borrowed: true as const } : {}) };
     const inside = path.join(root, repo.sub);
     const cwd = existsSync(inside) ? inside : root;
@@ -1920,6 +1993,11 @@ export class SessionManager {
     session.finishPreparing(true);
     if (!this.folderCommands.has(session.snapshot().cwd)) void this.probeFolder(session.snapshot().cwd, !!session.snapshot().untrusted);
     await this.refreshBranch(session.id);
+  }
+
+  private async putAwayUnused(mainRoot: string, root: string, branch: string, base: string) {
+    await removeWorktree(mainRoot, root, false).catch((error) => this.deps.log(`cannot remove the worktree ${root}`, error));
+    await deleteBranch(mainRoot, branch, base).catch((error) => this.deps.log(`cannot delete the branch ${branch}`, error));
   }
 
   /** Looks at what an isolated session's branch holds again (after each turn, after a change), for its card. */
@@ -2141,6 +2219,7 @@ export class SessionManager {
     const worktree = info.worktree;
     if (!worktree) return;
     await session.stopForMove();
+    if (!worktree.borrowed) await this.archiveWorktree(worktree.mainRoot, worktree.root, worktree.branch);
     await removeWorktree(worktree.mainRoot, worktree.root, what !== 'merged');
     await deleteBranch(worktree.mainRoot, worktree.branch, what === 'merged' ? worktree.base : undefined)
       .then((deleted) => { if (!deleted) this.deps.log(`kept the branch ${worktree.branch}: it has commits that are not in ${worktree.base}`); })
@@ -2199,7 +2278,10 @@ export class SessionManager {
       try {
         if (row.inUse || changed || (session && (this.isBusy(session.snapshot()) || session.isPreparing))) { failed.push(row.branch || row.folder || ''); continue; }
         if (session) await this.leaveWorktree(session, 'cleaned');
-        else await dropBranch(repo.root, row);
+        else {
+          if (row.folder && !row.claude) await this.archiveWorktree(repo.root, row.folder, row.branch);
+          await dropBranch(repo.root, row);
+        }
       } catch (error) {
         this.deps.log(`cannot clean ${row.branch || row.folder}`, error);
         failed.push(row.branch || row.folder || '');
@@ -2511,6 +2593,7 @@ export class SessionManager {
     try {
       if (discard) {
         this.deps.beforeWorktreeRemoval?.(info.id);
+        if (!worktree.borrowed) await this.archiveWorktree(mainRoot, root, branch);
         await dropBranch(mainRoot, { branch, folder: root });
       } else if (!existsSync(root)) {
         // its folder went (by hand): what was committed stays on the branch, and git forgets the folder
@@ -2519,6 +2602,7 @@ export class SessionManager {
       } else {
         // what is not on the branch (a detached HEAD, a rebase under way) would go with the folder
         await checkOnBranch(root, branch);
+        if (!worktree.borrowed) await this.archiveWorktree(mainRoot, root, branch);
         const status = await branchStatus(root, base).catch(() => null);
         this.deps.beforeWorktreeRemoval?.(info.id);
         // what cannot be read is kept, rather than lost

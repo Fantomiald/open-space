@@ -117,6 +117,20 @@ const LOGO_LABELS: Readonly<Record<string, string>> = {
   googlechrome: 'Google Chrome', googledrive: 'Google Drive', googletagmanager: 'Google Tag Manager', growthbook: 'GrowthBook', hubspot: 'HubSpot',
   huggingface: 'Hugging Face', mongodb: 'MongoDB', mysql: 'MySQL', n8n: 'n8n', paypal: 'PayPal', postgresql: 'PostgreSQL', posthog: 'PostHog',
   revenuecat: 'RevenueCat', scrapegraph: 'ScrapeGraph', sonarqube: 'SonarQube', wordpress: 'WordPress',
+  '1password': '1Password', admob: 'Google AdMob', apollographql: 'Apollo GraphQL', appstore: 'App Store', arxiv: 'arXiv', aws: 'AWS',
+  azure: 'Microsoft Azure', betterstack: 'Better Stack', bigquery: 'Google BigQuery', browserstack: 'BrowserStack', cal: 'Cal.com', clickhouse: 'ClickHouse',
+  cockroachdb: 'Cockroach Labs', dbt: 'dbt', deepl: 'DeepL', deepseek: 'DeepSeek', digitalocean: 'DigitalOcean', docusign: 'DocuSign',
+  duckdb: 'DuckDB', duckduckgo: 'DuckDuckGo', elevenlabs: 'ElevenLabs', fal: 'fal', fly: 'Fly.io', gemini: 'Google Gemini',
+  gitbook: 'GitBook', godot: 'Godot Engine', googleads: 'Google Ads', googlecloud: 'Google Cloud', googledocs: 'Google Docs', googlemaps: 'Google Maps',
+  googlemeet: 'Google Meet', googleplay: 'Google Play', googlesearchconsole: 'Google Search Console', googlesheets: 'Google Sheets', googleslides: 'Google Slides', googletasks: 'Google Tasks',
+  homeassistant: 'Home Assistant', ifttt: 'IFTTT', jetbrains: 'JetBrains', jfrog: 'JFrog', jina: 'Jina AI', kafka: 'Apache Kafka',
+  langchain: 'LangChain', launchdarkly: 'LaunchDarkly', lemonsqueezy: 'Lemon Squeezy', linkedin: 'LinkedIn', mailchimp: 'MailChimp', mariadb: 'MariaDB',
+  mistral: 'Mistral AI', monday: 'monday.com', newrelic: 'New Relic', nextjs: 'Next.js', npm: 'npm', onedrive: 'Microsoft OneDrive',
+  openai: 'OpenAI', openrouter: 'OpenRouter', openstreetmap: 'OpenStreetMap', opentelemetry: 'OpenTelemetry', outlook: 'Microsoft Outlook', pagerduty: 'PagerDuty',
+  payload: 'Payload CMS', planetscale: 'PlanetScale', plausible: 'Plausible Analytics', powerbi: 'Power BI', prestashop: 'PrestaShop', quickbooks: 'QuickBooks',
+  rabbitmq: 'RabbitMQ', readthedocs: 'Read the Docs', sendgrid: 'SendGrid', shadcn: 'shadcn/ui', sharepoint: 'Microsoft SharePoint', sqlite: 'SQLite',
+  surveymonkey: 'SurveyMonkey', tailwindcss: 'Tailwind CSS', teams: 'Microsoft Teams', tiktok: 'TikTok', unrealengine: 'Unreal Engine', whatsapp: 'WhatsApp',
+  woocommerce: 'WooCommerce', workos: 'WorkOS', youtube: 'YouTube',
 };
 const LOGO_NAMES = Object.keys(TOOL_LOGOS).sort();
 

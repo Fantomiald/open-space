@@ -51,7 +51,8 @@ export function CreatePullRequest({ session, place }: { session: SessionInfo; pl
   const limited = !useCan('forges', session), allowed = useCan('gitAct', session);
   const drafts = useGit((s) => s.drafts);
   const { draft, act } = useGit.getState();
-  const [asDraft, setAsDraft] = useState(false);
+  const draftFirst = useSessions((s) => s.preferences.gitDraft);
+  const [asDraft, setAsDraft] = useState(draftFirst);
   const [busy, setBusy] = useState<'open' | 'write' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   if (!limited && (!on || !status?.version || !status.accounts.length)) return <ConnectGithub on={on} found={!!status?.version} checked={!!status} />;

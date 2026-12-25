@@ -28,7 +28,7 @@ If the session started background work (sub-agents, background tasks, scheduled 
 
 ## The limit on active sessions
 
-**Settings > New sessions > Live sessions** says how many sessions may be alive at once: 3 to 40, `12` by default. Every live `claude` process counts, including a session in `wait` that is only waiting for your next message. The change applies at once, with no restart. Lowering it stops no session: new ones wait, or are refused, until enough have ended.
+**Settings > Sessions > Live sessions** says how many sessions may be alive at once: 3 to 40, `12` by default. Every live `claude` process counts, including a session in `wait` that is only waiting for your next message. The change applies at once, with no restart. Lowering it stops no session: new ones wait, or are refused, until enough have ended.
 
 When the `OFFICE_MAX_LIVE` variable is set, it wins: the page shows its number and cannot change it.
 
@@ -38,7 +38,7 @@ Count about 500 MB of memory for a live session with its helper processes, and s
 
 When a new session needs a process and the limit is reached, Atrium releases the live session that has been waiting the longest. It never releases a session that is working, asking you something, or keeping its process (see below). If none can be released, the new session does not start: "Too many sessions at work (12 at most): none is waiting, to make room. Stop one."
 
-An automaton's run or a pipeline agent, which nobody is there to start again, waits its turn instead: the Automata panel shows the run "waiting for a place (10/10)", the pipeline's room says which agent waits, and **Settings > New sessions** names everyone waiting. A sleeping run or agent that gets a message from its pipeline, or news of a pull request, waits the same way before it wakes: the message is kept and sent then. It starts as soon as a place frees up (a session that ends its turn and can be released, a session put to rest, a run that ends), oldest first. After `OFFICE_SEAT_WAIT_MINUTES` (default `120`), it fails and a notification gives the reason.
+An automaton's run or a pipeline agent, which nobody is there to start again, waits its turn instead: the Automata panel shows the run "waiting for a place (10/10)", the pipeline's room says which agent waits, and **Settings > Sessions** names everyone waiting. A sleeping run or agent that gets a message from its pipeline, or news of a pull request, waits the same way before it wakes: the message is kept and sent then. It starts as soon as a place frees up (a session that ends its turn and can be released, a session put to rest, a run that ends), oldest first. After `OFFICE_SEAT_WAIT_MINUTES` (default `120`), it fails and a notification gives the reason.
 
 A released session keeps its place and its conversation. Its next message starts a new process.
 
@@ -55,11 +55,11 @@ A session is not released, by the idle timer or to make room, while any of these
 - Remote Control is on;
 - a scheduled wake-up is pending: a `/loop` wake-up (between 1 minute and 1 hour) or a recurring cron job created by Claude (kept for 7 days).
 
-These sessions count toward the limit for as long as they run. With **Remote Control by default** on, new sessions start without Remote Control when fewer than 2 slots would remain free. Their button still turns it on.
+These sessions count toward the limit for as long as they run. With **Settings > Claude Code > Remote Control** on, new sessions start without Remote Control when fewer than 2 slots would remain free. Their button still turns it on.
 
 ## Several open sessions
 
-**Settings > Appearance > Several open sessions** chooses between **Windows** (default), side by side, and **Tabs**. On a narrow screen, one session shows at a time.
+**Settings > Appearance > Layout** chooses between **Windows** (default), side by side, and **Tabs**. On a narrow screen, one session shows at a time.
 
 In tabs:
 
@@ -71,7 +71,7 @@ In tabs:
 
 The same settings can close quiet tabs after a day or a week: those of a session at rest that needs nothing from you and has no unsent message.
 
-**Settings > New sessions > Go through the answers in a row** opens the next session waiting for you once you have answered, unless you are typing.
+**Settings > General > Go through the answers in a row** opens the next session waiting for you once you have answered, unless you are typing.
 
 ## The terminal
 
@@ -106,7 +106,7 @@ macOS gives these two permissions to the program that runs Atrium: the app, or t
 
 ### What it asks
 
-- The first time the agent wants an app, a card asks: **For this session**, **Always** or **Refuse**. **Always** holds for every session you turn the Mac apps on for, until you take it back in **Settings > New sessions > Mac apps**. The Finder, web browsers (your accounts are open there) and the apps below never offer it. You answer on the computer. Allowing an app covers all it can do, in all its windows and tabs.
+- The first time the agent wants an app, a card asks: **For this session**, **Always** or **Refuse**. **Always** holds for every session you turn the Mac apps on for, until you take it back in **Settings > Browser and apps > Mac apps**. The Finder, web browsers (your accounts are open there) and the apps below never offer it. You answer on the computer. Allowing an app covers all it can do, in all its windows and tabs.
 - These ask at each action: password managers, Keychain Access and Passwords, System Settings, terminals, code editors and coding agents (VS Code, Cursor, Xcode, JetBrains…), automation tools (Script Editor, Automator, Shortcuts, Raycast, Alfred…), and Atrium itself (and so does a window that shows a page of Atrium, and any web browser while one is open there). The card then says what it is about to do: the whole text, the key, or the point of the click on the picture. A yes covers that and nothing else.
 - The card names the app macOS really opens. When several apps on your Mac bear the same identifier, it names them all: a yes counts for each of them.
 - In plan mode, the agent can only look.

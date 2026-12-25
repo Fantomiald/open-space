@@ -12,6 +12,8 @@ import type { Config } from './config.ts';
 import { projectFolder } from './conversations.ts';
 import { asJson } from './json.ts';
 import { SessionManager } from './sessions.ts';
+import { DEFAULT_APP_PREFERENCES } from '../shared/app-preferences.ts';
+import { createShellRunner } from './shell.ts';
 
 const FIXTURE_ID = 'b40531d7-8ea6-4c7f-875e-058a07dcfee9';
 const fixture = readFileSync(new URL('./fixtures/simple-turn.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean);
@@ -91,6 +93,53 @@ async function isolated(text = 'Ajoute Apple Pay au checkout', repo = repository
   await until(() => context.find(created.id).worktree?.status !== undefined && context.processes.length === 1, 'the worktree');
   return { ...context, repo, id: created.id, created };
 }
+
+describe('the worktrees the user set up', () => {
+  const runShell = createShellRunner({ PATH: '/usr/bin:/bin', SHELL: '/bin/sh' });
+
+  it('runs the project’s scripts in the worktree: one before the first message, one before the folder goes', { skip: process.platform === 'win32' }, async () => {
+    const repo = repository();
+    const told = path.join(scratch, `told-${count}`);
+    const projectScripts = { [repo]: { setup: `echo "$ATRIUM_BRANCH" > ${told}`, archive: `echo "$ATRIUM_WORKTREE" >> ${told}` } };
+    const { manager, processes, find, id } = await isolated(undefined, repo, repo, { runShell, worktrees: () => ({ ...DEFAULT_APP_PREFERENCES, projectScripts }) });
+    const { root: folder, branch } = find(id).worktree!;
+    assert.equal(readFileSync(told, 'utf8'), `${branch}\n`);
+    processes[0].turn(id);
+    await manager.discardBranch(id);
+    assert.equal(readFileSync(told, 'utf8'), `${branch}\n${folder}\n`);
+    assert.equal(existsSync(folder), false);
+    await manager.shutdown();
+  });
+
+  it('goes on when a setup script fails, and says so', { skip: process.platform === 'win32' }, async () => {
+    const repo = repository();
+    const { manager, processes, events, id } = await isolated(undefined, repo, repo, { runShell, worktrees: () => ({ ...DEFAULT_APP_PREFERENCES, projectScripts: { [repo]: { setup: 'echo no such package; exit 3', archive: '' } } }) });
+    assert.equal(processes.length, 1);
+    assert.ok(events(id).some((ev) => ev.k === 'note' && ev.text.includes('no such package') && !ev.text.includes('exit 3')));
+    await manager.shutdown();
+  });
+
+  it('removes a finished worktree once old enough, never one with work left', async () => {
+    const repo = repository();
+    const { manager, processes, find, id } = await isolated(undefined, repo, repo, { worktrees: () => ({ ...DEFAULT_APP_PREFERENCES, cleanWorktreesDays: 7 }) });
+    processes[0].turn(id);
+    const { root: folder, branch } = find(id).worktree!;
+    const later = Date.now() + 8 * 86_400_000;
+    assert.equal(await manager.cleanOldWorktrees(), 0, 'too recent');
+    write(path.join(folder, 'draft.ts'), 'x');
+    assert.equal(await manager.cleanOldWorktrees(later), 0, 'not committed');
+    git(folder, 'add', '.');
+    git(folder, 'commit', '-q', '-m', 'draft');
+    assert.equal(await manager.cleanOldWorktrees(later), 0, 'not in the base');
+    assert.ok(existsSync(folder));
+    git(repo, 'merge', '--squash', '-q', branch);
+    git(repo, 'commit', '-q', '-m', 'squashed');
+    assert.equal(await manager.cleanOldWorktrees(later), 1);
+    assert.equal(existsSync(folder), false);
+    assert.equal(find(id).cwd, repo);
+    await manager.shutdown();
+  });
+});
 
 describe('an isolated session', () => {
   it('in a folder the user trusted, its external agents may work in its worktree, which runs the same code', async () => {

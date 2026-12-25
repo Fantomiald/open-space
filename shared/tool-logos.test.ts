@@ -13,12 +13,29 @@ describe('the logos of the tools', () => {
     assert.equal(knownLogo('google-analytics'), 'googleanalytics');
     assert.equal(knownLogo('constructor', 'not an address'), null);
     assert.equal(knownLogo('my-db', 'http://127.0.0.1:3000/mcp'), null);
+    assert.equal(knownLogo('context7'), 'context7');
+    assert.equal(knownLogo('meta-ads'), 'meta');
+    assert.equal(knownLogo('work-google-drive'), 'googledrive');
+    assert.equal(knownLogo('ads', 'https://mcp.facebook.com/ads'), 'facebook');
   });
 
-  it('shows the picture chosen before the one recognised', () => {
+  it('takes an everyday word for a tool only when nothing else names the server', () => {
+    assert.equal(knownLogo('mcp-server-git'), 'git');
+    assert.equal(knownLogo('make'), 'make');
+    assert.equal(knownLogo('video-render'), null);
+    assert.equal(knownLogo('team', 'https://mcp.monday.com/mcp'), 'monday');
+  });
+
+  it('does not take the host of a server for the tool', () => {
+    assert.equal(knownLogo('invoices', 'https://invoices.vercel.app/mcp'), null);
+    assert.equal(knownLogo('my-stripe', 'https://abc.supabase.co/functions/v1/mcp'), 'stripe');
+  });
+
+  it('shows the logo recognised, and the picture chosen for a server without one', () => {
     const own = { name: 'rc', tool: null, logo: 'revenuecat' };
     assert.equal(logoOf(own, undefined), 'revenuecat');
-    assert.equal(logoOf(own, { rc: PICTURE }), PICTURE);
+    assert.equal(logoOf(own, { rc: PICTURE }), 'revenuecat');
+    assert.equal(logoOf({ name: 'intranet', tool: null }, { intranet: PICTURE }), PICTURE);
     assert.equal(logoOf({ name: 'constructor', tool: null }, {}), null);
     assert.equal(logoOf({ name: 'linear', tool: 'linear' }, { linear: PICTURE }), 'linear');
   });

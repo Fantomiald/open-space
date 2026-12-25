@@ -5232,6 +5232,29 @@ describe('a relay that keeps the thread (#99)', () => {
     }
   });
 
+  it('never goes on, nor offers, an account or an agent the user turned off as a relay', async () => {
+    const { agents, deps } = relayDeps(['codex', 'gemini'], { accounts: twoAccounts(), accountFallback: () => true, providerFallback: () => true, providerFallbackOrder: () => ['claude', 'account:second', 'codex', 'gemini'], relaysOff: () => ['account:second', 'codex'] });
+    const { manager, processes, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    await until(() => agents.length === 1);
+    assert.equal(providerOf(agents[0]), 'gemini');
+    assert.equal(find(id).account, undefined);
+    await manager.shutdown();
+
+    const asking = relayDeps(['codex', 'gemini'], { accounts: twoAccounts(), relaysOff: () => ['account:second', 'codex'] });
+    const asked = setup({}, undefined, () => NOW, undefined, undefined, asking.deps);
+    await asked.manager.init();
+    await asked.manager.create({ cwd: projectA(), text: 'go' });
+    asked.processes[0].feed('rate-limit-hit');
+    const [question] = questions(asked.messages);
+    const choices = asked.manager.limitOptions(question, true).map((option) => option.choice);
+    assert.ok(choices.includes('gemini'));
+    assert.ok(!choices.includes('account:second') && !choices.includes('codex'));
+    await asked.manager.shutdown();
+  });
+
   it('a limit question offers the other subscription when moving on its own is off', async () => {
     const { deps } = relayDeps(['codex'], { accounts: twoAccounts() });
     const { manager, processes, find, messages } = setup({}, undefined, () => NOW, undefined, undefined, deps);

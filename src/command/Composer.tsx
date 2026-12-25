@@ -141,7 +141,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
     return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('pointerup', up, true); };
   }, []);
   const foldOnceReleased = (form: HTMLFormElement) => { if (pressed.current) setTimeout(() => foldOnceReleased(form), 60); else if (!form.contains(document.activeElement)) setFolded(true); };
-  const dictation = useDraftDictation(draft);
+  const dictation = useDraftDictation(draft, session.id, fieldId);
   const tools = (
     <ComposerTools attachments={attachments} draft={draft} dictation={dictation} onCommands={() => openPalette(true, '/')}>
       <TuneMachine value={session.machine}>
@@ -188,8 +188,8 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
       {session.signedOut && !busy && <SignedOutBanner session={session} />}
       {session.limitOrigin && !paused && !session.pendingSwitch && <OriginBanner session={session} origin={session.limitOrigin} />}
       {session.pendingSwitch && <PendingSwitchBanner session={session} to={session.pendingSwitch.to} />}
-      {providerCan(session.provider, 'compact') && <CompactHint session={session} />}
-      {providerCan(session.provider, 'cacheTimer') && <CacheBand session={session} />}
+      {!dictation.note && providerCan(session.provider, 'compact') && <CompactHint session={session} />}
+      {!dictation.note && providerCan(session.provider, 'cacheTimer') && <CacheBand session={session} />}
       <DictationNote dictation={dictation} />
       <Quotes field={session.id} />
       <AttachmentStrip attachments={attachments} />

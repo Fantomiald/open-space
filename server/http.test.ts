@@ -18,6 +18,7 @@ import { Devices } from './devices.ts';
 import { allowable, deniable } from './push.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, type DevicePermissions } from '../shared/devices.ts';
+import { ModelMissing } from './dictation.ts';
 import { VoiceUnavailable } from './voice.ts';
 
 const SECRET = 'test-secret';
@@ -38,6 +39,7 @@ const CONNECTION = '0123456789abcdef';
 const HOOK_ID = 'abcdef1234';
 const HOOK_TOKEN = 't'.repeat(43);
 const hooked: string[] = [];
+const dictated: string[] = [];
 const droppedFiles: string[] = [];
 const filmed = path.join(mkdtempSync(path.join(os.tmpdir(), 'film-')), 'film.mp4');
 writeFileSync(filmed, 'film-bytes');
@@ -141,6 +143,10 @@ before(async () => {
     transcribe: async (bytes, locale) => {
       if (bytes.toString() === 'silence') throw new VoiceUnavailable(['yap']);
       return `${bytes.toString()} (${locale})`;
+    },
+    dictation: {
+      status: (canInstall) => ({ state: 'missing', total: 5, canInstall }), warm: () => { dictated.push('warm'); }, install: () => { dictated.push('install'); }, cancelInstall: () => { dictated.push('cancel'); },
+      hear: async (speech, rate) => { if (!speech.length) throw new ModelMissing(); return `${speech} at ${rate}`; },
     },
     sessionFile: (sessionId, relative) => (sessionId === 's1' ? resolveInside(distDir, relative) : null),
     hooks: async (id, token, body) => {
@@ -416,6 +422,23 @@ describe('HTTP requests', () => {
     assert.equal(silent.status, 503);
     assert.deepEqual(await silent.json(), { missing: ['yap'] });
     assert.equal((await fetch(`http://127.0.0.1:${port}/transcribe?locale=fr-FR`, { headers: own })).status, 405);
+  });
+
+  it('hears what is dictated and installs its model, only from Atrium’s own page', async () => {
+    const at = `http://127.0.0.1:${port}`;
+    const own = { Cookie: COOKIE, Origin: at };
+    const say = (body: string) => fetch(`${at}/transcribe`, { method: 'POST', body, headers: { ...own, 'Content-Type': 'audio/l16;rate=16000' } });
+    assert.deepEqual(await (await say('ab')).json(), { text: 'ab at 16000' });
+    const missing = await say('');
+    assert.deepEqual([missing.status, await missing.json()], [503, { model: 'missing' }]);
+    const status = await fetch(`${at}/dictation/model`, { headers: { Cookie: COOKIE } });
+    assert.deepEqual(await status.json(), { state: 'missing', total: 5, canInstall: true });
+    assert.equal((await fetch(`${at}/dictation/model`)).status, 403, 'no cookie');
+    assert.equal((await fetch(`${at}/dictation/model`, { method: 'POST', headers: { Cookie: COOKIE, Origin: 'https://evil.example' } })).status, 403);
+    assert.deepEqual(dictated, []);
+    for (const [method, route] of [['POST', 'model'], ['DELETE', 'model'], ['POST', 'warm']]) assert.equal((await fetch(`${at}/dictation/${route}`, { method, headers: own })).status, 200);
+    assert.deepEqual(dictated, ['install', 'cancel', 'warm']);
+    assert.equal((await fetch(`${at}/dictation/other`, { headers: own })).status, 404);
   });
 
   it('gives back a file sent to the browser holding the cookie: a video by ranges, an unknown kind downloaded', async () => {

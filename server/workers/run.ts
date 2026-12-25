@@ -155,14 +155,14 @@ export async function findAddedAgent(line: string, env: NodeJS.ProcessEnv, node:
 /** Where the installers of the catalog's agents put their program when the PATH does not hold it. */
 const INSTALL_FOLDERS = ['.local/bin', '.bun/bin', '.cargo/bin', '.npm-global/bin'];
 
-async function findProgram(program: string, env: NodeJS.ProcessEnv): Promise<string | null> {
+export async function findProgram(program: string, env: NodeJS.ProcessEnv): Promise<string | null> {
   if (path.isAbsolute(program)) return existsSync(program) ? program : null;
   if (/[\\/]/.test(program)) return null;
   return findCli({ name: program, windows: [`${program}.exe`, `${program}.cmd`, program], homeFolders: INSTALL_FOLDERS }, env, false);
 }
 
 /** An agent written for Node runs on the recent one found for the others, not on whatever version the PATH holds. */
-function onNode(launch: AgentLaunch, node: string | null): AgentLaunch {
+export function onNode(launch: AgentLaunch, node: string | null): AgentLaunch {
   if (!node || process.platform === 'win32') return launch;
   const start = Buffer.alloc(64);
   try {

@@ -31,6 +31,8 @@ import { MAX_HOOK_BODY, type TriggerRunOutcome } from '../shared/triggers.ts';
 import { MAX_MCP_BODY, type Caller, type McpReply } from './mcp.ts';
 import { MANIFEST, SERVICE_WORKER } from '../shared/pwa.ts';
 import { latestUpdate, manifestAnswer, openAsset } from './mobile-updates.ts';
+import { type Dictation, ModelMissing } from './dictation.ts';
+import { speechRate } from '../shared/dictation.ts';
 import { type Transcriber, VoiceUnavailable } from './voice.ts';
 
 /** The file types served: the compiled UI's, and what sessions send or publish. */
@@ -91,6 +93,7 @@ export interface WebServerOptions {
   devicePermissions?: () => DevicePermissions;
   log: (message: string, error?: unknown) => void;
   transcribe?: Transcriber;
+  dictation?: Pick<Dictation, 'status' | 'install' | 'cancelInstall' | 'warm' | 'hear'>;
   /** the sessions' browsers (see browser.ts) */
   /** what a session's os-secret asks for (server/secrets.ts), behind its key */
   /**
@@ -388,13 +391,32 @@ export function createWebServer(options: WebServerOptions) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ id, size }));
   }
 
+  function serveDictation(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    req.resume();
+    const caller = principalOfRequest(req);
+    const { dictation } = options;
+    if (!caller || fromComputer(caller)) { res.writeHead(403).end(); return; }
+    if (!dictation) { res.writeHead(404).end(); return; }
+    const canInstall = caller.kind === 'master';
+    if (req.method !== 'GET') {
+      if (!originAllowed(policy, req)) { res.writeHead(403).end(); return; }
+      const acts: Partial<Record<string, () => void>> = { 'POST /dictation/warm': () => dictation.warm(), 'POST /dictation/model': () => dictation.install(), 'DELETE /dictation/model': () => dictation.cancelInstall() };
+      const act = acts[`${req.method} ${url.pathname}`];
+      if (!act) { res.writeHead(404).end(); return; }
+      if (!canInstall && url.pathname === '/dictation/model') { res.writeHead(403).end(); return; }
+      act();
+    } else if (url.pathname !== '/dictation/model') { res.writeHead(404).end(); return; }
+    sendJson(res, 200, dictation.status(canInstall), { 'Cache-Control': 'no-store' });
+  }
+
   async function transcribe(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
     const caller = principalOfRequest(req);
     if (!originAllowed(policy, req) || !caller || fromComputer(caller)) { res.writeHead(403).end(); return; }
-    if (!options.transcribe) { res.writeHead(404).end(); return; }
+    const rate = speechRate(req.headers['content-type']);
+    if (rate ? !options.dictation : !options.transcribe) { res.writeHead(404).end(); return; }
     const locale = url.searchParams.get('locale') ?? '';
-    if (!/^[a-z]{2,3}(-[A-Z]{2})?$/.test(locale)) { res.writeHead(400).end(); return; }
+    if (!rate && !/^[a-z]{2,3}(-[A-Z]{2})?$/.test(locale)) { res.writeHead(400).end(); return; }
     const declared = Number(req.headers['content-length']);
     if (!Number.isFinite(declared) || declared > MAX_RECORDING_BYTES) { res.writeHead(413).end(); req.resume(); return; }
     const chunks: Buffer[] = [];
@@ -405,8 +427,11 @@ export function createWebServer(options: WebServerOptions) {
       chunks.push(chunk);
     }
     try {
-      sendJson(res, 200, { text: await options.transcribe(Buffer.concat(chunks), locale) }, { 'Cache-Control': 'no-store' });
+      const bytes = Buffer.concat(chunks);
+      const text = rate ? await options.dictation!.hear(bytes, rate) : await options.transcribe!(bytes, locale);
+      sendJson(res, 200, { text }, { 'Cache-Control': 'no-store' });
     } catch (error) {
+      if (error instanceof ModelMissing) { sendJson(res, 503, { model: 'missing' }); return; }
       if (error instanceof VoiceUnavailable) { sendJson(res, 503, { missing: error.missing }); return; }
       log('http: cannot transcribe a recording', error);
       res.writeHead(500).end();
@@ -858,6 +883,7 @@ export function createWebServer(options: WebServerOptions) {
     if (url.pathname.startsWith('/mobile-updates/')) { await serveMobileUpdates(req, res, url); return; }
     if (OFFER_PATHS.has(url.pathname) || url.pathname === '/link/claim' || url.pathname === '/link/tailscale' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
     if (url.pathname === '/upload') { await upload(req, res, url); return; }
+    if (url.pathname.startsWith('/dictation/')) { serveDictation(req, res, url); return; }
     if (url.pathname === '/transcribe') { await transcribe(req, res, url); return; }
     if (url.pathname.startsWith('/attachments/')) {
       // the user's screenshots: only for a browser holding the session cookie, named by content so cached for good

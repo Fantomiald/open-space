@@ -52,7 +52,7 @@ export const computer: Dictionary['computer'] = {
     },
     allow: 'For this session',
     always: 'Always',
-    alwaysHint: 'In all your sessions. Taken back in Settings > New sessions.',
+    alwaysHint: 'In all your sessions. Taken back in Settings > Browser and apps.',
     allowOnce: 'Allow once',
     refuse: 'Refuse',
     atComputer: 'The answer is given on the computer.',

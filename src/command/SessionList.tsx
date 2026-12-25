@@ -17,7 +17,6 @@ import { LIST_SORTS, listGroups, listRank, needOf, type Kept, type ListGroup, ty
 import { putAway, tabbed, useSessions } from '../state/sessions.ts';
 import { tabFor } from '../state/tabs.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { ProviderChip } from './ProviderChip.tsx';
 import { addSection, filedRuns, isPinned, moveSection, NO_SECTIONS, removeSection, renameSection, shiftSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
@@ -26,7 +25,7 @@ import { fileSession, newSectionId, SessionMenuItems, useLeaving } from './Sessi
 import { useBelow } from './useBelow.ts';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlayIcon, PlusIcon, RemoveIcon, RestIcon, SessionsIcon, SparklesIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlayIcon, PlusIcon, RemoveIcon, RestIcon, SessionsIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useCanSet } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
@@ -36,11 +35,15 @@ import { SessionTitle } from './SessionTitle.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { SessionPin, StatusPin } from './SessionFace.tsx';
 import { peopleOf, runLabel } from './TeamSalon.tsx';
-import { FitTags } from './TagChips.tsx';
+import { ScrollingName } from './ScrollingName.tsx';
+import { RowCard, useRowCard } from './RowCard.tsx';
+import { SessionLine, TagDots } from './SessionLine.tsx';
+import { askerOf, sessionLine } from '../state/session-line.ts';
 import { MachineBadge, MachineOffline } from './MachineBadge.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 
 const AGENTS_SHOWN = 3;
+const SHORT_LINE = 36;
 const LIST_WIDTH = { min: 220, max: 480 };
 
 type Carried = { kind: 'session' | 'section'; id: string };
@@ -198,6 +201,15 @@ export function SessionList() {
   const draggable = edits && !touch;
 
   const keep = (id: string) => { const { tabs, sessions: all, keepTab } = useSessions.getState(); keepTab(tabFor(tabs, all, id)); };
+  const card = useRowCard();
+  const cardOf = (session: SessionInfo): [string | undefined, boolean] => {
+    if (!wide || touch || openIds.includes(session.id)) return [undefined, false];
+    const own = session.team ? Object.values(sessions).filter((each) => each.team?.runId === session.team?.runId) : [session];
+    const found = askerOf(own);
+    if (found) return openIds.includes(found.id) ? [undefined, false] : [found.id, true];
+    const more = session.team ? !!runs.find((run) => run.id === session.team?.runId)?.feed?.some((post) => post.text && (post.kind === 'say' || post.kind === 'message')) : session.lastMessage.length > SHORT_LINE || attentionKind(session, seen) !== null;
+    return [more && !session.permissions.length ? session.id : undefined, false];
+  };
   const row = (session: SessionInfo) => {
     const status = sessionStatus(session, seen);
     const kind = attentionKind(session, seen);
@@ -206,7 +218,7 @@ export function SessionList() {
     const carries = draggable && !session.trigger;
     const entry = {
       className: 'cp-list__entry', onDoubleClick: () => keep(session.id), draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
-      onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }),
+      onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }), ...card.over(...cardOf(session)), 'data-card': card.card?.id && cardOf(session)[0] === card.card.id ? '' : undefined,
     };
     if (session.team) return <li key={session.id} {...entry}><TeamEntry front={session} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} pin={pin} /></li>;
     if (renaming === session.id) return <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>;
@@ -220,25 +232,18 @@ export function SessionList() {
           <span className="cp-list__text">
             <span className="cp-list__line">
               <SessionTitle session={session} className="cp-list__name" />
-              <ProviderChip session={session} />
               {pin}
+              <MachineBadge session={session} since={false} />
+              {session.worktree && !session.pullRequests?.length && <BranchMark branch={session.worktree.branch} named={false} />}
+              <PullRequestMark pullRequests={session.pullRequests} />
+              {!agentsShown && session.subagents.length > 0 && <span className="cp-list__agents" title={words.subagents(session.subagents.length)}>+{session.subagents.length}</span>}
+              <TagDots tags={session.tags} suggested={session.suggestedTag} />
               <span className="cp-list__time">{formatAge(elapsed)}</span>
               <CacheDot session={session} />
             </span>
-            {(session.machine || session.tags?.length || session.suggestedTag || session.worktree || session.pullRequests?.length || (!agentsShown && session.subagents.length > 0)) ? (
-              <span className="cp-list__line cp-list__meta">
-                <MachineBadge session={session} since={false} />
-                {session.tags?.length ? <FitTags tags={session.tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
-                {!session.tags?.length && session.suggestedTag ? <span className="cp-list__suggested" title={t.session.detail.suggestedTitle}><SparklesIcon />{session.suggestedTag}</span> : null}
-                {session.worktree && <BranchMark branch={session.worktree.branch} named={!session.tags?.length && !session.suggestedTag && !session.pullRequests?.length} />}
-                <PullRequestMark pullRequests={session.pullRequests} />
-                {!agentsShown && session.subagents.length > 0 && <span className="cp-list__agents" title={words.subagents(session.subagents.length)}>+{session.subagents.length}</span>}
-              </span>
-            ) : null}
-            <MachineOffline session={session} />
+            {away(session) ? <MachineOffline session={session} /> : <SessionLine line={sessionLine(session, seen)} />}
           </span>
         </button>
-        <QuickAnswers session={session} />
         {agentsShown && session.subagents.length > 0 && (
           <ul className="cp-list__subagents" onClick={(event) => open(session.id, event.shiftKey)}>
             {(unfolded.has(session.id) ? session.subagents : session.subagents.slice(0, AGENTS_SHOWN)).map((agent) => (
@@ -363,6 +368,7 @@ export function SessionList() {
         </ContextMenu>
       )}
       {dialog}
+      {card.card && <RowCard key={card.card.id} card={card.card} hold={card.hold} leave={card.leave} keep={card.keep} drop={card.drop} onOpen={() => { if (card.card) open(card.card.id); card.drop(); }} />}
     </nav>
   );
 }
@@ -456,6 +462,8 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen, pin }: {
   const progress = run && !run.ended ? runProgress(run, sessions, seen) : null;
   const status = progress ? runStatus(progress.reason) : sessionStatus(front, seen);
   const state = progress ? runLabel(run!, team, progress) : stateLabel(front, attentionKind(front, seen));
+  const asking = askerOf(own);
+  const line = asking ? sessionLine(asking, seen) : { tone: ready.length ? 'asks' as const : 'quiet' as const, text: last };
   const goes = !!run && !run.halted && ready.length > 0;
   return (
     <>
@@ -466,17 +474,14 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen, pin }: {
     >
       <StatusPin status={status} label={state} tile />
       <span className="cp-list__text">
-        <span className="cp-list__line" title={last}>
-          <span className="cp-list__name">{name}</span>
+        <span className="cp-list__line">
+          <ScrollingName className="cp-list__name">{name}</ScrollingName>
           {pin}
+          <PullRequestMark pullRequests={pullRequests} />
+          <TagDots tags={tags} />
           <span className="cp-list__time">{formatAge(elapsed)}</span>
         </span>
-        {tags.length || pullRequests.length ? (
-          <span className="cp-list__line cp-list__meta">
-            {tags.length ? <FitTags tags={tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
-            <PullRequestMark pullRequests={pullRequests} />
-          </span>
-        ) : null}
+        <SessionLine line={line} who={asking && displayName(asking)} />
       </span>
     </button>
     {goes && (
@@ -488,20 +493,5 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen, pin }: {
       </Tooltip>
     )}
     </>
-  );
-}
-
-function QuickAnswers({ session }: { session: SessionInfo }) {
-  const answerQuestions = useSessions((s) => s.answerQuestions);
-  const prompt = session.permissions[0];
-  const question = prompt?.questions?.length === 1 ? prompt.questions[0] : undefined;
-  if (!prompt || !question || question.multiSelect || !question.options.length) return null;
-  const words = t.focus;
-  return (
-    <div className="cp-list__answers">
-      {question.options.map((option) => (
-        <button key={option.label} type="button" className="cp-button" data-size="small" title={words.quickAnswer(option.label)} onClick={() => answerQuestions(session.id, prompt.requestId, { [question.question]: option.label })}><span>{option.label}</span></button>
-      ))}
-    </div>
   );
 }

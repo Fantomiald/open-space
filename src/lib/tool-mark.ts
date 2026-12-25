@@ -1,7 +1,7 @@
 import { isLogoPicture, TOOL_LOGOS } from '../../shared/tool-logos.ts';
 
 const ONE_COLOR = new Set(['sentry', 'linear', 'file', 'folder', 'server', ...Object.keys(TOOL_LOGOS).filter((id) => TOOL_LOGOS[id] === null)]);
-const WIDE = new Set(['stripe', 'cloudflare', 'posthog']);
+const WIDE = new Set(['stripe', 'cloudflare', 'posthog', 'adyen', 'aws', 'cal', 'ifttt', 'splunk', 'zoom']);
 const REDRAWN_SMALL = new Set(['stripe']);
 const NO_TINT = 'var(--color-text-muted)';
 

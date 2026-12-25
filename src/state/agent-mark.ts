@@ -1,4 +1,4 @@
-import { tagHue } from '../design/tag-colors.ts';
+import { nameHue } from '../design/tag-colors.ts';
 
 export const MARK_KINDS = ['lead', 'code', 'design', 'test', 'review', 'deploy', 'merge', 'health', 'write', 'data', 'store', 'research', 'translate', 'money', 'legal', 'plan', 'grow', 'agent'] as const;
 export type MarkKind = (typeof MARK_KINDS)[number];
@@ -32,6 +32,6 @@ export function markKind(...about: readonly (string | undefined)[]): MarkKind {
   return 'agent';
 }
 
-export const markHue = (name: string) => tagHue(name) % 6;
+export const markHue = (name: string) => nameHue(name) % 6;
 
-export const markSide = (name: string) => tagHue(`side ${name}`) % 4;
+export const markSide = (name: string) => nameHue(`side ${name}`) % 4;

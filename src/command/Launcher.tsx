@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BRANCH_PREFIX, workSlug } from '../../shared/worktrees.ts';
+import { workSlug } from '../../shared/worktrees.ts';
 import { providerCan, type Effort, type PermissionMode, type TuneChange, agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
 import { newSessionProvider } from '../../shared/providers.ts';
 import { useDefaultAccount } from './Accounts.tsx';
@@ -18,6 +18,9 @@ import { BranchName } from './BranchCard.tsx';
 import { Switch } from './Switch.tsx';
 import { AddMenu, AttachmentStrip, DropOverlay } from './Attachments.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
+import { useDraftDictation } from './ComposerTools.tsx';
+import { Dictation, DictationNote } from './Dictation.tsx';
+import { LAUNCHER_FIELD } from './useDictation.ts';
 import { useNamedTools } from './useNamedTools.ts';
 import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
@@ -98,7 +101,9 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   // the settings arrive with the server's hello, maybe after the launcher showed
   useEffect(() => { setModel(preferences.model); setEffort(preferences.effort || undefined); setPermissionMode(preferences.permissionMode); }, [machine, preferences.model, preferences.effort, preferences.permissionMode]);
   // kept while a session is open in its place: going back finds it again
-  const { text, setText } = useDraft(LAUNCHER_DRAFT);
+  const launcherDraft = useDraft(LAUNCHER_DRAFT);
+  const { text, setText } = launcherDraft;
+  const dictation = useDraftDictation(launcherDraft, LAUNCHER_DRAFT, LAUNCHER_FIELD);
   const [resumeId, setResumeId] = useState<string | null>(null);
   // words to find in the folder's conversations (their messages, not only their titles)
   const [query, setQuery] = useState('');
@@ -218,7 +223,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const branchWords = t.branches.launcher;
   // the branch it will get: with someone asked for, the name the server will give; else the work's part only
   const slug = workSlug(text);
-  const preview = `${BRANCH_PREFIX}…${slug ? `-${slug}` : ''}`;
+  const preview = `${preferences.branchPrefix}…${slug ? `-${slug}` : ''}`;
   const tidy = !resuming && !team && repo && repo.merged >= 3;
   const startLabel = team ? words.startPipeline : resuming ? words.resume : words.start;
   const pickConversation = (id: string) => {
@@ -321,17 +326,19 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
         )}
 
         <div className="cp-launcher__box" onFocus={() => { if (folded) setExpanded(true); }}>
+          <DictationNote dictation={dictation} />
           <Quotes field={LAUNCHER_DRAFT} />
           <AttachmentStrip attachments={attachments} />
           <CommandField
             provider={provider}
-            ref={field} id="launcher-field" label={words.fieldLabel} value={text} onChange={setText} onSubmit={() => { if (message || attachments.items.length || resuming) start(); }}
+            ref={field} id={LAUNCHER_FIELD} label={words.fieldLabel} value={text} onChange={setText} onSubmit={() => { if (message || attachments.items.length || resuming) start(); }}
             onPaste={attachments.onPaste} people={mentionable} tools={namedTools} paths={{ cwd, machine }}
             placeholder={resuming ? words.placeholderResume : words.placeholder}
           />
           {shown && (
-            <div className="cp-launcher__options">
+            <div className="cp-launcher__options" data-dictating={dictation.phase !== 'idle' || undefined}>
               {!team && <AddMenu attachments={attachments} onCommands={() => insert('/')} onMention={() => insert('@')} />}
+              <Dictation dictation={dictation} />
               {folded ? folderMenu : <span className="cp-launcher__where-inline">{folderMenu}</span>}
               {!machine && (agents.length > 0 || teams.length > 0) && <WhoPicker agents={agents} teams={teams} chosen={who} onChoose={chooseWho} />}
               {!team && (
@@ -446,6 +453,6 @@ function resumeHeading({ name, title }: { name?: string; title: string }): strin
 
 /** The tags a conversation's session had when it left, as its session showed them. */
 function ResumeTags({ tags }: { tags: readonly string[] }) {
-  const hues = sessionTagHues(tags);
+  const hues = sessionTagHues(tags, useSessions((s) => s.preferences.savedTags));
   return tags.map((tag, index) => <span key={tag} className="cp-tag cp-resume__tag" data-hue={hues[index]}>{tag}</span>);
 }

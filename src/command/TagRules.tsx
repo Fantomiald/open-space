@@ -34,7 +34,8 @@ function ready(draft: Draft) {
 }
 
 function TagChip({ name }: { name: string }) {
-  return <span className="cp-tag cp-rules__tag" data-hue={tagHue(name)}>{name}</span>;
+  const saved = useSessions((s) => s.preferences.savedTags);
+  return <span className="cp-tag cp-rules__tag" data-hue={tagHue(name, saved)}>{name}</span>;
 }
 
 function SectionChip({ name }: { name: string }) {

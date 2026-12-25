@@ -17,6 +17,7 @@ const worktreeNote = ({ branch, base, root, mainRoot }: Place) =>
   `Un serveur de dev lancé depuis le dossier principal tient peut-être déjà son port: vérifie avant d’en lancer un (lsof -i :<port>), prends un autre port si besoin, et ne lance jamais un second Metro.`;
 
 export const fr = {
+  lidPassword: 'Atrium veut garder ton Mac éveillé capot fermé, tant qu’une session travaille.',
   /** what new agents are told (system prompt, rename note, side question) */
   prompt: {
     /** told to a session that has the open-space tools, after its identity (server/claude-process.ts identityPrompt) */
@@ -267,6 +268,9 @@ export const fr = {
     noCommit: 'le repo n’a encore aucun commit',
     unknownBase: (base: string) => `la branche « ${base} » n’existe pas`,
     notCopied: 'Les dépendances et les .env du dossier principal n’ont pas pu être copiés: la session installera ce qu’il faut.',
+    settingUp: (command: string) => `Script de création en cours: ${command}`,
+    setupFailed: (reason: string) => `Le script de création a échoué, la session continue quand même:\n${reason}`,
+    scriptTimedOut: 'arrêté, il durait trop longtemps',
     revived: (branch: string) => `Branche « ${branch} » retrouvée: son dossier est recréé.`,
     borrowed: (branch: string) => `Conversation de Claude Desktop: la session reprend dans son dossier, sur la branche « ${branch} ». Ne la continue pas dans Desktop en même temps. Fusionner, garder ou jeter la branche ici retire aussi ce dossier à Desktop.`,
     folderGone: (branch: string, folder: string) => `Le dossier de la branche « ${branch} » a disparu: la session continue dans ${folder}.`,
@@ -483,7 +487,7 @@ export const fr = {
     goOn: '[Pipeline] Le pipeline repart après un arrêt. Reprends ta part là où tu en étais.',
     continued: (user: string) => `[Pipeline] ${user || 'L’utilisateur'} a relancé le pipeline après l’avoir arrêté. Les agents coupés reprennent seuls; regarde pipeline_status si besoin, n’écris que s’il faut décider quelque chose.`,
     memberBlocked: (name: string, lines: string[], user: string) => `[Pipeline] ${name} est bloqué, sa part n’est pas finie et ceux qui l’attendent ne démarrent pas:\n${lines.map((line) => `- ${line}`).join('\n')}\nSi tu peux le débloquer, fais-le; sinon c’est à ${user || 'l’utilisateur'} de lui répondre dans sa session.`,
-    tooBig: (needed: number, most: number) => `Ce pipeline démarre ${needed} sessions d’un coup (le chef et les agents qui n’attendent personne), plus que les ${most} qu’Atrium fait tourner en même temps. Retire des agents ou augmente le nombre dans Réglages > Nouvelles sessions.`,
+    tooBig: (needed: number, most: number) => `Ce pipeline démarre ${needed} sessions d’un coup (le chef et les agents qui n’attendent personne), plus que les ${most} qu’Atrium fait tourner en même temps. Retire des agents ou augmente le nombre dans Réglages > Sessions.`,
     cannotReopen: 'Ce lancement n’est pas clos ou n’existe plus.',
     waitsForUser: (name: string, user: string) => `[Pipeline] ${name} attend le go de ${user || 'l’utilisateur'} (bouton dans Atrium, ou start_pipeline_agent si ${user || 'l’utilisateur'} te le dit).`,
     allDone: (user: string) => `[Pipeline] Tous les agents ont fini, et la conversation l’affiche déjà. N’écris rien si ${user || 'l’utilisateur'} sait déjà tout par leurs messages. Seulement s’il reste une décision à prendre ou un problème que personne n’a dit, écris-le en une phrase avec pipeline_say, sans répéter ce que les agents ont dit.`,
@@ -544,7 +548,7 @@ export const fr = {
     noSeat: (minutes: number, places: number, kept: number, locked: boolean) => {
       const taken = places === 1 ? 'la seule place ouverte aux automates et aux pipelines était prise' : `les ${places} places ouvertes aux automates et aux pipelines étaient toutes prises`;
       const more = kept === 1 ? ' 1 autre reste pour les sessions que tu ouvres.' : ` ${kept} autres restent pour les sessions que tu ouvres.`;
-      const raise = locked ? 'augmente OFFICE_MAX_LIVE' : 'augmente le nombre dans Réglages > Nouvelles sessions';
+      const raise = locked ? 'augmente OFFICE_MAX_LIVE' : 'augmente le nombre dans Réglages > Sessions';
       return `Pas lancé: aucune place ne s’est libérée en ${minutes} min, ${taken} (${places}/${places}).${kept ? more : ''} Mets-en en veille ou ${raise}.`;
     },
     paused: 'Pas lancé: les automates sont en pause.',

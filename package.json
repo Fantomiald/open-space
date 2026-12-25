@@ -33,7 +33,7 @@
     "lint": "biome lint && node scripts/native.ts lint",
     "test": "node --test \"server/**/*.test.ts\" \"shared/**/*.test.ts\" \"src/**/*.test.ts\" \"scripts/**/*.test.ts\" \"native/tools/**/*.test.ts\" && node scripts/native.ts test",
     "speed": "node scripts/bench/speed/compare.ts",
-    "server:build": "node scripts/clean-app.mjs && vite build --outDir out/dist --emptyOutDir --logLevel warn && vite build -c vite.server.config.ts --logLevel warn && node scripts/copy-server-assets.mjs",
+    "server:build": "node scripts/clean-app.mjs && vite build --outDir out/dist --emptyOutDir --logLevel warn && vite build -c vite.server.config.ts --logLevel warn && node scripts/copy-server-assets.mjs && node scripts/speech-engines.mjs",
     "app:dev": "node scripts/package-native.ts dev",
     "app": "node scripts/package-native.ts app",
     "app:release": "node scripts/package-native.ts release",
@@ -67,6 +67,7 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "serve-sim": "0.1.50",
+    "sherpa-onnx-node": "2.0.4",
     "ws": "^8.22.0",
     "zod": "4.6.7",
     "zustand": "^5.0.15"

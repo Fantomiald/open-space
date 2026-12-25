@@ -242,7 +242,7 @@ Keep the address to yourself while it is good: whoever uses it first asks to be 
 
 In a new session, a choice beside the folder offers **This computer** or the machine. On the machine, the folders, recent folders, conversations, branches, models, modes and agents offered are the machine's.
 
-The machine has its own [limit of live sessions](sessions.md#the-limit-on-active-sessions), 12 by default, and those you start from your computer count in it. It is set on the machine: **Settings > New sessions > Live sessions** where it has the app, else `OFFICE_MAX_LIVE` ([Environment variables](settings.md)).
+The machine has its own [limit of live sessions](sessions.md#the-limit-on-active-sessions), 12 by default, and those you start from your computer count in it. It is set on the machine: **Settings > Sessions > Live sessions** where it has the app, else `OFFICE_MAX_LIVE` ([Environment variables](settings.md)).
 
 Its sessions are in your list with a badge. The thread, terminal, Git panel (commit, push and pull requests, with the machine's GitHub), files, branches and agents' browser work as usual, on the machine: files you attach are sent there. The browser needs Chrome or Chromium on the machine (on Debian, `sudo apt-get install -y chromium`; on Ubuntu, take [Google Chrome](https://www.google.com/chrome/), its own `chromium` is a snap).
 
@@ -252,7 +252,7 @@ Its sessions are in your list with a badge. The thread, terminal, Git panel (com
 
 ## On your phone
 
-A phone linked to **your computer** (not to the machine) sees the sessions of the machine in the same list, with their badge. It can do on them what it can do on your computer's sessions, set in **Settings › Devices › What phones can do**, and never more than your computer can do on the machine. Adding a machine, or linking another computer to yours, is done on the computer only, even for a phone with full access.
+A phone linked to **your computer** (not to the machine) sees the sessions of the machine in the same list, with their badge. It can do on them what it can do on your computer's sessions, set in **Settings › Devices › Phone permissions**, and never more than your computer can do on the machine. Adding a machine, or linking another computer to yours, is done on the computer only, even for a phone with full access.
 
 Its notifications name the machine. They have no **Allow** nor **Deny** button: open the app to answer. The machines themselves are managed from your computer only.
 
