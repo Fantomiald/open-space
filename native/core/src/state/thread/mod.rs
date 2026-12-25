@@ -9,7 +9,10 @@ pub mod diff;
 pub mod feed;
 pub mod hints;
 pub mod path_mentions;
+pub mod points;
 pub mod questions;
+pub mod quotes;
+pub mod results;
 pub mod search;
 
 use std::collections::HashMap;
@@ -31,6 +34,8 @@ pub enum Change {
     Plan(String),
     /// the paths "@" offers
     Paths,
+    /// what is quoted in this field
+    Quotes(String),
 }
 
 /// How far behind the log a thread may fall before it lets go of what the log dropped: not at every event, since
@@ -53,6 +58,7 @@ pub struct Threads {
     /// each tool call on its own (`Preferences.detailedActions`)
     detailed: bool,
     pub(super) paths: Paths,
+    pub quotes: quotes::Quotes,
 }
 
 impl Threads {
@@ -80,6 +86,7 @@ impl Threads {
         {
             effects.changed(Change::Paths);
         }
+        self.quotes.hear(message, effects);
     }
 
     /// Reads what came into the logs, and drops the threads of the logs let go of.

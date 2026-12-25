@@ -491,6 +491,7 @@ pub enum Message {
     GitDone {
         id: String,
         outcome: GitOutcome,
+        machine: Option<String>,
     },
     Pr {
         session_id: String,

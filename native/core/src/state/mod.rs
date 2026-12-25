@@ -4,11 +4,16 @@
 
 pub mod accounts;
 pub mod desk;
+pub mod git;
 pub mod layout;
 pub mod list;
+pub mod rewind;
+pub mod simulator;
 pub mod store;
+pub mod tabs;
 pub mod teams;
 pub mod thread;
+pub mod tools;
 pub mod workspace;
 
 #[cfg(test)]
@@ -32,6 +37,10 @@ pub struct State {
     pub teams: teams::Teams,
     pub accounts: accounts::Accounts,
     pub workspace: workspace::Workspace,
+    pub git: git::Git,
+    pub tools: tools::Tools,
+    pub simulators: simulator::Simulators,
+    pub rewind: rewind::Rewind,
 }
 
 macro_rules! changes {
@@ -49,7 +58,7 @@ macro_rules! changes {
     };
 }
 
-changes!(store: Store, layout: Layout, desk: Desk, thread: Thread, list: List, teams: Teams, accounts: Accounts, workspace: Workspace);
+changes!(store: Store, layout: Layout, desk: Desk, thread: Thread, list: List, teams: Teams, accounts: Accounts, workspace: Workspace, git: Git, tools: Tools, simulator: Simulator, rewind: Rewind);
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Effects {
@@ -98,6 +107,10 @@ impl State {
                 let arrived = effects.changes[heard..].iter().any(|change| matches!(change, Change::Workspace(workspace::Change::Browser { arrived: true, .. })));
                 desk::Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects }.browser_told(session_id, *lane, browser.is_some(), arrived);
             }
+            self.git.hear(message, &self.store, &mut effects);
+            self.tools.hear(message, &mut effects);
+            self.simulators.hear(message, &mut effects);
+            self.rewind.hear(message, &mut effects);
             self.follow(&mut effects);
         }
         // once, at the end: a backlog holds thousands of changes
@@ -110,6 +123,7 @@ impl State {
         let mut effects = Effects::default();
         self.store.lost(store::Connection::Stopped, &mut effects);
         self.workspace.lost(&self.store, &mut effects);
+        self.git.follow(&self.store, &mut effects);
         self.settle(&mut effects);
         effects
     }
@@ -119,6 +133,7 @@ impl State {
         let mut effects = Effects::default();
         self.store.lost(store::Connection::Unpaired, &mut effects);
         self.workspace.lost(&self.store, &mut effects);
+        self.git.follow(&self.store, &mut effects);
         self.settle(&mut effects);
         effects
     }

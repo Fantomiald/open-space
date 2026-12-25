@@ -10,6 +10,8 @@ use crate::rules::machines::{QUIET, named_machine};
 pub mod computer;
 pub mod files;
 pub mod lanes;
+pub mod left_off;
+pub mod making;
 pub mod mod_data;
 pub mod modpage;
 pub mod mods;
@@ -55,6 +57,8 @@ pub enum Change {
     Computer(String),
     /// this page of a mod: something to tell it, a question for the user, its button, its height
     ModPage(u64),
+    /// the mods to install
+    ModCatalog,
 }
 
 #[derive(Default)]
@@ -64,6 +68,8 @@ pub struct Workspace {
     pub browsers: lanes::Browsers,
     pub computers: computer::Computers,
     pub pages: modpage::Pages,
+    pub making: making::Making,
+    pub left_off: left_off::LeftOff,
     /// the connection and the machines reached when last looked at
     connection: Connection,
     reached: BTreeSet<String>,
@@ -125,6 +131,8 @@ impl Workspace {
         self.browsers.hear(message, store, effects);
         self.computers.hear(message, effects);
         self.pages.hear(message, effects);
+        self.making.hear(message, effects);
+        self.left_off.hear(message, store);
         self.follow(store, effects);
     }
 
