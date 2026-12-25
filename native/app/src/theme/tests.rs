@@ -197,7 +197,6 @@ fn tokens() -> Vec<(String, Theme, BTreeMap<String, String>)> {
 }
 
 #[test]
-#[ignore = "Main: every text reads on every theme"]
 fn every_token_of_the_page_has_its_value_in_every_style() {
     for (name, theme, tokens) in tokens() {
         let colours: HashMap<&str, Color> = theme.colors.named().into_iter().collect();
@@ -288,14 +287,21 @@ fn worst(color: Color, grounds: &[Color]) -> f32 {
     grounds.iter().map(|ground| contrast(color, *ground)).fold(f32::MAX, f32::min)
 }
 
+fn paint_rgb(color: Rgb) -> Color {
+    Color::srgb(color.packed())
+}
+
 /// What is laid on every surface of a style, and how much it must stand out at least.
 fn readable_everywhere(name: &str) {
     let (_, Theme { colors: c, .. }) = every_theme().into_iter().find(|(each, _)| each == name).unwrap_or_else(|| panic!("no style {name}"));
     let all = [c.floor, c.nav, c.work, c.head, c.field, c.canvas, c.node];
     // a hair under the page's own floors: these luminances are 32 bits
-    for (what, color, least) in [("text", c.text, 4.499), ("secondary", c.text_secondary, 4.499), ("muted", c.text_muted, 3.0)] {
+    for (what, color, least) in [("text", c.text, 4.499), ("secondary", c.text_secondary, 4.499), ("muted", c.text_muted, 4.499), ("faint", c.text_faint, 4.499)] {
         assert!(worst(color, &all) >= least, "{name} {what}: {}", worst(color, &all));
     }
+    // a row pointed at or chosen, and a badge: the colour laid over a surface, rounded as the page does
+    let laid = |color: Color, share: f64, on: &[Color]| on.iter().map(|ground| paint_rgb(Rgb::of(*ground).mix(Rgb::of(color), share))).collect::<Vec<_>>();
+    assert!(worst(c.text_muted, &laid(c.text, 0.11, &all)) >= 4.499, "{name} muted on a tint");
     let tones = [
         (c.permission, c.permission_soft),
         (c.reply, c.reply_soft),
@@ -307,6 +313,7 @@ fn readable_everywhere(name: &str) {
     ];
     for (tone, soft) in tones {
         assert!(worst(tone, &[c.work, c.nav, c.field, soft]) >= 4.499, "{name} {tone:?}");
+        assert!(worst(tone, &laid(tone, 0.16, &[c.work, c.nav, c.field, c.node])) >= 4.499, "{name} {tone:?} in a badge");
     }
     assert!(contrast(c.accent_text, c.accent) >= 3.0, "{name} accent");
     for agent in [c.codex, c.gemini, c.kimi, c.opencode, c.custom_agent, c.account_orange, c.account_green, c.account_violet, c.account_pink, c.account_teal, c.account_sand] {
@@ -396,7 +403,6 @@ fn a_style_is_read_with_what_is_known_of_it() {
 
 /// give every built-in style, each color as the page computes it, in a form any client reads
 #[test]
-#[ignore = "Main: every text reads on every theme"]
 fn the_palettes_of_the_phone_are_the_same_colours() {
     let said = page(
         "const { WINDOW_PALETTES, PALETTE_VARIABLES } = await import('./src/design/window-palettes.ts'); console.log(JSON.stringify([WINDOW_PALETTES, PALETTE_VARIABLES]));",

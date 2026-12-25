@@ -160,13 +160,21 @@ colors! {
 /// How much what is written must stand out from what it is written on.
 const TEXT: f64 = 4.5;
 const SECONDARY: f64 = 5.5;
-const MUTED: f64 = 4.0;
-const FAINT: f64 = 3.5;
+const MUTED: f64 = 4.5;
+const FAINT: f64 = 4.5;
 const TONE: f64 = 4.5;
+/// How much of the text's colour is over what is pointed at or chosen (`tint_3`), and of its own under a badge.
+const TINT: f64 = 0.11;
+const BADGE: f64 = 0.16;
 
 /// `color`, taken towards `toward` until it stands out from what is under it: `grounds`, which may depend on it.
 fn readable(color: Rgb, grounds: impl Fn(Rgb) -> Vec<Rgb>, ratio: f64, toward: Rgb) -> Rgb {
     (0..=50).map(|step| color.mix(toward, f64::from(step) / 50.0)).find(|tried| grounds(*tried).iter().all(|ground| tried.contrast(*ground) >= ratio)).unwrap_or(toward)
+}
+
+/// The grounds with some of `color` over them.
+fn tinted(grounds: &[Rgb], color: Rgb, share: f64) -> Vec<Rgb> {
+    grounds.iter().map(|ground| ground.mix(color, share)).collect()
 }
 
 fn paint(color: Rgb) -> Color {
@@ -174,6 +182,28 @@ fn paint(color: Rgb) -> Color {
 }
 
 impl Colors {
+    /// For what steps back whole: every word muted, whatever it says. The grounds and the lines stay.
+    pub fn quiet(mut self) -> Self {
+        let muted = self.text_muted;
+        for ink in [
+            &mut self.text,
+            &mut self.text_secondary,
+            &mut self.text_faint,
+            &mut self.accent,
+            &mut self.mark_text,
+            &mut self.permission,
+            &mut self.reply,
+            &mut self.working,
+            &mut self.error,
+            &mut self.idle,
+            &mut self.peer,
+            &mut self.compact,
+        ] {
+            *ink = muted;
+        }
+        self
+    }
+
     pub(super) fn of(style: &Style) -> Self {
         let light = style.is_light();
         // the value of a light style, else of a dark one
@@ -188,10 +218,11 @@ impl Colors {
         let canvas = more("canvas").unwrap_or_else(|| work.mix(floor, either(0.4, 0.3)));
         let node = more("node").unwrap_or_else(|| if light { work.mix(floor, 0.3) } else { work.mix(style.text, 0.025) });
 
-        let everywhere = |_| vec![floor, nav, work, head, field, canvas, node];
-        let text = readable(style.text, everywhere, TEXT, if light { Rgb::BLACK } else { Rgb::WHITE });
+        let surfaces = [floor, nav, work, head, field, canvas, node];
+        let everywhere = |_| surfaces.to_vec();
+        let text = readable(style.text, |tried| [everywhere(tried), tinted(&surfaces, tried, TINT)].concat(), TEXT, if light { Rgb::BLACK } else { Rgb::WHITE });
         let secondary = readable(more("secondary").unwrap_or_else(|| text.mix(style.muted, 0.45)), everywhere, SECONDARY, text);
-        let muted = readable(style.muted, everywhere, MUTED, text);
+        let muted = readable(style.muted, |tried| [everywhere(tried), tinted(&surfaces, text, TINT)].concat(), MUTED, text);
         let faint = readable(muted.mix(work, 0.35), everywhere, FAINT, text);
         let dark = floor.mix(Rgb::BLACK, 0.5);
         let accent_text = more("accentText").unwrap_or(if style.accent.contrast(Rgb::WHITE) >= style.accent.contrast(dark) { Rgb::WHITE } else { dark });
@@ -199,7 +230,8 @@ impl Colors {
         let soft = |tone: Rgb| work.mix(tone, either(0.1, 0.16));
         let tone = |key: &str, in_light: u32, in_dark: u32| {
             let wanted = more(key).unwrap_or(Rgb::hex(if light { in_light } else { in_dark }));
-            readable(wanted, |tried| vec![work, nav, field, soft(tried)], TONE, text)
+            let grounds = |tried| [vec![work, nav, field, soft(tried)], tinted(&[work, nav, field, node], tried, BADGE)].concat();
+            readable(wanted, grounds, TONE, text)
         };
         let permission = tone("permission", 0xb45309, 0xffb866);
         let reply = tone("reply", 0x15803d, 0x6fdc9b);
@@ -208,7 +240,13 @@ impl Colors {
         let idle = tone("idle", 0x71717a, 0xa0a5b3);
         let peer = tone("peer", 0xbe185d, 0xf29bd2);
         let compact = tone("compact", 0x7c3aed, 0xc9a6ff);
-        let hue = |in_light: u32, in_dark: u32| paint(readable(Rgb::hex(if light { in_light } else { in_dark }), |_| vec![work, nav, field, node], TONE, text));
+        let plain_grounds = vec![work, nav, field, node];
+        let hue = |in_light: u32, in_dark: u32| paint(readable(Rgb::hex(if light { in_light } else { in_dark }), |_| plain_grounds.clone(), TONE, text));
+        // an agent's name is written in a badge too
+        let agent = |in_light: u32, in_dark: u32| {
+            let grounds = |tried| [plain_grounds.clone(), tinted(&[work, nav, node], tried, BADGE)].concat();
+            paint(readable(Rgb::hex(if light { in_light } else { in_dark }), grounds, TONE, text))
+        };
 
         let ink = |in_light: f32, in_dark: f32| paint(text).alpha(if light { in_light } else { in_dark });
         let shade = |in_light: f32, in_dark: f32| if light { Color::srgb(0x18181b).alpha(in_light) } else { Color::BLACK.alpha(in_dark) };
@@ -289,11 +327,11 @@ impl Colors {
             telegram: Color::srgb(0x26a5e4),
             slack: Color::srgb(0x4a154b),
             discord: Color::srgb(0x5865f2),
-            codex: hue(0x52525b, 0xd6d9e0),
-            gemini: hue(0x4f46e5, 0x8e9cff),
-            kimi: hue(0x0e7490, 0x5cc8e6),
-            opencode: hue(0x4d7c0f, 0xc4e06a),
-            custom_agent: hue(0x78716c, 0xc8b8a2),
+            codex: agent(0x52525b, 0xd6d9e0),
+            gemini: agent(0x4f46e5, 0x8e9cff),
+            kimi: agent(0x0e7490, 0x5cc8e6),
+            opencode: agent(0x4d7c0f, 0xc4e06a),
+            custom_agent: agent(0x78716c, 0xc8b8a2),
             account_orange: hue(0xb4532f, 0xd97757),
             account_green: hue(0x15803d, 0x6fdc9b),
             account_violet: hue(0x7c3aed, 0xc9a6ff),
