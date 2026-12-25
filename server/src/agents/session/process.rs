@@ -271,6 +271,7 @@ impl Bridge {
             let url = launch.open_space_url.as_deref().filter(|url| !url.is_empty());
             let mut servers: Vec<McpServer> = url.map(|url| McpServer::Http(McpServerHttp::new(MCP_SERVER_NAME, url))).into_iter().collect();
             servers.extend(acp_mcp_servers(launch.session.mcp_config.as_deref(), &self.server_env));
+            servers.extend(acp_mcp_servers(launch.session.tools_mcp.as_deref(), &Environment::new()));
             (servers, launch.system_prompt.clone(), launch.acp.conversation.clone().filter(|conversation| !conversation.is_empty()))
         };
         let lost = load.is_some();

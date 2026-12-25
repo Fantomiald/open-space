@@ -538,6 +538,15 @@ fn permission(extra: Value) -> PermissionPrompt {
     serde_json::from_value(wait).expect("a permission")
 }
 
+/// says what the Mac's apps and a tool's sign-in ask for in words, not by the tool's name
+#[test]
+fn says_in_words_what_the_tools_that_reach_the_computer_ask() {
+    for (tool, words) in [("mcp__open-space__use_mac_apps", st().messengers.use_mac_apps), ("mcp__open-space__connect_tool", st().messengers.connect_tool)] {
+        let text = wait_message(&jd(json!({})), &permission(json!({ "tool": tool })), "a", None, 0).text;
+        assert!(text.contains(words) && !text.contains(tool), "{text}");
+    }
+}
+
 /// A linked bot with the request of a session that waits for the keys `names` in its chat.
 async fn key_wait(names: &[&str]) -> (Rig, i64) {
     let rig = rig();

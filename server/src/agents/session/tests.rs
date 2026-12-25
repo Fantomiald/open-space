@@ -548,6 +548,19 @@ async fn passes_the_open_space_mcp_server_over_http() {
     .await;
 }
 
+/// gives the agent the tools Atrium is signed in to, their addresses alone: nothing of its environment goes with them
+#[tokio::test]
+async fn passes_the_tools_atrium_is_signed_in_to() {
+    run(async {
+        let mut launch = codex();
+        launch.session.tools_mcp = Some(json!({ "mcpServers": { "linear": { "type": "http", "url": "http://127.0.0.1:1/relay/s/c/k" } } }).to_string());
+        let (run, played) = replayed("acp-codex-session.jsonl", launch);
+        run.turn(PONG).await;
+        assert_eq!(played.params("session/new")["mcpServers"], json!([{ "type": "http", "name": "linear", "url": "http://127.0.0.1:1/relay/s/c/k", "headers": [] }]));
+    })
+    .await;
+}
+
 /// passes the session's browsers as stdio servers, with what their filter needs of the environment
 #[tokio::test]
 async fn passes_the_sessions_browsers_as_stdio_servers() {

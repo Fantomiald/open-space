@@ -4,7 +4,7 @@ use fancy_regex::Regex;
 use serde::Serialize;
 use shared::{
     lists::{
-        activity::{KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, WITH_APPROVAL_TOOL},
+        activity::{CONNECT_TOOL_TOOL, KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, USE_MAC_APPS_TOOL, WITH_APPROVAL_TOOL},
         session_names::display_name,
     },
     types::{PermissionDecision, PermissionPrompt, Question, SessionInfo},
@@ -125,6 +125,8 @@ fn tool_words(tool: &str) -> &str {
         SWITCH_BROWSER_TOOL => words.switch_browser,
         KEEP_SIGNED_IN_TOOL => words.keep_signed_in,
         WITH_APPROVAL_TOOL => words.with_approval,
+        USE_MAC_APPS_TOOL => words.use_mac_apps,
+        CONNECT_TOOL_TOOL => words.connect_tool,
         tool => tool,
     }
 }

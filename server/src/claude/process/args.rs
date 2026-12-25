@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 use shared::accounts::browser::SHARED_SERVER;
-use shared::automation::triggers::{ALL_PLUGINS, ALWAYS_ASKED_TOOLS, MCP_SERVER_NAME};
+use shared::automation::triggers::{ALL_PLUGINS, ALWAYS_ASKED_TOOLS, MCP_SERVER_NAME, no_restrict};
 use shared::types::{AddedAgent, ClaudeSettings, Effort, PermissionMode, TriggerRestrict, WorkerCli, WorktreeInfo};
 
 use crate::base::environment::Environment;
@@ -57,6 +57,10 @@ pub struct LaunchOptions {
     pub agents: Option<String>,
     /// the open-space MCP server, a second --mcp-config apart from the browser's
     pub open_space_mcp: Option<String>,
+    /// the tools Atrium is signed in to (tools/relay.rs), a third one
+    pub tools_mcp: Option<String>,
+    /// the MCP servers its account does not see, denied with those of `restrict`
+    pub hidden_servers: Vec<String>,
     /// the role of Claude Code it runs as (.claude/agents/<role>.md), --agent
     pub agent: Option<String>,
     /// a trigger's run: told to name itself and to say when it is done
@@ -110,6 +114,8 @@ impl Default for LaunchOptions {
             mcp_config: None,
             agents: None,
             open_space_mcp: None,
+            tools_mcp: None,
+            hidden_servers: Vec::new(),
             agent: None,
             run: false,
             run_of: None,
@@ -161,7 +167,7 @@ pub fn build_claude_args(options: &LaunchOptions) -> Vec<String> {
         push(&["--effort", effort.as_str()]);
     }
     let open_space = given(&options.open_space_mcp);
-    let mcp_configs: Vec<&str> = [given(&options.mcp_config), open_space].into_iter().flatten().collect();
+    let mcp_configs: Vec<&str> = [given(&options.mcp_config), open_space, given(&options.tools_mcp)].into_iter().flatten().collect();
     let settings = settings_argument(options, &mcp_configs);
     if !settings.is_empty() {
         push(&["--settings", &json::stringify(&settings)]);
@@ -258,6 +264,20 @@ pub fn restriction_settings(restrict: &TriggerRestrict, home: Option<&Path>, kep
     settings
 }
 
+/// A trigger's restrictions, or none, with the servers its account does not see.
+fn without_servers(restrict: Option<&TriggerRestrict>, servers: &[String]) -> Option<TriggerRestrict> {
+    if servers.is_empty() {
+        return restrict.cloned();
+    }
+    let mut restrict = restrict.cloned().unwrap_or_else(no_restrict);
+    for server in servers {
+        if !restrict.mcp_servers.contains(server) {
+            restrict.mcp_servers.push(server.clone());
+        }
+    }
+    Some(restrict)
+}
+
 /// An option that is there and says something, as JavaScript took a string for a yes.
 fn given(option: &Option<String>) -> Option<&str> {
     option.as_deref().filter(|text| !text.is_empty())
@@ -270,8 +290,9 @@ fn settings_argument(options: &LaunchOptions, mcp_configs: &[&str]) -> Json {
         Some(Value::Object(settings)) => settings,
         _ => Json::new(),
     };
-    if let Some(restrict) = &options.restrict {
-        settings.extend(restriction_settings(restrict, options.home.as_deref(), &config_servers(mcp_configs)));
+    if let Some(restrict) = without_servers(options.restrict.as_ref(), &options.hidden_servers) {
+        // a server the session is given under a name keeps it: a tool of Atrium's takes the place of Claude Code's own
+        settings.extend(restriction_settings(&restrict, options.home.as_deref(), &config_servers(mcp_configs)));
     }
     // ultracode is a settings key of its own, so that it holds at any effort (`--effort ultracode` would replace the level)
     // switch_browser and keep_signed_in always wait for the user's yes, whatever the mode or the rules that allow it: an ask
@@ -307,8 +328,6 @@ fn has_shared_browser(mcp_config: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use shared::automation::triggers::no_restrict;
-
     use super::*;
 
     const ID: &str = "11111111-2222-3333-4444-555555555555";
@@ -332,6 +351,39 @@ mod tests {
 
     fn settings_of(args: &[String]) -> Value {
         serde_json::from_str(after(args, "--settings")).unwrap()
+    }
+
+    /// the servers its account does not see join those of the trigger, and never the session's own
+    #[test]
+    fn denies_the_servers_its_account_does_not_see_beside_those_of_the_trigger() {
+        let open_space = Some(r#"{"mcpServers":{"open-space":{}}}"#.to_owned());
+        let denied = |options: LaunchOptions| {
+            let args = build_claude_args(&LaunchOptions { open_space_mcp: open_space.clone(), ..options });
+            settings_of(&args).get("deniedMcpServers").cloned()
+        };
+        let hidden = |names: &[&str]| LaunchOptions { hidden_servers: words(names), ..base() };
+        assert_eq!(denied(hidden(&["linear", "open-space"])), Some(json!([{ "serverName": "linear" }])));
+        let restrict = Some(TriggerRestrict { mcp_servers: words(&["github", "linear"]), ..no_restrict() });
+        let both = denied(LaunchOptions { restrict, ..hidden(&["linear", "notion"]) });
+        assert_eq!(both, Some(json!([{ "serverName": "github" }, { "serverName": "linear" }, { "serverName": "notion" }])));
+        assert_eq!(denied(hidden(&[])), None, "nothing hidden, nothing denied");
+    }
+
+    /// the tools Atrium is signed in to come in a configuration of their own, after the others
+    #[test]
+    fn gives_the_tools_atrium_is_signed_in_to_in_a_third_configuration() {
+        let tools = r#"{"mcpServers":{"linear":{"type":"http","url":"http://127.0.0.1:1/relay/s/c/k"}}}"#;
+        let options = LaunchOptions {
+            mcp_config: Some("{}".to_owned()),
+            open_space_mcp: Some("{}".to_owned()),
+            tools_mcp: Some(tools.to_owned()),
+            hidden_servers: words(&["linear"]),
+            ..base()
+        };
+        let args = build_claude_args(&options);
+        let at = args.iter().position(|arg| arg == "--mcp-config").unwrap();
+        assert_eq!(args[at + 1..at + 4], ["{}".to_owned(), "{}".to_owned(), tools.to_owned()]);
+        assert_eq!(settings_of(&args).get("deniedMcpServers"), None, "a server of the same name here is Atrium's own");
     }
 
     fn told(name: &str) -> Identity<'_> {
