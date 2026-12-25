@@ -259,6 +259,16 @@ mod typing {
 mod drafts {
     use super::*;
 
+    /// As the page's: the icon alone is for elsewhere.
+    #[test]
+    fn a_window_beside_another_still_says_its_model_and_permissions_in_words() {
+        let mut desk = Desk::two();
+        desk.window.rt.update(|app, tx| app.show_beside("b", tx));
+        desk.window.frame();
+        let width = desk.window.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("tune-a-trigger")).expect("the button").rect[2];
+        assert!(width > 40.0, "{width}");
+    }
+
     #[test]
     fn two_boxes_side_by_side_keep_their_own_draft() {
         let mut desk = Desk::two();

@@ -430,7 +430,8 @@ fn under(app: &Atrium, session: &Session, folded: bool, cx: &mut Cx<Atrium>) -> 
     }
     let line = line.w_full().gap(8.0).pt(10.0).px(8.0).pb(8.0);
     let small = compact(app, id, cx);
-    let tune = session_tune_menu(app, &format!("tune-{id}"), id, small, small.then(|| format!("s-{id}")).as_deref());
+    // in words as the page, whatever the size of the window: a small one only places the menu over itself
+    let tune = session_tune_menu(app, &format!("tune-{id}"), id, false, small.then(|| format!("s-{id}")).as_deref());
     let metered = can(&app.state.store, "inspect", session.machine.as_deref()) && session.context.as_ref().is_some_and(|context| context.max > 0);
     let meter = metered.then(|| claude_views::meter(app, id, cx));
     let line = line.child(tools(app, id, tune.into_iter().chain(meter).collect(), cx));
