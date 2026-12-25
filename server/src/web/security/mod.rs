@@ -270,6 +270,11 @@ pub fn session_mcp_key(secret: &Secret, session_id: &str) -> Secret {
     long_key(secret, "mcp", session_id)
 }
 
+/// What a session's agent reaches one connected tool by (/relay/<session>/<connection>/<key>).
+pub fn relay_key(secret: &Secret, session_id: &str, connection: &str) -> Secret {
+    long_key(secret, "tool", &format!("{session_id}:{connection}"))
+}
+
 pub fn messenger_mcp_key(secret: &Secret, bot_id: &str) -> Secret {
     long_key(secret, "mcp-messenger", bot_id)
 }

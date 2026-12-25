@@ -46,7 +46,7 @@ use url::Url;
 
 use crate::messengers::telegram::voice::Transcriber;
 use crate::web::security::{AccessPolicy, HostKind, Principal, host_allowed, host_kind, origin_allowed, parse_request_url, principal_of};
-use sides::{Browsers, Computer, Devices, Hooks, MachineCaller, MachineFiles, Mcp, Mods, Secrets};
+use sides::{Browsers, Computer, Devices, Hooks, MachineCaller, MachineFiles, Mcp, Mods, Secrets, Tools};
 
 pub use socket::{Client, Connection};
 
@@ -93,6 +93,7 @@ pub struct Options {
     pub secrets: Option<Rc<dyn Secrets>>,
     pub hooks: Option<Rc<dyn Hooks>>,
     pub mcp: Option<Rc<dyn Mcp>>,
+    pub tools: Option<Rc<dyn Tools>>,
     pub computer: Option<Rc<dyn Computer>>,
     pub browser: Option<Rc<dyn Browsers>>,
 }
@@ -120,6 +121,7 @@ impl Options {
             secrets: None,
             hooks: None,
             mcp: None,
+            tools: None,
             computer: None,
             browser: None,
         }
@@ -358,6 +360,8 @@ impl Server {
         let under = |prefix: &str| path.starts_with(prefix);
         match path.as_str() {
             _ if under("/mcp/") => self.mcp(call).await,
+            "/relay/callback" => Ok(self.signed_in(call)),
+            _ if under("/relay/") => self.tool(call).await,
             "/pair" => Ok(self.pair(call)),
             _ if under("/mobile-updates/") => self.mobile_update(call).await,
             "/link" | "/link/computer" | "/link/claim" | "/link/tailscale" => self.link(call).await,

@@ -153,6 +153,25 @@ async fn keeps_values_sealed_on_disk() {
     .await;
 }
 
+/// keeps the sign-in of a connected tool under the connection's own scope, out of the keys the page lists
+#[tokio::test]
+async fn keeps_a_tools_sign_in_under_its_connection() {
+    local(async {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("vault.json");
+        let vault = open(&file).await;
+        let shelf = super::VaultShelf::new(vault.clone(), super::ShelfKind::Tool);
+        let entry = SecretEntry { name: "ACCESS_TOKEN".to_owned(), value: secret("tok-123456"), scope: None };
+        assert_eq!(super::KeyShelf::set(&shelf, "0123456789abcdef", &[entry]).unwrap(), ["ACCESS_TOKEN"]);
+        vault.flush().await.unwrap();
+        assert_eq!(saved(&file)["keys"][0]["scope"], json!({ "kind": "tool", "id": "0123456789abcdef" }));
+        assert!(vault.list().is_empty(), "the Tools page shows it, not Settings > Keys");
+        let again = super::VaultShelf::new(open(&file).await, super::ShelfKind::Tool);
+        assert_eq!(super::KeyShelf::names(&again, "0123456789abcdef"), ["ACCESS_TOKEN"]);
+    })
+    .await;
+}
+
 /// gives a project its own key before the one for every session, matched whole
 #[tokio::test]
 async fn gives_a_project_its_own_key_first() {

@@ -17,6 +17,8 @@ use url::Url;
 
 use super::Body;
 use crate::keys::secrets::SecretsReply;
+use crate::tools::connections::SignInAnswer;
+use crate::tools::relay::RelayedRequest;
 
 /// A WebSocket the server upgraded and hands over, to be relayed.
 pub type ClientSocket = WebSocketStream<TokioIo<Upgraded>>;
@@ -148,6 +150,16 @@ pub trait Mcp {
     /// a messenger's agent's key, None for an unknown bot
     fn messenger(&self, bot_id: &str) -> Option<Secret>;
     fn handle(&self, caller: Caller, body: String) -> LocalBoxFuture<'static, McpReply>;
+}
+
+/// The tools Atrium is signed in to, for the sessions: /relay/<session>/<connection>/<key> and the sign-ins' way back.
+pub trait Tools {
+    fn key(&self, session_id: &str, connection: &str) -> Secret;
+    /// whether the session may reach the connection now: its tool not turned off since for its account or agent
+    fn known(&self, session_id: &str, connection: &str) -> bool;
+    fn relay(&self, connection: String, request: RelayedRequest) -> LocalBoxFuture<'static, hyper::Response<Body>>;
+    /// the browser came back from a sign-in
+    fn answer(&self, state: &str, code: Option<&str>, issuer: Option<&str>) -> SignInAnswer;
 }
 
 /// The apps of the Mac, for the sessions that have them on.

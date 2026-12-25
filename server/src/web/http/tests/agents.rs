@@ -460,3 +460,79 @@ async fn never_shows_the_picture_to_a_computer() {
     })
     .await;
 }
+
+const CONNECTION: &str = "0123456789abcdef";
+
+struct ToolsFake;
+
+impl crate::web::http::sides::Tools for ToolsFake {
+    fn key(&self, session_id: &str, connection: &str) -> Secret {
+        Secret::from(format!("key-of-{session_id}-{connection}"))
+    }
+    fn known(&self, session_id: &str, _: &str) -> bool {
+        session_id == "s1"
+    }
+    fn relay(&self, connection: String, request: crate::tools::relay::RelayedRequest) -> LocalBoxFuture<'static, hyper::Response<crate::web::http::Body>> {
+        let said = format!("{} {connection} {}", request.method, String::from_utf8_lossy(&request.body));
+        Box::pin(async move { crate::web::http::reply::text(hyper::StatusCode::OK, said) })
+    }
+    fn answer(&self, state: &str, code: Option<&str>, _: Option<&str>) -> crate::tools::connections::SignInAnswer {
+        use crate::tools::connections::SignInAnswer;
+        match (state, code) {
+            ("waited", Some(_)) => SignInAnswer::Done,
+            ("waited", None) => SignInAnswer::Refused,
+            _ => SignInAnswer::Unknown,
+        }
+    }
+}
+
+async fn with_tools() -> Site {
+    site(|options, _, _| {
+        options.tools = Some(Rc::new(ToolsFake));
+        allow_phone(&mut options.policy.borrow_mut(), "box.example.ts.net");
+    })
+    .await
+}
+
+/// lets a session in to its tools with its key, never a page nor another name
+#[tokio::test]
+async fn lets_a_session_in_to_its_tools_with_its_key() {
+    local(async {
+        let site = with_tools().await;
+        let at = format!("/relay/s1/{CONNECTION}/key-of-s1-{CONNECTION}");
+        assert_eq!(site.post(&at, &[], "{}").await.text(), format!("POST {CONNECTION} {{}}"));
+        assert_eq!(site.post(&at, &[("Origin", &site.origin())], "{}").await.status, 404);
+        assert_eq!(site.post(&at, &[("Sec-Fetch-Mode", "navigate")], "{}").await.status, 404, "an address opened in a browser");
+        assert_eq!(site.post(&at, &[("Host", "box.example.ts.net")], "{}").await.status, 404, "from this computer only");
+        assert_eq!(site.post(&at, &[TUNNEL], "{}").await.status, 403);
+        assert_eq!(site.post(&format!("{at}/more"), &[], "{}").await.status, 404);
+        assert_eq!(site.post(&format!("/relay/s1/{CONNECTION}/key-of-s2-{CONNECTION}"), &[], "{}").await.status, 404);
+        assert_eq!(site.post(&format!("/relay/s2/{CONNECTION}/key-of-s2-{CONNECTION}"), &[], "{}").await.status, 404, "a tool this session does not have");
+        assert_eq!(site.post("/relay/s1/not-a-connection/key-of-s1-not-a-connection", &[], "{}").await.status, 404);
+        let too_big = site.post(&at, &[("Content-Length", "17000000")], "").await;
+        assert_eq!(too_big.status, 413);
+    })
+    .await;
+}
+
+/// takes the browser back from a sign-in, and shows nothing it was given
+#[tokio::test]
+async fn takes_the_browser_back_from_a_sign_in() {
+    local(async {
+        let site = with_tools().await;
+        let done = site.get("/relay/callback?state=waited&code=abc").await;
+        assert_eq!(
+            (done.status, done.header("content-type"), done.header("cache-control"), done.header("referrer-policy")),
+            (200, "text/html; charset=utf-8", "no-store", "no-referrer")
+        );
+        assert!(done.header("content-security-policy").starts_with("default-src 'none'"));
+        assert!(done.text().contains(crate::i18n::st().tools.back.done.title));
+        assert_eq!(site.get("/relay/callback?state=waited&error=denied").await.status, 400);
+        let unknown = site.get("/relay/callback?state=%3Cscript%3E&code=x").await;
+        assert_eq!(unknown.status, 400);
+        assert!(!unknown.text().contains("<script>") && !unknown.text().contains("script&gt"), "{}", unknown.text());
+        assert_eq!(site.get_with("/relay/callback?state=waited&code=abc", &[TUNNEL]).await.status, 403);
+        assert_eq!(site.post("/relay/callback?state=waited&code=abc", &[], "").await.status, 404);
+    })
+    .await;
+}

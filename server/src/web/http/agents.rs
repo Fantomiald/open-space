@@ -8,23 +8,33 @@ use std::task::{Context, Poll};
 use bytes::Bytes;
 use futures_util::StreamExt;
 use hyper::body::{Frame, SizeHint};
-use hyper::header::{ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, HOST, X_CONTENT_TYPE_OPTIONS};
+use hyper::header::{ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST, REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS};
 use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
+use shared::accounts::tools::is_connection_id;
 use shared::automation::triggers::MAX_HOOK_BODY;
 use shared::lists::js::is_id;
 use shared::types::Secret;
 
 use super::sides::{Caller, HookOutcome, Mcp, McpReply, Pictures};
-use super::{Body, Call, Handled, Server, reply};
+use super::{Body, Call, Handled, Server, closing, reply};
 use crate::base::json;
 use crate::browser::session::{BOUNDARY, TESTERS};
+use crate::i18n::st;
+use crate::tools::connections::SignInAnswer;
+use crate::tools::relay::{MAX_RELAYED_BODY, RelayedRequest};
 use crate::web::security::{HostKind, Principal, secrets_match};
 
 /// The largest message an MCP server takes.
 const MAX_MCP_BODY: usize = 256 * 1024;
 /// An os-secret request: a few names and a short text, or one key, url-encoded.
 const MAX_SECRETS_FORM: usize = 128 * 1024;
+/// The page a sign-in's browser ends on: words of ours alone, nothing it was given.
+const SIGNED_IN_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const SIGNED_IN_HEAD: &str = concat!(
+    "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Atrium</title>",
+    "<style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-content:center;gap:8px;padding:24px;text-align:center;background:#0c0d11;color:#eceef4;font:15px/1.5 system-ui,-apple-system,sans-serif}h1{margin:0;font-size:22px;letter-spacing:-.02em}p{margin:0;color:#9a9fae}</style>",
+);
 
 fn not_found() -> Handled {
     Ok(reply::empty(StatusCode::NOT_FOUND))
@@ -170,6 +180,53 @@ impl Server {
         }
         let body = call.read_text(MAX_MCP_BODY).await?;
         mcp_answer(mcp.handle(caller, body).await)
+    }
+
+    /// /relay/<session>/<connection>/<key>: a tool, for a session (tools/relay.rs), let in like /mcp/: by its key,
+    /// never from a page nor from a phone.
+    pub(super) async fn tool(&self, call: &mut Call) -> Handled {
+        let mut segments = call.segments("/relay/");
+        let [session, connection, key] = [(); 3].map(|()| segments.next().unwrap_or_default().to_owned());
+        let more = segments.next().is_some();
+        drop(segments);
+        let navigates = call.header("sec-fetch-mode").as_deref() == Some("navigate");
+        let Some(tools) = self.options.tools.clone().filter(|_| !more && !call.has_origin() && !navigates && self.host_kind(call) == Some(HostKind::Local)) else {
+            return not_found();
+        };
+        let allowed =
+            is_id(&session, 100) && is_connection_id(&connection) && secrets_match(tools.key(&session, &connection).expose(), Some(&key)) && tools.known(&session, &connection);
+        if !allowed {
+            return not_found();
+        }
+        // refused on what it declares, before any of it is waited for
+        if call.declared().is_some_and(|length| length > MAX_RELAYED_BODY as u64) {
+            return Ok(closing(reply::empty(StatusCode::PAYLOAD_TOO_LARGE)));
+        }
+        let body = call.read(MAX_RELAYED_BODY).await?;
+        let headers = call.parts.headers.iter().filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))).collect();
+        let request = RelayedRequest { method: call.method().to_owned(), headers, body };
+        Ok(tools.relay(connection, request).await)
+    }
+
+    /// GET /relay/callback: the browser back from a tool's sign-in, from another site, so without our cookie: the state
+    /// it brings, made for this one sign-in, is what lets it in (tools/connections.rs). It only ever gets a line of text.
+    pub(super) fn signed_in(&self, call: &Call) -> Response<Body> {
+        let Some(tools) = self.options.tools.clone().filter(|_| call.method() == "GET" && self.host_kind(call) == Some(HostKind::Local)) else {
+            return reply::empty(StatusCode::NOT_FOUND);
+        };
+        let [state, code, issuer] = ["state", "code", "iss"].map(|name| call.query(name));
+        let outcome = tools.answer(state.as_deref().unwrap_or_default(), code.as_deref(), issuer.as_deref());
+        let back = &st().tools.back;
+        let (status, words) = match outcome {
+            SignInAnswer::Done => (StatusCode::OK, &back.done),
+            SignInAnswer::Refused => (StatusCode::BAD_REQUEST, &back.refused),
+            SignInAnswer::Unknown => (StatusCode::BAD_REQUEST, &back.unknown),
+        };
+        let page = format!("{SIGNED_IN_HEAD}<h1>{}</h1><p>{}</p>", words.title, words.text);
+        reply::headers(
+            reply::with_body(status, reply::whole(page)),
+            &[(CONTENT_TYPE, "text/html; charset=utf-8"), (CACHE_CONTROL, "no-store"), (REFERRER_POLICY, "no-referrer"), (CONTENT_SECURITY_POLICY, SIGNED_IN_CSP)],
+        )
     }
 
     /// /computer/<session>/view: the picture of the app the session's agent uses, to a page holding the session cookie.
