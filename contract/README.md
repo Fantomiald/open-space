@@ -19,11 +19,13 @@ nothing of your environment:
 `devices.test.ts` also sets `OFFICE_TAILSCALE`, the stand-in `fake-tailscale.ts`: a server must run the program it names
 and no other. On a Mac that test runs the server in a `sandbox-exec` that cannot start a real Tailscale.
 
-`npm test` runs them too, with Node 22.21 or later. Not on Windows, where CI runs them by itself after the build:
+`npm test` runs them too, with Node 22.21 or later. Not on Windows, where CI runs them by itself after the build. In PowerShell:
 
-```bash
-npm run build && cargo build --manifest-path server/Cargo.toml --locked
-ATRIUM_SERVER_CMD=server\target\debug\atrium-server.exe node --test "contract/**/*.test.ts"
+```powershell
+npm run build
+cargo build --manifest-path server/Cargo.toml --locked
+$env:ATRIUM_SERVER_CMD = "$PWD\server\target\debug\atrium-server.exe"
+node --test "contract/**/*.test.ts"
 ```
 
 Windows runs no script by the node its first line names: `stand-in.ts` gives the server a `.cmd` for each stand-in, and
