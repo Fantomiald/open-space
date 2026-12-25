@@ -32,9 +32,9 @@ export function PagesView({ session, pages }: { session: SessionInfo; pages: rea
         {page && <a className="cp-icon-button" data-size="small" href={page.url} target="_blank" rel="noopener noreferrer" aria-label={words.onClaude} title={words.onClaude}><ExternalLinkIcon /></a>}
       </PreviewBar>
       <div className="cp-browser__screen cp-pages-view__screen">
-        {!page ? <EmptyState halo="calm" icon={<PagesIcon />} title={words.emptyTitle} text={words.empty} />
-          : page.copy ? <iframe className="cp-pages-view__frame" src={page.copy} title={pageTitle(page)} sandbox="allow-scripts" />
-          : <div className="cp-browser__note"><p>{words.noCopy}</p></div>}
+        {!page && <EmptyState halo="calm" icon={<PagesIcon />} title={words.emptyTitle} text={words.empty} />}
+        {page?.copy && <iframe className="cp-pages-view__frame" src={page.copy} title={pageTitle(page)} sandbox="allow-scripts" />}
+        {page && !page.copy && <div className="cp-browser__note"><p>{words.noCopy}</p></div>}
       </div>
       {page?.copy && <p className="cp-browser__caption">{words.copyOnly}</p>}
     </section>
