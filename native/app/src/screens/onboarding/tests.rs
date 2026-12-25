@@ -11,6 +11,7 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
 use super::{replay, version};
+use crate::testing::inks;
 use crate::{Atrium, app};
 
 /// The whole window, as the program starts it, on news the test gives.
@@ -518,4 +519,45 @@ fn the_first_start_writes_the_same_preferences_as_the_page() {
         assert!(given == value || given.as_f64().is_some() && given.as_f64() == value.as_f64(), "{key}: {given} here, {value} on the page");
     }
     assert!(sent.iter().all(|(key, value)| value.is_null() || page.contains_key(key)), "{:?}", sent.keys().filter(|key| !page.contains_key(*key)).collect::<Vec<_>>());
+}
+
+/// The first start and the opening are a night scene: they have the colours of the classic theme whatever the one chosen.
+#[test]
+fn the_first_start_keeps_the_classic_colours_on_a_light_theme() {
+    let classic = crate::theme::Theme::default().colors;
+    let mut desk = Desk::new(None);
+    let light = json!({ "language": "en", "roots": [], "reduceMotion": true, "providerFallbackOrder": ["claude"], "windowStyle": "light" });
+    desk.hears(&hello(json!({ "preferences": light })));
+    desk.hears(&signed(true));
+    desk.checked();
+    assert!(desk.rt.state.look.theme.light);
+    let next = words::t().onboarding.next;
+    assert_eq!(inks(&desk.rt, next), [(classic.accent_text, 1.0)]);
+    assert_eq!(inks(&desk.rt, words::t().onboarding.label), [(classic.text_muted, 1.0)]);
+    let ground = |desk: &Desk| desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("setup")).expect("the first start").fill;
+    assert_eq!(ground(&desk), classic.floor);
+
+    desk.rt.update(|app, tx| {
+        app.onboarding.setup.draft = None;
+        replay(app, tx);
+    });
+    desk.frame();
+    assert_eq!(inks(&desk.rt, words::t().onboarding.intro.skip)[0].0, classic.text_faint);
+}
+
+/// An agent that is not there, and a way of asking not chosen: the words are muted, the logo alone is dimmed.
+#[test]
+fn what_is_not_there_or_not_chosen_is_written_in_the_muted_colour() {
+    let mut desk = Desk::ready(None);
+    let c = crate::theme::Theme::default().colors;
+    assert_eq!(inks(&desk.rt, "Claude Code"), [(c.text, 1.0)]);
+    assert_eq!(inks(&desk.rt, "Codex"), [(c.text_muted, 1.0)]);
+    let logos = desk.rt.elements().iter().filter(|one| (one.opacity - 0.45).abs() < 0.01).count();
+    assert!(logos > 0, "its logo");
+    desk.key(Key::Enter);
+    desk.key(Key::Enter);
+    let modes = &words::t().onboarding.work.modes;
+    assert_eq!(inks(&desk.rt, modes.auto.title), [(c.text, 1.0)], "the one chosen");
+    assert_eq!(inks(&desk.rt, modes.manual.title), [(c.text_muted, 1.0)]);
+    assert_eq!(inks(&desk.rt, modes.manual.text), [(c.text_muted, 1.0)]);
 }

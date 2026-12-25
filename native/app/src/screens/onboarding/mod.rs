@@ -68,7 +68,7 @@ impl Place for Onboarding {
         }
         setup::drawn(app, cx.is_reduced_motion());
         if let Some(opening) = &app.onboarding.replay {
-            let drawn = opening.draw(skip_replay, &app.look.theme, cx.window_size());
+            let drawn = opening.draw(skip_replay, look::classic(), cx.window_size());
             return Some(cover("replay", atrium_core::words::t().onboarding.intro.name).on_key_preview(replay_key).key_layer(replay_key).child(drawn));
         }
         if setup::unknown(app) {

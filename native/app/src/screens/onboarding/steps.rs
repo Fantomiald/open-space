@@ -80,7 +80,7 @@ fn inset(width: f32, color: Color) -> Shadow {
 pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let setup = &app.onboarding.setup;
     let draft = setup.draft.as_ref()?;
-    let theme = &app.look.theme;
+    let theme = look::classic();
     let c = &theme.colors;
     let (width, height) = cx.window_size();
     let whole = cover("setup", t().onboarding.label).fill(c.floor).on_key_preview(setup::key).key_layer(setup::key);
@@ -110,7 +110,7 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             app.onboarding.setup.catalog = false;
             tx.focus(STAGE, false);
         };
-        layer.push(kit::Dialog::new("setup-catalog", title).child(agents::catalog(app, cx)).on_close(close).build(theme, (width, height)));
+        layer.push(kit::Dialog::new("setup-catalog", title).child(agents::catalog(app, cx)).on_close(close).build(&app.look.theme, (width, height)));
     }
     let mut whole = whole.child(over(body, layer));
     if bar > 0.0 {
@@ -201,13 +201,10 @@ impl Draw<'_> {
             .transition(Transition::asymmetric(moves(way), moves(-way)))
             .transition_motion(sizes::ease(0.52), sizes::ease(0.42))
             .child(body);
-        let ground = if self.theme.light {
-            el().fill(c.work)
-        } else {
-            let dawn = [(0.0, look::DAWN.color()), (0.7, look::DAWN.color().alpha(0.0))];
-            el().linear_gradient(std::f32::consts::PI, [(0.0, look::STAGE[0].color()), (1.0, look::STAGE[1].color())])
-                .child(el().absolute(0.0, 0.0).w_full().h_full().radial_gradient([0.5, 0.0], [cx.window_width() * 0.6, self.room.height * 0.6], dawn).inert())
-        };
+        let dawn = [(0.0, look::DAWN.color()), (0.7, look::DAWN.color().alpha(0.0))];
+        let ground = el()
+            .linear_gradient(std::f32::consts::PI, [(0.0, look::STAGE[0].color()), (1.0, look::STAGE[1].color())])
+            .child(el().absolute(0.0, 0.0).w_full().h_full().radial_gradient([0.5, 0.0], [cx.window_width() * 0.6, self.room.height * 0.6], dawn).inert());
         let stage = col()
             .key(STAGE)
             .role("main")
@@ -317,11 +314,10 @@ impl Draw<'_> {
         let radius = if self.room.small { 20.0 } else { 30.0 };
         let halo = look::halo(size + 80.0, [look::ORB_LIGHT, look::ORB_LIGHT], 0.65).absolute(-40.0, -40.0);
         let ground = el().absolute(0.0, 0.0).w_full().h_full().radius(radius);
-        let ground = if self.theme.light { ground.fill(c.field) } else { ground.linear_gradient(std::f32::consts::PI, [(0.0, look::ORB[0].color()), (1.0, look::ORB[1].color())]) };
+        let ground = ground.linear_gradient(std::f32::consts::PI, [(0.0, look::ORB[0].color()), (1.0, look::ORB[1].color())]);
         let ground = ground.box_shadow(Shadow { x: 0.0, y: 20.0, blur: 60.0, spread: -20.0, color: look::ORB_SHADOW.color(), inset: false }).box_shadow(inset(1.0, c.tint_3));
-        let halo = (!self.theme.light).then_some(halo);
         let light = lit.then(|| fibre(&light(), 1.0, radius, 2.2));
-        el().size(size, size).center().children(halo).child(ground).child(icon.color(c.accent)).children(light).a11y_hidden()
+        el().size(size, size).center().child(halo).child(ground).child(icon.color(c.accent)).children(light).a11y_hidden()
     }
 
     fn icon_orb(&self, icon: El) -> El {
@@ -429,9 +425,8 @@ impl Draw<'_> {
         let content = col()
             .w_full()
             .items_center()
-            .opacity(if faint { 0.45 } else { 1.0 })
-            .child(marks::agent_logo(&agent.cli, 30.0).color(ink))
-            .child(text(name.clone()).font(font(14.0, sizes::SEMIBOLD)).color(c.text).truncate().max_w_full().pt(16.0))
+            .child(marks::agent_logo(&agent.cli, 30.0).color(ink).opacity(if faint { 0.45 } else { 1.0 }))
+            .child(text(name.clone()).font(font(14.0, sizes::SEMIBOLD)).color(if faint { c.text_muted } else { c.text }).truncate().max_w_full().pt(16.0))
             .child(said(state.clone(), HINT, if warns { c.permission } else { c.text_muted }).min_h(HINT * 1.5).pt(2.0));
         let width = if self.room.narrow { 12.0 * REM } else { TILE };
         let edge = if chosen { inset(1.5, c.accent) } else { inset(1.0, if open { c.tint_4 } else { c.tint_2 }) };
@@ -704,19 +699,25 @@ impl Draw<'_> {
         let on = self.facts.mode == mode;
         let (tile, ink) = if on { (c.accent, c.accent_text) } else { (c.tint_1, c.text_muted) };
         let tile = el().size(34.0, 34.0).center().radius(9.0).fill(tile).border(1.0, if on { Color::TRANSPARENT } else { c.tint_2 }).child(icons::sized(icon, 16.0).color(ink));
-        let mut name = row().gap(8.0).items_center().child(text(title).font(font(14.0, sizes::SEMIBOLD)).color(c.text).truncate().shrink().min_w(0.0));
+        let mut name = row()
+            .gap(8.0)
+            .items_center()
+            .child(text(title).font(font(14.0, sizes::SEMIBOLD)).color(if on { c.text } else { c.text_muted }).group_color(c.text).truncate().shrink().min_w(0.0));
         if mode == AskMode::Auto {
             let tag = text(words.recommended).font(TextStyle::new(11.0, sizes::MEDIUM).lh(16.5)).color(c.text_muted);
             name = name.child(row().px(6.0).py(2.0).radius(5.0).fill(c.tint_2).shrink_by(0.0).child(tag));
         }
-        let mut body =
-            col().padding(16.0).radius(14.0).fill(if on { c.canvas } else { c.nav }).hover_fill(c.canvas).box_shadow(if on { inset(1.5, c.accent) } else { inset(1.0, c.tint_2) });
+        let mut body = col().padding(16.0).radius(14.0).hover_group().fill(if on { c.canvas } else { c.nav }).hover_fill(c.canvas).box_shadow(if on {
+            inset(1.5, c.accent)
+        } else {
+            inset(1.0, c.tint_2)
+        });
         body = if self.room.narrow { body.w_full() } else { body.grow(1.0).flex_basis(0.0).min_w(0.0) };
         if on {
             body = body.box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 4.0, color: c.accent.alpha(0.14), inset: false });
         }
         let under = if self.room.narrow { 12.0 } else { 22.0 };
-        let content = col().w_full().opacity(if on { 1.0 } else { 0.55 }).child(tile).child(name.pt(under)).child(said(said_of, HINT, c.text_muted).wrap().pt(6.0));
+        let content = col().w_full().child(tile).child(name.pt(under)).child(said(said_of, HINT, c.text_muted).wrap().pt(6.0));
         let choose = move |app: &mut Atrium, tx: &mut Tx| setup::edit(app, tx, |draft| draft.mode = mode);
         radio(format!("setup-mode-{}", setup::mode_name(mode)), title, on, body.child(content.a11y_hidden()), choose).description(said_of)
     }

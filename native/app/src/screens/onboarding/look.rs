@@ -1,7 +1,17 @@
 //! The colours the page's first start has of its own (`src/design/onboarding.css`): it is a night scene, whatever the
 //! style, and the tokens have none of them.
 
+use std::sync::LazyLock;
+
 use rune::{Color, El, el};
+
+use crate::theme::Theme;
+
+/// The theme of the first start and of the opening, whatever the one chosen.
+pub fn classic() -> &'static Theme {
+    static CLASSIC: LazyLock<Theme> = LazyLock::new(Theme::default);
+    &CLASSIC
+}
 
 /// A colour of that file, and how much of it.
 #[derive(Clone, Copy)]

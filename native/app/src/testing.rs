@@ -10,7 +10,7 @@ use std::time::Duration;
 use atrium_core::net::link::{Link, News, Outbox};
 use atrium_core::protocol;
 use futures::channel::mpsc::unbounded;
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Color, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::Value;
 
 use crate::{Atrium, app};
@@ -107,4 +107,11 @@ pub fn takes_uploads(status: &'static str) -> (Link, Receiver<(String, usize)>, 
         }
     });
     (link, uploads, answers)
+}
+
+/// The colour each text that reads `words` is drawn in, and how opaque it is with all that is around it.
+pub fn inks(rt: &Runtime<Atrium>, words: &str) -> Vec<(Color, f32)> {
+    let found: Vec<_> = rt.elements().into_iter().filter(|one| !one.exiting && one.text.as_deref() == Some(words)).filter_map(|one| Some((one.text_color?, one.opacity))).collect();
+    assert!(!found.is_empty(), "nothing reads {words:?}");
+    found
 }
