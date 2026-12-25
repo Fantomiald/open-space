@@ -870,6 +870,7 @@ const server = {
   logs: [{ t: 'logs', machine: machineId, entries: [{ at, level: 'error', source: 'server', text: 'It failed.' }], cleared: true }, { t: 'logs', entries: [] }],
   logEntry: [{ t: 'logEntry', machine: machineId, entry: { at, level: 'info', source: 'toast', text: 'Saved.' } }, { t: 'logEntry', entry: { at, level: 'info', source: 'toast', text: 'Saved.' } }],
   browser: [{ t: 'browser', machine: machineId, sessionId, lane: 1, browser: browserState }, { t: 'browser', sessionId, lane: 0, browser: null }],
+  computerApps: [{ t: 'computerApps', machine: machineId, apps: [{ bundleId: 'com.example.app', name: 'Example' }] }, { t: 'computerApps', apps: [] }],
   computer: [{ t: 'computer', machine: machineId, sessionId, computer }, { t: 'computer', sessionId, computer: null }, { t: 'computer', sessionId, computer: leanHello.computers![sessionId] }],
   devices: [
     {

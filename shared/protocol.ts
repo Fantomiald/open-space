@@ -23,7 +23,7 @@ import type { Language } from './i18n.ts';
 import type { ShortcutAction } from './shortcuts.ts';
 import type { ModInfo, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
-import type { ComputerAnswer, ComputerState, ComputerSupport } from './computer.ts';
+import type { ComputerAnswer, ComputerApp, ComputerState, ComputerSupport } from './computer.ts';
 import type { CostReport } from './usage.ts';
 import type { MachineInfo, MachineKnown, MachineLinking, MachineSnapshot } from './machines.ts';
 import type { DeviceKind, DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
@@ -1391,6 +1391,8 @@ type OwnMessage =
   | { t: 'browser'; sessionId: string; lane: number; browser: BrowserState | null }
   /** where a session stands with the Mac's apps; null once it has nothing to show */
   | { t: 'computer'; sessionId: string; computer: ComputerState | null }
+  /** the apps of the Mac agreed to for good: to the pages of this computer */
+  | { t: 'computerApps'; apps: ComputerApp[] }
   /** the linked devices and the pairing under way (Settings > Devices): to the browsers of this computer only */
   | { t: 'devices'; state: DevicesState }
   /**

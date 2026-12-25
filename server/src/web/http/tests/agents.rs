@@ -144,6 +144,10 @@ impl Computer for ComputerFake {
         self.watchers.borrow_mut().push(device_id.map(str::to_owned));
         Some(Box::pin(futures_util::stream::iter([bytes::Bytes::from_static(b"--frame\r\n")])))
     }
+    fn icon(&self, session_id: String, bundle_id: String) -> LocalBoxFuture<'static, Option<bytes::Bytes>> {
+        let known = session_id == "s1" && bundle_id == "com.apple.Notes";
+        Box::pin(async move { known.then(|| bytes::Bytes::from_static(b"icon")) })
+    }
 }
 
 struct Laptop;
@@ -445,6 +449,24 @@ async fn shows_the_computer_picture_to_the_page() {
         assert_eq!(site.get_with("/computer/s1/view", &phone).await.status, 200);
         assert_eq!(*agents.computer.watchers.borrow(), [None, Some("phone".to_owned())]);
         assert_eq!(site.get_with("/computer/s2/view", &[COOKIE]).await.status, 404);
+    })
+    .await;
+}
+
+/// gives an app's icon to a page holding the cookie, never to a linked computer
+#[tokio::test]
+async fn gives_an_apps_icon_to_the_page_only() {
+    local(async {
+        let agents = agents().await;
+        let site = &agents.site;
+        let target = "/computer/s1/icon?app=com.apple.Notes";
+        assert_eq!(site.get(target).await.status, 401);
+        let icon = site.get_with(target, &[COOKIE]).await;
+        assert_eq!((icon.status, icon.header("content-type"), icon.header("x-content-type-options"), icon.text().as_str()), (200, "image/png", "nosniff", "icon"));
+        assert_eq!(site.get_with("/computer/s1/icon?app=com.apple.Safari", &[COOKIE]).await.status, 404);
+        let cookie = device_cookie("laptop-cookie");
+        let laptop = [("Host", "box.example.ts.net"), ("Cookie", cookie.expose().split(';').next().unwrap())];
+        assert_eq!(site.get_with(target, &laptop).await.status, 404);
     })
     .await;
 }

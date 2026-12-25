@@ -189,6 +189,8 @@ pub trait Computer {
     fn handle(&self, session_id: String, body: String) -> LocalBoxFuture<'static, McpReply>;
     /// the picture of the app the session's agent uses (boundary "frame"); None when the session has none
     fn watch(&self, session_id: &str, device_id: Option<&str>) -> Option<Pictures>;
+    /// the PNG icon of an app the session shows or was agreed to, None for any other
+    fn icon(&self, session_id: String, bundle_id: String) -> LocalBoxFuture<'static, Option<Bytes>>;
 }
 
 /// The sessions' browsers. `lane`: the session's own (0) or one of its testers'.

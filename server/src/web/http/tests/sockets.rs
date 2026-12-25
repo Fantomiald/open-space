@@ -413,6 +413,9 @@ impl crate::web::http::sides::Computer for Watched {
     fn watch(&self, _: &str, _: Option<&str>) -> Option<Pictures> {
         Some(Box::pin(Still(self.0.clone())))
     }
+    fn icon(&self, _: String, _: String) -> futures_util::future::LocalBoxFuture<'static, Option<bytes::Bytes>> {
+        unimplemented!()
+    }
 }
 
 /// A page that closes a picture stops being watched at once, even while no picture comes.

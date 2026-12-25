@@ -230,6 +230,7 @@ impl Server {
     }
 
     /// /computer/<session>/view: the picture of the app the session's agent uses, to a page holding the session cookie.
+    /// /computer/<session>/icon?app=<bundle id>: the icon of the app it is in or asks for, to the same pages.
     /// /computer/<session>/<key>: the MCP server `computer` of that session, let in as the other one.
     pub(super) async fn computer(&self, call: &mut Call) -> Handled {
         let mut segments = call.segments("/computer/");
@@ -245,6 +246,17 @@ impl Server {
                 Some(Principal::Master) => None,
             };
             return Ok(computer.watch(&session, device.as_deref()).map_or_else(|| reply::empty(StatusCode::NOT_FOUND), pictures));
+        }
+        if key == "icon" && call.method() == "GET" {
+            match self.principal(call) {
+                None => return Ok(reply::empty(StatusCode::UNAUTHORIZED)),
+                // the Mac's apps stay at the Mac: a linked computer does not learn which one it is
+                Some(caller) if self.is_computer(&caller) => return not_found(),
+                Some(_) => {}
+            }
+            let Some(icon) = computer.icon(session, call.query("app").unwrap_or_default()).await else { return Ok(reply::empty(StatusCode::NOT_FOUND)) };
+            let headers = [(CONTENT_TYPE, "image/png"), (CACHE_CONTROL, "private, max-age=3600"), (X_CONTENT_TYPE_OPTIONS, "nosniff")];
+            return Ok(reply::headers(reply::text(StatusCode::OK, icon), &headers));
         }
         let allowed = !call.has_origin() && self.host_kind(call) == Some(HostKind::Local) && secrets_match(computer.key(&session).expose(), Some(&key)) && computer.on(&session);
         if !allowed {

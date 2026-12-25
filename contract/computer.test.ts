@@ -15,7 +15,7 @@ const MAC = Number.parseInt(os.release(), 10) >= 24 ? 'yes' : 'oldMac';
 const SUPPORT = process.platform === 'darwin' ? MAC : 'notMac';
 const LIMIT = { timeout: 90_000, skip: SUPPORT !== 'yes' && 'the apps of the Mac need macOS 15 or later' };
 
-interface Action { tool: string; args: string[] | Record<string, unknown>; at?: { x: number; y: number } }
+interface Action { tool: string; args: string[] | Record<string, unknown> }
 
 /** A server with a session, on a fake Mac of its own. */
 async function opened(t: TestContext) {
@@ -71,8 +71,9 @@ async function turnedOn(t: TestContext) {
   await state(page, id, { on: true, phase: 'ready' }, command(page, id, 'on'));
   // nothing is done on any screen before this
   await until('the server to start the fake Mac', 20, mac.used);
-  const from = page.send({ t: 'send', sessionId: id, text: 'hello' });
-  await page.wait('ev', { sessionId: id, ev: { k: 'end' } }, from);
+  // the Mac's apps are used in a turn only: this one stays under way, on a permission nobody answers
+  const from = page.send({ t: 'send', sessionId: id, text: 'ask permission' });
+  await page.wait('session', { session: { id, state: 'perm' } }, from);
   const url = launches.servers().computer?.url ?? '';
   const call = async (name: string, args: object = {}) => (await post(url, 'tools/call', { name, arguments: args })).reply!.result;
   return { ...all, url, call };
@@ -83,7 +84,8 @@ async function openTextEdit({ page, id, call }: Awaited<ReturnType<typeof turned
   const from = page.messages.length;
   const result = call('open_app', { app: 'TextEdit' });
   const { card } = await state(page, id, { card: { reason: 'new' } }, from);
-  assert.deepEqual([card!.app, card!.once], [{ bundleId: 'com.apple.TextEdit', name: 'TextEdit' }, false]);
+  // macOS is asked nothing on the fake Mac, so the card says the identifier too
+  assert.deepEqual([card!.app, card!.once], [{ bundleId: 'com.apple.TextEdit', name: 'TextEdit (com.apple.TextEdit)' }, false]);
   page.send({ t: 'computerAnswer', sessionId: id, cardId: card!.id, answer });
   return result;
 }
@@ -128,7 +130,7 @@ test('the agent is given the tools of the Mac, at an address of its own', LIMIT,
   const beforeKey = url.slice(0, url.lastIndexOf('/') + 1);
   assert.equal(beforeKey, `http://127.0.0.1:${server.port}/computer/${id}/`);
   const { reply } = await post(url, 'tools/list');
-  assert.deepEqual(reply!.result.tools!.map((tool) => tool.name), ['open_app', 'look', 'click', 'type', 'press', 'scroll']);
+  assert.deepEqual(reply!.result.tools!.map((tool) => tool.name), ['open_app', 'look', 'click', 'set_value', 'type', 'press', 'scroll']);
   // with another key, or from a web page, or once they are off, there is nothing there
   assert.equal((await post(`${url}x`, 'tools/list')).status, 404);
   assert.equal((await post(url, 'tools/list', {}, { origin: `http://127.0.0.1:${server.port}` })).status, 404);
@@ -142,13 +144,15 @@ test('an app is opened once the user allows it, seen and clicked in', LIMIT, asy
   const opening = await openTextEdit(all, 'allow');
   assert.equal(opening.isError, undefined, JSON.stringify(opening.content));
   assert.deepEqual(opening.content.map((part) => part.mimeType ?? part.type), ['text', 'image/png']);
-  const brought = mac.actions().find((action) => action.tool === 'open');
-  assert.match(String(brought?.args), /com\.apple\.TextEdit/);
+  // started hidden, in the background
+  const brought = mac.actions().find((action) => action.tool === 'start');
+  assert.deepEqual(brought?.args, ['com.apple.TextEdit']);
 
-  // the window is at 100,100 and its picture half its size: the point is mapped back to the screen
+  // the point is in the pixels of the picture, and the app stays behind
   const clicked = await call('click', { x: 10, y: 10 });
   assert.equal(clicked.isError, undefined, JSON.stringify(clicked.content));
-  assert.deepEqual(mac.actions().flatMap((action) => (action.tool === 'click' ? [action.at] : [])), [{ x: 120, y: 120 }]);
+  const clicks = mac.actions().flatMap((action) => (action.tool === 'click' ? [action.args as Record<string, unknown>] : []));
+  assert.deepEqual(clicks.map(({ x, y, delivery_mode }) => [x, y, delivery_mode]), [[10, 10, 'background']]);
 
   assert.equal((await view(server, id, '', AbortSignal.timeout(30_000))).status, 401);
   const stop = new AbortController();
@@ -163,7 +167,7 @@ test('an app is opened once the user allows it, seen and clicked in', LIMIT, asy
     heard = Buffer.concat([heard, value]);
   }
   assert.ok(heard.includes(Buffer.from('89504e470d0a1a0a', 'hex')));
-  assert.equal((await state(page, id, { app: { name: 'TextEdit' } }, 0)).holder, id);
+  assert.equal((await state(page, id, { app: { bundleId: 'com.apple.TextEdit' } }, 0)).holder, id);
 });
 
 test('an app the user refuses is not opened', LIMIT, async (t) => {
@@ -178,7 +182,7 @@ test('a screen with a password field is not shown to the agent', LIMIT, async (t
   const all = await turnedOn(t);
   const { page, id, mac, call } = all;
   await openTextEdit(all, 'allow');
-  mac.screen({ secure: true });
+  mac.screen({ secure: true, front: { pid: 501, bundleId: 'com.apple.TextEdit', name: 'TextEdit' } });
   const from = page.messages.length;
   const look = await call('look');
   assert.equal(look.isError, true, JSON.stringify(look.content));

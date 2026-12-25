@@ -137,9 +137,6 @@ async fn what_the_server_cannot_do_yet_is_refused_out_loud() {
             json!({ "t": "simulatorInput", "sessionId": "s1", "input": { "kind": "text", "text": "a" } }),
             json!({ "t": "simulatorApp", "sessionId": "s1", "action": { "kind": "launch" } }),
             json!({ "t": "simulatorSettings", "sessionId": "s1", "action": { "kind": "erase" } }),
-            json!({ "t": "computerForget", "bundleId": "com.apple.Notes" }),
-            // "always" is not "allow": the card stays, unanswered
-            json!({ "t": "computerAnswer", "sessionId": "s1", "cardId": "c", "answer": "always" }),
         ];
         for message in messages {
             app.hear(&master, message.to_string());

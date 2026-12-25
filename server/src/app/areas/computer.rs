@@ -4,6 +4,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use bytes::Bytes;
 use futures_util::future::{LocalBoxFuture, ready};
 use futures_util::{FutureExt, StreamExt};
 use shared::types::{ClientMessage, ComputerApp, ComputerState, ComputerSupport, Hello, OwnMessage, PermissionMode, Secret, SessionInfo, SessionState};
@@ -294,6 +295,11 @@ impl sides::Computer for Web {
     fn handle(&self, session_id: String, body: String) -> LocalBoxFuture<'static, McpReply> {
         let caller = Caller { hub: self.hub.clone(), computers: self.computers.clone(), session_id };
         async move { handle_computer(&caller, &body, &caller.hub.version).await }.boxed_local()
+    }
+
+    fn icon(&self, session_id: String, bundle_id: String) -> LocalBoxFuture<'static, Option<Bytes>> {
+        let computers = self.computers.clone();
+        async move { computers.icon(&session_id, &bundle_id).await }.boxed_local()
     }
 
     fn watch(&self, session_id: &str, device_id: Option<&str>) -> Option<sides::Pictures> {

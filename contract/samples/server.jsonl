@@ -191,6 +191,8 @@
 {"t":"logEntry","entry":{"at":1800000000000,"level":"info","source":"toast","text":"Saved."}}
 {"t":"browser","machine":"machine1","sessionId":"11111111-2222-4333-8444-555555555555","lane":1,"browser":{"tabs":[{"id":"tab-1","url":"https://example.com/","title":"Example"}],"active":"tab-1","format":"desktop","size":{"width":1280,"height":720},"pointer":{"x":10,"y":20,"clicks":1},"typing":true}}
 {"t":"browser","sessionId":"11111111-2222-4333-8444-555555555555","lane":0,"browser":null}
+{"t":"computerApps","machine":"machine1","apps":[{"bundleId":"com.example.app","name":"Example"}]}
+{"t":"computerApps","apps":[]}
 {"t":"computer","machine":"machine1","sessionId":"11111111-2222-4333-8444-555555555555","computer":{"on":true,"phase":"waiting","app":{"bundleId":"com.example.app","name":"Example"},"card":{"id":"card-1","app":{"bundleId":"com.example.app","name":"Example"},"once":true,"reason":"new"},"holder":"11111111-2222-4333-8444-555555555555","hidden":"password","missing":["screen"],"host":"Atrium","failure":"The driver stopped."}}
 {"t":"computer","sessionId":"11111111-2222-4333-8444-555555555555","computer":null}
 {"t":"computer","sessionId":"11111111-2222-4333-8444-555555555555","computer":{"on":false,"phase":"off","app":null,"card":null,"holder":null,"hidden":null,"missing":[],"host":"Atrium"}}

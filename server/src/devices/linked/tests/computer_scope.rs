@@ -172,7 +172,7 @@ fn sees() -> Vec<(&'static str, &'static str)> {
     let redact = "hello claude preferences";
     let deny = "absence deviceScope push rootSuggestions setup forges terminals crew agents claudeUpdate claudeAccount accounts appUpdate notes note \
         noteMatches automata automatonLog automatonEvents triggers teams teamError keys triggerError agentRoles searchResults costs mods modCreated \
-        modEnv modStore logs logEntry devices machines machine places computer";
+        modEnv modStore logs logEntry devices machines machine places computer computerApps";
     [(send, "send"), (redact, "redact"), (deny, "deny")].into_iter().flat_map(|(list, decision)| list.split_whitespace().map(move |kind| (kind, decision))).collect()
 }
 
