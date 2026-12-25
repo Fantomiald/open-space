@@ -165,6 +165,8 @@ test('the sessions, their threads and the question of the usage limit', OFFLINE,
   await page.wait('session', { session: { id: S3, name: 'Delta' } });
   const from = page.send({ t: 'send', sessionId: S2, text: 'go on' });
   await page.wait('ev', { sessionId: S2, ev: { k: 'state', state: 'wait' } }, from);
+  // the slash commands are asked again of Claude Code as the server starts: its answer may come after all this
+  if (hello.commands.length) await page.wait('commands');
   await stop();
 
   type Stored = Record<string, unknown> & { id: string };
@@ -173,7 +175,7 @@ test('the sessions, their threads and the question of the usage limit', OFFLINE,
   const before = was<File>('sessions.json');
   isMode('sessions.json', '600');
   assert.equal(now.version, 1);
-  // the slash commands are asked again of Claude Code, here the stand-in, which has none
+  // Claude Code is here the stand-in, which has none
   assert.deepEqual(now.commands, []);
   assert.deepEqual(now.limitQuestions, before.limitQuestions);
   assert.deepEqual(now.sessions.map(({ id }) => id), [S1, S2, S3], 'the entry that is no session is dropped');
