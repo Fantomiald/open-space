@@ -478,19 +478,19 @@ fn image_rows(app: &Atrium, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
         _ => &named,
     };
     let mark = |id: &str| {
-        let dashed = |icon: El| el().size(24.0, 24.0).center().radius(12.0).border(1.5, c.line).border_dash(3.0, 3.0).child(icons::sized(icon, 14.0).color(c.text_secondary));
+        let plain = |icon: El| el().size(24.0, 24.0).center().radius(12.0).fill(c.tint_2).child(icons::sized(icon, 14.0).color(c.text_muted)).a11y_hidden();
         match id {
-            "off" => dashed(icons::off()),
-            "auto" => dashed(icons::image()),
+            "off" => plain(icons::off()),
+            "auto" => plain(icons::image()),
             cli => badge(cli, !status(app).contains_key(cli), 24.0, c),
         }
     };
     let open = app.agents.images;
     let said = format!("{}: {name}", words.who);
-    let body = row().key("agent-images").w(CONTROL).h(sizes::CONTROL).pl(4.0).pr(8.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
+    let body = row().key("agent-images").w(CONTROL).h(sizes::CONTROL).pl(4.0).pr(12.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
     let body = body.cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).child(mark(chosen));
-    let body = body.child(text(name.to_owned()).font(TITLE).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden());
-    let body = body.child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted));
+    let body = body.child(text(name.to_owned()).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden());
+    let body = body.child(icons::sized(icons::chevron_down(), sizes::ICON_SM).color(c.text_muted));
     let toggle = move |app: &mut Atrium, _: &mut Tx| app.agents.images = !open;
     let button = headless::Button::new(body).label(said).on_press(toggle).build().expanded(open);
 

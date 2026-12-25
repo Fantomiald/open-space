@@ -881,8 +881,14 @@ fn the_list_fits_every_width_the_settings_have() {
             let [x, y, w, h] = bench.rt.presented(&format!("account-{id}")).expect("a row").0;
             for part in ["title", "more", "usage"] {
                 let [px, py, pw, ph] = bench.rt.presented(&format!("account-{id}-{part}")).unwrap_or_else(|| panic!("{part}")).0;
-                assert!(pw > 20.0 && px >= x - 0.5 && px + pw <= x + w + 0.5 && py >= y - 0.5 && py + ph <= y + h + 0.5, "{part} of {id} at {width}");
+                assert!(pw > 20.0 && ph > 0.0 && px >= x - 0.5 && px + pw <= x + w + 0.5 && py >= y - 0.5 && py + ph <= y + h + 0.5, "{part} of {id} at {width}");
             }
+            let named = |text: &str| bench.rt.elements().into_iter().find(|one| one.text.as_deref() == Some(text)).expect(text).rect;
+            assert!(
+                named(["Main account", "An account with quite a long name of its own", "Cheap"][["main", "work", "deep"].iter().position(|one| *one == id).expect("one")])[2]
+                    > 30.0,
+                "the name of {id} at {width}"
+            );
             let end = |part: &str| bench.rt.presented(&format!("account-{id}-{part}")).map(|(rect, ..)| rect).expect("a part");
             let ([tx, ty, tw, _], [ux, uy, ..]) = (end("title"), end("usage"));
             assert!(tx + tw <= ux || uy > ty + 20.0, "the name of {id} over what it used at {width}");

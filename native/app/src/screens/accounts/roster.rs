@@ -118,7 +118,20 @@ pub fn list(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         text(said).font(sizes::SMALL.lh(18.0)).color(c.text_muted).wrap().w_full()
     });
     let body = col().w_full().gap(20.0).children(note).child(list);
-    look::group("accounts", Some(title), if phone { body.px(look::PHONE_SIDE) } else { body }, true, theme, phone)
+    look::group(
+        "accounts",
+        Some(title),
+        if phone {
+            body.px(look::PHONE_SIDE)
+        } else if alone {
+            body
+        } else {
+            body.mt(-8.0)
+        },
+        true,
+        theme,
+        phone,
+    )
 }
 
 fn head(columns: Columns, theme: &Theme) -> El {
@@ -165,6 +178,7 @@ fn line(app: &Atrium, order: &Order, relay: &str, entry: Entry, columns: Columns
         toggle.on_change(move |app: &mut Atrium, on, tx| relay::turn(app, &turned, on, tx)).build(theme)
     });
 
+    let menu = el().size(MENU, MENU).center().shrink_by(0.0).child(menu);
     let body = if columns.stacked() {
         let first = row().w_full().gap(12.0).items_center().child(rank).child(who).children(toggle).child(menu);
         let used = note.map(|note| row().w_full().child(note)).or_else(|| usage::windows(&used, None, theme));
@@ -177,7 +191,7 @@ fn line(app: &Atrium, order: &Order, relay: &str, entry: Entry, columns: Columns
         let relay = row().w(columns.relay()).shrink_by(0.0).justify_end().children(toggle);
         let first = row().w_full().gap(16.0).items_center().child(rank).child(who).child(used).child(relay).child(menu);
         let indent = columns.rank() + 16.0 + 48.0;
-        col().w_full().min_h(60.0).justify_center().py(8.0).child(first).children(under.map(|under| row().w_full().pl(indent).py(4.0).child(under)))
+        col().w_full().min_h(59.0).justify_center().py(8.0).child(first).children(under.map(|under| row().w_full().pl(indent).py(4.0).child(under)))
     };
 
     // a little outside what is written, under it
@@ -239,8 +253,9 @@ impl Carry {
 
 /// The name of a row and what follows it.
 pub fn title(name: &str, tags: Vec<El>, theme: &Theme) -> El {
-    let name = text(name.to_owned()).font(look::heavier(sizes::BODY, sizes::MEDIUM)).color(theme.colors.text).truncate().shrink().min_w(0.0);
-    row().w_full().gap(8.0).items_center().child(name).children(tags.into_iter().map(|tag| tag.shrink_by(0.0)))
+    let name = text(name.to_owned()).font(look::heavier(sizes::BODY, sizes::MEDIUM)).color(theme.colors.text).truncate().max_w_full();
+    // what does not fit beside the name goes under it: on the page it pushes the name out
+    row().w_full().flex_wrap().gaps(2.0, 8.0).items_center().child(name).children(tags.into_iter().map(|tag| tag.shrink_by(0.0)))
 }
 
 /// What is said under a name, on one line.
