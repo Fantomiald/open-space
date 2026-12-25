@@ -6,8 +6,9 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, utimesSync
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ServerMessage } from '../shared/protocol.ts';
-import { type Page, start, until } from './harness.ts';
+import { beforeStop, type Page, start, until } from './harness.ts';
 import { deadProxy, filesUnder, filled, NO_PROXY_SUPPORT, TEMPLATE, UNIT } from './office-data.ts';
+import { WINDOWS } from './stand-in.ts';
 
 // what the server makes without saying a mode gets the same one on every computer
 process.umask(0o022);
@@ -85,11 +86,17 @@ async function office(t: TestContext, damage: Record<string, string> = {}) {
     json: <T = Record<string, unknown>>(name: string) => JSON.parse(text(name)) as T,
     /** a file as it was given, parsed */
     was: <T = Record<string, unknown>>(name: string) => JSON.parse(given.get(name)!) as T,
-    mode: (name: string) => (statSync(at(name)).mode & 0o777).toString(8),
+    /** Fails unless the file has one of these modes; Windows has none. */
+    isMode: (name: string, ...wanted: string[]) => {
+      if (WINDOWS) return;
+      const found = (statSync(at(name)).mode & 0o777).toString(8);
+      assert.ok(wanted.includes(found), `${name} is ${found}, not ${wanted.join(' or ')}`);
+    },
     /** Waits for the file to hold `part`: a page is often told of a change before it is on disk. */
     written: (name: string, part: string) => until(`${name} to hold ${part}`, 10, () => existsSync(at(name)) && text(name).includes(part)),
     /** Stops the server as a computer shutting down does, and waits for it to be gone. */
     async stop() {
+      await beforeStop();
       const pid = server.pid();
       process.kill(pid, 'SIGTERM');
       await until('the server to stop', 15, () => {
@@ -111,7 +118,7 @@ const without = <T extends object>(value: T, ...keys: string[]) => Object.fromEn
 const byId = <T extends { id: string }>(list: T[], id: string) => list.find((each) => each.id === id)!;
 
 test('the folder keeps its files, and what nothing names any more goes', OFFLINE, async (t) => {
-  const { server, page, given, at, text, mode, written, stop } = await office(t);
+  const { server, page, given, at, text, isMode, written, stop } = await office(t);
   // the added account's folder is made ready as it is looked at
   await page.wait('accounts', { accounts: { 1: { loggedIn: true } } });
   const swept = [`attachments/${UNNAMED}`, 'uploads/fedcba9876543210', `logs/off/${OLD_THREAD}.jsonl`, 'browsers/stray-session'];
@@ -128,16 +135,16 @@ test('the folder keeps its files, and what nothing names any more goes', OFFLINE
   // what the server only reads is left byte for byte, its mode with it
   for (const name of ['account-keys.json', 'accounts/side/.credentials.json', 'agent-usage.json', 'apns.json', `attachments/${NAMED}`, 'browsers/_shared/open-space-sites.json', 'conversation-tags.json', `logs/${S1}.jsonl`, `logs/off/${THREAD}.jsonl`, 'mcp-key', 'mobile-updates/readme.txt', 'mods-trashed.json', 'mods/notes/.store/list.json', 'mods/notes/data/count.json', 'mods/notes/index.html', 'mods/notes/mod.json', 'mods/spare/index.html', 'mods/spare/mod.json', 'push-vapid.json', 'secret', 'settings.json', 'settings.json.corrupt-1700000000000', 'sounds/error.wav', 'trusted-folders.json', 'uploads/0123456789abcdef/notes.txt', 'vault-keys.json', 'worker-models.json', 'worker-options.json']) {
     assert.equal(text(name), given.get(name), name);
-    assert.equal(mode(name), '644', name);
+    isMode(name, '644');
   }
   // what a start rewrites is left private
-  for (const name of ['accounts/side/.claude.json', 'agents.json', 'crew.json', 'mods-env.json', 'sessions.json', 'teams.json', 'trigger-keys.json']) assert.equal(mode(name), '600', name);
-  assert.equal(mode('bin/os-secret'), '755');
-  if (existsSync(at(FILTER))) assert.equal(mode(FILTER), '644');
+  for (const name of ['accounts/side/.claude.json', 'agents.json', 'crew.json', 'mods-env.json', 'sessions.json', 'teams.json', 'trigger-keys.json']) isMode(name, '600');
+  isMode('bin/os-secret', '755');
+  if (existsSync(at(FILTER))) isMode(FILTER, '644');
 });
 
 test('the sessions, their threads and the question of the usage limit', OFFLINE, async (t) => {
-  const { server, page, hello, given, text, json, was, mode, stop } = await office(t);
+  const { server, page, hello, given, text, json, was, isMode, stop } = await office(t);
   assert.deepEqual(hello.sessions.map(({ name, state, permissionMode, tags, turns, account, resumable }) => ({ name, state, permissionMode, tags, turns, account, resumable })), [
     { name: 'Alpha', state: 'wait', permissionMode: 'plan', tags: ['billing'], turns: 3, account: undefined, resumable: true },
     // it was at work when the server went, and its entry is from before permission modes and lists of tags
@@ -164,7 +171,7 @@ test('the sessions, their threads and the question of the usage limit', OFFLINE,
   type File = { version: number; sessions: Stored[]; commands: unknown; limitQuestions: unknown };
   const now = json<File>('sessions.json');
   const before = was<File>('sessions.json');
-  assert.equal(mode('sessions.json'), '600');
+  isMode('sessions.json', '600');
   assert.equal(now.version, 1);
   // the slash commands are asked again of Claude Code, here the stand-in, which has none
   assert.deepEqual(now.commands, []);
@@ -191,7 +198,7 @@ test('the sessions, their threads and the question of the usage limit', OFFLINE,
 });
 
 test('the tags of past conversations, and the folders trusted', OFFLINE, async (t) => {
-  const { server, page, json, mode, written, stop } = await office(t);
+  const { server, page, json, isMode, written, stop } = await office(t);
   const roots = realpathSync(server.roots);
   const found = await ask(page, { t: 'conversations', cwd: server.work }, 'conversations');
   assert.deepEqual(found.conversations.map(({ id, title, tags }) => ({ id, title, tags })), [{ id: THREAD, title: 'The export of last month', tags: ['billing', 'old'] }]);
@@ -208,16 +215,16 @@ test('the tags of past conversations, and the folders trusted', OFFLINE, async (
   await stop();
 
   assert.deepEqual(json('conversation-tags.json'), { conversations: { [THREAD]: { tags: ['billing', 'archived'], title: 'The export of last month' } } });
-  assert.equal(mode('conversation-tags.json'), '600');
+  isMode('conversation-tags.json', '600');
   // today's server drops what it does not know of this file; keeping it is as good
   const { extra, ...trusted } = json('trusted-folders.json');
   assert.deepEqual(trusted, { folders: [path.join(roots, 'trusted'), path.join(roots, 'untrusted')] });
   assert.ok(extra === undefined || extra === true);
-  assert.equal(mode('trusted-folders.json'), '600');
+  isMode('trusted-folders.json', '600');
 });
 
 test('the settings, with the one agent of an older file', OFFLINE, async (t) => {
-  const { server, page, hello, json, was, mode, written, stop } = await office(t);
+  const { server, page, hello, json, was, isMode, written, stop } = await office(t);
   const { threadFont, model, agentNote, savedTags, favoriteNotes, maxLive, language, notifications, agents: told } = hello.preferences;
   const before = was('settings.json');
   assert.deepEqual({ threadFont, model, agentNote, savedTags, favoriteNotes, maxLive, language, notifications },
@@ -236,11 +243,11 @@ test('the settings, with the one agent of an older file', OFFLINE, async (t) => 
     favoriteNotes: ['Ideas.md'], maxLive: 7, language: 'en', notifications: false, autoTag: false, roots: [server.roots], defaultFolder: server.work, agents,
   });
   for (const dropped of ['aSettingOfTheFuture', 'customName', 'customCommand', 'customWorker', 'customModel']) assert.ok(!(dropped in now), dropped);
-  assert.equal(mode('settings.json'), '600');
+  isMode('settings.json', '600');
 });
 
 test('the crew and the agents, with the agent a crew member of an older file was', OFFLINE, async (t) => {
-  const { page, hello, json, mode, written, stop } = await office(t);
+  const { page, hello, json, isMode, written, stop } = await office(t);
   assert.deepEqual(hello.crew, [{ name: 'Sam', self: true }]);
   const { agents } = await page.wait('agents');
   const own = agents.filter((agent) => !agent.preset || agent.modified);
@@ -261,14 +268,14 @@ test('the crew and the agents, with the agent a crew member of an older file was
   const robin = file.agents.find((agent) => agent.name === 'Robin')!;
   assert.match(robin.id, /^[0-9a-f]{12}$/);
   assert.deepEqual(file, { agents: [writer, { id: 'developer', name: 'Developer', role: 'Developer', prompt: 'Build it.', model: '', effort: '', skills: [] }, { id: robin.id, name: 'Robin', role: 'Reviewer', prompt: 'Read the diff.', model: '', effort: '', skills: [] }] });
-  assert.equal(mode('agents.json'), '600');
+  isMode('agents.json', '600');
   // the member keeps what the server does not know of it; the file's own unknown fields go
   assert.deepEqual(json('crew.json'), { members: [{ name: 'Sam', self: true, look: 'kept as it is' }, { name: 'Robin' }] });
-  assert.equal(mode('crew.json'), '600');
+  isMode('crew.json', '600');
 });
 
 test('the triggers, their keys and the access of another program', OFFLINE, async (t) => {
-  const { server, page, text, json, mode, written, stop } = await office(t);
+  const { server, page, text, json, isMode, written, stop } = await office(t);
   const { state } = await page.wait('triggers');
   assert.deepEqual(state.triggers.map(({ id, name, token }) => ({ id, name, token })), [
     { id: 'trig0001', name: 'Morning check', token: 'made-up-token-of-the-morning-check-0001' },
@@ -306,17 +313,17 @@ test('the triggers, their keys and the access of another program', OFFLINE, asyn
   assert.deepEqual(saved.history.trig0002.map(({ input }) => input.name), ['On every push']);
   assert.equal(saved.deleted.length, 1);
   assert.partialDeepStrictEqual(saved.runs[0], { id: 'frun0001', outcome: 'started', sessionId: S3, end: 'succeeded', told: true });
-  assert.equal(mode('triggers.json'), '600');
+  isMode('triggers.json', '600');
   assert.deepEqual(json('trigger-keys.json'), { trig0002: { DEPLOY_TOKEN: 'made-up-deploy-token', SECOND_TOKEN: 'made-up-second-token' } });
-  assert.equal(mode('trigger-keys.json'), '600');
+  isMode('trigger-keys.json', '600');
   const key = text('mcp-key');
   assert.match(key, /^[\w-]{43}\n$/);
   assert.ok(renewed.state.externalMcp?.endsWith(`/${key.trim()}`));
-  assert.equal(mode('mcp-key'), '600');
+  isMode('mcp-key', '600');
 });
 
 test('the bots, their tokens never told to a page', OFFLINE, async (t) => {
-  const { page, asked, text, json, was, mode, stop } = await office(t);
+  const { page, asked, text, json, was, isMode, stop } = await office(t);
   const { state } = await page.wait('triggers');
   assert.deepEqual(state.messengers.map(({ id, name, username, linked, allSessions, model }) => ({ id, name, username, linked, allSessions, model })), [
     { id: 'bot00001', name: 'Phone bot', username: 'made_up_bot', linked: true, allSessions: true, model: '' },
@@ -341,11 +348,11 @@ test('the bots, their tokens never told to a page', OFFLINE, async (t) => {
   assert.notEqual(now[1].linkCode, 'old-code');
   assert.deepEqual(now[1], { ...before[1], linkCode: now[1].linkCode, linkCodeAt: now[1].linkCodeAt });
   assert.equal(typeof now[1].linkCodeAt, 'number');
-  assert.equal(mode('messengers.json'), '600');
+  isMode('messengers.json', '600');
 });
 
 test('the pipelines and their runs', OFFLINE, async (t) => {
-  const { page, json, was, mode, written, stop } = await office(t);
+  const { page, json, was, isMode, written, stop } = await office(t);
   const { state } = await page.wait('teams');
   assert.deepEqual(state.teams.map(({ name, note, members }) => ({ name, note, members: members.map((member) => member.name) })), [{ name: 'Build', note: 'Build then review', members: ['Dee', 'Kit'] }]);
   // the agent that was at work when the server stopped is told as interrupted
@@ -372,11 +379,11 @@ test('the pipelines and their runs', OFFLINE, async (t) => {
     feed: [first.feed[0], { ...saved.runs[0].feed[1], kind: 'interrupted', members: ['m1'], id: 2 }],
   });
   assert.deepEqual(saved.runs[1], { ...second, teamName: 'Footer' });
-  assert.equal(mode('teams.json'), '600');
+  isMode('teams.json', '600');
 });
 
 test('the linked devices and what their notifications need', OFFLINE, async (t) => {
-  const { page, given, text, json, was, mode, stop } = await office(t);
+  const { page, given, text, json, was, isMode, stop } = await office(t);
   const { state } = await page.wait('devices');
   assert.deepEqual(state.devices.map(({ id, name, kind, via, notifications }) => ({ id, name, kind, via, notifications })), [
     { id: 'phone0000001', name: "Sam's phone", kind: 'mobile', via: 'tailscale', notifications: true },
@@ -391,12 +398,12 @@ test('the linked devices and what their notifications need', OFFLINE, async (t) 
   const [phone, laptop] = was<{ devices: object[] }>('devices.json').devices;
   // a device keeps what the server does not know of it; the file's own unknown fields go
   assert.deepEqual(json('devices.json'), { devices: [{ ...phone, name: 'Pocket' }, { ...laptop, via: 'tailscale' }] });
-  assert.equal(mode('devices.json'), '600');
+  isMode('devices.json', '600');
   for (const name of ['push-vapid.json', 'apns.json']) assert.equal(text(name), given.get(name), name);
 });
 
 test('the linked machine and what lets this computer in', OFFLINE, async (t) => {
-  const { page, hello, json, was, mode, stop } = await office(t);
+  const { page, hello, json, was, isMode, stop } = await office(t);
   // one machine at most: the others, and an address that is no machine's, are left out
   assert.deepEqual(hello.machines?.map(({ id, name, address }) => ({ id, name, address })), [{ id: 'box00001', name: 'Build box', address: 'https://made-up-box.invalid.ts.net' }]);
   assert.notEqual(hello.machines?.[0].state, 'revoked', 'its cookie and key were read');
@@ -412,11 +419,11 @@ test('the linked machine and what lets this computer in', OFFLINE, async (t) => 
   const { extra, ...machine } = saved.machines[0];
   assert.deepEqual({ ...saved, machines: [machine, ...saved.machines.slice(1)] }, { machines: [{ ...without(box, 'extra'), name: 'Workshop' }] });
   assert.ok(extra === undefined || extra === 1);
-  assert.equal(mode('machines.json'), '600');
+  isMode('machines.json', '600');
 });
 
 test('the accounts and their keys', OFFLINE, async (t) => {
-  const { server, page, json, was, at, mode, written, stop } = await office(t);
+  const { server, page, json, was, at, isMode, written, stop } = await office(t);
   const { accounts } = await page.wait('accounts');
   assert.deepEqual(accounts.map(({ id, name, color, pinnedEmail, spent }) => ({ id, name, color, pinnedEmail, spent })), [
     { id: '', name: 'Work', color: 'orange', pinnedEmail: undefined, spent: undefined },
@@ -445,17 +452,17 @@ test('the accounts and their keys', OFFLINE, async (t) => {
     colors: { side: 'teal', '': 'orange' },
   });
   // unlike the other files, today's server leaves this one readable by the computer's other users
-  assert.ok(READABLE_OR_PRIVATE.includes(mode('accounts.json')), mode('accounts.json'));
+  isMode('accounts.json', ...READABLE_OR_PRIVATE);
   assert.deepEqual(json('account-keys.json'), { router: { API_KEY: 'made-up-new-router-key' } });
-  assert.equal(mode('account-keys.json'), '600');
+  isMode('account-keys.json', '600');
   // an added account's own folder: who is signed in there stays, the user's MCP servers follow, the rest is linked
   assert.deepEqual(json('accounts/side/.claude.json'), { oauthAccount: { emailAddress: 'dev@example.com' }, mcpServers: { madeUp: { command: 'true' } }, ownThing: true });
-  assert.equal(mode('accounts/side/.claude.json'), '600');
+  isMode('accounts/side/.claude.json', '600');
   assert.equal(realpathSync(at('accounts/side/CLAUDE.md')), realpathSync(path.join(server.home, '.claude', 'CLAUDE.md')));
 });
 
 test('the mods, their variables and what their pages saved', OFFLINE, async (t) => {
-  const { server, page, hello, given, text, json, was, mode, written, stop } = await office(t);
+  const { server, page, hello, given, text, json, was, isMode, written, stop } = await office(t);
   assert.deepEqual(hello.mods?.map(({ id, name, description, envSet, unread }) => ({ id, name, description, envSet, unread })), [
     { id: 'notes', name: 'Notes', description: 'A list of things', envSet: ['NOTES_KEY'], unread: true },
     { id: 'spare', name: 'Spare', description: '', envSet: ['SPARE_KEY'], unread: false },
@@ -479,25 +486,25 @@ test('the mods, their variables and what their pages saved', OFFLINE, async (t) 
   await stop();
 
   assert.deepEqual(json('mods/notes/mod.json'), { ...was('mods/notes/mod.json'), name: 'Lists', description: 'Two lists', refresh: 0, refreshTrigger: null });
-  assert.ok(READABLE_OR_PRIVATE.includes(mode('mods/notes/mod.json')), mode('mods/notes/mod.json'));
+  isMode('mods/notes/mod.json', ...READABLE_OR_PRIVATE);
   // a variable left empty keeps its value; those of a mod that is neither there nor in the Trash are forgotten
   // those of a mod in the Trash stay, for it may be put back
   assert.deepEqual(json('mods-env.json'), { notes: { NOTES_KEY: 'made-up-notes-key', SECOND_KEY: 'made-up-second-key' }, oldmod: { OLD_KEY: 'made-up-old-key' }, spare: { SPARE_KEY: 'made-up-spare-key' } });
-  assert.equal(mode('mods-env.json'), '600');
+  isMode('mods-env.json', '600');
   assert.deepEqual(json('mods/notes/.store/done.json'), ['stamps']);
   assert.equal(text('mods/notes/.store/list.json'), given.get('mods/notes/.store/list.json'));
   const seen = json<Record<string, number>>('mods-seen.json');
   assert.deepEqual(Object.keys(seen), ['notes']);
   assert.ok(seen.notes > 1);
-  assert.ok(READABLE_OR_PRIVATE.includes(mode('mods-seen.json')), mode('mods-seen.json'));
+  isMode('mods-seen.json', ...READABLE_OR_PRIVATE);
   const spare = path.join(server.home, '.Trash', 'spare');
   assert.deepEqual(json('mods-trashed.json'), { ...was('mods-trashed.json'), spare: { name: 'Spare', path: spare } });
-  assert.ok(READABLE_OR_PRIVATE.includes(mode('mods-trashed.json')), mode('mods-trashed.json'));
+  isMode('mods-trashed.json', ...READABLE_OR_PRIVATE);
   assert.ok(existsSync(path.join(spare, 'mod.json')));
 });
 
 test('what was spent, what the agents offer, and when the user was last there', OFFLINE, async (t) => {
-  const { server, page, hello, project, json, was, mode, written, stop } = await office(t);
+  const { server, page, hello, project, json, was, isMode, written, stop } = await office(t);
   type Away = { activeAt: number; absence: { from: number; to: number } };
   const before = was<Away>('absence.json');
   assert.deepEqual([hello.activeAt, hello.absence], [before.activeAt, before.absence]);
@@ -529,24 +536,24 @@ test('what was spent, what the agents offer, and when the user was last there', 
   const [cached] = Object.entries(was<Cache>('usage-cache.json').files);
   assert.deepEqual(cache.files[cached[0]], cached[1]);
   assert.equal(Object.keys(cache.files).filter((file) => file.endsWith(`${S1}.jsonl`)).length, 1);
-  assert.equal(mode('usage-cache.json'), '600');
+  isMode('usage-cache.json', '600');
   const away = json<Away>('absence.json');
   assert.deepEqual(away.absence, back.absence);
   assert.ok(away.activeAt > before.activeAt);
-  assert.equal(mode('absence.json'), '600');
+  isMode('absence.json', '600');
   type Models = Record<string, { id: string }[]>;
   const models = json<Models>('worker-models.json');
   assert.deepEqual(models.custom.map((model) => model.id), ['fake-small', 'fake-large']);
   assert.deepEqual(Object.keys(models), ['custom'], 'the models of an agent this computer has not are forgotten');
-  assert.equal(mode('worker-models.json'), '600');
+  isMode('worker-models.json', '600');
   assert.ok(json<Record<string, unknown[]>>('worker-options.json').custom.length > 0);
-  assert.equal(mode('worker-options.json'), '600');
+  isMode('worker-options.json', '600');
   const [kept] = was<{ buckets: object[] }>('agent-usage.json').buckets;
   const { buckets } = json<{ buckets: { provider: string; turns: number }[] }>('agent-usage.json');
   // the bucket past 90 days is dropped, the turn just made is added
   assert.deepEqual(buckets[0], kept);
   assert.deepEqual(buckets.slice(1).map(({ provider, turns }) => [provider, turns]), [['custom', 1]]);
-  assert.equal(mode('agent-usage.json'), '600');
+  isMode('agent-usage.json', '600');
 });
 
 test('a file that cannot be read is moved aside, left as it is, or for the pipelines written over', OFFLINE, async (t) => {
@@ -554,7 +561,7 @@ test('a file that cannot be read is moved aside, left as it is, or for the pipel
   const moved = ['devices.json', 'machines.json', 'messengers.json', 'sessions.json', 'settings.json'];
   const left = ['accounts.json', 'agents.json', 'conversation-tags.json', 'crew.json', 'mcp-key', 'trigger-keys.json', 'triggers.json'];
   const damage = { ...Object.fromEntries([...moved, ...left, 'teams.json'].map((name) => [name, garbage])), secret: 'too short\n' };
-  const { server, page, hello, text, json, mode, stop } = await office(t, damage);
+  const { server, page, hello, text, json, isMode, stop } = await office(t, damage);
   assert.deepEqual([hello.sessions, hello.crew, hello.machines, hello.onboarded], [[], [], [], false]);
   const { state } = await page.wait('triggers');
   assert.deepEqual([state.triggers, state.messengers, state.keys, state.externalMcp], [[], [], {}, null]);
@@ -573,12 +580,13 @@ test('a file that cannot be read is moved aside, left as it is, or for the pipel
     const aside = SET_ASIDE.has(name) && files.find((file) => file.startsWith(`${name}.corrupt-`));
     assert.equal(text(aside || name), garbage, aside || name);
   }
-  // today's loss: no copy of the pipelines' file is kept, the stop writes an empty one over it; a copy kept is whole
-  assert.deepEqual(json('teams.json'), { teams: [], runs: [] });
+  // today's loss: no copy of the pipelines' file is kept, the stop writes an empty one over it; a copy kept is whole.
+  // Windows kills the server: nothing is written at its stop
+  if (!WINDOWS) assert.deepEqual(json('teams.json'), { teams: [], runs: [] });
   for (const copy of files.filter((file) => file.startsWith('teams.json.'))) assert.equal(text(copy), garbage, copy);
   // a secret that is none is made anew
   assert.match(text('secret'), /^[\w-]{43}\n$/);
   assert.ok(server.cookie.endsWith(`=${text('secret').trim()}`));
   // today's server writes over the old file, whose mode it keeps
-  assert.ok(READABLE_OR_PRIVATE.includes(mode('secret')), mode('secret'));
+  isMode('secret', ...READABLE_OR_PRIVATE);
 });

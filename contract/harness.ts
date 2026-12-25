@@ -2,14 +2,16 @@
 // same tests judge any server. ATRIUM_SERVER_CMD: the command to run instead of the program `npm run contract` builds.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { until } from '../scripts/bench/chrome.ts';
 import { freePort } from '../scripts/bench/server.ts';
 import { throwaway } from '../scripts/bench/throwaway.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
+import { claudeBin, systemPath, WINDOWS } from './stand-in.ts';
 
 export { until };
 
@@ -29,7 +31,9 @@ export function stable(value: unknown, replaced: Record<string, string> = {}): u
   // the longest first: a folder's real path holds the other one (/private/var, /var)
   const pairs = Object.entries(replaced).sort(([a], [b]) => b.length - a.length);
   const named = (id: string) => ids.get(id) ?? ids.set(id, `<id${ids.size + 1}>`).get(id)!;
-  const text = (from: string) => pairs.reduce((done, [volatile, name]) => done.replaceAll(volatile, name), from).replace(DATE, '<time>').replace(ID, named);
+  // a path under a replaced folder is written the Unix way, whatever the system
+  const slashed = (from: string) => (WINDOWS ? from.replace(/<root>[^\s"']*/g, (under) => under.replaceAll('\\', '/')) : from);
+  const text = (from: string) => slashed(pairs.reduce((done, [volatile, name]) => done.replaceAll(volatile, name), from)).replace(DATE, '<time>').replace(ID, named);
   const walk = (item: unknown, key: string): unknown => {
     if (typeof item === 'string') return text(item);
     if (typeof item === 'number') {
@@ -114,6 +118,11 @@ export interface Options {
 
 export type Server = Awaited<ReturnType<typeof start>>;
 
+// longer than the server waits before it writes sessions.json
+const SAVED_MS = 6000;
+/** Windows cannot ask a program to end, only kill it: what the server writes a moment later is given that moment first. */
+export const beforeStop = (signal: NodeJS.Signals = 'SIGTERM') => (WINDOWS && signal !== 'SIGKILL' ? sleep(SAVED_MS) : undefined);
+
 /** A server on folders and ports of its own, stopped and removed when the test `t` ends. */
 export async function start(t: Pick<TestContext, 'after'>, { command = COMMAND, env = {}, prepare }: Options = {}) {
   const root = mkdtempSync(path.join(here.root, 'server-'));
@@ -127,15 +136,20 @@ export async function start(t: Pick<TestContext, 'after'>, { command = COMMAND, 
   // the Mac's apps are never the real ones
   const fakeMac = path.join(PROJECT, 'server', 'fixtures', 'fake-computer.mjs');
   // nothing of the caller's environment, so nothing of theirs is read, and Claude Code is the stand-in
-  const environment = {
-    PATH: [path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
-    HOME: home, USERPROFILE: home, TMPDIR: tmp, TEMP: tmp, TMP: tmp, SystemRoot: process.env.SystemRoot,
+  const environment: NodeJS.ProcessEnv = {
+    PATH: systemPath(),
+    HOME: home, USERPROFILE: home, TMPDIR: tmp, TEMP: tmp, TMP: tmp, SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT,
     PORT: String(port), OFFICE_HOOKS_PORT: String(hooksPort), OFFICE_MODS_PORT: String(modsPort),
     OFFICE_DIR: office, OFFICE_ROOTS: roots,
     CLAUDE_BIN: path.join(import.meta.dirname, 'fake-claude.ts'),
     OFFICE_COMPUTER_DRIVER: fakeMac, OFFICE_COMPUTER_WATCH: fakeMac,
     ...env,
   };
+  // the stand-ins as Windows runs them
+  if (WINDOWS) {
+    environment.CLAUDE_BIN = claudeBin(environment.CLAUDE_BIN!, root);
+    if (environment.OFFICE_TAILSCALE) environment.OFFICE_TAILSCALE = environment.OFFICE_TAILSCALE.replace(/\.ts$/, '.cmd');
+  }
 
   let child: ChildProcess | undefined;
   let printed = '';
@@ -152,7 +166,8 @@ export async function start(t: Pick<TestContext, 'after'>, { command = COMMAND, 
     let ended: string | undefined;
     const options = { cwd: PROJECT, env: environment, stdio: ['ignore', 'pipe', 'pipe'] } satisfies Parameters<typeof spawn>[2];
     // exec: the shell becomes the server, so that a signal reaches the server itself
-    child = process.platform === 'win32' ? here.run(command, [], { ...options, shell: true }) : here.run('/bin/sh', ['-c', `exec ${command}`], options);
+    // Windows has no exec: a program named alone is started itself, so that it is the one signalled
+    child = WINDOWS ? here.run(command, [], { ...options, shell: !existsSync(command) && !existsSync(`${command}.exe`) }) : here.run('/bin/sh', ['-c', `exec ${command}`], options);
     const hear = (chunk: Buffer) => { printed = `${printed}${chunk.toString()}`.slice(-10_000); };
     child.stdout!.on('data', hear);
     child.stderr!.on('data', hear);
@@ -181,6 +196,7 @@ export async function start(t: Pick<TestContext, 'after'>, { command = COMMAND, 
     },
     /** Stops the server with `signal` and starts it again on the same folders and ports. The cookie stays. */
     async restart(signal: NodeJS.Signals = 'SIGTERM') {
+      await beforeStop(signal);
       await here.stop(child!, signal);
       await launch();
     },

@@ -9,6 +9,7 @@ import type { ModInfo } from '../shared/mods.ts';
 import { DEFAULT_TRIGGER } from '../shared/triggers.ts';
 import { start, until } from './harness.ts';
 import { ask, head, keysOf, session, SPY } from './requests.ts';
+import { WINDOWS } from './stand-in.ts';
 
 const LIMIT = { timeout: 90_000 };
 const PROJECT = path.dirname(import.meta.dirname);
@@ -99,7 +100,8 @@ test('a file sent from the page is kept once under its own name, and served back
   assert.deepEqual(kept, { id: `${sha256('one two').slice(0, 16)}/my notes.txt`, size: 7 });
   const file = path.join(server.office, 'uploads', kept.id);
   assert.equal(readFileSync(file, 'utf8'), 'one two');
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  // Windows has no modes
+  if (!WINDOWS) assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.deepEqual(await upload('my notes.txt', 'one two'), kept);
 
   for (const [name, type, more] of [

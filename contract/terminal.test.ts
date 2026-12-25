@@ -5,6 +5,8 @@ import type { TerminalTab } from '../shared/terminal.ts';
 import { type Page, start, until } from './harness.ts';
 
 const LIMIT = { timeout: 90_000 };
+/** for the tests that type into the shell and read its lines */
+const POSIX = { ...LIMIT, skip: process.platform === 'win32' && 'types the commands of a POSIX shell: the server has its own tests of a Windows one (server/src/terminal/pty.rs)' };
 /** the tabs a session may have at once */
 const MOST_TABS = 8;
 
@@ -61,7 +63,7 @@ test('a new page is told there is a terminal and no tab yet', LIMIT, async (t) =
   assert.deepEqual([told.available, told.tabs], [true, []]);
 });
 
-test('a tab runs the shell in the session’s folder and takes what is typed', LIMIT, async (t) => {
+test('a tab runs the shell in the session’s folder and takes what is typed', POSIX, async (t) => {
   const { server, page, id } = await opened(t);
   const from = page.messages.length;
   const terminalId = await tab(page, id);
@@ -72,7 +74,7 @@ test('a tab runs the shell in the session’s folder and takes what is typed', L
   assert.equal(server.stable(folder), '<root>/work/app');
 });
 
-test('a resized tab tells its shell the new size', LIMIT, async (t) => {
+test('a resized tab tells its shell the new size', POSIX, async (t) => {
   const { page, id } = await opened(t);
   const terminalId = await tab(page, id);
   await run(page, terminalId, 'stty size', /24 80\r$/m);
@@ -80,7 +82,7 @@ test('a resized tab tells its shell the new size', LIMIT, async (t) => {
   await run(page, terminalId, 'stty size', /30 100\r$/m);
 });
 
-test('a page that attaches later gets what was written, then what follows, until it detaches', LIMIT, async (t) => {
+test('a page that attaches later gets what was written, then what follows, until it detaches', POSIX, async (t) => {
   const { server, page, id } = await opened(t);
   const terminalId = await tab(page, id);
   await run(page, terminalId, 'echo $((6*7))', /42\r$/m);
@@ -100,7 +102,7 @@ test('a page that attaches later gets what was written, then what follows, until
   assert.equal(written(page, terminalId, deaf), '');
 });
 
-test('a shell that ends leaves its tab with its exit code', LIMIT, async (t) => {
+test('a shell that ends leaves its tab with its exit code', POSIX, async (t) => {
   const { page, id } = await opened(t);
   const terminalId = await tab(page, id);
   const from = page.send({ t: 'terminalInput', terminalId, data: 'exit 7\n' });
@@ -108,7 +110,7 @@ test('a shell that ends leaves its tab with its exit code', LIMIT, async (t) => 
   assert.deepEqual([ended.id, ended.exitCode], [terminalId, 7]);
 });
 
-test('a closed tab is gone and its shell is stopped', LIMIT, async (t) => {
+test('a closed tab is gone and its shell is stopped', POSIX, async (t) => {
   const { page, id } = await opened(t);
   const terminalId = await tab(page, id);
   const pid = Number((await run(page, terminalId, 'echo pid=$$', /pid=(\d+)\r$/m))[1]);

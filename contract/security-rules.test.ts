@@ -58,7 +58,7 @@ async function recorder(t: TestContext) {
 
 /** The server's command, its error output kept in a file: the harness reads the other for the link. */
 function keptErrors(file: string) {
-  return `${COMMAND} 2>'${file}'`;
+  return `${COMMAND} 2>"${file}"`;
 }
 
 async function logs(page: Page) {
@@ -69,7 +69,7 @@ async function logs(page: Page) {
 const TOKEN = `123456789:${'made-up-bot-token-'.repeat(2)}x`;
 const SAVED = 'made-up-saved-key-value-0987654321';
 
-test('it reaches no address until a bot is added, then Telegram alone, and no key is said on the way', { ...LIMIT, skip: process.platform === 'win32' && 'the command is run by sh' }, async (t) => {
+test('it reaches no address until a bot is added, then Telegram alone, and no key is said on the way', LIMIT, async (t) => {
   const proxy = await recorder(t);
   const folder = mkdtempSync(path.join(tmpdir(), 'atrium-errors-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));

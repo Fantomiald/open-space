@@ -7,7 +7,8 @@ import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { seed } from '../scripts/bench/seed.ts';
-import { COMMAND, type Page, start, until } from './harness.ts';
+import { signalTree } from '../scripts/process-tree.ts';
+import { beforeStop, COMMAND, type Page, start, until } from './harness.ts';
 import { deadProxy, filesUnder, filled, NO_PROXY_SUPPORT, TEMPLATE } from './office-data.ts';
 
 process.umask(0o022);
@@ -16,9 +17,10 @@ const OLD = process.env.ATRIUM_OLD_SERVER_CMD ?? '';
 const NEW = COMMAND;
 // the harness starts one command: this one runs whichever server the file beside the data folder names
 // what it says goes to a file there too
-const EITHER = `sh -c 'exec $(cat "$OFFICE_DIR/../server") 2>>"$OFFICE_DIR/../said"'`;
+// Windows has no sh to read it with: the server under test is started, and nothing goes to another one there
+const EITHER = process.platform === 'win32' ? `"${COMMAND}" 2>>"%OFFICE_DIR%\\..\\said"` : `sh -c 'exec $(cat "$OFFICE_DIR/../server") 2>>"$OFFICE_DIR/../said"'`;
 const NO_PROXY = NO_PROXY_SUPPORT && 'needs a Node that takes a proxy';
-const BOTH = { timeout: 300_000, skip: (!OLD && 'needs ATRIUM_OLD_SERVER_CMD, the server to go to and come back from') || NO_PROXY };
+const BOTH = { timeout: 300_000, skip: (process.platform === 'win32' && 'changes the command between two starts, which sh does') || (!OLD && 'needs ATRIUM_OLD_SERVER_CMD, the server to go to and come back from') || NO_PROXY };
 const ALONE = { timeout: 90_000, skip: NO_PROXY };
 const PROJECT = path.dirname(import.meta.dirname);
 const LARGE = 2300;
@@ -86,8 +88,11 @@ async function folder(t: TestContext, count = 0, damage: Record<string, string> 
     at: (name: string) => path.join(server.office, name),
     /** Stops the server, and waits for it to be gone: what it wrote is all there. */
     async stop(signal: NodeJS.Signals = 'SIGTERM') {
+      await beforeStop(signal);
       const pid = server.pid();
-      process.kill(pid, signal);
+      // Windows: the pid is cmd's, the server is its child
+      if (process.platform === 'win32') signalTree(pid, signal);
+      else process.kill(pid, signal);
       await until('the server to stop', 30, () => {
         try { process.kill(pid, 0); return false; } catch { return true; }
       });

@@ -10,6 +10,7 @@ import type { OfficeEvent, ServerMessage } from '../shared/protocol.ts';
 import { DEFAULT_LEAD, DEFAULT_TEAM, type TeamInput, type TeamMember, type TeamRun, type TeamsState } from '../shared/teams.ts';
 import { DEFAULT_TRIGGER, type TriggerInput, type TriggerRun, type TriggersState } from '../shared/triggers.ts';
 import { type Options, type Page, type Server, start, until } from './harness.ts';
+import { WINDOWS } from './stand-in.ts';
 
 const LIMIT = { timeout: 180_000 };
 const KEY = 'made up/key+value=4242';
@@ -25,6 +26,15 @@ import { appendFileSync } from 'node:fs';
 appendFileSync(process.env.HOME + '/claude-args.jsonl', JSON.stringify(process.argv.slice(2)) + '\\n');
 await import(${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, 'fake-claude.ts')).href)});
 `, { mode: 0o755 });
+
+let scripts = 0;
+/** The script `unix`. Windows runs a trigger's and a pipeline's script with cmd: there `js`, run by node, does the same. */
+function shell(unix: string, js: string) {
+  if (!WINDOWS) return unix;
+  const file = path.join(stand.root, `script-${++scripts}.cjs`);
+  writeFileSync(file, js);
+  return `node "${file}"`;
+}
 
 async function office(t: TestContext, { env, ...options }: Options = {}) {
   const server = await start(t, { ...options, env: { CLAUDE_BIN: CLAUDE, ...env } });
@@ -126,10 +136,14 @@ test('a cron trigger runs by its clock, one turned off does not', LIMIT, async (
 
 test('a script gets its keys and what it was sent, and what it prints is masked', LIMIT, async (t) => {
   const { server, page } = await office(t);
-  const printing = 'read -r sent; echo "length $(printf %s "$API_TOKEN" | wc -c | tr -d " "), sent $sent"; echo "$API_TOKEN"; printf %s "$API_TOKEN" | base64';
+  const printing = shell('read -r sent; echo "length $(printf %s "$API_TOKEN" | wc -c | tr -d " "), sent $sent"; echo "$API_TOKEN"; printf %s "$API_TOKEN" | base64', `
+    const sent = require('node:fs').readFileSync(0, 'utf8').split('\\n')[0], key = process.env.API_TOKEN;
+    console.log('length ' + Buffer.byteLength(key) + ', sent ' + sent);
+    console.log(key);
+    console.log(Buffer.from(key).toString('base64'));`);
   const script = (command: string) => ({ command, minutes: 1, keys: ['API_TOKEN'], cwd: '', only: true as const });
   const good = await saveTrigger(page, server, { name: 'Prints', script: script(printing) });
-  const bad = await saveTrigger(page, server, { name: 'Fails', script: script('echo "no luck with $API_TOKEN"; exit 3') });
+  const bad = await saveTrigger(page, server, { name: 'Fails', script: script(shell('echo "no luck with $API_TOKEN"; exit 3', "console.log('no luck with ' + process.env.API_TOKEN); process.exit(3)")) });
   for (const { id } of [good, bad]) page.send({ t: 'triggerKeys', id, entries: [{ name: 'API_TOKEN', value: KEY }] });
   await told(page, 'triggers', 'both keys to be kept', (state) => state.keys[good.id]?.includes('API_TOKEN') && state.keys[bad.id]?.includes('API_TOKEN'));
 
@@ -154,12 +168,12 @@ test('a condition script decides whether the run starts, and hands on what it wr
     page.send({ t: 'runTrigger', id: trigger.id });
     return runsOf(page, trigger.id, `${name} to be decided`, (run) => run.outcome !== 'script');
   };
-  const nothing = await condition('Nothing', 'exit 118');
+  const nothing = await condition('Nothing', shell('exit 118', 'process.exit(118)'));
   assert.deepEqual([nothing.outcome, nothing.sessionId], ['skipped', undefined]);
-  const broken = await condition('Broken', 'echo oops; exit 1');
+  const broken = await condition('Broken', shell('echo oops; exit 1', "console.log('oops'); process.exit(1)"));
   assert.deepEqual([broken.outcome, broken.sessionId], ['failed', undefined]);
   assert.match(broken.error!, /oops/);
-  const go = await condition('Go', 'echo two new issues');
+  const go = await condition('Go', shell('echo two new issues', "console.log('two new issues')"));
   assert.equal(go.outcome, 'started');
   await page.wait('ev', { sessionId: go.sessionId, ev: { k: 'end', ok: true } });
   const [first] = await textsOf(page, go.sessionId!, 'start');
@@ -212,7 +226,12 @@ test('a pipeline: a script and an agent send work back, verdicts and the go of t
   const { server, page } = await office(t);
   // Fails the first time it runs, passes from then on. It takes a second, as a real check does: one that fails at once
   // can send the work back before the step it checked is closed, and is then taken for the one it was waiting for.
-  const command = 'sleep 1; echo run >> checks; test "$(grep -c run checks)" -gt 1 || { echo "no tests yet"; exit 1; }';
+  const command = shell('sleep 1; echo run >> checks; test "$(grep -c run checks)" -gt 1 || { echo "no tests yet"; exit 1; }', `
+    const fs = require('node:fs');
+    setTimeout(() => {
+      fs.appendFileSync('checks', 'run\\n');
+      if (fs.readFileSync('checks', 'utf8').split('run').length < 3) { console.log('no tests yet'); process.exitCode = 1; }
+    }, 1000);`);
   const runId = await launch(page, server, [
     member('ada', 'Ada', [], { afterKo: ['check', 'quinn'] }),
     scriptStep(command, ['ada']),
@@ -254,7 +273,7 @@ test('a pipeline: a script and an agent send work back, verdicts and the go of t
 
 test('a halted pipeline starts nothing until it is continued, and a KO with nobody to take it halts it', LIMIT, async (t) => {
   const { server, page } = await office(t);
-  const step = scriptStep('echo "token $API_TOKEN"; exit 2', ['ada']);
+  const step = scriptStep(shell('echo "token $API_TOKEN"; exit 2', "console.log('token ' + process.env.API_TOKEN); process.exit(2)"), ['ada']);
   step.script!.keys = ['API_TOKEN'];
   const runId = await launch(page, server, [member('ada', 'Ada', [], { prompt: 'keep writing' }), step, member('rita', 'Rita', ['check'])]);
   const writing = await runWhere(page, runId, 'Ada to start', (run) => memberOf(run, 'ada').sessionId);
@@ -283,7 +302,7 @@ test('a restarted server has the pipeline as it was, its cut agent is launched a
   const { server, page } = await office(t);
   const runId = await launch(page, server, [
     member('ada', 'Ada', [], { prompt: 'keep writing' }),
-    scriptStep('echo all green', ['ada']),
+    scriptStep(shell('echo all green', "console.log('all green')"), ['ada']),
     member('rita', 'Rita', ['check'], { wait: { kind: 'you' } }),
   ]);
   const writing = await runWhere(page, runId, 'Ada to start', (run) => memberOf(run, 'ada').sessionId);

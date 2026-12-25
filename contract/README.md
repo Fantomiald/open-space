@@ -19,8 +19,17 @@ nothing of your environment:
 `devices.test.ts` also sets `OFFICE_TAILSCALE`, the stand-in `fake-tailscale.ts`: a server must run the program it names
 and no other. On a Mac that test runs the server in a `sandbox-exec` that cannot start a real Tailscale.
 
-`npm test` runs them too, with Node 22.21 or later. Not on Windows yet, where the stand-in, a script that names `node` on its first line, does not
-run as it is.
+`npm test` runs them too, with Node 22.21 or later. Not on Windows, where CI runs them by itself after the build:
+
+```bash
+npm run build && cargo build --manifest-path server/Cargo.toml --locked
+ATRIUM_SERVER_CMD=server\target\debug\atrium-server.exe node --test "contract/**/*.test.ts"
+```
+
+Windows runs no script by the node its first line names: `stand-in.ts` gives the server a `.cmd` for each stand-in, and
+lays the one of Claude Code out as npm does. There a few tests are skipped by name, with why: those that type the commands
+of a POSIX shell in a terminal, and the pull request tools, whose `gh` can only be a `gh.exe`. A server is killed, not asked
+to end, so the harness gives it the time to save first.
 
 ## Where the server differs from the TypeScript one it replaced
 

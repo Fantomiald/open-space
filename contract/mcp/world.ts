@@ -8,7 +8,9 @@ import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { throwaway } from '../../scripts/bench/throwaway.ts';
+import { shim, systemPath, WINDOWS } from '../stand-in.ts';
 
 const folder = throwaway().root;
 
@@ -19,13 +21,24 @@ function program(name: string, script: string) {
   chmodSync(file, 0o755);
 }
 
+// cmd has no `true`, the command of the made up scripts
+if (WINDOWS) program('true.cmd', '@exit /b 0\r\n');
+
 // a session on the user's Chrome opens it when pgrep finds none: here it is always found, and nothing is ever opened
 for (const name of ['pgrep', 'open']) program(name, '#!/bin/sh\nexit 0\n');
 
-program('opencode', `#!/bin/sh
-[ "$1" = --version ] && { echo 1.19.6; exit 0; }
-exec "${process.execPath}" "${path.join(import.meta.dirname, 'opencode.ts')}"
+const OPENCODE = path.join(import.meta.dirname, 'opencode.ts');
+if (WINDOWS) {
+  program('opencode.cmd', shim('opencode.mjs'));
+  program('opencode.mjs', `if (process.argv[2] === '--version') console.log('1.19.6');
+else await import(${JSON.stringify(pathToFileURL(OPENCODE).href)});
 `);
+} else {
+  program('opencode', `#!/bin/sh
+[ "$1" = --version ] && { echo 1.19.6; exit 0; }
+exec "${process.execPath}" "${OPENCODE}"
+`);
+}
 
 export const PULL_REQUEST = 'https://github.com/acme/app/pull/7';
 const VIEW = {
@@ -46,7 +59,8 @@ esac
 /** A certificate authority of this run, and api.telegram.org's certificate under it. */
 function certificates() {
   const file = (name: string) => path.join(folder, name);
-  const openssl = (...args: string[]) => execFileSync('/usr/bin/openssl', args, { stdio: 'pipe' });
+  // Windows: the one of Git, on the PATH
+  const openssl = (...args: string[]) => execFileSync(WINDOWS ? 'openssl' : '/usr/bin/openssl', args, { stdio: 'pipe' });
   const request = ['req', '-newkey', 'rsa:2048', '-nodes'];
   openssl(...request, '-x509', '-days', '2', '-subj', '/CN=contract', '-keyout', file('ca.key'), '-out', file('ca.pem'));
   openssl(...request, '-subj', '/CN=api.telegram.org', '-keyout', file('telegram.key'), '-out', file('telegram.csr'));
@@ -99,7 +113,7 @@ export async function telegram(t: { after: (done: () => void) => void }) {
     sent,
     /** the server's environment: its programs, this proxy and the authority to trust, as Node and the usual libraries read them */
     env: {
-      PATH: [folder, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
+      PATH: systemPath(folder),
       HTTPS_PROXY: url, NO_PROXY: '127.0.0.1,localhost', NODE_USE_ENV_PROXY: '1', NODE_EXTRA_CA_CERTS: ca, SSL_CERT_FILE: ca,
     },
   };

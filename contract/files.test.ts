@@ -6,12 +6,18 @@ import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ClientMessage, SessionInfo } from '../shared/protocol.ts';
 import { type Page, type Server, start } from './harness.ts';
+import { WINDOWS } from './stand-in.ts';
 
 const LIMIT = { timeout: 90_000 };
 
 async function create(page: Page, cwd: string, options: object = {}) {
   const from = page.send({ t: 'create', options: { cwd, name: 'Alpha', ...options } });
   return (await page.wait('session', { session: { name: 'Alpha' } }, from)).session;
+}
+
+/** What was thrown away is in the Trash. Windows has its Recycle Bin, which a test does not read: gone is all it says. */
+function inTrash(server: Server, name: string, content: string) {
+  if (!WINDOWS) assert.equal(readFileSync(path.join(server.home, '.Trash', name), 'utf8'), content);
 }
 
 /** A server with a session on its folder, which holds `notes.txt`; its Trash is there to be moved to. */
@@ -101,7 +107,7 @@ test('files and folders are made, renamed and put in the Trash, never over anoth
   page.send({ t: 'writeFile', sessionId, path: '../x', text: 'x', version: '0000000000000000' });
   assert.deepEqual(await act({ kind: 'delete', path: 'notes.txt' }, ''), ['docs', 'src', 'picture.bin']);
   assert.ok(!existsSync(on('notes.txt')));
-  assert.equal(readFileSync(path.join(server.home, '.Trash', 'notes.txt'), 'utf8'), 'one\n');
+  inTrash(server, 'notes.txt', 'one\n');
   assert.ok(existsSync(path.join(server.home, 'private.txt')));
   assert.ok(!existsSync(path.join(server.roots, 'x')) && !existsSync(on('escaped.md')));
   assert.deepEqual((await list('docs'))!.map((entry) => entry.name), ['b.md']);
@@ -151,19 +157,21 @@ test('a note is written, renamed, searched and thrown away, and a save from an o
   assert.equal(disk('field.md'), 'Sand\n');
   assert.deepEqual(await names({ t: 'deleteNote', name: 'field.md' }), ['hill.md']);
   assert.ok(!existsSync(path.join(folder, 'field.md')));
-  assert.equal(readFileSync(path.join(server.home, '.Trash', 'field.md'), 'utf8'), 'Sand\n');
+  inTrash(server, 'field.md', 'Sand\n');
 });
 
 /** Git as these tests run it: with nothing of the caller's configuration. */
 function git(server: Server, cwd: string, ...args: string[]) {
   const env = { HOME: server.home, GIT_CONFIG_NOSYSTEM: '1' };
-  return execFileSync('/usr/bin/git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', ...args], { cwd, env, encoding: 'utf8' }).trim();
+  return execFileSync(WINDOWS ? 'git' : '/usr/bin/git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', ...args], { cwd, env, encoding: 'utf8' }).trim();
 }
 
 /** A server whose folder is a repository with one commit, and a session on a branch of its own with a file of work. */
 async function isolated(t: TestContext) {
   const server = await start(t);
   git(server, server.work, 'init', '-q', '-b', 'main');
+  // Git for Windows would check the worktree out with its own line ends
+  git(server, server.work, 'config', 'core.autocrlf', 'false');
   writeFileSync(path.join(server.work, 'app.txt'), 'app\n');
   git(server, server.work, 'add', '-A');
   git(server, server.work, 'commit', '-qm', 'first');

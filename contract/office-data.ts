@@ -28,7 +28,11 @@ export function filled(text: string, folders: Record<string, string>) {
     .replaceAll('"{{vapid}}"', privateKey)
     .replaceAll('{{pushPublicKey}}', point.getPublicKey('base64url'))
     .replaceAll('{{month}}', new Date(now).toISOString().slice(0, 7))
-    .replace(/\{\{(\w+)\}\}/g, (blank, name: string) => folders[name] ?? blank);
+    // a blank and what follows it make a path of the system; all are inside a JSON string, where Windows' \ is escaped
+    .replace(/\{\{(\w+)\}\}((?:\/[\w-]+)*)/g, (blank, name: string, under: string) => {
+      if (!(name in folders)) return blank;
+      return JSON.stringify(under ? path.join(folders[name], under) : folders[name]).slice(1, -1);
+    });
 }
 
 /** Every file under `folder`, by its path from there, with `/` between names. */
