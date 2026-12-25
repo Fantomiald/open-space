@@ -16,7 +16,13 @@ use crate::machines::link::tests::{StandIn, until};
 use crate::machines::link::{Machines, PairOptions, Timing};
 
 /// a silent link is dead after 120 ms here, 20 s for real
-const TIMING: Timing = Timing { ping: Duration::from_millis(30), dead: Duration::from_millis(120), min_retry: Duration::from_millis(5), max_retry: Duration::from_millis(40), stale: Duration::from_secs(300) };
+const TIMING: Timing = Timing {
+    ping: Duration::from_millis(30),
+    dead: Duration::from_millis(120),
+    min_retry: Duration::from_millis(5),
+    max_retry: Duration::from_millis(40),
+    stale: Duration::from_secs(300),
+};
 const POLL: Duration = Duration::from_millis(5);
 
 /// A machine linked to this computer, not watched yet.

@@ -19,6 +19,7 @@ use tokio::task::{AbortHandle, LocalSet, spawn_local};
 
 use crate::base::once::Once;
 use crate::base::{json as js, now_ms};
+use crate::devices::linked::answers::{DeviceAnswers, Held as HeldAnswer};
 use crate::devices::linked::computer_scope::{Caller, computer_may, computer_scope, shown_to};
 use crate::devices::linked::devices::{Claim, Devices, Link, Pairing, parse_claim_input, parse_link_input};
 use crate::devices::push::Pipe;
@@ -46,7 +47,7 @@ pub async fn until(what: &str, ready: impl Fn() -> bool) {
     panic!("never happened: {what}");
 }
 
-struct Linked(Rc<Devices>);
+struct Linked(Rc<Devices>, Rc<DeviceAnswers>);
 
 impl sides::Devices for Linked {
     fn authenticate(&self, cookie: &str, via: DeviceVia) -> Option<String> {
@@ -60,6 +61,9 @@ impl sides::Devices for Linked {
     }
     fn computer(&self, device_id: &str) -> bool {
         self.0.computer(device_id)
+    }
+    fn hold(&self, device_id: &str) -> Option<HeldAnswer> {
+        Some(self.1.hold(device_id))
     }
     fn offer_open(&self, via: DeviceVia, kind: DeviceKind) -> bool {
         self.0.offer_open(&via, &kind)
@@ -131,8 +135,10 @@ struct Relay {
 pub struct StandIn {
     pub devices: Rc<Devices>,
     pub held: Rc<Held>,
+    answers: Rc<DeviceAnswers>,
     relay: Rc<Relay>,
     port: u16,
+    web_port: u16,
     listening: Vec<AbortHandle>,
     folder: tempfile::TempDir,
 }
@@ -263,7 +269,8 @@ impl StandIn {
         allow_phone(&mut policy.borrow_mut(), HOST);
         let base = folder.path().to_owned();
         let mut options = Options::new(policy, base.clone(), base.clone(), base.clone(), base);
-        options.devices = Some(Rc::new(Linked(devices.clone())));
+        let answers = Rc::new(DeviceAnswers::default());
+        options.devices = Some(Rc::new(Linked(devices.clone(), answers.clone())));
         let (linked, kept) = (devices.clone(), held.clone());
         options.on_connection = Box::new(move |connection| welcome(linked.clone(), kept.clone(), connection));
         let shown = folder.path().to_owned();
@@ -281,7 +288,18 @@ impl StandIn {
             }
         })
         .abort_handle();
-        Self { devices, held, relay, port, listening: vec![server, relaying], folder }
+        Self { devices, held, answers, relay, port, web_port, listening: vec![server, relaying], folder }
+    }
+
+    /// Where its server listens, past the relay.
+    pub fn web_port(&self) -> u16 {
+        self.web_port
+    }
+
+    /// Unlinks a device, and cuts what is being sent to it, as the server does.
+    pub fn unlink(&self, device_id: &str) {
+        self.devices.revoke(device_id).1.unwrap();
+        self.answers.cut(&[device_id.to_owned()]);
     }
 
     /// Where its pictures, uploads and session files are.

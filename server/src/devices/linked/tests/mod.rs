@@ -1,5 +1,6 @@
 //! The old `devices.test.ts`, device-scope.test.ts, computer-scope.test.ts and tailscale.test.ts.
 
+mod answers;
 mod computer_scope;
 mod device_scope;
 mod devices;

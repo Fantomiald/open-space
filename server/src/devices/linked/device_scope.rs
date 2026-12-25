@@ -273,7 +273,9 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         // the triggers without their keys; Claude Code without where it is installed on the computer (its version only),
         // and the account's failure without its text (it may name that path); the settings without the custom agent's
         // command (its NAME=value words may be keys)
-        M::Machines { .. } | M::Teams { .. } | M::Triggers { .. } | M::Hello(_) | M::Claude { .. } | M::ClaudeAccount { .. } | M::Preferences { .. } | M::Simulator { .. } => Sees::Redact,
+        M::Machines { .. } | M::Teams { .. } | M::Triggers { .. } | M::Hello(_) | M::Claude { .. } | M::ClaudeAccount { .. } | M::Preferences { .. } | M::Simulator { .. } => {
+            Sees::Redact
+        }
         M::Notes { .. } | M::Note { .. } | M::NoteMatches { .. } => Sees::With(DevicePermission::Notes),
         M::Folder { .. } | M::File { .. } | M::Inspection { .. } => Sees::With(DevicePermission::Files),
         M::Devices { .. }

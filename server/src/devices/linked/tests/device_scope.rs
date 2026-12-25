@@ -417,7 +417,9 @@ fn watches_a_simulator_and_nothing_of_its_apps() {
     assert_eq!(shown(&message, &FULL)["simulator"]["failure"], failed["failure"]);
     let gone = json!({ "t": "simulator", "sessionId": "s1", "simulator": null });
     assert_eq!(shown(&gone, &NONE), gone);
-    for support in [json!({ "t": "simulatorSupport", "support": "intel" }), json!({ "t": "androidSupport", "support": "noEmulator" }), json!({ "t": "iosFolders", "folders": ["/w"] })] {
+    for support in
+        [json!({ "t": "simulatorSupport", "support": "intel" }), json!({ "t": "androidSupport", "support": "noEmulator" }), json!({ "t": "iosFolders", "folders": ["/w"] })]
+    {
         assert_eq!(shown(&support, &NONE), support);
     }
     for denied in [

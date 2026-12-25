@@ -111,7 +111,7 @@ fn says_so_in_its_scope() {
     let scope = computer_scope();
     let mut told = scope.messages.clone();
     told.sort();
-    let mut allowed: Vec<String> = sends().into_iter().filter_map(|(kind, may)| may.then(|| kind.to_owned())).collect();
+    let mut allowed: Vec<String> = sends().into_iter().filter(|(_, may)| *may).map(|(kind, _)| kind.to_owned()).collect();
     allowed.extend(added().into_iter().filter(|(_, may)| *may).map(|(message, _)| message["t"].as_str().unwrap().to_owned()));
     allowed.sort_unstable();
     assert_eq!(told, allowed);
@@ -236,7 +236,14 @@ fn gets_hello_without_the_catalog_of_mods_nor_the_simulators() {
         "refresh": 0, "connection": null, "env": [],
     });
     let mut sample = hello();
-    for (key, value) in [("modCatalog", json!([catalog])), ("simulatorSupport", json!("ready")), ("androidSupport", json!("noSdk")), ("iosFolders", json!(["/work/ios"])), ("simulators", json!({})), ("simulatorApps", json!({}))] {
+    for (key, value) in [
+        ("modCatalog", json!([catalog])),
+        ("simulatorSupport", json!("ready")),
+        ("androidSupport", json!("noSdk")),
+        ("iosFolders", json!(["/work/ios"])),
+        ("simulators", json!({})),
+        ("simulatorApps", json!({})),
+    ] {
         sample[key] = value;
     }
     let shown = shown(&sample);

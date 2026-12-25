@@ -528,7 +528,9 @@ fn never_tells_of_the_apps_of_that_mac() {
     ] {
         assert_eq!(through(&message), None, "{message}");
     }
-    for message in [json!({ "t": "computer", "sessionId": prefixed("s1"), "action": "on" }), json!({ "t": "computerAnswer", "sessionId": prefixed("s1"), "cardId": "c", "answer": "allow" })] {
+    for message in
+        [json!({ "t": "computer", "sessionId": prefixed("s1"), "action": "on" }), json!({ "t": "computerAnswer", "sessionId": prefixed("s1"), "cardId": "c", "answer": "allow" })]
+    {
         assert_eq!(sent(message.clone()), None, "{message}");
     }
 }

@@ -85,7 +85,13 @@ pub struct Timing {
 
 impl Default for Timing {
     fn default() -> Self {
-        Self { ping: Duration::from_secs(10), dead: Duration::from_secs(20), min_retry: Duration::from_millis(500), max_retry: Duration::from_secs(15), stale: Duration::from_secs(5 * 60) }
+        Self {
+            ping: Duration::from_secs(10),
+            dead: Duration::from_secs(20),
+            min_retry: Duration::from_millis(500),
+            max_retry: Duration::from_secs(15),
+            stale: Duration::from_secs(5 * 60),
+        }
     }
 }
 

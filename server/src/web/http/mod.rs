@@ -45,11 +45,15 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::spawn_local;
 use url::Url;
 
+use crate::devices::linked::answers::Held;
 use crate::messengers::telegram::voice::Transcriber;
 use crate::web::security::{AccessPolicy, HostKind, Principal, host_allowed, host_kind, origin_allowed, parse_request_url, principal_of};
 use sides::{Browsers, Computer, Devices, Hooks, MachineCaller, MachineFiles, Mcp, Mods, Secrets, Simulators, Tools};
 
 pub use socket::{Client, Connection};
+
+/// What answers with a file or a stream that may last: cut when its device is unlinked.
+const HELD_PATHS: [&str; 5] = ["/browser/", "/machines/", "/files/", "/uploads/", "/attachments/"];
 
 /// The body of every answer.
 pub type Body = Pin<Box<dyn hyper::body::Body<Data = Bytes, Error = io::Error>>>;
@@ -342,8 +346,25 @@ impl Server {
             Door::Hooks if call.url.as_ref().is_some_and(|url| url.path().starts_with("/hooks/")) => self.hook(call).await,
             Door::Hooks => Ok(reply::empty(StatusCode::NOT_FOUND)),
             Door::Main if upgrade::asked(&call.parts.headers) => Ok(self.upgrade(call)),
-            Door::Main => self.main(call).await,
+            Door::Main => {
+                // taken before the answer is worked out: a device unlinked meanwhile gets none of it
+                let held = self.hold(call);
+                let answer = self.main(call).await?;
+                Ok(match held {
+                    Some(held) => answer.map(|body| held.wrap(body)),
+                    None => answer,
+                })
+            }
         }
+    }
+
+    fn hold(&self, call: &Call) -> Option<Held> {
+        let path = call.url.as_ref()?.path();
+        if !HELD_PATHS.iter().any(|prefix| path.starts_with(prefix)) {
+            return None;
+        }
+        let Principal::Device { device_id } = self.principal(call)? else { return None };
+        self.options.devices.as_ref()?.hold(&device_id)
     }
 
     async fn main(&self, call: &mut Call) -> Handled {

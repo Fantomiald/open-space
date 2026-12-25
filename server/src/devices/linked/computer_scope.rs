@@ -156,7 +156,15 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         | M::Teams { .. }
         | M::TeamError { .. }
         | M::AgentRoles { .. } => Sees::Deny,
-        M::Tools { .. } | M::ModAnswer { .. } | M::Mods { .. } | M::ModCreated { .. } | M::ModEnv { .. } | M::ModStore { .. } | M::Notes { .. } | M::Note { .. } | M::NoteMatches { .. } => Sees::Deny,
+        M::Tools { .. }
+        | M::ModAnswer { .. }
+        | M::Mods { .. }
+        | M::ModCreated { .. }
+        | M::ModEnv { .. }
+        | M::ModStore { .. }
+        | M::Notes { .. }
+        | M::Note { .. }
+        | M::NoteMatches { .. } => Sees::Deny,
         M::SearchResults { .. }
         | M::Costs { .. }
         | M::ClaudeUpdate { .. }

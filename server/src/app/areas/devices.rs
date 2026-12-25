@@ -18,6 +18,7 @@ use tokio::time::sleep;
 
 use super::{Area, Asker};
 use crate::app::hub::{Hub, Page};
+use crate::devices::linked::answers::{DeviceAnswers, Held};
 use crate::devices::linked::computer_scope::{To, computer_scope};
 use crate::devices::linked::device_scope::{device_may, device_scope};
 use crate::devices::linked::devices::{Claim as LinkedClaim, Devices as LinkedDevices, Link as LinkedLink, offer_url, parse_claim_input, parse_link_input, parse_trusted_input};
@@ -37,6 +38,8 @@ use crate::web::security::{allow_phone, forget_phone};
 struct Inner {
     hub: Rc<Hub>,
     linked: LinkedDevices,
+    /// the files and streams still being sent to them
+    answers: DeviceAnswers,
     seen: RefCell<TailscaleSeen>,
     vapid: RefCell<Option<Rc<VapidKeys>>>,
     now: Rc<dyn Fn() -> i64>,
@@ -89,6 +92,7 @@ impl Inner {
             Self {
                 hub: hub.clone(),
                 linked,
+                answers: DeviceAnswers::default(),
                 seen: RefCell::new(TailscaleSeen { checked: false, installed: false, name: None, serve: None, taken: None }),
                 vapid: RefCell::default(),
                 now,
@@ -370,10 +374,13 @@ impl Inner {
         true
     }
 
-    /// Cuts the pages and the Mac's picture streams of these devices: at once, without waiting for their goodbye.
+    /// Cuts the pages, the files still being sent and the Mac's picture streams of these devices: at once, without waiting
+    /// for their goodbye.
     fn disconnect(&self, gone: &[DeviceInfo]) {
+        let ids: Vec<String> = gone.iter().map(|device| device.id.clone()).collect();
+        self.answers.cut(&ids);
         if let Some(app) = self.hub.app() {
-            app.computer.cut_off(&gone.iter().map(|device| device.id.clone()).collect::<Vec<_>>());
+            app.computer.cut_off(&ids);
         }
         for page in self.hub.pages() {
             if page.device_id().is_some_and(|id| gone.iter().any(|device| device.id == id)) {
@@ -541,6 +548,10 @@ impl sides::Devices for Web {
 
     fn computer(&self, device_id: &str) -> bool {
         self.inner.linked.computer(device_id)
+    }
+
+    fn hold(&self, device_id: &str) -> Option<Held> {
+        Some(self.inner.answers.hold(device_id))
     }
 
     fn offer_open(&self, via: DeviceVia, kind: DeviceKind) -> bool {
@@ -1110,12 +1121,16 @@ pub(crate) mod tests {
             let (id, cookie) = link(&app, "Pocket", DeviceKind::Mobile);
             let (phone, _screen) = page(&app, Principal::Device { device_id: id.clone() }, false).await;
             let (master, mut master_screen) = page(&app, Principal::Master, false).await;
+            let held = app.devices.web().unwrap().hold(&id).expect("held");
             let from = Asker { page: master, from_device: false };
             let left = app.devices.handle(ClientMessage::DeviceRevoke { id: id.clone() }, &from).await.unwrap();
             assert!(left.is_none());
             assert!(app.devices.device(&id).is_none());
             assert!(!app.hub.connected(&phone));
             assert_eq!(app.devices.web().unwrap().authenticate(&cookie, DeviceVia::Tailscale), None);
+            // nor is anything more of what was being sent to it
+            let mut body = held.wrap(crate::web::http::reply::stream(futures_util::stream::pending()));
+            assert!(http_body_util::BodyExt::frame(&mut body).await.unwrap().is_err());
             let message = master_screen.next().await;
             assert_eq!(message["t"], "devices");
             assert_eq!(message["state"]["devices"], json!([]));

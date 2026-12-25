@@ -1,5 +1,6 @@
 //! What answers behind the server's addresses: each part of Atrium hands the server one of these, and a test a fake.
 
+use crate::devices::linked::answers;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -62,6 +63,10 @@ pub trait Devices {
     fn proof_valid(&self, device_id: &str, proof: Option<&str>) -> bool;
     /// whether that device is another computer, not a phone: asked before the phones' permissions
     fn computer(&self, device_id: &str) -> bool;
+    /// what an answer under way to that device is cut with, once it is unlinked
+    fn hold(&self, _device_id: &str) -> Option<answers::Held> {
+        None
+    }
     /// whether an offer for that kind of device is open through that access: without one, its path answers 404 at once
     fn offer_open(&self, via: DeviceVia, kind: DeviceKind) -> bool;
     /// a request on the open offer; a body that is not one (`Null` when it was no JSON) is counted as a wrong try

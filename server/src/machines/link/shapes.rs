@@ -553,14 +553,8 @@ const PR_DETAIL: Shape = Object(&[
     ("root", Must, Nullable(&Str)),
     ("readAt", Must, Num),
 ]);
-const PR_VERDICT: Shape = Object(&[
-    ("verdict", Must, Word(&["fix", "ask", "leave"])),
-    ("title", May, Str),
-    ("reason", May, Str),
-    ("reply", May, Str),
-    ("options", May, STRS),
-    ("heard", Must, Num),
-]);
+const PR_VERDICT: Shape =
+    Object(&[("verdict", Must, Word(&["fix", "ask", "leave"])), ("title", May, Str), ("reason", May, Str), ("reply", May, Str), ("options", May, STRS), ("heard", Must, Num)]);
 const PR_FIX: Shape = Object(&[
     ("status", Must, Word(&["working", "ready", "pushing"])),
     ("items", Must, STRS),
