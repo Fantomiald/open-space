@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { listGroups, listRank, type ListSort } from './list-groups.ts';
+import type { TeamRun } from '../../shared/teams.ts';
+import { listedCount, listGroups, listRank, type ListSort } from './list-groups.ts';
 
 const session = (id: string, extra: object = {}) =>
   ({ id, name: id, cwd: '/code/app', state: 'wait', turns: 1, permissions: [], subagents: [], createdAt: 0, stateSince: 0, lastSeq: 1, ...extra }) as unknown as SessionInfo;
@@ -107,5 +108,13 @@ describe('the list in groups', () => {
     const list = (status: 'working' | 'question' | 'paused' | 'finished' | null) => listGroups([finished, idle], { i: 1 }, { runs: new Map([['abcdefgh12', status]]) })[0];
     assert.deepEqual((['working', 'paused', 'question', 'finished', null] as const).map((status) => list(status).need), [null, null, 'ask', 'finished', null]);
     assert.deepEqual([list('working'), list(null)].map((group) => group.sessions[0].id), ['m1', 'i']);
+  });
+
+  it('counts a pipeline run once, without the ended runs nor the triggers', () => {
+    const run = { id: 'abcdefgh12', leadSessionId: 'lead', members: [] } as unknown as TeamRun;
+    const agents = ['lead', 'm1', 'm2'].map((member) => session(member, team(member)));
+    const all = [unseen, read, ...agents, session('t', { trigger: { id: 't1', name: 'Night' } })];
+    assert.equal(listedCount(all, [run], seen), 3);
+    assert.equal(listedCount(all, [{ ...run, ended: true }], seen), 2);
   });
 });
