@@ -513,7 +513,8 @@ fn screen(app: &Atrium, spot: &Spot, simulator: &SimulatorState, alone: bool, cx
         let said = words.acts.get(act.as_str()).unwrap_or_default();
         body = body.child(el().key("driver").absolute(0.0, 0.0).a11y_hidden().child(agent_cursor(app, ink, sizes::TEXT_MD, (x * long, y * tall), ring, said)));
     }
-    place = place.child(body).children(player);
+    let filming = eyes::filming(app, &spot.id, width, cx).filter(|_| spot.seat == Seat::Panel);
+    place = place.child(body).children(filming).children(player);
     // turns the input method on, for dead keys and compositions
     if drives && view.is_some_and(|view| view.focused) {
         place = place.child(el().absolute(0.0, 0.0).size(1.0, 1.0).ime_cursor());
