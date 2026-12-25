@@ -17,7 +17,7 @@ use serde_json::Value;
 use shared::accounts::devices::{DEVICE_PERMISSIONS, MASTER_ONLY_PREFERENCES};
 use shared::types::{
     ClaudeInfo, ClientMessage, DeviceKind, DevicePermission, DevicePermissions, DeviceScope, ForgetBranch, OwnMessage, Preferences, Record, Script, Secret, ServerMessage,
-    SessionInfo, SessionOptions, TeamLead, TeamMember, Trust,
+    SessionInfo, SessionOptions, SimulatorState, TeamLead, TeamMember, Trust,
 };
 
 /// What the server says in place of why a command of the computer failed (FAILED_ON_COMPUTER of shared/protocol.ts).
@@ -357,6 +357,9 @@ fn redact(told: ServerMessage) -> Option<ServerMessage> {
         OwnMessage::Hello(hello) => {
             without_path(&mut hello.claude);
             without_command(&mut hello.preferences);
+            // the builds of the apps name paths of the computer, as what simctl printed when it failed may
+            hello.simulator_apps = None;
+            hello.simulators = hello.simulators.take().map(|simulators| simulators.iter().map(|(id, simulator)| (id.to_owned(), without_detail(simulator))).collect());
         }
         OwnMessage::Preferences { preferences, .. } => without_command(preferences),
         OwnMessage::Claude { claude } => without_path(claude),
@@ -367,6 +370,14 @@ fn redact(told: ServerMessage) -> Option<ServerMessage> {
         _ => return None,
     }
     Some(ServerMessage { message, machine })
+}
+
+fn without_detail(simulator: &SimulatorState) -> SimulatorState {
+    let mut shown = simulator.clone();
+    if let Some(failure) = &mut shown.failure {
+        failure.detail.clear();
+    }
+    shown
 }
 
 /// A script says nothing of what it runs.

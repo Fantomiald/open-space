@@ -362,6 +362,23 @@ fn gets_the_notes_and_files_while_permitted() {
     assert_eq!(shown(&file, &NONE), Value::Null);
 }
 
+/// is greeted without the builds of the apps nor what simctl printed, which name paths of the computer, unless full access
+#[test]
+fn is_greeted_without_the_builds_of_the_apps_nor_what_a_simulator_printed() {
+    let failed = json!({ "udid": "U", "name": "iPhone", "version": "iOS 27.3", "family": "iphone", "phase": "failed", "step": "boot", "since": 0, "size": null, "orientation": "portrait", "owned": true, "failure": { "reason": "boot", "detail": "/Users/ada/x" }, "act": null, "video": null });
+    let app = json!({ "apps": [], "chosen": null, "configuration": "Debug", "bundleId": null, "relaunch": false, "outdated": false, "phase": "failed", "step": null, "file": "", "since": 0, "took": 0, "failure": "build", "errors": [], "output": "/Users/ada/work/App.swift", "metro": null, "beside": {}, "warned": 0, "failed": 0 });
+    let hello = server_sample("hello", json!({ "simulators": { "s1": &failed }, "simulatorApps": { "s1": app }, "iosFolders": ["/w"] }));
+    let shown_without = shown(&hello, &NONE);
+    assert_eq!(shown_without["simulatorApps"], Value::Null);
+    assert_eq!(shown_without["simulators"]["s1"]["failure"], json!({ "reason": "boot", "detail": "" }));
+    // as its sessions' folders, which it is told of
+    assert_eq!(shown_without["iosFolders"], json!(["/w"]));
+    assert_eq!(shown(&hello, &ALL), shown_without);
+    let with_full = shown(&hello, &FULL);
+    assert_eq!(with_full["simulatorApps"], hello["simulatorApps"]);
+    assert_eq!(with_full["simulators"]["s1"]["failure"], failed["failure"]);
+}
+
 /// is told what takes the places only with full access
 #[test]
 fn is_told_the_places_only_with_full_access() {

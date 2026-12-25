@@ -474,7 +474,11 @@ impl Area for Simulator {
         Ok(None)
     }
 
-    fn hello(&self, hello: &mut Hello, _page: &Page) -> Vec<OwnMessage> {
+    /// Nothing for a linked computer: the simulators run and are driven at this one, with the builds of its apps.
+    fn hello(&self, hello: &mut Hello, page: &Page) -> Vec<OwnMessage> {
+        if page.computer() {
+            return Vec::new();
+        }
         let devices = self.devices();
         hello.simulators = Some(devices.states().into_iter().collect());
         hello.simulator_support = Some(devices.support());
@@ -500,6 +504,8 @@ mod tests {
     use futures_util::future::{LocalBoxFuture, ready};
     use serde_json::{Value, json};
     use shared::types::{ClientMessage, SessionInfo};
+    use tokio_tungstenite::WebSocketStream;
+    use tokio_tungstenite::tungstenite::protocol::Role;
 
     use super::Simulator;
     use crate::app::App;
@@ -510,7 +516,9 @@ mod tests {
     use crate::simulators::apps::{Start, Started};
     use crate::simulators::host::{Gone, Host};
     use crate::simulators::{Ran, Run};
+    use crate::web::http::socket;
     use crate::web::messages::parse_client_message;
+    use crate::web::security::Principal;
 
     const PRO: &str = "AAAAAAAA-0000-0000-0000-000000000001";
 
@@ -665,6 +673,29 @@ mod tests {
             area.hello(&mut hello, &page);
             assert_eq!(hello.simulator_apps.unwrap().get("kept").unwrap().chosen.as_deref(), Some(".:Randos"));
             assert_eq!(hello.ios_folders.unwrap(), [work.to_string_lossy()]);
+        })
+        .await;
+    }
+
+    /// the simulators run and are driven at this computer, with the builds of its apps and their paths
+    #[tokio::test]
+    async fn a_linked_computer_is_greeted_with_nothing_of_the_simulators() {
+        on_a_session(|app, work| async move {
+            an_app(&work);
+            let area = plugged(&app).await;
+            let (page, mut screen) = screen(&app).await;
+            say(&area, &page, app_action(json!({ "kind": "look" }))).await.unwrap();
+            heard(&mut screen, "simulatorApp").await;
+            let (near, far) = tokio::io::duplex(1 << 16);
+            let (client, _) = socket::open(WebSocketStream::from_raw_socket(near, Role::Server, None).await);
+            let computer = app.hub.join(client, &Principal::Device { device_id: "laptop".to_owned() }, true, "127.0.0.1".to_owned());
+            drop(far);
+            let mut hello = app.hello_of_the_server();
+            area.hello(&mut hello, &computer);
+            assert!(hello.simulators.is_none() && hello.simulator_support.is_none() && hello.simulator_apps.is_none() && hello.ios_folders.is_none());
+            // this computer's own page gets them all
+            area.hello(&mut hello, &page);
+            assert!(hello.simulators.is_some() && hello.simulator_support.is_some() && hello.simulator_apps.is_some() && hello.ios_folders.is_some());
         })
         .await;
     }
