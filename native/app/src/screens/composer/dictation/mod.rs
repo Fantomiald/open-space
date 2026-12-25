@@ -2,8 +2,8 @@
 //! come where the caret was, piece by piece while one speaks. They are heard by a model on the computer the server runs
 //! on, installed the first time it is asked for.
 //!
-//! A field draws `control` among its tools and `note` above itself, and hides its other tools while `busy`. The box of a
-//! session is one: `Dictation::of`.
+//! A field draws `control` among its tools, and `note` above itself as long as it is on the screen: that tells when it
+//! leaves. It hides its other tools while `busy`. The box of a session is one: `Dictation::of`.
 
 mod send;
 #[cfg(test)]
@@ -706,11 +706,14 @@ fn pressed(app: &mut Atrium, field: &Field, tx: &mut Tx) {
 
 /// The field left the screen: what was said is still written, in what it keeps.
 fn left(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    // shown in another window meanwhile
+    if app.dictation.boxes.get(id).is_some_and(|one| one.window.as_deref() == tx.window_key()) {
+        leave(app, id, tx);
+    }
+}
+
+fn leave(app: &mut Atrium, id: &str, tx: &mut Tx) {
     with(app, id, |one, app| {
-        // shown in another window meanwhile
-        if one.window.as_deref() != tx.window_key() {
-            return;
-        }
         (one.left, one.down) = (true, false);
         if one.note != Some(Note::Failed) {
             one.hide();
@@ -721,6 +724,19 @@ fn left(app: &mut Atrium, id: &str, tx: &mut Tx) {
             one.poll(app, tx.clock(), tx);
         }
     });
+}
+
+/// The field is on the screen again: its keys are for it, and its words may still be on their way.
+fn back(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    // another window takes it: it left the first one, which may not have said so yet
+    if app.dictation.boxes.get(id).is_some_and(|one| !one.left && one.window.as_deref() != tx.window_key()) {
+        leave(app, id, tx);
+    }
+    if let Some(one) = app.dictation.boxes.get_mut(id) {
+        one.window = tx.window_key().map(str::to_owned);
+        one.left = false;
+    }
+    tx.request_poll();
 }
 
 /// A window closed: what it showed is not told that it left.

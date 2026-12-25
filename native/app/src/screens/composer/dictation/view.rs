@@ -5,11 +5,11 @@ use atrium_core::rules::dictation::{DictationModel, DictationProblem};
 use atrium_core::rules::js;
 use atrium_core::state::thread::dictation::elapsed_label;
 use atrium_core::words::t;
-use rune::{Color, Cursor, Cx, El, LoopSpec, Recorder, Shadow, TextStyle, Tx, canvas_with_live, el, row, text};
+use rune::{Color, Cursor, Cx, El, LoopSpec, Recorder, Shadow, TextStyle, Tx, canvas_with_live, col, el, row, text};
 use rune_kit::headless;
 
 use super::send::Ask;
-use super::{Ending, Field, Note, One, Step, install, left, pressed, pressing, recover, retry, start, stop};
+use super::{Ending, Field, Note, One, Step, back, install, left, pressed, pressing, recover, retry, start, stop};
 use crate::Atrium;
 use crate::icons;
 use crate::kit::{Button, Tone, digits, icon_button, ring};
@@ -125,8 +125,7 @@ pub(super) fn control(app: &Atrium, field: &Field, _: &mut Cx<Atrium>) -> El {
         return el();
     }
     let (theme, id) = (&app.look.theme, &field.id);
-    let gone = id.clone();
-    let frame = row().key(frame_key(id)).items_center().min_w(0.0).on_unmount(move |app: &mut Atrium, tx: &mut Tx| left(app, &gone, tx));
+    let frame = row().key(frame_key(id)).items_center().min_w(0.0);
     let Some(one) = app.dictation.boxes.get(id).filter(|one| !one.idle()) else {
         return frame.child(microphone(field, false, theme));
     };
@@ -220,9 +219,18 @@ fn line(app: &Atrium, id: &str, one: &One, note: Note) -> Option<Line> {
     Some(Line { icon, ink, title, detail: detail.to_owned(), role: "alert", act, share: None })
 }
 
+/// The place of what is said above a field. It is there as long as its field, also once a folded box has put its tools
+/// away: it tells when the field leaves the screen, and when it is back.
 pub(super) fn note(app: &Atrium, id: &str) -> El {
-    let Some((one, note)) = app.dictation.boxes.get(id).and_then(|one| Some((one, one.note?))) else { return el() };
-    let Some(Line { icon, ink, title, detail, role, act, share }) = line(app, id, one, note) else { return el() };
+    let [gone, shown] = [(); 2].map(|()| id.to_owned());
+    let place = col().key(format!("dictation-of-{id}")).w_full();
+    let place = place.on_unmount(move |app: &mut Atrium, tx: &mut Tx| left(app, &gone, tx)).on_mount(move |app: &mut Atrium, tx: &mut Tx| back(app, &shown, tx));
+    place.children(said(app, id))
+}
+
+fn said(app: &Atrium, id: &str) -> Option<El> {
+    let one = app.dictation.boxes.get(id)?;
+    let Line { icon, ink, title, detail, role, act, share } = line(app, id, one, one.note?)?;
     let (theme, c) = (&app.look.theme, &app.look.theme.colors);
     let title = text(title).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text).wrap().min_w(0.0);
     let said = row().key("said").grow(1.0).flex_basis(0.0).min_w(0.0).flex_wrap().gap(6.0).py(6.0).items_baseline().child(title);
@@ -241,5 +249,5 @@ pub(super) fn note(app: &Atrium, id: &str) -> El {
         let bar = el().key("progress").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(2.0).child(done).inert();
         bar.role("progressbar").label(name).range_value((share * 100.0).floor(), 0.0, 100.0)
     });
-    line.children(bar)
+    Some(line.children(bar))
 }

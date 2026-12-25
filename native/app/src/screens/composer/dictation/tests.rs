@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use atrium_core::net::link::{Link, News, Outbox};
 use atrium_core::protocol;
+use atrium_core::state::desk::PanelView;
+use atrium_core::state::layout::out::OutTarget;
 use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row};
@@ -869,4 +871,119 @@ fn no_sound_is_kept() {
             assert!(!source.contains(keeps), "{keeps}");
         }
     }
+}
+
+/// The whole window, where a box folds under a panel and a session is taken out.
+fn whole(size: (f32, f32), model: &str) -> Desk {
+    let (outbox, _news) = nowhere();
+    let (_, news) = unbounded();
+    let server = Server::new(model);
+    let app = crate::app(Atrium::new(outbox, news, server.link.clone(), None)).on_key_capture(super::capture).on_close(super::window_closed);
+    let mut desk = Desk { rt: app.headless_runtime(size, Env { system_dark: true, scale: 1.0 }), server, level: 0.2 };
+    desk.rt.frame(0.0);
+    let session = |id: &str| json!({ "id": id, "name": id, "title": null, "state": "wait", "turns": 1, "lastSeq": 1 });
+    desk.hears(&json!({ "t": "hello", "sessions": [session("a"), session("b")] }));
+    desk
+}
+
+/// Its box under a panel, open and with the keyboard.
+fn under_a_panel(model: &str) -> Desk {
+    let mut desk = whole((800.0, 700.0), model);
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.set_panel("a", PanelView::Changes)));
+    desk.pass(1.0);
+    desk.click("message");
+    desk.pass(0.3);
+    desk
+}
+
+/// The keyboard leaves the box for the panel: it folds.
+fn fold(desk: &mut Desk) {
+    desk.rt.pointer_move(400.0, 200.0);
+    desk.rt.pointer_down(400.0, 200.0);
+    desk.rt.pointer_up(400.0, 200.0);
+    desk.pass(1.0);
+    assert!(desk.rt.find("dictate-a").is_none(), "it is folded");
+}
+
+#[test]
+fn a_folded_box_still_says_that_a_dictation_was_cancelled() {
+    let mut desk = under_a_panel(READY);
+    desk.dictate();
+    desk.pass(5.0);
+    desk.key(Key::Escape);
+    desk.pass(0.3);
+    fold(&mut desk);
+    assert!(desk.has(t().composer.composer.dictation_cancelled));
+    desk.click("dictate-recover-a");
+    desk.sound().says("bonjour");
+    desk.written("bonjour");
+    desk.over();
+}
+
+#[test]
+fn a_folded_box_still_says_how_the_install_goes() {
+    let mut desk = under_a_panel(MISSING);
+    let words = &t().composer.composer;
+    desk.click("dictate-a");
+    desk.until(|desk| desk.has(words.model_missing));
+    fold(&mut desk);
+    assert!(desk.has(words.model_missing));
+    desk.server.becomes(r#"{"state":"installing","total":1000000000,"canInstall":true,"received":400900000}"#);
+    desk.pass(0.2);
+    desk.click("dictate-install-a");
+    desk.until(|desk| desk.has(&format!("{}, 40 %", words.model_installing)));
+    desk.server.becomes(READY);
+    desk.until(|desk| desk.has(words.model_ready));
+}
+
+#[test]
+fn a_box_shown_again_waits_for_the_words_before_it_sends() {
+    let mut desk = whole((1200.0, 800.0), READY);
+    let left = desk.leaving();
+    let sent = |left: &Receiver<String>| left.try_iter().filter(|message| message.contains(r#""t":"send""#)).collect::<Vec<_>>();
+    desk.click("message");
+    desk.types("Start");
+    desk.dictate();
+    desk.pass(1.0);
+    desk.rt.update(|app, tx| app.close("a", tx));
+    desk.pass(0.5);
+    let asked = desk.sound();
+    desk.rt.update(|app, tx| app.show("a", tx));
+    desk.pass(0.5);
+    desk.click("message");
+    desk.key(Key::Enter);
+    assert_eq!(sent(&left).len(), 0, "the words are not there yet");
+    asked.says("and the rest");
+    desk.over();
+    desk.pass(0.1);
+    let sent = sent(&left);
+    assert!(sent.len() == 1 && sent[0].contains("Start and the rest"), "{sent:?}");
+    assert_eq!(desk.text(), "");
+}
+
+#[test]
+fn a_session_taken_out_writes_what_it_heard_and_goes_on_in_its_window() {
+    let mut desk = whole((1200.0, 800.0), READY);
+    desk.dictate();
+    desk.pass(1.0);
+    let target = OutTarget::Session { session_id: "a".into() };
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.pop_out(&target)));
+    desk.pass(0.2);
+    let turn = |desk: &mut Desk| {
+        desk.rt.with_window("session:a", |out| {
+            out.frame(1.0 / 60.0);
+            out.settle_all();
+        });
+        desk.pass(0.05);
+    };
+    (0..4).for_each(|_| turn(&mut desk));
+    assert!(!device::any_open());
+    desk.sound().says("bonjour");
+    let end = Instant::now() + Duration::from_secs(20);
+    while desk.busy() {
+        assert!(Instant::now() < end, "it never ends");
+        std::thread::sleep(Duration::from_millis(5));
+        turn(&mut desk);
+    }
+    assert_eq!(desk.text(), "bonjour");
 }
