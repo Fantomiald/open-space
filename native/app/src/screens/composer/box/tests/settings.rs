@@ -117,3 +117,18 @@ fn the_field_is_written_in_the_size_of_the_thread() {
     assert_eq!(tall(&mut desk, "small"), one);
     assert!(tall(&mut desk, "larger") > one + 10.0);
 }
+
+#[test]
+fn a_message_sent_with_the_modifier_while_the_server_is_away_stays() {
+    let mut desk = Desk::two();
+    desk.prefers(&json!({ "sendKey": "mod" }));
+    desk.types("one");
+    desk.key(Key::Enter);
+    desk.types("two");
+    desk.gone();
+    desk.enter(Mods::CMD);
+    assert_eq!((desk.sent(), desk.text("a")), (vec![], "one\ntwo"));
+    // the setting is still known, and nothing leaves by itself
+    desk.key(Key::Enter);
+    assert_eq!((desk.sent(), desk.text("a")), (vec![], "one\ntwo\n"));
+}
