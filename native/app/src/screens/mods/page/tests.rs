@@ -509,7 +509,7 @@ fn an_icon_then_a_logo_are_chosen_with_the_arrows_and_saved() {
     desk.key(Key::Right);
     assert_eq!(desk.focused(), "mod-icon-heart");
     desk.key(Key::End);
-    assert_eq!(desk.focused(), "mod-icon-logo-zapier");
+    assert_eq!(desk.focused(), "mod-icon-logo-zoom");
     desk.key(Key::Right);
     assert_eq!(desk.focused(), "mod-icon-puzzle", "from the last to the first");
     desk.key(Key::Down);
