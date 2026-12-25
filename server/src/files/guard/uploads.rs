@@ -25,8 +25,8 @@ pub const MAX_UPLOAD_BYTES: usize = 200 * 1024 * 1024;
 pub const MAX_FILES: usize = 10;
 /// An upload this recent is kept even when no log names it: it may still be waiting in a field, or in a queue.
 pub const UPLOAD_GRACE_MS: i64 = 24 * 60 * 60 * 1000;
-/// How a log names an upload: its folder, before the slash.
-pub static UPLOAD_PATTERN: LazyLock<Regex> = LazyLock::new(|| Regex::new("([0-9a-f]{16})/").expect("a fixed pattern"));
+/// How a log names an upload: its folder, before the slash, or before the backslash of a Windows path.
+pub static UPLOAD_PATTERN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([0-9a-f]{16})[/\\]").expect("a fixed pattern"));
 
 fn is_upload_folder(name: &str) -> bool {
     name.len() == 16 && name.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
@@ -199,6 +199,20 @@ pub(super) mod tests {
         link(base.join("elsewhere"), folder.join(hash));
         assert!(save_upload(&folder, "a.txt", b"a").is_err());
         assert_eq!(fs::read_dir(base.join("elsewhere")).unwrap().count(), 0);
+    }
+
+    /// keeps an upload a log names by its Windows path, as the server before this one gave it there
+    #[tokio::test]
+    async fn keeps_an_upload_named_by_a_windows_path() {
+        let (_base, base) = temporary();
+        let (folder, logs) = (base.join("swept"), base.join("logs"));
+        let id = save_upload(&folder, "notes.txt", b"made up").unwrap();
+        age(&folder.join(id.split('/').next().unwrap()), 2 * UPLOAD_GRACE_MS);
+        let path = format!(r"C:\made-up\uploads\{}", id.replace('/', r"\"));
+        put(logs.join("s1.jsonl"), &format!("{}\n", serde_json::json!({ "seq": 1, "at": 1, "ev": { "k": "say", "text": path } })));
+        let named = named_in_logs(&logs, &[&UPLOAD_PATTERN]).await.unwrap();
+        assert_eq!(sweep_uploads(&folder, &named[0], now_ms()).await.unwrap(), 0);
+        assert!(folder.join(&id).exists());
     }
 
     /// removes the uploads no log names any more, but not the ones just sent
