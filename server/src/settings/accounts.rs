@@ -3,6 +3,7 @@
 //! other entries are links to the main folder's: the settings, plugins, skills, hooks, memory and conversations stay the
 //! same whatever the account, and a conversation goes on from one account to the other.
 
+use std::ffi::OsStr;
 use std::fs::{self, DirBuilder};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,6 +30,11 @@ const MAX_UNCOUNTED: usize = 10;
 /// What an added account's folder keeps of its own: its sign-in (outside the Keychain, on Linux and Windows) and its
 /// .claude.json.
 const OWN_ENTRIES: [&str; 2] = [".credentials.json", ".claude.json"];
+/// A lock Claude Code holds a moment: linked, it outlives the main one's and nothing is saved in the account's folder any
+/// more, its renewed sign-in included.
+fn is_lock(name: &OsStr) -> bool {
+    name.to_string_lossy().ends_with(".lock")
+}
 /// What its .claude.json does not take from the main one: who is signed in there.
 const OWN_KEYS: [&str; 4] = ["oauthAccount", "primaryApiKey", "customApiKeyResponses", "userID"];
 /// What its .claude.json follows from the main one at every launch: the user's MCP servers.
@@ -375,11 +381,16 @@ impl Accounts {
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
         folder.recursive(true).create(&dir)?;
+        for entry in fs::read_dir(&dir)?.flatten() {
+            if is_lock(&entry.file_name()) && entry.file_type()?.is_symlink() {
+                unlink(&entry.path())?;
+            }
+        }
         // no main folder yet: nothing to link
         for entry in fs::read_dir(&main.dir).into_iter().flatten().flatten() {
             let name = entry.file_name();
             let link = dir.join(&name);
-            if OWN_ENTRIES.iter().any(|own| name == *own) || link.symlink_metadata().is_ok() {
+            if OWN_ENTRIES.iter().any(|own| name == *own) || is_lock(&name) || link.symlink_metadata().is_ok() {
                 continue;
             }
             let target = entry.path();
@@ -553,6 +564,28 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         all.env("taf").unwrap();
         assert_eq!(fs::metadata(dir.join(".claude.json")).unwrap().modified().unwrap(), before);
+    }
+
+    /// never links a lock of the main folder, and frees an account from one linked before: its sign-in could not be saved
+    #[cfg(unix)]
+    #[test]
+    fn never_links_a_lock_of_the_main_folder() {
+        let (_base, home, data) = fake_home();
+        let main = home.join(".claude/.storage-write.lock");
+        fs::create_dir(&main).unwrap();
+        let mut all = accounts(&data, &home, "");
+        all.add("Taf", None).unwrap();
+        let own = all.dir_of("taf").join(".storage-write.lock");
+        let held = || own.symlink_metadata().is_ok();
+        all.env("taf").unwrap();
+        assert!(!held());
+        fs::remove_dir(&main).unwrap();
+        std::os::unix::fs::symlink(&main, &own).unwrap();
+        all.env("taf").unwrap();
+        assert!(!held());
+        fs::create_dir(&own).unwrap();
+        all.env("taf").unwrap();
+        assert!(held(), "a lock the account holds itself stays");
     }
 
     /// removes an account without touching what its links point to
