@@ -29,7 +29,7 @@ A variable that is missing is named before anything is built. A publication that
 
 ## What is inside
 
-Beside the program (`Contents/Resources` on macOS, `resources` elsewhere): Node, `port.mjs`, `app/` (the server's bundle, the page for phones, codex-acp, node-pty) and `licenses/`. Node needs macOS 13.5: `latest-mac.yml` says so, and an older Mac keeps the app it has.
+Beside the program (`Contents/Resources` on macOS, `resources` elsewhere): Node, `port.mjs`, `app/` (the server's bundle, the page for phones, codex-acp, node-pty, the dictation's engine: `sherpa-onnx-node` and the one of the package's system and chip; on macOS `serve-sim` and `ws` for the iOS simulators) and `licenses/`. Everything native is a plain file, none is in an archive, and on macOS each is signed. The dictation's model is never in a package: the user installs it from the app. Node needs macOS 13.5: `latest-mac.yml` says so, and an older Mac keeps the app it has.
 
 `port.mjs` also runs the process of the iOS simulators for the server, with the same Node, when the server asks: `app/server/simulator-host.js`, one for the sharp picture and one for the light one, stopped with the server. It gets no key of the environment, and what it prints goes to `server.log`.
 
@@ -45,6 +45,8 @@ Version 2.7.1, 24 December 2026. Most of it is Node (about 115 MB unpacked).
 | macOS, Intel: zip, dmg | about 78 MB, 78 MB |
 | Windows x64: installer | 50 MB |
 | Linux arm64: AppImage, deb | 78 MB, 61 MB (about 210 MB once installed) |
+
+The table is from before the simulators and the dictation engine. Version 2.14.3, 25 December 2026, they add about 12 MB to the macOS Apple Silicon zip (40 MB once installed, 36 MB of it the engine) and about 9 MB to the Windows installer (24 MB once installed).
 
 The Electron releases were about 134 to 142 MB on macOS and 129 MB on Windows. Linux x64 is built by CI.
 
