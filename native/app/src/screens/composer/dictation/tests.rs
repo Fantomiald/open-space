@@ -82,6 +82,8 @@ fn answer(stream: TcpStream, hears: &Sender<Asked>, model: &Mutex<String>, calls
     let head = head.to_lowercase();
     assert!(head.contains("cookie: poste_session=k\r\n") && head.contains("origin: http://127.0.0.1:"), "{head}");
     if asked != "POST /transcribe" {
+        // an empty body in chunks leaves bytes nobody reads here: the connection is reset, now and then with the answer in it
+        assert!(!head.contains("transfer-encoding"), "a request with no body says so, as the page's does: {head}");
         calls.lock().unwrap().push(asked);
         let model = model.lock().unwrap().clone();
         return if model.is_empty() { says(stream, "500 Internal Server Error", "", "") } else { says(stream, "200 OK", "", &model) };
@@ -199,7 +201,17 @@ impl Desk {
         self.pass(0.05);
     }
 
+    /// Once the box moves no more, as a hand would: a note that opens hides its buttons at first.
     fn click(&mut self, key: &str) {
+        let mut seen = String::new();
+        for _ in 0..60 {
+            let now = self.rt.accessibility_json().to_string();
+            if now == seen {
+                break;
+            }
+            seen = now;
+            self.frame();
+        }
         self.down(key);
         self.up();
     }
