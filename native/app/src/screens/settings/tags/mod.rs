@@ -171,14 +171,18 @@ fn told(app: &mut Atrium, tx: &mut Tx) {
     }
     app.tags.rules = rules;
     app.tags.hits.borrow_mut().clear();
-    // a name being typed must not move: read again once it is left
-    if said == app.tags.read || tx.focus_within(saved::ROWS) {
+    // what is being typed must not move: read again once it is left
+    if said == app.tags.read || (0..app.tags.rows.len()).any(|at| saved::fields(at).iter().any(|field| tx.focus_within(field))) {
         return;
     }
     // what was sent as it is typed comes back tidied, without the tags that have no name yet: the same ones
     let tidied = |tags: &[SavedTag]| serde_json::to_value(tags).ok().and_then(|tags| parse_saved_tags(&tags));
     if tidied(&app.tags.tags) != tidied(&said) {
         app.tags.tags.clone_from(&said);
+        // the colours were those of the tag that was there
+        if (0..app.tags.rows.len()).any(|at| app.tags.is_open(&saved::dot_key(at))) {
+            app.tags.open = None;
+        }
     }
     app.tags.read = said;
     app.tags.follow();

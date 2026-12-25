@@ -9,11 +9,12 @@ use atrium_core::protocol;
 use atrium_core::state::desk::SettingsSection;
 use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
-use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, col};
+use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, col, row};
 use serde_json::{Value, json};
 
+use crate::screens::sessions::Sessions;
 use crate::screens::settings::main::Settings;
-use crate::theme::sizes;
+use crate::theme::{sizes, tags};
 use crate::{Atrium, Place};
 
 fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
@@ -163,6 +164,32 @@ impl Desk {
         self.rt.key(KeyEvent { key: Key::Command('a'), mods: Mods { cmd: true, ..Mods::default() } });
         self.frame();
         self.types(words);
+    }
+
+    fn focused(&self) -> &str {
+        self.rt.presented_focus_key().unwrap_or_default()
+    }
+
+    /// Which of the twelve colours is drawn in each element of this key, in their order.
+    fn hues(&self, key: &str) -> Vec<usize> {
+        let theme = &self.rt.state.look.theme;
+        let all = self.rt.elements();
+        let within: Vec<_> = all.iter().filter(|one| one.key.as_deref() == Some(key) && !one.exiting).map(|one| one.path.clone()).collect();
+        let drawn = all.iter().filter(|one| within.iter().any(|path| one.path.starts_with(path.as_str())));
+        drawn.filter_map(|one| (0..12).find(|hue| one.fill == theme.tag_dot(*hue))).collect()
+    }
+
+    /// The names of the choices of the menu that are ticked.
+    fn ticked(&self) -> Vec<String> {
+        fn walk(node: &Value, all: &mut Vec<String>) {
+            if node["role"] == "menu-item-radio" && node["states"].as_array().is_some_and(|states| states.contains(&json!("checked"))) {
+                all.push(node["name"].as_str().unwrap_or_default().to_owned());
+            }
+            node["children"].as_array().into_iter().flatten().for_each(|child| walk(child, all));
+        }
+        let mut all = vec![];
+        walk(&serde_json::from_str(&self.rt.accessibility_json().to_string()).expect("a tree"), &mut all);
+        all
     }
 
     fn picks(&mut self, select: &str, option: &str) {
@@ -463,4 +490,119 @@ fn the_settings_show_the_rules_and_the_tags_each_under_its_own_title() {
     within("rules-templates", "setting-tagRules");
     within("tag-name-0", "setting-savedTags");
     assert_eq!(desk.rt.elements().iter().filter(|one| one.key.as_deref() == Some("tag-name-0")).count(), 1, "drawn once");
+}
+
+#[test]
+fn a_colour_chosen_is_sent_and_automatic_gives_back_the_one_of_the_name() {
+    let mut desk = Desk::new(json!({ "rules": [] }), json!([{ "name": "Acme", "hint": "Work" }, { "name": "Zeta", "hint": "" }]));
+    let own = tags::name_hue("Acme");
+    let other = (own + 3) % 12;
+    assert_eq!(desk.hues("tag-hue-0"), [own]);
+    assert!(desk.says("Color of Acme"));
+    desk.click("tag-hue-0");
+    assert_eq!(desk.ticked(), [format!("Color {}", own + 1), "Automatic".to_owned()]);
+    desk.click(&format!("tag-hue-0-{other}"));
+    assert!(!desk.shows("tag-hue-0-auto"), "picking closes it");
+    assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Acme", "hint": "Work", "hue": other }, { "name": "Zeta", "hint": "" }] }));
+    assert_eq!((desk.hues("tag-hue-0"), desk.hues("tag-hue-1")), (vec![other], vec![tags::name_hue("Zeta")]));
+    desk.click("tag-hue-0");
+    assert_eq!(desk.ticked(), [format!("Color {}", other + 1)]);
+    desk.click("tag-hue-0-auto");
+    assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Acme", "hint": "Work" }, { "name": "Zeta", "hint": "" }] }));
+    assert_eq!(desk.hues("tag-hue-0"), [own]);
+}
+
+#[test]
+fn the_menu_of_the_colours_works_from_the_keyboard_which_goes_back_to_the_dot() {
+    let mut desk = Desk::new(json!({ "rules": [] }), json!([{ "name": "Acme", "hint": "", "hue": 1 }]));
+    desk.act(|_, tx| tx.focus("tag-hue-0", true));
+    desk.key(Key::Enter);
+    assert_eq!(desk.focused(), "tag-hue-0-1", "on the one it has");
+    for (key, there) in [(Key::Right, "2"), (Key::Down, "8"), (Key::Left, "7"), (Key::Up, "1"), (Key::Down, "7"), (Key::Down, "auto"), (Key::Up, "")] {
+        desk.key(key);
+        let focused = desk.focused();
+        assert!(if there.is_empty() { focused != "tag-hue-0-auto" } else { focused == format!("tag-hue-0-{there}") }, "{there}: {focused}");
+    }
+    desk.key(Key::Escape);
+    assert!(!desk.shows("tag-hue-0-auto") && desk.shows("tag-hue-0"), "the settings stay open");
+    assert_eq!(desk.focused(), "tag-hue-0");
+    assert!(desk.asked().is_empty());
+    desk.key(Key::Enter);
+    desk.key(Key::Right);
+    desk.key(Key::Enter);
+    assert_eq!(desk.saved()["savedTags"][0]["hue"], json!(2));
+    assert_eq!(desk.focused(), "tag-hue-0");
+    // from the menu, a click beside it closes it too
+    desk.key(Key::Enter);
+    desk.rt.pointer_move(900.0, 1500.0);
+    desk.rt.pointer_down(900.0, 1500.0);
+    desk.rt.pointer_up(900.0, 1500.0);
+    desk.frame();
+    assert!(!desk.shows("tag-hue-0-auto") && desk.asked().is_empty());
+}
+
+#[test]
+fn a_tag_keeps_its_colour_when_it_is_renamed_or_has_no_name_yet() {
+    let mut desk = Desk::new(json!({ "rules": [] }), json!([{ "name": "Acme", "hint": "", "hue": 4 }]));
+    desk.writes("tag-name-0", "Globex");
+    desk.click("tag-hint-0");
+    let asked = desk.asked();
+    assert_eq!(asked.iter().rfind(|one| one["t"] == "preferences").expect("settings")["preferences"]["savedTags"], json!([{ "name": "Globex", "hint": "", "hue": 4 }]));
+    assert_eq!(desk.hues("tag-hue-0"), [4]);
+    desk.click("tags-add");
+    desk.click("tag-hue-1");
+    desk.click("tag-hue-1-9");
+    // the server leaves it out until it has a name: the row and its colour stay
+    desk.asked();
+    desk.told(json!({ "rules": [] }), json!([{ "name": "Globex", "hint": "", "hue": 4 }]));
+    assert_eq!(desk.hues("tag-hue-1"), [9]);
+    desk.click("tag-name-1");
+    desk.types("Bug");
+    assert_eq!(desk.saved()["savedTags"][1], json!({ "name": "Bug", "hint": "", "hue": 9 }));
+}
+
+#[test]
+fn the_tag_wears_its_colour_in_the_rules_the_editor_the_list_and_the_header() {
+    let all = |app: &Atrium, cx: &mut Cx<Atrium>| {
+        let page = |app: &Atrium, cx: &mut Cx<Atrium>| {
+            let list = col().w(300.0).h_full().child(Sessions::view(app, cx));
+            let head = col().key("head").w(900.0).child(crate::screens::rail::session_tags(app, "ada", cx));
+            row().w_full().h_full().child(list).child(col().w(1000.0).child(head).child(col().w_full().child(super::rules(app, cx))).child(super::saved(app, cx)))
+        };
+        crate::frame(page, app, cx)
+    };
+    let hue = (tags::name_hue("Acme") + 5) % 12;
+    let mut desk = Desk::drawn(all, settings(two_rules(), json!([{ "name": "Acme", "hint": "" }])), (1400.0, 2400.0));
+    desk.click("rule-one-edit");
+    desk.click("tag-hue-0");
+    desk.click(&format!("tag-hue-0-{hue}"));
+    let saved = desk.saved()["savedTags"].take();
+    desk.told(two_rules(), saved);
+    let hues = |key: &str| (key.to_owned(), desk.hues(key));
+    let (rule, editor, head, list) = (hues("rule-two"), hues("rule-sentence"), hues("head"), hues("ada"));
+    for (place, hues) in [rule, editor, head, list] {
+        assert!(!hues.is_empty() && hues.iter().all(|one| *one == hue), "{place}: {hues:?}, not {hue}");
+    }
+}
+
+#[test]
+fn a_menu_left_open_never_colours_another_tag_nor_undoes_what_changed_elsewhere() {
+    let mut desk = Desk::new(json!({ "rules": [] }), json!([{ "name": "Acme", "hint": "" }]));
+    desk.click("tag-hue-0");
+    desk.told(json!({ "rules": [] }), json!([{ "name": "Other", "hint": "" }, { "name": "Acme", "hint": "" }]));
+    assert!(!desk.shows("tag-hue-0-auto"), "it was the menu of another tag");
+    desk.click("tag-hue-1");
+    desk.click("tag-hue-1-3");
+    assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Other", "hint": "" }, { "name": "Acme", "hint": "", "hue": 3 }] }));
+    // the keyboard is on the dot, and what is changed elsewhere is followed all the same
+    desk.told(json!({ "rules": [] }), json!([{ "name": "Acme", "hint": "", "hue": 3 }]));
+    desk.click("tag-hue-0");
+    desk.click("tag-hue-0-5");
+    assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Acme", "hint": "", "hue": 5 }] }));
+    // away, the colour waits for the server
+    desk.goes();
+    desk.click("tag-hue-0");
+    desk.click("tag-hue-0-6");
+    assert!(desk.asked().is_empty());
+    assert_eq!(desk.hues("tag-hue-0"), [6]);
 }
