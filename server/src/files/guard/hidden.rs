@@ -9,6 +9,10 @@ use super::paths::{entries, is_within, on_disk, real_path, resolve};
 /// the thread.
 pub const OPEN_FOLDERS: [&str; 3] = ["uploads", "mods", "attachments"];
 
+/// Open to the sessions, but not to the file explorer of a device without full access: the mobile app's updates, which a
+/// session publishes for the user, signed (web/http/mobile_updates.rs).
+const PUBLISHED_FOLDERS: [&str; 1] = ["mobile-updates"];
+
 /// The added accounts' Claude Code folders: a session on one is told its memory, plans, skills and kept tool results by
 /// their paths there, so only who is signed in stays hidden (WRITTEN), in the accounts added later too.
 const ACCOUNTS: &str = "accounts";
@@ -33,7 +37,18 @@ const KEY_FILES: [&str; 15] = [
 const ACCOUNT_KEY_FILES: [&str; 3] = ["accounts/*/.credentials.json*", "accounts/*/.claude.json*", "accounts/*/backups/.claude.json*"];
 /// With the key files, what Atrium writes in OFFICE_DIR at any time, hidden before it exists: a session started earlier
 /// must not reach it either. A `*` stands for any part of one name.
-const WRITTEN_FOLDERS: [&str; 4] = ["browsers/", "logs/", "messenger-agent/", "bin/"];
+const WRITTEN: [&str; 10] = [
+    "browsers/",
+    "logs/",
+    "messenger-agent/",
+    "bin/",
+    "simulators.json",
+    "emulators.json",
+    "simulator-apps.json",
+    "simulator-launches.json",
+    "simulators-films/",
+    "emulators-films/",
+];
 
 /// Whether the disks of this system read one file under other letters: a Mac and Windows.
 pub const CASELESS: bool = cfg!(any(target_os = "macos", windows));
@@ -50,21 +65,21 @@ fn both_paths(data_dir: &Path) -> Vec<PathBuf> {
     if real == given { vec![given] } else { vec![given, real] }
 }
 
-/// Every entry of `data_dir` but OPEN_FOLDERS (and, of ACCOUNTS, only the account key files), those found now and those
-/// Atrium writes later, under its path as given and its real one. A folder ends with the separator.
+/// Every entry of `data_dir` but OPEN_FOLDERS and PUBLISHED_FOLDERS (and, of ACCOUNTS, only the account key files), those
+/// found now and those Atrium writes later, under its path as given and its real one. A folder ends with the separator.
 pub fn hidden_paths(data_dir: &Path) -> Vec<String> {
     let found = entries(data_dir).unwrap_or_default().into_iter().map(|(name, kind)| format!("{}{}", name.to_string_lossy(), if kind.is_dir() { "/" } else { "" }));
     let mut seen = HashSet::new();
     let names: Vec<String> = KEY_FILES
         .iter()
         .chain(&ACCOUNT_KEY_FILES)
-        .chain(&WRITTEN_FOLDERS)
+        .chain(&WRITTEN)
         .map(|name| (*name).to_owned())
         .chain(found)
         .filter(|name| seen.insert(name.clone()))
         .filter(|name| {
             let bare = name.strip_suffix('/').unwrap_or(name);
-            bare != ACCOUNTS && !OPEN_FOLDERS.contains(&bare)
+            bare != ACCOUNTS && !OPEN_FOLDERS.contains(&bare) && !PUBLISHED_FOLDERS.contains(&bare)
         })
         .collect();
     let mut hidden = Vec::new();
@@ -243,6 +258,29 @@ mod tests {
         }
         holds(format!("Edit({absolute}/triggers.json)"));
         assert!(!rules.iter().any(|rule| ["uploads", "mods", "attachments"].iter().any(|open| rule.ends_with(&format!("/{open})")) || rule.contains(&format!("/{open}/")))));
+    }
+
+    /// hides what the simulators keep before they keep it
+    #[test]
+    fn hides_what_the_simulators_keep() {
+        let Office { _folder, office, .. } = office();
+        let hidden = hidden_paths(&office);
+        for file in ["simulators.json", "emulators.json", "simulator-apps.json", "simulator-launches.json", "simulators-films/a.mp4", "emulators-films/a.mp4"] {
+            assert!(is_hidden_path(&office.join(file), &hidden), "{file}");
+        }
+    }
+
+    /// lets a session publish an update of the mobile app, which a device’s file explorer still does not show
+    #[test]
+    fn lets_a_session_publish_an_update_of_the_mobile_app() {
+        let Office { _folder, office, .. } = office();
+        let file = office.join("mobile-updates/runtimes/r1/latest.json");
+        fs::create_dir(office.join("mobile-updates")).unwrap();
+        let hidden = hidden_paths(&office);
+        fs::remove_dir(office.join("mobile-updates")).unwrap();
+        assert!(!is_hidden_path(&file, &hidden));
+        assert!(!hidden_rules(&hidden).iter().any(|rule| rule.contains("/mobile-updates")));
+        assert!(in_data_dir(&file, &office, CASELESS));
     }
 
     /// writes the drive of a Windows path as Claude Code reads it, its letter alone
