@@ -35,6 +35,7 @@ use crate::i18n::st;
 use crate::scripts::run::{ScriptOwner, ScriptRefused, ScriptRequest, ScriptResult};
 use crate::web::security::secrets_match;
 
+pub mod keys;
 pub mod seats;
 mod stored;
 pub mod wakes;

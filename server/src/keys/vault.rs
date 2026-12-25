@@ -14,11 +14,14 @@ use std::rc::Rc;
 use futures_util::future::LocalBoxFuture;
 use ring::rand::{SecureRandom, SystemRandom};
 use shared::accounts::secrets::{MAX_SECRETS, is_secret_name};
-use shared::types::{KeysStorage, LastUsed, Num, OfferScope, Record, Secret, SecretEntry, StoredKey, Unreachable, VaultScope, VaultScopeKind};
+use shared::types::{
+    KeyLink, KeyLinkProblem, KeyLinkScope, KeysStorage, LastUsed, Num, OfferScope, Record, Secret, SecretEntry, StoredKey, Unreachable, VaultScope, VaultScopeKind,
+};
 use tokio::sync::watch;
 use tokio::task::spawn_local;
 
 use crate::base::json::{self, Json, Value};
+use crate::base::order;
 use crate::base::stored_file::{read_stored_json, write_whole};
 
 use super::is_key;
@@ -31,6 +34,7 @@ pub trait Cipher {
 }
 
 const MAX_KEYS: usize = 500;
+const MAX_LINKS: usize = 2500;
 const MAX_PROJECTS: usize = 50;
 /// a use is written down at most this often per key: the filter around Playwright reads keys at every answer
 const TOUCH_WRITE_MS: i64 = 60_000;
@@ -54,6 +58,14 @@ struct Entry {
     rest: Json,
 }
 
+/// A saved key linked to a trigger, by its name and scope (every session's or a project's): one deleted then saved
+/// again there works again.
+struct Link {
+    trigger: String,
+    name: String,
+    scope: VaultScope,
+}
+
 /// A key of the vault, with its value.
 pub struct Found {
     pub id: String,
@@ -70,6 +82,7 @@ pub struct Vault {
     now: Box<dyn Fn() -> i64>,
     log: Box<dyn Fn(&str)>,
     entries: RefCell<Vec<Entry>>,
+    links: RefCell<Vec<Link>>,
     /// the fields of the file, beside its keys, that this server does not know
     rest: Json,
     /// how many seals are waiting for their answer
@@ -98,6 +111,24 @@ fn parse_scope(raw: Option<&Value>) -> Option<VaultScope> {
         "tool" => id().map(|id| VaultScope::Tool { id }),
         _ => None,
     }
+}
+
+fn is_shared(scope: &VaultScope) -> bool {
+    matches!(scope, VaultScope::All | VaultScope::Project { .. })
+}
+
+/// The links of the file, one per trigger and name.
+fn parse_links(raw: Option<Value>) -> Vec<Link> {
+    let mut links: Vec<Link> = Vec::new();
+    for each in raw.as_ref().and_then(Value::as_array).into_iter().flatten().take(MAX_LINKS) {
+        let trigger = filled(each.get("trigger"));
+        let name = each.get("name").and_then(Value::as_str).filter(|name| is_secret_name(name));
+        let (Some(trigger), Some(name), Some(scope)) = (trigger, name, parse_scope(each.get("scope")).filter(is_shared)) else { continue };
+        if !links.iter().any(|link| link.trigger == trigger && link.name == name) {
+            links.push(Link { trigger: trigger.to_owned(), name: name.to_owned(), scope });
+        }
+    }
+    links
 }
 
 /// `randomUUID()`.
@@ -160,6 +191,7 @@ impl Vault {
             _ => Vec::new(),
         };
         rest.shift_remove("version");
+        let links = parse_links(rest.shift_remove("links"));
         let mut read: Vec<Entry> = Vec::new();
         for entry in listed.into_iter().take(MAX_KEYS).filter_map(parse_entry) {
             if !read.iter().any(|other| other.name == entry.name && other.scope == entry.scope) {
@@ -177,6 +209,7 @@ impl Vault {
             now,
             log,
             entries: RefCell::new(read),
+            links: RefCell::new(links),
             rest,
             sealing: watch::Sender::new(0),
             failure: RefCell::default(),
@@ -196,6 +229,7 @@ impl Vault {
     /// The keys, for the page: never their values.
     pub fn list(&self) -> Vec<StoredKey> {
         let entries = self.entries.borrow();
+        let links = self.links.borrow();
         let listed = entries.iter().filter_map(|entry| {
             let (scope, owner) = match &entry.scope {
                 VaultScope::All => (VaultScopeKind::All, None),
@@ -204,6 +238,7 @@ impl Vault {
                 VaultScope::Mod { id } => (VaultScopeKind::Mod, Some(id.clone())),
                 VaultScope::Account { .. } | VaultScope::Tool { .. } => return None,
             };
+            let triggers: Vec<String> = links.iter().filter(|link| link.name == entry.name && link.scope == entry.scope).map(|link| link.trigger.clone()).collect();
             Some(StoredKey {
                 id: entry.id.clone(),
                 name: entry.name.clone(),
@@ -211,8 +246,8 @@ impl Vault {
                 owner,
                 used_in: entry.used_in.clone(),
                 last_used: entry.last_used.clone(),
-                triggers: None,
-                unreadable: false,
+                triggers: Some(triggers).filter(|triggers| !triggers.is_empty()),
+                unreadable: entry.value.is_none(),
             })
         });
         listed.collect()
@@ -429,6 +464,99 @@ impl Vault {
         }
     }
 
+    /// Links a saved key, kept for every session or for `project`, to a trigger, in place of the one it had under that
+    /// name. Returns that name, None when the key is not one it may have.
+    pub fn link(&self, trigger: &str, id: &str, project: &str) -> Option<String> {
+        let (name, scope) = {
+            let entries = self.entries.borrow();
+            let entry = entries.iter().find(|entry| entry.id == id && entry.value.is_some())?;
+            let may = match &entry.scope {
+                VaultScope::All => true,
+                VaultScope::Project { path } => path == project,
+                _ => false,
+            };
+            may.then(|| (entry.name.clone(), entry.scope.clone()))?
+        };
+        {
+            let mut links = self.links.borrow_mut();
+            let others = || links.iter().filter(|link| link.trigger != trigger || link.name != name);
+            if others().count() >= MAX_LINKS || others().filter(|link| link.trigger == trigger).count() >= MAX_SECRETS {
+                return None;
+            }
+            links.retain(|link| link.trigger != trigger || link.name != name);
+            links.push(Link { trigger: trigger.to_owned(), name: name.clone(), scope });
+        }
+        self.write();
+        self.changed();
+        Some(name)
+    }
+
+    /// Takes a saved key back from a trigger, or all of them; the key itself stays.
+    pub fn unlink(&self, trigger: &str, name: Option<&str>) {
+        let removed = {
+            let mut links = self.links.borrow_mut();
+            let before = links.len();
+            links.retain(|link| link.trigger != trigger || name.is_some_and(|name| link.name != name));
+            links.len() != before
+        };
+        if removed {
+            self.write();
+            self.changed();
+        }
+    }
+
+    /// The entry a link leads to now, and why it cannot be given to a trigger of `project`.
+    fn linked(entries: &[Entry], link: &Link, project: &str) -> (Option<usize>, Option<KeyLinkProblem>) {
+        let Some(at) = entries.iter().position(|entry| entry.name == link.name && entry.scope == link.scope) else { return (None, Some(KeyLinkProblem::Gone)) };
+        let problem = match &link.scope {
+            VaultScope::Project { path } if path != project => Some(KeyLinkProblem::OtherProject),
+            _ => entries[at].value.is_none().then_some(KeyLinkProblem::Unreadable),
+        };
+        (Some(at), problem)
+    }
+
+    /// The keys linked to a trigger of `project`, and why one cannot be given.
+    pub fn links_of(&self, trigger: &str, project: &str) -> Vec<KeyLink> {
+        let entries = self.entries.borrow();
+        let mut found: Vec<KeyLink> = self
+            .links
+            .borrow()
+            .iter()
+            .filter(|link| link.trigger == trigger)
+            .map(|link| {
+                let (scope, path) = match &link.scope {
+                    VaultScope::Project { path } => (KeyLinkScope::Project, Some(path.clone())),
+                    _ => (KeyLinkScope::All, None),
+                };
+                KeyLink { name: link.name.clone(), scope, project: path, problem: Self::linked(&entries, link, project).1 }
+            })
+            .collect();
+        found.sort_by(|a, b| order::compare(&a.name, &b.name));
+        found
+    }
+
+    /// The id, name and value of each key linked to a trigger of `project` that can be given.
+    pub fn linked_entries(&self, trigger: &str, project: &str) -> Vec<(String, SecretEntry)> {
+        let entries = self.entries.borrow();
+        let links = self.links.borrow();
+        let given = links.iter().filter(|link| link.trigger == trigger).filter_map(|link| match Self::linked(&entries, link, project) {
+            (Some(at), None) => Some(&entries[at]),
+            _ => None,
+        });
+        given.filter_map(|entry| Some((entry.id.clone(), SecretEntry { name: entry.name.clone(), value: entry.value.clone()?, scope: None }))).collect()
+    }
+
+    /// The names linked to each trigger, whatever became of the keys.
+    pub fn linked_names(&self) -> Record<Vec<String>> {
+        let mut names: Record<Vec<String>> = Record::default();
+        for link in self.links.borrow().iter() {
+            let mut owned = names.get(&link.trigger).cloned().unwrap_or_default();
+            owned.push(link.name.clone());
+            names.insert(link.trigger.clone(), owned);
+        }
+        names
+    }
+
     /// Waits for the seals asked so far; an error when one of them or a write failed since the last flush.
     pub async fn flush(&self) -> Result<(), String> {
         // the sender lives as long as the vault: this wait ends only by the count
@@ -455,6 +583,15 @@ impl Vault {
         let mut file = Json::new();
         file.insert("version".to_owned(), 1.into());
         file.insert("keys".to_owned(), keys.into());
+        let links: Vec<Value> = self
+            .links
+            .borrow()
+            .iter()
+            .filter_map(|link| Some(serde_json::json!({ "trigger": link.trigger, "name": link.name, "scope": serde_json::to_value(&link.scope).ok()? })))
+            .collect();
+        if !links.is_empty() {
+            file.insert("links".to_owned(), links.into());
+        }
         file.extend(self.rest.clone());
         if let Err(error) = write_whole(&self.file, &format!("{}\n", json::stringify_pretty(&file))) {
             self.failed(format!("the keys vault cannot be written: {error}"));
@@ -582,7 +719,15 @@ pub async fn migrate_shelf(file: &Path, from: &dyn KeyShelf, to: &dyn KeyShelf, 
 /// Writes the names of the triggers' and the mods' keys kept in the vault beside the other data (OFFICE_DIR): Atrium
 /// started without its app cannot reach the vault, and says so rather than running without them.
 pub fn write_vault_owners(file: &Path, vault: &Vault) -> io::Result<()> {
-    let owners = Unreachable { triggers: vault.names_by(ShelfKind::Trigger), mods: vault.names_by(ShelfKind::Mod) };
+    let mut triggers = vault.names_by(ShelfKind::Trigger);
+    for (id, linked) in vault.linked_names().iter() {
+        let mut names = triggers.get(id).cloned().unwrap_or_default();
+        names.extend(linked.iter().cloned());
+        names.sort();
+        names.dedup();
+        triggers.insert(id.to_owned(), names);
+    }
+    let owners = Unreachable { triggers, mods: vault.names_by(ShelfKind::Mod) };
     write_whole(file, &format!("{}\n", json::stringify(&owners)))
 }
 
