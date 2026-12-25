@@ -837,6 +837,9 @@ fn keeps_the_programs_of_the_computer_and_where_each_update_is() {
     assert_eq!(state.accounts.agent_update("codex"), Some(&crate::protocol::ClaudeUpdate::Checking));
     assert_eq!(state.accounts.agent_update("gemini"), Some(&crate::protocol::ClaudeUpdate::Failed { text: "no".into() }));
     assert_eq!(state.accounts.agent_update("kimi"), None);
+    // its new version is known without asking the computer again
+    heard(&mut state, json!({ "t": "agentUpdate", "cli": "codex", "update": { "state": "updated", "from": "1.2.0", "version": "1.3.0" } }));
+    assert_eq!(state.accounts.setup().map(|found| found.agents["codex"].clone()), Some(crate::protocol::AgentProgram { version: Some("1.3.0".into()), updates: true }));
     // a server that says only git leaves the programs unsaid
     heard(&mut state, json!({ "t": "setup", "git": "2.54.0" }));
     assert_eq!(state.accounts.setup().map(|found| (found.git.as_deref(), found.agents.len())), Some((Some("2.54.0"), 0)));

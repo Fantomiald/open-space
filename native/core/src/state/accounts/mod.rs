@@ -80,6 +80,9 @@ impl Accounts {
                 keep(&mut self.setup, &Some(said), Change::Claude, effects);
             }
             Message::AgentUpdate { cli, update } => {
+                if let (ClaudeUpdate::Updated { version, .. }, Some(setup)) = (update, &mut self.setup) {
+                    setup.agents.insert(cli.clone(), AgentProgram { version: Some(version.clone()), updates: true });
+                }
                 if self.agent_updates.insert(cli.clone(), update.clone()).as_ref() != Some(update) {
                     effects.changed(Change::Claude);
                 }

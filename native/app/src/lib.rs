@@ -167,6 +167,8 @@ places! {
     settings: screens::settings::main::Settings,
     links: screens::settings::links::Links,
     tags: screens::settings::tags::Tags,
+    programs: screens::settings::programs::Programs,
+    saved: screens::settings::saved::Saved,
     claude: screens::accounts::claude::Claude,
     agents: screens::accounts::agents::Agents,
     automations: screens::automations::board::Automations,
