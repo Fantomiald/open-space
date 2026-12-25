@@ -125,7 +125,19 @@ mod tests {
     #[test]
     fn takes_files_under_one_app_only_never_above_nor_elsewhere() {
         assert_eq!(dropped_path("Randos.app/Frameworks/x.dylib").unwrap(), ["Randos.app", "Frameworks", "x.dylib"]);
-        for bad in ["", "Randos.app", "x/Info.plist", "/etc/passwd", "../Randos.app/x", "Randos.app/../../x", "Randos.app//x", "Randos.app/./x", "Randos.app/a\\b", "Randos.app/a\0b", "..app/../x"] {
+        for bad in [
+            "",
+            "Randos.app",
+            "x/Info.plist",
+            "/etc/passwd",
+            "../Randos.app/x",
+            "Randos.app/../../x",
+            "Randos.app//x",
+            "Randos.app/./x",
+            "Randos.app/a\\b",
+            "Randos.app/a\0b",
+            "..app/../x",
+        ] {
             assert_eq!(dropped_path(bad), None, "{bad}");
         }
     }

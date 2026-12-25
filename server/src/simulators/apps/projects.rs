@@ -117,12 +117,9 @@ mod tests {
 
     #[test]
     fn knows_an_xcode_project_a_podfile_and_an_expo_app_a_few_folders_down_too() {
-        for files in [
-            ("App.xcodeproj/project.pbxproj", ""),
-            ("ios/Podfile", ""),
-            ("package.json", r#"{"dependencies":{"expo":"^57.0.0"}}"#),
-            ("apps/mobile/ios/App.xcworkspace/x", ""),
-        ] {
+        for files in
+            [("App.xcodeproj/project.pbxproj", ""), ("ios/Podfile", ""), ("package.json", r#"{"dependencies":{"expo":"^57.0.0"}}"#), ("apps/mobile/ios/App.xcworkspace/x", "")]
+        {
             assert!(is(&[files]), "{}", files.0);
         }
     }

@@ -65,8 +65,15 @@ pub(super) fn upwards(root: &Path) -> Vec<&Path> {
 fn node_ranges(root: &Path) -> Vec<String> {
     let folders = upwards(root);
     let read = |file: PathBuf| std::fs::read_to_string(file).ok();
-    let engines = |file: PathBuf| read(file).and_then(|text| json::parse(&text)).and_then(|manifest| manifest["engines"]["node"].as_str().map(str::to_owned)).filter(|range| !range.is_empty());
-    let pinned = folders.iter().flat_map(|folder| [".nvmrc", ".node-version"].map(|name| read(folder.join(name)))).flatten().map(|text| text.trim().to_owned()).find(|text| version_of(text).is_some());
+    let engines = |file: PathBuf| {
+        read(file).and_then(|text| json::parse(&text)).and_then(|manifest| manifest["engines"]["node"].as_str().map(str::to_owned)).filter(|range| !range.is_empty())
+    };
+    let pinned = folders
+        .iter()
+        .flat_map(|folder| [".nvmrc", ".node-version"].map(|name| read(folder.join(name))))
+        .flatten()
+        .map(|text| text.trim().to_owned())
+        .find(|text| version_of(text).is_some());
     let tools = TOOLS.map(|name| folders.iter().find_map(|folder| engines(folder.join("node_modules").join(name).join("package.json"))));
     [pinned, engines(root.join("package.json"))].into_iter().chain(tools).flatten().collect()
 }

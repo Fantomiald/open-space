@@ -86,7 +86,9 @@ pub fn build_errors(json: &str, folders: &[PathBuf], read: impl Fn(&Path) -> Opt
 /// The file a source URL names and its line, 0 when it says none.
 fn source_of(source: &str) -> Option<(PathBuf, usize)> {
     let mut url = Url::parse(source).ok().filter(|url| url.scheme() == "file")?;
-    let started = url::form_urlencoded::parse(url.fragment().unwrap_or_default().as_bytes()).find(|(name, _)| name == "StartingLineNumber").and_then(|(_, value)| value.parse::<usize>().ok());
+    let started = url::form_urlencoded::parse(url.fragment().unwrap_or_default().as_bytes())
+        .find(|(name, _)| name == "StartingLineNumber")
+        .and_then(|(_, value)| value.parse::<usize>().ok());
     url.set_fragment(None);
     Some((url.to_file_path().ok()?, started.map_or(0, |line| line.saturating_add(1))))
 }
@@ -242,11 +244,17 @@ mod tests {
 
     #[test]
     fn finds_the_app_built_and_the_scheme_that_builds_a_target_among_a_hundred_libraries() {
-        let settings = |target: &str, kind: &str| {
-            json!({ "target": target, "buildSettings": { "PRODUCT_TYPE": kind, "TARGET_BUILD_DIR": "/b", "FULL_PRODUCT_NAME": format!("{target}.app"), "PRODUCT_BUNDLE_IDENTIFIER": format!("com.exemple.{target}"), "EXECUTABLE_NAME": target } })
-        };
-        let listed = json!([settings("Lib", "com.apple.product-type.framework"), settings("Autre", "com.apple.product-type.application"), settings("Randos", "com.apple.product-type.application")]).to_string();
-        assert_eq!(built_app(&listed, "Randos"), Some(BuiltApp { path: PathBuf::from("/b/Randos.app"), bundle_id: "com.exemple.Randos".to_owned(), executable: "Randos".to_owned() }));
+        let settings = |target: &str, kind: &str| json!({ "target": target, "buildSettings": { "PRODUCT_TYPE": kind, "TARGET_BUILD_DIR": "/b", "FULL_PRODUCT_NAME": format!("{target}.app"), "PRODUCT_BUNDLE_IDENTIFIER": format!("com.exemple.{target}"), "EXECUTABLE_NAME": target } });
+        let listed = json!([
+            settings("Lib", "com.apple.product-type.framework"),
+            settings("Autre", "com.apple.product-type.application"),
+            settings("Randos", "com.apple.product-type.application")
+        ])
+        .to_string();
+        assert_eq!(
+            built_app(&listed, "Randos"),
+            Some(BuiltApp { path: PathBuf::from("/b/Randos.app"), bundle_id: "com.exemple.Randos".to_owned(), executable: "Randos".to_owned() })
+        );
         assert_eq!(built_app("[]", "Randos"), None);
         assert_eq!(schemes_of(r#"{"workspace":{"schemes":["A","B"]}}"#), ["A", "B"]);
         let schemes = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
@@ -297,7 +305,8 @@ mod tests {
     #[test]
     fn lists_the_users_apps_first_then_a_few_of_ios_those_open_told() {
         let app = |id: &str, kind: &str, name: &str| json!({ "CFBundleIdentifier": id, "ApplicationType": kind, "CFBundleDisplayName": name, "CFBundleShortVersionString": "1.4", "CFBundleVersion": "52" });
-        let listed = json!({ "a": app("com.apple.Maps", "System", "Plans"), "b": app("com.apple.Hidden", "System", ""), "c": app("com.exemple.randos", "User", "Randos") }).to_string();
+        let listed =
+            json!({ "a": app("com.apple.Maps", "System", "Plans"), "b": app("com.apple.Hidden", "System", ""), "c": app("com.exemple.randos", "User", "Randos") }).to_string();
         let open = running_apps("123\t0\tUIKitApplication:com.exemple.randos[c1d2][rb-legacy]\n-\t0\tcom.apple.other");
         let row = |bundle_id: &str, name: &str, own, running| InstalledApp { bundle_id: bundle_id.to_owned(), name: name.to_owned(), version: "1.4 (52)".to_owned(), own, running };
         assert_eq!(installed_apps(&listed, &open), [row("com.exemple.randos", "Randos", true, true), row("com.apple.Maps", "Plans", false, false)]);
