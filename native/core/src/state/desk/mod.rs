@@ -438,6 +438,11 @@ pub struct Desk {
 }
 
 impl Desk {
+    /// The user closed the browser of this session that floated.
+    pub fn pip_dismissed(&self, session: &str) -> bool {
+        self.pip_dismissed.iter().any(|dismissed| dismissed == session)
+    }
+
     /// The sessions on screen, in the order they are drawn.
     pub fn shown(&self) -> &[String] {
         &self.open

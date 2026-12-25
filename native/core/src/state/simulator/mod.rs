@@ -5,6 +5,7 @@
 mod android;
 mod app;
 mod elements;
+pub mod pick;
 mod settings;
 
 use std::collections::BTreeMap;

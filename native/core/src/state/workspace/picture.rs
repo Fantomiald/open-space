@@ -1,4 +1,4 @@
-//! The live picture of what a session looks at (its browser, or the Mac app it uses): the stream, its decoding,
+//! The live picture of what a session looks at (its browser, its simulator, or the Mac app it uses): the stream, its decoding,
 //! where the pointer is on it, and what the user does over it. No user interface here.
 
 use std::io::{Read, Write};
@@ -15,6 +15,7 @@ use zune_jpeg::zune_core::options::DecoderOptions;
 use zune_png::PngDecoder;
 
 use crate::net::link::Link;
+use crate::rules::simulator::{place_of_simulator, session_of_simulator, simulator_id};
 
 /// Which picture of a session.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,26 +24,32 @@ pub enum Source {
     Browser { session: String, lane: u32 },
     /// the app of the Mac its agent uses: looked at only
     Computer { session: String },
+    /// the screen of a phone, by its device's id (`rules::simulator::simulator_id`)
+    Simulator { id: String },
 }
 
 impl Source {
     /// Where the server streams it; None for what is no session id, which would be written into the request.
     pub fn path(&self) -> Option<String> {
-        let (Self::Browser { session, .. } | Self::Computer { session }) = self;
+        let session = match self {
+            Self::Browser { session, .. } | Self::Computer { session } => session,
+            Self::Simulator { id } => session_of_simulator(id),
+        };
         if session.is_empty() || !session.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_') {
             return None;
         }
         Some(match self {
             Self::Browser { lane, .. } => format!("/browser/{session}/view?lane={lane}"),
             Self::Computer { .. } => format!("/computer/{session}/view"),
+            Self::Simulator { id } => format!("/simulator/{}/view", simulator_id(session, place_of_simulator(id))),
         })
     }
 
-    /// The message that carries what the user did over the picture.
+    /// The message that carries what the user did over the picture of a browser.
     pub fn input(&self, input: Value) -> Option<Value> {
         match self {
             Self::Browser { session, lane } => Some(json!({ "t": "browserInput", "sessionId": session, "lane": lane, "input": input })),
-            Self::Computer { .. } => None,
+            Self::Computer { .. } | Self::Simulator { .. } => None,
         }
     }
 }
@@ -234,7 +241,11 @@ const FIRST_ANSWER: Duration = Duration::from_secs(60);
 fn follow(link: &Link, source: &Source, stop: &Mutex<Stop>, parts: &Sender<Result<Vec<u8>, String>>) -> String {
     const GONE: &str = "The server is not there.";
     let mac = matches!(source, Source::Computer { .. });
-    let ended = if mac { "The picture stopped: the Mac apps were turned off, or the server went." } else { "The picture stopped: the browser closed, or the server went." };
+    let ended = match source {
+        Source::Browser { .. } => "The picture stopped: the browser closed, or the server went.",
+        Source::Computer { .. } => "The picture stopped: the Mac apps were turned off, or the server went.",
+        Source::Simulator { .. } => "The picture stopped: the device went off, or the server went.",
+    };
     let Some(path) = source.path() else { return "There is no such session.".into() };
     let Ok(cookie) = link.cookie() else { return GONE.into() };
     let Ok(mut stream) = link.dial() else { return GONE.into() };
@@ -451,6 +462,9 @@ mod tests {
             Some(json!({ "t": "browserInput", "sessionId": "ab-1", "lane": 2, "input": { "kind": "text", "text": "é" } }))
         );
         assert_eq!(Source::Computer { session: "a".into() }.input(json!({})), None);
+        let phone = |id: &str| Source::Simulator { id: id.into() }.path();
+        assert_eq!((phone("ab-1").as_deref(), phone("ab-1.2").as_deref()), (Some("/simulator/ab-1/view"), Some("/simulator/ab-1.2/view")));
+        assert_eq!((phone("a b.1"), phone("../a")), (None, None));
     }
 
     /// The cases of src/state/browser.test.ts, the pointer counted from the corner of the box.

@@ -970,10 +970,11 @@ mod floating_browser {
         (rect.height - PIP_HEAD) / rect.width
     }
 
-    /// opens at the top left, under the header, its page without bands
+    /// opens small at the bottom left, its page without bands
     #[test]
-    fn opens_top_left() {
-        assert_eq!(fit_pip(None, &Desktop, SCREEN), rect(PIP_MARGIN, 72.0, 480.0, 270.0 + PIP_HEAD));
+    fn opens_small_at_the_bottom_left() {
+        let height = f64::round(202.5 + PIP_HEAD);
+        assert_eq!(fit_pip(None, &Desktop, SCREEN), rect(PIP_MARGIN, 1000.0 - PIP_MARGIN - height, 360.0, height));
     }
 
     /// turns into a phone in the corner it was in, tall enough to read
@@ -1005,7 +1006,7 @@ mod floating_browser {
     fn under_the_header() {
         let wrapped = Surface { top: Some(160.0), ..SCREEN };
         assert_eq!(place_pip(rect(40.0, 20.0, 480.0, 306.0), wrapped).top, 160.0);
-        assert_eq!(fit_pip(None, &Desktop, wrapped).top, 160.0);
+        assert_eq!(fit_pip(None, &Desktop, Surface { width: 800.0, height: 380.0, top: Some(160.0) }).top, 160.0);
         let phone = fit_pip(None, &Mobile, Surface { width: 800.0, height: 700.0, top: Some(160.0) });
         assert!(phone.top >= 160.0 && phone.top + phone.height <= 700.0 - PIP_MARGIN);
     }

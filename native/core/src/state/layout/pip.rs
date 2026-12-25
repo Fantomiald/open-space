@@ -17,8 +17,6 @@ pub const PIP_HEAD: f64 = 36.0;
 /// Its distance to the edges of the window, where it sticks when brought near.
 pub const PIP_MARGIN: f64 = 12.0;
 const STICK: f64 = 20.0;
-/// It opens at the top left, under the header: the sessions' windows and their message fields are on the right.
-const OPENING_TOP: f64 = 72.0;
 
 /// A format the server did not say, or does not exist yet, is laid out as a computer's screen.
 fn phone(format: &BrowserFormat) -> bool {
@@ -28,7 +26,7 @@ fn phone(format: &BrowserFormat) -> bool {
 /// The narrowest picture, and the size it opens at: the picture's width for a computer's screen, its height for a
 /// phone's.
 fn limits(format: &BrowserFormat) -> (f64, f64) {
-    if phone(format) { (160.0, 680.0) } else { (240.0, 480.0) }
+    if phone(format) { (160.0, 680.0) } else { (240.0, 360.0) }
 }
 
 /// The picture's height per pixel of width: that of the page a browser lays out (`FORMATS`, `shared/browser.ts`).
@@ -73,7 +71,7 @@ pub fn place_pip(rect: Rect, surface: Surface) -> Rect {
     Rect { left: round(left), top: round(top), ..rect }
 }
 
-/// Its box for `format`, the picture without bands: the size it opens at, or the one it had when the format changes,
+/// Its box for `format`, the picture without bands: the size it opens at, at the bottom left, or the one it had when the format changes,
 /// kept in the corner it is closest to.
 pub fn fit_pip(previous: Option<Rect>, format: &BrowserFormat, surface: Surface) -> Rect {
     let opening = limits(format).1;
@@ -84,7 +82,7 @@ pub fn fit_pip(previous: Option<Rect>, format: &BrowserFormat, surface: Surface)
         None => opening,
     };
     let Size { width, height } = sized(width, format, surface);
-    let Some(previous) = previous else { return place_pip(Rect { left: 0.0, top: OPENING_TOP, width, height }, surface) };
+    let Some(previous) = previous else { return place_pip(Rect { left: 0.0, top: surface.height, width, height }, surface) };
     let right = previous.left + previous.width / 2.0 > surface.width / 2.0;
     let bottom = previous.top + previous.height / 2.0 > surface.height / 2.0;
     let left = if right { previous.left + previous.width - width } else { previous.left };
