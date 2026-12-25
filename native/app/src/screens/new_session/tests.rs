@@ -759,3 +759,18 @@ fn the_launcher_offers_the_tools_of_what_it_would_start_on() {
     desk.act(|app, tx| super::choose_machine(app, M, tx));
     assert!(!desk.shows(&format!("mark-logo-{LAUNCHER_DRAFT}-0")));
 }
+
+#[test]
+fn the_list_never_covers_what_is_typed() {
+    let sessions: Vec<Value> = (0..8).map(|at| session(&format!("s{at}"), json!({}))).collect();
+    for height in [520.0, 640.0, 760.0, 1100.0] {
+        let mut desk = Desk::sized(hello(json!({ "sessions": sessions })), (900.0, height));
+        desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(None)));
+        desk.types("@");
+        assert_eq!(desk.offered().len(), 8);
+        let [_, top, _, tall] = desk.rt.presented(&format!("offers-{LAUNCHER_DRAFT}")).expect("the list").0;
+        let [_, y, _, h] = desk.rt.presented("launcher-field").expect("the field").0;
+        assert!(tall > 40.0 && top >= 0.0 && top + tall <= height, "{height}: from {top}, {tall} tall");
+        assert!(top + tall <= y || top >= y + h, "{height}: the list is from {top} to {}, the field from {y} to {}", top + tall, y + h);
+    }
+}

@@ -200,11 +200,10 @@ pub fn assisted(app: &Atrium, id: &str, input: El) -> El {
     }
 }
 
-/// `field` with the keys of its list, and the mark the list is drawn over.
+/// `field` with the keys of its list, and the mark the list is drawn beside.
 pub fn assisted_box(id: &str, field: El) -> El {
     let keyed = id.to_owned();
-    let top = el().key(field::top_key(id)).w_full().h(0.0);
-    col().w_full().on_key_preview(move |app: &mut Atrium, event, tx| offers::key(app, &keyed, event, tx)).child(top).child(field)
+    col().w_full().on_key_preview(move |app: &mut Atrium, event, tx| offers::key(app, &keyed, event, tx)).child(field::over(id)).child(field)
 }
 
 /// Writes what the box of `id` holds, and keeps it for the next start.

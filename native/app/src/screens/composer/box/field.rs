@@ -17,9 +17,14 @@ use crate::theme::sizes;
 pub(super) const KEY: &str = "message";
 const LINE: f32 = 22.0;
 
-/// What marks the top of the field of `id`: the lists are drawn over it.
-pub(super) fn top_key(id: &str) -> String {
+/// The key of the place of the field of `id`: the lists are drawn above it, or under it when there is more room.
+pub(super) fn place_key(id: &str) -> String {
     format!("field-{id}")
+}
+
+/// What marks the place of the field of `id`, over the whole of what it is laid in.
+pub(super) fn over(id: &str) -> El {
+    el().key(place_key(id)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden()
 }
 
 /// What Claude Code expects the user to write next, for a field still empty.
@@ -117,11 +122,7 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
     let body = col().grow(1.0).min_w(0.0).min_h(if folded { 28.0 } else { 42.0 }).pt(top).pb(bottom).pl(left).pr(side).cursor(Cursor::Text);
     let body = body.child(if shell { auto_grow(input, 1, 9).max_h(most) } else { grown(app, id, input, sizes::TEXT_MD, (9, most), cx) });
     let body = body.on_press(move |app: &mut Atrium, tx: &mut Tx| super::focus(app, &pressed, tx)).focusable(false).role("presentation");
-    col()
-        .w_full()
-        .on_key_preview(move |app: &mut Atrium, event, tx| offers::key(app, &keyed, event, tx))
-        .child(el().key(top_key(id)).w_full().h(0.0))
-        .child(row().w_full().children(prompt).child(body))
+    col().w_full().on_key_preview(move |app: &mut Atrium, event, tx| offers::key(app, &keyed, event, tx)).child(over(id)).child(row().w_full().children(prompt).child(body))
 }
 
 /// The key of the "@" of what the field of `id` names, in the order it is written.

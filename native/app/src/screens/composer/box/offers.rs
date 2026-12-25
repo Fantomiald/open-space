@@ -578,7 +578,7 @@ fn tool_tile(logo: &str, theme: &Theme) -> El {
 /// The list over the field that has the keyboard in this window, as wide as it.
 pub(super) fn list(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let id = &focused(app)?;
-    let anchor = field::top_key(id);
+    let anchor = field::place_key(id);
     let [width, _] = cx.layout_size(&anchor)?;
     let offer = offer(app, id)?;
     let theme = &app.look.theme;
