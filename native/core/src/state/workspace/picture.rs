@@ -183,13 +183,13 @@ pub enum Seen {
 }
 
 #[derive(Default)]
-struct Stop {
-    stopped: bool,
-    socket: Option<TcpStream>,
+pub(crate) struct Stop {
+    pub(crate) stopped: bool,
+    pub(crate) socket: Option<TcpStream>,
 }
 
 /// A view being watched. Dropping it leaves the server, and nothing more is seen.
-pub struct Watch(Arc<Mutex<Stop>>);
+pub struct Watch(pub(crate) Arc<Mutex<Stop>>);
 
 impl Drop for Watch {
     fn drop(&mut self) {
@@ -201,7 +201,7 @@ impl Drop for Watch {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 

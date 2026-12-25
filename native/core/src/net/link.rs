@@ -235,11 +235,12 @@ mod socket {
 
         fn socket(&self) -> Result<WebSocket<TcpStream>, Trouble> {
             let cookie = self.cookie()?;
-            self.upgrade(&cookie).ok_or(Trouble::Unreachable)
+            self.upgrade(&cookie, "/ws").ok_or(Trouble::Unreachable)
         }
 
-        fn upgrade(&self, cookie: &str) -> Option<WebSocket<TcpStream>> {
-            let mut request = format!("ws://{}:{}/ws", self.host, self.port).into_client_request().ok()?;
+        /// A WebSocket at `path`, whose reads give up after a tick.
+        pub(crate) fn upgrade(&self, cookie: &str, path: &str) -> Option<WebSocket<TcpStream>> {
+            let mut request = format!("ws://{}:{}{path}", self.host, self.port).into_client_request().ok()?;
             let headers = request.headers_mut();
             headers.insert("Cookie", cookie.parse().ok()?);
             headers.insert("Origin", format!("http://{}:{}", self.host, self.port).parse().ok()?);
