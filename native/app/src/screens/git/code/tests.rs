@@ -792,6 +792,45 @@ fn a_fix_is_read_alone_or_with_the_whole_branch() {
     assert!(bench.sent(&["gitFiles"]).iter().any(|asked| asked["range"] == json!({ "kind": "since", "sha": "abc" })));
 }
 
+/// Beside the conversation the file takes its place, and leaves it as it was.
+#[test]
+fn the_file_takes_the_place_of_the_conversation_and_gives_it_back_where_it_was() {
+    let (outbox, _, _sent) = Outbox::kept();
+    let mut window = crate::testing::Window::new(outbox);
+    let said = |window: &mut crate::testing::Window, message: Value| {
+        window.rt.update(|app, tx| news(&message.to_string()).for_each(|one| app.hear(one, tx)));
+        (0..4).for_each(|_| window.frame());
+    };
+    said(&mut window, hello(&[session("a", json!({}))]));
+    let events: Vec<Value> = (1..=80).map(|i| json!({ "seq": i, "at": i, "ev": { "k": "say", "who": "chef", "text": format!("## Part {i}\n\n- one\n- two") } })).collect();
+    said(&mut window, json!({ "t": "log", "sessionId": "a", "events": events }));
+    said(&mut window, state("a", &[billing()]));
+    window.rt.click("tabs-a-changes");
+    (0..4).for_each(|_| window.frame());
+    let [x, y, w, h] = window.rt.presented("conversation").expect("the conversation").0;
+    window.rt.set_wheel_glide(false);
+    window.rt.wheel(x + w / 2.0, y + h / 2.0, 900.0);
+    for _ in 0..90 {
+        window.rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(window.rt.scroll_at_bottom("feed-a"), Some(false), "{:?} {x} {y} {w} {h}", window.rt.presented("feed-a"));
+    (0..4).for_each(|_| window.frame());
+    let tree = |window: &crate::testing::Window| window.rt.accessibility_json().to_string();
+    // the rows drawn, and where
+    let at = |window: &crate::testing::Window| (0..80).filter_map(|i| window.rt.presented(&format!("row-{i}")).map(|shown| (i, shown.0))).collect::<Vec<_>>();
+    let read = at(&window);
+    assert!(!read.is_empty());
+    window.rt.click("git-open-billing.ts");
+    (0..4).for_each(|_| window.frame());
+    assert!(tree(&window).contains("sum += item.price;") && !tree(&window).contains("Part 7"));
+    assert!(window.rt.presented("git-open-billing.ts").is_some(), "the panel stays beside");
+    window.key(Key::Escape, false);
+    (0..4).for_each(|_| window.frame());
+    assert!(window.rt.state.state.git.opened("a").is_none());
+    assert_eq!(at(&window), read, "where it was read");
+    assert!(!tree(&window).contains("sum += item.price;"));
+}
+
 /// Run in release: `cargo test --release -p atrium-rune`.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "timed in a release build")]

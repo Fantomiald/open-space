@@ -27,7 +27,7 @@ use crate::screens::pipelines::{graph, room};
 use crate::screens::shared::marks::{can, machine_away_line};
 use crate::screens::simulator::view::Simulator;
 use crate::screens::window::out;
-use crate::screens::{browser, changes, claude_views, computer, files, pages, questions, terminal};
+use crate::screens::{browser, claude_views, computer, files, git, pages, questions, terminal};
 use crate::theme::sizes;
 use crate::{Atrium, Panel, Place, icons};
 
@@ -452,11 +452,16 @@ fn body(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
             None => conversation::Thread::of(app, id, cx),
         },
     };
+    // the file open is read over the conversation, which stays where it was
+    let code = (split && app.state.git.opened(id).is_some())
+        .then(|| col().key("code").absolute(0.0, 0.0).w_full().h_full().fill(theme.colors.work).child(git::code::GitCode::of(app, id, cx)));
+    let content = col().w_full().grow(1.0).min_h(0.0).child(content);
+    let content = if code.is_some() { content.inert().a11y_hidden() } else { content };
     let mut talk = col()
         .h_full()
         .min_w(0.0)
         .child(col().w_full().children(back))
-        .child(col().w_full().grow(1.0).min_h(0.0).child(content))
+        .child(col().w_full().grow(1.0).min_h(0.0).child(content).children(code))
         .child(blocks::aside(app, id, cx))
         .child(col().w_full().children(machine_away_line(&format!("away-{id}"), shown.session, &app.state.store, theme).map(|line| row().w_full().px(sizes::SPACE_4).child(line))))
         .child(questions::Questions::of(app, id, cx));
@@ -521,7 +526,8 @@ fn panel(app: &Atrium, shown: &Shown, view: &PanelView, cx: &mut Cx<Atrium>) -> 
         PanelView::Computer => computer::Computer::of(app, id, cx),
         PanelView::Pages => pages::Pages::of(app, id, cx),
         PanelView::Flow => shown.run.map(|run| graph::run(app, &run.id, cx)).unwrap_or_else(el),
-        PanelView::Changes | PanelView::Thread | PanelView::Inspect(_) => changes::Changes::of(app, id, cx),
+        PanelView::Changes | PanelView::Thread | PanelView::Inspect(_) if shown.split() => git::panel::beside(app, id, cx),
+        PanelView::Changes | PanelView::Thread | PanelView::Inspect(_) => git::panel::GitPanel::of(app, id, cx),
     };
     col().key(format!("panel-{id}-{}", tabs::name_of(view))).w_full().grow(1.0).min_h(0.0).child(content)
 }
