@@ -406,8 +406,10 @@ async fn a_pilot_is_found_again_after_a_restart_its_fix_there_to_look_at() {
     let first = set_up(|detail| detail.threads = vec![thread("T1")]);
     first.act(PrAction::Option { option: PilotOption::Checks, on: false }).await.unwrap();
     first.fix(&["T1"]).await;
+    first.world.held.borrow_mut().clear();
     let again = Pilots::new(Rc::new(Deps(first.world.clone())));
     again.load(&[S.to_owned()].into());
+    assert_eq!(*first.world.held.borrow(), [true], "the fix still waits: its pushes are still Atrium's");
     let pilot = again.of(S, URL);
     let fix = pilot.fix.unwrap();
     assert_eq!((pilot.options.checks, fix.status, fix.from), (false, FixStatus::Ready, sha("a")));

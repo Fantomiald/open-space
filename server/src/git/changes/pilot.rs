@@ -318,6 +318,10 @@ impl Pilots {
                 self.pilots.borrow_mut().insert(key.clone(), pilot);
             }
         }
+        // a fix that waited for the user still holds the pushes of its session
+        for session in sessions.iter().filter(|session| self.open(session)) {
+            self.deps.hold(session, true);
+        }
     }
 
     fn save(&self) {
