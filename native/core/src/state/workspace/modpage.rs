@@ -485,9 +485,8 @@ impl Page {
     pub fn see(&mut self, store: &Store, effects: &mut Effects) {
         let Mod { id, unread, opened, draft, .. } = &self.manifest;
         let now = (*unread, *opened);
-        if !unread && (*opened || *draft) {
-            self.seen = Some(now);
-        } else if self.seen != Some(now) && quiet_send(&ClientMessage::ModSeen { id: id.clone() }, store, effects) {
+        let news = *unread || !(*opened || *draft);
+        if !news || self.seen != Some(now) && quiet_send(&ClientMessage::ModSeen { id: id.clone() }, store, effects) {
             self.seen = Some(now);
         }
     }

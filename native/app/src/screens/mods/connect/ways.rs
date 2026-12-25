@@ -115,7 +115,9 @@ fn picker(at: &At, tool: &str) -> Vec<El> {
     let mut ways = vec![];
     if !all.is_empty() {
         let rows = (0..all.len()).map(|each| account(at, tool, all, each));
-        ways.push(col().key("accounts").w_full().gap(if at.in_dialog() { 2.0 } else { 8.0 }).role("list").label(words.accounts).children(rows));
+        let list = col().key("accounts").role("list").label(words.accounts).children(rows);
+        // in the dialog, what the rows hold is in line with the words over them
+        ways.push(if at.in_dialog() { row().w_full().child(list.gap(2.0).grow(1.0).min_w(0.0).mx(-sizes::SPACE_2)) } else { list.w_full().gap(8.0) });
     }
     if let Some(tick) = words.tick.get(at.service.as_str()) {
         let said = note(Some(icons::guard()), tick, theme);
@@ -162,9 +164,7 @@ fn account(at: &At, tool: &str, all: &[ToolConnection], which: usize) -> El {
     let mut body = row().key(key("account")).grow(1.0).min_w(0.0).min_h(44.0).px(sizes::SPACE_2).gap(10.0).items_center().radius(sizes::RADIUS_MD).child(logo);
     body = body.child(text(name.clone()).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden());
     body = body.children(shown.map(El::a11y_hidden)).children((used && said.is_none()).then(|| icons::sized(icons::check(), sizes::ICON_SM).color(c.text)));
-    if !busy {
-        body = body.cursor(Cursor::Pointer);
-    }
+    body = if busy { body.opacity(0.4) } else { body.cursor(Cursor::Pointer) };
     let mut choose = headless::Button::new(ring(body, theme)).label(name.clone()).pressed(used).disabled(busy).on_press(on(if signed_out { sign_in } else { give }));
     if let Some(said) = said {
         choose = choose.description(said);

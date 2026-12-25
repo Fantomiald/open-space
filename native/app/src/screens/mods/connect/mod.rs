@@ -179,8 +179,9 @@ fn accounts(app: &Atrium, id: &str, window: Option<&str>) -> MenuItems {
     };
     for (at, each) in all.iter().enumerate() {
         let used = Some(&each.id) == of.uses.as_ref();
-        let item = Item::new(label(all, at).unwrap_or_else(|| name_of(service).to_owned())).key(format!("mod-account-{}", each.id)).radio(used);
-        let item = item.mark(mark(app, tool, sizes::ICON_SM));
+        let item = Item::new(label(all, at).unwrap_or_else(|| name_of(service).to_owned())).key(format!("mod-account-{}", each.id));
+        // one of them, and a tick at its end though it has a mark
+        let item = item.many(used).radio(used).close_on_select(true).mark(mark(app, tool, sizes::ICON_SM));
         let (own, given) = (id.to_owned(), each.id.clone());
         menu = menu.item(match each.status {
             _ if used => item.on_select(|_, _| {}),

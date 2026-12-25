@@ -78,6 +78,8 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Automations board | AutomataBoard.tsx | screens/automations/board/ | same |
 | Automation editor | AutomataDialog.tsx, ScheduleField.tsx, ScriptFields.tsx | screens/automations/editor/ | same: neither shows the "launch choices" switch (the page puts it in a block that naming a pipeline hides, though the switch needs one) |
 | Mods in their windows | ModWindows.tsx, useModPage.tsx | screens/mods/windows/ | same |
+| A mod's service: the dialog, the choice in its window, the account in its head | ModConnect.tsx | screens/mods/connect/ | same, but a call the server was cut from is refused, where the page's waits for ever; the page of a mod being made, only looked at, opens neither the dialog nor a session |
+| A mod's settings | ModSettings.tsx | screens/mods/windows/settings.rs | same |
 | Mods page | ModsTab.tsx, MakingMod.tsx, DescribeField.tsx, ModIconPicker.tsx | screens/mods/page/ | same, but an install the server was cut from can be asked again |
 | Rail mods | RailMods.tsx | screens/rail/mods.rs | same |
 | Rail shortcuts | RailShortcuts.tsx | screens/rail/shortcuts.rs | same |
