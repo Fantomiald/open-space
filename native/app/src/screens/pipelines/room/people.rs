@@ -332,6 +332,6 @@ pub fn event_text(post: &TeamPost, people: &[Person]) -> String {
         PostKind::Continued => words.continued.to_owned(),
         PostKind::Ko => (words.ko)(who, text),
         PostKind::Seat => (words.seat)(who, text),
-        _ => (words.failed)(who),
+        _ => (words.failed)(who, text),
     }
 }

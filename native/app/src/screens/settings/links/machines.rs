@@ -64,7 +64,8 @@ pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let body = col().key("links-machines").w_full().role("region").label(t().settings.prefs.sections.machines);
     let body = body.child(slot((!machines.is_empty()).then(|| look.card(look.lines(machines.iter().map(|machine| (key(&machine.id), one(app, machine, look))))))));
     if is_linked(app) && linking.is_none() {
-        return body.child(row().w_full().pt(8.0).child(look.kept(icons::machine(), words.one, look.theme.colors.text_muted)));
+        let linked = (words.one)(machines.first().map_or("", |machine| &machine.name));
+        return body.child(row().w_full().pt(8.0).child(look.kept(icons::machine(), &linked, look.theme.colors.text_muted)));
     }
     body.child(look.card([adding(app, linking, look)]))
 }

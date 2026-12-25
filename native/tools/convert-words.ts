@@ -1,4 +1,5 @@
 // Writes the native window's words (native/core/src/words/) from src/i18n/, the page's, which stay the only source.
+// While native/main-ahead.txt is there, they are main's src/i18n/ (see ahead.ts), and the words of KEPT this branch's.
 //
 //   node native/tools/convert-words.ts            writes fr.rs, en.rs, words.rs and compare.rs
 //   node native/tools/convert-words.ts --check    fails when they are behind src/i18n
@@ -10,10 +11,71 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type ESTree, parseSync } from 'vite';
+import { ahead } from './ahead.ts';
 
+/** This branch: its page, and the files written here. */
 const ROOT = new URL('../../', import.meta.url);
+/** The page the words are read from. */
+const PAGE = pathToFileURL(`${ahead()}/`);
+/**
+ * The words main took away that screens not carried over yet still use, read from this branch's page. The change that
+ * carries a screen over takes its words off.
+ */
+const KEPT = [
+  'session.detail.changesTitle',
+  'session.feed.filesTab',
+  'session.feed.browserTab',
+  'session.feed.pagesTab',
+  'session.feed.flowTab',
+  'session.pages.wrongLink',
+  'settings.devices.step1',
+  'settings.devices.step2',
+  'settings.devices.waiting',
+  'settings.devices.add',
+  'settings.devices.addComputer',
+  'settings.devices.compareComputer',
+  'settings.devices.linkingComputer',
+  'settings.devices.kinds',
+  'settings.devices.missingStep',
+  'settings.devices.hideLink',
+  'settings.devices.orOpenLink',
+  'settings.devices.compare',
+  'settings.devices.linking',
+  'settings.devices.columns',
+  'settings.devices.emptyTitle',
+  'settings.devices.empty',
+  'settings.machines.add',
+  'settings.machines.link',
+  'settings.machines.cancel',
+  'settings.machines.save',
+  'settings.prefs.sections.machines',
+  'settings.prefs.keywords.machines',
+  'settings.prefs.intros.machines',
+  'mods.heading',
+  'mods.open',
+  'mods.draft',
+  'mods.openTitle',
+  'mods.newPlaceholder',
+  'mods.newHint',
+  'mods.settingsView.back',
+  'mods.settingsView.buttonRunAny',
+  'mods.settingsView.buttonRunNone',
+  'showcase.whatsNew.releases.2.7',
+  'focus.panelOpen',
+  'focus.tabs.thread',
+  'focus.tabs.agents',
+  'focus.agentsOpen',
+  'focus.pullRequestOpen',
+  'focus.reviews',
+  'computer.noApp',
+  'computer.resume',
+  'computer.card.title',
+  'computer.card.means',
+  'computer.card.meansOnce',
+  'computer.card.reasons.unidentified',
+];
 const LANGUAGES = ['fr', 'en'] as const;
 /** The words of the pages a phone opens, which the app keeps apart from the rest. */
 const APART = ['link', 'offline'];
@@ -21,7 +83,7 @@ const APART = ['link', 'offline'];
 const SYSTEMS = ['MacIntel', 'Win32', 'Linux x86_64'];
 
 /** The types a parameter of a text has, as far as these files need. */
-type Type = { kind: 'str' | 'num' | 'bool' } | { kind: 'list' | 'option'; of: Type };
+type Type = { kind: 'str' | 'num' | 'bool' } | { kind: 'list' | 'option'; of: Type } | { kind: 'record'; fields: string[]; types: Type[] };
 
 type Arrow = ESTree.ArrowFunctionExpression;
 type Literal = ESTree.StringLiteral | ESTree.NumericLiteral | ESTree.BooleanLiteral;
@@ -53,11 +115,11 @@ const unwrap = (node: ESTree.Expression): ESTree.Expression =>
 
 // ---- Reading the page's words ----
 
-const load = async (path: string) => await import(new URL(path, ROOT).href);
+const load = async (page: URL, path: string) => await import(new URL(path, page).href);
 
-function parse(language: string, area: string): Module {
+function parse(page: URL, language: string, area: string): Module {
   const path = `src/i18n/${language}/${area}.ts`;
-  const code = readFileSync(new URL(path, ROOT), 'utf8');
+  const code = readFileSync(new URL(path, page), 'utf8');
   const parsed = parseSync(path, code);
   if (parsed.errors.length) throw new Error(`${path}: ${parsed.errors[0].message}`);
   const helpers: ESTree.VariableDeclarator[] = [];
@@ -70,12 +132,42 @@ function parse(language: string, area: string): Module {
   return { path, code, helpers, words };
 }
 
-async function read(name: string): Promise<Language> {
+async function read(page: URL, name: string): Promise<Language> {
   // first: the areas take `plural` from it, and it takes them all
-  await load('src/i18n/index.ts');
-  const values: Values = { ...(await load(`src/i18n/${name}/index.ts`))[name] };
-  for (const area of APART) values[area] = (await load(`src/i18n/${name}/${area}.ts`))[area];
-  return { name, values, modules: Object.fromEntries(Object.keys(values).map((area) => [area, parse(name, area)])) };
+  await load(page, 'src/i18n/index.ts');
+  const values: Values = { ...(await load(page, `src/i18n/${name}/index.ts`))[name] };
+  for (const area of APART) values[area] = (await load(page, `src/i18n/${name}/${area}.ts`))[area];
+  return { name, values, modules: Object.fromEntries(Object.keys(values).map((area) => [area, parse(page, name, area)])) };
+}
+
+/** The file each kept text is written in, under what it is written as. */
+const keptFrom = new WeakMap<ESTree.Expression, Module>();
+
+/** Puts a word this branch's page has, and the one read does not, beside the others. */
+function keep(dotted: string, language: Language, branch: Language) {
+  const [area, ...keys] = dotted.split('.');
+  const module = branch.modules[area];
+  let [values, node] = [language.values[area] as Values, language.modules[area].words];
+  let [ours, theirs] = [branch.values[area] as Values, module.words];
+  let rest = keys.join('.');
+  while (rest) {
+    // a key may have a dot of its own (a version of the releases)
+    const whole = theirs.properties.some((each) => each.type === 'Property' && keyOf(each) === rest);
+    const key = whole ? rest : rest.split('.')[0];
+    rest = rest.slice(key.length + 1);
+    const property = theirs.properties.find((each): each is ESTree.ObjectProperty => each.type === 'Property' && keyOf(each) === key);
+    if (!property) throw new Error(`${dotted} is in no ${language.name} page: take it off KEPT`);
+    const value = unwrap(property.value as ESTree.Expression);
+    if (!(key in values)) {
+      values[key] = ours[key];
+      node.properties.push(property);
+      keptFrom.set(value, module);
+      return;
+    }
+    const there = written(language.modules[area], node).get(key) as ESTree.ObjectExpression;
+    [values, node, ours, theirs] = [values[key] as Values, there, ours[key] as Values, value as ESTree.ObjectExpression];
+  }
+  throw new Error(`${dotted} is main's: take it off KEPT`);
 }
 
 /** The plain texts of both languages as this system words them: the script runs itself once for each. */
@@ -94,6 +186,14 @@ function readType(module: Module, node: ESTree.TSType): Type {
       return { kind: 'bool' };
     case 'TSArrayType':
       return { kind: 'list', of: readType(module, node.elementType) };
+    case 'TSTypeLiteral': {
+      const members = node.members.map((each) => each as ESTree.TSPropertySignature);
+      return {
+        kind: 'record',
+        fields: members.map((each) => (each.key as ESTree.IdentifierName).name),
+        types: members.map((each) => readType(module, (each.typeAnnotation as ESTree.TSTypeAnnotation).typeAnnotation)),
+      };
+    }
     case 'TSTypeOperator':
       return readType(module, node.typeAnnotation);
     case 'TSUnionType': {
@@ -167,6 +267,8 @@ function samples(type: Type): unknown[] {
     }
     case 'option':
       return [null, ...samples(type.of)];
+    case 'record':
+      return combos(type.types.map((each) => samples(each).slice(0, 4))).map((values) => Object.fromEntries(type.fields.map((field, at) => [field, values[at]])));
   }
 }
 
@@ -250,7 +352,16 @@ function held(type: Type, code: string): Value {
     case 'list':
     case 'option':
       return { is: type.kind, code, of: type.of };
+    case 'record':
+      // only read whole, by an expression written by hand
+      return { is: 'list', code, of: type };
   }
+}
+
+/** How many files a commit takes from each repository. */
+function filesFrom(one: string, many: string, within: string): { reads: string[]; value: Value } {
+  const code = `if parts.len() == 1 { several(parts[0].1, "${one}", "${many}") } else { parts.iter().map(|(name, count)| format!("{} ${within} {name}", several(*count, "${one}", "${many}"))).collect::<Vec<_>>().join(", ") }`;
+  return { reads: ['parts'], value: expression(code, true) };
 }
 
 /**
@@ -261,6 +372,9 @@ const BY_HAND: Record<string, { reads: string[]; value: Value }> = {
   '/^\\d/.test(when)': { reads: ['when'], value: { is: 'bool', code: 'when.starts_with(|first: char| first.is_ascii_digit())' } },
   '/^[aeiouyhàâéèêîôûAEIOUYHÀÂÉÈÊÎÔÛ]/.test(name)': { reads: ['name'], value: { is: 'bool', code: 'name.starts_with(|first: char| "aeiouyhàâéèêîôûAEIOUYHÀÂÉÈÊÎÔÛ".contains(first))' } },
   '/^[aeiou]/i.test(model)': { reads: ['model'], value: { is: 'bool', code: 'model.starts_with(|first: char| "aeiouAEIOU".contains(first))' } },
+  "String(seconds % 60).padStart(2, '0')": { reads: ['seconds'], value: expression('super::two_digits(seconds % 60.0)', true) },
+  "parts.length === 1 ? several(parts[0]!.count, '1 fichier', 'fichiers') : parts.map(({ name, count }) => `${several(count, '1 fichier', 'fichiers')} dans ${name}`).join(', ')": filesFrom('1 fichier', 'fichiers', 'dans'),
+  "parts.length === 1 ? several(parts[0]!.count, '1 file', 'files') : parts.map(({ name, count }) => `${several(count, '1 file', 'files')} in ${name}`).join(', ')": filesFrom('1 file', 'files', 'in'),
   "new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(count)": { reads: ['count', 'locale'], value: expression('super::compact(count, locale)', true) },
   "({ http: 'HTTP', sse: 'SSE', stdio: 'local', ws: 'WebSocket', 'claudeai-proxy': '' } as Readonly<Record<string, string>>)[type] ?? type": {
     reads: ['r#type'],
@@ -355,6 +469,11 @@ function either(scope: Scope, node: ESTree.Expression, one: Value, other: Value,
     const give = plain(one) && plain(other) ? borrowed : owned;
     return expression(write(give(one), give(other)), give === owned);
   }
+  // two lists written out: of any length each, so both as a Vec
+  if (one.is === 'list' && other.is === 'list' && one.of.kind === 'str') {
+    const grown = (code: string) => (code.startsWith('[') ? `vec!${code}` : code);
+    return { ...one, code: write(grown(one.code), grown(other.code)) };
+  }
   if ((one.is === 'num' || one.is === 'bool') && one.is === other.is) return { is: one.is, code: write(one.code, other.code) };
   return refuse(scope, node, `answers of two kinds, ${one.is} and ${other.is}`);
 }
@@ -419,6 +538,8 @@ function logical(scope: Scope, node: ESTree.LogicalExpression): Value {
   if (node.operator === '??') return unlessMissing(scope, node);
   if (node.operator === '&&') return andThen(scope, node);
   const left = translate(scope, node.left);
+  // two counts are only asked whether either is there: as a value, Rust would not take the boolean
+  if (left.is === 'num') return { is: 'bool', code: `[${left.code}, ${asNum(scope, node.right)}].iter().any(|&count| count != 0.0)` };
   if (left.is === 'bool') return { is: 'bool', code: `(${left.code} || ${truthy(scope, node.right)})` };
   if (left.is === 'option' && left.of.kind === 'str') return expression(`${left.code}.filter(|text| !text.is_empty()).unwrap_or(${borrowed(asStr(scope, node.right))})`, false);
   if (left.is !== 'str') return refuse(scope, node, `a ${left.is} before ||`);
@@ -445,7 +566,13 @@ function operand(scope: Scope, value: Value, node: ESTree.Expression, against: V
 
 function binary(scope: Scope, node: ESTree.BinaryExpression): Value {
   const sides = [node.left as ESTree.Expression, node.right] as const;
-  if (node.operator === '+') return { is: 'str', parts: sides.flatMap((side) => pieces(scope, side)), owned: true };
+  if (node.operator === '+') {
+    const [one, other] = sides.map((side) => translate(scope, side));
+    // `names.length + more` adds, as JavaScript does when neither side is a text
+    const added = one.is === 'len' ? `${one.list}.len() as f64` : one.is === 'num' && one.code;
+    if (added && other.is === 'num') return { is: 'num', code: `(${added} + ${other.code})` };
+    return { is: 'str', parts: sides.flatMap((side) => pieces(scope, side)), owned: true };
+  }
   const operator = RUST_OPERATORS[node.operator] ?? refuse(scope, node, node.operator);
   const left = translate(scope, sides[0]);
   if (isNull(node.right) && left.is === 'option') return { is: 'bool', code: `${left.code}.${operator === '==' ? 'is_none' : 'is_some'}()` };
@@ -514,8 +641,9 @@ function call(scope: Scope, node: ESTree.CallExpression): Value {
   const callee = unwrap(node.callee);
   if (callee.type === 'MemberExpression' && !callee.computed) {
     const method = (callee.property as ESTree.IdentifierName).name;
-    if (method === 'round' && callee.object.type === 'Identifier' && callee.object.name === 'Math') {
-      return { is: 'num', code: `super::round(${asNum(scope, node.arguments[0] as ESTree.Expression)})` };
+    if (callee.object.type === 'Identifier' && callee.object.name === 'Math' && (method === 'round' || method === 'floor')) {
+      const value = asNum(scope, node.arguments[0] as ESTree.Expression);
+      return { is: 'num', code: method === 'round' ? `super::round(${value})` : `(${value}).floor()` };
     }
     const known = METHODS.get(method);
     const result = known?.(scope, translate(scope, callee.object), node);
@@ -615,7 +743,9 @@ const body = (scope: Scope, arrow: Arrow) =>
 function listBody(scope: Scope, arrow: Arrow): string {
   const node = arrow.body as ESTree.Expression;
   const value = translate(scope, node);
-  return value.is === 'list' && value.code.startsWith('[') ? `vec!${value.code}` : refuse(scope, node, 'a list was expected');
+  if (value.is !== 'list') return refuse(scope, node, 'a list was expected');
+  if (value.code.startsWith('[')) return `vec!${value.code}`;
+  return value.code.includes('vec![') ? value.code : refuse(scope, node, 'a list was expected');
 }
 
 /** A function's body, and the names its parameters take once it is known which of them it reads. */
@@ -645,6 +775,9 @@ const rustType = (type: Type, life: string): string => {
       return `&${life}[${type.of.kind === 'str' ? 'String' : rustType(type.of, life)}]`;
     case 'option':
       return `Option<${rustType(type.of, life)}>`;
+    case 'record':
+      // owned texts: they are only ever held in a list
+      return `(${type.types.map((each) => (each.kind === 'str' ? 'String' : rustType(each, life))).join(', ')})`;
   }
 };
 
@@ -743,13 +876,15 @@ function filled(entries: Entry[], node: ESTree.ObjectExpression, at: Read): stri
     const entry = entries.find((each) => each.key === key) ?? refuse(at.scope, source, `${[...at.path, key].join('.')} is not in the reference`);
     const inner = pascal(...at.path, key);
     const field = `${snake(key)}:`;
+    const module = keptFrom.get(source);
+    const scope: Scope = module ? { module, names: imported(), used: new Set() } : at.scope;
     if (entry.kind === 'text') return `${field} ${perSystem(at.systems.map((values) => values[key] as string))},`;
     if (entry.kind === 'list') return `${field} ${listOf(entry, at, inner)},`;
     if (entry.kind === 'fn') {
-      const { code, names } = compiled(at.scope, source as Arrow, entry.params, entry.many);
+      const { code, names } = compiled(scope, source as Arrow, entry.params, entry.many);
       return `${field} |${names.join(', ')}| ${code},`;
     }
-    const below = { ...at, path: [...at.path, key], systems: at.systems.map((values) => values[key] as Values) };
+    const below = { scope, path: [...at.path, key], systems: at.systems.map((values) => values[key] as Values) };
     return `${field} ${filled(entry.entries, source as ESTree.ObjectExpression, below)},`;
   });
   return `${name} {\n${fields.join('\n')}\n}`;
@@ -781,9 +916,14 @@ function decoded(type: Type, json: string): string {
     case 'bool':
       return `flag(${json})`;
     case 'list':
-      return `&strings(${json})`;
+      return type.of.kind === 'record' ? `&${json.replace(/^&/, '')}.as_array().expect("a list").iter().map(|item| ${decoded(type.of, 'item')}).collect::<Vec<_>>()` : `&strings(${json})`;
     case 'option':
       return `(!${json.replace(/^&/, '')}.is_null()).then(|| ${decoded(type.of, json)})`;
+    case 'record': {
+      const at = (field: string) => `&${json.replace(/^&/, '')}[${quote(field)}]`;
+      const read = type.types.map((each, rank) => (each.kind === 'str' ? `string(${at(type.fields[rank])}).to_owned()` : decoded(each, at(type.fields[rank]))));
+      return `(${read.join(', ')})`;
+    }
   }
 }
 
@@ -867,7 +1007,14 @@ if (asked === '--plain') {
   Object.defineProperty(globalThis, 'navigator', { value: { platform: system, language: 'en', languages: ['en'] } });
 }
 const languages: Language[] = [];
-for (const name of LANGUAGES) languages.push(await read(name));
+for (const name of LANGUAGES) {
+  const language = await read(PAGE, name);
+  if (KEPT.length) {
+    const branch = await read(ROOT, name);
+    for (const dotted of KEPT) keep(dotted, language, branch);
+  }
+  languages.push(language);
+}
 const [reference] = languages;
 const dictionary = Object.entries(reference.values).map(([area, values]): Entry => {
   const module = reference.modules[area];
@@ -878,14 +1025,16 @@ if (asked === '--plain') {
   // the functions are left out by JSON itself
   process.stdout.write(JSON.stringify(Object.fromEntries(languages.map((language) => [language.name, language.values]))));
 } else if (asked === '--values') {
-  const { setLanguage } = await load('src/i18n/index.ts');
+  // a kept text counts with the `plural` of its own page
+  const pages = await Promise.all([PAGE, ROOT].map((page) => load(page, 'src/i18n/index.ts')));
   const all = languages.map((language) => {
     // `plural` counts as the language shown does
-    setLanguage(language.name);
+    for (const page of pages) page.setLanguage(language.name);
     return [language.name, texts(dictionary, language.values, [])];
   });
   process.stdout.write(JSON.stringify(Object.fromEntries(all)));
 } else if (asked === '--check' || asked === undefined) {
+  if (KEPT.length) console.log([`kept for screens not carried over yet (${KEPT.length}):`, ...KEPT].join('\n  '));
   const systems = SYSTEMS.map(plainOn);
   const made: [string, string][] = [
     ['words', wordsFile(dictionary)],

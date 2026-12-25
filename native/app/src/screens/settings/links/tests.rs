@@ -385,7 +385,7 @@ fn a_machine_is_linked_by_its_address_and_the_digits_of_both_sides() {
     desk.hears(&machines(&[], Value::Null));
     assert!(!desk.reads(words.stopped), "the user called it off");
     desk.hears(&machines(&[machine(ONE, "online")], Value::Null));
-    assert!(desk.reads(words.one) && !desk.there("machine-address"));
+    assert!(desk.reads(&(words.one)("Workshop")) && !desk.there("machine-address"));
     assert_eq!(desk.rt.state.links.open.machines.address(), "", "the address was good once");
 }
 

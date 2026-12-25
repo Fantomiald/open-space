@@ -166,7 +166,8 @@ fn head(session: &Session, state: &ComputerState, app: &Atrium) -> El {
 fn paused(session: &Session, app: &Atrium) -> El {
     let (theme, words) = (&app.look.theme, &t().computer);
     let here = !on_device(app);
-    let (strong, hint) = (format!("{}.", words.paused), if here { format!(" {}", words.paused_hint) } else { String::new() });
+    let used = state_of(app, &session.id).and_then(|state| state.app.as_ref()).map_or("", |app| app.name.as_str());
+    let (strong, hint) = (format!("{}.", (words.paused)(used)), if here { format!(" {}", words.paused_hint) } else { String::new() });
     let end = strong.len();
     let said = rich(format!("{strong}{hint}"), vec![Span::new(0, end).weight(sizes::SEMIBOLD)]).font(sizes::BODY).color(theme.colors.text).wrap().min_w(0.0).shrink();
     let resume = here.then(|| command("computer", &session.id, ComputerCommand::Resume, words.resume).tone(Tone::Primary).small().build(theme));

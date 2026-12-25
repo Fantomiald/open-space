@@ -71,6 +71,11 @@ fn round(value: f64) -> f64 {
     (value + 0.5).floor()
 }
 
+/// `String(value).padStart(2, '0')`: the seconds after the minutes.
+fn two_digits(value: f64) -> String {
+    format!("{:0>2}", value)
+}
+
 /// `value.toLocaleString(language)`: thousands apart, three decimals at most.
 fn grouped(value: f64, language: &str) -> String {
     let (thousands, decimal) = if language == "fr" { ('\u{202f}', ',') } else { (',', '.') };
