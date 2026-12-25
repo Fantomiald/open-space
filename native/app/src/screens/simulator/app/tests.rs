@@ -366,6 +366,34 @@ fn the_errors_go_over_the_log_and_the_button_of_the_log_shows_it_again() {
 }
 
 #[test]
+fn one_sheet_shows_at_a_time_the_elements_of_the_screen_too() {
+    let mut desk = Desk::new(launched(json!({ "phase": "running" })));
+    let shown = |desk: &Desk| {
+        let elements = desk.window.rt.state.simulator_eyes.sheets.contains_key("a");
+        (elements, desk.there("simulator-app-journal-a"), desk.there("simulator-app-trouble-a"))
+    };
+    desk.tap(LOG);
+    desk.tap("simulator-elements-a");
+    assert_eq!(shown(&desk), (true, false, false));
+    desk.tap(LOG);
+    assert_eq!(shown(&desk), (false, true, false));
+    desk.tap("simulator-elements-a");
+    // a launch that fails is seen
+    desk.hears(&wrong(json!({})));
+    assert_eq!(shown(&desk), (false, false, true));
+    desk.tap("simulator-elements-a");
+    assert_eq!(shown(&desk), (true, false, false));
+    desk.tap(STATUS);
+    assert_eq!(shown(&desk), (false, false, true));
+    desk.tap(STATUS);
+    assert_eq!(shown(&desk), (false, false, false));
+    // from the apps installed, back to the screen
+    desk.tap("simulator-app-installed-a");
+    desk.tap("simulator-elements-a");
+    assert!(shown(&desk).0 && !desk.there("simulator-app-list-a"));
+}
+
+#[test]
 fn ten_thousand_lines_come_and_scroll_without_a_pause() {
     let mut desk = Desk::new(launched(json!({ "phase": "running" })));
     desk.tap(LOG);

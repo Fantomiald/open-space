@@ -121,9 +121,8 @@ pub fn show_settings(app: &mut Atrium, id: &str, shown: bool, tx: &mut Tx) {
             tx.focus_when_shown(bar::settings_key(id), false);
         }
     }
-    if shown {
-        app_bar::show_installed(app, session_of_simulator(id), None, tx);
-    }
+    // the apps installed give their place, to the settings as to the screens
+    app_bar::show_installed(app, session_of_simulator(id), None, tx);
 }
 
 /// How often a picture being taken is looked for.

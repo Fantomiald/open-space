@@ -15,14 +15,21 @@ use crate::screens::shared::marks::can;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
-/// The errors of the last launch show: it went wrong, and they were not closed since.
+/// The last launch went wrong.
+pub(super) fn is_there(app: &Atrium, session: &str) -> bool {
+    shown(app, session).is_some_and(|launched| matches!(launched.phase, AppPhase::Failed | AppPhase::Crashed))
+}
+
+/// Its errors show: they were not closed since, and no other sheet is in their place.
 pub(super) fn is_shown(app: &Atrium, session: &str) -> bool {
-    let wrong = shown(app, session).filter(|launched| matches!(launched.phase, AppPhase::Failed | AppPhase::Crashed));
-    wrong.is_some_and(|launched| app.simulator_app.open.get(session).is_none_or(|open| open.closed != Some(launched.since)))
+    let since = shown(app, session).map(|launched| launched.since);
+    is_there(app, session) && !app.simulator_eyes.sheets.contains_key(session) && app.simulator_app.open.get(session).is_none_or(|open| open.closed != since)
 }
 
 pub(super) fn toggle(app: &mut Atrium, session: &str) {
     let closes = is_shown(app, session);
+    // the elements or the notification give their place
+    app.simulator_eyes.sheets.remove(session);
     let since = shown(app, session).map(|launched| launched.since);
     open_of(app, session).closed = since.filter(|_| closes);
 }

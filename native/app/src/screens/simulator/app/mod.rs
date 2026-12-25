@@ -51,6 +51,8 @@ struct Open {
     /// this connection was asked for the app of the folder
     looked: bool,
     log: Option<log::Log>,
+    /// the last launch went wrong
+    wrong: bool,
     installed: Option<installed::List>,
     /// the launch whose errors were closed, by its start, and the one whose output shows whole
     closed: Option<f64>,
@@ -68,6 +70,10 @@ impl SimulatorApp {
 impl Place for SimulatorApp {
     fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
         keep_keyboard(app, tx);
+        // one sheet at a time: the elements or the notification took the place of the log
+        for (session, open) in &mut app.simulator_app.open {
+            open.log.take_if(|_| app.simulator_eyes.sheets.contains_key(session));
+        }
         dropped::poll(app, tx)
     }
 }
@@ -109,6 +115,11 @@ pub fn follow(app: &mut Atrium, session: &str, id: &str, tx: &mut Tx) {
     if std::mem::replace(&mut open_of(app, session).looked, looks) != looks && looks {
         act(app, session, SimulatorAppAction::Look, tx);
         act(app, session, SimulatorAppAction::ReadLog, tx);
+    }
+    let wrong = trouble::is_there(app, session);
+    if !std::mem::replace(&mut open_of(app, session).wrong, wrong) && wrong {
+        // its errors are seen, whatever sheet was open
+        app.simulator_eyes.sheets.remove(session);
     }
     log::follow(app, session);
     installed::follow(app, session, id, live, tx);

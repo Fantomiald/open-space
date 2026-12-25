@@ -49,7 +49,7 @@ fn log_of<'a>(app: &'a mut Atrium, session: &str) -> Option<&'a mut Log> {
 
 /// It is open, and the errors of a launch are not over it.
 pub(super) fn is_shown(app: &Atrium, session: &str) -> bool {
-    app.simulator_app.open.get(session).is_some_and(|open| open.log.is_some()) && !trouble::is_shown(app, session)
+    !app.simulator_eyes.sheets.contains_key(session) && app.simulator_app.open.get(session).is_some_and(|open| open.log.is_some()) && !trouble::is_shown(app, session)
 }
 
 pub(super) fn toggle(app: &mut Atrium, session: &str, tx: &mut Tx) {
@@ -57,6 +57,7 @@ pub(super) fn toggle(app: &mut Atrium, session: &str, tx: &mut Tx) {
     if trouble::is_shown(app, session) {
         trouble::toggle(app, session);
     }
+    app.simulator_eyes.sheets.remove(session);
     let open = open_of(app, session);
     if shows {
         open.log = None;
