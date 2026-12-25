@@ -7,17 +7,15 @@ use atrium_core::net::video::{Description, NotAVideo, Player, read_description};
 use atrium_core::state::workspace::picture::Frame;
 use block2::RcBlock;
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType};
-use objc2_core_media::{
-    CMBlockBuffer, CMFormatDescription, CMSampleBuffer, CMTime, CMVideoFormatDescriptionCreateFromH264ParameterSets, kCMBlockBufferAssureMemoryNowFlag,
-};
+use objc2_core_media::{CMBlockBuffer, CMFormatDescription, CMSampleBuffer, CMTime, CMVideoFormatDescriptionCreateFromH264ParameterSets, kCMBlockBufferAssureMemoryNowFlag};
 use objc2_core_video::{
     CVImageBuffer, kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
     kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
 };
 use objc2_video_toolbox::{VTDecodeFrameFlags, VTDecodeInfoFlags, VTDecompressionSession};
 use rune::NativeSurface;
-use rune::native_surface::macos::{CFRetained as Kept, PixelBuffer};
-use rune::native_surface::{ByteFrame, ColorInfo, Format};
+use rune::native_surface::macos::{CFRetained as Kept, CVPixelBuffer, PixelBuffer};
+use rune::native_surface::{ByteFrame, ColorInfo, Format, Transfer};
 
 pub(super) struct Screen {
     surface: NativeSurface,
@@ -73,6 +71,14 @@ fn made<T: objc2_core_foundation::Type>(status: i32, made: *mut T) -> Option<CFR
     (status == 0).then(|| NonNull::new(made))?.map(|made| unsafe { CFRetained::from_raw(made) })
 }
 
+/// The picture with the colours the device drew: a video says BT.709 of a screen whose pixels went into it as they were, in
+/// sRGB. Taken at its word, its half-tones are paler than those of the pictures.
+fn as_drawn(picture: Kept<CVPixelBuffer>) -> Result<PixelBuffer, String> {
+    let picture = PixelBuffer::new(picture)?;
+    let color = picture.color()?;
+    Ok(if color.transfer == Transfer::Bt709 { picture.with_color(ColorInfo { transfer: Transfer::Srgb, ..color }) } else { picture })
+}
+
 impl Decoder {
     fn new(description: &Description<'_>) -> Option<Self> {
         let sets: Vec<NonNull<u8>> = description.sets.iter().map(|set| NonNull::from(*set).cast()).collect();
@@ -116,7 +122,7 @@ impl Decoder {
             // SAFETY: the picture is null or alive for the time of this call, and is kept from here on. The decoder writes
             // in it no more, nor uses its memory again while it is kept.
             let picture = unsafe { Kept::from_get_rule(picture.cast_const().cast()) };
-            let picture = picture.map(|picture| PixelBuffer::new(picture).map_err(|_| NotAVideo)).transpose();
+            let picture = picture.map(|picture| as_drawn(picture).map_err(|_| NotAVideo)).transpose();
             *told.lock().unwrap_or_else(PoisonError::into_inner) = if status == 0 { picture } else { Err(NotAVideo) };
         });
         // SAFETY: the session has no callback of its own; without a flag, `output` has run once this returns.
@@ -136,17 +142,7 @@ impl Decoder {
         let mut block = ptr::null_mut();
         // SAFETY: with no memory given, the block has its own, of the size asked.
         let status = unsafe {
-            CMBlockBuffer::create_with_memory_block(
-                None,
-                ptr::null_mut(),
-                size,
-                None,
-                ptr::null(),
-                0,
-                size,
-                kCMBlockBufferAssureMemoryNowFlag,
-                NonNull::from(&mut block),
-            )
+            CMBlockBuffer::create_with_memory_block(None, ptr::null_mut(), size, None, ptr::null(), 0, size, kCMBlockBufferAssureMemoryNowFlag, NonNull::from(&mut block))
         };
         let block = made(status, block)?;
         // SAFETY: the block is as long as the frame.

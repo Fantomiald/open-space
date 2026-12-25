@@ -8,7 +8,7 @@ The libraries `native/` asks for, and their licences. What each of them brings i
 | alacritty_terminal | Apache-2.0 |
 | base64 | MIT or Apache-2.0 |
 | block2, objc2, objc2-foundation | MIT |
-| objc2-app-kit, objc2-web-kit | Zlib, Apache-2.0 or MIT |
+| objc2-app-kit, objc2-core-foundation, objc2-core-media, objc2-core-video, objc2-video-toolbox, objc2-web-kit | Zlib, Apache-2.0 or MIT |
 | fancy-regex | MIT |
 | futures, serde, serde_json | MIT or Apache-2.0 |
 | gtk (gtk-rs, Linux) | MIT |

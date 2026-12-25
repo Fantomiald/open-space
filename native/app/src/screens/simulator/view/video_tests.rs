@@ -9,7 +9,7 @@ use super::tests::{Desk, device, simulator};
 /// See `video/tests.rs`: four envelopes of a screen upright, then as many of the same turned.
 const RECORDED: &[u8] = include_bytes!("../video/recorded_test.bin");
 /// The bytes of the first four.
-const UPRIGHT: usize = 207;
+const UPRIGHT: usize = 228;
 
 fn played() -> Desk {
     Desk::opened(json!({ "simulators": { "a": device("iPhone 18", json!({})) } }), false)

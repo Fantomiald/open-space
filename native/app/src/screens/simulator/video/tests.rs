@@ -5,7 +5,7 @@ use rune::{App, AppSpec, NativeSurface, SurfaceFit, el};
 
 use super::mac::Screen;
 
-/// A device of 128 × 256 whose screen has four quarters, red and green over blue and white, then the same once turned,
+/// A device of 128 × 256 whose screen has four quarters, a red and a green over a blue and a grey, then the same once turned,
 /// 256 × 128: for each, how to decode it, a whole frame and two told from the one before. Made with ffmpeg.
 const RECORDED: &[u8] = include_bytes!("recorded_test.bin");
 
@@ -27,7 +27,7 @@ fn hand(screen: &mut Screen, envelope: &[u8]) -> Result<bool, NotAVideo> {
     }
 }
 
-const QUARTERS: [[u8; 3]; 4] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]];
+const QUARTERS: [[u8; 3]; 4] = [[200, 60, 40], [40, 160, 80], [50, 110, 220], [128, 128, 128]];
 
 /// What a window filled with the surface shows, in the middle of each of its quarters.
 fn quarters(window: &mut HeadlessStepper<NativeSurface>) -> [[u8; 3]; 4] {
