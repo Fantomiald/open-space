@@ -8,6 +8,9 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
+use crate::base::json::{self, as_string};
+use crate::base::text;
+
 /// What a program said; `code` is -1 when it has none (not started, stopped, too long or too much).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CliResult {
@@ -16,6 +19,20 @@ pub struct CliResult {
     pub stderr: String,
     /// there is no such program (or no such folder to run it in, which node does not tell apart)
     pub missing: bool,
+}
+
+impl CliResult {
+    /// gh's own words for what went wrong, its usage left out.
+    pub fn gh_words(&self) -> String {
+        let answer = json::parse(&self.stdout).unwrap_or_default();
+        let rows = self.stderr.split('\n').map(text::trim).find(|line| {
+            let lower = line.to_ascii_lowercase();
+            !line.is_empty() && !["usage:", "flags:", "flag:"].iter().any(|mark| lower.starts_with(mark))
+        });
+        let said = rows.unwrap_or_else(|| as_string(&answer["message"], ""));
+        let said = text::slice(said.strip_prefix("gh: ").unwrap_or(said), 0, Some(400));
+        if said.is_empty() { format!("gh: exit {}", self.code) } else { said }
+    }
 }
 
 async fn bounded(pipe: Option<impl AsyncRead + Unpin>, most: u64) -> io::Result<Vec<u8>> {

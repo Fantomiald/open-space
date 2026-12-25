@@ -6,6 +6,7 @@
 //! file changed by a shell command (sed, a generator) is not seen here: only the editing tools leave its path (the Git
 //! panel finds it: git/panel/shell_writes.rs).
 
+pub mod detail;
 pub mod forges;
 pub mod pull_requests;
 pub mod run;

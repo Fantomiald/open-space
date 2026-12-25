@@ -7,21 +7,7 @@ use shared::types::GitRemote;
 
 use super::PanelDeps;
 use crate::base::json::{self, as_string};
-use crate::base::text;
-use crate::git::changes::run::CliResult;
 use crate::i18n::st;
-
-/// gh's own words for what went wrong, its usage left out.
-fn gh_words(result: &CliResult) -> String {
-    let answer = json::parse(&result.stdout).unwrap_or_default();
-    let rows = result.stderr.split('\n').map(text::trim).find(|line| {
-        let lower = line.to_ascii_lowercase();
-        !line.is_empty() && !["usage:", "flags:", "flag:"].iter().any(|mark| lower.starts_with(mark))
-    });
-    let said = rows.unwrap_or_else(|| as_string(&answer["message"], ""));
-    let said = text::slice(said.strip_prefix("gh: ").unwrap_or(said), 0, Some(400));
-    if said.is_empty() { format!("gh: exit {}", result.code) } else { said }
-}
 
 fn repo_of(remote: &GitRemote) -> String {
     if remote.host == "github.com" { remote.repo.clone() } else { format!("{}/{}", remote.host, remote.repo) }
@@ -44,7 +30,7 @@ pub async fn open(deps: &dyn PanelDeps, remote: &GitRemote, base: &str, head: &s
         return Err((st().forges.missing)("gh"));
     }
     if made.code != 0 {
-        return Err(gh_words(&made));
+        return Err(made.gh_words());
     }
     let found = ADDRESS.find(&made.stdout).ok().flatten();
     found.map(|found| found.as_str().to_owned()).ok_or_else(|| (st().forges.unreadable)("gh"))
