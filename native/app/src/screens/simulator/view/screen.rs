@@ -498,7 +498,7 @@ fn screen(app: &Atrium, spot: &Spot, simulator: &SimulatorState, alone: bool, cx
         let waits = icons::sized(icons::starting(), sizes::ICON_LG).color(Color::WHITE.alpha(0.7));
         body = body.child(el().key("waits").absolute(0.0, 0.0).w_full().h_full().center().role("status").label(words.steps.picture).child(waits));
     }
-    body = body.children(eyes::marks(app, &spot.id, cx).filter(|_| spot.seat == Seat::Panel));
+    body = body.children(eyes::marks(app, &spot.id, (long, tall), round).filter(|_| spot.seat == Seat::Panel));
     if let Some(finger) = view.and_then(|view| view.finger.as_ref()).filter(|finger| finger.pinch) {
         let (x, y) = (finger.at.0 as f32, finger.at.1 as f32);
         let mark = |name: &str, x: f32, y: f32| {
