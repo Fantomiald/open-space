@@ -65,7 +65,7 @@ const AGAIN: Duration = Duration::from_secs(1);
 /// A picture seen this long was a good one: the tries are counted anew.
 const LASTED: Duration = Duration::from_secs(10);
 /// The host sends one at once: past this, none will come.
-const FIRST: Duration = Duration::from_secs(15);
+const FIRST: Duration = Duration::from_secs(10);
 /// The moves of a finger are sent at most this often.
 const MOVE_EVERY: Duration = Duration::from_millis(16);
 

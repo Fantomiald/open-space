@@ -145,11 +145,11 @@ fn more_menu(app: &Atrium, id: &str) -> MenuItems {
         menu = menu.item(Item::new(name).key(format!("simulator-{key}")).icon(icon).close_on_select(closes).on_select(does(action)));
     }
     if let Some(fold) = &simulator.fold {
-        menu = menu.group_label(words.fold);
+        menu = menu.separator();
         for to in SIMULATOR_FOLDS {
             let of = id.to_owned();
             let name = words.folds.get(to.as_str()).unwrap_or_default();
-            let item = Item::new(name).key(format!("simulator-fold-{}", to.as_str())).radio(to == *fold);
+            let item = Item::new(name).key(format!("simulator-fold-{}", to.as_str())).radio(to == *fold).help(words.fold).icon(if to == *fold { icons::check() } else { el() });
             // each device has its own: it is never told to the others
             menu = menu.item(item.on_select(move |app, tx| act(app, &of, SimulatorAction::Fold { to: to.clone() }, false, tx)));
         }
