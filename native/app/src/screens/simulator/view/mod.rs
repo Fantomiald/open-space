@@ -25,6 +25,8 @@ use crate::theme::sizes;
 use crate::{Atrium, Panel, Place, icons};
 
 mod bar;
+#[cfg(test)]
+mod eyes_tests;
 mod notes;
 mod picker;
 mod screen;
@@ -155,7 +157,7 @@ fn take_shots(app: &mut Atrium, tx: &mut Tx) -> bool {
     let changed = !done.is_empty();
     for (draft, png) in done {
         match png {
-            Some(png) => message_box::attach(app, &draft, format!("{}.png", words.capture_name), png, tx),
+            Some(png) => message_box::attach(app, &draft, (format!("{}.png", words.capture_name), png), tx),
             None => app.warn(words.capture_failed, tx),
         }
     }
@@ -251,6 +253,7 @@ pub fn panel(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atriu
         .on_unmount(move |app: &mut Atrium, _: &mut Tx| {
             app.simulator.panels.remove(&off);
             app_bar::leave(app, &off);
+            eyes::leave(app, &off);
         })
         .children(inside(app, session, draft, cx))
 }
@@ -276,6 +279,7 @@ fn inside(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>)
         return bar.into_iter().chain([notes::no_device(app, session, untrusted, cx)]).collect();
     };
     let live = simulator.phase == SimulatorPhase::Live;
+    let to = draft.map(|id| eyes::Draft { id, attach: message_box::attach, fill: message_box::fill });
     let mut all = vec![];
     if count(app, session) > 1 {
         all.push(bar::several(app, session));
@@ -290,11 +294,11 @@ fn inside(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>)
         all.extend(bar);
         all.push(side_by_side(app, session, &id, cx));
         if drives {
-            all.extend(eyes::film(app, &id, cx));
+            all.extend(eyes::film(app, &id, to, cx));
         }
         if live {
             all.extend(settings::notification(app, &id, cx));
-            all.extend(eyes::list(app, &id, cx));
+            all.extend(eyes::list(app, &id, to, cx));
         }
         all.extend(app_bar::trouble(app, session, draft, cx));
         all.extend(app_bar::log(app, session, draft, cx));
@@ -321,11 +325,14 @@ fn beside(app: &Atrium, session: &str, id: &str, current: bool, alone: bool, cx:
     let drives = can(&app.state.store, "simulator", None);
     let screen = match notes::elsewhere(app, id) {
         Some(at) => notes::away(app, id, at),
-        None => {
-            let screen = screen::stage(app, &Spot::new(Seat::Panel, id), alone, cx);
-            if drives && simulator.phase == SimulatorPhase::Live { app_bar::drop_target(app, id, screen) } else { screen }
-        }
+        None => screen::stage(app, &Spot::new(Seat::Panel, id), alone, cx),
     };
+    // its film is over the screen, not in it: the keys pressed there are not for the device
+    let key = format!("simulator-place-{id}");
+    let filming = cx.layout_size(&key).and_then(|[width, _]| eyes::filming(app, id, width, cx));
+    let screen = col().key(key).w_full().grow(1.0).min_h(0.0).child(screen).children(filming).children(eyes::player(app, id, cx));
+    let takes = drives && simulator.phase == SimulatorPhase::Live && notes::elsewhere(app, id).is_none();
+    let screen = if takes { app_bar::drop_target(app, id, screen) } else { screen };
     let share = if simulator.family == DeviceFamily::Ipad { 1.5 } else { 1.0 };
     let of = id.to_owned();
     let place = col().key(format!("simulator-beside-{id}")).grow(share).flex_basis(0.0).min_w(if alone { 0.0 } else { 144.0 }).h_full().role("listitem");

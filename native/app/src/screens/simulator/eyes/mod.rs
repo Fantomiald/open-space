@@ -90,13 +90,9 @@ pub fn marks(app: &Atrium, id: &str, size: (f32, f32), round: f32) -> Option<El>
     elements::marks(app, id, size, round)
 }
 
-/// The same in a list, under the picture; none while they are not shown.
-pub fn list(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> Option<El> {
-    list_for(app, id, None, cx)
-}
-
-/// The same, with the button that asks the session to name those without a name when there is a message box.
-pub fn list_for(app: &Atrium, id: &str, draft: Option<Draft>, _: &mut Cx<Atrium>) -> Option<El> {
+/// The same in a list, under the picture, with the button that asks the session to name those without a name when there
+/// is a message box; none while they are not shown.
+pub fn list(app: &Atrium, id: &str, draft: Option<Draft>, _: &mut Cx<Atrium>) -> Option<El> {
     (app.simulator_eyes.sheets.get(session_of_simulator(id)) == Some(&Sheet::Elements)).then(|| elements::list(app, id, draft))
 }
 
@@ -116,13 +112,9 @@ pub fn filming(app: &Atrium, id: &str, width: f32, cx: &mut Cx<Atrium>) -> Optio
     film::filming(app, id, width, cx)
 }
 
-/// The last film, under the picture: play it, save it, throw it away; none without any.
-pub fn film(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> Option<El> {
-    film_for(app, id, None, cx)
-}
-
-/// The same, with the button that attaches it when there is a message box.
-pub fn film_for(app: &Atrium, id: &str, draft: Option<Draft>, _: &mut Cx<Atrium>) -> Option<El> {
+/// The last film, under the picture: play it, attach it when there is a message box, save it, throw it away; none
+/// without any.
+pub fn film(app: &Atrium, id: &str, draft: Option<Draft>, _: &mut Cx<Atrium>) -> Option<El> {
     film::card(app, id, draft)
 }
 

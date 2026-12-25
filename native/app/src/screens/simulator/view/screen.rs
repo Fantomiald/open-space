@@ -415,7 +415,7 @@ fn screen(app: &Atrium, spot: &Spot, simulator: &SimulatorState, alone: bool, cx
     let c = &theme.colors;
     let drives = can(&app.state.store, "simulatorInput", None);
     let view = app.simulator.views.get(spot);
-    let player = eyes::player(app, &spot.id, cx).filter(|_| spot.seat == Seat::Panel);
+    let covered = spot.seat == Seat::Panel && eyes::player(app, &spot.id, cx).is_some();
     let (left, on, to) = (spot.clone(), spot.clone(), spot.clone());
     let at = spot.clone();
     let mut place = el()
@@ -432,7 +432,7 @@ fn screen(app: &Atrium, spot: &Spot, simulator: &SimulatorState, alone: bool, cx
     if view.is_some_and(View::cut) {
         return place.child(notes::cut(app, simulator, move |app: &mut Atrium, tx: &mut Tx| ask_again(app, &on, tx)));
     }
-    if player.is_none() {
+    if !covered {
         place = place.focusable(true).on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| key(app, &on, event, tx)).on_focus_change(
             move |app: &mut Atrium, focused, tx: &mut Tx| {
                 if let Some(view) = app.simulator.views.get_mut(&to) {
@@ -487,7 +487,7 @@ fn screen(app: &Atrium, spot: &Spot, simulator: &SimulatorState, alone: bool, cx
         .role("image")
         .label(simulator.name.clone())
         .child(picture);
-    if player.is_none() {
+    if !covered {
         let (touched, scrolled) = (spot.clone(), spot.clone());
         shown = shown
             .on_drag(move |app: &mut Atrium, dragged: &mut Drag, tx: &mut Tx| drag(app, &touched, dragged, tx))
@@ -513,8 +513,7 @@ fn screen(app: &Atrium, spot: &Spot, simulator: &SimulatorState, alone: bool, cx
         let said = words.acts.get(act.as_str()).unwrap_or_default();
         body = body.child(el().key("driver").absolute(0.0, 0.0).a11y_hidden().child(agent_cursor(app, ink, sizes::TEXT_MD, (x * long, y * tall), ring, said)));
     }
-    let filming = eyes::filming(app, &spot.id, width, cx).filter(|_| spot.seat == Seat::Panel);
-    place = place.child(body).children(filming).children(player);
+    place = place.child(body);
     // turns the input method on, for dead keys and compositions
     if drives && view.is_some_and(|view| view.focused) {
         place = place.child(el().absolute(0.0, 0.0).size(1.0, 1.0).ime_cursor());

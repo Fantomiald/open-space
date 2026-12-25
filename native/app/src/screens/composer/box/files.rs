@@ -170,7 +170,7 @@ impl Files {
 }
 
 /// Where a file to add comes from.
-pub(super) enum From {
+pub enum From {
     Path(PathBuf),
     /// it was sent with a message that comes back in the field
     Server(Attached),
@@ -178,6 +178,19 @@ pub(super) enum From {
     Png(Arc<[u8]>),
     /// the same, with a name of its own
     Named(String, Arc<[u8]>),
+}
+
+impl std::convert::From<PathBuf> for From {
+    fn from(path: PathBuf) -> Self {
+        Self::Path(path)
+    }
+}
+
+/// A PNG under its name.
+impl std::convert::From<(String, Vec<u8>)> for From {
+    fn from((name, png): (String, Vec<u8>)) -> Self {
+        Self::Named(name, png.into())
+    }
 }
 
 /// What a picture the server kept is, by its name.
@@ -456,9 +469,9 @@ pub(super) fn paste(app: &mut Atrium, id: &str, content: &ClipboardContent, tx: 
     true
 }
 
-/// Puts a PNG taken elsewhere in the window in the box of `id`, under `name`.
-pub fn attach(app: &mut Atrium, id: &str, name: String, png: Vec<u8>, tx: &mut Tx) {
-    add(app, id, vec![From::Named(name, png.into())], tx);
+/// Puts what was taken elsewhere in the window in the box of `id`: a PNG under its name, or a file by its path.
+pub fn attach(app: &mut Atrium, id: &str, file: impl Into<From>, tx: &mut Tx) {
+    add(app, id, vec![file.into()], tx);
 }
 
 /// Asks which files to attach.

@@ -12,7 +12,7 @@ use rune::{Cx, El, Env, Runtime, Tx, col};
 use serde_json::{Value, json};
 
 use super::tests::device;
-use super::{Draft, Sheet, SimulatorEyes, film_for, leave, list_for};
+use super::{Draft, Sheet, SimulatorEyes, film, leave, list};
 use crate::screens::shared::media::testing::Server;
 use crate::{Atrium, Place};
 
@@ -30,7 +30,7 @@ fn fill(_: &mut Atrium, draft: &str, words: &str, _: &mut Tx) {
 
 fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let draft = Draft { id: "room", attach, fill };
-    col().w_full().h_full().children(film_for(app, "a", Some(draft), cx)).children(list_for(app, "a", Some(draft), cx))
+    col().w_full().h_full().children(film(app, "a", Some(draft), cx)).children(list(app, "a", Some(draft), cx))
 }
 
 fn window(link: Option<Link>, device: &Value) -> Runtime<Atrium> {

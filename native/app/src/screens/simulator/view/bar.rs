@@ -143,6 +143,7 @@ fn more_menu(app: &Atrium, id: &str) -> MenuItems {
         move |app: &mut Atrium, tx: &mut Tx| press(app, &id, action.clone(), tx)
     };
     menu = menu.item(Item::new(all.rotate).key("simulator-rotate").icon(icons::rotate_device()).on_select(does(SimulatorAction::Rotate)));
+    menu = eyes::film_item(app, id).into_iter().fold(menu, MenuItems::item);
     let floats = notes::elsewhere(app, id).is_none() && place_of_simulator(id) == 0;
     if floats {
         let of = id.to_owned();
