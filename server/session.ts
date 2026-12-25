@@ -823,6 +823,8 @@ export class Session {
     this.publish();
   }
 
+  get isolatedIn(): WorktreeInfo | undefined { return this.info.worktree; }
+
   /** Its worktree's state changed (what the branch holds, a merge under way), or it has none any more. */
   setWorktree(worktree: WorktreeInfo | undefined) {
     this.info.worktree = worktree;

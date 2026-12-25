@@ -18,6 +18,7 @@ const worktreeNote = ({ branch, base, root, mainRoot }: Place) =>
   `A dev server started from the main folder may already hold its port: check before starting one (lsof -i :<port>), take another port if needed, and never start a second Metro.`;
 
 export const en: ServerDictionary = {
+  lidPassword: 'Atrium wants to keep your Mac awake with its lid closed while a session works.',
   prompt: {
     pending: (user: string) => `When your turn ends on something only ${user || 'the user'} can settle for your task (a key or an access to give, a step to do by hand, a decision to make), say it with the set_pending tool of open-space, one short line per item. Not the state of git (Atrium reads it itself), not what you could do next, not suggestions: when in doubt, leave it out. Call it again with an empty list once all is settled.`,
     showResult: 'When a change is finished and checked, or when you are asked for options to compare, show it with the show_result tool of open-space: one card only, right before your final answer. A screen: the captures, the before one taken before you change it, both framed the same way on the part that changes rather than the whole page. No screen (server, API, database, script, bug): only the commands that prove it, and for a bug, the failing test run before you fix it: a fixed bug always has its card, even a one-line fix. A question, a step under way or a tiny touch-up (a renaming, a comment, a value): no card, a sentence is enough.',
@@ -245,6 +246,9 @@ export const en: ServerDictionary = {
     noCommit: 'the repository has no commit yet',
     unknownBase: (base: string) => `there is no branch “${base}”`,
     notCopied: 'The dependencies and .env files of the main folder couldn’t be copied: the session will install what is needed.',
+    settingUp: (command: string) => `Running the setup script: ${command}`,
+    setupFailed: (reason: string) => `The setup script failed, the session goes on anyway:\n${reason}`,
+    scriptTimedOut: 'stopped, it took too long',
     revived: (branch: string) => `Found the branch “${branch}”: its folder is made again.`,
     borrowed: (branch: string) => `A Claude Desktop conversation: the session goes on in its folder, on the branch “${branch}”. Don’t continue it in Desktop at the same time. Merging, keeping or throwing the branch away here also takes this folder from Desktop.`,
     folderGone: (branch: string, folder: string) => `The folder of the branch “${branch}” is gone: the session goes on in ${folder}.`,
@@ -454,7 +458,7 @@ export const en: ServerDictionary = {
     goOn: '[Pipeline] The pipeline goes on after a stop. Pick up your part where you left it.',
     continued: (user: string) => `[Pipeline] ${user || 'The user'} started the pipeline again after stopping it. The agents that were cut go on by themselves; check pipeline_status if needed, write only if something needs deciding.`,
     memberBlocked: (name: string, lines: string[], user: string) => `[Pipeline] ${name} is blocked, their part is not done and those waiting for them do not start:\n${lines.map((line) => `- ${line}`).join('\n')}\nIf you can unblock them, do; otherwise ${user || 'the user'} answers them in their session.`,
-    tooBig: (needed: number, most: number) => `This pipeline starts ${needed} sessions at once (the lead and the agents who wait for no one), more than the ${most} Atrium runs at once. Remove agents or raise the number in Settings > New sessions.`,
+    tooBig: (needed: number, most: number) => `This pipeline starts ${needed} sessions at once (the lead and the agents who wait for no one), more than the ${most} Atrium runs at once. Remove agents or raise the number in Settings > Sessions.`,
     cannotReopen: 'This run is not closed or no longer exists.',
     waitsForUser: (name: string, user: string) => `[Pipeline] ${name} waits for ${user || 'the user'}'s go (button in Atrium, or start_pipeline_agent if ${user || 'the user'} tells you).`,
     allDone: (user: string) => `[Pipeline] All the agents are done, and the conversation already shows it. Write nothing if ${user || 'the user'} already knows everything from their messages. Only if a decision is left or a problem nobody mentioned, write it in one sentence with pipeline_say, without repeating what the agents said.`,
@@ -515,7 +519,7 @@ export const en: ServerDictionary = {
     noSeat: (minutes: number, places: number, kept: number, locked: boolean) => {
       const taken = places === 1 ? 'the only place runs and pipelines may use was taken' : `the ${places} places runs and pipelines may use were all taken`;
       const more = kept === 1 ? ' 1 more is kept for the sessions you open.' : ` ${kept} more are kept for the sessions you open.`;
-      const raise = locked ? 'raise OFFICE_MAX_LIVE' : 'raise the number in Settings > New sessions';
+      const raise = locked ? 'raise OFFICE_MAX_LIVE' : 'raise the number in Settings > Sessions';
       return `Not started: no place freed up in ${minutes} min, ${taken} (${places}/${places}).${kept ? more : ''} Put some to sleep or ${raise}.`;
     },
     paused: 'Not started: the automatons are paused.',

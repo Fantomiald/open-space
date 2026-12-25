@@ -46,9 +46,9 @@ export function workSlug(about: string): string {
 }
 
 /** The branch and the folder of a session (`suffix` 2, 3… when the first ones are taken). */
-export function worktreeNames(name: string, about: string, suffix = 1): { branch: string; folder: string } {
+export function worktreeNames(name: string, about: string, suffix = 1, prefix = BRANCH_PREFIX): { branch: string; folder: string } {
   const stem = (workSlug(about) || personSlug(name)) + (suffix > 1 ? `-${suffix}` : '');
-  return { branch: `${BRANCH_PREFIX}${stem}`, folder: `os-${stem}` };
+  return { branch: `${prefix}${stem}`, folder: `os-${stem}` };
 }
 
 /** True when `folder` is `root` or inside it (both real paths). */

@@ -27,7 +27,7 @@ import { ElementError } from './simulators.ts';
 import type { SimulatorSettingsControl } from './simulator-settings.ts';
 import { ALL_PERMISSIONS, ANDROID_PERMISSIONS, ANSWERS, isRoute, openableUrl, placeOf, pushPayload, ROUTES, type SimulatorSettingsAction, TEXT_SIZES } from '../shared/simulator-settings.ts';
 import { BUILT_IN_CLIS, isBuiltIn } from '../shared/providers.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type ResultCheck, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type ResultCheck, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { isModStoreName, isShippedLogo, MAX_MOD_CALL, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type CatalogMod, type ModAnswer, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
 import { TOOL_LOGOS } from '../shared/tool-logos.ts';
@@ -70,6 +70,7 @@ export const MCP_SETTINGS = [
   'language', 'notifications', 'autoTag', 'autoTagRule', 'gitSuggest', 'gitStyle', 'gitRule', 'gitPullRule', 'gitReview', 'gitMerge', 'savedTags', 'autoTagFallback', 'sectionsByTag', 'sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'aquarium',
   'copyOnSelect', 'promptSuggestions', 'isolate', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount', 'railMods', 'railShortcuts', 'railHidden', 'modSort', 'automataPaused', 'tagRules', 'maxLive',
+  'notifyAsks', 'notifyDone', 'notifyErrors', 'keepAwake', 'sendKey', 'threadSize', 'threadWidth', 'gitModel', 'gitDraft', 'branchPrefix', 'cleanWorktreesDays',
 ] as const satisfies readonly (keyof Preferences)[];
 
 /** A session's key to the MCP server, from Open Space's secret. */

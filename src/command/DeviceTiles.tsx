@@ -47,7 +47,7 @@ function Screen({ shape, rows = [], off, children }: { shape: Shape; rows?: stri
   );
 }
 
-function Tile({ art, name, tone, state, meta, note, items, children }: {
+export function Tile({ art, name, tone, state, meta, note, items, children }: {
   art: ReactNode; name: string; tone: Tone; state: string; meta?: string; note?: string; items?: readonly MenuItem[]; children?: ReactNode;
 }) {
   return (

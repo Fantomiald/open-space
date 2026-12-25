@@ -1,7 +1,7 @@
 // The Git panel's server side: which repositories a session works in, whose each changed file is, and the user's
 // actions there (server/git.ts), with its pull requests found from its branches. A folder the page names is taken only
 // when it is one of the session's.
-import { realpath } from 'node:fs/promises';
+import { readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import type { GitAction, GitFile, GitFlight, GitOutcome, GitRange, GitRepo, GitState, PilotOption, PilotOptions, ReviewEnd, ReviewPoint } from '../shared/git.ts';
 import type { GitStyle, PullRequestLink, SessionInfo } from '../shared/protocol.ts';
@@ -11,6 +11,7 @@ import { st } from './i18n/index.ts';
 import { readPoints, type Place } from './pilot.ts';
 import type { GithubPullRequests } from './pull-request.ts';
 import type { TurnEnd } from './session.ts';
+import { isInside } from '../shared/worktrees.ts';
 import type { ShellRun } from './shell-runs.ts';
 import { shellWrites } from './shell-writes.ts';
 
@@ -55,6 +56,18 @@ const PULL_REQUEST_PROMPT = 'You write a pull request from its commits and its d
 
 const STYLES: Record<GitStyle, string> = { repo: '', conventional: ' Always use the Conventional Commits form, whatever the recent commits do: type(scope): subject, the scope only when it helps.', short: ' Under 50 characters and without any prefix, whatever the recent commits do.' };
 const ruled = (prompt: string, rule: string) => (rule ? `${prompt}\nThe user's own rule, which wins over the rest: ${rule}` : prompt);
+const TEMPLATE_RULE = ' The repository has a template for the description, in <template>: keep its headings and its checkboxes, fill each part from the commits and the diff, tick only what they prove, and drop its comments.';
+const MAX_TEMPLATE = 6000;
+/** The repository's pull request template, where GitHub looks for it. */
+export async function pullRequestTemplate(root: string): Promise<string> {
+  for (const folder of ['.github', '.', 'docs']) {
+    const names = await readdir(path.join(root, folder)).catch(() => [] as string[]);
+    const name = names.find((each) => /^pull_request_template\.(?:md|txt)$/i.test(each));
+    const file = name && await realpath(path.join(root, folder, name)).catch(() => null);
+    if (file && isInside(file, await realpath(root))) return (await readFile(file, 'utf8').catch(() => '')).trim().slice(0, MAX_TEMPLATE);
+  }
+  return '';
+}
 const failed = (why: string): GitOutcome => ({ ok: false, why });
 
 const reviewKey = (sessionId: string, root: string, branch: string | null) => `${sessionId} ${root} ${branch ?? ''}`;
@@ -282,10 +295,11 @@ export class GitPanel {
     const repo = await readRepo(root, { ...this.baseFor(session, root), mine: null });
     const files = what === 'commit' ? repo.files.filter((file) => names.includes(file.path)) : await rangeFiles(root, { kind: 'branch' }, repo.base ?? undefined);
     if (!files.length) return failed(st.git.noFiles);
+    const template = what === 'pullRequest' ? await pullRequestTemplate(root) : '';
     const commits = repo.commits.map((commit) => commit.subject).join('\n').slice(0, 3000);
-    const text = `<branch>${repo.branch ?? ''}</branch>\n<commits>\n${commits}\n</commits>\n<task>\n${(session.title ?? '').slice(0, 200)}\n</task>\n<diff>\n${diffText(files)}\n</diff>`;
+    const text = `<branch>${repo.branch ?? ''}</branch>\n<commits>\n${commits}\n</commits>\n<task>\n${(session.title ?? '').slice(0, 200)}\n</task>${template ? `\n<template>\n${template}\n</template>` : ''}\n<diff>\n${diffText(files)}\n</diff>`;
     const { style, rule, pullRule } = this.deps.writing();
-    const answer = (await this.deps.write(what === 'commit' ? ruled(COMMIT_PROMPT + STYLES[style], rule) : ruled(PULL_REQUEST_PROMPT, pullRule), text))?.trim().replace(/^```\w*\n?|```$/g, '').trim();
+    const answer = (await this.deps.write(what === 'commit' ? ruled(COMMIT_PROMPT + STYLES[style], rule) : ruled(PULL_REQUEST_PROMPT + (template ? TEMPLATE_RULE : ''), pullRule), text))?.trim().replace(/^```\w*\n?|```$/g, '').trim();
     if (!answer) return failed(st.git.failed);
     const [first = '', ...rest] = answer.split('\n');
     const line = first.replace(/^["'`#\s]+|["'`\s]+$/g, '').slice(0, 200);

@@ -23,7 +23,7 @@ import { keepsScripts, LEAD, parseTeamInput, repoMatches, type TeamRun } from '.
 import { machineOf } from '../shared/machines.ts';
 import { keepOpenSessions, NO_SECTIONS, renameTagSections, sectionTags } from '../shared/list-sections.ts';
 import { isSavedTag, renamedSavedTags } from '../shared/tags.ts';
-import { imageOrder, isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
+import { imageOrder, isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClaudeUpdate, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import { countsAtEnd, isFreeApi, KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
 import { Accounts, mainConfig } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
@@ -46,6 +46,7 @@ import { agentLabel, setAddedAgents, Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
 import { composeWorkerDetails } from './workers/worker-details.ts';
 import { createUsageRefresher } from './workers/reread.ts';
+import { agentFile, agentProgram, updateAgent } from './workers/agent-updates.ts';
 import { type AgentLaunch, codexAcpScript, createAcpDriver, findAddedAgent, findAgents, findCatalog, findNode, signInState, specOf } from './workers/run.ts';
 import { createAcpProcessFactory } from './workers/acp-session.ts';
 import { agentModel, agentOn, type WorkerCli, type WorkerDetails, type WorkerLimit, type WorkerModel, type WorkerOption, type WorkerSignIn, workerModelKey } from '../shared/protocol.ts';
@@ -88,6 +89,9 @@ import { Messengers } from './messengers.ts';
 import { createTranscriber } from './voice.ts';
 import { commitFiles, commitsSince, dropCommits, headOf, inTurn, pushBranch, runGit } from './git.ts';
 import { GitPanel } from './git-panel.ts';
+import { Awake } from './awake.ts';
+import { Lid, macLid } from './lid.ts';
+import { wantsNews } from '../shared/app-preferences.ts';
 import { askHaiku, haikuArgs, readHaikuAnswer } from './haiku.ts';
 import { Autopilot } from './autopilot.ts';
 import { Pilots } from './pilot.ts';
@@ -253,7 +257,19 @@ const applyMaxLive = () => { if (!config.maxLiveLocked) config.maxLive = setting
 applyMaxLive();
 // the mods' folder, where sessions run too (server/mods.ts), by its real path: what a session running there has as its own
 mkdirSync(modsFolder(config.dataDir), { recursive: true, mode: 0o700 });
-config.ownRoots = [realpathSync(modsFolder(config.dataDir))];
+const modsRoot = realpathSync(modsFolder(config.dataDir));
+/** The mods' folder and the one the user chose for the worktrees: sessions run there too. */
+const applyOwnRoots = () => {
+  const { worktreesFolder } = settings.preferences;
+  try {
+    if (worktreesFolder) mkdirSync(worktreesFolder, { recursive: true });
+    config.ownRoots = [modsRoot, ...(worktreesFolder ? [realpathSync(worktreesFolder)] : [])];
+  } catch (error) {
+    config.ownRoots = [modsRoot];
+    console.error(`Atrium: cannot use the worktrees' folder ${worktreesFolder}`, error);
+  }
+};
+applyOwnRoots();
 /** set once a stop signal arrived: no new message is handled, no new process starts */
 let stopping = false;
 
@@ -292,6 +308,7 @@ const machineRelays = new MachineRelays({
 
 /** A session, of this computer or of a machine, starts to wait for the user: the desktop when no page is in front, and the phones. */
 function tellAttention(kind: AttentionKind, session: SessionInfo) {
+  if (!wantsNews(kind, settings.preferences)) return;
   if (settings.notifications && !pageInFront()) notify(session, kind, log);
   pushAttention(kind, session);
 }
@@ -667,6 +684,7 @@ let pilots: Pilots | undefined;
 let autopilots: Autopilot | undefined;
 let pipelineRuns: () => readonly TeamRun[] = () => [];
 /** the agents found and signed in, once they are looked for (below) */
+const updatingAgents = new Set<WorkerCli>();
 let agentsReady = (): WorkerCli[] => [];
 let agentsFound = (): WorkerCli[] => [];
 const claudeRunners = (binary: ClaudeBinary) => {
@@ -690,6 +708,7 @@ const sessions = new SessionManager({
   accountFallback: () => settings.preferences.accountFallback,
   providerFallback: () => settings.preferences.providerFallback,
   providerFallbackOrder: () => savedRelays(settings.preferences),
+  relaysOff: () => settings.preferences.relaysOff ?? [],
   defaultProvider: () => settings.preferences.defaultProvider ?? 'claude',
   agentsReady: () => agentsReady(),
   agentsFound: () => agentsFound(),
@@ -750,6 +769,7 @@ const sessions = new SessionManager({
   openSpaceMcp: (sessionId, untrusted) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${config.port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
   secrets: { store: secretStore, env: secretsEnv },
   keepCheckpoints: () => settings.preferences.keepCheckpoints !== false,
+  worktrees: () => settings.preferences,
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
   onTurnEnd: (sessionId, how) => {
     simulatorApps.turnEnded(sessionId).catch((error: unknown) => log('cannot launch the app again', error));
@@ -1023,7 +1043,7 @@ const panel: GitPanel = new GitPanel({
   link: (sessionId, url) => pullRequests.link(sessionId, { url }, false),
   write: async (system, message) => {
     if (!claude) return null;
-    const output = await askHaiku(claude, buildClaudeEnvironment(process.env, config.passthrough), haikuArgs(system, message));
+    const output = await askHaiku(claude, buildClaudeEnvironment(process.env, config.passthrough), haikuArgs(system, message, settings.preferences.gitModel), settings.preferences.gitModel === 'haiku' ? undefined : 90_000);
     return output === null ? null : readHaikuAnswer(output);
   },
   writing: () => ({ style: settings.preferences.gitStyle, rule: settings.preferences.gitRule, pullRule: settings.preferences.gitPullRule }),
@@ -1521,6 +1541,26 @@ function broadcastPlaces() {
   broadcast(message);
 }
 setInterval(broadcastPlaces, 2_000).unref();
+const awake = new Awake();
+const lid = new Lid(process.platform === 'darwin' ? macLid(config.dataDir) : null);
+let toldHost = '';
+/** Keeps the computer awake while a session works, and tells the desktop app what it needs of the sessions and the settings. */
+function hostTold() {
+  const working = sessions.list().filter((session) => session.state === 'work' || session.state === 'starting').length;
+  const { keepAwake, lidAwake } = settings.preferences;
+  const host = { t: 'host', working, awake: keepAwake && working > 0 } as const;
+  lid.keep(host.awake && lidAwake).catch((error: unknown) => log('cannot keep the computer awake with its lid closed', error));
+  if (!appPort) { awake.keep(host.awake); return; }
+  if (JSON.stringify(host) === toldHost) return;
+  toldHost = JSON.stringify(host);
+  appPort.postMessage(host);
+}
+setInterval(hostTold, 2_000).unref();
+const cleanWorktrees = () => {
+  sessions.cleanOldWorktrees().catch((error: unknown) => log('cannot clean the old worktrees', error));
+};
+setTimeout(cleanWorktrees, 5 * 60_000).unref();
+setInterval(cleanWorktrees, 6 * 3600_000).unref();
 let pairingTimer: ReturnType<typeof setTimeout> | undefined;
 /** Tells the desktop's pages where the pairing is, and again once it expires. */
 function pairingChanged() {
@@ -1597,10 +1637,25 @@ async function renameTag(from: string, to: string) {
   await applyPreferences({ savedTags: renamedSavedTags(savedTags, from, to), ...(sectionsByTag && listSections ? { listSections: renameTagSections(listSections, from, to) } : {}) });
 }
 
+let askingLid = false;
+/** Turns the lid's setting on once the user typed their password: the other settings do not wait for it. */
+async function allowLid() {
+  if (askingLid) return;
+  askingLid = true;
+  try {
+    if (!await lid.allow(st.lidPassword)) return;
+    await settings.update({ lidAwake: true });
+    hostTold();
+    broadcast(preferencesMessage());
+  } catch (error) { log('cannot keep the computer awake with its lid closed', error); } finally { askingLid = false; }
+}
+
 /** Changes settings the page or the MCP server sent (already checked), and tells every page. */
 async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   const { roots, ...rest } = changes;
   if (config.maxLiveLocked) delete rest.maxLive;
+  if (rest.lidAwake && !settings.preferences.lidAwake) { delete rest.lidAwake; void allowLid(); }
+  const lidDropped = rest.lidAwake === false && settings.preferences.lidAwake;
   const before = settings.preferences.claude;
   const permissionsBefore = JSON.stringify(devicePermissions());
   const fullBefore = devicePermissions().full;
@@ -1618,7 +1673,10 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   if (defaultAccount() !== defaultBefore) { const quota = sessions.getQuota(); if (quota) broadcast({ t: 'quota', quota }); }
   setServerLanguage(settings.preferences.language ?? 'fr');
   applyRoots();
+  applyOwnRoots();
   applyMaxLive();
+  hostTold();
+  if (lidDropped) lid.forget().catch((error: unknown) => log('cannot remove the rule of the lid', error));
   broadcast(preferencesMessage());
   broadcast(agentsMessage());
   broadcast(devicesMessage(), 'master');
@@ -2348,7 +2406,11 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'checkSetup': {
       await Promise.all([refreshClaude().then(() => checkAccount()), refreshAgents(), detectForges()]);
       const git = await runCli('git', ['--version']);
-      send({ t: 'setup', git: git.code === 0 ? git.stdout.trim().replace(/^git version /, '').split(/\s/)[0] ?? null : null });
+      const programs = await Promise.all(workersFound().map(async (cli) => {
+        const file = await agentFile(cli, settings.preferences.agents ?? [], workerEnv);
+        return file ? [[cli, await agentProgram(file, workerEnv)] as const] : [];
+      }));
+      send({ t: 'setup', git: git.code === 0 ? git.stdout.trim().replace(/^git version /, '').split(/\s/)[0] ?? null : null, agents: Object.fromEntries(programs.flat()) });
       break;
     }
     case 'testNotification': notifyText(st.notifier.testTitle, st.notifier.testBody, log); break;
@@ -2438,6 +2500,27 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       await sessions.duplicate(message.sessionId, undefined, fromDevice);
       break;
     }
+    case 'updateAgent': {
+      const { cli } = message;
+      if (updatingAgents.has(cli)) break;
+      const file = await agentFile(cli, settings.preferences.agents ?? [], workerEnv);
+      const before = file ? await agentProgram(file, workerEnv) : null;
+      if (!file || !before?.updates) break;
+      updatingAgents.add(cli);
+      const tell = (update: ClaudeUpdate) => broadcast({ t: 'agentUpdate', cli, update });
+      tell({ state: 'checking' });
+      try {
+        await updateAgent(file, workerEnv);
+        const from = before.version ?? '';
+        const version = (await agentProgram(await agentFile(cli, settings.preferences.agents ?? [], workerEnv) ?? file, workerEnv)).version ?? from;
+        tell(version === from ? { state: 'upToDate', version } : { state: 'updated', from, version });
+      } catch (error) {
+        tell({ state: 'failed', text: error instanceof Error ? error.message : String(error) });
+      } finally {
+        updatingAgents.delete(cli);
+      }
+      break;
+    }
     case 'updateClaude': {
       if (!claude || updating) break;
       updating = true;
@@ -2514,6 +2597,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       await applyPreferences({ hiddenServers: forgetHidden(settings.preferences.hiddenServers, { account: message.id }), toolUses: forgetUses(settings.preferences.toolUses, { runner: message.id }) });
       if (settings.preferences.defaultAccount === message.id) await applyPreferences({ defaultAccount: MAIN_ACCOUNT });
       if (settings.preferences.providerFallbackOrder.includes(accountRelay(message.id))) await applyPreferences({ providerFallbackOrder: settings.preferences.providerFallbackOrder.filter((each) => each !== accountRelay(message.id)) });
+      if (settings.preferences.relaysOff?.includes(accountRelay(message.id))) await applyPreferences({ relaysOff: settings.preferences.relaysOff.filter((each) => each !== accountRelay(message.id)) });
       broadcastAccounts();
       break;
     }
@@ -2944,6 +3028,7 @@ server.listen(config.port, HOST, () => {
   console.log(claude ? `  Claude Code ${installedClaude} (${claude.path})` : agentsReady().length ? st.console.claudeMissingAgents(agentsReady().map((cli) => agentLabel(cli)).join(', ')) : st.console.claudeMissing);
   console.log(st.console.stopHint);
   console.log('');
+  hostTold();
   appPort?.postMessage({ t: 'ready', link: pairLink });
   // read the transcripts now, so that the first opening of the usage view is quick
   usage.report().catch((error: unknown) => log('usage', error));

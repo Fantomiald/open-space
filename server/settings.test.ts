@@ -131,6 +131,7 @@ describe('settings', () => {
     assert.deepEqual(parsePreferences({ providerFallback: 'yes', providerFallbackOrder: ['gemini', 'gemini', 'claude', 3] }), { providerFallbackOrder: ['gemini', 'claude', 'codex', 'kimi', 'opencode'] });
     assert.deepEqual(parsePreferences({ providerFallbackOrder: ['claude', 'codex', 'account:second', 'account:', 'account:A b'] }), { providerFallbackOrder: ['claude', 'codex', 'account:second', 'gemini', 'kimi', 'opencode'] });
     assert.deepEqual(parsePreferences({ providerFallbackOrder: 'codex' }), {});
+    assert.deepEqual(parsePreferences({ relaysOff: ['account:second', 'codex', 'codex', 'account:', 3] }), { relaysOff: ['account:second', 'codex'] });
   });
 
   it('a settings file from before OpenCode and the custom agent has both on, no command, Claude as the default agent', async () => {

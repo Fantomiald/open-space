@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { deviceScope } from '../../server/device-scope.ts';
+import '../i18n/index.ts';
+import { en } from '../i18n/en/index.ts';
+import { fr } from '../i18n/fr/index.ts';
 import { SETTINGS_SECTIONS } from './sessions.ts';
 import { ROWS, rowShown, sectionsShown, settingEntries, typedNumber } from './settings-index.ts';
 
@@ -45,5 +48,14 @@ describe('what a number field keeps of what is typed', () => {
   it('stays absent when nothing was set and nothing was kept meanwhile, else goes back to the default', () => {
     assert.equal(kept('2'), undefined);
     assert.equal(kept('41', undefined, 4), 12);
+  });
+});
+
+describe('what a setting says of itself', () => {
+  it('fits on one line of the page, in both languages', () => {
+    for (const { settings } of [fr, en]) for (const [row, words] of Object.entries(settings.prefs.rows)) {
+      const hint: unknown = 'hint' in words ? words.hint : '';
+      if (typeof hint === 'string') assert.ok(hint.length <= 100, `${row}: ${hint.length} characters`);
+    }
   });
 });

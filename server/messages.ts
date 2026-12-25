@@ -415,6 +415,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'stopLogs': return { t: 'stopLogs' };
     case 'clearLogs': return { t: 'clearLogs' };
     case 'updateClaude': return { t: 'updateClaude' };
+    case 'updateAgent': return isWorkerCli(raw.cli) ? { t: 'updateAgent', cli: raw.cli } : null;
     case 'claudeLogin': return { t: 'claudeLogin' };
     case 'claudeLogout': return { t: 'claudeLogout' };
     case 'addAccount': {

@@ -6,6 +6,7 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { noticeShown } from '../state/notice-cards.ts';
 import { attentionKind, isWorking, limitQuestionLines } from '../state/queue.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
+import { IN_APP } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
 import { starDue, withDay, withFinished, type StarPrompt } from '../state/star-prompt.ts';
 import { notHidden } from '../state/teams.ts';
@@ -15,7 +16,6 @@ import { accountName } from './Accounts.tsx';
 import { AlertIcon, DownloadIcon, PhoneIcon } from './Icons.tsx';
 import { LimitQuestionCard } from './LimitQuestion.tsx';
 import { NoticeCard } from './NoticeCard.tsx';
-import { IN_APP } from './SettingsDialog.tsx';
 import { readStar, saveStar, StarCard } from './StarPrompt.tsx';
 
 const UPDATE_KEY = 'update-card';

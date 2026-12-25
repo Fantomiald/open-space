@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BUILT_IN_CLIS, providerOrder } from '../../shared/providers.ts';
-import { agentDefault, movedRelay, workerLimit } from './agent-accounts.ts';
+import { agentDefault, droppedRelay, movedRelay, workerLimit } from './agent-accounts.ts';
 
 describe('the agents as accounts', () => {
   it('lists every agent once, the saved order first and the others after it', () => {
@@ -30,5 +30,15 @@ describe('the agents as accounts', () => {
     const limits = [{ percent: 80, windowMinutes: 300, resetsAt: 500 }, { percent: 30, windowMinutes: 10_080, resetsAt: 5_000 }];
     assert.deepEqual(workerLimit({ models: [], limits }, now), limits[1]);
     assert.equal(workerLimit(undefined, now), null);
+  });
+});
+
+describe('a relay dropped on another', () => {
+  it('lands before or after it, and stays when dropped on itself or on one out of the order', () => {
+    const order = ['claude', 'codex', 'gemini', 'account:second'] as const;
+    assert.deepEqual(droppedRelay(order, 'gemini', 'codex', false), ['claude', 'gemini', 'codex', 'account:second']);
+    assert.deepEqual(droppedRelay(order, 'codex', 'account:second', true), ['claude', 'gemini', 'account:second', 'codex']);
+    assert.deepEqual(droppedRelay(order, 'codex', 'codex', true), [...order]);
+    assert.deepEqual(droppedRelay(order, 'codex', 'kimi', true), [...order]);
   });
 });

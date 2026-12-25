@@ -19,6 +19,8 @@ export type AppMessage =
   | { t: 'ready'; link: string }
   | { t: 'notify'; title: string; body: string; sessionId: string }
   | { t: 'restart' }
+  /** how many sessions work, and whether that keeps the computer awake */
+  | { t: 'host'; working: number; awake: boolean }
   | { t: 'check' }
   | { t: 'seal'; id: number; text: string }
   | { t: 'open'; id: number; sealed: string[] }

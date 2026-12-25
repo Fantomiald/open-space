@@ -7,29 +7,32 @@ import { AgreedAppsRow } from './AgreedAppsRow.tsx';
 import { keptSiteOf, keptSitesOf } from '../../shared/browser.ts';
 import { TERMINAL_MODES, type TerminalKind, type TerminalMode } from '../../shared/terminal.ts';
 import { useTerminals } from '../state/terminals.ts';
-import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
+import { IN_APP, IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, SESSION_LAYOUTS, QUIET_TABS_DAYS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, GIT_STYLES, agentClis, agentOn, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
+import { CLEAN_WORKTREES_DAYS, GIT_MODELS, isBranchPrefix, isWorktreesFolder, MAX_BRANCH_PREFIX, SEND_KEYS, THREAD_SIZES, THREAD_WIDTHS } from '../../shared/app-preferences.ts';
+import { worktreeNames } from '../../shared/worktrees.ts';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, SESSION_LAYOUTS, QUIET_TABS_DAYS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, GIT_STYLES, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars, homeRelative } from '../lib/format.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
-import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
-import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
+import { rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
+import { changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, ColumnsIcon, HistoryIcon, NextIcon, TextSizeIcon, PencilIcon, PullRequestIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, UndoIcon, WebhookIcon, PagesIcon,
+  ActivityIcon, ColumnsIcon, HistoryIcon, NextIcon, TextSizeIcon, PencilIcon, PullRequestIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, FolderIcon, FolderOpenIcon, BrandMark, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LaptopIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, UndoIcon, WebhookIcon, PagesIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
-import { AppUpdateAction, CheckButton } from './AppUpdateAction.tsx';
+import { AppUpdateAction } from './AppUpdateAction.tsx';
 import { BUILT_IN_CLIS } from '../../shared/providers.ts';
 import { AccountDialog } from './AccountDialog.tsx';
 import { FoldersPicker, LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { Shortcuts } from './Shortcuts.tsx';
-import { AccessGroup, ConnectionsGroups, ForgesGroup } from './ConnectionsPage.tsx';
+import { AccessGroup, ForgesGroup } from './ConnectionsPage.tsx';
+import { MessengersGroup } from './Messengers.tsx';
 import { Switch } from './Switch.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { KeysPanel } from './KeysPanel.tsx';
@@ -43,20 +46,24 @@ import { LiveSessions } from './LiveSessions.tsx';
 import { TagRules } from './TagRules.tsx';
 import { NO_RULES } from '../../shared/tag-rules.ts';
 import { markStarred } from './StarPrompt.tsx';
-import { agentName } from '../state/agent-name.ts';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
+import { Snippets } from './Snippets.tsx';
+import { ProjectScripts } from './ProjectScripts.tsx';
+import { AboutHero, AboutPrograms, AgentsCheckup, CheckAgain, ToolsCheckup } from './Checkup.tsx';
 import { MERGE_METHODS } from '../../shared/git.ts';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
-/** The page runs in the Mac app (its window is Electron's), not in a browser. */
-export const IN_APP = /Electron/.test(navigator.userAgent);
 
 /** The rows of the agents, kept in Settings > Accounts itself: a search finds them and opens that section. */
 const ACCOUNT_ROWS: ReadonlySet<string> = new Set([...BUILT_IN_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)]), 'agents', 'defaultProvider', 'providerFallback', 'providerFallbackOrder', 'imageAgent', 'imageRelay']);
 
+const CACHE_ROWS: ReadonlySet<SettingRow> = new Set(['cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']);
+const WORKFLOW_ROWS: ReadonlySet<SettingRow> = new Set(['ultracodeKeyword', 'workflowSize']);
+
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
+  worktrees: FolderOpenIcon, browser: GlobeIcon, snippets: NotesIcon,
   general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, git: BranchIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
@@ -64,7 +71,8 @@ const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'l
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
-  ['sessions', ['sessions', 'tags', 'git', 'claude', 'folders']],
+  ['agents', ['sessions', 'claude', 'browser', 'snippets', 'tags']],
+  ['code', ['folders', 'worktrees', 'git']],
   ['access', ['accounts', 'keys', 'devices', 'connections']],
   ['follow', ['usage', 'logs', 'about']],
 ];
@@ -72,19 +80,30 @@ const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, r
 type Group = keyof typeof t.settings.prefs.groups;
 /** The rows of each section, by group, in the order shown. */
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
-  general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
-  sessions: [['defaults', ['maxLive', 'model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'nextAfterAnswer', 'absenceRecap', 'pipelineNews']], ['branches', ['isolate']], ['checkpoints', ['keepCheckpoints']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ...(IS_MAC ? [['computer', ['computerApps']] as const] : []), ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
-  tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule']], ['byTag', ['sectionsByTag']]],
-  git: [['commits', ['gitSuggest', 'gitStyle', 'gitRule']], ['pullRequests', ['gitReview', 'gitPullRule', 'gitMerge']]],
+  general: [
+    ['locale', ['language', 'timeFormat']], ['input', ['sendKey', 'copyOnSelect', 'nextAfterAnswer']],
+    ['news', ['notifyAsks', 'notifyDone', 'notifyErrors']], ['alerts', ['notifications', 'sound', 'pushPhone', 'absenceRecap']],
+    ['system', ['keepAwake', 'lidAwake', 'confirmQuit', 'terminalMode', ...(IS_WINDOWS ? ['terminal'] as const : [])]],
+  ],
+  office: [
+    ['theme', ['windowStyle']], ['text', ['threadFont', 'threadSize', 'threadWidth', 'terminalThread', 'timestamps', 'turnDuration', 'detailedActions']],
+    ['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs']], ['motion', ['reduceMotion', 'aquarium']],
+  ],
+  sessions: [['defaults', ['model', 'effort', 'permissions', 'agentNote']], ['running', ['maxLive', 'keepCheckpoints', 'pipelineNews']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
-    ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
+    ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'remoteByDefault', 'artifacts']],
+    ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']],
   ],
+  browser: [['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ...(IS_MAC ? [['computer', ['computerApps']] as const] : [])],
+  snippets: [['snippets', ['snippets']]],
+  tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule', 'sectionsByTag']]],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
-  office: [['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs']], ['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'aquarium', 'reduceMotion']]],
+  worktrees: [['creation', ['isolate', 'branchPrefix', 'worktreesFolder']], ['scripts', ['projectScripts']], ['cleanup', ['cleanWorktreesDays']]],
+  git: [['commits', ['gitSuggest', 'gitModel', 'gitStyle', 'gitRule']], ['pullRequests', ['gitDraft', 'gitReview', 'gitMerge', 'gitPullRule']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
-  connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess', 'tailscaleTrust']]],
-  about: [['appearance', ['version', 'claude', 'links', 'star', 'dockApp']]],
+  connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']]],
+  about: IN_APP ? [['app', ['autoUpdate']]] : [],
 };
 
 /** At the top of the settings while the Mac app downloads a new Open Space, then to restart on it. */
@@ -193,8 +212,6 @@ function SettingsEditor() {
   const rootsLocked = useSessions((s) => s.rootsLocked);
   const roots = useSessions((s) => s.roots);
   const suggestions = useSessions((s) => s.rootSuggestions);
-  const claude = useSessions((s) => s.claude);
-  const claudeUpdate = useSessions((s) => s.claudeUpdate);
   const claudeDefaults = useSessions((s) => s.claudeDefaults.current);
   const outputStyles = useSessions((s) => s.claudeDefaults.outputStyles);
   const sound = useSessions((s) => s.sound);
@@ -226,7 +243,7 @@ function SettingsEditor() {
   const counts: Partial<Record<SettingsSection, number>> = { accounts: accountCount, keys: keyCount, devices: deviceCount };
   // the notes and automatons' folders as the page shows paths ("~/Journal"): the server expands "~"
   const [draft, setDraft] = useState<Preferences>(() => ({
-    ...preferences, roots: rootsLocked ? roots : preferences.roots, journalFolder: homeRelative(preferences.journalFolder), automataFolder: homeRelative(preferences.automataFolder),
+    ...preferences, roots: rootsLocked ? roots : preferences.roots, journalFolder: homeRelative(preferences.journalFolder), automataFolder: homeRelative(preferences.automataFolder), worktreesFolder: homeRelative(preferences.worktreesFolder),
   }));
   const sent = useRef(draft);
   const terminal = draft.terminal ?? 'cmd';
@@ -274,6 +291,8 @@ function SettingsEditor() {
     if (!next.roots.length) return t.settings.dialog.noFolder;
     if (!isFullPath(next.journalFolder.trim())) return t.settings.dialog.journalFolderInvalid;
     if (!isAutomataFolder(next.automataFolder)) return t.settings.dialog.automataFolderInvalid;
+    if (!isBranchPrefix(next.branchPrefix)) return `${words.rows.branchPrefix.title}: ${words.rows.branchPrefix.invalid}`;
+    if (!isWorktreesFolder(next.worktreesFolder)) return `${words.rows.worktreesFolder.title}: ${words.rows.worktreesFolder.invalid}`;
     // a server older than this page sends no hooksAddress
     if (hooksAddressOf(next.hooksAddress ?? '') === null) return t.settings.dialog.hooksAddressInvalid;
     // the kept sites as typed, one per line (none from a server older than this page): a wrong one is shown, never dropped without a word
@@ -313,14 +332,15 @@ function SettingsEditor() {
     if (!rowShown(scope, id)) return null;
     const rows = words.rows;
     const flash = flashRow === id;
-    const config = !matches && section === 'claude' ? undefined : CONFIG_LABELS[id];
+    const hidden = !matches && !flash && ((CACHE_ROWS.has(id) && !draft.cacheTimer) || (WORKFLOW_ROWS.has(id) && !(draft.claude.enableWorkflows ?? claudeDefaults.enableWorkflows ?? true)) || (id === 'lidAwake' && !draft.keepAwake));
+    if (hidden) return null;
     const claudeSwitch = CLAUDE_SWITCH_ROWS[id];
     if (claudeSwitch) {
       const [key, Icon] = claudeSwitch;
       const { title, hint } = rows[id as keyof typeof rows] as { title: string; hint: string };
       const value = draft.claude[key] ?? claudeDefaults[key] ?? true;
       return (
-        <Row key={id} id={id} flash={flash} sub={id === 'ultracodeKeyword'} icon={<Icon />} title={title} hint={hint} config={config} extra={inheritButton(key, onOff(claudeDefaults[key]))}>
+        <Row key={id} id={id} flash={flash} icon={<Icon />} title={title} hint={hint} extra={inheritButton(key, onOff(claudeDefaults[key]))}>
           <Switch checked={value} onChange={(next) => setClaude(key, next)} label={title} />
         </Row>
       );
@@ -337,7 +357,7 @@ function SettingsEditor() {
       case 'terminalMode': {
         const mode = draft.terminalMode ?? 'external';
         return (
-          <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.terminalMode.title} hint={terminalsAvailable ? rows.terminalMode.hint : `${rows.terminalMode.hint} ${rows.terminalMode.unavailable}`}>
+          <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.terminalMode.title} hint={terminalsAvailable ? rows.terminalMode.hint : rows.terminalMode.unavailable}>
             <Choice
               labelledBy={`setting-${id}-title`} value={mode} onChange={(terminalMode: TerminalMode) => change({ terminalMode })}
               options={TERMINAL_MODES.map((option) => [option, rows.terminalMode.options[option], option === 'internal' && !terminalsAvailable && mode !== 'internal'] as const)}
@@ -360,13 +380,89 @@ function SettingsEditor() {
           </select>
         </Row>
       );
+      case 'notifyAsks': case 'notifyDone': case 'notifyErrors': return (
+        <Row key={id} id={id} flash={flash} icon={<BellIcon muted={!draft[id]} />} title={rows[id].title} hint={rows[id].hint}>
+          <Switch checked={draft[id]} onChange={(on) => change({ [id]: on })} label={rows[id].title} />
+        </Row>
+      );
+      case 'sendKey': return (
+        <Row key={id} id={id} flash={flash} icon={<KeyboardIcon />} title={rows.sendKey.title} hint={rows.sendKey.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.sendKey} onChange={(sendKey) => change({ sendKey })} options={SEND_KEYS.map((option) => [option, rows.sendKey.options[option]] as const)} />
+        </Row>
+      );
+      case 'threadSize': return (
+        <Row key={id} id={id} flash={flash} icon={<TextSizeIcon />} title={rows.threadSize.title} hint={rows.threadSize.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.threadSize} onChange={(threadSize) => change({ threadSize })} options={THREAD_SIZES.map((option) => [option, rows.threadSize.options[option]] as const)} />
+        </Row>
+      );
+      case 'threadWidth': return (
+        <Row key={id} id={id} flash={flash} icon={<ColumnsIcon />} title={rows.threadWidth.title} hint={rows.threadWidth.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.threadWidth} onChange={(threadWidth) => change({ threadWidth })} options={THREAD_WIDTHS.map((option) => [option, rows.threadWidth.options[option]] as const)} />
+        </Row>
+      );
+      case 'gitModel': return (
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.gitModel.title} hint={rows.gitModel.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.gitModel} onChange={(gitModel) => change({ gitModel })} options={GIT_MODELS.map((option) => [option, rows.gitModel.options[option]] as const)} />
+        </Row>
+      );
+      case 'keepAwake': return (
+        <Row key={id} id={id} flash={flash} icon={<PauseIcon />} title={rows.keepAwake.title} hint={rows.keepAwake.hint}>
+          <Switch checked={draft.keepAwake} onChange={(keepAwake) => change({ keepAwake })} label={rows.keepAwake.title} />
+        </Row>
+      );
+      case 'lidAwake': return !IS_MAC ? null : (
+        <Row key={id} id={id} flash={flash} icon={<LaptopIcon />} title={rows.lidAwake.title} hint={rows.lidAwake.hint}>
+          <Switch checked={draft.keepAwake && preferences.lidAwake} disabled={!draft.keepAwake} onChange={(lidAwake) => store().setPreferences({ lidAwake })} label={rows.lidAwake.title} />
+        </Row>
+      );
+      case 'gitDraft': return (
+        <Row key={id} id={id} flash={flash} icon={<PullRequestIcon />} title={rows.gitDraft.title} hint={rows.gitDraft.hint}>
+          <Switch checked={draft.gitDraft} onChange={(gitDraft) => change({ gitDraft })} label={rows.gitDraft.title} />
+        </Row>
+      );
+      case 'confirmQuit': return !IN_APP ? null : (
+        <Row key={id} id={id} flash={flash} icon={<CloseIcon />} title={rows.confirmQuit.title} hint={rows.confirmQuit.hint}>
+          <Switch checked={draft.confirmQuit} onChange={(confirmQuit) => change({ confirmQuit })} label={rows.confirmQuit.title} />
+        </Row>
+      );
+      case 'autoUpdate': return !IN_APP ? null : (
+        <Row key={id} id={id} flash={flash} icon={<DownloadIcon />} title={rows.autoUpdate.title} hint={rows.autoUpdate.hint}>
+          <Switch checked={draft.autoUpdate} onChange={(autoUpdate) => change({ autoUpdate })} label={rows.autoUpdate.title} />
+        </Row>
+      );
+      case 'branchPrefix': return (
+        <Row key={id} id={id} flash={flash} icon={<BranchIcon />} title={rows.branchPrefix.title} hint={<>{rows.branchPrefix.hint} <code>{worktreeNames('', 'apple pay', 1, draft.branchPrefix.trim()).branch}</code></>}>
+          <input aria-labelledby={`setting-${id}-title`} value={draft.branchPrefix} maxLength={MAX_BRANCH_PREFIX} spellCheck={false} autoCapitalize="none" onChange={(e) => change({ branchPrefix: e.target.value.trim() })} />
+        </Row>
+      );
+      case 'worktreesFolder': return (
+        <Row key={id} id={id} flash={flash} wide icon={<FolderIcon />} title={rows.worktreesFolder.title} hint={rows.worktreesFolder.hint}>
+          <input aria-labelledby={`setting-${id}-title`} value={draft.worktreesFolder} placeholder={rows.worktreesFolder.placeholder} spellCheck={false} autoCapitalize="none" onChange={(e) => change({ worktreesFolder: e.target.value })} />
+        </Row>
+      );
+      case 'cleanWorktreesDays': return (
+        <Row key={id} id={id} flash={flash} icon={<ClockIcon />} title={rows.cleanWorktreesDays.title} hint={rows.cleanWorktreesDays.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={String(draft.cleanWorktreesDays)} onChange={(days) => change({ cleanWorktreesDays: Number(days) })} options={CLEAN_WORKTREES_DAYS.map((days) => [String(days), days ? rows.cleanWorktreesDays.after(days) : rows.cleanWorktreesDays.never] as const)} />
+        </Row>
+      );
+      case 'projectScripts': return (
+        <Block key={id} id={id} flash={flash} hint={rows.projectScripts.hint}>
+          <ProjectScripts value={draft.projectScripts} onChange={(projectScripts) => change({ projectScripts })} />
+        </Block>
+      );
+      case 'snippets': return (
+        <Block key={id} id={id} flash={flash} hint={rows.snippets.hint}>
+          <Snippets value={draft.snippets} onChange={(snippets) => change({ snippets })} />
+        </Block>
+      );
+      case 'checkup': return <ToolsCheckup key={id} />;
       case 'timeFormat': return (
-        <Row key={id} id={id} flash={flash} icon={<ClockIcon />} title={rows.timeFormat.title} hint={rows.timeFormat.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<ClockIcon />} title={rows.timeFormat.title} hint={rows.timeFormat.hint}>
           <Choice labelledBy={`setting-${id}-title`} value={draft.timeFormat} onChange={(timeFormat) => change({ timeFormat })} options={TIME_FORMATS.map((format) => [format, rows.timeFormat.options[format]] as const)} />
         </Row>
       );
       case 'reduceMotion': return (
-        <Row key={id} id={id} flash={flash} icon={<ActivityIcon />} title={rows.reduceMotion.title} hint={rows.reduceMotion.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<ActivityIcon />} title={rows.reduceMotion.title} hint={rows.reduceMotion.hint}>
           <Switch checked={draft.reduceMotion} onChange={(reduceMotion) => change({ reduceMotion })} label={rows.reduceMotion.title} />
         </Row>
       );
@@ -393,7 +489,7 @@ function SettingsEditor() {
         </Row>
       );
       case 'timestamps': return (
-        <Row key={id} id={id} flash={flash} icon={<MessageIcon />} title={rows.timestamps.title} hint={rows.timestamps.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<MessageIcon />} title={rows.timestamps.title} hint={rows.timestamps.hint}>
           <Switch checked={draft.timestamps} onChange={(timestamps) => change({ timestamps })} label={rows.timestamps.title} />
         </Row>
       );
@@ -403,7 +499,7 @@ function SettingsEditor() {
         </Row>
       );
       case 'turnDuration': return (
-        <Row key={id} id={id} flash={flash} icon={<TimerIcon />} title={rows.turnDuration.title} hint={rows.turnDuration.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<TimerIcon />} title={rows.turnDuration.title} hint={rows.turnDuration.hint}>
           <Switch checked={draft.turnDuration} onChange={(turnDuration) => change({ turnDuration })} label={rows.turnDuration.title} />
         </Row>
       );
@@ -419,7 +515,7 @@ function SettingsEditor() {
         const styleName = (style: string | undefined) => (!style || style === 'default' ? rows.outputStyle.default : style);
         const styles = draft.claude.outputStyle && !outputStyles.includes(draft.claude.outputStyle) ? [...outputStyles, draft.claude.outputStyle] : outputStyles;
         return (
-          <Row key={id} id={id} flash={flash} icon={<NotesIcon />} title={rows.outputStyle.title} hint={rows.outputStyle.hint} config={config}>
+          <Row key={id} id={id} flash={flash} icon={<NotesIcon />} title={rows.outputStyle.title} hint={rows.outputStyle.hint}>
             <select aria-labelledby={`setting-${id}-title`} value={draft.claude.outputStyle ?? ''} onChange={(e) => setClaude('outputStyle', e.target.value || undefined)}>
               <option value="">{words.inherit(styleName(claudeDefaults.outputStyle))}</option>
               {styles.map((style) => <option key={style} value={style}>{styleName(style)}</option>)}
@@ -428,7 +524,7 @@ function SettingsEditor() {
         );
       }
       case 'responseLanguage': return (
-        <Row key={id} id={id} flash={flash} icon={<LanguageIcon />} title={rows.responseLanguage.title} hint={rows.responseLanguage.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<LanguageIcon />} title={rows.responseLanguage.title} hint={rows.responseLanguage.hint}>
           <input
             aria-labelledby={`setting-${id}-title`} value={draft.claude.language ?? ''} maxLength={40} spellCheck={false}
             onChange={(e) => change({ claude: withSetting(draft.claude, 'language', e.target.value.trim() ? e.target.value : undefined, undefined) })}
@@ -437,12 +533,12 @@ function SettingsEditor() {
         </Row>
       );
       case 'promptSuggestions': return (
-        <Row key={id} id={id} flash={flash} icon={<KeyboardIcon />} title={rows.promptSuggestions.title} hint={rows.promptSuggestions.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<KeyboardIcon />} title={rows.promptSuggestions.title} hint={rows.promptSuggestions.hint}>
           <Switch checked={draft.promptSuggestions} onChange={(promptSuggestions) => change({ promptSuggestions })} label={rows.promptSuggestions.title} />
         </Row>
       );
       case 'idleCompact': return (
-        <Row key={id} id={id} flash={flash} icon={<TimerIcon />} title={rows.idleCompact.title} hint={rows.idleCompact.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<TimerIcon />} title={rows.idleCompact.title} hint={rows.idleCompact.hint}>
           <select aria-labelledby={`setting-${id}-title`} value={draft.idleCompact} onChange={(e) => change({ idleCompact: Number(e.target.value) })}>
             {IDLE_COMPACT_MINUTES.map((minutes) => <option key={minutes} value={minutes}>{minutes ? rows.idleCompact.after(minutes) : rows.idleCompact.off}</option>)}
           </select>
@@ -453,33 +549,32 @@ function SettingsEditor() {
           <Switch checked={draft.cacheTimer} onChange={(cacheTimer) => change({ cacheTimer })} label={rows.cacheTimer.title} />
         </Row>
       );
-      // the timer's own choices, off while it is
       case 'cacheTtl': return (
-        <Row key={id} id={id} flash={flash} sub icon={<TimerIcon />} title={rows.cacheTtl.title} hint={rows.cacheTtl.hint}>
+        <Row key={id} id={id} flash={flash} icon={<TimerIcon />} title={rows.cacheTtl.title} hint={rows.cacheTtl.hint}>
           <Choice labelledBy={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheTtl} onChange={(cacheTtl) => change({ cacheTtl })} options={CACHE_TTL_CHOICES.map((ttl) => [ttl, rows.cacheTtl.options[ttl]] as const)} />
         </Row>
       );
       case 'cacheLead': return (
-        <Row key={id} id={id} flash={flash} sub icon={<BellIcon muted={false} />} title={rows.cacheLead.title} hint={rows.cacheLead.hint}>
+        <Row key={id} id={id} flash={flash} icon={<BellIcon muted={false} />} title={rows.cacheLead.title} hint={rows.cacheLead.hint}>
           <select aria-labelledby={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheLead} onChange={(e) => change({ cacheLead: Number(e.target.value) })}>
             {CACHE_LEADS.map((minutes) => <option key={minutes} value={minutes}>{minutes ? rows.cacheLead.before(minutes) : rows.cacheLead.auto}</option>)}
           </select>
         </Row>
       );
       case 'cacheCostLimit': return (
-        <Row key={id} id={id} flash={flash} sub icon={<CostIcon />} title={rows.cacheCostLimit.title} hint={rows.cacheCostLimit.hint}>
+        <Row key={id} id={id} flash={flash} icon={<CostIcon />} title={rows.cacheCostLimit.title} hint={rows.cacheCostLimit.hint}>
           <select aria-labelledby={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheCostLimit} onChange={(e) => change({ cacheCostLimit: Number(e.target.value) })}>
             {CACHE_COST_LIMITS.map((dollars) => <option key={dollars} value={dollars}>{formatDollars(dollars)}</option>)}
           </select>
         </Row>
       );
       case 'cacheCostStyle': return (
-        <Row key={id} id={id} flash={flash} sub icon={<GaugeIcon />} title={rows.cacheCostStyle.title} hint={rows.cacheCostStyle.hint}>
+        <Row key={id} id={id} flash={flash} icon={<GaugeIcon />} title={rows.cacheCostStyle.title} hint={rows.cacheCostStyle.hint}>
           <Choice labelledBy={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheCostStyle} onChange={(cacheCostStyle) => change({ cacheCostStyle })} options={CACHE_COST_STYLES.map((style) => [style, rows.cacheCostStyle.options[style]] as const)} />
         </Row>
       );
       case 'workflowSize': return (
-        <Row key={id} id={id} flash={flash} sub icon={<CrewIcon />} title={rows.workflowSize.title} hint={rows.workflowSize.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<CrewIcon />} title={rows.workflowSize.title} hint={rows.workflowSize.hint}>
           <select aria-labelledby={`setting-${id}-title`} value={draft.claude.workflowSizeGuideline ?? ''} onChange={(e) => setClaude('workflowSizeGuideline', (e.target.value || undefined) as ClaudeSettings['workflowSizeGuideline'])}>
             <option value="">{words.inherit(rows.workflowSize.options[claudeDefaults.workflowSizeGuideline ?? 'medium'])}</option>
             {WORKFLOW_SIZES.map((size) => <option key={size} value={size}>{rows.workflowSize.options[size]}</option>)}
@@ -487,7 +582,7 @@ function SettingsEditor() {
         </Row>
       );
       case 'inbound': return (
-        <Row key={id} id={id} flash={flash} icon={<InboxIcon />} title={rows.inbound.title} hint={rows.inbound.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<InboxIcon />} title={rows.inbound.title} hint={rows.inbound.hint}>
           <select aria-labelledby={`setting-${id}-title`} value={draft.claude.crossSessionInbound ?? ''} onChange={(e) => setClaude('crossSessionInbound', (e.target.value || undefined) as ClaudeSettings['crossSessionInbound'])}>
             <option value="">{words.inherit(rows.inbound.options[claudeDefaults.crossSessionInbound ?? 'default'])}</option>
             {INBOUND_POLICIES.map((policy) => <option key={policy} value={policy}>{rows.inbound.options[policy]}</option>)}
@@ -500,26 +595,26 @@ function SettingsEditor() {
         </Row>
       );
       case 'notifications': return (
-        <Row key={id} id={id} flash={flash} icon={<BellIcon muted={!draft.notifications} />} title={rows.notifications.title} hint={rows.notifications.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<BellIcon muted={!draft.notifications} />} title={rows.notifications.title} hint={rows.notifications.hint}>
           <Switch checked={draft.notifications} onChange={(notifications) => change({ notifications })} label={rows.notifications.title} />
         </Row>
       );
       case 'pushPhone': return <PushPhoneRow key={id} id={id} flash={flash} />;
       case 'copyOnSelect': return (
-        <Row key={id} id={id} flash={flash} icon={<CopyIcon />} title={rows.copyOnSelect.title} hint={rows.copyOnSelect.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<CopyIcon />} title={rows.copyOnSelect.title} hint={rows.copyOnSelect.hint}>
           <Switch checked={draft.copyOnSelect} onChange={(copyOnSelect) => change({ copyOnSelect })} label={rows.copyOnSelect.title} />
         </Row>
       );
       case 'maxLive': return <LiveSessions key={id} flash={flash} value={draft.maxLive} onChange={(maxLive) => change({ maxLive })} />;
       case 'model': return (
-        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.model.title} hint={rows.model.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.model.title} hint={rows.model.hint}>
           <select aria-labelledby={`setting-${id}-title`} value={draft.model} onChange={(e) => change({ model: e.target.value })}>
             {models().map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </Row>
       );
       case 'permissions': return (
-        <Row key={id} id={id} flash={flash} icon={<TuneIcon />} title={rows.permissions.title} hint={rows.permissions.hint} config={config}>
+        <Row key={id} id={id} flash={flash} icon={<TuneIcon />} title={rows.permissions.title} hint={rows.permissions.hint}>
           <div className="cp-segmented cp-settings__choice cp-settings__modes" role="radiogroup" aria-labelledby={`setting-${id}-title`}>
             {PERMISSION_MODES.map((mode) => <button key={mode} type="button" role="radio" aria-checked={draft.permissionMode === mode} title={modeLabel(mode)} onClick={() => change({ permissionMode: mode })}>{t.composer.tune.modes[mode]}</button>)}
           </div>
@@ -712,12 +807,6 @@ function SettingsEditor() {
           )}
         </Row>
       );
-      // phone access lives in Devices, which a linked phone has none of without full access
-      case 'phoneAccess': return (
-        <Row key={id} id={id} flash={flash} icon={<PhoneIcon />} title={rows.phoneAccess.title} hint={rows.phoneAccess.hint}>
-          {!limited && <button type="button" className="cp-button" onClick={() => goTo('devices')}>{rows.phoneAccess.open}</button>}
-        </Row>
-      );
       case 'tailscaleTrust': return (
         <Row key={id} id={id} flash={flash} icon={<PhoneIcon />} title={rows.tailscaleTrust.title} hint={rows.tailscaleTrust.hint}>
           <Switch checked={draft.tailscaleTrust} onChange={(tailscaleTrust) => change({ tailscaleTrust })} label={rows.tailscaleTrust.title} />
@@ -739,22 +828,11 @@ function SettingsEditor() {
           {(IN_APP || (onDevice && !limited && appUpdate)) && <AppUpdateAction />}
         </Row>
       );
-      case 'claude': return (
-        <Row key={id} id={id} flash={flash} icon={<ClaudeIcon />} title={rows.claude.title} badge={claude?.found ? claude.version : undefined} hint={claude?.found ? claude.path && <code>{homeRelative(claude.path)}</code> : <ClaudeMissing />}>
-          {claude?.found && can(scope, 'updateClaude') && (
-            <CheckButton
-              busy={claudeUpdate?.state === 'checking'}
-              done={claudeUpdate?.state === 'upToDate' ? words.update.upToDate : claudeUpdate?.state === 'updated' ? words.update.updated : undefined}
-              failure={claudeUpdate?.state === 'failed' ? claudeUpdate.text : undefined} onClick={() => store().updateClaude()}
-            />
-          )}
-        </Row>
-      );
+      case 'claude': return <AgentsCheckup key={id} />;
       case 'links': return (
         <Row key={id} id={id} flash={flash} icon={<ChangelogIcon />} title={rows.links.title}>
           <span className="cp-prefs__links">
-            <a className="cp-link" href={REPOSITORY} target="_blank" rel="noreferrer">{rows.links.source}<ExternalLinkIcon /></a>
-            <button type="button" className="cp-button" onClick={() => { close(); store().openShowcase('whatsNew'); }}>{t.showcase.whatsNew.reopen}</button>
+            <button type="button" className="cp-button" onClick={showNews}>{t.showcase.whatsNew.reopen}</button>
             <button type="button" className="cp-button" onClick={() => setReplaying(true)}>{rows.links.intro}</button>
             {replaying && <IntroReplay onDone={() => setReplaying(false)} />}
           </span>
@@ -766,13 +844,11 @@ function SettingsEditor() {
         </Row>
       );
       case 'computerApps': return onDevice ? null : <AgreedAppsRow key={id} id={id} flash={flash} />;
-      case 'dockApp': return IN_APP || !IS_MAC || onDevice ? null : (
-        <Row key={id} id={id} flash={flash} icon={<DeskIcon />} title={rows.dockApp.title} hint={<>{rows.dockApp.hint} <code>{rows.dockApp.command}</code></>}>{null}</Row>
-      );
     }
   };
 
   /** What a section shows: its groups of rows, or the usage view, or the shortcuts. */
+  const showNews = () => { close(); store().openShowcase('whatsNew'); };
   const body = (shown: SettingsSection) => {
     if (shown === 'usage') return <UsagePanel />;
     if (shown === 'keys') return <KeysPanel />;
@@ -781,15 +857,18 @@ function SettingsEditor() {
     if (shown === 'logs') return <LogsPanel />;
     const groups = (LAYOUT[shown] ?? []).filter(([, rows]) => rows.some((id) => rowShown(scope, id))).map(([group, rows]) => (
       <section key={group} className="cp-prefs__group" aria-label={words.groups[group]}>
-        {shown !== 'about' && <h4 className="cp-prefs__group-title">{words.groups[group]}</h4>}
+        <h4 className="cp-prefs__group-title">{words.groups[group]}</h4>
         <div className="cp-prefs__card">{rows.map(row)}</div>
       </section>
     ));
+    if (shown === 'about') return <><AboutHero onNews={showNews} onIntro={() => setReplaying(true)} onStar={markStarred} />{replaying && <IntroReplay onDone={() => setReplaying(false)} />}<AboutPrograms />{groups}</>;
     if (shown === 'accounts') return <><AccountsPanel />{groups}</>;
-    return shown === 'connections' && !limited ? <>{groups}<ConnectionsGroups /><ForgesGroup /><AccessGroup /></> : groups;
+    if (limited) return groups;
+    if (shown === 'connections') return <><MessengersGroup />{groups}<AccessGroup /></>;
+    return shown === 'git' ? <>{groups}<ForgesGroup /></> : groups;
   };
 
-  const head = (shown: SettingsSection) => (shown === 'accounts' && !limited ? <button type="button" className="cp-button" data-variant="primary" onClick={() => setAdding(true)}><PlusIcon />{t.common.accounts.add}</button> : shown === 'logs' ? <LogsTools /> : null);
+  const head = (shown: SettingsSection) => (shown === 'accounts' && !limited ? <button type="button" className="cp-button" data-variant="primary" onClick={() => setAdding(true)}><PlusIcon />{t.common.accounts.add}</button> : shown === 'about' && !limited ? <CheckAgain /> : shown === 'logs' ? <LogsTools /> : null);
   const navigate = (next: SettingsSection) => { goTo(next); setStep('section'); };
   const searching = !!matches;
   const rows = words.rows;
@@ -832,7 +911,6 @@ function SettingsEditor() {
         </nav>
         <div className="cp-settings__foot">
           <span>{rows.version.title} <b>{__APP_VERSION__}</b></span>
-          {claude?.found && claude.version && <span>{rows.claude.title} <b>{claude.version}</b></span>}
         </div>
       </aside>
       <div className="cp-settings__main" ref={content}>
@@ -878,15 +956,4 @@ function SettingsEditor() {
       {adding && <AccountDialog onClose={() => setAdding(false)} />}
     </div>
   );
-}
-
-/** Claude Code not found: the agents the sessions run on meanwhile, when one is ready, and how to add Claude Code. */
-function ClaudeMissing() {
-  const workerStatus = useSessions((s) => s.workerStatus);
-  const preferences = useSessions((s) => s.preferences);
-  const words = t.settings.prefs.rows.claude;
-  const ready = agentClis(preferences).filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences)).map((cli) => agentName(cli, preferences));
-  if (!ready.length) return <>{words.missing}</>;
-  const [lead, run, end] = words.missingAgents(ready.join(', '));
-  return <>{lead}<code>npm install -g @anthropic-ai/claude-code</code>{run}<code>claude</code>{end}</>;
 }

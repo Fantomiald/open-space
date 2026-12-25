@@ -28,7 +28,7 @@ Si la session a lancé du travail en fond (sous-agents, tâches en arrière-plan
 
 ## La limite de sessions actives
 
-**Réglages > Nouvelles sessions > Sessions en vie** dit combien de sessions peuvent être en vie à la fois : de 3 à 40, `12` par défaut. Chaque processus `claude` vivant compte, y compris une session en `wait` qui attend seulement ton prochain message. Le changement s'applique tout de suite, sans redémarrage. Baisser le nombre n'arrête aucune session : les nouvelles attendent, ou sont refusées, jusqu'à ce qu'assez d'entre elles soient finies.
+**Réglages > Sessions > Sessions en vie** dit combien de sessions peuvent être en vie à la fois : de 3 à 40, `12` par défaut. Chaque processus `claude` vivant compte, y compris une session en `wait` qui attend seulement ton prochain message. Le changement s'applique tout de suite, sans redémarrage. Baisser le nombre n'arrête aucune session : les nouvelles attendent, ou sont refusées, jusqu'à ce qu'assez d'entre elles soient finies.
 
 Quand la variable `OFFICE_MAX_LIVE` est fixée, c'est elle qui décide : la page montre son nombre et ne peut pas le changer.
 
@@ -38,7 +38,7 @@ Compte environ 500 Mo de mémoire par session en vie avec ses processus annexes,
 
 Quand une nouvelle session a besoin d'un processus et que la limite est atteinte, Atrium libère la session vivante qui attend depuis le plus longtemps. Il ne libère jamais une session qui travaille, qui te demande quelque chose, ou qui garde son processus (voir plus bas). S'il n'y en a aucune à libérer, la nouvelle session ne démarre pas et un message dit d'en arrêter une.
 
-Un run d'automate ou un agent de pipeline, que personne n'est là pour relancer, attend plutôt son tour : le panneau Automates montre le run « en attente d'une place (10/10) », le salon du pipeline dit quel agent attend, et **Réglages > Nouvelles sessions** nomme tous ceux qui attendent. Un run ou un agent endormi qui reçoit un message de son pipeline, ou des nouvelles d'une pull request, attend de même avant de se réveiller : le message est gardé et envoyé à ce moment-là. Il démarre dès qu'une place se libère (une session qui finit son tour et peut être libérée, une session mise au repos, un run qui se termine), les plus anciens d'abord. Au bout de `OFFICE_SEAT_WAIT_MINUTES` (par défaut `120`), il échoue et une notification en donne la raison.
+Un run d'automate ou un agent de pipeline, que personne n'est là pour relancer, attend plutôt son tour : le panneau Automates montre le run « en attente d'une place (10/10) », le salon du pipeline dit quel agent attend, et **Réglages > Sessions** nomme tous ceux qui attendent. Un run ou un agent endormi qui reçoit un message de son pipeline, ou des nouvelles d'une pull request, attend de même avant de se réveiller : le message est gardé et envoyé à ce moment-là. Il démarre dès qu'une place se libère (une session qui finit son tour et peut être libérée, une session mise au repos, un run qui se termine), les plus anciens d'abord. Au bout de `OFFICE_SEAT_WAIT_MINUTES` (par défaut `120`), il échoue et une notification en donne la raison.
 
 Une session libérée garde sa place et sa conversation. Son prochain message lance un nouveau processus.
 
@@ -55,11 +55,11 @@ Une session n'est pas libérée, ni par l'inactivité ni pour faire de la place,
 - Remote Control est activé ;
 - un réveil programmé est en attente : un réveil de `/loop` (entre 1 minute et 1 heure) ou une tâche cron récurrente créée par Claude (gardée 7 jours).
 
-Ces sessions comptent dans la limite tant qu'elles tournent. Avec **Remote Control par défaut** activé, les nouvelles sessions démarrent sans Remote Control quand il resterait moins de 2 places libres. Leur bouton l'active quand même.
+Ces sessions comptent dans la limite tant qu'elles tournent. Avec **Réglages > Claude Code > Remote Control** activé, les nouvelles sessions démarrent sans Remote Control quand il resterait moins de 2 places libres. Leur bouton l'active quand même.
 
 ## Plusieurs sessions ouvertes
 
-**Réglages > Apparence > Plusieurs sessions ouvertes** choisit entre **Fenêtres** (par défaut), côte à côte, et **Onglets**. Sur un écran étroit, une seule session s'affiche à la fois.
+**Réglages > Apparence > Disposition** choisit entre **Fenêtres** (par défaut), côte à côte, et **Onglets**. Sur un écran étroit, une seule session s'affiche à la fois.
 
 En onglets :
 
@@ -71,7 +71,7 @@ En onglets :
 
 Le même endroit des réglages peut fermer les onglets calmes au bout d'un jour ou d'une semaine : ceux d'une session au repos, qui n'attend rien de toi et n'a pas de message non envoyé.
 
-**Réglages > Nouvelles sessions > Enchaîner les réponses** ouvre la session suivante qui t'attend dès que tu as répondu, sauf si tu es en train d'écrire.
+**Réglages > Général > Enchaîner les réponses** ouvre la session suivante qui t'attend dès que tu as répondu, sauf si tu es en train d'écrire.
 
 ## Le terminal
 
@@ -106,7 +106,7 @@ macOS donne ces deux autorisations au programme qui fait tourner Atrium : l'app,
 
 ### Ce qu'il demande
 
-- La première fois que l'agent veut une app, une carte demande : **Pour cette session**, **Toujours** ou **Refuser**. **Toujours** vaut pour toutes les sessions où tu actives les apps du Mac, jusqu'à ce que tu le retires dans **Réglages > Nouvelles sessions > Apps du Mac**. Le Finder, les navigateurs web (tes comptes y sont ouverts) et les apps ci-dessous ne le proposent jamais. La réponse se donne sur l'ordinateur. Autoriser une app vaut pour tout ce qu'elle permet, dans toutes ses fenêtres et tous ses onglets.
+- La première fois que l'agent veut une app, une carte demande : **Pour cette session**, **Toujours** ou **Refuser**. **Toujours** vaut pour toutes les sessions où tu actives les apps du Mac, jusqu'à ce que tu le retires dans **Réglages > Navigateur et apps > Apps du Mac**. Le Finder, les navigateurs web (tes comptes y sont ouverts) et les apps ci-dessous ne le proposent jamais. La réponse se donne sur l'ordinateur. Autoriser une app vaut pour tout ce qu'elle permet, dans toutes ses fenêtres et tous ses onglets.
 - Ceux-ci redemandent à chaque action : les gestionnaires de mots de passe, Trousseaux d'accès et Mots de passe, Réglages Système, les terminaux, les éditeurs de code et agents de code (VS Code, Cursor, Xcode, JetBrains…), les outils d'automatisation (Éditeur de script, Automator, Raccourcis, Raycast, Alfred…), et Atrium lui-même (de même pour une fenêtre qui montre une page d'Atrium, et pour tout navigateur web tant qu'une y est ouverte). La carte dit alors ce qu'il s'apprête à faire : le texte entier, la touche, ou le point du clic sur l'image. L'accord vaut pour ça et rien d'autre.
 - La carte nomme l'app que macOS ouvre vraiment. Quand plusieurs apps de ton Mac portent le même identifiant, elle les nomme toutes : l'accord vaut pour chacune.
 - En mode plan, l'agent ne peut que regarder.

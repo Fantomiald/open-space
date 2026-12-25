@@ -11,16 +11,20 @@ Atrium reads these variables once, when the server starts (`server/config.ts`). 
 | `OFFICE_MODS_PORT` | `PORT` + 2 | The port the mods' pages are served on, each under `<mod>.localhost`. See [Mods](mods.md). |
 | `OFFICE_ROOTS` | the folders chosen in the page | The folders sessions may work in, separated by `:` on macOS and Linux, `;` on Windows. `~` is expanded, and a folder that does not exist is dropped. When set, the page cannot change them. |
 | `OFFICE_DIR` | `~/.open-space` | Where Atrium keeps its data: sessions and their logs, and the files the other pages name under `OFFICE_DIR`. |
-| `OFFICE_MAX_LIVE` | `12` | The most `claude` processes alive at once. Set, it wins over **Settings > New sessions > Live sessions**. See [Sessions](sessions.md). |
+| `OFFICE_MAX_LIVE` | `12` | The most `claude` processes alive at once. Set, it wins over **Settings > Sessions > Live sessions**. See [Sessions](sessions.md). |
 | `OFFICE_SEAT_WAIT_MINUTES` | `120` | How many minutes an automaton's run or a pipeline agent waits for a place when they are all taken, before it fails. |
 | `OFFICE_IDLE_MINUTES` | `30` | After this many minutes, a waiting session releases its process. |
 | `OFFICE_ENV_PASSTHROUGH` | none | Extra environment variable names handed to `claude`, separated by commas (for example `GH_TOKEN,AWS_PROFILE`). A name that is not a valid variable name, or that starts with `ANTHROPIC_`, is ignored. |
 
 The numeric variables (`PORT`, `OFFICE_HOOKS_PORT`, `OFFICE_MODS_PORT`, `OFFICE_MAX_LIVE`, `OFFICE_SEAT_WAIT_MINUTES`, `OFFICE_IDLE_MINUTES`) must be positive whole numbers. Any other value falls back to the default, or for `OFFICE_MAX_LIVE` to the number of the Settings page.
 
+## Keep the computer awake
+
+**Settings > General > Keep the computer awake** prevents sleep while a session works. On a Mac, **Even with the lid closed** does it with the lid shut too, except on battery under 20%. macOS keeps this for administrators: it asks for your password once, and Atrium writes `/etc/sudoers.d/atrium-lid`, which allows only this setting's `pmset` commands and its own removal. Turning the setting off deletes that file. Sleep comes back as soon as nothing works, or if Atrium stops. A Mac working with its lid closed gets warm: not in a bag.
+
 ## Live sessions
 
-Without `OFFICE_MAX_LIVE`, the limit is chosen in **Settings > New sessions > Live sessions**: 3 to 40, `12` by default, applied without a restart. Lowering it stops no session. The variable, when set, wins and has no upper bound. 2 places are kept for the sessions you open. A live session takes about 500 MB of memory (an estimate). See [The limit on active sessions](sessions.md#the-limit-on-active-sessions).
+Without `OFFICE_MAX_LIVE`, the limit is chosen in **Settings > Sessions > Live sessions**: 3 to 40, `12` by default, applied without a restart. Lowering it stops no session. The variable, when set, wins and has no upper bound. 2 places are kept for the sessions you open. A live session takes about 500 MB of memory (an estimate). See [The limit on active sessions](sessions.md#the-limit-on-active-sessions).
 
 ## The keys vault
 

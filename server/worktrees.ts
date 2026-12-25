@@ -152,7 +152,8 @@ export async function folderRepo(folder: string): Promise<Omit<FolderRepo, 'merg
   const list = await worktreeList(checkout).catch(() => []);
   const main = list[0];
   if (!main) return null;
-  const branches = lines(await git(main.path, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])).filter((name) => !name.startsWith(BRANCH_PREFIX));
+  const notes = await branchNotes(main.path);
+  const branches = lines(await git(main.path, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])).filter((name) => !name.startsWith(BRANCH_PREFIX) && !notes.get(name)?.made);
   // a folder inside a worktree goes back to the same place in the main checkout
   const sub = path.relative(checkout, real(folder));
   // a repository without any commit has a branch name but nothing to start a branch from
@@ -160,11 +161,12 @@ export async function folderRepo(folder: string): Promise<Omit<FolderRepo, 'merg
   return { root: main.path, sub: sub.startsWith('..') ? '' : sub, branch: born ? main.branch ?? '' : '', branches, dirty: (await uncommitted(main.path).catch(() => [])).length };
 }
 
-/** `.claude/worktrees/` in the repository's own exclude file (local, nothing committed), once. */
-async function excludeWorktrees(mainRoot: string) {
+/** The worktrees' folder in the repository's own exclude file (local, nothing committed), once; nothing when it is elsewhere. */
+async function excludeWorktrees(mainRoot: string, holder: string) {
+  if (!isInside(holder, mainRoot)) return;
   const common = path.resolve(mainRoot, (await git(mainRoot, ['rev-parse', '--git-common-dir'])).trim());
   const file = path.join(common, 'info', 'exclude');
-  const line = `${WORKTREES_FOLDER}/`;
+  const line = `${path.relative(mainRoot, holder).split(path.sep).join('/')}/`;
   const text = await readFile(file, 'utf8').catch(() => '');
   if (text.split('\n').some((entry) => entry.trim() === line || entry.trim() === `/${line}`)) return;
   await mkdir(path.dirname(file), { recursive: true });
@@ -173,8 +175,8 @@ async function excludeWorktrees(mainRoot: string) {
 
 const branchExists = async (mainRoot: string, branch: string) => (await run(mainRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])).code === 0;
 
-/** What Open Space keeps of a branch, in the repository's config. */
-export interface BranchNote { name?: string; base?: string; sub?: string; conversation?: string }
+/** What Open Space keeps of a branch, in the repository's config. `made`: it made the branch itself, whatever its name, and may delete it. */
+export interface BranchNote { name?: string; base?: string; sub?: string; conversation?: string; made?: string }
 
 export async function setBranchNote(mainRoot: string, branch: string, note: BranchNote) {
   for (const [key, value] of Object.entries(note)) {
@@ -190,7 +192,7 @@ export async function branchNotes(mainRoot: string): Promise<Map<string, BranchN
     const key = line.slice(0, space), value = line.slice(space + 1);
     const at = key.lastIndexOf(`.${NOTE}-`);
     const branch = key.slice('branch.'.length, at), field = key.slice(at + NOTE.length + 2) as keyof BranchNote;
-    if (!['name', 'base', 'sub', 'conversation'].includes(field)) continue;
+    if (!['name', 'base', 'sub', 'conversation', 'made'].includes(field)) continue;
     notes.set(branch, { ...notes.get(branch), [field]: value });
   }
   return notes;
@@ -198,27 +200,32 @@ export async function branchNotes(mainRoot: string): Promise<Map<string, BranchN
 
 export interface NewWorktree { root: string; branch: string }
 
-export async function createWorktree(options: { mainRoot: string; name: string; about: string; base: string; note: BranchNote }): Promise<NewWorktree> {
-  const { mainRoot } = options;
-  let names = worktreeNames(options.name, options.about);
-  for (let suffix = 2; existsSync(path.join(mainRoot, WORKTREES_FOLDER, names.folder)) || await branchExists(mainRoot, names.branch); suffix++) {
-    names = worktreeNames(options.name, options.about, suffix);
+/** Where a repository's worktrees go: `folder`/<repository>, or in the repository itself when the user chose no folder. */
+export const worktreesHolder = (mainRoot: string, folder = '') => (folder ? path.join(folder, path.basename(mainRoot)) : path.join(mainRoot, WORKTREES_FOLDER));
+
+export async function createWorktree(options: { mainRoot: string; name: string; about: string; base: string; note: BranchNote; prefix?: string; folder?: string }): Promise<NewWorktree> {
+  const { mainRoot, prefix } = options;
+  const holder = worktreesHolder(mainRoot, options.folder);
+  let names = worktreeNames(options.name, options.about, 1, prefix);
+  for (let suffix = 2; existsSync(path.join(holder, names.folder)) || await branchExists(mainRoot, names.branch); suffix++) {
+    names = worktreeNames(options.name, options.about, suffix, prefix);
   }
-  await excludeWorktrees(mainRoot);
-  const root = path.join(mainRoot, WORKTREES_FOLDER, names.folder);
+  await excludeWorktrees(mainRoot, holder);
+  const root = path.join(holder, names.folder);
   await mkdir(path.dirname(root), { recursive: true });
   await git(mainRoot, ['worktree', 'add', '-b', names.branch, root, options.base]);
-  await setBranchNote(mainRoot, names.branch, { ...options.note, base: options.base });
+  await setBranchNote(mainRoot, names.branch, { ...options.note, base: options.base, made: 'yes' });
   return { root: real(root), branch: names.branch };
 }
 
 /** A worktree again for a branch kept without one (a session switched off with "Keep the branch", then resumed). */
-export async function recreateWorktree(mainRoot: string, branch: string): Promise<string> {
+export async function recreateWorktree(mainRoot: string, branch: string, chosen?: string): Promise<string> {
+  const holder = worktreesHolder(mainRoot, chosen);
   const stem = branch.startsWith(BRANCH_PREFIX) ? branch.slice(BRANCH_PREFIX.length) : branch.replace(/[^\w-]+/g, '-');
   let folder = `os-${stem}`;
-  for (let suffix = 2; existsSync(path.join(mainRoot, WORKTREES_FOLDER, folder)); suffix++) folder = `os-${stem}-${suffix}`;
-  await excludeWorktrees(mainRoot);
-  const root = path.join(mainRoot, WORKTREES_FOLDER, folder);
+  for (let suffix = 2; existsSync(path.join(holder, folder)); suffix++) folder = `os-${stem}-${suffix}`;
+  await excludeWorktrees(mainRoot, holder);
+  const root = path.join(holder, folder);
   await mkdir(path.dirname(root), { recursive: true });
   await git(mainRoot, ['worktree', 'add', root, branch]);
   return real(root);
@@ -428,21 +435,22 @@ export async function keptBranchOf(mainRoot: string, conversation: string): Prom
 }
 
 /**
- * The branches of a repository worth tidying: every worktree in .claude/worktrees (Open Space's and Claude Code's), and
- * every os/* branch without one. The base of a branch is the one noted when it was made, else the main checkout's.
+ * The branches of a repository worth tidying: every worktree in .claude/worktrees (Open Space's and Claude Code's) or
+ * made by Open Space elsewhere, and every branch it made without one. The base of a branch is the one noted when it was made, else the main checkout's.
  */
 export async function listBranches(mainRoot: string): Promise<BranchRow[]> {
   const list = await worktreeList(mainRoot);
   const mainBranch = list[0]?.branch ?? '';
   const notes = await branchNotes(mainRoot);
   const holder = path.join(real(mainRoot), WORKTREES_FOLDER);
-  const rows: { branch: string; folder: string | null; head: string; inUse: boolean }[] = list.filter((entry) => isInside(entry.path, holder) && entry.path !== holder)
+  const rows: { branch: string; folder: string | null; head: string; inUse: boolean }[] = list.slice(1).filter((entry) => (isInside(entry.path, holder) && entry.path !== holder) || !!notes.get(entry.branch ?? '')?.made)
     .map((entry) => ({ branch: entry.branch ?? '', folder: entry.path, head: entry.head, inUse: inUse(entry) }));
   const checkedOut = new Set(list.map((entry) => entry.branch));
-  // an os/* branch Open Space did not make (no note of it) is the user's own
-  for (const line of lines(await git(mainRoot, ['for-each-ref', '--format=%(refname:short)%09%(objectname)', `refs/heads/${BRANCH_PREFIX}`]))) {
+  // an os/* branch Open Space did not make (no note of it) is the user's own; before `made` was noted, all of its own were os/*
+  for (const line of lines(await git(mainRoot, ['for-each-ref', '--format=%(refname:short)%09%(objectname)', 'refs/heads']))) {
     const [branch, head] = line.split('\t');
-    if (!checkedOut.has(branch) && notes.has(branch)) rows.push({ branch, folder: null, head, inUse: false });
+    const note = notes.get(branch);
+    if (!checkedOut.has(branch) && note && (note.made || branch.startsWith(BRANCH_PREFIX))) rows.push({ branch, folder: null, head, inUse: false });
   }
   /** Commits of `ref` not in `base`; null when that cannot be told (the base deleted since). */
   const count = async (base: string, ref: string) => {
@@ -463,7 +471,7 @@ export async function listBranches(mainRoot: string): Promise<BranchRow[]> {
     const dirty = row.folder && existsSync(row.folder) ? (await uncommitted(row.folder).catch(() => [])).length : 0;
     return {
       branch: row.branch, folder: row.folder, base: base || noted, head: row.head, at, ahead, dirty, merged: known && ahead === 0 && dirty === 0,
-      claude: row.folder !== null && !path.basename(row.folder).startsWith('os-'),
+      claude: row.folder !== null && !note.made && !path.basename(row.folder).startsWith('os-'),
       ...(row.inUse ? { inUse: true } : {}),
       ...(note.name ? { name: note.name } : {}), ...(note.conversation ? { conversation: note.conversation } : {}),
     };
@@ -471,12 +479,28 @@ export async function listBranches(mainRoot: string): Promise<BranchRow[]> {
 }
 
 /**
+ * Whether all a branch brings is already in its base, here or as last fetched, even squashed into another commit: merging
+ * it would change nothing. False when git cannot tell (before 2.38, a base gone).
+ */
+export async function isAbsorbed(mainRoot: string, base: string, head: string): Promise<boolean> {
+  for (const target of [local(base), `refs/remotes/origin/${base}`]) {
+    const [tree, merged] = await Promise.all([run(mainRoot, ['rev-parse', '--verify', '--quiet', `${target}^{tree}`]), run(mainRoot, ['merge-tree', '--write-tree', target, head])]);
+    if (tree.code === 0 && merged.code === 0 && tree.stdout.trim() === lines(merged.stdout)[0]) return true;
+  }
+  return false;
+}
+
+/** When a worktree was made (its .git file is written once, by git). */
+export const worktreeMadeAt = (root: string): Promise<number> => stat(path.join(root, '.git')).then((found) => found.mtimeMs, () => 0);
+
+/**
  * Removes a worktree and its branch (what the cleaning panel was told to; `mergedInto`: the branch only when it is all
  * in that one). A branch that is not a session's (the user's own, checked out in .claude/worktrees) is left.
  */
 export async function dropBranch(mainRoot: string, row: { branch: string; folder: string | null }, mergedInto?: string) {
+  const made = !!(await branchNotes(mainRoot)).get(row.branch)?.made;
   if (row.folder) await removeWorktree(mainRoot, row.folder, true);
-  if (row.branch && isSessionBranch(row.branch)) await deleteBranch(mainRoot, row.branch, mergedInto);
+  if (row.branch && (made || isSessionBranch(row.branch))) await deleteBranch(mainRoot, row.branch, mergedInto);
 }
 
 /**

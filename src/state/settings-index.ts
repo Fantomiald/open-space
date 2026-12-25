@@ -3,13 +3,13 @@
 import { t } from '../i18n/index.ts';
 import type { SettingEntry } from './search.ts';
 import type { SettingsSection } from './sessions.ts';
-import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
+import { IN_APP, IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import type { DeviceScope } from '../../shared/devices.ts';
 import { type ClientMessage, type Preferences, workerKey, workerModelKey } from '../../shared/protocol.ts';
 import { BUILT_IN_CLIS, type BuiltInCli } from '../../shared/providers.ts';
 import { can, canSet, isDevice, isLimited } from './scope.ts';
 
-export type SettingRow = keyof typeof t.settings.prefs.rows;
+export type SettingRow = Exclude<keyof typeof t.settings.prefs.rows, 'account'>;
 
 /**
  * What a number field keeps of what is typed: a whole number within bounds, else the value `before` the typing (the 4
@@ -23,19 +23,24 @@ export function typedNumber(text: string, { min, max, fallback, before, current 
 
 /** Where each row lives. A section without rows (keys, usage, shortcuts, logs) is found by its own name. */
 export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
-  language: 'general', timeFormat: 'general', reduceMotion: 'office', windowStyle: 'office', threadFont: 'office', terminalThread: 'office', aquarium: 'office', sound: 'general', notifications: 'general', pushPhone: 'general', terminalMode: 'general', terminal: 'general',
-  timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
-  sessionLayout: 'office', tabsBySection: 'office', quietTabs: 'office', restoreTabs: 'office', nextAfterAnswer: 'sessions', maxLive: 'sessions', model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', tagRules: 'tags', savedTags: 'tags', autoTag: 'tags', autoTagFallback: 'tags', autoTagRule: 'tags', gitSuggest: 'git', gitStyle: 'git', gitRule: 'git', gitReview: 'git', gitPullRule: 'git', gitMerge: 'git', sectionsByTag: 'tags', pipelineNews: 'sessions', absenceRecap: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
-  computerApps: 'sessions', keepCheckpoints: 'sessions',
-  cacheTimer: 'sessions', cacheTtl: 'sessions', cacheLead: 'sessions', cacheCostLimit: 'sessions', cacheCostStyle: 'sessions',
+  language: 'general', timeFormat: 'general', sendKey: 'general', copyOnSelect: 'general', nextAfterAnswer: 'general', notifyAsks: 'general', notifyDone: 'general', notifyErrors: 'general',
+  notifications: 'general', sound: 'general', pushPhone: 'general', absenceRecap: 'general', keepAwake: 'general', lidAwake: 'general', confirmQuit: 'general', terminalMode: 'general', terminal: 'general',
+  windowStyle: 'office', threadFont: 'office', threadSize: 'office', threadWidth: 'office', terminalThread: 'office', timestamps: 'office', turnDuration: 'office', detailedActions: 'office',
+  sessionLayout: 'office', tabsBySection: 'office', quietTabs: 'office', restoreTabs: 'office', reduceMotion: 'office', aquarium: 'office',
+  model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', maxLive: 'sessions', keepCheckpoints: 'sessions', pipelineNews: 'sessions',
+  accountsBrowser: 'browser', keptSites: 'browser', autoPip: 'browser', agentCursor: 'browser', computerApps: 'browser', snippets: 'snippets',
+  tagRules: 'tags', savedTags: 'tags', autoTag: 'tags', autoTagFallback: 'tags', autoTagRule: 'tags', sectionsByTag: 'tags',
+  isolate: 'worktrees', branchPrefix: 'worktrees', worktreesFolder: 'worktrees', projectScripts: 'worktrees', cleanWorktreesDays: 'worktrees',
+  gitSuggest: 'git', gitModel: 'git', gitStyle: 'git', gitRule: 'git', gitDraft: 'git', gitReview: 'git', gitMerge: 'git', gitPullRule: 'git',
+  cacheTimer: 'claude', cacheTtl: 'claude', cacheLead: 'claude', cacheCostLimit: 'claude', cacheCostStyle: 'claude',
   ...(Object.fromEntries(BUILT_IN_CLIS.flatMap((cli) => [[workerKey(cli), 'accounts'], [workerModelKey(cli), 'accounts']])) as Record<`${BuiltInCli}${'Worker' | 'Model'}`, SettingsSection>),
   providerFallback: 'accounts', providerFallbackOrder: 'accounts', agents: 'accounts', defaultProvider: 'accounts', imageAgent: 'accounts', imageRelay: 'accounts',
   thinking: 'claude', outputStyle: 'claude', responseLanguage: 'claude', promptSuggestions: 'claude', autoCompact: 'claude', idleCompact: 'claude', autoContinue: 'claude', autoModeInPlan: 'claude',
-  workflows: 'claude', ultracodeKeyword: 'claude', workflowSize: 'claude', inbound: 'claude', artifacts: 'claude',
+  workflows: 'claude', ultracodeKeyword: 'claude', workflowSize: 'claude', inbound: 'claude', remoteByDefault: 'claude', artifacts: 'claude',
   roots: 'folders', defaultFolder: 'folders',
-  automata: 'connections', automataPaused: 'connections', runPermissionMinutes: 'connections', hooksAddress: 'connections', phoneAccess: 'connections', tailscaleTrust: 'connections',
+  automata: 'connections', automataPaused: 'connections', runPermissionMinutes: 'connections', hooksAddress: 'connections', tailscaleTrust: 'devices',
   journalFolder: 'folders', automataFolder: 'connections',
-  version: 'about', claude: 'about', account: 'about', links: 'about', star: 'about', dockApp: 'about',
+  version: 'about', autoUpdate: 'about', checkup: 'about', claude: 'about', links: 'about', star: 'about',
 };
 
 /** The rows that are also in Claude Code's /config, by their name there: shown on the row, and found by it. */
@@ -64,13 +69,16 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   thinking: CLAUDE, outputStyle: CLAUDE, responseLanguage: CLAUDE, promptSuggestions: { set: 'promptSuggestions' }, autoCompact: CLAUDE, idleCompact: { set: 'idleCompact' },
   autoContinue: CLAUDE, autoModeInPlan: CLAUDE, workflows: CLAUDE, ultracodeKeyword: CLAUDE, workflowSize: CLAUDE, inbound: CLAUDE, artifacts: CLAUDE,
   roots: { set: 'roots' }, defaultFolder: { set: 'defaultFolder' },
-  automata: { send: 'saveTrigger' }, hooksAddress: { set: 'hooksAddress' }, phoneAccess: { send: 'deviceOffer' }, tailscaleTrust: { set: 'tailscaleTrust' },
+  automata: { send: 'saveTrigger' }, hooksAddress: { set: 'hooksAddress' }, tailscaleTrust: { set: 'tailscaleTrust' },
   journalFolder: { set: 'journalFolder' }, automataFolder: { set: 'automataFolder' }, automataPaused: { set: 'automataPaused' }, runPermissionMinutes: { set: 'runPermissionMinutes' },
   computerApps: DESKTOP,
+  sendKey: { set: 'sendKey' }, notifyAsks: { set: 'notifyAsks' }, notifyDone: { set: 'notifyDone' }, notifyErrors: { set: 'notifyErrors' }, keepAwake: { set: 'keepAwake' }, lidAwake: { set: 'lidAwake' }, confirmQuit: DESKTOP, autoUpdate: DESKTOP, checkup: DESKTOP,
+  threadSize: { set: 'threadSize' }, threadWidth: { set: 'threadWidth' }, gitModel: { set: 'gitModel' }, gitDraft: { set: 'gitDraft' },
+  branchPrefix: { set: 'branchPrefix' }, worktreesFolder: { set: 'worktreesFolder' }, projectScripts: { set: 'projectScripts' }, cleanWorktreesDays: { set: 'cleanWorktreesDays' }, snippets: { set: 'snippets' },
   cacheTimer: { set: 'cacheTimer' }, cacheTtl: { set: 'cacheTtl' }, cacheLead: { set: 'cacheLead' }, cacheCostLimit: { set: 'cacheCostLimit' }, cacheCostStyle: { set: 'cacheCostStyle' },
   ...(Object.fromEntries(BUILT_IN_CLIS.flatMap((cli) => [[workerKey(cli), { set: workerKey(cli) }], [workerModelKey(cli), { set: workerModelKey(cli) }]]))),
   providerFallback: { set: 'providerFallback' }, providerFallbackOrder: { set: 'providerFallbackOrder' }, agents: { set: 'agents' }, defaultProvider: { set: 'defaultProvider' }, imageAgent: { set: 'imageAgent' }, imageRelay: { set: 'imageRelay' },
-  version: null, claude: null, account: null, links: null, star: null, dockApp: DESKTOP, terminalMode: DESKTOP,
+  version: null, claude: null, links: null, star: null, terminalMode: DESKTOP,
 };
 /** The sections without rows, by what they send; the keyboard's shortcuts, by the computer. */
 const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t'] | typeof DESKTOP>>> = { accounts: DESKTOP, devices: 'deviceOffer', keys: 'saveKey', usage: 'costs', shortcuts: DESKTOP, logs: 'getLogs' };
@@ -96,7 +104,7 @@ export function sectionsShown<S extends SettingsSection>(scope: DeviceScope | nu
 /** The rows and the sections without rows, with the words they answer to (their title, hint and section); those this page shows. */
 export function settingEntries(scope: DeviceScope | null = null): SettingEntry[] {
   const words = t.settings.prefs;
-  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ((row !== 'dockApp' && row !== 'computerApps') || IS_MAC) && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
+  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ((row !== 'computerApps' && row !== 'lidAwake') || IS_MAC) && ((row !== 'confirmQuit' && row !== 'autoUpdate') || IN_APP) && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
     const { title, hint } = words.rows[row] as { title: string; hint?: string };
     return { section: ROWS[row], row, label: title, sectionLabel: words.sections[ROWS[row]], words: `${hint ?? ''} ${CONFIG_LABELS[row] ? `${CONFIG_LABELS[row]} /config` : ''}` };
   });

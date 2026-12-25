@@ -68,9 +68,9 @@ function Goals({ onPick }: { onPick: (goal: LinkGoal) => void }) {
 }
 
 type StepState = 'done' | 'now' | 'next';
-const stepState = (step: number, now: number): StepState => (step < now ? 'done' : step === now ? 'now' : 'next');
+export const stepState = (step: number, now: number): StepState => (step < now ? 'done' : step === now ? 'now' : 'next');
 
-function Step({ number, state, title, children }: { number: number; state: StepState; title: string; children?: ReactNode }) {
+export function Step({ number, state, title, children }: { number: number; state: StepState; title: string; children?: ReactNode }) {
   return (
     <li className="cp-linking__step" data-state={state} aria-current={state === 'now' ? 'step' : undefined}>
       <span className="cp-linking__number">{state === 'done' ? <CheckIcon /> : number}</span>
@@ -90,7 +90,7 @@ function Digits({ code }: { code: string }) {
   );
 }
 
-function Waiting({ children }: { children: ReactNode }) {
+export function Waiting({ children }: { children: ReactNode }) {
   return <p className="cp-linking__waiting" role="status"><StartingIcon />{children}</p>;
 }
 

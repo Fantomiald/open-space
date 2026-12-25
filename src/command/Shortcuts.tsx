@@ -116,6 +116,7 @@ export function Shortcuts() {
           <UndoIcon /> {words.resetAll}
         </button>
       )}
+      <p className="cp-sr-only" aria-live="polite">{listening ? words.listeningFor(words[listening]) : problem?.text ?? ''}</p>
     </>
   );
 }

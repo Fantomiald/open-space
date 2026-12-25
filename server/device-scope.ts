@@ -61,7 +61,7 @@ export const PERMISSION_MESSAGES = {
  * the window style, the thread's font and look), nothing of the room (a phone does not show it), nothing a session runs with, nothing of access, trust,
  * keys, network or alerts. A message carrying any other is refused whole.
  */
-export const DEVICE_PREFERENCES = ['timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'windowStyle', 'customStyles', 'customStyleId', 'styleOverrides', 'threadFont', 'terminalThread', 'listSections'] as const satisfies readonly (keyof Preferences)[];
+export const DEVICE_PREFERENCES = ['timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'windowStyle', 'customStyles', 'customStyleId', 'styleOverrides', 'threadFont', 'threadSize', 'threadWidth', 'terminalThread', 'listSections'] as const satisfies readonly (keyof Preferences)[];
 /** With the notes, the star of a note (kept in the settings) goes with them. */
 const NOTES_PREFERENCES = ['favoriteNotes'] as const satisfies readonly (keyof Preferences)[];
 
@@ -158,7 +158,7 @@ const DEVICE_SEES = {
   // the build and the log of an app: the computer's paths, and whatever the app prints
   simulatorApp: 'deny', simulatorLog: 'deny', installedApps: 'deny', simulatorSettings: 'deny', simulatorElements: 'deny',
   // the answers to automatonLog, saveTrigger and updateClaude, never a device's (a failed update's text may name Claude Code's path)
-  automatonLog: 'deny', triggerError: 'deny', claudeUpdate: 'deny',
+  automatonLog: 'deny', triggerError: 'deny', claudeUpdate: 'deny', agentUpdate: 'deny',
   agentRoles: 'deny',
   // the Claude accounts name their emails, the server's log may name anything: the computer's only
   accounts: 'deny', logs: 'deny', logEntry: 'deny',
@@ -221,8 +221,8 @@ const withoutAddress = <T extends { address?: string }>({ address: _address, ...
 /** A trigger or a member whose script, when it has one, says nothing of what it runs. */
 const blankScript = <T extends { script?: Script }>(owner: T): T => (owner.script ? { ...owner, script: { ...owner.script, command: '', keys: [] } } : owner);
 
-/** The settings as a device sees them: without the added agents' commands, whose NAME=value words may be API keys. */
-const withoutCommand = (preferences: Preferences): Preferences => (preferences.agents ? { ...preferences, agents: preferences.agents.map(({ command: _command, ...agent }) => agent) } : preferences);
+/** The settings as a device sees them: without the added agents' commands, whose NAME=value words may be API keys, nor the projects' scripts. */
+const withoutCommand = (preferences: Preferences): Preferences => ({ ...preferences, projectScripts: {}, ...(preferences.agents ? { agents: preferences.agents.map(({ command: _command, ...agent }) => agent) } : {}) });
 
 /** Claude Code as a device sees it: found or not and its version, never its path on the computer. */
 const withoutPath = ({ found, version }: ClaudeInfo): ClaudeInfo => (version === undefined ? { found } : { found, version });

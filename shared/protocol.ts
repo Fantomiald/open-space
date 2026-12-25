@@ -1,6 +1,7 @@
 // The contract between the browser and the bridge (the Node server driving Claude Code).
 // Everything goes through one JSON WebSocket. Erasable syntax only: Node reads this file as is
 // (no compilation step), and so does Vite.
+import type { AppPreferences } from './app-preferences.ts';
 import type { GitAction, GitFile, GitOutcome, GitRange, GitState, MergeMethod, PrAction, PrDetail, PrPilot } from './git.ts';
 import type { CutReason } from './cuts.ts';
 import type { RailPage, RailShortcut } from './rail.ts';
@@ -179,6 +180,8 @@ export type AppUpdate = { state: 'checking' } | { state: 'upToDate' } | { state:
   | { state: 'downloading'; version: string; percent: number } | { state: 'ready'; version: string };
 
 /** Where `claude update` run from the page is: `text` the reason it failed. */
+/** An agent's program: its version when it says it, and whether Atrium knows the command that updates it. */
+export interface AgentProgram { version?: string; updates: boolean }
 export type ClaudeUpdate = { state: 'checking' } | { state: 'upToDate'; version: string } | { state: 'updated'; from: string; version: string } | { state: 'failed'; text: string };
 
 /** One usage window of the subscription: "five_hour", "seven_day", or another one Claude Code reports. */
@@ -790,7 +793,7 @@ export interface Conversation { id: string; title: string; preview: string; upda
 export interface CrewMember { name: string; self?: boolean }
 
 /** The user's settings, chosen at the first start (the onboarding) and changed later in the page. */
-export interface Preferences extends WorkerPreferences {
+export interface Preferences extends WorkerPreferences, AppPreferences {
   /** Native terminal opened by the room and shortcut; absent in older settings means cmd on Windows. */
   terminal?: TerminalKind;
   /** where the terminal opens: absent in older settings means 'external' (a window of the computer) */
@@ -928,6 +931,8 @@ export interface Preferences extends WorkerPreferences {
   providerFallback: boolean;
   /** who takes over at a usage limit, Claude included, first one first; the default one always goes before them (relayList) */
   providerFallbackOrder: Relay[];
+  /** the accounts and agents that never take over, nor are offered at a limit; absent: none */
+  relaysOff?: Relay[];
   /** the agent that draws the pictures Claude is asked for (the generate_image tool), or 'auto': the first that draws in providerFallbackOrder */
   imageAgent: ImageAgentChoice;
   /** with a chosen imageAgent: when it makes no picture, the next agent that draws tries (always so in automatic) */
@@ -1212,6 +1217,8 @@ export type ClientMessage =
   | { t: 'showVersion'; sessionId: string; version: number }
   /** runs `claude update`; the answer comes as claudeUpdate */
   | { t: 'updateClaude' }
+  /** runs the agent's own update command; the answer comes as agentUpdate */
+  | { t: 'updateAgent'; cli: WorkerCli }
   /** runs `claude auth login` (it opens the browser) or `claude auth logout`; the answer comes as claudeAccount */
   | { t: 'claudeLogin' }
   /** adds a Claude account under this name and signs it in (the browser opens); the answer comes as accounts */
@@ -1456,7 +1463,8 @@ type OwnMessage =
   /** the settings changed (from any tab); `roots`: the folders in effect */
   | { t: 'preferences'; preferences: Preferences; roots: string[]; onboarded: boolean; claudeDefaults: ClaudeDefaults }
   | { t: 'rootSuggestions'; suggestions: RootSuggestion[] }
-  | { t: 'setup'; git: string | null }
+  | { t: 'setup'; git: string | null; agents?: Partial<Record<WorkerCli, AgentProgram>> }
+  | { t: 'agentUpdate'; cli: WorkerCli; update: ClaudeUpdate }
   /** what the forges' CLIs say (on connect and after `forges`) */
   | { t: 'forges'; forges: ForgeStatus[] }
   /** the user's MCP servers, once the Tools page asked, then at every change */

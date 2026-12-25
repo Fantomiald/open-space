@@ -8,11 +8,13 @@ import { SMALL_SCREEN, useMedia } from '../lib/media.ts';
 import { typedName } from '../state/commands.ts';
 import { displayName } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
+import { usableSnippets } from '../state/snippets.ts';
+import { writeSnippet } from './writeSnippet.ts';
 import { notHidden } from '../state/teams.ts';
 import { markIcon } from './AgentMark.tsx';
 import { scheduleLabel } from './AutomataDialog.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { AutomatonIcon, EnterIcon, ModsIcon, PipelineIcon, PlayIcon, PlusIcon, RailIcon, SearchIcon, SessionsIcon, TerminalIcon, UnpinIcon } from './Icons.tsx';
+import { AutomatonIcon, EnterIcon, ModsIcon, NotesIcon, PipelineIcon, PlayIcon, PlusIcon, RailIcon, SearchIcon, SessionsIcon, TerminalIcon, UnpinIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { Modal } from './Modal.tsx';
 import { useRailPageItems } from './RailPages.tsx';
@@ -27,7 +29,7 @@ const SHOWN_CHOICES = 8;
 const SHOWN_MODS = 6;
 const POPUPS = '[role="menu"], [role="dialog"], [popover]';
 
-const KIND_ICONS: Record<RailShortcutKind, () => ReactNode> = { pipeline: PipelineIcon, trigger: AutomatonIcon, command: TerminalIcon, session: SessionsIcon };
+const KIND_ICONS: Record<RailShortcutKind, () => ReactNode> = { pipeline: PipelineIcon, trigger: AutomatonIcon, command: TerminalIcon, snippet: NotesIcon, session: SessionsIcon };
 
 interface Choice extends RailShortcut { name: string; detail: string }
 
@@ -35,15 +37,17 @@ function useChoices(kind: RailShortcutKind): Choice[] {
   const teams = useSessions((s) => s.teams.teams);
   const triggers = useSessions((s) => s.triggers.triggers);
   const commands = useSessions((s) => s.commands);
+  const snippets = useSessions((s) => s.preferences.snippets);
   const sessions = useSessions((s) => s.sessions);
   return useMemo(() => {
     switch (kind) {
       case 'pipeline': return teams.map((team) => ({ kind, id: team.id, name: team.name, detail: team.note || t.teams.list.agents(team.members.filter((member) => !member.script).length) }));
       case 'trigger': return triggers.map((trigger) => ({ kind, id: trigger.id, name: trigger.name, detail: scheduleLabel(trigger) }));
       case 'command': return commands.map((command) => ({ kind, id: typedName(command), name: `/${typedName(command)}`, detail: command.description ?? '' }));
+      case 'snippet': return usableSnippets(snippets).map((snippet) => ({ kind, id: snippet.id, name: snippet.name, detail: snippet.text.split('\n')[0]!.slice(0, 160) }));
       case 'session': return Object.values(sessions).filter(notHidden).sort((a, b) => b.stateSince - a.stateSince).map((session) => ({ kind, id: session.id, name: session.title ?? displayName(session), detail: folderName(session.cwd) }));
     }
-  }, [kind, teams, triggers, commands, sessions]);
+  }, [kind, teams, triggers, commands, snippets, sessions]);
 }
 
 function useShortcutName(shortcut: RailShortcut) {
@@ -52,6 +56,7 @@ function useShortcutName(shortcut: RailShortcut) {
       case 'pipeline': return s.teams.teams.find((team) => team.id === shortcut.id)?.name;
       case 'trigger': return s.triggers.triggers.find((trigger) => trigger.id === shortcut.id)?.name;
       case 'command': return `/${shortcut.id}`;
+      case 'snippet': return s.preferences.snippets.find((snippet) => snippet.id === shortcut.id)?.name;
       case 'session': { const session = s.sessions[shortcut.id]; return session && (session.title ?? displayName(session)); }
     }
   });
@@ -67,12 +72,13 @@ function runShortcut({ kind, id }: RailShortcut, name: string, alone: boolean) {
       s.createSession({ cwd: defaultFolder(s.roots, s.preferences.defaultFolder), model, ...(effort ? { effort } : {}), permissionMode, text: `/${id}` });
       break;
     }
+    case 'snippet': writeSnippet(id); break;
     case 'session': if (alone) s.showAlone(id); else s.show(id); break;
   }
 }
 
 function useAllowed(): Record<RailShortcutKind, boolean> {
-  return { pipeline: useCan('launchTeam'), trigger: useCan('runTrigger'), command: useCan('create'), session: true };
+  return { pipeline: useCan('launchTeam'), trigger: useCan('runTrigger'), command: useCan('create'), snippet: true, session: true };
 }
 
 function ShortcutButton({ shortcut }: { shortcut: RailShortcut }) {
@@ -132,7 +138,7 @@ export function useRailMenu() {
     ...(known.length < MAX_RAIL_MODS ? free.slice(0, SHOWN_MODS) : []).map((mod) => ({ label: mod.name, icon: <ModMark mod={mod} />, run: () => setPreferences({ railMods: [...known, mod.id] }) })),
     { label: t.mods.dashboards.allMods, icon: <ModsIcon />, run: () => openAddons('mods'), apart: true },
   ];
-  const kinds = (['pipeline', 'trigger', 'command', 'session'] as const).filter((kind) => allowed[kind]);
+  const kinds = (['pipeline', 'trigger', 'command', 'snippet', 'session'] as const).filter((kind) => allowed[kind]);
   const full = count >= MAX_RAIL_SHORTCUTS;
   const { onContextMenu, onKeyDown, ...press } = triggers('rail', 'focused');
   const inPopup = (target: EventTarget) => !!(target as Element).closest(POPUPS);

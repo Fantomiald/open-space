@@ -3,6 +3,7 @@ import { DEFAULT_DEVICE_PERMISSIONS } from '../../shared/devices.ts';
 import { LANGUAGES } from '../../shared/i18n.ts';
 import { isFullPath } from '../../shared/paths.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
+import { DEFAULT_APP_PREFERENCES } from '../../shared/app-preferences.ts';
 import { DEFAULT_LAYOUT_PREFERENCES, DEFAULT_WORKER_PREFERENCES, type IsolateMode, type Preferences, type WorkerDetails, agentChange, agentClis, agentModel as agentModelOf } from '../../shared/protocol.ts';
 import { askModes as askModesOf, isBuiltIn, providerOrder, type AskMode, type BuiltInCli, type WorkerCli } from '../../shared/providers.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
@@ -111,6 +112,7 @@ export function Onboarding() {
       journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '',
       copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES,  defaultProvider: agent, providerFallback: false, providerFallbackOrder: providerOrder(storedPreferences), agents: storedPreferences.agents, imageAgent: 'off', imageRelay: true, ...(agent !== 'claude' && agentChange(agent, storedPreferences, { model: agentModel[agent] ?? '' })),
       ...CACHE_PREFERENCES,
+      ...DEFAULT_APP_PREFERENCES,
       language, roots: chosen,
     };
     window.setTimeout(() => send({ t: 'onboard', preferences }), LEAVE_MS);

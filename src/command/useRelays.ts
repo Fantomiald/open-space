@@ -1,4 +1,4 @@
-import { agentsAtLimit, type Provider } from '../../shared/providers.ts';
+import { accountRelay, agentsAtLimit, type Provider } from '../../shared/providers.ts';
 import { MAIN_ACCOUNT, type SessionInfo } from '../../shared/protocol.ts';
 import { homeOf, onComputer } from '../state/machines.ts';
 import { claudeCanResume, relaysAtLimit } from '../state/queue.ts';
@@ -17,7 +17,7 @@ export function useRelays(stopped: readonly SessionInfo[]): Provider[] {
   const found = useSessions((s) => homeOf(s, { machine }).claude?.found !== false);
   const now = useNow(60_000);
   const quotaOf = (session: SessionInfo) => (machine ? undefined : accounts.find((account) => account.id === (session.account ?? MAIN_ACCOUNT))?.quota) ?? mainQuota;
-  const claude = stopped.some((session) => claudeCanResume(found, quotaOf(session), session.limitOrigin?.agent === 'claude' ? session.limitOrigin.backAt : undefined, now));
+  const claude = stopped.some((session) => !preferences.relaysOff?.includes(accountRelay(session.account ?? MAIN_ACCOUNT)) && claudeCanResume(found, quotaOf(session), session.limitOrigin?.agent === 'claude' ? session.limitOrigin.backAt : undefined, now));
   const relays = relaysAtLimit({ preferences, status, limited: agentsAtLimit(onComputer(Object.values(sessions), machine), now), claude, from: stopped[0]?.provider ?? 'claude' });
   return stopped.every((session) => session.untrusted) ? relays.filter((each) => each === 'claude') : relays;
 }

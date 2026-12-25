@@ -14,7 +14,7 @@ interface Relays { preferences: Pick<Preferences, 'providerFallbackOrder' | 'def
 /** Who can take over from an agent at its limit, first one first: on, signed in, and not at a limit of its own. */
 export function relaysAtLimit({ preferences, status, limited, claude, from }: Relays): Provider[] {
   return relayOrder(providerOrder(preferences), preferences.defaultProvider)
-    .filter((each) => each !== from && (each === 'claude' ? claude : status[each] === 'ready' && agentOn(each, preferences) && !limited.includes(each)));
+    .filter((each) => each !== from && (each === 'claude' ? claude : status[each] === 'ready' && agentOn(each, preferences) && !limited.includes(each) && !preferences.relaysOff?.includes(each)));
 }
 
 /** Whether Claude could take a session back now: installed, past the reset the session left it for, and its account not full. */

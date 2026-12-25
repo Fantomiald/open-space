@@ -54,7 +54,7 @@ export const computer = {
     },
     allow: 'Pour cette session',
     always: 'Toujours',
-    alwaysHint: 'Dans toutes tes sessions. Se retire dans Réglages > Nouvelles sessions.',
+    alwaysHint: 'Dans toutes tes sessions. Se retire dans Réglages > Navigateur et apps.',
     allowOnce: 'Autoriser une fois',
     refuse: 'Refuser',
     atComputer: 'La réponse se donne sur l’ordinateur.',

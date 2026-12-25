@@ -1640,3 +1640,7 @@ button.cp-sim__status:hover { background: var(--tint-2); }
 .cp-halo { position: relative; display: grid; place-items: center; width: 15rem; height: 15rem; margin-block: -1.5rem -0.75rem; }
 .cp-halo > .cp-picture__field { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .cp-halo > :not(.cp-picture__field) { position: relative; }
+
+.cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-feed > ul { width: 100%; max-width: var(--thread-width, none); margin-inline: auto; }
+:root[data-thread-size]:not([data-thread-size='medium']) .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-composer.cp-composer textarea { font-size: var(--thread-text); }
+.cp-app[data-mode='focus'][data-view] .cp-main .cp-detail :is(.cp-composer.cp-composer, .cp-question, .cp-permission) { width: calc(100% - 2rem); max-width: var(--thread-width, none); margin-inline: auto; }

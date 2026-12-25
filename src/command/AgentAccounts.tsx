@@ -3,9 +3,9 @@
 import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { parseCustomCommand } from '../../shared/custom-command.ts';
-import { agentChange, agentClis, agentModel, agentOn, IMAGE_AGENTS, type ImageAgentChoice, imageOrder, isWorkerCli, workerKey, type WorkerCli } from '../../shared/protocol.ts';
-import { type AddedAgent, addedAgent, isBuiltIn, providerOrder } from '../../shared/providers.ts';
-import { agentDefault, workerLimit } from '../state/agent-accounts.ts';
+import { agentChange, agentClis, agentModel, agentOn, IMAGE_AGENTS, type ImageAgentChoice, imageOrder, workerKey, type WorkerCli } from '../../shared/protocol.ts';
+import { type AddedAgent, addedAgent, isBuiltIn } from '../../shared/providers.ts';
+import { workerLimit } from '../state/agent-accounts.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, resetLabel } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -15,7 +15,11 @@ import { AgentBadge } from './AgentBadge.tsx';
 import { commandError } from './AgentCatalog.tsx';
 import { withoutAgent } from '../state/agent-catalog.ts';
 import { Modal } from './Modal.tsx';
-import { Choice, Row } from './PrefsRow.tsx';
+import { Row } from './PrefsRow.tsx';
+import { agentRow } from './Accounts.tsx';
+import { RelayMoves, RosterRow, RosterUsage } from './Roster.tsx';
+import type { RelayPlace } from './useRelayOrder.ts';
+import { useNow } from '../lib/useNow.ts';
 import { Switch } from './Switch.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -39,17 +43,8 @@ function useAgentStatus(cli: WorkerCli) {
   return { preferences, status, details, limit, hint, name: agentName(cli, preferences) };
 }
 
-/** The rows of the agents found or added, those ready to work first; one not installed is only in the add dialog. */
-export function AgentRows() {
-  const status = useSessions((s) => s.workerStatus);
-  const preferences = useSessions((s) => s.preferences);
-  const chosen = agentDefault(preferences, status);
-  const shown = providerOrder(preferences).filter(isWorkerCli).filter((cli) => status[cli] || addedAgent(preferences, cli));
-  const rank = (cli: WorkerCli) => (cli === chosen ? 0 : status[cli] === 'ready' ? 1 : status[cli] ? 2 : 3);
-  return <>{shown.sort((a, b) => rank(a) - rank(b)).map((cli) => <AgentRow key={cli} cli={cli} isDefault={cli === chosen} />)}</>;
-}
-
-function AgentRow({ cli, isDefault }: { cli: WorkerCli; isDefault: boolean }) {
+export function AgentRow({ cli, isDefault, place }: { cli: WorkerCli; isDefault: boolean; place: RelayPlace | null }) {
+  const now = useNow(60_000);
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -57,39 +52,34 @@ function AgentRow({ cli, isDefault }: { cli: WorkerCli; isDefault: boolean }) {
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
   useMenuBelow(open, box, menu);
-  const { status, limit, hint, name } = useAgentStatus(cli);
+  const { preferences, status, details, limit, hint, name } = useAgentStatus(cli);
+  const added = addedAgent(preferences, cli);
   const words = t.common.accounts;
-  const rows = t.settings.prefs.rows;
   const store = useSessions.getState;
   const pick = (action: () => void) => () => { close(); action(); };
+  if (!status && !added) return null;
+  const usage = agentRow(cli, name, status === 'ready', details, now);
   return (
-    <div className="cp-prefs__row cp-accounts__row" id={`setting-agent-${cli}`} data-default={isDefault || undefined} data-missing={!status || undefined}>
-      <AgentBadge cli={cli} missing={!status} />
-      <div className="cp-prefs__row-text">
-        <span className="cp-prefs__row-title">
-          {name}
-          {isDefault && <span className="cp-accounts__tag">{words.isDefault}</span>}
-          {limit && limit.percent >= 90 && <span className="cp-accounts__tag" data-tone="error">{words.nearLimit}</span>}
-        </span>
-        <span className="cp-prefs__row-hint">{hint}</span>
-      </div>
-      <div className="cp-accounts__meters">
-        {limit ? (
-          <Meter label={`${rows.codexWorker.window(limit.windowMinutes)} · ${resetLabel(limit.resetsAt, new Date())}`} value={Math.round(limit.percent)} />
-        ) : cli === 'codex' && status === 'ready' && <span className="cp-accounts__no-usage">{words.noUsage}</span>}
-      </div>
+    <RosterRow
+      id={`setting-agent-${cli}`} badge={<AgentBadge cli={cli} missing={!status} />} name={name} place={place} isDefault={isDefault} meta={hint}
+      title={<><b>{name}</b>{isDefault && <span className="cp-accounts__tag">{words.isDefault}</span>}{limit && limit.percent >= 90 && <span className="cp-accounts__tag" data-tone="error">{words.nearLimit}</span>}</>}
+      usage={<RosterUsage five={usage.five} longer={usage.longer} />}
+      menu={(
       <div className="cp-accounts__more" ref={box}>
         <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" aria-label={words.more(name)} title={words.more(name)} onClick={() => (open ? close() : setOpen(true))}><MoreIcon /></button>
         {open && (
           <div className="cp-detail__menu cp-accounts__menu" role="menu" aria-label={words.more(name)} ref={menu} popover="manual">
             {status === 'ready' && !isDefault && <button type="button" role="menuitem" onClick={pick(() => store().setPreferences({ defaultProvider: cli }))}><StarIcon />{words.makeDefault}</button>}
             <button type="button" role="menuitem" onClick={pick(() => setSheet(true))}><SettingsIcon />{words.agents.settings}</button>
+            <RelayMoves place={place} close={close} />
             {!isBuiltIn(cli) && <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => store().setPreferences(withoutAgent(store().preferences, cli)))}><RemoveIcon />{words.agents.removeCustom}</button>}
           </div>
         )}
       </div>
+      )}
+    >
       {sheet && <AgentSheet cli={cli} isDefault={isDefault} onClose={() => setSheet(false)} />}
-    </div>
+    </RosterRow>
   );
 }
 
@@ -174,12 +164,11 @@ function CommandFields({ agent, command }: { agent: AddedAgent; command: string 
 export function AgentLimitRow() {
   const status = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
-  const go = preferences.providerFallback;
   const words = t.common.accounts.agents;
   if (!agentClis(preferences).some((cli) => status[cli] === 'ready')) return null;
   return (
     <Row id="providerFallback" icon={<PauseIcon />} title={words.atLimit} hint={words.atLimitHint}>
-      <Choice labelledBy="setting-providerFallback-title" value={go ? 'go' : 'ask'} options={[['ask', words.ask], ['go', words.go]]} onChange={(value) => useSessions.getState().setPreferences({ providerFallback: value === 'go' })} />
+      <Switch checked={preferences.providerFallback} label={words.atLimit} onChange={(providerFallback) => useSessions.getState().setPreferences({ providerFallback })} />
     </Row>
   );
 }
@@ -192,8 +181,8 @@ function imageBlock(status: string | undefined, on: boolean): string | null {
   return null;
 }
 
-/** Settings > Accounts > Images: which agent draws the pictures Claude is asked for, and whether another takes over. */
-export function ImageAgentSection() {
+/** Which agent draws the pictures Claude is asked for, and whether another takes over. */
+export function ImageAgentRows() {
   const preferences = useSessions((s) => s.preferences);
   const workerStatus = useSessions((s) => s.workerStatus);
   const [open, setOpen] = useState(false);
@@ -208,14 +197,11 @@ export function ImageAgentSection() {
   const wanted = preferences.imageAgent;
   const chosen: ImageAgentChoice = wanted === 'off' || (wanted !== 'auto' && usable.includes(wanted)) ? wanted : 'auto';
   const chosenName = chosen === 'off' ? words.none : chosen === 'auto' ? words.auto : agentName(chosen, preferences);
-  const relayHint = { off: words.relayOff, auto: words.relayAuto, agent: words.relayHint }[chosen === 'off' || chosen === 'auto' ? chosen : 'agent'];
   const store = useSessions.getState;
   const pick = (value: ImageAgentChoice) => { store().setPreferences({ imageAgent: value }); setOpen(false); };
   const others = agentClis(preferences).filter((cli) => !IMAGE_AGENTS.some((each) => each === cli) && workerStatus[cli]).map((cli) => agentName(cli, preferences));
   return (
-    <section className="cp-prefs__group" aria-label={words.title}>
-      <h4 className="cp-prefs__group-title">{words.title}</h4>
-      <div className="cp-prefs__card">
+    <>
         <Row id="imageAgent" icon={<ImageIcon />} title={words.who} hint={words.whoHint}>
           <div className="cp-account" data-field ref={box}>
             <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={`${words.who}: ${chosenName}`} onClick={() => setOpen(!open)}>
@@ -257,10 +243,11 @@ export function ImageAgentSection() {
             )}
           </div>
         </Row>
-        <Row id="imageRelay" icon={<RefreshIcon />} title={words.relay} hint={relayHint}>
-          {chosen === 'auto' || chosen === 'off' ? <Switch checked={chosen === 'auto'} label={words.relay} disabled onChange={() => undefined} /> : <Switch checked={preferences.imageRelay} label={words.relay} onChange={(checked) => store().setPreferences({ imageRelay: checked })} />}
-        </Row>
-      </div>
-    </section>
+        {chosen !== 'auto' && chosen !== 'off' && (
+          <Row id="imageRelay" icon={<RefreshIcon />} title={words.relay} hint={words.relayHint}>
+            <Switch checked={preferences.imageRelay} label={words.relay} onChange={(checked) => store().setPreferences({ imageRelay: checked })} />
+          </Row>
+        )}
+    </>
   );
 }

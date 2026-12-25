@@ -4,7 +4,7 @@ import { AppIcon } from './AppIcon.tsx';
 import { MacAppsIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
 
-/** Settings > New sessions: the apps of the Mac every session may use without asking, each to take back. */
+/** Settings > Browser and apps: the apps of the Mac every session may use without asking, each to take back. */
 export function AgreedAppsRow({ id, flash }: { id: string; flash: boolean }) {
   const apps = useSessions((s) => s.computerApps);
   const send = useSessions((s) => s.send);

@@ -162,7 +162,7 @@ Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigate
 | `OFFICE_ROOTS` | Dossiers autorisés, séparés par `:` (`;` sous Windows). Remplace ceux choisis dans l'app | ceux de l'accueil |
 | `OFFICE_DIR` | Dossier des données | `~/.open-space` |
 | `PORT` | Port du serveur | `4848` |
-| `OFFICE_MAX_LIVE` | Sessions en vie en même temps. Fixée, elle passe avant Réglages > Nouvelles sessions (de 3 à 40), où 2 places sont gardées pour les sessions que tu ouvres | `12` |
+| `OFFICE_MAX_LIVE` | Sessions en vie en même temps. Fixée, elle passe avant Réglages > Sessions (de 3 à 40), où 2 places sont gardées pour les sessions que tu ouvres | `12` |
 | `OFFICE_SEAT_WAIT_MINUTES` | Combien de temps un run attend une place libre avant d'échouer | `120` |
 | `OFFICE_IDLE_MINUTES` | Au-delà, une session inactive libère son processus | `30` |
 | `OFFICE_ENV_PASSTHROUGH` | Variables de ton shell à passer en plus aux sessions et aux agents externes (la clé API d'un agent, par exemple) | aucune |

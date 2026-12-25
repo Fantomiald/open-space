@@ -7,10 +7,10 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron';
 import electronUpdater from 'electron-updater';
 import { hostEnvironment, type AppMessage, type AppNews } from '../server/app-port.ts';
-import type { AppUpdate } from '../shared/protocol.ts';
+import type { AppUpdate, Preferences } from '../shared/protocol.ts';
 import { loadConfig } from '../server/config.ts';
 import { APP_PALETTE } from '../src/design/app-palette.ts';
 import { attentionBadge } from './badge.ts';
@@ -52,6 +52,37 @@ function stopBridge(child: UtilityProcess) {
 /** where the window goes: the /pair link, which sets the session cookie, then the page */
 let page = '';
 let quitting = false;
+/** what the bridge last said of its sessions and settings */
+let host: Extract<AppMessage, { t: 'host' }> = { t: 'host', working: 0, awake: false };
+let blocker: number | null = null;
+/** the computer is shutting down: nothing holds it back */
+let shuttingDown = false;
+
+type HostSettings = Partial<Pick<Preferences, 'language' | 'confirmQuit' | 'autoUpdate'>>;
+function readSettings(): HostSettings {
+  try { return JSON.parse(readFileSync(path.join(config.dataDir, 'settings.json'), 'utf8')) as HostSettings; } catch { return {}; }
+}
+const inEnglish = () => readSettings().language === 'en';
+
+function applyHost(told: typeof host) {
+  host = told;
+  if (told.awake && blocker === null) blocker = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!told.awake && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
+}
+
+/** Whether to quit although sessions work: asked once, never when the computer shuts down. */
+function agreesToQuit(): boolean {
+  if (!host.working || shuttingDown || readSettings().confirmQuit === false) return true;
+  const english = inEnglish(), many = host.working > 1;
+  const choice = dialog.showMessageBoxSync({
+    type: 'question', defaultId: 1, cancelId: 1, noLink: true,
+    message: english ? 'Quit Atrium?' : 'Quitter Atrium ?',
+    detail: english ? `${host.working} ${many ? 'sessions are' : 'session is'} still working and will be stopped. You can resume ${many ? 'them' : 'it'} later.`
+      : `${host.working} ${many ? 'sessions travaillent' : 'session travaille'} encore et ${many ? 'seront arrêtées' : 'sera arrêtée'}. Tu pourras ${many ? 'les' : 'la'} reprendre ensuite.`,
+    buttons: english ? ['Quit', 'Cancel'] : ['Quitter', 'Annuler'],
+  });
+  return choice === 0;
+}
 /** the new Open Space found, told to every bridge started */
 let update: AppUpdate | null = null;
 /** asked from the page: once the bridge has stopped, the app restarts on the new version */
@@ -135,11 +166,13 @@ function startBridge(environment: NodeJS.ProcessEnv): Promise<string> {
       else if (message.t === 'notify') showNotification(message.title, message.body, message.sessionId);
       else if (message.t === 'restart' && update?.state === 'ready') { installing = true; quitting = true; stopBridge(child); }
       else if (message.t === 'check') checkNow();
+      else if (message.t === 'host') applyHost(message);
       else if (message.t === 'seal' || message.t === 'open') void answerVault(child, message);
       else if (message.t === 'simulatorHost') runSimulatorHost(child, message.id, message.light, message.on);
     });
     child.once('exit', (code) => {
       bridge = null;
+      applyHost({ ...host, working: 0, awake: false });
       for (const light of [...simulatorHosts.keys()]) runSimulatorHost(child, 0, light, false);
       // the sessions are saved: Squirrel (Mac) or the silent NSIS installer (Windows) replaces the app and opens the new one
       if (installing) { electronUpdater.autoUpdater.quitAndInstall(true, true); return; }
@@ -382,8 +415,7 @@ function outOf(event: Electron.IpcMainInvokeEvent): [string, BrowserWindow] | un
 function offerImageMenu(contents: Electron.WebContents) {
   contents.on('context-menu', (_event, params) => {
     if (params.mediaType !== 'image' || !params.srcURL) return;
-    let english = false;
-    try { english = JSON.parse(readFileSync(path.join(config.dataDir, 'settings.json'), 'utf8')).language === 'en'; } catch { /* French by default */ }
+    const english = inEnglish();
     Menu.buildFromTemplate([
       { label: english ? 'Save Image As…' : 'Enregistrer l’image sous…', click: () => contents.downloadURL(params.srcURL) },
       { label: english ? 'Copy Image' : 'Copier l’image', click: () => contents.copyImageAt(params.x, params.y) },
@@ -432,8 +464,7 @@ function createWindowsTray() {
   tray.setToolTip('Atrium');
   tray.on('click', () => showWindow());
   tray.on('right-click', () => {
-    let english = false;
-    try { english = JSON.parse(readFileSync(path.join(config.dataDir, 'settings.json'), 'utf8')).language === 'en'; } catch { /* French by default */ }
+    const english = inEnglish();
     tray?.popUpContextMenu(Menu.buildFromTemplate([
       { label: english ? 'Open Atrium' : 'Ouvrir Atrium', click: () => showWindow() },
       { type: 'separator' },
@@ -461,7 +492,7 @@ function checkNow() {
 
 /**
  * Looks for a new Open Space at launch and every hour, and downloads it. It never restarts the app by itself, which
- * would cut every session: it installs when the user restarts from the settings, or when they quit the app.
+ * would cut every session, nor looks for one while the user turned that off: it installs when the user restarts from the settings, or when they quit the app.
  */
 function watchForUpdates() {
   if (!app.isPackaged) return;
@@ -475,7 +506,7 @@ function watchForUpdates() {
   });
   autoUpdater.on('update-downloaded', (info: { version: string }) => tell({ state: 'ready', version: info.version }));
   // an unsigned Mac build cannot be updated in place (Windows can): the error is only logged
-  const check = () => lookForUpdate().catch((error: unknown) => log(`  !  update: ${error instanceof Error ? error.message : error}`));
+  const check = async () => { if (readSettings().autoUpdate !== false) await lookForUpdate().catch((error: unknown) => log(`  !  update: ${error instanceof Error ? error.message : error}`)); };
   void check();
   setInterval(() => { if (update?.state !== 'ready') void check(); }, UPDATE_CHECK_MS);
 }
@@ -518,8 +549,9 @@ async function start() {
     }
     return current.isAlwaysOnTop();
   });
-  // the page is always dark: the title bar and the menus too
+  // the title bar and the menus go with the page
   nativeTheme.themeSource = 'dark';
+  powerMonitor.on('shutdown', () => { shuttingDown = true; });
   Menu.setApplicationMenu(process.platform === 'win32' ? null : Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : [{ label: 'Atrium', submenu: [{ role: 'quit' as const }] }]),
     { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
@@ -562,7 +594,7 @@ else {
   app.on('before-quit', (event) => {
     if (!bridge) { quitting = true; return; }
     event.preventDefault();
-    if (quitting) return;
+    if (quitting || !agreesToQuit()) return;
     quitting = true;
     stopBridge(bridge);
   });

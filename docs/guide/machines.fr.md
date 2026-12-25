@@ -242,7 +242,7 @@ Garde l'adresse pour toi tant qu'elle est valable : celui qui s'en sert en premi
 
 Dans une nouvelle session, un choix à côté du dossier propose **Cet ordinateur** ou la machine. Sur la machine, les dossiers, dossiers récents, conversations, branches, modèles, modes et agents proposés sont ceux de la machine.
 
-La machine a sa propre [limite de sessions actives](sessions.fr.md#la-limite-de-sessions-actives), 12 par défaut, et celles que tu lances depuis ton ordinateur y comptent. Elle se règle sur la machine : **Réglages > Nouvelles sessions > Sessions en vie** là où l'app est installée, sinon `OFFICE_MAX_LIVE` ([Les variables d'environnement](settings.fr.md)).
+La machine a sa propre [limite de sessions actives](sessions.fr.md#la-limite-de-sessions-actives), 12 par défaut, et celles que tu lances depuis ton ordinateur y comptent. Elle se règle sur la machine : **Réglages > Sessions > Sessions en vie** là où l'app est installée, sinon `OFFICE_MAX_LIVE` ([Les variables d'environnement](settings.fr.md)).
 
 Ses sessions sont dans ta liste avec un badge. Le fil, le terminal, le panneau Git (commit, push et pull requests, avec le GitHub de la machine), les fichiers, les branches et le navigateur des agents marchent comme d'habitude, sur la machine : les fichiers que tu joins y sont envoyés. Le navigateur demande Chrome ou Chromium sur la machine (sur Debian, `sudo apt-get install -y chromium` ; sur Ubuntu, prends [Google Chrome](https://www.google.com/chrome/), son `chromium` est un snap).
 
@@ -252,7 +252,7 @@ Ses sessions sont dans ta liste avec un badge. Le fil, le terminal, le panneau G
 
 ## Sur ton téléphone
 
-Un téléphone lié à **ton ordinateur** (pas à la machine) voit les sessions de la machine dans la même liste, avec leur badge. Il peut y faire ce qu'il peut faire sur les sessions de ton ordinateur, réglé dans **Réglages › Appareils › Ce que les téléphones peuvent faire**, et jamais plus que ce que ton ordinateur peut faire sur la machine. Ajouter une machine, ou lier un autre ordinateur au tien, se fait seulement sur l'ordinateur, même pour un téléphone avec l'accès complet.
+Un téléphone lié à **ton ordinateur** (pas à la machine) voit les sessions de la machine dans la même liste, avec leur badge. Il peut y faire ce qu'il peut faire sur les sessions de ton ordinateur, réglé dans **Réglages › Appareils › Droits des téléphones**, et jamais plus que ce que ton ordinateur peut faire sur la machine. Ajouter une machine, ou lier un autre ordinateur au tien, se fait seulement sur l'ordinateur, même pour un téléphone avec l'accès complet.
 
 Ses notifications nomment la machine. Elles n'ont pas de bouton **Autoriser** ni **Refuser** : ouvre l'app pour répondre. Les machines elles-mêmes se gèrent depuis ton ordinateur seulement.
 

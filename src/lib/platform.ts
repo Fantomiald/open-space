@@ -1,4 +1,6 @@
 export const IS_WINDOWS = typeof navigator !== 'undefined' && /Win/i.test(navigator.platform);
+/** The page runs in the desktop app (its window is Electron's), not in a browser. */
+export const IN_APP = typeof navigator !== 'undefined' && /Electron/.test(navigator.userAgent);
 export const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** The modifier shown for app shortcuts: Command on Apple platforms, Control elsewhere. */

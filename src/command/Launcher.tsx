@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BRANCH_PREFIX, workSlug } from '../../shared/worktrees.ts';
+import { workSlug } from '../../shared/worktrees.ts';
 import { providerCan, type Effort, type PermissionMode, type TuneChange, agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
 import { newSessionProvider } from '../../shared/providers.ts';
 import { useDefaultAccount } from './Accounts.tsx';
@@ -218,7 +218,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const branchWords = t.branches.launcher;
   // the branch it will get: with someone asked for, the name the server will give; else the work's part only
   const slug = workSlug(text);
-  const preview = `${BRANCH_PREFIX}…${slug ? `-${slug}` : ''}`;
+  const preview = `${preferences.branchPrefix}…${slug ? `-${slug}` : ''}`;
   const tidy = !resuming && !team && repo && repo.merged >= 3;
   const startLabel = team ? words.startPipeline : resuming ? words.resume : words.start;
   const pickConversation = (id: string) => {

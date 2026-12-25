@@ -57,7 +57,7 @@ const COMPUTER_SEES = {
   // the simulators run and are driven at this computer, with the builds and the logs of its apps
   simulator: 'deny', simulatorDevices: 'deny', simulatorElements: 'deny', simulatorSupport: 'deny', androidSupport: 'deny', simulatorApp: 'deny', simulatorSettings: 'deny', simulatorLog: 'deny', installedApps: 'deny', iosFolders: 'deny',
   tools: 'deny', mods: 'deny', modAnswer: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', notes: 'deny', note: 'deny', noteMatches: 'deny',
-  searchResults: 'deny', costs: 'deny', claudeUpdate: 'deny', appUpdate: 'deny', rootSuggestions: 'deny', setup: 'deny', forges: 'deny', terminals: 'deny',
+  searchResults: 'deny', costs: 'deny', claudeUpdate: 'deny', agentUpdate: 'deny', appUpdate: 'deny', rootSuggestions: 'deny', setup: 'deny', forges: 'deny', terminals: 'deny',
   absence: 'deny', crew: 'deny', agents: 'deny', machines: 'deny', machine: 'deny', machineCut: 'deny',
   // its places and what waits for one (titles of its runs): the limit is this computer's setting
   places: 'deny',

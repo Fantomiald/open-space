@@ -8,7 +8,7 @@ import { after, test } from 'node:test';
 import { projectFolder } from './conversations.ts';
 import {
   branchNotes, branchStatus, checkoutHome, checkOnBranch, commitWork, copyIncluded, createWorktree, deleteBranch, dropBranch, folderRepo, includedEntries, inUse, keptBranchOf,
-  landBranch, listBranches, moveConversation, parseWorktreeList, recreateWorktree, removeWorktree, setBranchNote,
+  isAbsorbed, landBranch, listBranches, moveConversation, parseWorktreeList, recreateWorktree, removeWorktree, setBranchNote,
 } from './worktrees.ts';
 
 const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'os-worktrees-')));
@@ -34,6 +34,32 @@ function repository(): string {
 }
 
 const commit = (cwd: string, file: string, text: string, message = `change ${file}`) => { write(path.join(cwd, file), text); sh(cwd, 'add', '.'); sh(cwd, 'commit', '-q', '-m', message); };
+
+test('a chosen prefix and folder: the worktree goes there, its branch is listed, hidden from the bases and may be deleted', async () => {
+  const root = repository();
+  const folder = path.join(scratch, `elsewhere-${count}`);
+  const made = await createWorktree({ mainRoot: root, name: 'Lina', about: 'apple pay', base: 'main', note: { name: 'Lina' }, prefix: 'feat/', folder });
+  assert.equal(made.branch, 'feat/apple-pay');
+  assert.equal(made.root, path.join(folder, path.basename(root), 'os-apple-pay'));
+  assert.deepEqual((await listBranches(root)).map(({ branch, claude, merged }) => ({ branch, claude, merged })), [{ branch: 'feat/apple-pay', claude: false, merged: true }]);
+  assert.deepEqual((await folderRepo(root))?.branches, ['main']);
+  await dropBranch(root, { branch: made.branch, folder: made.root }, 'main');
+  assert.equal(existsSync(made.root), false);
+  assert.equal(sh(root, 'branch', '--list', 'feat/*').trim(), '');
+});
+
+test('a branch squashed into its base has nothing left to bring; one with work of its own does', async () => {
+  const root = repository();
+  const made = await createWorktree({ mainRoot: root, name: 'Lina', about: 'squash', base: 'main', note: {} });
+  commit(made.root, 'one.ts', '1\n');
+  commit(made.root, 'two.ts', '2\n');
+  assert.equal(await isAbsorbed(root, 'main', made.branch), false);
+  sh(root, 'merge', '--squash', '-q', made.branch);
+  sh(root, 'commit', '-q', '-m', 'squashed');
+  commit(root, 'later.ts', '3\n');
+  assert.equal(await isAbsorbed(root, 'main', made.branch), true);
+  assert.equal(await isAbsorbed(root, 'gone', made.branch), false);
+});
 
 test('a worktree made by hand goes back to the same place in the main checkout; a main checkout, a plain folder, a submodule or a bare repository do not', () => {
   const root = repository();
@@ -84,7 +110,7 @@ test('a worktree is made in .claude/worktrees on its own branch, excluded from g
   assert.equal(again.branch, 'os/apple-pay-checkout-2');
   const exclude = readFileSync(path.join(root, '.git/info/exclude'), 'utf8');
   assert.equal(exclude.split('\n').filter((line) => line === '.claude/worktrees/').length, 1);
-  assert.deepEqual((await branchNotes(root)).get(made.branch), { name: 'Lina', base: 'main' });
+  assert.deepEqual((await branchNotes(root)).get(made.branch), { name: 'Lina', base: 'main', made: 'yes' });
 });
 
 test('what is copied: .env files and node_modules / Pods folders, or what .worktreeinclude names', async () => {
