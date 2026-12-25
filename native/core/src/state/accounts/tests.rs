@@ -845,6 +845,18 @@ fn keeps_the_programs_of_the_computer_and_where_each_update_is() {
     assert_eq!(state.accounts.setup().map(|found| (found.git.as_deref(), found.agents.len())), Some((Some("2.54.0"), 0)));
 }
 
+/// The server that comes back may not be the one that was updating: what it still does, it says once done.
+#[test]
+fn an_update_under_way_is_not_waited_for_once_the_server_is_another() {
+    let mut state = State::default();
+    heard(&mut state, json!({ "t": "claudeUpdate", "update": { "state": "checking" } }));
+    heard(&mut state, json!({ "t": "agentUpdate", "cli": "codex", "update": { "state": "checking" } }));
+    heard(&mut state, json!({ "t": "agentUpdate", "cli": "gemini", "update": { "state": "failed", "text": "no" } }));
+    heard(&mut state, json!({ "t": "hello", "sessions": [] }));
+    assert_eq!((state.accounts.claude_update(), state.accounts.agent_update("codex")), (None, None));
+    assert!(state.accounts.agent_update("gemini").is_some(), "what failed is still said");
+}
+
 #[test]
 fn takes_a_new_log_line_only_once_the_list_was_asked_for() {
     let mut state = State::default();

@@ -72,6 +72,15 @@ fn keep<T: PartialEq + Clone>(kept: &mut T, said: &T, change: Change, effects: &
 impl Accounts {
     pub fn hear(&mut self, message: &Message, effects: &mut Effects) {
         match message {
+            Message::Hello { .. } => {
+                // the server that was updating may be gone: one still at it says so once it is done
+                let under_way = |update: &ClaudeUpdate| *update == ClaudeUpdate::Checking;
+                let before = self.agent_updates.len();
+                self.agent_updates.retain(|_, update| !under_way(update));
+                if self.claude_update.take_if(|update| under_way(update)).is_some() || self.agent_updates.len() != before {
+                    effects.changed(Change::Claude);
+                }
+            }
             Message::Accounts { accounts } => keep(&mut self.accounts, accounts, Change::Accounts, effects),
             Message::ClaudeAccount { account } => keep(&mut self.claude, &Some(account.clone()), Change::Claude, effects),
             Message::ClaudeUpdate { update } => keep(&mut self.claude_update, &Some(update.clone()), Change::Claude, effects),
