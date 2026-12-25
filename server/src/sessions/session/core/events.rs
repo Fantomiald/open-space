@@ -10,7 +10,10 @@ use futures_util::future::join_all;
 use serde_json::json;
 use shared::accounts::cache::add_request;
 use shared::lists::activity::{cut, tail};
-use shared::types::{BackgroundTask, ChromePicture, ChromeView, Compacting, CheckStatus, ContextFill, ImageUpload, Num, OfficeEvent, OwnMessage, ResultCheck, ResultInfo, SentFile, SubagentInfo, UsageReport};
+use shared::types::{
+    BackgroundTask, CheckStatus, ChromePicture, ChromeView, Compacting, ContextFill, ImageUpload, Num, OfficeEvent, OwnMessage, ResultCheck, ResultInfo, SentFile, SubagentInfo,
+    UsageReport,
+};
 use tokio::task::spawn_local;
 
 use crate::base::json::{Json, Value};

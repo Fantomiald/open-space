@@ -152,7 +152,18 @@ pub fn asked_tools(hold_pushes: bool) -> Vec<&'static str> {
 /// Every session with Atrium's server is asked to say what it leaves pending at the end of a turn, and to link the pull
 /// requests it opens: never a permission prompt for that.
 pub fn session_tools() -> Vec<String> {
-    let tools = ["pull_request_points", "review_points", "set_pending", "show_result", "tag_session", "move_to_section", "list_section", "link_pull_request", "watch_pull_request", "unwatch_pull_request"];
+    let tools = [
+        "pull_request_points",
+        "review_points",
+        "set_pending",
+        "show_result",
+        "tag_session",
+        "move_to_section",
+        "list_section",
+        "link_pull_request",
+        "watch_pull_request",
+        "unwatch_pull_request",
+    ];
     let own = tools.iter().map(|tool| format!("mcp__{MCP_SERVER_NAME}__{tool}"));
     own.chain(["Bash(os-secret ask *)".to_owned(), "Bash(os-secret list)".to_owned()]).collect()
 }
@@ -470,7 +481,15 @@ mod tests {
     fn asks_before_a_push_while_one_is_held() {
         let asked = |options| settings_of(&build_claude_args(&options))["permissions"]["ask"].clone();
         let held = asked(LaunchOptions { hold_pushes: true, ..base() });
-        for rule in ["mcp__open-space__switch_browser", "Bash(git push)", "Bash(git push *)", "Bash(git -C * push *)", "Bash(gh pr merge *)", "Bash(gh pr comment *)", "Bash(gh pr review *)"] {
+        for rule in [
+            "mcp__open-space__switch_browser",
+            "Bash(git push)",
+            "Bash(git push *)",
+            "Bash(git -C * push *)",
+            "Bash(gh pr merge *)",
+            "Bash(gh pr comment *)",
+            "Bash(gh pr review *)",
+        ] {
             assert!(held.as_array().unwrap().iter().any(|each| each == rule), "{rule}: {held}");
         }
         let free = asked(LaunchOptions { open_space_mcp: Some("{}".into()), ..base() });
