@@ -3,7 +3,8 @@
 // do in devices.test.ts.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
@@ -72,9 +73,10 @@ const SAVED = 'made-up-saved-key-value-0987654321';
 test('it reaches no address until a bot is added, then Telegram alone, and no key is said on the way', LIMIT, async (t) => {
   const proxy = await recorder(t);
   const folder = mkdtempSync(path.join(tmpdir(), 'atrium-errors-'));
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
   const errors = path.join(folder, 'stderr.txt');
   const server = await start(t, { env: { ...proxy.env, CLAUDE_BIN: SPY }, command: keptErrors(errors) });
+  // after the server's own end, which holds the file: these run in order
+  t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const page = await server.connect();
   // what a first visit to the window asks: none of it leaves the computer
   await session(server, page);

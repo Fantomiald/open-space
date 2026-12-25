@@ -2,7 +2,8 @@
 // same tests judge any server. ATRIUM_SERVER_CMD: the command to run instead of the program `npm run contract` builds.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -157,7 +158,8 @@ export async function start(t: Pick<TestContext, 'after'>, { command = COMMAND, 
   t.after(async () => {
     for (const page of pages) page.close();
     if (child) await here.stop(child);
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    // not rmSync, which tries again no refusal of Windows for a folder still held
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   /** Starts the command and gives the link it prints once it listens. */

@@ -19,6 +19,17 @@ test('volatile values are replaced before a comparison, each id by the same name
   });
 });
 
+// Windows removes no folder a program is still in, and one that was stopped may stay there a moment
+test('the folder of a server is removed though a program is in it for a moment more', { timeout: 60_000 }, async (t) => {
+  let cleanUp: unknown;
+  const server = await start({ after: (done) => { cleanUp = done; } });
+  const late = spawn(process.execPath, ['-e', "console.log('in'); setTimeout(() => {}, 2000)"], { cwd: server.root, stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => { late.kill(); });
+  await once(late.stdout, 'data');
+  await (cleanUp as () => Promise<void>)();
+  assert.equal(existsSync(server.root), false, `${server.root} is still there`);
+});
+
 // Windows has no signals to send
 test('Ctrl+C leaves no server, no agent and no folder', { timeout: 90_000, skip: process.platform === 'win32' }, async (t) => {
   const script = `
