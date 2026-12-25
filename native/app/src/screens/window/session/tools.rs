@@ -154,7 +154,7 @@ pub(super) fn git(app: &Atrium, id: &str, looks: Looks) -> Option<El> {
     let on = app.state.desk.ui().panel(id) == PanelView::Changes;
     let said = if on { words.git_close.to_owned() } else { (words.git_open)(files as f64, added as f64, removed as f64) };
     let count = |sign: &str, count: u64, ink: Color| digits(text(format!("{sign}{count}")).font(sizes::LABEL).color(ink)).a11y_hidden();
-    let mut body = head_button(format!("git-{id}"), on, looks, theme);
+    let mut body = head_button(format!("head-git-{id}"), on, looks, theme);
     if !looks.tight || looks.under {
         body = body.child(mark(icons::branch(), on, theme));
     }

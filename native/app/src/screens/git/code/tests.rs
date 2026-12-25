@@ -805,7 +805,7 @@ fn the_file_takes_the_place_of_the_conversation_and_gives_it_back_where_it_was()
     let events: Vec<Value> = (1..=80).map(|i| json!({ "seq": i, "at": i, "ev": { "k": "say", "who": "chef", "text": format!("## Part {i}\n\n- one\n- two") } })).collect();
     said(&mut window, json!({ "t": "log", "sessionId": "a", "events": events }));
     said(&mut window, state("a", &[billing()]));
-    window.rt.click("tabs-a-changes");
+    window.rt.click("head-git-a");
     (0..4).for_each(|_| window.frame());
     let [x, y, w, h] = window.rt.presented("conversation").expect("the conversation").0;
     window.rt.set_wheel_glide(false);

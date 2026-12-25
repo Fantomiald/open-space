@@ -415,21 +415,21 @@ fn file(path: &str, mine: bool, added: u64, removed: u64) -> Value {
 #[test]
 fn the_button_of_git_says_what_the_session_changed_and_opens_its_panel() {
     let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
-    assert!(!desk.there("git-a"), "nothing changed");
+    assert!(!desk.there("head-git-a"), "nothing changed");
     desk.hears(changes("a"));
     assert!(desk.named("button").contains(&(t().focus.git_open)(1.0, 1402.0, 5.0)), "{:?}", desk.named("button"));
     assert_eq!(desk.view("a"), PanelView::Thread, "the panel never opens by itself");
-    desk.press("git-a");
+    desk.press("head-git-a");
     assert_eq!(desk.view("a"), PanelView::Changes);
     assert!(desk.named("button").contains(&t().focus.git_close.to_owned()));
-    desk.press("git-a");
+    desk.press("head-git-a");
     assert!(!desk.there("work-a"));
     // once its repositories are known, what it changed itself in them
     let repo = |files: Value| json!({ "t": "git", "sessionId": "a", "state": { "repos": [{ "root": "/w", "name": "w", "files": files }] } });
     desk.hears(repo(json!([file("a.ts", true, 3, 1), file("b.ts", false, 50, 50), file("c.ts", true, 4, 0)])));
     assert!(desk.named("button").contains(&(t().focus.git_open)(2.0, 7.0, 1.0)));
     desk.hears(repo(json!([file("b.ts", false, 50, 50)])));
-    assert!(!desk.there("git-a"));
+    assert!(!desk.there("head-git-a"));
 }
 
 #[test]
@@ -530,7 +530,7 @@ fn the_head_keeps_its_name_and_its_buttons_however_narrow() {
         desk.hears(changes("a"));
         let head = desk.rect("head-a");
         assert_eq!(desk.there("tags-a-add"), width != 400.0, "{width}: the tags, and the button that adds one, while there is room");
-        for key in ["name-a", "agents-a", "git-a", "tools-a", "more-a-trigger", "close-a", "chip-a-keys"] {
+        for key in ["name-a", "agents-a", "head-git-a", "tools-a", "more-a-trigger", "close-a", "chip-a-keys"] {
             let [x, y, w, h] = desk.rect(key);
             assert!(
                 w > 10.0 && x >= head[0] && x + w <= head[0] + head[2] + 0.5 && y >= head[1] && y + h <= head[1] + head[3] + 0.5,
@@ -547,7 +547,7 @@ fn a_cut_leaves_the_tools_as_they_were_and_a_session_gone_takes_its_list_with_it
     let mut desk = Desk::with(WIDE, &[session("a", json!({}))]);
     desk.hears(changes("a"));
     desk.tool("a", "files");
-    desk.press("git-a");
+    desk.press("head-git-a");
     desk.press("tools-a");
     desk.rt.update(|app, tx| app.hear(News::Gone, tx));
     desk.draw();
