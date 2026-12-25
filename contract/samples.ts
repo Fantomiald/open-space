@@ -746,7 +746,7 @@ const gitState: Full<GitState> = {
     operation: 'cherry-pick', files: [gitFile], more: 0, commits: [{ sha: commit, subject: 'Fix the button', author: 'Sam', at, pushed: false }], reviewed: 'fixed',
     flight: { options: pilotOptions, step: 'review', attempts: 1, costUsd: 0.5, stopped: 'budget', problem: 'Too long.' }, options: pilotOptions,
   }],
-  outside: ['/tmp/a.txt'], points: [point], reviewing: false, fixing: true,
+  outside: ['/home/sam/notes/a.txt'], points: [point], reviewing: false, fixing: true,
 };
 const bareGitState: Bare<GitState> = {
   repos: [{ root: cwd, name: 'app', branch: null, base: null, onBase: true, behind: 0, unpushed: 0, published: false, files: [bareGitFile], more: 2, commits: [] }],
