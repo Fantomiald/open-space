@@ -587,3 +587,35 @@ async fn says_it_is_off_once_it_left_adbs_list_for_good_not_when_adb_starts_agai
     })
     .await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn is_followed_while_someone_watches_it_by_pictures_too_and_no_longer_once_cut_off() {
+    local(async {
+        let made = setup(Setup::default()).await;
+        made.emulators.start("s1", PIXEL).await.unwrap();
+        let looked = || {
+            made.world.asked.borrow_mut().clear();
+            async {
+                made.emulators.watch_all().await;
+                made.world.asked.borrow().iter().any(|each| each.contains("wm size"))
+            }
+        };
+        let (_, _, mut pictures) = made.emulators.watch("s1").await.unwrap().unwrap();
+        assert!(pictures.next().await.unwrap().starts_with(b"--frame\r\nContent-Type: image/png\r\n"));
+        assert!(looked().await, "a screen watched by pictures is followed");
+        drop(pictures);
+        assert!(!looked().await);
+        let (near, _far) = tokio::io::duplex(1 << 16);
+        let socket = WebSocketStream::from_raw_socket(near, Role::Server, None).await;
+        let emulators = made.emulators.clone();
+        let watching = spawn_local(async move { emulators.stream("s1", socket, Quality::Sharp).await });
+        until(|| made.world.recorders.borrow().len() == 1).await;
+        assert!(looked().await);
+        // a phone unlinked: its stream is dropped where it stands
+        watching.abort();
+        let _ = watching.await;
+        assert!(!looked().await, "nobody watches any more");
+        made.emulators.stop("s1").await;
+    })
+    .await;
+}

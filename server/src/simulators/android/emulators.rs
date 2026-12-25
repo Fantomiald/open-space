@@ -250,6 +250,22 @@ struct Filming {
     over: RefCell<Option<Over>>,
 }
 
+/// Someone watches a screen, for as long as this lives: a stream cut off is dropped where it stands.
+struct Viewer(Rc<Cell<usize>>);
+
+impl Viewer {
+    fn of(live: &Live) -> Self {
+        live.viewers.set(live.viewers.get() + 1);
+        Self(live.viewers.clone())
+    }
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() - 1);
+    }
+}
+
 struct Wheel {
     at: (f64, f64),
     rest: AbortHandle,
@@ -274,7 +290,7 @@ struct Live {
     gone: watch::Sender<bool>,
     /// counts the turns of the screen, at which the videos start again: their size is given once
     turned: watch::Sender<u64>,
-    viewers: Cell<usize>,
+    viewers: Rc<Cell<usize>>,
     /// one thing at a time in a device, in the order asked
     queue: mpsc::UnboundedSender<Job>,
     acting: RefCell<Option<AbortHandle>>,
@@ -662,7 +678,7 @@ impl Emulators {
             control: RefCell::default(),
             gone: watch::Sender::new(false),
             turned: watch::Sender::new(0),
-            viewers: Cell::default(),
+            viewers: Rc::default(),
             queue,
             acting: RefCell::default(),
             film: RefCell::default(),
@@ -948,7 +964,7 @@ impl Emulators {
         let light = quality == Quality::Light;
         let (mut gone, mut turned) = (live.gone.subscribe(), live.turned.subscribe());
         let (mut to_page, mut from_page) = socket.split();
-        live.viewers.set(live.viewers.get() + 1);
+        let watching = Viewer::of(&live);
         let mut late = Lateness::default();
         let mut too_late = false;
         let watched = async {
@@ -993,7 +1009,7 @@ impl Emulators {
             _ = gone.wait_for(|gone| *gone) => {}
             _ = turned.changed() => {}
         }
-        live.viewers.set(live.viewers.get() - 1);
+        drop(watching);
         let frame = too_late.then(|| CloseFrame { code: CloseCode::from(TOO_LATE_CODE), reason: "".into() });
         // a page that takes nothing any more is not waited for
         let _ = tokio::time::timeout(PICTURE, to_page.send(Message::Close(frame))).await;
@@ -1006,13 +1022,14 @@ impl Emulators {
         let mut gone = live.gone.subscribe();
         let left = async move { drop(gone.wait_for(|gone| *gone).await) }.boxed_local();
         let emulators = self.rc();
-        let pictures = futures_util::stream::unfold((emulators, live, Vec::new()), async |(emulators, live, before)| {
+        let watching = Viewer::of(&live);
+        let pictures = futures_util::stream::unfold((emulators, live, watching, Vec::new()), async |(emulators, live, watching, before)| {
             loop {
                 let picture = emulators.picture(&live).await.ok()?;
                 if picture != before {
                     let head = format!("--frame\r\nContent-Type: image/png\r\nContent-Length: {}\r\n\r\n", picture.len());
                     let piece = Bytes::from([head.as_bytes(), &picture, b"\r\n"].concat());
-                    return Some((piece, (emulators, live, picture)));
+                    return Some((piece, (emulators, live, watching, picture)));
                 }
                 sleep(PICTURE).await;
             }
