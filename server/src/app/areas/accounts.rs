@@ -15,12 +15,11 @@ use shared::accounts::providers::{account_relay, added_agent, is_built_in};
 use shared::lists::list_sections::{keep_open_sessions, rename_tag_sections};
 use shared::lists::tags::renamed_saved_tags;
 use shared::types::{
-    AgentProgram, AccountInfo, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret, SecretEntry, WorkerCli, WorkerDetails,
-    WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
+    AccountInfo, AgentProgram, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret, SecretEntry, WorkerCli,
+    WorkerDetails, WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
 };
 
 use super::{Area, Asker};
-use crate::agents::tasks::updates::{agent_file, agent_program, update_agent as run_update_agent};
 use crate::agents::acp::agent::{ClientInfo, SignIn};
 use crate::agents::acp::types::WorkerDriver;
 use crate::agents::session::added::{find_added_agent, find_catalog};
@@ -31,6 +30,7 @@ use crate::agents::specs::labels::set_added_agents;
 use crate::agents::specs::worker_models::{ModelMemory, OptionMemory};
 use crate::agents::tasks::registry::{HostInfo, SavedImage, WorkerHost, Workers, WorkersDeps};
 use crate::agents::tasks::run::{AcpDriverOptions, codex_acp_script, create_acp_driver, find_agents, find_node, sign_in_state};
+use crate::agents::tasks::updates::{agent_file, agent_program, update_agent as run_update_agent};
 use crate::agents::tasks::worker_details::compose_worker_details;
 use crate::app::App;
 use crate::app::hub::{Hub, Page};
@@ -936,6 +936,13 @@ impl Accounts {
             }
             changes.forges = Some(merged);
         }
+        // the lid's setting waits for the user's password; turning it off removes what it installed
+        let lid_before = self.hub.settings.borrow().preferences.lid_awake;
+        let lid_asked = changes.lid_awake == Some(true) && !lid_before;
+        if lid_asked {
+            changes.lid_awake = None;
+        }
+        let lid_dropped = changes.lid_awake == Some(false) && lid_before;
         let refresh = changes.agents.is_some();
         self.hub.settings.borrow_mut().update(changes, None).map_err(|error| error.to_string())?;
         if refresh {
@@ -944,6 +951,13 @@ impl Accounts {
         }
         self.preferences_changed();
         let Some(app) = self.hub.app() else { return Ok(()) };
+        app.power.tell();
+        if lid_asked {
+            app.power.allow_lid();
+        }
+        if lid_dropped {
+            app.power.forget_lid();
+        }
         if self.default_account() != default_before
             && let Some(quota) = app.sessions.manager.quota()
         {
@@ -1446,6 +1460,11 @@ impl Area for Accounts {
                         self.apply_preferences(PartialPreferences { default_account: Some(String::new()), ..PartialPreferences::default() }).await?;
                     }
                     let relay = account_relay(&id);
+                    let off = self.hub.settings.borrow().preferences.relays_off.clone().unwrap_or_default();
+                    if off.contains(&relay) {
+                        let off = off.into_iter().filter(|each| *each != relay).collect();
+                        self.apply_preferences(PartialPreferences { relays_off: Some(off), ..PartialPreferences::default() }).await?;
+                    }
                     if order.contains(&relay) {
                         order.retain(|each| *each != relay);
                         self.apply_preferences(PartialPreferences { provider_fallback_order: Some(order), ..PartialPreferences::default() }).await?;
@@ -1936,6 +1955,25 @@ mod tests {
                 let preferences = app.hub.settings.borrow().preferences.clone();
                 assert_eq!(preferences.saved_tags[0].name, "new");
                 assert_eq!(preferences.list_sections.unwrap().sections[0].name, "new");
+            })
+            .await;
+    }
+
+    /// the folder chosen for the worktrees is one the sessions may run in, until another is chosen
+    #[tokio::test]
+    async fn the_worktrees_folder_is_a_root_of_its_own() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let chosen = folder.path().join("trees");
+                let own = app.hub.config().own_roots.len();
+                let change = |folder: String| PartialPreferences { worktrees_folder: Some(folder), ..PartialPreferences::default() };
+                app.accounts.apply_preferences(change(chosen.to_string_lossy().into_owned())).await.unwrap();
+                let roots = app.hub.config().own_roots.clone();
+                assert_eq!(roots.last(), Some(&crate::files::guard::paths::real_path(&chosen).unwrap()));
+                app.accounts.apply_preferences(change(String::new())).await.unwrap();
+                assert_eq!(app.hub.config().own_roots.len(), own);
             })
             .await;
     }

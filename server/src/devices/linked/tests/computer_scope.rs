@@ -15,8 +15,8 @@ fn sends() -> Vec<(&'static str, bool)> {
     let allowed = "log presence seen create directories folderInfo conversations send answer reply secrets interrupt unqueue sendNow resumeNow limitAnswer \
         switchProvider aside asideClose stopTask stopWorker dismissPending dismissSuggestedTag pullRequest forgetSecrets rename tags tune rest wake close forget duplicate changes branch branches \
         cleanBranches listFolder readFile writeFile fileAction findPaths shell stopShell terminalOpen terminalAttach terminalDetach terminalInput \
-        terminalResize terminalClose browser browserInput inspect unlinkMe";
-    // the machine's own screen, its devices, keys, accounts, settings, automations, mods, notes, logs, updates, search and costs
+        terminalResize terminalClose browser browserInput inspect unlinkMe unread fork previewRewind rewind undoRewind retry showVersion git gitFiles gitAct pr prFiles prAct";
+    // the machine's own screen, its devices and apps, its Tools page, keys, accounts, settings, automations, mods, notes, logs, updates, search and costs
     let refused = "pushSubscribe pushUnsubscribe apnsRegister apnsUnregister apnsActivity preferences onboard suggestRoots forges checkSetup \
         testNotification renameTag accountsBrowser getLogs stopLogs clearLogs updateClaude updateAgent claudeLogin addAccount \
         renameAccount accountLogin confirmAccount accountColor addApiAccount updateApiAccount removeAccount sessionAccount claudeLogout restartOutdated \
@@ -26,66 +26,10 @@ fn sends() -> Vec<(&'static str, bool)> {
         stopTeamRun haltTeamRun continueTeamRun teamAccount forgetTeamRun renameTeamRun tagTeamRun teamSecrets reopenTeamRun relaunchTeamMember teamSay \
         saveKey replaceKey deleteKey saveMessenger deleteMessenger testMessenger relinkMessenger agentRoles externalMcp search costs deviceOffer \
         accessRetry deviceOfferCancel deviceDecide deviceRename deviceRevoke deviceRevokeAll machineLink machineLinkCancel machineRename machineRemove \
-        machineRetry computer computerAnswer computerStop";
+        machineRetry computer computerAnswer computerStop computerForget tools addTool addServer removeServer connection nameConnection serverLogin serverLoginCancel serverLogout installMod \
+        updateMod connectMod disconnectMod modCall linkTriggerKeys simulator simulatorInput simulatorApp simulatorSettings";
     let decided = |list: &'static str, may: bool| list.split_whitespace().map(move |kind| (kind, may));
     decided(allowed, true).chain(decided(refused, false)).collect()
-}
-
-/// What main added that `contract/samples` does not hold yet, each with its verdict.
-fn added() -> Vec<(Value, bool)> {
-    let allowed = [
-        json!({ "t": "unread", "sessionId": "s1" }),
-        json!({ "t": "fork", "sessionId": "s1", "before": 2 }),
-        json!({ "t": "previewRewind", "sessionId": "s1", "before": 2 }),
-        json!({ "t": "rewind", "sessionId": "s1", "before": 2, "files": true }),
-        json!({ "t": "undoRewind", "sessionId": "s1" }),
-        json!({ "t": "retry", "sessionId": "s1" }),
-        json!({ "t": "showVersion", "sessionId": "s1", "version": 0 }),
-        json!({ "t": "git", "sessionId": "s1" }),
-        json!({ "t": "gitFiles", "sessionId": "s1", "root": "/w", "range": { "kind": "branch" } }),
-        json!({ "t": "gitAct", "sessionId": "s1", "id": "a1", "action": { "kind": "review" } }),
-        json!({ "t": "pr", "sessionId": "s1", "url": "https://github.com/acme/app/pull/1" }),
-        json!({ "t": "prFiles", "sessionId": "s1", "url": "https://github.com/acme/app/pull/1" }),
-        json!({ "t": "prAct", "sessionId": "s1", "url": "https://github.com/acme/app/pull/1", "id": "a1", "action": { "kind": "triage" } }),
-    ];
-    // the apps of this Mac, its Tools page and their accounts, its mods, its triggers’ keys and its simulators
-    let refused = [
-        json!({ "t": "computerForget", "bundleId": "com.apple.Notes" }),
-        json!({ "t": "tools" }),
-        json!({ "t": "addTool", "tool": "linear" }),
-        json!({ "t": "addServer", "name": "mine", "url": "https://mcp.example.com" }),
-        json!({ "t": "removeServer", "name": "linear" }),
-        json!({ "t": "connection", "id": "0123456789abcdef", "do": "login" }),
-        json!({ "t": "nameConnection", "id": "0123456789abcdef", "label": "Work" }),
-        json!({ "t": "serverLogin", "name": "linear", "account": "" }),
-        json!({ "t": "serverLoginCancel", "name": "linear", "account": "" }),
-        json!({ "t": "serverLogout", "name": "linear", "account": "" }),
-        json!({ "t": "installMod", "entry": "kanban" }),
-        json!({ "t": "updateMod", "id": "jira" }),
-        json!({ "t": "connectMod", "id": "github", "connection": "gh" }),
-        json!({ "t": "disconnectMod", "id": "jira" }),
-        json!({ "t": "modCall", "id": "jira", "call": "a-1", "operation": "issues", "args": {} }),
-        json!({ "t": "linkTriggerKeys", "id": "abcdef1234", "keys": ["a1-b2"] }),
-        json!({ "t": "simulator", "sessionId": "s1", "action": { "kind": "home" } }),
-        json!({ "t": "simulatorInput", "sessionId": "s1", "input": { "kind": "key", "key": "Tab" } }),
-        json!({ "t": "simulatorApp", "sessionId": "s1", "action": { "kind": "launch" } }),
-        json!({ "t": "simulatorSettings", "sessionId": "s1", "action": { "kind": "read" } }),
-    ];
-    allowed.into_iter().map(|message| (message, true)).chain(refused.into_iter().map(|message| (message, false))).collect()
-}
-
-/// takes of what main added going back in a session and its Git and pull request panels, nothing of this computer's own
-#[test]
-fn takes_of_what_main_added_its_sessions_only() {
-    for (message, allowed) in added() {
-        assert_eq!(may(message.clone()), allowed, "{message}");
-        // nor for a session of a machine of this one
-        let mut elsewhere = message;
-        if elsewhere.get("sessionId").is_some() {
-            elsewhere["sessionId"] = json!(SESSION);
-            assert!(!may(elsewhere.clone()), "{elsewhere}");
-        }
-    }
 }
 
 fn may(message: Value) -> bool {
@@ -112,7 +56,6 @@ fn says_so_in_its_scope() {
     let mut told = scope.messages.clone();
     told.sort();
     let mut allowed: Vec<String> = sends().into_iter().filter(|(_, may)| *may).map(|(kind, _)| kind.to_owned()).collect();
-    allowed.extend(added().into_iter().filter(|(_, may)| *may).map(|(message, _)| message["t"].as_str().unwrap().to_owned()));
     allowed.sort_unstable();
     assert_eq!(told, allowed);
     assert!(scope.preferences.is_empty());
@@ -168,11 +111,12 @@ fn answers_the_limit_never_with_an_account() {
 /// Every message the server sends, decided for a linked computer: as is, without what it may not have, or never.
 fn sees() -> Vec<(&'static str, &'static str)> {
     let send = "session forgotten ev aside partial log commands folderCommands models directories folderInfo trustNeeded quota branches changes paths \
-        conversations workerStatus limitQuestions toast browser folder file inspection took terminalTabs terminalOpened terminalOutput";
+        conversations workerStatus limitQuestions toast browser folder file inspection took terminalTabs terminalOpened terminalOutput rewindPreview git gitStale gitFiles gitDone pr prFiles";
     let redact = "hello claude preferences";
     let deny = "absence deviceScope push rootSuggestions setup forges terminals crew agents claudeUpdate agentUpdate claudeAccount accounts appUpdate notes note \
         noteMatches automata automatonLog automatonEvents triggers teams teamError keys triggerError agentRoles searchResults costs mods modCreated \
-        modEnv modStore logs logEntry devices machines machine places computer computerApps";
+        modEnv modStore logs logEntry devices machines machine machineCut places computer computerApps modAnswer tools simulator simulatorDevices simulatorElements simulatorSupport \
+        androidSupport simulatorApp simulatorSettings simulatorLog installedApps iosFolders";
     [(send, "send"), (redact, "redact"), (deny, "deny")].into_iter().flat_map(|(list, decision)| list.split_whitespace().map(move |kind| (kind, decision))).collect()
 }
 

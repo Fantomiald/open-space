@@ -17,8 +17,8 @@ use shared::accounts::providers::{BUILT_IN_CLIS, IMAGE_AGENTS, is_added_cli, is_
 use shared::accounts::tools::{NO_CONNECTION, is_connection_id, is_logo_picture, is_server_name};
 use shared::automation::automata::is_automata_folder;
 use shared::automation::triggers::hooks_address_of;
-use shared::lists::custom_style::{is_style_id, parse_saved_styles, parse_style_overrides};
 use shared::lists::app_preferences::{DEFAULT_BRANCH_PREFIX, parse_app_preferences};
+use shared::lists::custom_style::{is_style_id, parse_saved_styles, parse_style_overrides};
 use shared::lists::dashboards::parse_dashboards;
 use shared::lists::i18n::is_language;
 use shared::lists::journal::is_note_name;
@@ -26,21 +26,21 @@ use shared::lists::list_sections::parse_list_sections;
 use shared::lists::paths::{expand_home_path, is_full_path};
 use shared::lists::rail::{parse_rail_hidden, parse_rail_shortcuts};
 use shared::lists::shortcuts::parse_shortcuts;
-use shared::lists::worktrees::is_inside;
 use shared::lists::tag_rules::parse_tag_rules;
 use shared::lists::tags::{TAG_FALLBACKS, parse_saved_tags};
+use shared::lists::worktrees::is_inside;
 
 use super::accounts::is_account_id;
 use crate::base::config::resolve;
 use crate::base::json::{self, Json};
 use crate::base::stored_file::{read_stored_json, write_whole};
 use crate::base::text;
-use shared::types::{GitModel, SendKey, ThreadSize, ThreadWidth};
 use shared::types::{
     AccountsBrowser, AddedAgent, CacheCostStyle, CacheTtlChoice, Effort, GitStyle, HiddenServers, ImageAgentChoice, IsolateMode, Language, MergeMethod, ModSort, Num, OrEmpty,
     PartialPreferences, PermissionMode, Preferences, PushDetail, Record, Secret, SessionLayout, TagFallback, TerminalKind, TerminalMode, ThreadFont, TimeFormat, ToolUses,
     WindowStyle,
 };
+use shared::types::{GitModel, SendKey, ThreadSize, ThreadWidth};
 
 pub const MAX_AGENT_NOTE: usize = 600;
 pub const MAX_TAG_RULE: usize = 300;
@@ -754,7 +754,10 @@ mod tests {
             ),
             (json!({ "providerFallbackOrder": "codex" }), json!({})),
             (json!({ "relaysOff": ["account:second", "codex", "codex", "account:", 3] }), json!({ "relaysOff": ["account:second", "codex"] })),
-            (json!({ "worktreesFolder": "~/trees", "projectScripts": { "~/code/app": { "setup": "make" } } }), json!({ "worktreesFolder": full(&format!("{HOME}/trees")), "projectScripts": { full(&format!("{HOME}/code/app")): { "setup": "make", "archive": "" } } })),
+            (
+                json!({ "worktreesFolder": "~/trees", "projectScripts": { "~/code/app": { "setup": "make" } } }),
+                json!({ "worktreesFolder": full(&format!("{HOME}/trees")), "projectScripts": { full(&format!("{HOME}/code/app")): { "setup": "make", "archive": "" } } }),
+            ),
             (json!({ "worktreesFolder": Path::new(HOME).parent().unwrap().to_string_lossy() }), json!({})),
         ] {
             assert_eq!(parsed(raw), kept);

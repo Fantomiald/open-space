@@ -2,10 +2,11 @@
 
 use std::cell::{Cell, RefCell};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 
 use shared::accounts::app::DEFAULT_MAX_LIVE;
+use shared::lists::app_preferences::wants_news;
 use shared::lists::redact::{Redactor, mask_known};
 use shared::types::{AppUpdate, AttentionKind, ClaudeDefaults, ClaudeInfo, LogEntry, LogLevel, LogSource, OwnMessage, ServerMessage, SessionInfo, ToastKind};
 
@@ -17,6 +18,7 @@ use crate::claude::asides::{AsideRunner, ResultWriter, Tagger, Titler, create_as
 use crate::claude::process::{CatalogProbe, ClaudeBinary, ProcessFactory, create_catalog_probe, create_process_factory};
 use crate::devices::linked::computer_scope::{Caller, To, fan_out, shown_to};
 use crate::devices::push::notifier::{notify, notify_text, tell_desk};
+use crate::files::guard::paths::real_path;
 use crate::keys::app_port::AppPort;
 use crate::settings::agents::Agents;
 use crate::settings::crew::Crew;
@@ -105,6 +107,8 @@ pub struct Hub {
     /// who may call (Host, Origin, cookie), with the secret the keys of the addresses come from
     pub policy: Rc<RefCell<AccessPolicy>>,
     config: RefCell<Rc<Config>>,
+    /// Atrium's own folders as the server started with them (the mods)
+    own_roots: Vec<PathBuf>,
     pub settings: RefCell<Settings>,
     pub crew: RefCell<Crew>,
     pub agents: RefCell<Agents>,
@@ -170,6 +174,7 @@ impl Hub {
             dev: started.dev,
             boot: crate::agents::specs::limit_question::random_id(),
             policy: Rc::new(RefCell::new(started.policy)),
+            own_roots: started.config.own_roots.clone(),
             config: RefCell::new(Rc::new(started.config)),
             settings: RefCell::new(started.settings),
             crew: RefCell::new(started.crew),
@@ -203,6 +208,15 @@ impl Hub {
         let settings = self.settings.borrow();
         if !config.roots_locked {
             config.roots = settings.preferences.roots.iter().map(PathBuf::from).filter(|root| root.exists()).collect();
+        }
+        // the mods' folder, and the one the user chose for the worktrees: sessions run there too
+        config.own_roots.clone_from(&self.own_roots);
+        let worktrees = &settings.preferences.worktrees_folder;
+        if !worktrees.is_empty() {
+            match std::fs::create_dir_all(worktrees).and_then(|()| real_path(Path::new(worktrees))) {
+                Ok(folder) => config.own_roots.push(folder),
+                Err(error) => eprintln!("Atrium: cannot use the worktrees' folder {worktrees}: {error}"),
+            }
         }
         if !config.max_live_locked {
             config.max_live = settings.preferences.max_live.as_ref().map_or(DEFAULT_MAX_LIVE.into(), |max| max.0 as u64);
@@ -339,6 +353,13 @@ impl Hub {
     // ── the user ──
     /// A session starts to wait for the user: the desktop when no page is in front, and the phones.
     pub fn tell_attention(&self, kind: AttentionKind, session: &SessionInfo) {
+        let wanted = {
+            let preferences = &self.settings.borrow().preferences;
+            wants_news(kind.clone(), preferences.notify_asks, preferences.notify_done, preferences.notify_errors)
+        };
+        if !wanted {
+            return;
+        }
         if self.settings.borrow().notifications() && !self.page_in_front() {
             let log = self.log_later();
             notify(self.app_port.as_deref(), &self.env, session, &kind, log);

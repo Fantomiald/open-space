@@ -49,7 +49,11 @@ fn text(value: &Value, max: usize) -> String {
 
 fn project_scripts(raw: &Value) -> Option<Record<ProjectScripts>> {
     let kept = raw.as_object()?.iter().filter(|(root, scripts)| scripts.is_object() && is_full_path(root) && js::len(root) <= MAX_FOLDER);
-    Some(kept.take(MAX_PROJECT_SCRIPTS).map(|(root, scripts)| (root.clone(), ProjectScripts { setup: text(&scripts["setup"], MAX_SCRIPT), archive: text(&scripts["archive"], MAX_SCRIPT) })).collect())
+    Some(
+        kept.take(MAX_PROJECT_SCRIPTS)
+            .map(|(root, scripts)| (root.clone(), ProjectScripts { setup: text(&scripts["setup"], MAX_SCRIPT), archive: text(&scripts["archive"], MAX_SCRIPT) }))
+            .collect(),
+    )
 }
 
 fn snippets(raw: &Value) -> Option<Vec<Snippet>> {
@@ -141,7 +145,8 @@ mod tests {
     fn keeps_scripts_by_full_path_and_prompts_by_id_once_each() {
         let scripts = json!({ "projectScripts": { "/code/a": { "setup": "npm ci" }, "relative": { "setup": "x" }, "/code/b": "x" } });
         assert_eq!(parsed(scripts), json!({ "projectScripts": { "/code/a": { "setup": "npm ci", "archive": "" } } }));
-        let snippets = json!({ "snippets": [{ "id": "abcd", "name": "qa", "text": "!npm test" }, { "id": "abcd", "name": "again", "text": "" }, { "id": "../x", "name": "x", "text": "x" }] });
+        let snippets =
+            json!({ "snippets": [{ "id": "abcd", "name": "qa", "text": "!npm test" }, { "id": "abcd", "name": "again", "text": "" }, { "id": "../x", "name": "x", "text": "x" }] });
         assert_eq!(parsed(snippets), json!({ "snippets": [{ "id": "abcd", "name": "qa", "text": "!npm test" }] }));
     }
 

@@ -17,6 +17,7 @@ pub mod machines;
 pub mod mcp;
 pub mod messengers;
 pub mod mods;
+pub mod power;
 pub mod scripts;
 pub mod sessions;
 pub mod settings;

@@ -36,7 +36,7 @@ pub fn clean_title(answer: &str) -> Option<String> {
 pub fn create_titler(binary: ClaudeBinary, environment: Environment) -> Titler {
     Rc::new(move |message| {
         let asked = format!("<message>\n{}\n</message>\n\nThe title of this conversation:", js::head(message, MAX_MESSAGE));
-        let answer = ask_haiku(&binary, &environment, haiku_args(SYSTEM_PROMPT, &asked));
+        let answer = ask_haiku(&binary, &environment, haiku_args(SYSTEM_PROMPT, &asked, "haiku"));
         Box::pin(async move { clean_title(&read_haiku_answer(&answer.await?)?) })
     })
 }

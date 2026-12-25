@@ -77,7 +77,7 @@ pub fn awaits_result(session: &SessionInfo, since: f64) -> bool {
 
 pub fn create_result_writer(binary: ClaudeBinary, environment: Environment) -> ResultWriter {
     Rc::new(move |said, language| {
-        let answer = ask_haiku(&binary, &environment, haiku_args(&result_prompt(language), &result_request(said, language)));
+        let answer = ask_haiku(&binary, &environment, haiku_args(&result_prompt(language), &result_request(said, language), "haiku"));
         Box::pin(async move { clean_result(&read_haiku_answer(&answer.await?)?) })
     })
 }

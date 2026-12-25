@@ -4,6 +4,7 @@
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
@@ -19,7 +20,7 @@ use crate::app::App;
 use crate::app::hub::Hub;
 use crate::base;
 use crate::base::environment::build_claude_environment;
-use crate::claude::asides::{ask_haiku, haiku_args, read_haiku_answer};
+use crate::claude::asides::{ask_within, haiku_args, read_haiku_answer};
 use crate::files::guard::paths::resolve_allowed_directory;
 use crate::git::changes::detail::{GhRunner, GithubPullRequests};
 use crate::git::changes::forges::run_cli;
@@ -214,7 +215,9 @@ impl PanelDeps for Server {
         async move {
             let claude = self.hub.claude()?;
             let environment = build_claude_environment(&self.hub.env, &self.hub.config().passthrough);
-            read_haiku_answer(&ask_haiku(&claude.binary, &environment, haiku_args(&system, &message)).await?)
+            let model = self.hub.settings.borrow().preferences.git_model.as_str().to_owned();
+            let limit = Duration::from_secs(if model == "haiku" { 30 } else { 90 });
+            read_haiku_answer(&ask_within(&claude.binary, &environment, haiku_args(&system, &message, &model), limit).await?)
         }
         .boxed_local()
     }

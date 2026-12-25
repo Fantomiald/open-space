@@ -14,7 +14,7 @@ pub mod tools;
 pub use back::RewindPreview;
 
 use shared::lists::app_preferences::DEFAULT_BRANCH_PREFIX;
-use shared::types::{ProjectScripts, GeneratedPicture, PostPage, ResultInfo};
+use shared::types::{GeneratedPicture, PostPage, ProjectScripts, ResultInfo};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

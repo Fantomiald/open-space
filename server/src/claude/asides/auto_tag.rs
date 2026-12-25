@@ -54,7 +54,7 @@ pub fn tag_prompt(rule: &str, choices: &[SavedTag]) -> String {
 }
 
 pub fn build_tag_args(message: &str, rule: &str, choices: &[SavedTag]) -> Vec<String> {
-    haiku_args(&tag_prompt(rule, choices), &format!("Request:\n{}", js::head(message, MAX_MESSAGE)))
+    haiku_args(&tag_prompt(rule, choices), &format!("Request:\n{}", js::head(message, MAX_MESSAGE)), "haiku")
 }
 
 /// The words of `text`, its punctuation taken for spaces.

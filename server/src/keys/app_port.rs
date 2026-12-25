@@ -56,6 +56,11 @@ pub enum AppMessage {
         light: bool,
         on: bool,
     },
+    /// how many sessions work, and whether that keeps the computer awake
+    Host {
+        working: usize,
+        awake: bool,
+    },
 }
 
 /// From the app to the server: `sealed` in base64, null when sealing failed; `texts` null where a value could not be

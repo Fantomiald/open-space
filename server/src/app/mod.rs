@@ -16,7 +16,7 @@ use tokio::task::{spawn_local, yield_now};
 
 use areas::{
     Area, Asker, accounts::Accounts, automation::Automation, branches::Branches, browser::Browser, computer::Computer, devices::Devices, files::Files, machines::Machines,
-    mcp::Mcp, messengers::Messengers, mods::Mods, sessions::Sessions, simulators::Simulator, terminal::Terminal, usage::Usage,
+    mcp::Mcp, messengers::Messengers, mods::Mods, power::Power, sessions::Sessions, simulators::Simulator, terminal::Terminal, usage::Usage,
 };
 use hub::{Hub, Page, Presence, Started};
 
@@ -45,6 +45,7 @@ pub struct App {
     pub mods: Mods,
     pub files: Files,
     pub simulator: Simulator,
+    pub power: Power,
     pub tools: Tools,
     /// the messages of the linked computers already applied
     once: Once,
@@ -121,6 +122,10 @@ macro_rules! every_area {
             let $area = &app.simulator;
             $body;
         }
+        {
+            let $area = &app.power;
+            $body;
+        }
     }};
 }
 
@@ -144,6 +149,7 @@ impl App {
                 mods: Mods::new(&hub),
                 files: Files::new(&hub),
                 simulator: Simulator::new(&hub),
+                power: Power::new(&hub),
                 tools: Tools::new(&hub),
                 once: Once::default(),
                 ready: Cell::default(),

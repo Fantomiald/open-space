@@ -292,6 +292,20 @@ async fn a_message_is_suggested_without_quotes_nor_fences_and_told_the_user_s_ru
 }
 
 #[tokio::test]
+async fn a_pull_request_follows_the_repository_s_template() {
+    let lab = lab();
+    lab.wrote("a.txt", "two\n");
+    let suggest = || GitAction::Suggest { root: lab.root.clone(), files: Vec::new(), r#for: SuggestFor::PullRequest };
+    std::fs::create_dir_all(Path::new(&lab.root).join(".github")).unwrap();
+    std::fs::write(Path::new(&lab.root).join(".github/PULL_REQUEST_TEMPLATE.md"), "## What changes\n- [ ] tested\n").unwrap();
+    lab.world.borrow_mut().answer = Some("Title\n\nbody".to_owned());
+    lab.act(suggest()).await;
+    let (system, message) = lab.world.borrow().asked[0].clone();
+    assert!(system.contains("keep its headings and its checkboxes"), "{system}");
+    assert!(message.contains("<template>\n## What changes\n- [ ] tested\n</template>\n<diff>"), "{message}");
+}
+
+#[tokio::test]
 async fn a_pull_request_is_opened_from_a_branch_of_its_own_once_pushed_and_one_that_is_there_is_linked() {
     let lab = lab();
     lab.wrote("a.txt", "two\n");

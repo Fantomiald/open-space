@@ -153,7 +153,14 @@ impl World {
         let mut config = load_config(&env, &text(&self.home), |folder| folder.exists());
         config.max_live = 8;
         config.idle_ms = 60_000;
-        let deps = Rc::new(Deps { config: Rc::new(config), home: self.home.clone(), processes: Rc::default(), messages: RefCell::default(), before_removal: RefCell::default(), choices: RefCell::default() });
+        let deps = Rc::new(Deps {
+            config: Rc::new(config),
+            home: self.home.clone(),
+            processes: Rc::default(),
+            messages: RefCell::default(),
+            before_removal: RefCell::default(),
+            choices: RefCell::default(),
+        });
         let manager = SessionManager::new(deps.clone());
         manager.init().await.expect("the list is read");
         Server { manager, deps }

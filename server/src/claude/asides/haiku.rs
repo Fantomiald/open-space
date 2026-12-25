@@ -18,12 +18,13 @@ use crate::claude::process::{ClaudeBinary, claude_command};
 
 const TIME_LIMIT: Duration = Duration::from_secs(30);
 
-pub fn haiku_args(system_prompt: &str, message: &str) -> Vec<String> {
+/// `model`: "haiku" but for what the user asked another one to write (Preferences.gitModel).
+pub fn haiku_args(system_prompt: &str, message: &str, model: &str) -> Vec<String> {
     [
         "-p",
         "--no-session-persistence",
         "--model",
-        "haiku",
+        model,
         "--output-format",
         "json",
         "--setting-sources",
@@ -52,6 +53,11 @@ pub fn read_haiku_answer(output: &str) -> Option<String> {
 /// What `claude` printed, None when it could not start or took too long. It starts at once, and its time is counted
 /// whether the answer is awaited or not.
 pub fn ask_haiku(binary: &ClaudeBinary, environment: &Environment, args: Vec<String>) -> LocalBoxFuture<'static, Option<String>> {
+    ask_within(binary, environment, args, TIME_LIMIT)
+}
+
+/// `ask_haiku` with its own time limit: a larger model takes longer to answer.
+pub fn ask_within(binary: &ClaudeBinary, environment: &Environment, args: Vec<String>, limit: Duration) -> LocalBoxFuture<'static, Option<String>> {
     let (program, args) = claude_command(&binary.path, args);
     let mut command = Command::new(program);
     command.args(args).current_dir(std::env::temp_dir()).env_clear().envs(environment).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -59,7 +65,7 @@ pub fn ask_haiku(binary: &ClaudeBinary, environment: &Environment, args: Vec<Str
     let mut stdout = child.stdout.take().expect("stdout is piped");
     let call = spawn_local(async move {
         let mut output = Vec::new();
-        if timeout(TIME_LIMIT, async { tokio::join!(stdout.read_to_end(&mut output), child.wait()) }).await.is_err() {
+        if timeout(limit, async { tokio::join!(stdout.read_to_end(&mut output), child.wait()) }).await.is_err() {
             tree.signal(Signal::Term);
             return None;
         }

@@ -249,8 +249,20 @@ fn declarations(text: &str) -> Vec<String> {
 
 /// Types of shared/ that no message carries: the page's own reading of what it gets.
 const PAGE_ONLY: &[&str] = &[
-    "PointKind", "PrPoint", "PrBoard", "PrStage", "PictureQuality", "SimulatorButton", "Permission", "City", "Answer", "ToolCategory", "CatalogTool", "ToolRunner",
-    "NamedTool", "ToolSummary",
+    "PointKind",
+    "PrPoint",
+    "PrBoard",
+    "PrStage",
+    "PictureQuality",
+    "SimulatorButton",
+    "Permission",
+    "City",
+    "Answer",
+    "ToolCategory",
+    "CatalogTool",
+    "ToolRunner",
+    "NamedTool",
+    "ToolSummary",
 ];
 
 /// Unions of literals that are no word of their own in Rust: each names variants of a tagged enum, or part of a `String`.

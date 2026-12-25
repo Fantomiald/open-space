@@ -38,6 +38,7 @@ use crate::files::guard::uploads::uploads_folder;
 use crate::i18n::st;
 use crate::keys::secrets::{KeyConsent, SecretStore};
 use crate::scripts::shell::{Shell, ShellRunner};
+use crate::sessions::manager::WorktreeChoices;
 use crate::sessions::manager::{AcpFactory, BrowserLaunch, ClaudeAccounts, ManagerDeps, PipelineRun, Refused, RewindPreview, SessionManager, Started};
 use crate::sessions::session::TurnEnd;
 use crate::tools::catalog::NamedTool;
@@ -558,6 +559,20 @@ impl ManagerDeps for Deps {
 
     fn remote_by_default(&self) -> bool {
         self.hub.settings.borrow().preferences.remote_by_default
+    }
+
+    fn worktree_choices(&self) -> WorktreeChoices {
+        let preferences = &self.hub.settings.borrow().preferences;
+        WorktreeChoices {
+            prefix: preferences.branch_prefix.clone(),
+            folder: preferences.worktrees_folder.clone(),
+            clean_days: preferences.clean_worktrees_days.0,
+            scripts: preferences.project_scripts.clone(),
+        }
+    }
+
+    fn relays_off(&self) -> Vec<Relay> {
+        self.hub.settings.borrow().preferences.relays_off.clone().unwrap_or_default()
     }
 
     fn run_shell(&self) -> Option<Rc<dyn ShellRunner>> {
