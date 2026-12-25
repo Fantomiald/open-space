@@ -251,6 +251,7 @@ fn control(live: Option<&'static str>) -> (SettingsControl, Rc<RefCell<Seen>>) {
         run,
         devices: PathBuf::from("/devices"),
         live_device: Box::new(move |_| live.map(str::to_owned)),
+        adb: Box::new(|_| crate::simulators::android::testing::device(|_| crate::simulators::android::testing::said("")).0),
         app_of: Box::new(|_| Some("com.exemple.randos".to_owned())),
         media: Box::new(|upload| upload.ends_with(".png").then(|| PathBuf::from(format!("/uploads/{upload}")))),
         erase: Box::new(move |id| {
@@ -374,6 +375,7 @@ async fn settings_are_set_one_after_the_other_the_last_one_asked_told_last_and_a
         run,
         devices: PathBuf::from("/"),
         live_device: Box::new(|_| Some(UDID.to_owned())),
+        adb: Box::new(|_| crate::simulators::android::testing::device(|_| crate::simulators::android::testing::said("")).0),
         app_of: Box::new(|_| None),
         media: Box::new(|_| None),
         erase: Box::new(|_| async { Ok(()) }.boxed_local()),
@@ -385,4 +387,25 @@ async fn settings_are_set_one_after_the_other_the_last_one_asked_told_last_and_a
     assert_eq!(*told.borrow(), ["dark", "light"]);
     assert_eq!(settings.act("s1", set(shared::types::Appearance::Dark)).await.unwrap_err(), "no");
     assert_eq!(*told.borrow(), ["dark", "light", "light"]);
+}
+
+#[tokio::test]
+async fn the_settings_of_an_emulator_go_by_adb_and_nothing_of_apples_is_asked() {
+    let (adb, asked) =
+        crate::simulators::android::testing::device(|line| crate::simulators::android::testing::said(if line.contains("uimode night") { "Night mode: yes" } else { "" }));
+    let settings = SettingsControl::new(SettingsDeps {
+        run: Rc::new(|program: &str, _, _| panic!("{program}")),
+        devices: PathBuf::from("/"),
+        live_device: Box::new(|_| Some("avd:Pixel".to_owned())),
+        adb: Box::new(move |_| adb.clone()),
+        app_of: Box::new(|_| None),
+        media: Box::new(|_| None),
+        erase: Box::new(|_| async { Ok(()) }.boxed_local()),
+        on_state: Box::new(|_, _| {}),
+    });
+    let told = settings.act("s1", SimulatorSettingsAction::Appearance { value: shared::types::Appearance::Dark }).await.unwrap();
+    assert!(asked.borrow().contains(&"shell cmd uimode night yes".to_owned()));
+    assert_eq!(told.appearance, Some(shared::types::Appearance::Dark));
+    let placed = settings.act("s1", SimulatorSettingsAction::Place { place: Some("45.18,5.72".to_owned()) }).await.unwrap();
+    assert_eq!(placed.place.as_deref(), Some("45.18,5.72"));
 }

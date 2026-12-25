@@ -23,7 +23,8 @@ use futures_util::{FutureExt, SinkExt, Stream, StreamExt};
 use serde_json::{Value, json};
 use shared::types::{
     AndroidSupport, FilmPhase, Num, ScreenElement, ScreenSize, SimulatorAct, SimulatorAction, SimulatorDevice, SimulatorFailure, SimulatorFailureReason, SimulatorFamily,
-    SimulatorFilm, SimulatorInput, SimulatorKey, SimulatorOrientation, SimulatorPhase, SimulatorPlatform, SimulatorPointer, SimulatorState, SimulatorStep, SimulatorVideo, TouchType,
+    SimulatorFilm, SimulatorInput, SimulatorKey, SimulatorOrientation, SimulatorPhase, SimulatorPlatform, SimulatorPointer, SimulatorState, SimulatorStep, SimulatorVideo,
+    TouchType,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::process::Command;
@@ -208,6 +209,9 @@ fn end(pid: u32) {
     crate::simulators::run_detached("taskkill.exe", &["/pid".to_owned(), pid.to_string(), "/T".to_owned(), "/F".to_owned()]);
 }
 
+/// Reaches an emulator's service, by its port and token.
+pub type Connect = Box<dyn Fn(u16, &str) -> Rc<dyn Control>>;
+
 pub struct Deps {
     /// `std::env::consts::OS`
     pub os: &'static str,
@@ -221,7 +225,7 @@ pub struct Deps {
     pub run_detached: RunDetached,
     pub launch: Launch,
     pub record: Record,
-    pub connect: Box<dyn Fn(u16, &str) -> Rc<dyn Control>>,
+    pub connect: Connect,
     /// another engine has a device under this name: its place is taken, and one may be put beside it
     pub held: Ask<bool>,
     /// None: the device left the session
@@ -230,6 +234,9 @@ pub struct Deps {
     pub log: Log,
     pub now: Box<dyn Fn() -> i64>,
 }
+
+/// How a film ended.
+type Over = Shared<LocalBoxFuture<'static, Result<(), String>>>;
 
 struct Filming {
     folder: PathBuf,
@@ -240,7 +247,7 @@ struct Filming {
     ended: Cell<bool>,
     asked: Cell<bool>,
     /// once it is kept or thrown away; Err when it was to be kept and is not whole
-    over: RefCell<Option<Shared<LocalBoxFuture<'static, Result<(), String>>>>>,
+    over: RefCell<Option<Over>>,
 }
 
 struct Wheel {
@@ -704,10 +711,15 @@ impl Emulators {
         }
         let program = self.sdk().map(|sdk| sdk.emulator.to_string_lossy().into_owned()).unwrap_or_default();
         let said = over.clone();
-        let kill = (self.deps.launch)(&program, args, &self.environment(), Box::new(move |words| {
-            *said.borrow_mut() = Some(words);
-            ends.send_replace(true);
-        }));
+        let kill = (self.deps.launch)(
+            &program,
+            args,
+            &self.environment(),
+            Box::new(move |words| {
+                *said.borrow_mut() = Some(words);
+                ends.send_replace(true);
+            }),
+        );
         *live.process.borrow_mut() = Some(Rc::new(Process { kill, ended }));
         let deadline = self.now() + BOOT.as_millis() as i64;
         while self.is_current(id, live) {
@@ -734,8 +746,12 @@ impl Emulators {
         let shown = self.state(id);
         if shown.as_ref().is_none_or(|state| state.phase != SimulatorPhase::Live) {
             let stops = self.stops.borrow().get(id).copied();
-            let free: Vec<SimulatorDevice> =
-                self.devices().await?.into_iter().filter(|device| device.broken.is_none() && !device.booted && device.session_id.as_deref().is_none_or(|holder| holder == id)).collect();
+            let free: Vec<SimulatorDevice> = self
+                .devices()
+                .await?
+                .into_iter()
+                .filter(|device| device.broken.is_none() && !device.booted && device.session_id.as_deref().is_none_or(|holder| holder == id))
+                .collect();
             let picked = || free.iter().find(|each| each.last).or_else(|| free.iter().find(|each| each.family == SimulatorFamily::Iphone)).or(free.first());
             let udid = shown.map(|state| state.udid).or_else(|| picked().map(|device| device.udid.clone()));
             if self.stops.borrow().get(id).copied() != stops {
@@ -900,7 +916,8 @@ impl Emulators {
     pub fn shutdown(&self) {
         self.stop_watching();
         // one still starting may outlive its process: the next Atrium looks for it
-        let starting: Vec<String> = self.entries().into_iter().filter(|(_, live)| live.state.borrow().owned && live.serial().is_empty()).map(|(_, live)| live.avd.clone()).collect();
+        let starting: Vec<String> =
+            self.entries().into_iter().filter(|(_, live)| live.state.borrow().owned && live.serial().is_empty()).map(|(_, live)| live.avd.clone()).collect();
         self.save(|saved| saved.owned = starting);
         for (_, live) in self.entries() {
             self.close(&live);
@@ -1125,7 +1142,8 @@ impl Emulators {
         let made = folder.path().join("shown.jpg");
         fs::write(&shot, &whole).map_err(|error| error.to_string())?;
         let side = width.max(height).to_string();
-        let args: Vec<String> = ["-Z", &side, "-s", "format", "jpeg", "-s", "formatOptions", "80", &shot.to_string_lossy(), "--out", &made.to_string_lossy()].map(str::to_owned).to_vec();
+        let args: Vec<String> =
+            ["-Z", &side, "-s", "format", "jpeg", "-s", "formatOptions", "80", &shot.to_string_lossy(), "--out", &made.to_string_lossy()].map(str::to_owned).to_vec();
         let run = (self.deps.programs)(self.environment()).0;
         let converted = run("/usr/bin/sips", &args, RunOptions::default()).await;
         if converted.code != 0 {
@@ -1691,4 +1709,4 @@ fn shown_size(state: &SimulatorState) -> Option<(f64, f64)> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

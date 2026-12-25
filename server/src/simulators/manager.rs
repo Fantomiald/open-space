@@ -41,7 +41,7 @@ use super::elements::{screen_elements, told_change, told_elements, told_target};
 use super::film::{Film, turn_file};
 use super::host::{Address, Host, Lateness, LightHost, started};
 use super::keys::{KeyEvent, layout_of, named_events, shortcut_events, text_events, us};
-use super::{Run, RunOptions, Tell};
+use super::{Ask, Run, RunOptions, Tell};
 use crate::base::stored_file::write_whole;
 
 const XCRUN: &str = "/usr/bin/xcrun";
@@ -164,6 +164,8 @@ pub struct Deps {
     pub run: Run,
     pub run_detached: RunDetached,
     pub film: FilmMaker,
+    /// another engine has a device under this name: its place is taken, and one may be put beside it
+    pub held: Ask<bool>,
     /// None: the device left the session
     pub on_state: Tell<Option<SimulatorState>>,
     pub on_support: Box<dyn Fn(&SimulatorSupport)>,
@@ -577,7 +579,7 @@ impl Simulators {
         }
         let session = session_of_simulator(id);
         let place = place_of_simulator(id).filter(|place| *place < MAX_SIMULATORS).ok_or("unknown device")?;
-        if place > 0 && !self.has(session) {
+        if place > 0 && !self.holds(session) {
             return Err("this session has no device to put another one beside".into());
         }
         let turn = self.next_turn(id);
@@ -733,12 +735,16 @@ impl Simulators {
         self.has(id) || self.joining.borrow().contains(id)
     }
 
+    fn holds(&self, id: &str) -> bool {
+        self.has(id) || (self.deps.held)(id)
+    }
+
     /// A device put beside a session's own, in the first place free, held from now on; None when there is none. Says which
     /// one it is.
     pub async fn start_beside(&self, id: &str, udid: &str, copy: bool) -> Result<Option<String>, Error> {
         let owner = session_of_simulator(id);
-        let free = (1..MAX_SIMULATORS).map(|place| simulator_id(owner, place)).find(|each| !self.holding(each));
-        let Some(free) = free.filter(|_| self.has(owner)) else { return Ok(None) };
+        let free = (1..MAX_SIMULATORS).map(|place| simulator_id(owner, place)).find(|each| !self.holds(each) && !self.joining.borrow().contains(each));
+        let Some(free) = free.filter(|_| self.holds(owner)) else { return Ok(None) };
         self.joining.borrow_mut().insert(free.clone());
         let started = if copy { self.start_copy(&free, udid).await } else { self.start(&free, udid).await };
         self.joining.borrow_mut().remove(&free);
@@ -758,7 +764,7 @@ impl Simulators {
         let known: Vec<String> = self.live.borrow().keys().chain(self.turns.borrow().keys()).cloned().collect();
         let mut ids: HashSet<String> = simulators_of(known.iter(), session_id).into_iter().collect();
         ids.insert(session_id.to_owned());
-        join_all(ids.iter().map(|id| self.stop_one(id))).await;
+        join_all(ids.iter().map(|id| self.stop_one(id, false))).await;
     }
 
     /// The device leaves the session, shut down if Atrium booted it; a start still under way is called off. Those put beside
@@ -767,23 +773,25 @@ impl Simulators {
         if place_of_simulator(id) == Some(0) {
             self.stop_all(id).await;
         } else {
-            self.stop_one(id).await;
+            self.stop_one(id, false).await;
         }
     }
 
-    async fn stop_one(&self, id: &str) {
+    /// The device leaves at once; what it answers ends once it is down. `quietly`: another device takes its place at
+    /// once, whose state says so.
+    pub fn stop_one(&self, id: &str, quietly: bool) -> LocalBoxFuture<'static, ()> {
         self.next_turn(id);
         *self.stops.borrow_mut().entry(id.to_owned()).or_default() += 1;
-        let Some(live) = self.get(id) else { return };
+        let Some(live) = self.get(id) else { return futures_util::future::ready(()).boxed_local() };
         self.release(id, &live, false);
-        (self.deps.on_state)(id, None);
+        if !quietly {
+            (self.deps.on_state)(id, None);
+        }
         if self.live.borrow().is_empty() {
             self.stop_host();
         }
         let going_off = self.going_off.borrow().get(&live.udid()).map(|(_, off)| off.clone());
-        if let Some(going_off) = going_off {
-            going_off.await;
-        }
+        going_off.map_or_else(|| futures_util::future::ready(()).boxed_local(), FutureExt::boxed_local)
     }
 
     /// The session's device made blank, then started again; only one Atrium turned on, which it may turn off. It stays the

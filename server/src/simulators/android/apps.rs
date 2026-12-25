@@ -25,7 +25,8 @@ const MAX_FOLDERS: usize = 60;
 /// where React Native looks for its code, on the device: sent on to the port that serves it
 const DEVICE_METRO: u16 = 8081;
 /// Android's own apps worth opening from the page.
-const SYSTEM_APPS: [(&str, &str); 4] = [("com.android.settings", "Settings"), ("com.android.chrome", "Chrome"), ("com.google.android.apps.photos", "Photos"), ("com.google.android.apps.maps", "Maps")];
+const SYSTEM_APPS: [(&str, &str); 4] =
+    [("com.android.settings", "Settings"), ("com.android.chrome", "Chrome"), ("com.google.android.apps.photos", "Photos"), ("com.google.android.apps.maps", "Maps")];
 
 fn pattern(text: &str) -> Regex {
     Regex::new(text).expect("a fixed pattern")
@@ -172,7 +173,9 @@ pub fn built_apk(module: &Path, configuration: &AppConfiguration, abi: Option<&s
 /// What Android's own code says inside of every app: nothing the app wrote.
 fn is_noise(tag: &str) -> bool {
     static NOISE: LazyLock<Regex> = LazyLock::new(|| {
-        pattern(r"^(?:art|ashmem|chromium|cr_\w+|dalvikvm|zygote\w*|Zygote|libEGL|libGLESv\w*|EGL_emulation|HWUI|OpenGLRenderer|Choreographer|ViewRootImpl.*|InsetsController|InputMethodManager|ImeTracker|ImeFocusController|WindowOnBackDispatcher|CompatChangeReporter|ActivityThread|ResourcesManager|AssetManager2?|ApplicationLoaders|nativeloader|GraphicsEnvironment|DesktopModeFlags\w*|DesktopExperienceFlags|Gralloc\w*|BufferQueue\w*|BLASTBufferQueue|SurfaceView|Surface\w*|VRI\[.*|InteractionJankMonitor|ProfileInstaller|studio\.deploy|System|LoadedApk|FrameTracker|OnBackInvokedCallback|WM-\w+|AppCompatDelegate|ziparchive|linker|cutils-trace|DecorView|AutofillManager|Compatibility\w*|QUIC|TetheringManager|ConnectivityManager|NetworkSecurityConfig|SoLoader|ReactNative|unknown:\w+|hw-ProcessState|Process|HWComposer|PerformanceTracer|InputTransport|InputEventReceiver)$")
+        pattern(
+            r"^(?:art|ashmem|chromium|cr_\w+|dalvikvm|zygote\w*|Zygote|libEGL|libGLESv\w*|EGL_emulation|HWUI|OpenGLRenderer|Choreographer|ViewRootImpl.*|InsetsController|InputMethodManager|ImeTracker|ImeFocusController|WindowOnBackDispatcher|CompatChangeReporter|ActivityThread|ResourcesManager|AssetManager2?|ApplicationLoaders|nativeloader|GraphicsEnvironment|DesktopModeFlags\w*|DesktopExperienceFlags|Gralloc\w*|BufferQueue\w*|BLASTBufferQueue|SurfaceView|Surface\w*|VRI\[.*|InteractionJankMonitor|ProfileInstaller|studio\.deploy|System|LoadedApk|FrameTracker|OnBackInvokedCallback|WM-\w+|AppCompatDelegate|ziparchive|linker|cutils-trace|DecorView|AutofillManager|Compatibility\w*|QUIC|TetheringManager|ConnectivityManager|NetworkSecurityConfig|SoLoader|ReactNative|unknown:\w+|hw-ProcessState|Process|HWComposer|PerformanceTracer|InputTransport|InputEventReceiver)$",
+        )
     });
     matches(&NOISE, tag)
 }
@@ -214,7 +217,8 @@ async fn ask(adb: &Adb, args: &[&str]) -> Ran {
 /// What opens an app: its first screen, as its icon would.
 async fn first_screen(adb: &Adb, bundle_id: &str) -> Result<String, String> {
     static SCREEN: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[\w.]+/[\w.$]+$"));
-    let said = ask(adb, &["shell", "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", bundle_id]).await.stdout;
+    let said =
+        ask(adb, &["shell", "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", bundle_id]).await.stdout;
     let screen = said.trim().lines().last().unwrap_or_default();
     if matches(&SCREEN, screen) { Ok(screen.to_owned()) } else { Err("this app has no screen to open".to_owned()) }
 }
@@ -372,7 +376,8 @@ mod tests {
         let built = built_apk(root.path(), &AppConfiguration::Debug, None).unwrap();
         assert_eq!((built.path, built.bundle_id.as_str(), built.executable.as_str()), (root.path().join("build/outputs/apk/free/debug/x.apk"), id, ""));
         let cut = |abi: &str| format!(r#"{{"outputFile":"{abi}.apk","filters":[{{"filterType":"ABI","value":"{abi}"}}]}}"#);
-        let split = format!(r#"{{"applicationId":"com.exemple","variantName":"debug","elements":[{},{},{{"outputFile":"all.apk","filters":[]}}]}}"#, cut("armeabi-v7a"), cut("arm64-v8a"));
+        let split =
+            format!(r#"{{"applicationId":"com.exemple","variantName":"debug","elements":[{},{},{{"outputFile":"all.apk","filters":[]}}]}}"#, cut("armeabi-v7a"), cut("arm64-v8a"));
         let root = folder(&[
             ("build/outputs/apk/debug/output-metadata.json", &split),
             ("build/outputs/apk/debug/armeabi-v7a.apk", ""),

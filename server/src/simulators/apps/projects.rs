@@ -20,16 +20,19 @@ const MAX_READ: u64 = 100_000;
 const FRESH_MS: i64 = 60_000;
 
 /// Whether the start of a file says it: a repository is not to be trusted with the server's time.
-fn says_expo(file: &Path) -> bool {
-    static EXPO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""expo"\s*:"#).expect("a fixed pattern"));
+fn says(file: &Path, what: &Regex) -> bool {
     let mut start = Vec::new();
-    File::open(file).and_then(|opened| opened.take(MAX_READ).read_to_end(&mut start)).is_ok() && EXPO.is_match(String::from_utf8_lossy(&start).as_ref()).unwrap_or(false)
+    File::open(file).and_then(|opened| opened.take(MAX_READ).read_to_end(&mut start)).is_ok() && what.is_match(String::from_utf8_lossy(&start).as_ref()).unwrap_or(false)
 }
 
-/// Whether the folder holds an Xcode project, a Podfile, or an Expo app (which has no Xcode project of its own until built).
+/// Whether the folder holds an Xcode project, a Podfile, an Android app, or an Expo app (which has no Xcode project of its own
+/// until built).
 /// Links are never followed: one could lead to an endless file. Never the home folder: it is no project, and macOS asks the
 /// user before its Desktop and Documents are read.
 pub fn is_ios_project(folder: &Path, home: &Path) -> bool {
+    static EXPO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""expo"\s*:"#).expect("a fixed pattern"));
+    // an Android app's module, or the project around it
+    static ANDROID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"com\.android\.application|libs\.plugins\.android\.?[aA]pplication").expect("a fixed pattern"));
     if folder == home {
         return false;
     }
@@ -50,7 +53,11 @@ pub fn is_ios_project(folder: &Path, home: &Path) -> bool {
                     if !skipped(&name) {
                         next.push(each.join(name));
                     }
-                } else if kind.is_file() && (name == "Podfile" || (name == "app.json" || name == "package.json") && says_expo(&each.join(&name))) {
+                } else if kind.is_file()
+                    && (name == "Podfile"
+                        || (name == "app.json" || name == "package.json") && says(&each.join(&name), &EXPO)
+                        || (name == "build.gradle" || name == "build.gradle.kts") && says(&each.join(&name), &ANDROID))
+                {
                     return true;
                 }
             }
@@ -122,6 +129,13 @@ mod tests {
         {
             assert!(is(&[files]), "{}", files.0);
         }
+    }
+
+    #[test]
+    fn knows_an_android_app_by_its_module_and_not_a_library() {
+        assert!(is(&[("android/app/build.gradle", "apply plugin: 'com.android.application'")]));
+        assert!(is(&[("build.gradle.kts", "alias(libs.plugins.androidApplication) apply false")]));
+        assert!(!is(&[("lib/build.gradle", "apply plugin: 'com.android.library'")]));
     }
 
     #[test]

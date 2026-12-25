@@ -234,6 +234,16 @@ mod tests {
     }
 
     #[test]
+    fn finds_a_react_native_app_that_has_an_android_project_only() {
+        let root = folder(&[
+            ("package.json", r#"{"dependencies":{"react-native":"0.83"}}"#),
+            ("android/settings.gradle", ""),
+            ("android/app/build.gradle", "apply plugin: 'com.android.application'"),
+        ]);
+        assert_eq!(names(root.path()).into_iter().map(|(_, kind)| kind).collect::<Vec<_>>(), [AppKind::ReactNative]);
+    }
+
+    #[test]
     fn opens_the_workspace_of_cocoapods_rather_than_the_project() {
         let workspace = folder(&[("A.xcodeproj/project.pbxproj", ""), ("A.xcworkspace/x", "")]);
         assert_eq!(xcode_arguments(workspace.path()).unwrap()[0], "-workspace");

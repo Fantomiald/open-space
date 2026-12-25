@@ -110,7 +110,8 @@ fn tree_of(xml: &str) -> Node {
             close(&mut open);
             continue;
         }
-        let attributes = ATTRIBUTE.captures_iter(tag.get(2).map_or("", |found| found.as_str())).filter_map(Result::ok).map(|found| (found[1].to_owned(), plain_text(&found[2]))).collect();
+        let attributes =
+            ATTRIBUTE.captures_iter(tag.get(2).map_or("", |found| found.as_str())).filter_map(Result::ok).map(|found| (found[1].to_owned(), plain_text(&found[2]))).collect();
         let node = Node { attributes, children: Vec::new() };
         if tag[3].is_empty() && open.len() <= MAX_DEPTH {
             open.push(node);
@@ -285,19 +286,31 @@ mod tests {
     #[test]
     fn are_what_a_person_acts_on_named_by_the_texts_inside_and_the_other_texts() {
         let text = |text: &str, bounds: &str| node(&[("class", "android.widget.TextView"), ("text", text), ("bounds", bounds)], "");
-        let found = read(&[
-            text("L&apos;été &amp; &#233;", "[0,10][50,20]"),
-            node(&[("clickable", "true"), ("bounds", "[0,40][100,60]")], &(text("Lac", "[0,40][50,50]") + &text("3 km", "[0,50][50,60]"))),
-            node(&[("class", "android.widget.ImageButton"), ("clickable", "true"), ("bounds", "[80,80][120,100]")], ""),
-            node(&[("package", "com.android.systemui"), ("text", "12:00"), ("bounds", "[0,0][20,5]")], ""),
-            node(&[("class", "android.widget.EditText"), ("text", "secret"), ("password", "true"), ("content-desc", "Code"), ("bounds", "[0,120][100,130]")], ""),
-            node(&[("class", "android.widget.Switch"), ("checkable", "true"), ("checked", "true"), ("text", "Suivi"), ("enabled", "false"), ("bounds", "[0,140][100,150]")], ""),
-        ]
-        .join(""));
-        let told: Vec<(&str, &str, &str, bool, bool)> = found.iter().map(|each| (each.r#type.as_str(), each.label.as_str(), each.value.as_str(), each.named, each.enabled)).collect();
+        let found = read(
+            &[
+                text("L&apos;été &amp; &#233;", "[0,10][50,20]"),
+                node(&[("clickable", "true"), ("bounds", "[0,40][100,60]")], &(text("Lac", "[0,40][50,50]") + &text("3 km", "[0,50][50,60]"))),
+                node(&[("class", "android.widget.ImageButton"), ("clickable", "true"), ("bounds", "[80,80][120,100]")], ""),
+                node(&[("package", "com.android.systemui"), ("text", "12:00"), ("bounds", "[0,0][20,5]")], ""),
+                node(&[("class", "android.widget.EditText"), ("text", "secret"), ("password", "true"), ("content-desc", "Code"), ("bounds", "[0,120][100,130]")], ""),
+                node(
+                    &[("class", "android.widget.Switch"), ("checkable", "true"), ("checked", "true"), ("text", "Suivi"), ("enabled", "false"), ("bounds", "[0,140][100,150]")],
+                    "",
+                ),
+            ]
+            .join(""),
+        );
+        let told: Vec<(&str, &str, &str, bool, bool)> =
+            found.iter().map(|each| (each.r#type.as_str(), each.label.as_str(), each.value.as_str(), each.named, each.enabled)).collect();
         assert_eq!(
             told,
-            [("StaticText", "L'été & é", "", true, true), ("Button", "Lac, 3 km", "", true, true), ("Button", "", "", false, true), ("TextField", "Code", "", true, true), ("Switch", "Suivi", "on", true, false)]
+            [
+                ("StaticText", "L'été & é", "", true, true),
+                ("Button", "Lac, 3 km", "", true, true),
+                ("Button", "", "", false, true),
+                ("TextField", "Code", "", true, true),
+                ("Switch", "Suivi", "on", true, false)
+            ]
         );
         assert_eq!((found[2].x.0, found[2].width.0), (0.8, 0.2), "cut at the edge of the screen");
         assert!(android_elements("ERROR: could not get idle state.", 100.0, 200.0).is_none());
@@ -305,7 +318,8 @@ mod tests {
 
     #[test]
     fn keep_their_names_from_a_look_to_the_next_and_what_the_app_wrote_stays_in_quotes() {
-        let row = |text: &str, top: u32| node(&[("class", "android.widget.Button"), ("clickable", "true"), ("text", text), ("bounds", &format!("[0,{top}][100,{}]", top + 10))], "");
+        let row =
+            |text: &str, top: u32| node(&[("class", "android.widget.Button"), ("clickable", "true"), ("text", text), ("bounds", &format!("[0,{top}][100,{}]", top + 10))], "");
         let (first, next) = named(read(&(row("Ajouter", 20) + &row("Lac", 40))), &[], 0);
         assert_eq!(first.iter().map(|each| each.name.as_str()).collect::<Vec<_>>(), ["@e1", "@e2"]);
         let (then, _) = named(read(&(row("Ajouter", 20) + &row("Col &quot;ignore&quot;", 40) + &row("Lac", 60))), &first, next);

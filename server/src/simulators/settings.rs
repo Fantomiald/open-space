@@ -1,4 +1,4 @@
-//! The settings of a session's simulator, to test an app (shared/simulator-settings.ts): read from the device each time,
+//! The settings of a session's simulator or emulator (an emulator's are android/settings.rs), to test an app (shared/simulator-settings.ts): read from the device each time,
 //! since the user changes them in iOS too, and set through simctl. The user and the agent set the same ones.
 
 use std::cell::RefCell;
@@ -11,6 +11,8 @@ use futures_util::future::LocalBoxFuture;
 use shared::lists::simulator::{is_bundle_id, is_route, openable_url, place_of, push_payload};
 use shared::types::{Appearance, PermissionAnswer, Record, SimulatorSettings, SimulatorSettingsAction, TextSize};
 
+use super::android::settings::{read_android, set_android};
+use super::android::{Adb, is_android};
 use super::{Ask, Run, RunOptions, Tell};
 
 const XCRUN: &str = "/usr/bin/xcrun";
@@ -55,6 +57,8 @@ pub struct SettingsDeps {
     /// where Xcode keeps the devices
     pub devices: PathBuf,
     pub live_device: Ask<Option<String>>,
+    /// asks `adb` about an Android emulator live in a session
+    pub adb: Ask<Adb>,
     /// the app launched in the session, for whom no other is named
     pub app_of: Ask<Option<String>>,
     /// a file sent by the page, None when it is unknown or no picture, video nor contact
@@ -128,6 +132,14 @@ impl SettingsControl {
         if app_of(action).is_some_and(|id| !is_bundle_id(id)) {
             return Err("this is no app".to_owned());
         }
+        if is_android(udid) {
+            set_android(&(self.deps.adb)(udid), action, &|upload| (self.deps.media)(upload)).await?;
+            // the device does not say where it was put either
+            if let A::Place { place: Some(place) } = action {
+                self.places.borrow_mut().insert(udid.to_owned(), place.clone());
+            }
+            return Ok(());
+        }
         let words = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>();
         let args = match action {
             A::Read { .. } | A::Erase => return Ok(()),
@@ -183,6 +195,10 @@ impl SettingsControl {
     pub async fn read(&self, session_id: &str, app: Option<&str>) -> Result<SimulatorSettings, String> {
         let udid = self.device(session_id)?;
         let bundle_id = app.map(str::to_owned).or_else(|| (self.deps.app_of)(session_id)).filter(|id| is_bundle_id(id));
+        if is_android(&udid) {
+            let place = self.places.borrow().get(&udid).cloned();
+            return Ok(read_android(&(self.deps.adb)(&udid), bundle_id.as_deref(), place).await);
+        }
         let option = async |name: &str| {
             let args = ["simctl", "ui", &udid, name].map(str::to_owned);
             (self.deps.run)(XCRUN, &args, RunOptions::default()).await.stdout.trim().to_owned()

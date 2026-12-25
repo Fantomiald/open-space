@@ -5,9 +5,7 @@ use std::time::Duration;
 
 use futures_util::future::{LocalBoxFuture, ready};
 use futures_util::{FutureExt, StreamExt};
-use shared::types::{
-    AndroidSupport, SimulatorAction, SimulatorFailureReason, SimulatorInput, SimulatorKey, SimulatorOrientation, SimulatorPhase, SimulatorState, TouchType,
-};
+use shared::types::{AndroidSupport, SimulatorAction, SimulatorFailureReason, SimulatorInput, SimulatorKey, SimulatorOrientation, SimulatorPhase, SimulatorState, TouchType};
 use tokio::sync::mpsc;
 use tokio::task::{LocalSet, spawn_local};
 use tokio::time::{Instant, sleep};
@@ -29,7 +27,7 @@ const EMPTY: &str = "avd:Empty";
 const MISSING: &str = "system-images;android-35;default;arm64-v8a";
 
 /// What a test sets of the computer around the engine.
-struct Setup {
+pub(crate) struct Setup {
     on: &'static [&'static str],
     control: bool,
     sdk: bool,
@@ -48,7 +46,7 @@ type Ended = Box<dyn FnOnce(String)>;
 
 /// The computer: its SDK, what `adb` answers and what it was asked, the emulators launched.
 #[derive(Default)]
-struct World {
+pub(crate) struct World {
     running: RefCell<Vec<(String, String)>>,
     asked: RefCell<Vec<String>>,
     launched: RefCell<Vec<String>>,
@@ -61,8 +59,8 @@ struct World {
     down: Cell<bool>,
     ended: RefCell<Option<Ended>>,
     recorders: RefCell<Vec<(RecordOptions, mpsc::Sender<Vec<u8>>)>>,
-    states: RefCell<Vec<Option<SimulatorState>>>,
-    held: RefCell<Vec<String>>,
+    pub states: RefCell<Vec<Option<SimulatorState>>>,
+    pub held: RefCell<Vec<String>>,
 }
 
 impl World {
@@ -126,9 +124,9 @@ impl Control for FakeControl {
     fn close(&self) {}
 }
 
-struct Made {
-    emulators: Rc<Emulators>,
-    world: Rc<World>,
+pub(crate) struct Made {
+    pub emulators: Rc<Emulators>,
+    pub world: Rc<World>,
     file: PathBuf,
     _home: tempfile::TempDir,
 }
@@ -153,7 +151,7 @@ impl Made {
 }
 
 /// A computer with an SDK, three emulators (one without its system image), and an `adb` that answers for those on.
-async fn setup(options: Setup) -> Made {
+pub(crate) async fn setup(options: Setup) -> Made {
     let home = tempfile::tempdir().unwrap();
     let (root, avds) = (home.path().join("sdk"), home.path().join("avd"));
     if options.sdk {
@@ -164,7 +162,10 @@ async fn setup(options: Setup) -> Made {
     let whole = format!("images/android-{}/", options.api);
     for (id, image) in [("Pixel", whole.as_str()), ("Other", &whole), ("Empty", "system-images/android-35/default/arm64-v8a/")] {
         write(avds.join(format!("{id}.ini")), &format!("path={}\n", avds.join(format!("{id}.avd")).display()));
-        write(avds.join(format!("{id}.avd/config.ini")), &format!("avd.ini.displayname={id} 7\nimage.sysdir.1={image}\nhw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\n"));
+        write(
+            avds.join(format!("{id}.avd/config.ini")),
+            &format!("avd.ini.displayname={id} 7\nimage.sysdir.1={image}\nhw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\n"),
+        );
     }
     // where an emulator writes how to reach it
     let running = home.path().join(".android/avd/running");
@@ -262,7 +263,10 @@ async fn are_listed_with_their_android_and_without_their_image_told_not_to_start
         let listed: Vec<(String, String, String, bool, Option<String>)> =
             made.emulators.devices().await.unwrap().into_iter().map(|each| (each.udid, each.name, each.version, each.booted, each.broken)).collect();
         let row = |udid: &str, name: &str, version: &str, booted, broken: Option<&str>| (udid.to_owned(), name.to_owned(), version.to_owned(), booted, broken.map(str::to_owned));
-        assert_eq!(listed, [row(OTHER, "Other 7", "Android 16", true, None), row(PIXEL, "Pixel 7", "Android 16", false, None), row(EMPTY, "Empty 7", "Android 15", false, Some(MISSING))]);
+        assert_eq!(
+            listed,
+            [row(OTHER, "Other 7", "Android 16", true, None), row(PIXEL, "Pixel 7", "Android 16", false, None), row(EMPTY, "Empty 7", "Android 15", false, Some(MISSING))]
+        );
         made.emulators.start("s1", EMPTY).await.unwrap();
         let failure = made.state("s1").failure.unwrap();
         assert_eq!((failure.reason, failure.detail), (SimulatorFailureReason::Boot, format!("system image missing: {MISSING}")));
@@ -449,7 +453,9 @@ async fn goes_by_adb_for_one_that_keeps_its_service_to_itself_the_text_whole_for
 async fn gives_the_agent_the_elements_by_name_and_touches_them_where_they_are() {
     local(async {
         let made = setup(Setup::default()).await;
-        let button = |top: u32, text: &str| format!(r#"<node class="android.widget.Button" package="a" clickable="true" enabled="true" text="{text}" bounds="[0,{top}][1080,{}]" />"#, top + 200);
+        let button = |top: u32, text: &str| {
+            format!(r#"<node class="android.widget.Button" package="a" clickable="true" enabled="true" text="{text}" bounds="[0,{top}][1080,{}]" />"#, top + 200)
+        };
         made.emulators.start("s1", PIXEL).await.unwrap();
         assert_eq!(made.emulators.list_elements("s1").await.unwrap_err(), Error::Element(ElementWhy::None));
         *made.world.dump.borrow_mut() = format!("<hierarchy>{}</hierarchy>", button(400, "Ajouter"));

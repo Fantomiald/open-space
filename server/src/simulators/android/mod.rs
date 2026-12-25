@@ -19,6 +19,11 @@ pub mod video;
 #[cfg(test)]
 pub(crate) mod testing;
 
+/// Whether a device is an emulator: its udid is its name after "avd:".
+pub fn is_android(udid: &str) -> bool {
+    udid.starts_with("avd:")
+}
+
 /// Asks `adb` about one device.
 pub type Adb = Rc<dyn Fn(Vec<String>, Option<Duration>) -> LocalBoxFuture<'static, Ran>>;
 /// a heavy file sent to the device

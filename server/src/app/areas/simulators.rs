@@ -1,5 +1,5 @@
-//! The iOS simulators (crate::simulators), as the app gives them to the pages and the sessions: the devices, their
-//! settings, and the app of a session's folder run on them (crate::simulators::apps).
+//! The iOS simulators and Android emulators (crate::simulators), as the app gives them to the pages and the sessions: the
+//! devices, their settings, and the app of a session's folder run on them (crate::simulators::apps).
 
 use std::cell::{OnceCell, RefCell};
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use bytes::Bytes;
 use futures_util::future::{LocalBoxFuture, join_all};
 use futures_util::{FutureExt, StreamExt};
 use shared::types::{
-    ClientMessage, Hello, OwnMessage, SessionInfo, SessionState, SimulatorAction, SimulatorAppAction, SimulatorOrientation, SimulatorPhase, SimulatorSettingsAction,
+    ClientMessage, Hello, OwnMessage, SessionInfo, SessionState, SimulatorAction, SimulatorAppAction, SimulatorOrientation, SimulatorPhase, SimulatorSettingsAction, SimulatorState,
 };
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
@@ -20,16 +20,21 @@ use crate::app::hub::{Hub, Page};
 use crate::base::environment::{Environment, build_claude_environment, without_claude_only};
 use crate::files::guard::uploads::{upload_path, uploads_folder};
 use crate::i18n::st;
+use crate::simulators::android::control::EmulatorControl;
+use crate::simulators::android::emulators::{Deps as AndroidDeps, Emulators, launch};
+use crate::simulators::android::sdk::android_home;
+use crate::simulators::android::video::record;
 use crate::simulators::apps::dropped::DroppedApps;
 use crate::simulators::apps::node::{installed_nodes, node_folder};
 use crate::simulators::apps::projects::{IosProjects, SessionPlaces, is_ios_project};
-use crate::simulators::apps::{Deps as AppsDeps, SimulatorApps, Start, mark, metro, starter};
+use crate::simulators::apps::{Deps as AppsDeps, OnLine, Program, SimulatorApps, Start, Started, mark, metro, starter};
 use crate::simulators::devices::{place_of_simulator, session_of_simulator};
 use crate::simulators::film::film_screen;
 use crate::simulators::host::{AppHost, Host, NodeHost};
 use crate::simulators::manager::Quality;
+use crate::simulators::phones::Phones;
 use crate::simulators::settings::{SettingsControl, SettingsDeps};
-use crate::simulators::{Deps, Run, RunOptions, Simulators, run, run_detached, run_in};
+use crate::simulators::{Deps, Run, RunOptions, Simulators, run, run_detached, run_in, shot_in};
 use crate::web::http::sides::{self, ClientSocket, Pictures};
 
 /// The process of the simulators, as it lies beside the program; in the repository, where its sources are.
@@ -47,7 +52,7 @@ pub struct Simulator {
 
 struct Plugged {
     hub: Rc<Hub>,
-    devices: Rc<Simulators>,
+    phones: Rc<Phones>,
     settings: Rc<SettingsControl>,
     apps: Rc<SimulatorApps>,
     /// the server's own programs, as `run` gives them
@@ -82,9 +87,11 @@ impl IosFolders {
     }
 }
 
-/// What a build of a project may read, and what runs it: never the server's own environment.
+/// What a build of a project may read, and what runs it: never the server's own environment. Gradle is told where the
+/// Android SDK is.
 fn code_environment(hub: &Hub) -> Environment {
-    let mut environment = without_claude_only(&build_claude_environment(&hub.env, &hub.config().passthrough));
+    let mut environment = android_home(&hub.env, std::env::consts::OS, Path::new(&hub.home));
+    environment.extend(without_claude_only(&build_claude_environment(&hub.env, &hub.config().passthrough)));
     environment.insert("EXPO_NO_TELEMETRY".to_owned(), "1".to_owned());
     environment
 }
@@ -124,13 +131,35 @@ fn is_over(session: &SessionInfo) -> bool {
     session.state == SessionState::Closed || session.resting == Some(true)
 }
 
+/// What a device of a session became: told to the pages, and to the app launched on it.
+fn shown(hub: Rc<Hub>, apps: Rc<OnceCell<Weak<SimulatorApps>>>) -> impl Fn(&str, Option<SimulatorState>) {
+    move |id, simulator| {
+        let shown = simulator.as_ref().map(|simulator| (simulator.udid.clone(), simulator.phase.clone()));
+        hub.broadcast(OwnMessage::Simulator { session_id: id.to_owned(), simulator });
+        let Some(apps) = apps.get().and_then(Weak::upgrade) else { return };
+        let shown = shown.as_ref().map(|(udid, phase)| (udid.as_str(), phase.clone()));
+        match place_of_simulator(id) {
+            Some(0) => apps.device_changed(id, shown),
+            _ => apps.beside_changed(session_of_simulator(id), shown),
+        }
+    }
+}
+
+/// Follows what `adb` prints about an emulator, in a process group of its own.
+fn follow(emulators: &Emulators, udid: &str, args: Vec<String>, on_line: OnLine) -> Result<Started, String> {
+    let (program, before, environment) = emulators.adb_for(udid).ok_or("no simulator is live in this session")?;
+    Ok(starter(environment)(Program { program, args: before.into_iter().chain(args).collect(), cwd: None, node: None, on_line }))
+}
+
 impl Plugged {
     /// `run` and `hosts`: the server's own programs; `code` and `start`: those that run what a session's folder holds.
+    /// `os` and `arch` are those the iOS simulators are looked for on.
     fn new(hub: &Rc<Hub>, os: &'static str, arch: &'static str, (run, code, start): (Run, Run, Start), (host, light_host): (Rc<dyn Host>, Rc<dyn Host>)) -> Self {
         let data_dir = hub.config().data_dir.clone();
-        let (told, supported, log, detached) = (hub.clone(), hub.clone(), hub.clone(), run_detached);
         let apps_of: Rc<OnceCell<Weak<SimulatorApps>>> = Rc::default();
-        let apps = apps_of.clone();
+        // each engine asks the other whose places are taken
+        let android_of: Rc<OnceCell<Weak<Emulators>>> = Rc::default();
+        let (supported, log, android, apps) = (hub.clone(), hub.clone(), android_of.clone(), apps_of.clone());
         let devices = Simulators::new(Deps {
             os,
             arch,
@@ -138,45 +167,59 @@ impl Plugged {
             host,
             light_host,
             run: run.clone(),
-            run_detached: Box::new(detached),
+            run_detached: Box::new(run_detached),
             film: Box::new(film_screen),
-            on_state: Box::new(move |id, simulator| {
-                let shown = simulator.as_ref().map(|simulator| (simulator.udid.clone(), simulator.phase.clone()));
-                told.broadcast(OwnMessage::Simulator { session_id: id.to_owned(), simulator });
-                let Some(apps) = apps.get().and_then(Weak::upgrade) else { return };
-                let shown = shown.as_ref().map(|(udid, phase)| (udid.as_str(), phase.clone()));
-                match place_of_simulator(id) {
-                    Some(0) => apps.device_changed(id, shown),
-                    _ => apps.beside_changed(session_of_simulator(id), shown),
-                }
-            }),
+            held: Box::new(move |id| android.get().and_then(Weak::upgrade).is_some_and(|android| android.holding(id))),
+            on_state: Box::new(shown(hub.clone(), apps)),
             on_support: Box::new(move |support| supported.broadcast(OwnMessage::SimulatorSupport { support: support.clone() })),
             log: Box::new(move |what, why| log.log(what, why)),
             now: Box::new(crate::base::now_ms),
         });
-        let apps = Self::apps(hub, &devices, code, start);
+        let (supported, log, ios, apps) = (hub.clone(), hub.clone(), Rc::downgrade(&devices), apps_of.clone());
+        let emulators = Emulators::new(AndroidDeps {
+            os: std::env::consts::OS,
+            env: hub.env.clone(),
+            home: PathBuf::from(&hub.home),
+            file: data_dir.join("emulators.json"),
+            programs: Box::new(|environment| (run_in(environment.clone()), shot_in(environment))),
+            run_detached: Box::new(run_detached),
+            launch: launch(),
+            record: Rc::new(record),
+            connect: Box::new(|port, token| Rc::new(EmulatorControl::new(port, token))),
+            held: Box::new(move |id| ios.upgrade().is_some_and(|ios| ios.holding(id))),
+            on_state: Box::new(shown(hub.clone(), apps)),
+            on_support: Box::new(move |support| supported.broadcast(OwnMessage::AndroidSupport { support: support.clone() })),
+            log: Box::new(move |what, why| log.log(what, why)),
+            now: Box::new(crate::base::now_ms),
+        });
+        let _ = android_of.set(Rc::downgrade(&emulators));
+        let gone = shown(hub.clone(), apps_of.clone());
+        let phones = Rc::new(Phones::new(devices, emulators, Box::new(move |id| gone(id, None))));
+        let apps = Self::apps(hub, &phones, code, start);
         let _ = apps_of.set(Rc::downgrade(&apps));
-        let (live, erased, shown, app_of) = (devices.clone(), devices.clone(), hub.clone(), apps.clone());
+        let (live, erased, told, app_of, asked) = (phones.clone(), phones.clone(), hub.clone(), apps.clone(), phones.android.clone());
         let uploads = uploads_folder(&data_dir);
         let settings = SettingsControl::new(SettingsDeps {
             run: run.clone(),
             devices: PathBuf::from(&hub.home).join("Library/Developer/CoreSimulator/Devices"),
             live_device: Box::new(move |id| live_udid(&live, id)),
+            adb: Box::new(move |udid| asked.adb_of(udid)),
             app_of: Box::new(move |id| app_of.state(session_of_simulator(id)).and_then(|app| app.bundle_id)),
             media: Box::new(move |upload| upload_path(&uploads, upload).filter(|file| is_media(file))),
             erase: Box::new(move |id| {
-                let devices = erased.clone();
-                async move { devices.erase(&id).await.map_err(|error| error.to_string()) }.boxed_local()
+                let phones = erased.clone();
+                async move { phones.erase(&id).await.map_err(|error| error.to_string()) }.boxed_local()
             }),
-            on_state: Box::new(move |id, settings| shown.broadcast(OwnMessage::SimulatorSettings { session_id: id.to_owned(), settings })),
+            on_state: Box::new(move |id, settings| told.broadcast(OwnMessage::SimulatorSettings { session_id: id.to_owned(), settings })),
         });
-        Self { hub: hub.clone(), devices, settings: Rc::new(settings), apps, run, dropped: DroppedApps::default(), viewers: RefCell::default() }
+        Self { hub: hub.clone(), phones, settings: Rc::new(settings), apps, run, dropped: DroppedApps::default(), viewers: RefCell::default() }
     }
 
-    fn apps(hub: &Rc<Hub>, devices: &Rc<Simulators>, code: Run, start: Start) -> Rc<SimulatorApps> {
+    fn apps(hub: &Rc<Hub>, phones: &Rc<Phones>, code: Run, start: Start) -> Rc<SimulatorApps> {
         let data_dir = hub.config().data_dir.clone();
         let (home, node_run) = (PathBuf::from(&hub.home), code.clone());
-        let (folders, started, live, beside, told, lines, log) = (hub.clone(), devices.clone(), devices.clone(), devices.clone(), hub.clone(), hub.clone(), hub.clone());
+        let (folders, started, live, beside, told, lines, log) = (hub.clone(), phones.clone(), phones.clone(), phones.clone(), hub.clone(), hub.clone(), hub.clone());
+        let (asked, followed) = (phones.android.clone(), phones.android.clone());
         SimulatorApps::new(AppsDeps {
             file: Some(data_dir.join("simulator-apps.json")),
             times_file: Some(data_dir.join("simulator-launches.json")),
@@ -192,10 +235,12 @@ impl Plugged {
                 let awake = sessions.sessions.manager.list().iter().any(|each| each.id == id && !is_over(each));
                 sessions.sessions.manager.code_folder(id).filter(|_| awake).map(PathBuf::from)
             }),
-            device: Box::new(move |id| {
-                let (devices, id) = (started.clone(), id.to_owned());
-                async move { devices.ensure(&id).await.map_err(|error| error.to_string()) }.boxed_local()
+            device: Box::new(move |id, kind| {
+                let (phones, id) = (started.clone(), id.to_owned());
+                async move { phones.ensure(&id, kind).await.map_err(|error| error.to_string()) }.boxed_local()
             }),
+            adb: Box::new(move |udid| asked.adb_of(udid)),
+            follow_adb: Box::new(move |udid, args, on_line| follow(&followed, udid, args, on_line)),
             live_device: Box::new(move |id| live_udid(&live, id)),
             beside: Box::new(move |id| beside.live_of(id).iter().filter(|each| *each != id).filter_map(|each| live_udid(&beside, each)).collect()),
             mark: Box::new(|folder| mark::source_mark(folder).boxed_local()),
@@ -259,8 +304,9 @@ impl Plugged {
     }
 }
 
-fn live_udid(devices: &Simulators, id: &str) -> Option<String> {
-    devices.state(id).filter(|state| state.phase == SimulatorPhase::Live).map(|state| state.udid)
+fn live_udid(phones: &Phones, id: &str) -> Option<String> {
+    let found = phones.states().into_iter().find(|(each, _)| each == id);
+    found.filter(|(_, state)| state.phase == SimulatorPhase::Live).map(|(_, state)| state.udid)
 }
 
 /// What the server's addresses ask (web/http/simulators.rs).
@@ -268,9 +314,9 @@ struct Screens(Rc<Plugged>);
 
 impl sides::Simulators for Screens {
     fn watch(&self, session_id: String, device_id: Option<String>) -> LocalBoxFuture<'static, Result<Option<(String, Pictures)>, String>> {
-        let (devices, cut) = (self.0.devices.clone(), self.0.cut(device_id));
+        let (phones, cut) = (self.0.phones.clone(), self.0.cut(device_id));
         async move {
-            let watched = devices.watch(&session_id).await.map_err(|error| error.to_string())?;
+            let watched = phones.watch(&session_id).await.map_err(|error| error.to_string())?;
             Ok(watched.map(|(kind, left, pictures)| {
                 let over = async move {
                     tokio::select! {
@@ -285,7 +331,7 @@ impl sides::Simulators for Screens {
     }
 
     fn stream(&self, session_id: String, device_id: Option<String>, socket: ClientSocket, quality: Option<String>) -> LocalBoxFuture<'static, ()> {
-        let (devices, cut) = (self.0.devices.clone(), self.0.cut(device_id));
+        let (phones, cut) = (self.0.phones.clone(), self.0.cut(device_id));
         let quality = match quality.as_deref() {
             Some("sharp") => Quality::Sharp,
             Some("light") => Quality::Light,
@@ -293,7 +339,7 @@ impl sides::Simulators for Screens {
         };
         async move {
             tokio::select! {
-                () = devices.stream(&session_id, socket, quality) => {}
+                () = phones.stream(&session_id, socket, quality) => {}
                 () = cut => {}
             }
         }
@@ -301,12 +347,12 @@ impl sides::Simulators for Screens {
     }
 
     fn capture(&self, session_id: String) -> LocalBoxFuture<'static, Option<Vec<u8>>> {
-        let devices = self.0.devices.clone();
-        async move { devices.capture(&session_id).await.ok() }.boxed_local()
+        let phones = self.0.phones.clone();
+        async move { phones.capture(&session_id).await.ok() }.boxed_local()
     }
 
     fn film(&self, session_id: &str) -> Option<PathBuf> {
-        self.0.devices.film(session_id)
+        self.0.phones.film(session_id)
     }
 
     fn drop_app(&self, upload: String, name: String, bytes: Vec<u8>) -> LocalBoxFuture<'static, std::io::Result<bool>> {
@@ -349,8 +395,8 @@ impl Simulator {
         }
     }
 
-    pub fn devices(&self) -> &Rc<Simulators> {
-        &self.plugged().devices
+    pub fn phones(&self) -> &Rc<Phones> {
+        &self.plugged().phones
     }
 
     /// Whether the session of a device is there and at work.
@@ -364,8 +410,8 @@ impl Simulator {
         // not made: nothing was ever started
         let Some(plugged) = self.plugged.get() else { return };
         plugged.apps.leave(session_id, true);
-        let (devices, session_id) = (plugged.devices.clone(), session_id.to_owned());
-        spawn_local(async move { devices.stop_all(&session_id).await });
+        let (phones, session_id) = (plugged.phones.clone(), session_id.to_owned());
+        spawn_local(async move { phones.stop_all(&session_id).await });
     }
 
     /// Looks at the folders again once what is told now is over.
@@ -400,23 +446,23 @@ impl Simulator {
 
     /// The buttons of the page over the device.
     async fn act(&self, page: &Page, id: &str, mut action: SimulatorAction, all: bool) -> Result<(), crate::simulators::Error> {
-        let devices = self.devices();
+        let phones = self.phones();
         // all to the same side, wherever each one was
         if all
             && matches!(action, SimulatorAction::Rotate { .. })
-            && let Some(state) = devices.state(id)
+            && let Some((_, state)) = phones.states().into_iter().find(|(each, _)| each == id)
         {
             let to = if state.orientation == SimulatorOrientation::Portrait { SimulatorOrientation::LandscapeLeft } else { SimulatorOrientation::Portrait };
             action = SimulatorAction::Rotate { to: Some(to) };
         }
-        let ids = if all && shared_button(&action) { devices.live_of(session_of_simulator(id)) } else { vec![id.to_owned()] };
-        join_all(ids.iter().map(|id| devices.act(id, action.clone()))).await.into_iter().collect::<Result<(), _>>()?;
+        let ids = if all && shared_button(&action) { phones.live_of(session_of_simulator(id)) } else { vec![id.to_owned()] };
+        join_all(ids.iter().map(|id| phones.act(id, action.clone()))).await.into_iter().collect::<Result<(), _>>()?;
         if action == SimulatorAction::Elements {
-            let (udid, elements) = devices.elements(id).await.unwrap_or_default();
+            let (udid, elements) = phones.elements(id).await.unwrap_or_default();
             self.hub.send(page, OwnMessage::SimulatorElements { session_id: id.to_owned(), udid, elements });
         }
         if action == SimulatorAction::Devices {
-            self.hub.send(page, OwnMessage::SimulatorDevices { devices: devices.devices().await? });
+            self.hub.send(page, OwnMessage::SimulatorDevices { devices: phones.devices().await? });
         }
         Ok(())
     }
@@ -432,10 +478,12 @@ impl Simulator {
 }
 
 impl Area for Simulator {
-    /// Looks for Xcode, and shuts down what a crash left on, without holding the start back.
+    /// Looks for Xcode and the Android SDK, and shuts down what a crash left on, without holding the start back.
     async fn start(&self) -> std::io::Result<()> {
-        let devices = self.devices().clone();
-        spawn_local(async move { devices.init().await });
+        let phones = self.phones().clone();
+        spawn_local(async move {
+            tokio::join!(phones.ios.init(), phones.android.init());
+        });
         Ok(())
     }
 
@@ -452,9 +500,9 @@ impl Area for Simulator {
             }
             // a touch lost while the simulator goes off is not worth telling
             ClientMessage::SimulatorInput { session_id, input, all } => {
-                let devices = self.devices();
-                let ids = if all { devices.live_of(session_of_simulator(&session_id)) } else { vec![session_id] };
-                join_all(ids.iter().map(|id| devices.input(id, input.clone()))).await;
+                let phones = self.phones();
+                let ids = if all { phones.live_of(session_of_simulator(&session_id)) } else { vec![session_id] };
+                join_all(ids.iter().map(|id| phones.input(id, input.clone()))).await;
             }
             ClientMessage::SimulatorSettings { session_id, action } => {
                 if self.awake(&session_id) {
@@ -479,9 +527,10 @@ impl Area for Simulator {
         if page.computer() {
             return Vec::new();
         }
-        let devices = self.devices();
-        hello.simulators = Some(devices.states().into_iter().collect());
-        hello.simulator_support = Some(devices.support());
+        let phones = self.phones();
+        hello.simulators = Some(phones.states().into_iter().collect());
+        hello.simulator_support = Some(phones.ios.support());
+        hello.android_support = Some(phones.android.support());
         hello.simulator_apps = Some(self.apps().states().into_iter().collect());
         hello.ios_folders = Some(self.ios.look(&self.hub));
         Vec::new()
@@ -491,7 +540,7 @@ impl Area for Simulator {
         if let Some(plugged) = self.plugged.get() {
             plugged.apps.shutdown();
             plugged.dropped.shutdown();
-            plugged.devices.shutdown();
+            plugged.phones.shutdown();
         }
     }
 }
@@ -559,7 +608,8 @@ mod tests {
     async fn plugged(app: &Rc<App>) -> Simulator {
         let area = Simulator::new(&app.hub);
         area.plug("macos", "aarch64", mac(), idle(), (Rc::new(NoHost), Rc::new(NoHost)));
-        area.devices().check().await;
+        area.phones().ios.check().await;
+        area.phones().android.check();
         area
     }
 
@@ -595,6 +645,7 @@ mod tests {
             let mut hello = app.hello_of_the_server();
             area.hello(&mut hello, &page);
             assert_eq!(hello.simulator_support.unwrap().as_str(), "ready");
+            assert_eq!(hello.android_support.unwrap().as_str(), "noSdk");
             assert_eq!(hello.simulators.unwrap().get("kept").unwrap().udid, PRO);
         })
         .await;
@@ -606,7 +657,7 @@ mod tests {
             let area = plugged(&app).await;
             let (page, _screen) = screen(&app).await;
             say(&area, &page, start("nobody")).await.unwrap();
-            assert!(!area.devices().has("nobody"));
+            assert!(!area.phones().ios.has("nobody"));
             let mut unknown = start("kept");
             unknown["action"]["udid"] = json!("BBBBBBBB-0000-0000-0000-000000000009");
             assert_eq!(say(&area, &page, unknown).await.unwrap_err(), (st().simulator.failed)("unknown device"));
@@ -622,6 +673,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_emulator_asked_for_goes_to_the_android_side_which_says_what_this_computer_lacks() {
+        on_a_session(|app, _| async move {
+            let area = plugged(&app).await;
+            let (page, _screen) = screen(&app).await;
+            let mut emulator = start("kept");
+            emulator["action"]["udid"] = json!("avd:Pixel");
+            assert_eq!(say(&area, &page, emulator).await.unwrap_err(), (st().simulator.failed)("no emulator here: noSdk"));
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn a_session_that_rests_or_is_forgotten_leaves_its_simulator() {
         on_a_session(|app, _| async move {
             let area = plugged(&app).await;
@@ -629,7 +692,7 @@ mod tests {
             let kept = app.sessions.manager.list().into_iter().find(|session| session.id == "kept").unwrap();
             for gone in [None, Some(SessionInfo { resting: Some(true), ..kept.clone() })] {
                 say(&area, &page, start("kept")).await.unwrap();
-                assert!(area.devices().has("kept"));
+                assert!(area.phones().ios.has("kept"));
                 match &gone {
                     Some(session) => area.session_changed(session),
                     None => area.session_forgotten("kept"),
@@ -639,15 +702,15 @@ mod tests {
                         break;
                     }
                 }
-                assert!(!area.devices().has("kept"));
+                assert!(!area.phones().ios.has("kept"));
             }
             // one that only changes keeps it
             say(&area, &page, start("kept")).await.unwrap();
             area.session_changed(&kept);
             tokio::task::yield_now().await;
-            assert!(area.devices().has("kept"));
+            assert!(area.phones().ios.has("kept"));
             area.shutdown().await;
-            assert!(!area.devices().has("kept"));
+            assert!(!area.phones().ios.has("kept"));
         })
         .await;
     }
@@ -692,10 +755,14 @@ mod tests {
             drop(far);
             let mut hello = app.hello_of_the_server();
             area.hello(&mut hello, &computer);
-            assert!(hello.simulators.is_none() && hello.simulator_support.is_none() && hello.simulator_apps.is_none() && hello.ios_folders.is_none());
+            assert!(
+                hello.simulators.is_none() && hello.simulator_support.is_none() && hello.android_support.is_none() && hello.simulator_apps.is_none() && hello.ios_folders.is_none()
+            );
             // this computer's own page gets them all
             area.hello(&mut hello, &page);
-            assert!(hello.simulators.is_some() && hello.simulator_support.is_some() && hello.simulator_apps.is_some() && hello.ios_folders.is_some());
+            assert!(
+                hello.simulators.is_some() && hello.simulator_support.is_some() && hello.android_support.is_some() && hello.simulator_apps.is_some() && hello.ios_folders.is_some()
+            );
         })
         .await;
     }

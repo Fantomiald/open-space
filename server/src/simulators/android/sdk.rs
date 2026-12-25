@@ -16,8 +16,24 @@ use crate::i18n::st;
 const MAX_FILE: u64 = 200_000;
 /// What an emulator, `adb` and a build get of the environment: none of the user's keys.
 const KEPT: [&str; 18] = [
-    "PATH", "HOME", "USER", "TMPDIR", "LANG", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "ANDROID_AVD_HOME", "ANDROID_USER_HOME", "SystemRoot", "SYSTEMROOT",
-    "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP",
+    "PATH",
+    "HOME",
+    "USER",
+    "TMPDIR",
+    "LANG",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XAUTHORITY",
+    "XDG_RUNTIME_DIR",
+    "ANDROID_AVD_HOME",
+    "ANDROID_USER_HOME",
+    "SystemRoot",
+    "SYSTEMROOT",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "TEMP",
+    "TMP",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -217,7 +233,6 @@ pub fn android_home(env: &Environment, os: &str, home: &Path) -> Environment {
     }
     given
 }
-
 
 #[cfg(test)]
 mod tests {

@@ -143,7 +143,10 @@ async fn answer(adb: &Adb, bundle_id: &str, permission: &str, given: &Permission
             asked(adb, &["shell", "pm", "set-permission-flags", bundle_id, &full, "user-set", "user-fixed"]).await;
         }
         let refused = done.code != 0 || format!("{}{}", done.stdout, done.stderr).contains("Exception");
-        refused.then(|| if done.stderr.is_empty() { done.stdout } else { done.stderr })
+        if !refused {
+            return None;
+        }
+        Some(if done.stderr.is_empty() { done.stdout } else { done.stderr })
     }))
     .await;
     if done.iter().any(Option::is_none) {
@@ -184,12 +187,14 @@ pub async fn set_android(adb: &Adb, action: &SimulatorSettingsAction, media: &dy
             shell(adb, &["am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", &shell_word(&url)]).await
         }
         A::Media { uploads } => {
-            let files: Vec<PathBuf> = uploads.iter().filter_map(|upload| media(upload)).filter(|file| file.extension().is_none_or(|kind| !kind.eq_ignore_ascii_case("vcf"))).collect();
+            let files: Vec<PathBuf> =
+                uploads.iter().filter_map(|upload| media(upload)).filter(|file| file.extension().is_none_or(|kind| !kind.eq_ignore_ascii_case("vcf"))).collect();
             if files.is_empty() || files.len() != uploads.len() {
                 return Err("no picture nor video".to_owned());
             }
             for file in files {
-                let name: String = file.file_name().unwrap_or_default().to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() || "_.-".contains(c) { c } else { '_' }).collect();
+                let name: String =
+                    file.file_name().unwrap_or_default().to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() || "_.-".contains(c) { c } else { '_' }).collect();
                 let there = format!("/sdcard/Pictures/{name}");
                 must(adb, &["push", &file.to_string_lossy(), &there]).await?;
                 shell(adb, &["content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", &there]).await?;
@@ -217,7 +222,15 @@ mod tests {
         let told: Vec<(&str, &str)> = answers.iter().map(|(name, answer)| (name, answer.as_str())).collect();
         assert_eq!(told, [("camera", "denied"), ("notifications", "ask"), ("location", "granted")]);
         let (adb, _) = device(|line| {
-            said(if line.contains("uimode") { "Night mode: yes" } else if line.contains("font_scale") { "1.3" } else if line.contains("contrast") { "null" } else { DUMP })
+            said(if line.contains("uimode") {
+                "Night mode: yes"
+            } else if line.contains("font_scale") {
+                "1.3"
+            } else if line.contains("contrast") {
+                "null"
+            } else {
+                DUMP
+            })
         });
         let read = read_android(&adb, Some("com.exemple"), Some("1,2".to_owned())).await;
         assert_eq!((read.appearance, read.contrast, read.text_size, read.place.as_deref()), (Some(Appearance::Dark), Some(false), Some(TextSize::ExtraExtraLarge), Some("1,2")));

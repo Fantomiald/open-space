@@ -17,6 +17,8 @@ use tokio::time::sleep;
 
 use super::*;
 use crate::simulators::Ran;
+use crate::simulators::android::Adb;
+use crate::simulators::phones::Kind;
 
 /// A folder of its own with these files in it.
 pub fn folder(files: &[(&str, &str)]) -> tempfile::TempDir {
@@ -83,6 +85,12 @@ struct World {
     install_takes: Cell<i64>,
     /// an install on this device fails
     refuses: RefCell<Option<&'static str>>,
+    /// the kinds of device asked for
+    wanted: RefCell<Vec<Option<Kind>>>,
+    /// am start says it did not
+    shut: Cell<bool>,
+    /// the app's process is not there after its opening
+    fallen: Cell<bool>,
     /// a Metro of ours serves once started
     serves: Cell<bool>,
     servers: RefCell<Vec<tokio::task::AbortHandle>>,
@@ -106,6 +114,9 @@ impl World {
             boot: Cell::new(0),
             install_takes: Cell::new(0),
             refuses: RefCell::default(),
+            wanted: RefCell::default(),
+            shut: Cell::default(),
+            fallen: Cell::default(),
             serves: Cell::new(false),
             servers: RefCell::default(),
         }
@@ -150,6 +161,7 @@ impl World {
     fn engine(self: &Rc<Self>, file: Option<PathBuf>, times: Option<PathBuf>, metro_port: u16) -> Rc<SimulatorApps> {
         let (run, start, folder, device, live, beside, mark, log, now) =
             (self.clone(), self.clone(), self.clone(), self.clone(), self.clone(), self.clone(), self.clone(), self.clone(), self.clone());
+        let (asked, followed) = (self.clone(), self.clone());
         SimulatorApps::new(Deps {
             file,
             times_file: times,
@@ -171,9 +183,16 @@ impl World {
             }),
             start: Rc::new(move |program: Program| start.start(program)),
             folder_of: Box::new(move |_| folder.root.clone()),
-            device: Box::new(move |_| {
+            device: Box::new(move |_, kind| {
                 device.pass(device.boot.get());
-                ready(Ok(UDID.to_owned())).boxed_local()
+                device.wanted.borrow_mut().push(kind);
+                let udid = if kind == Some(Kind::Android) { ANDROID } else { UDID };
+                ready(Ok(udid.to_owned())).boxed_local()
+            }),
+            adb: Box::new(move |_| asked.clone().adb()),
+            follow_adb: Box::new(move |udid, args, on_line| {
+                let args: Vec<String> = [udid.to_owned()].into_iter().chain(args).collect();
+                Ok(followed.follow(args, on_line))
             }),
             live_device: Box::new(move |_| live.live.borrow().clone()),
             beside: Box::new(move |_| beside.beside.borrow().clone()),
@@ -185,6 +204,37 @@ impl World {
         })
     }
 
+    /// An emulator, as `adb` answers about it.
+    fn adb(self: Rc<Self>) -> Adb {
+        Rc::new(move |args: Vec<String>, _| {
+            let asked = args.join(" ");
+            self.ran.borrow_mut().push(format!("adb {asked}"));
+            let said = if asked.starts_with("install") {
+                "Success"
+            } else if asked.contains("resolve-activity") {
+                "com.exemple.carnet/.MainActivity"
+            } else if asked.contains("pidof") {
+                if self.fallen.get() { "" } else { "4242" }
+            } else if asked.contains("logcat") {
+                "E/AndroidRuntime: java.lang.IllegalStateException: carte"
+            } else if asked.contains("am start") && self.shut.get() {
+                "Error: Activity not started"
+            } else {
+                ""
+            };
+            ready(Ran { code: 0, stdout: said.to_owned(), stderr: String::new() }).boxed_local()
+        })
+    }
+
+    /// What follows `adb`: the log of an app, or its process.
+    fn follow(&self, args: Vec<String>, on_line: OnLine) -> Started {
+        let what = if args.iter().any(|each| each == "logcat") { "logcat" } else { "process" };
+        let (end, ended) = oneshot::channel();
+        let fake = Rc::new(Fake { what: what.to_owned(), args, stopped: Cell::new(false), on_line: RefCell::new(on_line), end: RefCell::new(Some(end)) });
+        self.started.borrow_mut().push(fake.clone());
+        Started::new(move || fake.end(143), async move { ended.await.unwrap_or(-1) })
+    }
+
     fn start(self: &Rc<Self>, program: Program) -> Started {
         let args = program.args.clone();
         let has = |arg: &str| args.iter().any(|each| each == arg);
@@ -192,7 +242,7 @@ impl World {
             "log".to_owned()
         } else if has("launch") {
             "app".to_owned()
-        } else if has("build") {
+        } else if has("build") || has(":app:assembleDebug") {
             "build".to_owned()
         } else {
             Path::new(&program.program).file_name().unwrap().to_string_lossy().into_owned()
@@ -901,4 +951,79 @@ async fn the_mark_of_a_folder_changes_with_its_sources_and_not_with_what_a_build
     assert_eq!(mark().await, before);
     std::fs::write(root.path().join("src/App.swift"), "changed").unwrap();
     assert_ne!(mark().await, before);
+}
+
+const ANDROID: &str = "avd:Pixel_7";
+const APK: &str = "app/build/outputs/apk/debug";
+
+/// A Gradle project whose package is already built.
+fn gradle_app() -> tempfile::TempDir {
+    let metadata = format!("{APK}/output-metadata.json");
+    let apk = format!("{APK}/a.apk");
+    folder(&[
+        ("gradlew", ""),
+        ("gradlew.bat", ""),
+        ("settings.gradle", ""),
+        ("app/build.gradle", "plugins { id(\"com.android.application\") }"),
+        (&metadata, r#"{"applicationId":"com.exemple.carnet","variantName":"debug","elements":[{"outputFile":"a.apk"}]}"#),
+        (&apk, ""),
+    ])
+}
+
+#[tokio::test(flavor = "local")]
+async fn an_android_app_is_built_installed_opened_and_followed_on_an_emulator() {
+    let root = gradle_app();
+    let world = Rc::new(World::new(Some(root.path())));
+    world.live.replace(Some(ANDROID.to_owned()));
+    world.beside.replace(vec!["avd:Other".to_owned()]);
+    let apps = world.engine(None, None, 1);
+    apps.launch("s1").await.unwrap();
+    assert_eq!(*world.wanted.borrow(), [Some(Kind::Android)]);
+    let launched = state(&apps);
+    assert_eq!((launched.phase, launched.bundle_id.as_deref(), launched.failure.as_deref()), (AppPhase::Running, Some("com.exemple.carnet"), None));
+    let apk = root.path().join(APK).join("a.apk");
+    let ran = world.ran.borrow().clone();
+    assert!(ran.contains(&format!("adb install -r -t -d {}", apk.display())));
+    assert!(ran.iter().any(|each| each.ends_with("am start -W -S -n 'com.exemple.carnet/.MainActivity'")));
+    assert!(!ran.iter().any(|each| each.starts_with("xcrun")), "nothing of Apple's is asked");
+    assert_eq!(world.running("logcat")[0].args, [ANDROID, "logcat", "-v", "tag", "--pid=4242"]);
+    world.running("logcat")[0].say("W/Carnet : sentier fermé");
+    assert_eq!(apps.logs("s1").last().unwrap().text, "Carnet: sentier fermé");
+    until(|| state(&apps).beside.get("avd:Other") == Some(&BesideState::Running)).await;
+    // the app ends on the device: it says so, and its log is no longer followed
+    world.on(ANDROID).into_iter().find(|each| each.what == "process").unwrap().end(0);
+    until(|| state(&apps).phase == AppPhase::Stopped).await;
+    assert!(world.running("logcat").is_empty());
+}
+
+#[tokio::test(flavor = "local")]
+async fn an_app_that_falls_at_its_opening_on_android_or_does_not_open_is_not_waited_for() {
+    let root = gradle_app();
+    for (opens, phase) in [(true, AppPhase::Crashed), (false, AppPhase::Failed)] {
+        let world = Rc::new(World::new(Some(root.path())));
+        world.fallen.set(true);
+        world.shut.set(!opens);
+        let apps = world.engine(None, None, 1);
+        apps.launch("s1").await.unwrap();
+        apps.ended("s1").await;
+        let state = state(&apps);
+        assert_eq!(state.phase, phase);
+        let told = if opens { "java.lang.IllegalStateException: carte" } else { "Error: Activity not started" };
+        assert!(state.output.contains(told), "{}", state.output);
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn the_apps_of_an_emulator_are_asked_of_adb_and_one_system_refuses_the_others_packages() {
+    let root = gradle_app();
+    let world = Rc::new(World::new(Some(root.path())));
+    world.live.replace(Some(ANDROID.to_owned()));
+    let apps = world.engine(None, None, 1);
+    apps.look("s1");
+    assert!(apps.installed("s1").await.unwrap().is_empty());
+    assert!(apps.install("s1", Path::new("/x/Randos.app")).await.unwrap_err().contains("no Android app"));
+    apps.install("s1", Path::new("/x/a.apk")).await.unwrap();
+    assert!(world.ran.borrow().contains(&"adb install -r -t -d /x/a.apk".to_owned()));
+    apps.act("s1", Action::Close { bundle_id: "com.exemple.carnet".to_owned() }).await.unwrap();
+    assert_eq!(world.ran.borrow().last().unwrap(), "adb shell am force-stop com.exemple.carnet");
 }

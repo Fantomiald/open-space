@@ -1,5 +1,5 @@
-//! The app of a session's folder on its simulator: built by Xcode, installed, opened, its log followed, opened again when
-//! the session changed its code. The user and the agent launch the same one and read the same log.
+//! The app of a session's folder on its simulator or emulator: built by Xcode or Gradle, installed, opened, its log
+//! followed, opened again when the session changed its code. The user and the agent launch the same one and read the same log.
 //!
 //! Building runs the code of the project (build scripts, packages), on the user's click or the agent's asking: never in a
 //! session held without its folder's settings, and with an environment of its own. Everything started for a session (the
@@ -41,6 +41,12 @@ use tokio::time::{Instant, sleep, timeout, timeout_at};
 use self::build::{BuiltApp, Said};
 use self::find::{IosApp, find_apps, project_in, uses_swift_packages, xcode_arguments};
 use self::times::LaunchTimes;
+use super::android::apps::{
+    app_modules, built_apk, close_android, dev_client_link, gradle_command, gradle_errors, gradle_task, install_android, installed_android, logcat_line, open_android, open_link,
+    process_of, reach_metro, starts_code_on_android, uninstall_android,
+};
+use super::android::{Adb, is_android};
+use super::phones::Kind;
 use super::{Ask, Run, RunOptions, Tell};
 use crate::base::environment::Environment;
 use crate::base::json;
@@ -67,6 +73,8 @@ const MAX_SOURCE: u64 = 5 * 1024 * 1024;
 const SAME_LINE_MS: i64 = 4000;
 /// how long an app's code is waited for to start, before the app is told as it is
 const CODE: Duration = Duration::from_secs(15);
+/// an Android app gone this soon after an error fell by it
+const FELL_MS: i64 = 5000;
 const MAX_LOGS: usize = 1000;
 const MAX_CHOICES: usize = 200;
 const LANGUAGE: &str = "en_US.UTF-8";
@@ -293,6 +301,11 @@ struct Choice {
 /// The lines of a session's app, and whether they replace those shown.
 pub type OnLog = Box<dyn Fn(&str, Vec<AppLog>, bool)>;
 
+/// The device live in a session, started if it has none, of the kind the app needs; an error says why it cannot.
+pub type Device = Box<dyn Fn(&str, Option<Kind>) -> LocalBoxFuture<'static, Result<String, String>>>;
+/// Follows what `adb` prints about an emulator.
+pub type FollowAdb = Box<dyn Fn(&str, Vec<String>, OnLine) -> Result<Started, String>>;
+
 pub struct Deps {
     /// where the choices are kept
     pub file: Option<PathBuf>,
@@ -306,8 +319,10 @@ pub struct Deps {
     pub start: Start,
     /// the session's folder, None for one that may not run its code (not trusted, over, unknown)
     pub folder_of: Ask<Option<PathBuf>>,
-    /// the device live in a session, started if it has none; an error says why it cannot
-    pub device: Ask<LocalBoxFuture<'static, Result<String, String>>>,
+    pub device: Device,
+    /// asks `adb` about an emulator live in a session
+    pub adb: Ask<Adb>,
+    pub follow_adb: FollowAdb,
     /// the device live in a session now
     pub live_device: Ask<Option<String>>,
     /// the devices live beside it
@@ -347,6 +362,24 @@ pub struct SimulatorApps {
 
 fn is_script(kind: &AppKind) -> bool {
     matches!(kind, AppKind::Expo | AppKind::ReactNative)
+}
+
+/// The system an app runs on, when it is one alone: Expo writes the project of either.
+fn needed_by(app: &IosApp) -> Option<Kind> {
+    match app.found.kind {
+        AppKind::Xcode => Some(Kind::Ios),
+        AppKind::Gradle => Some(Kind::Android),
+        AppKind::ReactNative => match (app.root.join("ios").exists(), app.root.join("android").exists()) {
+            (true, false) => Some(Kind::Ios),
+            (false, true) => Some(Kind::Android),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn android_folder(app: &IosApp) -> PathBuf {
+    if is_script(&app.found.kind) { app.root.join("android") } else { app.native.clone() }
 }
 
 /// The end of a text that only grows.
@@ -719,7 +752,7 @@ impl SimulatorApps {
             ending.await;
         }
         self.step(session_id, held, turn, AppStep::Device)?;
-        let udid = (self.deps.device)(session_id).await.map_err(|why| Halt::Failed("device", why))?;
+        let udid = (self.deps.device)(session_id, needed_by(&app)).await.map_err(|why| Halt::Failed("device", why))?;
         // stopped while the device started
         Self::current(held, turn)?;
         let device = self.now() - held.borrow().state.since.0 as i64;
@@ -731,7 +764,8 @@ impl SimulatorApps {
             session.node = node;
             session.state.configuration.clone()
         };
-        let native = app.native.clone();
+        let android = is_android(&udid);
+        let native = if android { android_folder(&app) } else { app.native.clone() };
         let what = if app.target.is_empty() { &app.found.id } else { &app.target };
         let timed = [&native.to_string_lossy(), what.as_str(), configuration.as_str()].join("\n");
         let whole = !self.times.borrow().knows(&timed);
@@ -739,7 +773,11 @@ impl SimulatorApps {
         self.expect(session_id, held);
         if script {
             let _alone = self.alone(&native).await;
-            self.prepare(session_id, held, turn, &mut app).await?;
+            if android {
+                self.prepare_android(session_id, held, turn, &app).await?;
+            } else {
+                self.prepare(session_id, held, turn, &mut app).await?;
+            }
         }
         let folder = code_folder(&held.borrow());
         let mark = (self.deps.mark)(folder).await;
@@ -754,11 +792,15 @@ impl SimulatorApps {
         let built = {
             let _alone = self.alone(&native).await;
             Self::current(held, turn)?;
-            self.build(session_id, held, turn, &app, &udid, &configuration).await?
+            if android {
+                self.build_android(session_id, held, turn, &app, &udid, &configuration).await?
+            } else {
+                self.build(session_id, held, turn, &app, &udid, &configuration).await?
+            }
         };
         self.step(session_id, held, turn, AppStep::Install)?;
         self.change(session_id, held, |state| state.bundle_id = Some(built.bundle_id.clone()));
-        self.must("install", XCRUN, &["simctl", "install", &udid, &built.path.to_string_lossy()]).await?;
+        self.install_on(&udid, &built.path).await?;
         self.step(session_id, held, turn, AppStep::Open)?;
         if reloads {
             let mut session = held.borrow_mut();
@@ -766,10 +808,14 @@ impl SimulatorApps {
             session.code = CodeGate::closed();
         }
         let port = held.borrow().port;
-        if let Some(port) = port.filter(|_| reloads) {
+        if let Some(port) = port.filter(|_| reloads && !android) {
             self.tell_metro(&udid, &built.bundle_id, port).await;
         }
-        self.open(session_id, held, turn, &app, &udid, &built, configuration, reloads).await?;
+        if android {
+            self.open_on_android(session_id, held, turn, &app, &udid, &built, configuration, reloads).await?;
+        } else {
+            self.open(session_id, held, turn, &app, &udid, &built, configuration, reloads).await?;
+        }
         if Self::current(held, turn).is_ok() && held.borrow().state.phase == AppPhase::Launching {
             self.keep_time(held);
             let since = Num(self.now() as f64);
@@ -1088,6 +1134,185 @@ impl SimulatorApps {
         Ok(())
     }
 
+    async fn install_on(&self, udid: &str, app: &Path) -> Result<(), Halt> {
+        if !is_android(udid) {
+            return self.must("install", XCRUN, &["simctl", "install", udid, &app.to_string_lossy()]).await;
+        }
+        install_android(&(self.deps.adb)(udid), app).await.map_err(|why| Halt::Failed("install", why))
+    }
+
+    /// The Android project of a JavaScript app, written when Expo has not yet; Gradle brings its libraries by itself.
+    async fn prepare_android(&self, session_id: &str, held: &Held, turn: u64, app: &IosApp) -> Result<(), Halt> {
+        let tool = metro::package_bin(&app.root, metro::tool_of(&app.found.kind)).ok_or_else(|| Halt::Failed("modules", String::new()))?;
+        if app.found.kind != AppKind::Expo || app.root.join("android").exists() {
+            return Ok(());
+        }
+        self.step(session_id, held, turn, AppStep::Project)?;
+        self.work(held, "project", metro::bin_command(&app.root, &tool, &["prebuild", "-p", "android", "--no-install"]), &app.root).await
+    }
+
+    async fn build_android(&self, session_id: &str, held: &Held, turn: u64, app: &IosApp, udid: &str, configuration: &AppConfiguration) -> Result<BuiltApp, Halt> {
+        static TOLD: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?i)error|^e: ").expect("a fixed pattern"));
+        let native = android_folder(app);
+        let module = if app.found.kind == AppKind::Gradle { Some(app.target.clone()) } else { app_modules(&native).into_iter().next() };
+        let module = module.ok_or_else(|| Halt::Failed("project", String::new()))?;
+        let said = (self.deps.adb)(udid)(words(&["shell", "getprop", "ro.product.cpu.abi"]), None).await.stdout;
+        let abi = Some(said.trim()).filter(|abi| !abi.is_empty() && abi.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))).map(str::to_owned);
+        let asked_abi = abi.as_deref().filter(|_| is_script(&app.found.kind));
+        let command = gradle_command(&native, &module, configuration, asked_abi, std::env::consts::OS);
+        let (program, args) = command.ok_or_else(|| Halt::Failed("tool", "gradlew".to_owned()))?;
+        Self::current(held, turn)?;
+        let output = Rc::new(RefCell::new(String::new()));
+        let printed = Rc::new(RefCell::new(String::new()));
+        let count = Rc::new(Cell::new(0_u64));
+        let (heard, errors, counted, apps, session, id) = (output.clone(), printed.clone(), count.clone(), self.own.clone(), Rc::downgrade(held), session_id.to_owned());
+        let mut told = 0;
+        let on_line = Box::new(move |line: &str| {
+            add_line(&heard, line);
+            if errors.borrow().len() < MAX_SOURCE as usize && TOLD.is_match(line).unwrap_or(false) {
+                let mut errors = errors.borrow_mut();
+                errors.push_str(line);
+                errors.push('\n');
+            }
+            let Some(task) = gradle_task(line) else { return };
+            let (Some(apps), Some(held)) = (apps.upgrade(), session.upgrade()) else { return };
+            if Self::current(&held, turn).is_err() {
+                return;
+            }
+            counted.set(counted.get() + 1);
+            if apps.now() - told < LOG_EVERY_MS {
+                return;
+            }
+            told = apps.now();
+            apps.compiled(&id, &held, task.to_owned(), counted.get());
+        });
+        let node = held.borrow().node.clone();
+        let process = (self.deps.start)(Program { program, args, cwd: Some(native.clone()), node, on_line });
+        let code = self.ending_within(held, &process, BUILD).await;
+        Self::current(held, turn)?;
+        let built = Num(count.get() as f64);
+        self.change(session_id, held, |state| state.built = Some(built));
+        if code != 0 {
+            let folder = held.borrow().folder.clone();
+            let errors = gradle_errors(&printed.borrow(), &folder_names(&folder), |file| read_source(&folder, file));
+            self.change(session_id, held, |state| state.errors = errors);
+            return Err(Halt::Failed("build", output.take()));
+        }
+        built_apk(&native.join(&module), configuration, abi.as_deref()).ok_or_else(|| Halt::Failed("tool", output.take()))
+    }
+
+    /// Opens the app on an emulator. Its log is that of its process, from its first line: Android keeps them.
+    #[allow(clippy::too_many_arguments)]
+    async fn open_on_android(
+        &self,
+        session_id: &str,
+        held: &Held,
+        turn: u64,
+        app: &IosApp,
+        udid: &str,
+        built: &BuiltApp,
+        configuration: AppConfiguration,
+        reloads: bool,
+    ) -> Result<(), Halt> {
+        let (adb, script) = ((self.deps.adb)(udid), is_script(&app.found.kind));
+        let failed = |why| Halt::Failed("open", why);
+        let port = held.borrow().port;
+        if let Some(port) = port.filter(|_| reloads) {
+            reach_metro(&adb, port).await;
+        }
+        open_android(&adb, &built.bundle_id).await.map_err(failed)?;
+        let link = dev_client_link(&android_folder(app)).filter(|_| reloads && app.found.kind == AppKind::Expo);
+        if let Some(link) = link {
+            open_link(&adb, &link).await;
+        }
+        let pid = process_of(&adb, &built.bundle_id).await;
+        if Self::current(held, turn).is_err() {
+            close_android(&adb, &built.bundle_id).await;
+            return Err(Halt::CalledOff);
+        }
+        let Some(pid) = pid else {
+            let said = adb(words(&["logcat", "-d", "-t", "200", "-v", "tag", "AndroidRuntime:E", "*:S"]), None).await.stdout;
+            let fell: Vec<Said> = said.lines().filter_map(|line| logcat_line(line, script)).collect();
+            let output: String = fell.iter().map(|each| each.text.as_str()).collect::<Vec<_>>().join("\n").chars().take(MAX_OUTPUT).collect();
+            for each in fell {
+                self.say(session_id, held, each);
+            }
+            let since = Num(self.now() as f64);
+            self.change(session_id, held, |state| (state.phase, state.step, state.since, state.output) = (AppPhase::Crashed, None, since, output));
+            return Ok(());
+        };
+        let (apps, session, id) = (self.own.clone(), Rc::downgrade(held), session_id.to_owned());
+        let on_line = Box::new(move |line: &str| {
+            let (Some(apps), Some(held)) = (apps.upgrade(), session.upgrade()) else { return };
+            if starts_code_on_android(line) {
+                held.borrow().code.start();
+            }
+            if let Some(said) = logcat_line(line, script) {
+                apps.say(&id, &held, said);
+            }
+        });
+        let log = (self.deps.follow_adb)(udid, words(&["logcat", "-v", "tag", &format!("--pid={pid}")]), on_line).map_err(failed)?;
+        let process = self.while_open(udid, &built.bundle_id, &pid).map_err(failed)?;
+        let number = self.number();
+        let done = process.done();
+        held.borrow_mut().open = Some(Open {
+            number,
+            path: built.path.clone(),
+            bundle_id: built.bundle_id.clone(),
+            script: reloads,
+            expo: app.found.kind == AppKind::Expo,
+            id: app.found.id.clone(),
+            configuration,
+            process,
+            log,
+        });
+        let (apps, session, id) = (self.own.clone(), Rc::downgrade(held), session_id.to_owned());
+        spawn_local(async move {
+            done.await;
+            let (Some(apps), Some(held)) = (apps.upgrade(), session.upgrade()) else { return };
+            apps.gone_from_android(&id, &held, number);
+        });
+        Ok(())
+    }
+
+    /// An app's process on an emulator, over when it is; stopped, the app closes.
+    fn while_open(&self, udid: &str, bundle_id: &str, pid: &str) -> Result<Started, String> {
+        let follow = (self.deps.follow_adb)(udid, words(&["shell", &format!("while [ -d /proc/{pid} ]; do sleep 1; done")]), Box::new(|_| {}))?;
+        let (adb, bundle_id, stopping) = ((self.deps.adb)(udid), bundle_id.to_owned(), follow.clone());
+        let stop = move || {
+            let (adb, bundle_id) = (adb.clone(), bundle_id.clone());
+            spawn_local(async move { close_android(&adb, &bundle_id).await });
+            stopping.stop();
+        };
+        Ok(Started::new(stop, follow.done()))
+    }
+
+    /// The app's process on an emulator ended without being asked to.
+    fn gone_from_android(&self, session_id: &str, held: &Held, number: u64) {
+        let open = {
+            let mut session = held.borrow_mut();
+            if !session.open.as_ref().is_some_and(|open| open.number == number) {
+                return;
+            }
+            session.open.take()
+        };
+        if let Some(open) = open {
+            open.log.stop();
+        }
+        let now = self.now();
+        let fell: Vec<String> = {
+            let session = held.borrow();
+            session.code.start();
+            session.logs.iter().filter(|entry| entry.level == AppLogLevel::Error && now - (entry.at.0 as i64) < FELL_MS).map(|entry| entry.text.clone()).collect()
+        };
+        let phase = if fell.is_empty() { AppPhase::Stopped } else { AppPhase::Crashed };
+        let mut output = fell.join("\n");
+        if !output.is_empty() {
+            tail(&mut output);
+        }
+        self.change(session_id, held, |state| (state.phase, state.step, state.since, state.outdated, state.output) = (phase, None, Num(now as f64), false, output));
+    }
+
     /// The app's process ended without being asked to.
     fn closed_by_itself(&self, session_id: &str, held: &Held, number: u64, code: i32, printed: &Rc<RefCell<String>>) {
         let open = {
@@ -1135,7 +1360,8 @@ impl SimulatorApps {
         let (path, bundle_id, script, expo) = {
             let mut session = held.borrow_mut();
             let Some(open) = &session.open else { return };
-            if session.state.phase != AppPhase::Running || Some(udid) == session.udid.as_deref() {
+            // what was built for one system does not run on the other
+            if session.state.phase != AppPhase::Running || Some(udid) == session.udid.as_deref() || is_android(udid) != session.udid.as_deref().is_some_and(is_android) {
                 return;
             }
             let opened = (open.path.clone(), open.bundle_id.clone(), open.script, open.expo);
@@ -1151,13 +1377,41 @@ impl SimulatorApps {
             (self.deps.log)("cannot launch the app on the device beside", why);
             self.tell_beside(session_id, &held, udid, number, BesideState::Failed);
         };
-        if let Err(Halt::Failed(_, why)) = self.must("install", XCRUN, &["simctl", "install", udid, &path.to_string_lossy()]).await {
+        if let Err(Halt::Failed(_, why)) = self.install_on(udid, &path).await {
             return failed(why);
         }
         if !there() {
             return;
         }
         let port = held.borrow().port;
+        if is_android(udid) {
+            let adb = (self.deps.adb)(udid);
+            if let Some(port) = port.filter(|_| script) {
+                reach_metro(&adb, port).await;
+            }
+            if let Err(why) = open_android(&adb, &bundle_id).await {
+                return failed(why);
+            }
+            let pid = process_of(&adb, &bundle_id).await;
+            if !there() {
+                close_android(&adb, &bundle_id).await;
+                return;
+            }
+            let process = match pid.ok_or_else(|| "the app closed at once".to_owned()).and_then(|pid| self.while_open(udid, &bundle_id, &pid)) {
+                Ok(process) => process,
+                Err(why) => return failed(why),
+            };
+            if let Some(slot) = held.borrow_mut().beside.get_mut(udid) {
+                slot.process = Some(process.clone());
+            }
+            let (apps, session, id, device) = (self.own.clone(), Rc::downgrade(&held), session_id.to_owned(), udid.to_owned());
+            spawn_local(async move {
+                process.done().await;
+                let (Some(apps), Some(held)) = (apps.upgrade(), session.upgrade()) else { return };
+                apps.ended_beside(&id, &held, &device, number, BesideState::Stopped);
+            });
+            return self.tell_beside(session_id, &held, udid, number, BesideState::Running);
+        }
         if let Some(port) = port.filter(|_| script) {
             self.tell_metro(udid, &bundle_id, port).await;
         }
@@ -1190,15 +1444,19 @@ impl SimulatorApps {
         spawn_local(async move {
             let code = done.await;
             let (Some(apps), Some(held)) = (apps.upgrade(), session.upgrade()) else { return };
-            apps.tell_beside(&id, &held, &device, number, if code == 0 { BesideState::Stopped } else { BesideState::Crashed });
-            if held.borrow().beside.get(&device).is_some_and(|slot| slot.number == number) {
-                held.borrow_mut().beside.remove(&device);
-            }
+            apps.ended_beside(&id, &held, &device, number, if code == 0 { BesideState::Stopped } else { BesideState::Crashed });
         });
         if let Some(port) = port.filter(|_| script && expo) {
             self.open_dev_client(udid, &path, port).await;
         }
         self.tell_beside(session_id, &held, udid, number, BesideState::Running);
+    }
+
+    fn ended_beside(&self, session_id: &str, held: &Held, udid: &str, number: u64, phase: BesideState) {
+        self.tell_beside(session_id, held, udid, number, phase);
+        if held.borrow().beside.get(udid).is_some_and(|slot| slot.number == number) {
+            held.borrow_mut().beside.remove(udid);
+        }
     }
 
     fn tell_beside(&self, session_id: &str, held: &Held, udid: &str, number: u64, phase: BesideState) {
@@ -1370,6 +1628,9 @@ impl SimulatorApps {
 
     pub async fn installed(&self, session_id: &str) -> Result<Vec<InstalledApp>, String> {
         let udid = self.need_device(session_id)?;
+        if is_android(&udid) {
+            return installed_android(&(self.deps.adb)(&udid)).await;
+        }
         let run = |program: &'static str, args: Vec<String>, input: Option<String>| (self.deps.run)(program, &args, RunOptions { input, ..RunOptions::default() });
         let (listed, running) = tokio::join!(run(XCRUN, words(&["simctl", "listapps", &udid]), None), run(XCRUN, words(&["simctl", "spawn", &udid, "launchctl", "list"]), None));
         let why = |said: String, otherwise: &str| if said.is_empty() { otherwise.to_owned() } else { said };
@@ -1386,8 +1647,12 @@ impl SimulatorApps {
     /// Installs an app built elsewhere, and opens it.
     pub async fn install(&self, session_id: &str, app: &Path) -> Result<(), String> {
         let udid = self.need_device(session_id)?;
-        if app.extension().is_some_and(|kind| kind == "apk") {
-            return Err(NOT_IOS.to_owned());
+        let android = is_android(&udid);
+        if android != app.extension().is_some_and(|kind| kind == "apk") {
+            return Err(if android { "this is no Android app (.apk)" } else { NOT_IOS }.to_owned());
+        }
+        if android {
+            return install_android(&(self.deps.adb)(&udid), app).await;
         }
         let plist = app.join("Info.plist").to_string_lossy().into_owned();
         let read = (self.deps.run)(PLUTIL, &words(&["-extract", "CFBundleIdentifier", "raw", "-o", "-", &plist]), RunOptions::default()).await;
@@ -1425,6 +1690,17 @@ impl SimulatorApps {
                     state.beside.insert(udid.clone(), BesideState::Stopped);
                 });
             }
+        }
+        if is_android(&udid) {
+            let adb = (self.deps.adb)(&udid);
+            return match verb {
+                "launch" => open_android(&adb, bundle_id).await,
+                "terminate" => {
+                    close_android(&adb, bundle_id).await;
+                    Ok(())
+                }
+                _ => uninstall_android(&adb, bundle_id).await,
+            };
         }
         let done = (self.deps.run)(XCRUN, &words(&["simctl", verb, &udid, bundle_id]), RunOptions::default()).await;
         if done.code != 0 && verb != "terminate" {

@@ -343,6 +343,7 @@ async fn setup_with(options: Options) -> Setup {
         light_host: Rc::new(FakeHost(light.clone())),
         run,
         run_detached: Box::new(move |program, args| drop(spawn_local(detached(program, args, RunOptions::default())))),
+        held: Box::new(|_| false),
         film: Box::new(move |_, path, display| {
             let (end, ended) = oneshot::channel();
             let film = Rc::new(Made { file: path.to_owned(), display: display.map(str::to_owned), stopped: Cell::default(), end: RefCell::new(Some(end)) });

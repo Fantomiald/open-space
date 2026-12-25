@@ -14,8 +14,11 @@ pub mod film;
 pub mod host;
 pub mod keys;
 pub mod manager;
+pub mod phones;
 pub mod settings;
 
+#[cfg(test)]
+mod phones_tests;
 #[cfg(test)]
 mod pure_tests;
 

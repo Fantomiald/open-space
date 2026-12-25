@@ -251,7 +251,10 @@ mod tests {
                     found.push(tokio::time::timeout(Duration::from_secs(10), recording.frames.recv()).await.unwrap().unwrap());
                 }
                 assert_eq!(tags(&found), [1, 2, 3], "the last frame of a still screen too");
-                assert_eq!(std::fs::read_to_string(&asked).unwrap(), "-s emulator-5554 exec-out screenrecord --output-format=h264 --time-limit 180 --bit-rate 2000000 --size 544x1200 - \n");
+                assert_eq!(
+                    std::fs::read_to_string(&asked).unwrap(),
+                    "-s emulator-5554 exec-out screenrecord --output-format=h264 --time-limit 180 --bit-rate 2000000 --size 544x1200 - \n"
+                );
                 let pid: i32 = std::fs::read_to_string(&gone).unwrap().trim().parse().unwrap();
                 drop(recording);
                 // SAFETY: signal 0 only asks whether the process is there
