@@ -1,36 +1,40 @@
-//! Computers: the sessions, the one mouse, the pause, the driver and what is missing before an agent can act.
+//! Computers: the sessions, whose turn it is to act, the driver and what is missing before an agent can act.
 
 use std::cell::RefCell;
-use std::collections::{HashSet, VecDeque};
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::io;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+use bytes::Bytes;
 use shared::types::{ComputerAnswer, ComputerApp, ComputerCard, ComputerHidden, ComputerMissing, ComputerPhase, ComputerState, ComputerSupport, Record};
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, spawn_local};
 use tokio::time::sleep;
 
-use super::super::driver::{Driver, DriverError, DriverReason, Permission, Size};
-use super::super::rules::gate::{Bounds, ComputerAction, GateContext, Point, Reading, Verdict, judge, taken_back};
+use super::super::driver::{Driver, DriverElement, DriverError, DriverReason, Permission, Size, Target};
+use super::super::rules::gate::{ComputerAction, GateContext, Reading, Refusal, Verdict, is_browser, judge, user_is_in};
 use super::action::Failure;
 use super::pictures::Watching;
+use super::stage::Stage;
 use super::*;
 
 const READING: Duration = Duration::from_secs(5);
 /// the watcher reads the screen for a millisecond or two before it stamps a line: one stamped just after may be from before
 const STAMP_MS: f64 = 5.0;
 
-/// The mouse's holder, its driver and the calls under way. One per server, on its `LocalSet`.
+/// Who acts, its driver and the calls under way. One per server, on its `LocalSet`.
 pub struct Computers {
     /// itself, for the tasks it starts
     pub(super) me: Weak<Computers>,
-    folder: PathBuf,
     driver: Rc<dyn ComputerDriver>,
     support: ComputerSupport,
     pub(super) server: Rc<dyn ComputerServer>,
     pub(super) limits: Limits,
     pub(super) watcher: Box<dyn Watcher>,
+    pub(super) stage: Stage,
+    pub(super) always: AgreedApps,
+    icons: RefCell<HashMap<String, Bytes>>,
     pub(super) state: RefCell<State>,
     /// ticked at each change a wait may be for
     changes: watch::Sender<()>,
@@ -41,16 +45,8 @@ pub(super) struct State {
     sessions: Vec<(String, SessionRef)>,
     pub(super) holder: Option<String>,
     pub(super) queue: VecDeque<String>,
-    /// The user took the mouse back: no session acts until they say so, whatever frees the mouse meanwhile. It names the
-    /// session that shows it: the one with the mouse, else the last that had it.
-    pub(super) paused_on: Option<String>,
-    /// where the last action left the pointer, and since when; None when it says nothing (a card: the user moves to
-    /// answer it)
-    pub(super) expected: Option<Point>,
-    pub(super) since: f64,
-    /// until when the user's hand may still move from a click in Atrium
-    settling: f64,
-    pub(super) acting: bool,
+    /// the user is using the app of the session that acts
+    pub(super) user_in_app: bool,
     mouse_idle: Option<JoinHandle<()>>,
     driver: Option<Launch>,
     launches: u64,
@@ -66,6 +62,8 @@ pub(super) struct State {
     /// true once the check under way is done
     checking: Option<watch::Receiver<bool>>,
     failure: Option<String>,
+    /// the windows being given back
+    closing: Option<JoinHandle<()>>,
 }
 
 type Started = Option<Result<Rc<dyn Driver>, DriverError>>;
@@ -76,17 +74,15 @@ struct Launch {
     coming: watch::Receiver<Started>,
 }
 
-/// The last look at a window, which a click names.
+/// The last look the agent was given, which its next action names.
 #[derive(Debug, Clone)]
 pub(super) struct View {
-    pub(super) window_id: i64,
-    /// the window in front then: the same, or one laid over it that the driver could not read
-    pub(super) front_id: i64,
-    pub(super) bounds: Bounds,
+    pub(super) target: Target,
     pub(super) size: Size,
     pub(super) snapshot: String,
-    /// a look the agent did not get found the window elsewhere: its points no longer hold
-    pub(super) stale: bool,
+    pub(super) controls: Vec<DriverElement>,
+    /// a picture serves one action
+    pub(super) used: bool,
 }
 
 pub(super) struct Card {
@@ -100,8 +96,6 @@ pub(super) struct Answered {
     pub(super) app: ComputerApp,
     pub(super) allow: bool,
     pub(super) once: bool,
-    /// the user's click left Atrium in front: the app is to be brought back
-    pub(super) raise: bool,
 }
 
 /// Why a session's calls were ended, once they were.
@@ -123,8 +117,12 @@ pub(super) struct Session {
     pub(super) card: Option<Card>,
     pub(super) answered: Option<Answered>,
     pub(super) app: Option<ComputerApp>,
+    /// its process, once opened
+    pub(super) pid: Option<i64>,
     pub(super) hidden: Option<ComputerHidden>,
     pub(super) view: Option<View>,
+    /// the app's window holds a page of Atrium
+    pub(super) shows_atrium: bool,
     pub(super) picture: Option<Rc<Picture>>,
     /// the pages watching
     pub(super) viewers: Vec<Watching>,
@@ -141,10 +139,6 @@ pub(super) type SessionRef = Rc<RefCell<Session>>;
 
 pub(super) fn taken_since(reading: &Reading, moment: f64) -> bool {
     reading.at > moment + STAMP_MS
-}
-
-fn millis(duration: Duration) -> f64 {
-    duration.as_secs_f64() * 1000.0
 }
 
 /// Marks a driver call as under way, and as over however it ends.
@@ -171,7 +165,7 @@ impl Drop for ArmLater<'_> {
 impl Computers {
     /// On the server's `LocalSet`: it starts tasks of its own.
     pub fn new(deps: ComputersDeps) -> Rc<Self> {
-        let ComputersDeps { folder, driver, watch, support, server, limits } = deps;
+        let ComputersDeps { driver, watch, support, server, always, limits } = deps;
         let computers = Rc::new_cyclic(|me: &Weak<Self>| {
             let heard = me.clone();
             let watcher = watch(Box::new(move |reading| {
@@ -179,9 +173,9 @@ impl Computers {
                     computers.read(reading);
                 }
             }));
-            Self { me: me.clone(), folder, driver, support, server, limits, watcher, state: RefCell::default(), changes: watch::Sender::new(()) }
+            let stage = Stage::new(driver.clone(), server.clone());
+            Self { me: me.clone(), driver, support, server, limits, watcher, stage, always, icons: RefCell::default(), state: RefCell::default(), changes: watch::Sender::new(()) }
         });
-        computers.empty_pictures();
         let (me, every) = (computers.me.clone(), limits.look);
         computers.state.borrow_mut().looking = Some(spawn_local(async move {
             loop {
@@ -207,25 +201,12 @@ impl Computers {
         self.check()
     }
 
-    /// Off, by the user (the switch or Stop): the pause goes too when it was this session's and nobody else is after the
-    /// mouse.
     pub fn turn_off(&self, session_id: &str) {
         self.off(session_id, ComputerOutcome::Off);
     }
 
-    fn off(&self, session_id: &str, outcome: ComputerOutcome) {
-        self.end(session_id, outcome);
-        let held = {
-            let state = self.state.borrow();
-            state.paused_on.as_deref() == Some(session_id) && state.holder.is_none()
-        };
-        if held {
-            self.resume();
-        }
-    }
-
     /// The agreements and the pictures go with it.
-    fn end(&self, session_id: &str, outcome: ComputerOutcome) {
+    fn off(&self, session_id: &str, outcome: ComputerOutcome) {
         let Some(session) = self.session(session_id) else { return };
         self.cancel(session_id, outcome);
         {
@@ -234,6 +215,7 @@ impl Computers {
             session.viewers.clear();
             session.on = false;
             session.app = None;
+            session.pid = None;
             session.hidden = None;
             session.view = None;
             session.picture = None;
@@ -259,34 +241,68 @@ impl Computers {
         });
     }
 
-    pub fn resume(&self) {
-        {
-            let mut state = self.state.borrow_mut();
-            if state.paused_on.take().is_none() {
-                return;
-            }
-            state.expected = None;
+    pub fn answer(&self, session_id: &str, card_id: &str, answer: ComputerAnswer) {
+        let Some(session) = self.session(session_id) else { return };
+        let Some(Card { card, asked }) = session.borrow_mut().card.take_if(|card| card.card.id == card_id) else { return };
+        // a word this server does not know is no yes
+        let allow = matches!(answer, ComputerAnswer::Allow | ComputerAnswer::Always);
+        if answer == ComputerAnswer::Always && card.always == Some(true) {
+            self.agree_for_good(card.app.clone());
         }
-        self.settle();
+        {
+            let mut session = session.borrow_mut();
+            if allow && !card.once {
+                session.agreed.insert(card.app.bundle_id.clone());
+            }
+            session.answered = Some(Answered { asked, app: card.app, once: card.once, allow });
+        }
+        self.arm_mouse();
         self.changed();
         self.publish();
     }
 
-    pub fn answer(&self, session_id: &str, card_id: &str, answer: ComputerAnswer) {
-        let Some(session) = self.session(session_id) else { return };
-        {
-            let mut session = session.borrow_mut();
-            let Some(Card { card, asked }) = session.card.take_if(|card| card.card.id == card_id) else { return };
-            let allow = answer == ComputerAnswer::Allow;
-            if allow && !card.once {
-                session.agreed.insert(card.app.bundle_id.clone());
-            }
-            session.answered = Some(Answered { asked, app: card.app, once: card.once, allow, raise: allow });
+    /// The apps agreed to for good.
+    pub fn apps(&self) -> Vec<ComputerApp> {
+        self.always.list()
+    }
+
+    fn agree_for_good(&self, app: ComputerApp) {
+        // the yes still holds for the session
+        if let Err(error) = self.always.add(app) {
+            self.server.log("cannot keep an app of the Mac", &error.to_string());
         }
-        self.settle();
-        self.arm_mouse();
-        self.changed();
-        self.publish();
+        self.server.on_apps(self.apps());
+    }
+
+    /// The app asks again, in the sessions under way too.
+    pub fn forget_app(&self, bundle_id: &str) -> io::Result<()> {
+        self.always.remove(bundle_id)?;
+        for (_, session) in &self.state.borrow().sessions {
+            session.borrow_mut().agreed.remove(bundle_id);
+        }
+        self.server.on_apps(self.apps());
+        Ok(())
+    }
+
+    /// The icon of the app the session is in or asks for, or of one agreed to for good, and of no other: the page is not to
+    /// learn which apps are installed.
+    pub async fn icon(&self, session_id: &str, bundle_id: &str) -> Option<Bytes> {
+        let mut shown = self.apps();
+        if let Some(session) = self.session(session_id) {
+            let session = session.borrow();
+            shown.extend(session.app.clone());
+            shown.extend(session.card.as_ref().map(|card| card.card.app.clone()));
+        }
+        if bundle_id.is_empty() || !shown.iter().any(|app| app.bundle_id == bundle_id) {
+            return None;
+        }
+        let known = self.icons.borrow().get(bundle_id).cloned();
+        if known.is_some() {
+            return known;
+        }
+        let icon = Bytes::from(self.server.app_icon(bundle_id).await?);
+        self.icons.borrow_mut().insert(bundle_id.to_owned(), icon.clone());
+        Some(icon)
     }
 
     pub fn state(&self, session_id: &str) -> Option<ComputerState> {
@@ -357,7 +373,7 @@ impl Computers {
             self.state.borrow_mut().missing = vec![ComputerMissing::Install];
             return Ok(());
         }
-        // one driver call at a time, and the session with the mouse was let through by the permissions
+        // one driver call at a time, and the session that acts was let through by the permissions
         if self.state.borrow().holder.is_some() {
             return Ok(());
         }
@@ -428,19 +444,20 @@ impl Computers {
 
     /// The session's process ends: not for the restart that gives it the tools.
     pub fn rest(&self, session_id: &str) {
-        self.end(session_id, ComputerOutcome::Off);
+        self.turn_off(session_id);
     }
 
     pub fn forget(&self, session_id: &str) {
         if self.session(session_id).is_none() {
             return;
         }
-        self.end(session_id, ComputerOutcome::Off);
+        self.turn_off(session_id);
         self.state.borrow_mut().sessions.retain(|(id, _)| id != session_id);
         self.server.on_state(session_id, None);
     }
 
-    pub fn shutdown(&self) {
+    /// What it returns is over once the user's windows are back.
+    pub fn shutdown(&self) -> impl Future<Output = ()> + use<> {
         {
             let mut state = self.state.borrow_mut();
             if let Some(looking) = state.looking.take() {
@@ -449,18 +466,20 @@ impl Computers {
             state.queue.clear();
         }
         for id in self.ids() {
-            self.end(&id, ComputerOutcome::Off);
+            self.turn_off(&id);
         }
         self.kill_driver();
         self.watcher.stop();
-        if let Some(idle) = self.state.borrow_mut().driver_idle.take() {
+        let mut state = self.state.borrow_mut();
+        if let Some(idle) = state.driver_idle.take() {
             idle.abort();
         }
-        self.empty_pictures();
-    }
-
-    fn empty_pictures(&self) {
-        let _ = std::fs::remove_dir_all(self.folder.join("pictures"));
+        let closing = state.closing.take();
+        async move {
+            if let Some(closing) = closing {
+                let _ = closing.await;
+            }
+        }
     }
 
     /// Ends the calls of a session with `outcome`, closes its card and frees the mouse.
@@ -504,11 +523,7 @@ impl Computers {
             let next = if state.holder.is_none() { state.queue.pop_front() } else { None };
             let granted = next.is_some();
             if granted {
-                if state.paused_on.is_some() {
-                    state.paused_on.clone_from(&next);
-                }
                 state.holder = next;
-                state.expected = None;
             }
             granted
         };
@@ -527,22 +542,19 @@ impl Computers {
             let held = state.holder.as_deref() == Some(session_id);
             if held {
                 state.holder = None;
-                state.expected = None;
+                state.user_in_app = false;
             }
             (held, held && state.queue.is_empty())
         };
         if held {
+            let closing = self.stage.close();
+            self.state.borrow_mut().closing = Some(closing);
             self.disarm_mouse();
         }
         if idle {
             self.watcher.stop();
         }
         self.grant();
-    }
-
-    fn settle(&self) {
-        let until = self.server.now() + millis(self.limits.settle);
-        self.state.borrow_mut().settling = until;
     }
 
     pub(super) fn disarm_mouse(&self) {
@@ -582,39 +594,21 @@ impl Computers {
             (None, Some(holder)) => self.cancel(&holder, ComputerOutcome::failed("noReading")),
             (Some(reading), Some(holder)) => {
                 if let Some(session) = self.session(&holder) {
-                    if reading.secure {
+                    let app = session.borrow().app.clone();
+                    let in_front = app.as_ref().is_some_and(|app| reading.front.as_ref().is_some_and(|front| front.bundle_id == app.bundle_id));
+                    if reading.secure && in_front {
                         self.hide(&session);
                     }
-                    let follows = {
-                        let state = self.state.borrow();
-                        state.paused_on.is_none() && taken_since(reading, state.since)
-                    };
-                    if follows {
-                        self.follow(reading);
+                    self.state.borrow_mut().user_in_app = user_is_in(Some(reading), app.as_ref());
+                    if in_front && !self.stage.empty() {
+                        drop(self.stage.give_back());
                     }
+                    self.publish();
                 }
             }
             _ => {}
         }
         self.changed();
-    }
-
-    /// Pauses when the user moved the mouse; just after their click in Atrium, takes the pointer where it is instead.
-    fn follow(&self, reading: &Reading) {
-        {
-            let mut state = self.state.borrow_mut();
-            if reading.at < state.settling {
-                if state.expected.is_some() {
-                    state.expected = Some(reading.pointer);
-                }
-                return;
-            }
-            if !taken_back(state.expected, reading.pointer, state.acting) {
-                return;
-            }
-            state.paused_on = state.holder.clone();
-        }
-        self.publish();
     }
 
     /// Whether `done` became true within `time`; it is asked at each change.
@@ -651,11 +645,15 @@ impl Computers {
     }
 
     pub(super) fn verdict(&self, session_id: &str, reading: &Reading, action: &ComputerAction, allowed_once: Option<ComputerApp>, plan_mode: bool) -> Verdict {
-        let (now, atrium_in_front) = (self.server.now(), self.server.atrium_in_front());
+        let (now, atrium_in_browser) = (self.server.now(), self.server.atrium_in_browser());
         let state = self.state.borrow();
         let card_waiting = state.sessions.iter().any(|(_, session)| session.borrow().card.is_some());
-        let agreed = state.sessions.iter().find(|(id, _)| id == session_id).map(|(_, session)| session.borrow().agreed.clone()).unwrap_or_default();
-        judge(Some(reading), action, &agreed, &GateContext { now, plan_mode, atrium_in_front, card_waiting, allowed_once })
+        let Some(session) = state.sessions.iter().find(|(id, _)| id == session_id).map(|(_, session)| session.borrow()) else {
+            return Verdict::Refuse { why: Refusal::NoApp };
+        };
+        let in_browser = session.app.as_ref().is_some_and(|app| is_browser(&app.bundle_id)) && atrium_in_browser;
+        let context = GateContext { now, plan_mode, shows_atrium: session.shows_atrium || in_browser, card_waiting, allowed_once };
+        judge(Some(reading), session.app.as_ref(), action, &session.agreed, &context)
     }
 
     // --- the driver ---
@@ -781,12 +779,12 @@ fn phase_of(state: &State, session_id: &str, session: &Session) -> ComputerPhase
         ComputerPhase::Installing
     } else if !state.missing.is_empty() {
         ComputerPhase::Missing
-    } else if state.paused_on.as_deref() == Some(session_id) {
-        ComputerPhase::Paused
     } else if state.holder.as_deref() != Some(session_id) {
         if state.queue.iter().any(|each| each == session_id) { ComputerPhase::Waiting } else { ComputerPhase::Ready }
     } else if session.card.is_some() {
         ComputerPhase::Waiting
+    } else if state.user_in_app {
+        ComputerPhase::Paused
     } else {
         ComputerPhase::Acting
     }

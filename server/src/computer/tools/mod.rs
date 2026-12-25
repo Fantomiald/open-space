@@ -18,14 +18,15 @@ use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 use shared::types::ComputerApp;
 
+use crate::base::text;
+
 use crate::base::json::{self, Json, as_json};
 use crate::base::text::trim;
 use crate::i18n::st;
 use crate::web::http::sides::McpReply;
 
 use super::driver::{Button, Direction};
-use super::rules::gate::Refusal;
-use super::sessions::{Blocked, ComputerOutcome, ComputerRequest, WaitingFor};
+use super::sessions::{ClickAt, ComputerOutcome, ComputerRequest, Control, WaitingFor};
 
 pub const COMPUTER_SERVER: &str = "computer";
 /// The rule that lets the server's tools run without a permission of Claude Code: Atrium checks each action itself.
@@ -69,26 +70,34 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 
 static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     let number = json!({ "type": "number" });
+    let string = json!({ "type": "string" });
+    let element = json!({ "type": "integer", "description": "Its number in the last list" });
     let pixels = json!({ "type": "number", "description": "In pixels of the last picture" });
     vec![
         tool(
             "open_app",
-            "Opens an app of the Mac, or brings it to the front.",
+            "Opens an app of the Mac in the background, or goes to it when it is open already. The other tools then act in it.",
             json!({ "app": { "type": "string", "description": "Its name, as in the Applications folder" } }),
             &["app"],
         ),
-        tool("look", "A picture of the window in front.", json!({}), &[]),
+        tool("look", "A picture of the app’s window, and the list of its elements.", json!({}), &[]),
         tool(
             "click",
-            "Clicks at a point of the last picture.",
-            json!({ "x": pixels, "y": pixels, "button": { "type": "string", "enum": ["left", "right", "middle"] }, "double": { "type": "boolean" } }),
-            &["x", "y"],
+            "Clicks an element of the last list, or else a point of the last picture. Prefer the element.",
+            json!({ "element": element, "x": pixels, "y": pixels, "button": { "type": "string", "enum": ["left", "right", "middle"] }, "double": { "type": "boolean" } }),
+            &[],
         ),
-        tool("type", "Types a text where the focus is.", json!({ "text": { "type": "string" } }), &["text"]),
+        tool(
+            "set_value",
+            "Gives an element of the last list its value: the option of a menu, a slider, a field.",
+            json!({ "element": element, "value": string }),
+            &["element", "value"],
+        ),
+        tool("type", "Types a text where the focus is: click the field first.", json!({ "text": string }), &["text"]),
         tool("press", "Presses one key or chord.", json!({ "keys": { "type": "string", "description": "One at a time, as \"return\", \"escape\" or \"cmd+s\"" } }), &["keys"]),
         tool(
             "scroll",
-            "Scrolls the window in front, or what is at a point of the last picture.",
+            "Scrolls the app’s window, or what is at a point of the last picture.",
             json!({
                 "direction": { "type": "string", "enum": ["up", "down", "left", "right"] },
                 "amount": { "type": "number", "description": format!("1 to {MAX_SCROLL}, 3 by default") },
@@ -104,12 +113,14 @@ static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| {
 fn request_of(name: &str, args: &Json) -> Option<ComputerRequest> {
     let number = |key: &str| args.get(key).and_then(Value::as_f64);
     let text = |key: &str| args.get(key).and_then(Value::as_str);
+    // as Number.isInteger: 3.0 is a whole number too
+    let element = || number("element").filter(|element| *element >= 0.0 && element.fract() == 0.0 && *element <= f64::from(u32::MAX));
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked to be a whole number of a u32")]
+    let element = || element().map(|element| element as usize);
     Some(match name {
         "open_app" => ComputerRequest::Open { app: text("app").filter(|app| !trim(app).is_empty())?.to_owned() },
         "look" => ComputerRequest::Look,
         "click" => ComputerRequest::Click {
-            x: number("x")?,
-            y: number("y")?,
             button: match args.get("button").map(Value::as_str) {
                 None | Some(Some("left")) => Button::Left,
                 Some(Some("right")) => Button::Right,
@@ -117,7 +128,12 @@ fn request_of(name: &str, args: &Json) -> Option<ComputerRequest> {
                 Some(_) => return None,
             },
             double: args.get("double").map_or(Some(false), Value::as_bool)?,
+            at: match element() {
+                Some(element) => ClickAt::Element(element),
+                None => ClickAt::Point { x: number("x")?, y: number("y")? },
+            },
         },
+        "set_value" => ComputerRequest::Set { element: element()?, text: text("value")?.to_owned() },
         "type" => ComputerRequest::Type { text: text("text")?.to_owned() },
         "press" => ComputerRequest::Press { keys: vec![text("keys").filter(|keys| !keys.is_empty())?.to_owned()] },
         "scroll" => {
@@ -155,19 +171,35 @@ fn name_of(app: Option<&ComputerApp>) -> &str {
     app.map_or("", |app| &app.name)
 }
 
+const LABEL_LENGTH: i64 = 80;
+
+/// One line of it, short.
+fn cut(label: &str) -> String {
+    let line = label.split(|c: char| c.is_whitespace() || c == '\u{feff}').filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+    let short = text::slice(&line, 0, Some(LABEL_LENGTH));
+    if short.len() < line.len() { format!("{short}…") } else { line }
+}
+
+fn row_of(Control { element, role, label, value }: &Control) -> String {
+    let quoted = |said: &str| json::stringify(&Value::from(cut(said)));
+    let value = if value.is_empty() { String::new() } else { format!(" = {}", quoted(value)) };
+    format!("[{element}] {role} {}{value}", quoted(label))
+}
+
 /// What the agent is told of a call that ended this way.
 fn result_of(name: &str, outcome: ComputerOutcome) -> Value {
     let words = &st().computer;
     // why it could not go on, and what is already typed of its text
     let (why, typed, is_error) = match outcome {
-        ComputerOutcome::Ok { app, confirmed, picture, hidden, unread } => {
+        ComputerOutcome::Ok { app, confirmed, picture, controls, hidden, unread } => {
             let seen = match &picture {
                 _ if hidden.is_some() => words.hidden.to_owned(),
                 Some(picture) => (words.picture)(picture.size.width, picture.size.height),
                 None => if unread { words.unread } else { words.no_picture }.to_owned(),
             };
             let done = (words.done)(name, name_of(app.as_ref()));
-            let mut content = vec![said(&[Some(&done), (!confirmed).then_some(words.unconfirmed), Some(&seen), Some(words.data)])];
+            let elements = (!controls.is_empty()).then(|| format!("{}\n{}", words.elements, controls.iter().map(row_of).collect::<Vec<_>>().join("\n")));
+            let mut content = vec![said(&[Some(&done), (!confirmed).then_some(words.unconfirmed), Some(&seen), Some(words.data), elements.as_deref()])];
             if let Some(picture) = picture {
                 content.push(json!({ "type": "image", "data": BASE64.encode(&picture.data), "mimeType": picture.kind }));
             }
@@ -190,13 +222,7 @@ fn result_of(name: &str, outcome: ComputerOutcome) -> Value {
             (why, typed, false)
         }
         ComputerOutcome::Refused { app, typed } => ((words.refused)(&app.name), typed, true),
-        ComputerOutcome::Blocked { why, app, typed } => {
-            let why = match why {
-                Blocked::Rules(Refusal::Floating) => (words.floating)(name_of(app.as_ref())),
-                why => words.blocked.get(why.key()).unwrap_or_default().to_owned(),
-            };
-            (why, typed, true)
-        }
+        ComputerOutcome::Blocked { why, typed } => (words.blocked.get(why.key()).unwrap_or_default().to_owned(), typed, true),
         ComputerOutcome::Failed { why, typed } => {
             let why = match why.as_str() {
                 "turnEnded" => words.failed.turn_ended.to_owned(),

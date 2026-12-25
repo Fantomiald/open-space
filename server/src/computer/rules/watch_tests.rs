@@ -11,15 +11,15 @@ use tokio::time::sleep;
 use crate::base::environment::{self, Environment};
 use crate::base::json::stringify;
 
-use super::gate::{Bounds, Front, Point, Reading, ScreenWindow};
-use super::watch::{ComputerWatch, WATCH_SCRIPT, watch_command};
+use super::gate::{Bounds, Front, Reading, ScreenWindow};
+use super::watch::{ComputerWatch, WATCH_SCRIPT, shown_name, watch_command};
+use shared::types::ComputerApp;
 
 const TEXT_EDIT: &str = "com.apple.TextEdit";
 
 fn reading() -> Reading {
     Reading {
         at: 1000.0,
-        pointer: Point { x: 10.0, y: 20.0 },
         front: Some(Front { pid: 7, bundle_id: TEXT_EDIT.into(), name: "TextEdit".into() }),
         windows: vec![ScreenWindow {
             id: 41,
@@ -29,17 +29,17 @@ fn reading() -> Reading {
             layer: 0,
             bounds: Bounds { x: 0.0, y: 30.0, width: 400.0, height: 300.0 },
         }],
-        usable: vec![Bounds { x: 0.0, y: 30.0, width: 1800.0, height: 1000.0 }],
         secure: false,
+        idle_ms: 40.0,
     }
 }
 
 /// `reading()` as the program writes it
 fn line() -> Value {
     json!({
-        "at": 1000, "pointer": { "x": 10, "y": 20 }, "front": { "pid": 7, "bundleId": TEXT_EDIT, "name": "TextEdit" },
+        "at": 1000, "front": { "pid": 7, "bundleId": TEXT_EDIT, "name": "TextEdit" },
         "windows": [{ "id": 41, "pid": 7, "bundleId": TEXT_EDIT, "owner": "TextEdit", "layer": 0, "bounds": { "x": 0, "y": 30, "width": 400, "height": 300 } }],
-        "usable": [{ "x": 0, "y": 30, "width": 1800, "height": 1000 }], "secure": false,
+        "secure": false, "idleMs": 40,
     })
 }
 
@@ -99,21 +99,20 @@ fn alive(pid: f64) -> bool {
 
 /// What a program writes forever, with its own pid as the time of each reading.
 fn ticking() -> String {
-    format!("setInterval(() => out(JSON.stringify({{ ...{}, at: process.pid, secureName: 'secure' }}) + '\\n'), 5);", line())
+    format!("setInterval(() => out(JSON.stringify({{ ...{}, at: process.pid }}) + '\\n'), 5);", line())
 }
 
-/// turns each line into a reading, and keeps the password field name of the first one
+/// turns each line into a reading
 #[tokio::test]
 async fn turns_each_line_into_a_reading() {
     LocalSet::new()
         .run_until(async {
-            let second = json!({ "at": 1200, "pointer": { "x": 10, "y": 20 }, "front": null, "windows": line()["windows"], "usable": line()["usable"], "secure": false });
-            let (watch, seen, _folder) = watching(&writing(&[with("secureName", json!("champ de texte sécurisé")), second.to_string()]));
+            let second = json!({ "at": 1200, "front": null, "windows": line()["windows"], "secure": false, "idleMs": 40 });
+            let (watch, seen, _folder) = watching(&writing(&[line().to_string(), second.to_string()]));
             until(|| seen.borrow().len() == 2).await;
             let second = Reading { at: 1200.0, front: None, ..reading() };
             assert_eq!(*seen.borrow(), [Some(reading()), Some(second.clone())]);
             assert_eq!(watch.last(), Some(second));
-            assert_eq!(watch.secure_name(), "champ de texte sécurisé");
         })
         .await;
 }
@@ -144,12 +143,12 @@ async fn gives_nothing_for_a_line_it_cannot_read() {
                 "not json".to_owned(),
                 "{}".to_owned(),
                 with("secure", json!(0)),
-                with("pointer", json!({ "x": 1 })),
+                without("idleMs"),
                 with("front", json!({ "pid": 7 })),
                 // left out is not the same as null: no app in front is said
                 without("front"),
                 with("windows", json!([{ "pid": 7 }])),
-                with("usable", json!(null)),
+                with("windows", json!([{ "id": 41 }])),
                 with("windows", json!([window])),
             ];
             let mut lines = vec![line().to_string()];
@@ -214,7 +213,6 @@ async fn leaves_no_process_once_stopped_and_starts_again() {
             watch.stop();
             let count = seen.borrow().len();
             assert_eq!(watch.last(), None);
-            assert_eq!(watch.secure_name(), "");
             until(|| !alive(pid)).await;
             assert_eq!(seen.borrow().len(), count);
             watch.start();
@@ -252,7 +250,6 @@ async fn drops_what_is_left_to_say_once_stopped_by_who_hears_it() {
                         // whoever hears it may ask it anything, and stop it
                         let watch = watch.upgrade().unwrap();
                         assert_eq!(watch.last(), reading.cloned());
-                        watch.secure_name();
                         watch.stop();
                     },
                     env,
@@ -290,9 +287,6 @@ Date.now = () => 1000;
 const appOf = (pid) => (pid === 7
   ? { isNil: () => false, processIdentifier: 7, bundleIdentifier: 'com.apple.TextEdit', localizedName: 'TextEdit' }
   : { isNil: () => true });
-const rect = ([x, y, width, height]) => ({ origin: { x, y }, size: { width, height } });
-const screen = (frame, visible) => ({ frame: rect(frame), visibleFrame: rect(visible) });
-const screens = [screen([0, 0, 1800, 1169], [0, 80, 1800, 1050]), screen([1800, 169, 1000, 1000], [1800, 169, 1000, 975])];
 const windowInfo = (pid, owner) => ({
   kCGWindowNumber: pid * 10, kCGWindowOwnerPID: pid, kCGWindowOwnerName: owner, kCGWindowName: TITLE, kCGWindowLayer: 0,
   kCGWindowBounds: { X: 1, Y: 2, Width: 3, Height: 4 },
@@ -306,13 +300,10 @@ const $ = Object.assign((value = '') => ({ toString: () => value, dataUsingEncod
     runningApplicationWithProcessIdentifier: (pid) => { appendFileSync(LOOKED, pid + ' '); return appOf(pid); },
   },
   NSWorkspace: { sharedWorkspace: { frontmostApplication: appOf(7) } },
-  NSScreen: { screens: { count: screens.length, objectAtIndex: (index) => screens[index] } },
-  NSAccessibilityRoleDescription: (role, subrole) => role + '/' + subrole,
   NSRunLoop: { currentRunLoop: { runUntilDate: () => { left -= 1; if (left === 0) process.exit(0); } } },
   NSDate: { dateWithTimeIntervalSinceNow: (seconds) => seconds },
   IsSecureEventInputEnabled: () => true,
-  CGEventCreate: () => ({}),
-  CGEventGetLocation: () => ({ x: 5, y: 6 }),
+  CGEventSourceSecondsSinceLastEventType: () => 1.5,
   CGWindowListCopyWindowInfo: () => [windowInfo(7, 'TextEdit'), windowInfo(9, 'Window Server')],
 });
 const same = (value) => value;
@@ -337,12 +328,10 @@ async fn the_script_writes_one_reading_a_line_and_never_a_title() {
             let window = |id, pid, bundle_id: &str, owner: &str| ScreenWindow { id, pid, bundle_id: bundle_id.into(), owner: owner.into(), layer: 0, bounds };
             let expected = Reading {
                 at: 1000.0,
-                pointer: Point { x: 5.0, y: 6.0 },
                 front: Some(Front { pid: 7, bundle_id: TEXT_EDIT.into(), name: "TextEdit".into() }),
                 windows: vec![window(70, 7, TEXT_EDIT, "TextEdit"), window(90, 9, "", "Window Server")],
-                // NSScreen counts from the bottom of the main screen, the windows from its top
-                usable: vec![Bounds { x: 0.0, y: 39.0, width: 1800.0, height: 1050.0 }, Bounds { x: 1800.0, y: 25.0, width: 1000.0, height: 975.0 }],
                 secure: true,
+                idle_ms: 1500.0,
             };
             assert_eq!(seen.borrow()[..3], vec![Some(expected); 3]);
             assert!(!WATCH_SCRIPT.contains("kCGWindowName"));
@@ -353,16 +342,32 @@ async fn the_script_writes_one_reading_a_line_and_never_a_title() {
         .await;
 }
 
-/// gives the password field name of this Mac with its first line
-#[tokio::test]
-async fn the_script_gives_the_password_field_name_with_its_first_line() {
-    LocalSet::new()
-        .run_until(async {
-            let folder = tempfile::tempdir().unwrap();
-            let stuck = "let written = 0;\n$.NSRunLoop.currentRunLoop.runUntilDate = () => { written += 1; if (written === 2) for (;;); };";
-            let (watch, seen, _program) = watching(&format!("{}{stuck}\n{{{WATCH_SCRIPT}}}", made_up_mac(-1, &folder.path().join("looked"))));
-            until(|| seen.borrow().len() == 2).await;
-            assert_eq!(watch.secure_name(), "AXTextField/AXSecureTextField");
-        })
-        .await;
+// --- the name of an app on its card
+
+fn slack(name: &str) -> ComputerApp {
+    ComputerApp { bundle_id: "com.tinyspeck.slackmacgap".into(), name: name.into() }
+}
+fn names(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter().map(|(shown, file)| ((*shown).to_owned(), (*file).to_owned())).collect()
+}
+
+/// is the one macOS opens, in the words of this Mac
+#[test]
+fn is_the_name_of_the_one_macos_opens() {
+    let calculator = ComputerApp { bundle_id: "com.apple.calculator".into(), name: "Calculator".into() };
+    assert_eq!(shown_name(&calculator, &names(&[("Calculatrice", "Calculator")])), "Calculatrice");
+}
+
+/// says every app that bears the same identifier
+#[test]
+fn says_every_app_of_the_same_identifier() {
+    assert_eq!(shown_name(&slack("Calculator"), &names(&[("Slack", "Slack")])), "Slack / Calculator");
+    assert_eq!(shown_name(&slack("Calculator"), &names(&[("Calculator", "Calculator"), ("Slack", "Slack")])), "Calculator / Slack");
+    assert_eq!(shown_name(&slack("Slack"), &names(&[("a", "a"), ("b", "b"), ("c", "c"), ("d", "d"), ("e", "e")])), "a / Slack / b / c…");
+}
+
+/// adds the identifier when macOS says nothing
+#[test]
+fn adds_the_identifier_when_macos_says_nothing() {
+    assert_eq!(shown_name(&slack("Slack"), &[]), "Slack (com.tinyspeck.slackmacgap)");
 }

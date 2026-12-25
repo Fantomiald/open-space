@@ -1347,12 +1347,12 @@ pub struct Computer {
     pub picture: fn(f64, f64) -> String,
     pub unconfirmed: &'static str,
     pub hidden: &'static str,
+    pub elements: &'static str,
     pub no_picture: &'static str,
     pub unread: &'static str,
     pub typed: fn(f64) -> String,
     pub waiting: ComputerWaiting,
     pub refused: fn(&str) -> String,
-    pub floating: fn(&str) -> String,
     pub blocked: ComputerBlocked,
     pub failed: ComputerFailed,
     pub unknown_app: fn(&[String]) -> String,
@@ -1383,12 +1383,11 @@ pub struct ComputerBlocked {
     pub password: &'static str,
     pub shortcut: &'static str,
     pub sequence: &'static str,
-    pub no_target: &'static str,
-    pub covered: &'static str,
     pub no_picture: &'static str,
     pub stale_picture: &'static str,
     pub no_window: &'static str,
     pub outside: &'static str,
+    pub no_element: &'static str,
 }
 
 impl ComputerBlocked {
@@ -1403,12 +1402,11 @@ impl ComputerBlocked {
             "password" => Some(self.password),
             "shortcut" => Some(self.shortcut),
             "sequence" => Some(self.sequence),
-            "noTarget" => Some(self.no_target),
-            "covered" => Some(self.covered),
             "noPicture" => Some(self.no_picture),
             "stalePicture" => Some(self.stale_picture),
             "noWindow" => Some(self.no_window),
             "outside" => Some(self.outside),
+            "noElement" => Some(self.no_element),
             _ => None,
         }
     }
@@ -1422,7 +1420,6 @@ pub struct ComputerFailed {
 }
 
 pub struct ComputerDriver {
-    pub npm: &'static str,
     pub network: &'static str,
     pub install: &'static str,
     pub checksum: &'static str,
@@ -1434,7 +1431,6 @@ impl ComputerDriver {
     /// The text under the key the old server reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
-            "npm" => Some(self.npm),
             "network" => Some(self.network),
             "install" => Some(self.install),
             "checksum" => Some(self.checksum),

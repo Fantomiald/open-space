@@ -6,14 +6,15 @@ use std::rc::Rc;
 
 use futures_util::future::{LocalBoxFuture, ready};
 use futures_util::{FutureExt, StreamExt};
-use shared::types::{ClientMessage, ComputerState, ComputerSupport, Hello, OwnMessage, PermissionMode, Secret, SessionInfo};
+use shared::types::{ClientMessage, ComputerApp, ComputerState, ComputerSupport, Hello, OwnMessage, PermissionMode, Secret, SessionInfo, SessionState};
 use tokio::task::spawn_local;
 
 use super::{Area, Asker};
 use crate::app::hub::{Hub, Page};
-use crate::computer::rules::watch::ComputerWatch;
-use crate::computer::sessions::{ComputerOutcome, ComputerRequest, ComputerServer, Computers, ComputersDeps, Limits, MacDriver};
+use crate::computer::rules::watch::{ComputerWatch, app_icon, app_names};
+use crate::computer::sessions::{AgreedApps, ComputerOutcome, ComputerRequest, ComputerServer, Computers, ComputersDeps, Limits, MacDriver};
 use crate::computer::tools::{ComputerCaller, Switch, computer_host, computer_mcp_config, computer_support, handle_computer, translated_driver};
+use crate::devices::linked::computer_scope::To;
 use crate::i18n::st;
 use crate::web::http::sides::{self, McpReply};
 use crate::web::security::computer_key;
@@ -76,11 +77,17 @@ impl Computer {
         self.plugged.get_or_init(|| {
             let hub = &self.hub;
             let folder = hub.config().data_dir.join("computer");
+            // what the driver of before may have left of the screen
+            for left in ["pictures", "home"] {
+                let _ = std::fs::remove_dir_all(folder.join(left));
+            }
             let log = hub.clone();
             let driver = translated_driver(Rc::new(MacDriver::new(&folder, hub.env.clone())), move |what, why| log.log(what, Some(&why.message)));
             let env = hub.env.clone();
+            let unreadable = hub.clone();
+            let always = AgreedApps::new(hub.config().data_dir.join("computer-apps.json"), move |message| unreadable.log(message, None));
             let computers = Computers::new(ComputersDeps {
-                folder,
+                always,
                 driver,
                 watch: Box::new(move |on_reading| Box::new(ComputerWatch::new(on_reading, env))),
                 support: support.clone(),
@@ -156,21 +163,24 @@ impl Area for Computer {
             }
             ClientMessage::ComputerAnswer { session_id, card_id, answer } => self.plugged().computers.answer(&session_id, &card_id, answer),
             ClientMessage::ComputerStop { session_id } => self.plugged().computers.stop(&session_id),
+            ClientMessage::ComputerForget { bundle_id } => self.plugged().computers.forget_app(&bundle_id).map_err(|error| error.to_string())?,
             other => return Ok(Some(other)),
         }
         Ok(None)
     }
 
-    fn hello(&self, hello: &mut Hello, _page: &Page) -> Vec<OwnMessage> {
+    fn hello(&self, hello: &mut Hello, page: &Page) -> Vec<OwnMessage> {
         let plugged = self.plugged();
         hello.computers = Some(plugged.computers.states());
         hello.computer_support = Some(plugged.support.clone());
-        Vec::new()
+        let full = self.hub.settings.borrow().preferences.device_permissions.full;
+        let owner = page.is_master() || (page.device_id().is_some() && !page.computer() && full);
+        owner.then(|| OwnMessage::ComputerApps { apps: plugged.computers.apps() }).into_iter().collect()
     }
 
     async fn shutdown(&self) {
         if let Some(plugged) = self.plugged.get() {
-            plugged.computers.shutdown();
+            plugged.computers.shutdown().await;
         }
     }
 }
@@ -189,9 +199,30 @@ impl ComputerServer for Server {
         plan_mode(&self.hub, session_id)
     }
 
-    // a page of this computer: a phone's being in front says nothing of this screen
-    fn atrium_in_front(&self) -> bool {
-        self.hub.pages_in_front().iter().any(|page| page.is_master())
+    // a page of this computer: a phone's web browser says nothing of this screen
+    fn atrium_in_browser(&self) -> bool {
+        self.hub.pages().iter().any(|page| page.is_master() && page.in_browser.get())
+    }
+
+    fn is_atrium_page(&self, url: &str) -> bool {
+        let port = self.hub.config().port;
+        ["127.0.0.1", "localhost"].iter().any(|host| url.starts_with(&format!("http://{host}:{port}/")))
+    }
+
+    fn in_turn(&self, session_id: &str) -> bool {
+        session(&self.hub, session_id).is_some_and(|session| matches!(session.state, SessionState::Starting | SessionState::Work | SessionState::Perm))
+    }
+
+    fn app_names<'a>(&'a self, bundle_id: &'a str) -> LocalBoxFuture<'a, Vec<(String, String)>> {
+        app_names(bundle_id.to_owned(), self.hub.env.clone()).boxed_local()
+    }
+
+    fn app_icon<'a>(&'a self, bundle_id: &'a str) -> LocalBoxFuture<'a, Option<Vec<u8>>> {
+        app_icon(bundle_id.to_owned(), self.hub.env.clone()).boxed_local()
+    }
+
+    fn on_apps(&self, apps: Vec<ComputerApp>) {
+        self.hub.broadcast_to(OwnMessage::ComputerApps { apps }, To::Master);
     }
 
     fn interrupt(&self, session_id: &str) -> LocalBoxFuture<'static, Result<(), String>> {
@@ -281,6 +312,11 @@ mod tests {
     use serde_json::{Value, json};
     use shared::types::ComputerSupport;
     use tokio::task::LocalSet;
+
+    use super::Server;
+    use crate::claude::process::ClaudeBinary;
+    use crate::computer::sessions::ComputerServer;
+    use std::cell::RefCell;
     use tokio::time::timeout;
 
     use crate::app::App;
@@ -380,6 +416,79 @@ mod tests {
         .await;
     }
 
+    /// Its turn under way, with contract/fake-claude.ts waiting on a permission: the Mac's apps are used in a turn only.
+    async fn in_turn(app: &Rc<App>, page: &Rc<Page>) {
+        app.hub.set_claude(ClaudeBinary { path: concat!(env!("CARGO_MANIFEST_DIR"), "/../contract/fake-claude.ts").to_owned(), version: "2.1.337".to_owned() });
+        say(app, page, json!({ "t": "send", "sessionId": "kept", "text": "ask permission" }));
+        timeout(Duration::from_secs(20), async {
+            while app.sessions.manager.session("kept").map_or(true, |session| session.snapshot().permissions.is_empty()) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the fake Claude asks a permission");
+    }
+
+    /// does nothing for a session whose turn is over, and takes a page of this computer's web browser for one that may show
+    /// Atrium
+    #[tokio::test]
+    async fn an_apps_call_outside_a_turn_does_nothing() {
+        on_a_mac(|app| async move {
+            let (page, _screen) = turned_on(&app).await;
+            let web = app.computer.web().unwrap();
+            let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "look", "arguments": {} } });
+            let answer = web.handle("kept".to_owned(), call.to_string()).await.json.unwrap();
+            assert_eq!(answer["result"]["content"][0]["text"], (st().computer.failed.turn_ended));
+            let server = Server { hub: app.hub.clone(), on: RefCell::default(), cards: RefCell::default() };
+            assert!(!server.atrium_in_browser());
+            say(&app, &page, json!({ "t": "presence", "active": false, "inBrowser": true }));
+            // heard in its turn
+            timeout(Duration::from_secs(5), async {
+                while !server.atrium_in_browser() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("a page in a web browser");
+            let port = app.hub.config().port;
+            assert!(server.is_atrium_page(&format!("http://localhost:{port}/")) && server.is_atrium_page(&format!("http://127.0.0.1:{port}/x")));
+            assert!(!server.is_atrium_page(&format!("http://example.com:{port}/")));
+        })
+        .await;
+    }
+
+    /// removes at once the captures of the screen the driver of before left
+    #[tokio::test]
+    async fn removes_what_the_driver_of_before_left_of_the_screen() {
+        on_a_mac(|app| async move {
+            let folder = app.hub.config().data_dir.join("computer");
+            std::fs::create_dir_all(folder.join("pictures")).unwrap();
+            std::fs::create_dir_all(folder.join("home/.peekaboo/snapshots")).unwrap();
+            std::fs::write(folder.join("pictures/last.png"), "a picture").unwrap();
+            // as the server does when it starts again
+            let started = super::Computer::new(&app.hub);
+            started.plug(ComputerSupport::Yes);
+            assert!(!folder.join("pictures").exists() && !folder.join("home").exists());
+        })
+        .await;
+    }
+
+    /// keeps the apps agreed to for good, tells them to this computer's pages, and forgets one taken back
+    #[tokio::test]
+    async fn the_apps_agreed_to_are_told_to_this_computer_and_taken_back() {
+        on_a_mac(|app| async move {
+            let file = app.hub.config().data_dir.join("computer-apps.json");
+            std::fs::write(&file, r#"[{"bundleId":"com.apple.Notes","name":"Notes"}]"#).unwrap();
+            app.computer.plug(ComputerSupport::Yes);
+            let (page, mut screen) = turned_on(&app).await;
+            say(&app, &page, json!({ "t": "computerForget", "bundleId": "com.apple.Notes" }));
+            let told = screen.until("computerApps").await;
+            assert_eq!(told["apps"], json!([]));
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "[]");
+        })
+        .await;
+    }
+
     // the app is looked for where macOS keeps its own
     #[cfg(target_os = "macos")]
     #[tokio::test]
@@ -388,6 +497,7 @@ mod tests {
             app.hub.settings.borrow_mut().preferences.notifications = true;
             let (page, mut screen) = turned_on(&app).await;
             say(&app, &page, json!({ "t": "presence", "active": true }));
+            in_turn(&app, &page).await;
             let web = app.computer.web().unwrap();
             let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "open_app", "arguments": { "app": "TextEdit" } } });
             let asked = tokio::task::spawn_local(web.handle("kept".to_owned(), call.to_string()));

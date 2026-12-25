@@ -1,5 +1,5 @@
-//! Carried over from the old `computer-driver.test.ts`. Nothing here runs Peekaboo or /usr/bin/open: fake-computer.mjs
-//! stands for the program, on the computer's own node.
+//! Carried over from main's `computer-driver.test.ts`. Nothing here runs Cua Driver or macOS's own programs:
+//! fake-computer.mjs stands for them, on the computer's own node.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -39,7 +39,7 @@ pub(super) fn text(path: &Path) -> String {
     path.to_str().unwrap().to_owned()
 }
 
-/// The environment of a test: the fake program in place of Peekaboo.
+/// The environment of a test: the fake program in place of the driver.
 pub(super) fn replaced(at: &Sandbox) -> Environment {
     let mut env = environment::current();
     env.insert("OFFICE_COMPUTER_DRIVER".into(), FAKE.into());
@@ -48,14 +48,6 @@ pub(super) fn replaced(at: &Sandbox) -> Environment {
 }
 
 impl Sandbox {
-    fn own_home(&self) -> PathBuf {
-        self.folder.join("home")
-    }
-
-    fn account_home(&self) -> PathBuf {
-        self.fake.join("account")
-    }
-
     fn screen(&self, value: Value) {
         fs::write(self.fake.join("screen.json"), value.to_string()).unwrap();
     }
@@ -65,9 +57,9 @@ impl Sandbox {
         written.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
     }
 
-    /// `{ tool, args }` of each action
+    /// `{ tool, args }` of each action, but the looks
     fn sent(&self) -> Vec<Value> {
-        self.actions().iter().map(|action| json!({ "tool": action["tool"], "args": action["args"] })).collect()
+        self.actions().iter().filter(|action| action["tool"] != "get_window_state").map(|action| json!({ "tool": action["tool"], "args": action["args"] })).collect()
     }
 
     pub(super) fn started(&self) -> Value {
@@ -75,33 +67,12 @@ impl Sandbox {
     }
 
     pub(super) fn options(&self, env: Environment) -> DriverOptions {
-        DriverOptions { home: self.account_home(), ..DriverOptions::new(env) }
+        DriverOptions::new(env)
     }
 
     async fn start(&self) -> Rc<dyn Driver> {
         start_driver(&self.folder, &self.options(replaced(self))).await.unwrap()
     }
-}
-
-/// What is left of the captures under a home, as paths inside its snapshots folder.
-fn kept(home: &Path) -> Vec<String> {
-    fn walk(folder: &Path, from: &Path, into: &mut Vec<String>) {
-        let Ok(entries) = fs::read_dir(folder) else { return };
-        for entry in entries {
-            let path = entry.unwrap().path();
-            into.push(path.strip_prefix(from).unwrap().to_string_lossy().replace('\\', "/"));
-            walk(&path, from, into);
-        }
-    }
-    let snapshots = home.join(".peekaboo").join("snapshots");
-    let mut all = Vec::new();
-    walk(&snapshots, &snapshots, &mut all);
-    all.sort();
-    all
-}
-
-fn files(folder: &Path) -> usize {
-    fs::read_dir(folder).unwrap().count()
 }
 
 /// Asked of node, the same on both systems.
@@ -129,8 +100,10 @@ pub(super) fn run(test: impl Future<Output = ()>) {
     LocalSet::new().block_on(&runtime, test);
 }
 
-fn click_at(snapshot: &str) -> Click {
-    Click { snapshot: snapshot.into(), x: 1.0, y: 1.0, button: Button::Left, double: false }
+const WINDOW: Target = Target { pid: 501, window_id: 41 };
+
+fn left(spot: Spot) -> Click {
+    Click { spot, button: Button::Left, double: false }
 }
 
 /// reads the two permissions
@@ -145,66 +118,44 @@ fn reads_the_two_permissions() {
     });
 }
 
-/// looks at one window and leaves no picture on the disk
+/// looks at one window, with its elements
 #[test]
-fn looks_at_one_window_and_leaves_no_picture() {
+fn looks_at_one_window_with_its_elements() {
     run(async {
         let at = sandbox();
-        let driver = at.start().await;
-        let seen = driver.look(41).await.unwrap();
+        let seen = at.start().await.look(WINDOW, Looker::Agent).await.unwrap();
         assert_eq!(seen.kind, "image/png");
         assert_eq!(&seen.picture[1..4], b"PNG");
         assert_eq!(seen.size, Size { width: 400.0, height: 300.0 });
-        assert_eq!(seen.bounds, Bounds { x: 100.0, y: 100.0, width: 800.0, height: 600.0 });
-        let hex = seen.snapshot.strip_prefix("ps1_").unwrap();
-        assert!(hex.len() == 32 && hex.chars().all(|c| c.is_ascii_hexdigit()), "{}", seen.snapshot);
+        assert!(seen.snapshot.starts_with("capture_"), "{}", seen.snapshot);
+        let elements = seen.elements.unwrap();
         assert_eq!(
-            seen.elements.unwrap(),
-            [DriverElement {
-                screen: ScreenElement { ax_role: Some("AXButton".into()), role_description: Some("button".into()) },
-                id: "B1".into(),
-                role: "button".into(),
-                label: Some("Save".into()),
-                title: None,
-                value: None,
-                bounds: Some(Bounds { x: 110.0, y: 110.0, width: 80.0, height: 24.0 }),
-            }]
+            elements[1],
+            DriverElement {
+                screen: ScreenElement { role: "AXButton".into(), subrole: String::new() },
+                id: "s00000001:1".into(),
+                label: "Save".into(),
+                value: String::new(),
+                url: String::new(),
+                actionable: true,
+                at: Some(Point { x: 30.0, y: 20.0 }),
+            }
         );
-        let mut args = at.actions()[0]["args"].clone();
-        let picture = PathBuf::from(args["path"].as_str().unwrap());
-        args["path"] = json!(text(picture.parent().unwrap()));
-        // a tree from its cache may be of another screen, and its own limits cut most apps short
-        assert_eq!(
-            args,
-            json!({ "window_id": 41, "include_elements": true, "fresh": true, "max_depth": 40, "max_elements": 3000, "max_children": 500, "path": text(&at.folder.join("pictures")) })
-        );
-        assert_eq!(files(&at.folder.join("pictures")), 0);
+        assert!(!elements[2].actionable);
     });
 }
 
-/// gives the elements a password field is told by
+/// tells a password field, and gives no list when the driver cut it short
 #[test]
-fn gives_the_elements_a_password_field_is_told_by() {
+fn tells_a_password_field_and_gives_no_list_cut_short() {
     run(async {
         let at = sandbox();
-        at.screen(json!({ "secure": true }));
-        let seen = at.start().await.look(41).await.unwrap();
-        // as a real Mac says it: the role of any text field, told apart by its description
-        assert!(
-            seen.elements.unwrap().iter().any(|each| each.screen.ax_role.as_deref() == Some("AXTextField") && each.screen.role_description.as_deref() == Some("secure text field"))
-        );
-    });
-}
-
-/// gives no element list when the driver says it was ${cut}: a password field may be missing from it
-#[test]
-fn gives_no_element_list_when_the_driver_says_it_was_cut() {
-    run(async {
-        for cut in ["truncated", "incomplete"] {
-            let at = sandbox();
-            at.screen(json!({ "cut": cut }));
-            assert!(at.start().await.look(41).await.unwrap().elements.is_none(), "{cut}");
-        }
+        let driver = at.start().await;
+        at.screen(json!({ "password": true }));
+        assert!(driver.elements(WINDOW).await.unwrap().unwrap().iter().any(|each| each.screen.subrole == "AXSecureTextField"));
+        at.screen(json!({ "cut": true }));
+        assert_eq!(driver.elements(WINDOW).await.unwrap(), None);
+        assert!(driver.look(WINDOW, Looker::Agent).await.unwrap().elements.is_none());
     });
 }
 
@@ -213,243 +164,187 @@ fn gives_no_element_list_when_the_driver_says_it_was_cut() {
 fn reads_an_answer_whose_text_holds_a_line_separator() {
     run(async {
         let at = sandbox();
-        at.screen(json!({ "front": { "pid": 501, "bundleId": "com.apple.TextEdit", "name": "Text\u{2028}Edit" } }));
-        assert_eq!(at.start().await.look(41).await.unwrap().kind, "image/png");
+        at.screen(json!({ "elements": [{ "role": "AXStaticText", "label": "one\u{2028}two", "actions": [] }] }));
+        assert!(at.start().await.elements(WINDOW).await.unwrap().unwrap().iter().any(|each| each.label == "one\u{2028}two"));
     });
 }
 
-/// clicks at a pixel of the picture it was given
+/// acts in one window, always in the background
 #[test]
-fn clicks_at_a_pixel_of_the_picture_it_was_given() {
+fn acts_in_one_window_always_in_the_background() {
     run(async {
         let at = sandbox();
         let driver = at.start().await;
-        let mut expected = Vec::new();
-        for (x, y, coords, button, double, more) in [
-            (10.0, 20.0, "10,20", Button::Left, false, json!({})),
-            (10.0, 20.0, "10,20", Button::Right, false, json!({ "right": true })),
-            (1.5, 2.0, "1.5,2", Button::Left, true, json!({ "double": true })),
-            (3.0, 4.0, "3,4", Button::Middle, false, json!({ "middle": true })),
-        ] {
-            // a click uses its picture up
-            let snapshot = driver.look(41).await.unwrap().snapshot;
-            driver.click(Click { snapshot: snapshot.clone(), x, y, button, double }).await.unwrap();
-            let mut args = json!({ "coords": coords, "coordinate_space": "image_pixels", "coordinate_reference": snapshot, "snapshot": snapshot, "foreground": true, "accept_dispatched": true });
+        let seen = driver.look(WINDOW, Looker::Agent).await.unwrap();
+        let (snapshot, element) = (seen.snapshot, seen.elements.unwrap()[1].id.clone());
+        let point = || Spot::Point { snapshot: snapshot.clone(), x: 3.0, y: 4.0 };
+        driver.click(WINDOW, left(Spot::Element(element.clone()))).await.unwrap();
+        driver.click(WINDOW, left(point())).await.unwrap();
+        driver.click(WINDOW, Click { spot: point(), button: Button::Right, double: false }).await.unwrap();
+        driver.click(WINDOW, Click { spot: Spot::Element(element.clone()), button: Button::Left, double: true }).await.unwrap();
+        driver.set_value(WINDOW, element.clone(), "green".into()).await.unwrap();
+        driver.type_text(WINDOW, "héllo 👋\u{2028}".into()).await.unwrap();
+        driver.press(WINDOW, "Command+comma".into()).await.unwrap();
+        driver.press(WINDOW, "Enter".into()).await.unwrap();
+        let scrolled = driver.scroll(WINDOW, Scroll { x: 5.0, y: 6.0, direction: Direction::Down, amount: 3.0 }).await.unwrap();
+        assert_eq!(scrolled, Done { confirmed: false });
+        let call = |tool: &str, behind: bool, more: Value| {
+            let mut args = json!({ "session": "agent", "pid": 501, "window_id": 41 });
             args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
-            expected.push(json!({ "tool": "click", "args": args }));
-        }
-        assert_eq!(at.sent().into_iter().filter(|action| action["tool"] == "click").collect::<Vec<_>>(), expected);
-    });
-}
-
-/// types and presses in one window, in front
-#[test]
-fn types_and_presses_in_one_window_in_front() {
-    run(async {
-        let at = sandbox();
-        let driver = at.start().await;
-        let typed = "héllo 👋 \\n \"quoted\"\nsecond line\u{2028}third";
-        driver.type_text(41, typed.into()).await.unwrap();
-        driver.press(41, vec!["cmd+b".into()]).await.unwrap();
+            if behind {
+                args["delivery_mode"] = json!("background");
+            }
+            json!({ "tool": tool, "args": args })
+        };
         assert_eq!(
             at.sent(),
             [
-                json!({ "tool": "type", "args": { "text": typed, "window_id": 41, "foreground": true } }),
-                json!({ "tool": "press", "args": { "keys": ["cmd+b"], "window_id": 41, "foreground": true, "accept_dispatched": true } }),
+                call("click", true, json!({ "element_token": element, "button": "left" })),
+                call("click", true, json!({ "x": 3, "y": 4, "button": "left", "capture_id": snapshot })),
+                call("right_click", true, json!({ "x": 3, "y": 4 })),
+                call("double_click", true, json!({ "element_token": element })),
+                call("set_value", false, json!({ "element_token": element, "value": "green" })),
+                call("type_text", true, json!({ "text": "héllo 👋\u{2028}" })),
+                call("hotkey", true, json!({ "keys": ["cmd", ","] })),
+                call("press_key", true, json!({ "key": "return" })),
+                call("scroll", true, json!({ "x": 5, "y": 6, "direction": "down", "amount": 3 })),
             ]
         );
     });
 }
 
-/// moves the pointer to the place, then scrolls there
+/// leaves it to the next picture to tell whether an Electron window scrolled
 #[test]
-fn moves_the_pointer_to_the_place_then_scrolls_there() {
+fn leaves_an_electron_scroll_to_the_next_picture() {
     run(async {
         let at = sandbox();
-        at.start().await.scroll(Scroll { x: 500.4, y: 400.0, direction: Direction::Down, amount: 3.0 }).await.unwrap();
-        assert_eq!(
-            at.sent(),
-            [
-                json!({ "tool": "move", "args": { "to": "500,400", "foreground": true } }),
-                json!({ "tool": "scroll", "args": { "direction": "down", "amount": 3, "foreground": true } })
-            ]
-        );
+        at.screen(json!({ "electron": true }));
+        let scrolled = at.start().await.scroll(WINDOW, Scroll { x: 5.0, y: 6.0, direction: Direction::Down, amount: 3.0 }).await.unwrap();
+        assert_eq!(scrolled, Done { confirmed: false });
     });
 }
 
-/// says an action is confirmed only when the driver could tell
+/// keeps the agent's elements when the viewers look, and fails with the driver's words once they are old
 #[test]
-fn says_an_action_is_confirmed_only_when_the_driver_could_tell() {
+fn keeps_the_agents_elements_when_the_viewers_look() {
     run(async {
         let at = sandbox();
         let driver = at.start().await;
-        let unconfirmed = Done { confirmed: false };
-        // Peekaboo answers an error to typing and scrolling in front even when the keys and the wheel went
-        assert_eq!(driver.type_text(41, "a".into()).await.unwrap(), unconfirmed);
-        assert_eq!(driver.scroll(Scroll { x: 500.0, y: 400.0, direction: Direction::Up, amount: 1.0 }).await.unwrap(), unconfirmed);
-        assert_eq!(driver.press(41, vec!["Return".into()]).await.unwrap(), unconfirmed);
-    });
-}
-
-/// fails with the driver’s words when nothing was done
-#[test]
-fn fails_with_the_drivers_words_when_nothing_was_done() {
-    run(async {
-        let at = sandbox();
-        let driver = at.start().await;
-        fails(driver.click(click_at("ps1_gone")).await, DriverReason::Refused, "snapshot is unavailable");
+        let element = driver.look(WINDOW, Looker::Agent).await.unwrap().elements.unwrap()[1].id.clone();
+        driver.look(WINDOW, Looker::Viewers).await.unwrap();
+        driver.elements(WINDOW).await.unwrap();
+        driver.click(WINDOW, left(Spot::Element(element.clone()))).await.unwrap();
+        driver.look(WINDOW, Looker::Agent).await.unwrap();
+        fails(driver.click(WINDOW, left(Spot::Element(element))).await, DriverReason::Refused, "stale");
         assert!(driver.alive());
     });
 }
 
-/// opens an app and macOS’s permission windows through the other program when there is one, never through macOS
+/// starts an app quietly, and asks it for a window only when it has none
 #[test]
-fn opens_through_the_other_program_never_through_macos() {
+fn starts_an_app_quietly() {
     run(async {
         let at = sandbox();
         let driver = at.start().await;
-        driver.open("com.apple.TextEdit").await.unwrap();
-        let options = at.options(replaced(&at));
-        ask_permission(&at.folder, Permission::Screen, &options).await.unwrap();
-        ask_permission(&at.folder, Permission::Accessibility, &options).await.unwrap();
+        assert_eq!(driver.open("com.apple.TextEdit").await.unwrap(), 501);
+        assert_eq!(driver.open("com.apple.Notes").await.unwrap(), 777);
+        assert_eq!(
+            at.sent(),
+            [
+                json!({ "tool": "start", "args": ["com.apple.TextEdit"] }),
+                json!({ "tool": "start", "args": ["com.apple.Notes"] }),
+                json!({ "tool": "launch_app", "args": { "session": "agent", "bundle_id": "com.apple.Notes" } }),
+            ]
+        );
+    });
+}
+
+/// finds the largest titled window of an app, on screen or not
+#[test]
+fn finds_the_largest_titled_window() {
+    run(async {
+        let at = sandbox();
+        let window = |id: i64, title: &str, width: i64, layer: i64| json!({ "id": id, "pid": 501, "title": title, "layer": layer, "bounds": { "x": 0, "y": 0, "width": width, "height": 100 } });
+        at.screen(json!({ "windows": [], "offScreen": [window(1, "", 900, 0), window(2, "Small", 100, 0), window(3, "Main", 800, 0), window(4, "Menu", 950, 101)] }));
+        let driver = at.start().await;
+        assert_eq!(driver.main_window(501).await.unwrap(), Some(Target { pid: 501, window_id: 3 }));
+        assert_eq!(driver.main_window(502).await.unwrap(), None);
+    });
+}
+
+/// moves a window to a screen of its own, and gives both back
+#[test]
+fn gives_the_agent_a_screen_of_its_own() {
+    run(async {
+        let at = sandbox();
+        let driver = at.start().await;
+        assert_eq!(driver.agent_screen().await.unwrap(), None);
+        let size = Size { width: 1920.0, height: 1200.0 };
+        assert_eq!(driver.add_agent_screen(size).await.unwrap(), Bounds { x: 5000.0, y: 5000.0, width: 1920.0, height: 1200.0 });
+        driver.set_frame(WINDOW, Bounds { x: 5000.0, y: 5040.0, width: 800.0, height: 600.0 }).await.unwrap();
+        assert_eq!(driver.windows(501).await.unwrap()[0].bounds.y, 5040.0);
+        driver.show(501).await.unwrap();
+        // the fake keeps its screen in the process: asked of the same one
+        driver.remove_agent_screen().await.unwrap();
+        assert_eq!(driver.agent_screen().await.unwrap(), None);
+        let tools: Vec<String> = at.sent().iter().map(|action| action["tool"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(tools, ["agent_display", "corner", "set_window_frame", "show", "agent_display"]);
+    });
+}
+
+// --- what goes to macOS itself
+
+/// goes to the other program when there is one, with none of the user's variables
+#[test]
+fn goes_to_the_other_program_with_none_of_the_users_variables() {
+    run(async {
+        let at = sandbox();
+        let mut env = replaced(&at);
+        env.insert("SECRET_TOKEN".into(), "test-value".into());
+        let options = at.options(env);
+        ask_permission(Permission::Screen, &options).await.unwrap();
+        ask_permission(Permission::Accessibility, &options).await.unwrap();
         open_pane(Permission::Screen, &options).await.unwrap();
         open_pane(Permission::Accessibility, &options).await.unwrap();
         assert_eq!(
             at.sent(),
             [
-                json!({ "tool": "open", "args": ["-b", "com.apple.TextEdit"] }),
-                json!({ "tool": "permissions", "args": ["request", "screen-recording"] }),
-                json!({ "tool": "permissions", "args": ["request", "event-synthesizing"] }),
+                json!({ "tool": "permissions", "args": ["screen"] }),
+                json!({ "tool": "permissions", "args": ["accessibility"] }),
                 json!({ "tool": "open", "args": ["x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"] }),
                 json!({ "tool": "open", "args": ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"] }),
             ]
         );
-    });
-}
-
-/// gives what it opens none of the user’s variables: an app opened by macOS gets its caller’s
-#[test]
-fn gives_what_it_opens_none_of_the_users_variables() {
-    run(async {
-        let at = sandbox();
-        let mut env = replaced(&at);
-        env.insert("SECRET_TOKEN".into(), "test-secret".into());
-        let options = at.options(env);
-        let driver = start_driver(&at.folder, &options).await.unwrap();
-        driver.open("com.apple.TextEdit").await.unwrap();
-        open_pane(Permission::Screen, &options).await.unwrap();
-        assert_eq!(at.actions().len(), 2);
         for action in at.actions() {
-            assert_eq!(action["env"]["SECRET_TOKEN"], Value::Null);
+            assert!(action["env"]["SECRET_TOKEN"].is_null(), "{action}");
         }
     });
 }
 
 /// says a permission request or a pane failed as any other failure
 #[test]
-fn says_a_permission_request_or_a_pane_failed_as_any_other_failure() {
+fn says_a_request_or_a_pane_failed() {
     run(async {
         let at = sandbox();
         let env = Environment::from([("OFFICE_COMPUTER_DRIVER".into(), text(&at.bin.join("absent")))]);
         let options = at.options(env);
-        fails(ask_permission(&at.folder, Permission::Screen, &options).await, DriverReason::Refused, "permission");
+        fails(ask_permission(Permission::Screen, &options).await, DriverReason::Refused, "permission");
         fails(open_pane(Permission::Screen, &options).await, DriverReason::Refused, "settings");
     });
 }
 
-/// uses /usr/bin/open for them otherwise
+/// uses macOS's own programs otherwise
 #[test]
-fn uses_usr_bin_open_for_them_otherwise() {
-    assert_eq!(open_command(&Environment::new(), &["-b", "com.apple.TextEdit"]), ("/usr/bin/open".to_owned(), vec!["-b".to_owned(), "com.apple.TextEdit".to_owned()]));
+fn uses_macoss_own_programs_otherwise() {
+    let none = Environment::new();
+    assert_eq!(open_command(&none, &["x"]), ("/usr/bin/open".to_owned(), vec!["x".to_owned()]));
+    assert_eq!(ask_command(&none, Permission::Screen).0, "/usr/bin/osascript");
+    let (program, args) = mac_command(&none, MacScript::Start, "com.apple.TextEdit");
+    assert_eq!(program, "/usr/bin/osascript");
+    assert_eq!(args[args.len() - 2..], ["--".to_owned(), "com.apple.TextEdit".to_owned()]);
 }
 
-/// are in a folder of its own, without their picture, the last one only, and gone once clicked
-#[test]
-fn captures_are_in_a_folder_of_its_own() {
-    run(async {
-        let at = sandbox();
-        let driver = at.start().await;
-        let first = driver.look(41).await.unwrap().snapshot;
-        assert_eq!(kept(&at.own_home()), [first.clone(), format!("{first}/snapshot.json")]);
-        let second = driver.look(41).await.unwrap().snapshot;
-        assert_eq!(kept(&at.own_home()), [second.clone(), format!("{second}/snapshot.json")]);
-        driver.click(click_at(&second)).await.unwrap();
-        assert!(kept(&at.own_home()).is_empty());
-    });
-}
-
-/// are gone when a click fails too
-#[test]
-fn captures_are_gone_when_a_click_fails_too() {
-    run(async {
-        let at = sandbox();
-        let driver = at.start().await;
-        driver.look(41).await.unwrap();
-        fails(driver.click(click_at("ps1_gone")).await, DriverReason::Refused, "");
-        let snapshot = driver.look(41).await.unwrap().snapshot;
-        at.screen(json!({ "die": true }));
-        fails(driver.click(click_at(&snapshot)).await, DriverReason::Stopped, "");
-        assert!(kept(&at.own_home()).is_empty());
-    });
-}
-
-/// are gone when the driver is killed
-#[test]
-fn captures_are_gone_when_the_driver_is_killed() {
-    run(async {
-        let at = sandbox();
-        let driver = at.start().await;
-        driver.look(41).await.unwrap();
-        driver.kill();
-        assert!(kept(&at.own_home()).is_empty());
-    });
-}
-
-/// of an earlier run are gone at the next start, pictures too
-#[test]
-fn captures_of_an_earlier_run_are_gone_at_the_next_start() {
-    run(async {
-        let at = sandbox();
-        for left in [at.own_home().join(".peekaboo/snapshots/ps1_old/raw.png"), at.folder.join("pictures/old.png")] {
-            fs::create_dir_all(left.parent().unwrap()).unwrap();
-            fs::write(left, "left by a crash").unwrap();
-        }
-        let _driver = at.start().await;
-        assert!(kept(&at.own_home()).is_empty());
-        assert_eq!(files(&at.folder.join("pictures")), 0);
-    });
-}
-
-/// are removed from the account’s home too, should the driver not heed its own
-#[test]
-fn captures_are_removed_from_the_accounts_home_too() {
-    run(async {
-        let at = sandbox();
-        at.screen(json!({ "ignoresHome": true }));
-        let driver = at.start().await;
-        let snapshot = driver.look(41).await.unwrap().snapshot;
-        assert_eq!(kept(&at.account_home()), [snapshot.clone(), format!("{snapshot}/snapshot.json")]);
-        driver.click(click_at(&snapshot)).await.unwrap();
-        assert!(kept(&at.account_home()).is_empty());
-        driver.look(41).await.unwrap();
-        driver.kill();
-        assert!(kept(&at.account_home()).is_empty());
-    });
-}
-
-/// leave the user’s own Peekaboo captures alone
-#[test]
-fn captures_of_the_user_are_left_alone() {
-    run(async {
-        let at = sandbox();
-        at.screen(json!({ "ignoresHome": true }));
-        fs::create_dir_all(at.account_home().join(".peekaboo/snapshots/ps1_theirs")).unwrap();
-        let driver = at.start().await;
-        driver.look(41).await.unwrap();
-        driver.kill();
-        assert_eq!(kept(&at.account_home()), ["ps1_theirs"]);
-    });
-}
+// --- ending the driver
 
 /// kills it and all it started within a second while a call hangs
 #[test]
@@ -459,7 +354,7 @@ fn kills_it_and_all_it_started_within_a_second_while_a_call_hangs() {
         let driver = at.start().await;
         at.screen(json!({ "hang": true }));
         let mut before = Instant::now();
-        let (looked, typed, ()) = tokio::join!(driver.look(41), driver.type_text(41, "a".into()), async {
+        let (looked, typed, ()) = tokio::join!(driver.look(WINDOW, Looker::Agent), driver.type_text(WINDOW, "a".into()), async {
             until(|| at.started()["helper"].is_number()).await;
             before = Instant::now();
             driver.kill();
@@ -533,24 +428,7 @@ fn a_call_given_up_still_ends_a_driver_that_does_not_answer() {
         let options = DriverOptions { timeout: Duration::from_millis(500), ..at.options(replaced(&at)) };
         let driver = start_driver(&at.folder, &options).await.unwrap();
         at.screen(json!({ "hang": true }));
-        assert!(tokio::time::timeout(Duration::from_millis(50), driver.look(41)).await.is_err());
+        assert!(tokio::time::timeout(Duration::from_millis(50), driver.look(WINDOW, Looker::Agent)).await.is_err());
         until(|| !driver.alive()).await;
-        assert_eq!(files(&at.folder.join("pictures")), 0);
-    });
-}
-
-/// A look nobody waits for any more still leaves no picture behind.
-#[test]
-fn a_look_given_up_still_leaves_no_picture() {
-    run(async {
-        let at = sandbox();
-        at.screen(json!({ "ignoresHome": true }));
-        let driver = at.start().await;
-        // given up as soon as it was asked, before the program takes its picture
-        assert!(tokio::time::timeout(Duration::ZERO, driver.look(41)).await.is_err());
-        until(|| kept(&at.account_home()).iter().any(|file| file.ends_with("snapshot.json"))).await;
-        driver.permissions().await.unwrap();
-        assert_eq!(files(&at.folder.join("pictures")), 0);
-        assert!(!kept(&at.account_home()).iter().any(|file| file.ends_with(".png")), "{:?}", kept(&at.account_home()));
     });
 }

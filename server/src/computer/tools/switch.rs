@@ -106,7 +106,6 @@ pub trait ComputerSwitches {
     fn turn_on(&self, session_id: &str) -> LocalBoxFuture<'static, ()>;
     fn turn_off(&self, session_id: &str);
     fn rest(&self, session_id: &str);
-    fn resume(&self);
     fn install(&self) -> LocalBoxFuture<'static, ()>;
     fn check(&self) -> LocalBoxFuture<'static, ()>;
     fn ask(&self, permission: Permission) -> LocalBoxFuture<'static, ()>;
@@ -124,10 +123,6 @@ impl ComputerSwitches for Computers {
 
     fn rest(&self, session_id: &str) {
         Computers::rest(self, session_id);
-    }
-
-    fn resume(&self) {
-        Computers::resume(self);
     }
 
     fn install(&self) -> LocalBoxFuture<'static, ()> {
@@ -195,18 +190,14 @@ impl Switch {
                 self.follow(session);
                 self.computers.turn_on(&session.id)
             }
-            ComputerCommand::Resume => {
-                self.computers.resume();
-                done()
-            }
             ComputerCommand::Install => self.computers.install(),
             ComputerCommand::Check => self.computers.check(),
             ComputerCommand::AskScreen => self.computers.ask(Permission::Screen),
             ComputerCommand::AskAccessibility => self.computers.ask(Permission::Accessibility),
             ComputerCommand::OpenScreen => self.computers.open_pane(Permission::Screen),
             ComputerCommand::OpenAccessibility => self.computers.open_pane(Permission::Accessibility),
-            // Off is done above; a word this server does not know asks for nothing
-            ComputerCommand::Off | ComputerCommand::Other(_) => done(),
+            // Off is done above; a word this server does not take (the pause is gone) asks for nothing
+            ComputerCommand::Off | ComputerCommand::Resume | ComputerCommand::Other(_) => done(),
         })
     }
 }

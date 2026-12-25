@@ -1,22 +1,23 @@
-//! Downloading the pinned version from the npm registry, checking it and unpacking it. npm did this until now, and what
-//! it did without saying is kept: the archive is checked before it is opened, nothing of the package is run, and the
-//! proxy and the extra authorities of the environment are used.
+//! Downloading the pinned release from GitHub, checking it and unpacking it: the archive is checked before it is opened,
+//! the program before it is put where it runs from, nothing of it is run, and the proxy and the extra authorities of the
+//! environment are used.
 
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bytes::Bytes;
-use flate2::read::GzDecoder;
 use futures_util::future::LocalBoxFuture;
 use http_body_util::{BodyExt, Empty};
 use hyper::{client::conn::http1, header};
 use hyper_util::rt::TokioIo;
-use sha2::{Digest, Sha256, Sha512};
+use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::process::Command;
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
@@ -25,51 +26,69 @@ use url::Url;
 
 use crate::base::environment::Environment;
 
-use super::{DriverError, DriverOptions, DriverReason};
+use super::{DriverError, DriverOptions, DriverReason, app_in, replacement};
 
-const PACKAGE: &str = "@steipete/peekaboo";
-const VERSION: &str = "4.11.0";
-const HOST: &str = "registry.npmjs.org";
-/// of the `peekaboo` program in the package of this version: change it, the next one and VERSION together
-pub(super) const SHA256: &str = "20c551b8bb5c7a0d09643143ef94f8a627c0b927646413c07ec236de3f6800e8";
-/// of the archive of this version, as `dist.integrity` of the registry says it, without its `sha512-`
-pub(super) const INTEGRITY: &str = "y4dZFVdYY03t+WTSmr1mmvbxXjn5DCrUD7UaezayGq62Zw86oxighY7Rx+lnD7S8F87LD2Byux44cQ0GcBoy3g==";
+const VERSION: &str = "0.85.0";
+const DOWNLOADS: &str = "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.85.0";
+/// GitHub sends a download elsewhere once or twice
+const MOVES: usize = 5;
+
+/// The archive of the pinned version for a processor, what it and the program in it hash to. Change them with VERSION.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    pub archive: String,
+    pub archive_sha256: String,
+    pub program_sha256: String,
+}
+
+/// `arch`: `std::env::consts::ARCH`.
+pub(super) fn release_for(arch: &str) -> Option<Release> {
+    let (name, archive_sha256, program_sha256) = match arch {
+        "aarch64" => ("arm64", "88d4c8f6171045948f8a67896ba61e52db949a586f45d9952456d53639704d9b", "95f900a27f79447684d10549370fae033d1f946fe75e6ed62c1871cebfd2dd11"),
+        "x86_64" => ("x86_64", "995b04cb00c815bcf3b117065d49263c107fb0cef78aca9344df31aa250022ac", "34bc85d4466c70d23762182138d2b6eddbb8a749ce704c39a25f2a0011d42483"),
+        _ => return None,
+    };
+    let archive = format!("cua-driver-rs-{VERSION}-darwin-{name}-cli.tar.gz");
+    Some(Release { archive, archive_sha256: archive_sha256.to_owned(), program_sha256: program_sha256.to_owned() })
+}
 
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
-/// to reach the registry, the proxy and the handshakes included
+/// to reach the server, the proxy and the handshakes included
 const CONNECT: Duration = Duration::from_secs(30);
-/// how long the registry may say nothing
+/// how long the server may say nothing
 const SILENCE: Duration = Duration::from_secs(60);
-/// the archive is 36 MB
+/// far more than the archive holds
 const LARGEST: usize = 200 * 1024 * 1024;
 /// what the folders being unpacked into begin with
 const STAGING: &str = ".install-";
+/// what the driver of before left in the same folder
+const LEFT_BY_PEEKABOO: [&str; 6] = ["node_modules", "package.json", "package-lock.json", "home", "config", "pictures"];
 
-pub trait Registry {
-    /// The archive of the pinned version.
-    fn archive(&self) -> LocalBoxFuture<'_, Result<Vec<u8>, DriverError>>;
+pub trait Download {
+    /// The whole file at this https address.
+    fn download<'a>(&'a self, url: &'a str) -> LocalBoxFuture<'a, Result<Vec<u8>, DriverError>>;
 }
 
 fn unreachable(why: impl std::fmt::Display) -> DriverError {
-    DriverError::new(DriverReason::Network, format!("Peekaboo could not be downloaded: check the network, then try again. ({why})"))
+    DriverError::new(DriverReason::Network, format!("Cua Driver could not be downloaded: check the network, then try again. ({why})"))
 }
 
 fn failed(why: impl std::fmt::Display) -> DriverError {
-    DriverError::new(DriverReason::Install, format!("Peekaboo could not be installed. {why}"))
+    DriverError::new(DriverReason::Install, format!("Cua Driver could not be installed. {why}"))
 }
 
-/// The proxy to reach the registry through, as npm picks it; None to go straight there.
-pub(super) fn proxy_of(environment: &Environment) -> Option<String> {
+/// The proxy to reach `host` through, as npm picks it; None to go straight there.
+pub(super) fn proxy_of(environment: &Environment, host: &str) -> Option<String> {
     let value = |name: &str| environment.get(name).or_else(|| environment.get(&name.to_ascii_uppercase())).filter(|value| !value.is_empty());
-    let around = value("no_proxy").is_some_and(|list| list.split([',', ' ']).any(goes_around));
+    let around = value("no_proxy").is_some_and(|list| list.split([',', ' ']).any(|entry| goes_around(entry, host)));
     (!around).then(|| value("https_proxy").cloned()).flatten()
 }
 
-/// Whether an entry of NO_PROXY covers the registry: `*`, its name or a domain above it.
-fn goes_around(entry: &str) -> bool {
+/// Whether an entry of NO_PROXY covers the host: `*`, its name or a domain above it.
+fn goes_around(entry: &str, host: &str) -> bool {
     let name = entry.strip_suffix(":443").unwrap_or(entry);
     let name = name.trim_start_matches('*').trim_start_matches('.').to_ascii_lowercase();
-    entry == "*" || (!name.is_empty() && (HOST == name || HOST.ends_with(&format!(".{name}"))))
+    entry == "*" || (!name.is_empty() && (host == name || host.ends_with(&format!(".{name}"))))
 }
 
 trait Stream: AsyncRead + AsyncWrite + Unpin {}
@@ -82,10 +101,10 @@ fn decoded(part: &str) -> String {
     url::form_urlencoded::parse(form.as_bytes()).next().map(|(_, value)| value.into_owned()).unwrap_or_default()
 }
 
-/// The registry over the network.
+/// Over the network.
 pub struct Https {
     tls: TlsConnector,
-    proxy: Option<String>,
+    environment: Environment,
 }
 
 impl Https {
@@ -104,7 +123,7 @@ impl Https {
         // ring, the one provider rustls is built with here, which it calls deprecated for having no post-quantum exchange
         #[allow(deprecated)]
         let config = ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
-        Self { tls: TlsConnector::from(Arc::new(config)), proxy: proxy_of(environment) }
+        Self { tls: TlsConnector::from(Arc::new(config)), environment: environment.clone() }
     }
 
     async fn secure(&self, host: &str, pipe: Pipe) -> io::Result<Pipe> {
@@ -112,21 +131,22 @@ impl Https {
         Ok(Box::new(self.tls.connect(name, pipe).await?))
     }
 
-    /// A stream to the registry, TLS begun: straight, or through a tunnel the proxy opens.
-    async fn connect(&self) -> io::Result<Pipe> {
-        let Some(proxy) = &self.proxy else {
-            return self.secure(HOST, Box::new(TcpStream::connect((HOST, 443)).await?)).await;
+    /// A stream to `host`, TLS begun: straight, or through a tunnel the proxy opens.
+    async fn connect(&self, host: &str, port: u16) -> io::Result<Pipe> {
+        let Some(proxy) = proxy_of(&self.environment, host) else {
+            return self.secure(host, Box::new(TcpStream::connect((host, port)).await?)).await;
         };
+        let to = (host, port);
         // never around a proxy that was asked for, even one that cannot be read
         let unreadable = || io::Error::other("the address of the proxy (HTTPS_PROXY) is not an http or https one");
-        let url = Url::parse(proxy).ok().filter(|url| matches!(url.scheme(), "http" | "https")).ok_or_else(unreadable)?;
+        let url = Url::parse(&proxy).ok().filter(|url| matches!(url.scheme(), "http" | "https")).ok_or_else(unreadable)?;
         let host = url.host_str().ok_or_else(unreadable)?.trim_matches(['[', ']']);
         let port = url.port_or_known_default().ok_or_else(unreadable)?;
         let mut pipe: Pipe = Box::new(TcpStream::connect((host, port)).await?);
         if url.scheme() == "https" {
             pipe = self.secure(host, pipe).await?;
         }
-        let mut ask = format!("CONNECT {HOST}:443 HTTP/1.1\r\nHost: {HOST}:443\r\n");
+        let mut ask = format!("CONNECT {0}:{1} HTTP/1.1\r\nHost: {0}:{1}\r\n", to.0, to.1);
         if !url.username().is_empty() || url.password().is_some() {
             let credentials = format!("{}:{}", decoded(url.username()), decoded(url.password().unwrap_or_default()));
             ask += &format!("Proxy-Authorization: Basic {}\r\n", STANDARD.encode(credentials));
@@ -144,50 +164,82 @@ impl Https {
         if status != "200" {
             return Err(io::Error::other(format!("the proxy answered {status}")));
         }
-        self.secure(HOST, pipe).await
+        self.secure(to.0, pipe).await
     }
 }
 
-impl Registry for Https {
-    fn archive(&self) -> LocalBoxFuture<'_, Result<Vec<u8>, DriverError>> {
-        Box::pin(async {
-            let stream = timeout(CONNECT, self.connect()).await.map_err(|_| unreachable("no answer"))?.map_err(unreachable)?;
-            let name = PACKAGE.split('/').next_back().unwrap_or(PACKAGE);
-            fetch(stream, HOST, &format!("/{PACKAGE}/-/{name}-{VERSION}.tgz")).await
+/// What a server answered: the file, or where it is now.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Fetched {
+    Body(Vec<u8>),
+    Moved(String),
+}
+
+/// An https address, taken apart.
+pub(super) fn address(url: &str) -> Result<(String, u16, String), DriverError> {
+    let refused = || failed("The download was sent to an address that is not an https one.");
+    let url = Url::parse(url).ok().filter(|url| url.scheme() == "https").ok_or_else(refused)?;
+    let host = url.host_str().ok_or_else(refused)?.trim_matches(['[', ']']).to_owned();
+    let path = url[url::Position::BeforePath..url::Position::AfterQuery].to_owned();
+    Ok((host, url.port_or_known_default().ok_or_else(refused)?, path))
+}
+
+impl Download for Https {
+    fn download<'a>(&'a self, url: &'a str) -> LocalBoxFuture<'a, Result<Vec<u8>, DriverError>> {
+        Box::pin(async move {
+            let mut url = url.to_owned();
+            for _ in 0..MOVES {
+                let (host, port, path) = address(&url)?;
+                let stream = timeout(CONNECT, self.connect(&host, port)).await.map_err(|_| unreachable("no answer"))?.map_err(unreachable)?;
+                match fetch(stream, &host, &path).await? {
+                    Fetched::Body(body) => return Ok(body),
+                    Fetched::Moved(to) => url = to,
+                }
+            }
+            Err(failed("The download was sent from one address to another without end."))
         })
     }
 }
 
-/// One GET: the body of a 200, whole. No redirection is followed: the registry serves its archives itself.
-pub(super) async fn fetch<S: AsyncRead + AsyncWrite + Unpin + 'static>(stream: S, host: &str, path: &str) -> Result<Vec<u8>, DriverError> {
+/// One GET: the body of a 200, whole, or where a redirection points.
+pub(super) async fn fetch<S: AsyncRead + AsyncWrite + Unpin + 'static>(stream: S, host: &str, path: &str) -> Result<Fetched, DriverError> {
     let silent = |_| unreachable("it stopped answering");
     let (mut sender, connection) = timeout(SILENCE, http1::handshake(TokioIo::new(stream))).await.map_err(silent)?.map_err(unreachable)?;
     // it ends with the answer
     tokio::task::spawn_local(connection);
     let request = hyper::Request::get(path).header(header::HOST, host).header(header::USER_AGENT, "atrium").body(Empty::<Bytes>::new()).map_err(failed)?;
     let mut response = timeout(SILENCE, sender.send_request(request)).await.map_err(silent)?.map_err(unreachable)?;
-    if response.status() != hyper::StatusCode::OK {
-        return Err(failed(format!("The npm registry answered {}.", response.status().as_u16())));
+    let status = response.status();
+    if status.is_redirection()
+        && let Some(to) = response.headers().get(header::LOCATION).and_then(|to| to.to_str().ok())
+    {
+        return Ok(Fetched::Moved(to.to_owned()));
+    }
+    if status != hyper::StatusCode::OK {
+        return Err(failed(format!("The server answered {}.", status.as_u16())));
     }
     let mut body = Vec::new();
     while let Some(frame) = timeout(SILENCE, response.body_mut().frame()).await.map_err(silent)? {
         if let Ok(data) = frame.map_err(unreachable)?.into_data() {
             if body.len() + data.len() > LARGEST {
-                return Err(failed("The npm registry sent more than the archive holds."));
+                return Err(failed("The server sent more than the archive holds."));
             }
             body.extend_from_slice(&data);
         }
     }
-    Ok(body)
+    Ok(Fetched::Body(body))
 }
 
 pub(super) fn program_in(folder: &Path) -> PathBuf {
-    package_in(folder).join("peekaboo")
+    program_of(&app_in(folder))
 }
 
-/// Where npm put the package, and where it still goes.
-fn package_in(folder: &Path) -> PathBuf {
-    folder.join("node_modules").join("@steipete").join("peekaboo")
+fn program_of(app: &Path) -> PathBuf {
+    app.join("CuaDriver.app").join("Contents").join("MacOS").join("cua-driver")
+}
+
+fn hex(hash: &[u8]) -> String {
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn hashed(file: &Path) -> io::Result<String> {
@@ -197,94 +249,79 @@ fn hashed(file: &Path) -> io::Result<String> {
     loop {
         let read = io::Read::read(&mut file, &mut piece)?;
         if read == 0 {
-            return Ok(hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect());
+            return Ok(hex(&hash.finalize()));
         }
         hash.update(&piece[..read]);
     }
 }
 
+async fn program_sha256(program: PathBuf) -> Option<String> {
+    tokio::task::spawn_blocking(move || hashed(&program).ok()).await.ok().flatten()
+}
+
+fn not_expected(said: &str) -> DriverError {
+    DriverError::new(DriverReason::Checksum, said)
+}
+
 /// Why the installed program may not be run, if it may not.
-pub(super) async fn fit(folder: &Path, sha256: &str) -> Result<(), DriverError> {
-    let program = program_in(folder);
-    match tokio::task::spawn_blocking(move || hashed(&program)).await {
-        Ok(Ok(found)) if found == sha256 => Ok(()),
-        Ok(Ok(_)) => Err(DriverError::new(DriverReason::Checksum, format!("The installed program is not the expected one of Peekaboo {VERSION}: it was not started."))),
-        _ => Err(DriverError::new(DriverReason::Install, "Peekaboo is not installed.")),
+pub(super) async fn fit(folder: &Path, release: Option<&Release>) -> Result<(), DriverError> {
+    let Some(found) = program_sha256(program_in(folder)).await else { return Err(DriverError::new(DriverReason::Install, "Cua Driver is not installed.")) };
+    if release.is_some_and(|release| release.program_sha256 == found) {
+        return Ok(());
     }
+    Err(not_expected(&format!("The installed program is not the expected one of Cua Driver {VERSION}: it was not started.")))
 }
 
 pub async fn driver_installed(folder: &Path, options: &DriverOptions) -> bool {
-    super::replacement(&options.env, &[]).is_some() || fit(folder, &options.sha256).await.is_ok()
+    replacement(&options.env, &[]).is_some() || fit(folder, options.release.as_ref()).await.is_ok()
 }
 
-/// The archive's files under `to`. Plain files and folders under `package/` only: anything else, and nothing is kept.
-fn unpack(archive: &[u8], to: &Path) -> Result<(), DriverError> {
-    let refused = || failed("The archive holds what may not be unpacked.");
-    let mut entries = tar::Archive::new(GzDecoder::new(archive));
-    for entry in entries.entries().map_err(failed)? {
-        let mut entry = entry.map_err(failed)?;
-        let path = entry.path().map_err(failed)?.into_owned();
-        let inner = path.strip_prefix("package").ok().filter(|inner| inner.components().all(|part| matches!(part, Component::Normal(_)))).ok_or_else(refused)?;
-        let kind = entry.header().entry_type();
-        if kind.is_dir() {
-            std::fs::create_dir_all(to.join(inner)).map_err(failed)?;
-            continue;
-        }
-        if !kind.is_file() || inner.as_os_str().is_empty() {
-            return Err(refused());
-        }
-        let file = to.join(inner);
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder).map_err(failed)?;
-        }
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, if entry.header().mode().map_err(failed)? & 0o111 == 0 { 0o644 } else { 0o755 });
-        let mut written = options.open(&file).map_err(failed)?;
-        io::copy(&mut entry, &mut written).map_err(failed)?;
-    }
-    Ok(())
-}
-
-/// Checks the archive, unpacks it aside, checks the program, and only then puts it where it runs from.
-fn put(folder: &Path, archive: &[u8], integrity: &str, sha256: &str) -> Result<(), DriverError> {
-    let unexpected = |what| DriverError::new(DriverReason::Checksum, format!("The downloaded {what} is not the expected one of Peekaboo {VERSION}: nothing was installed."));
-    if STANDARD.encode(Sha512::digest(archive)) != integrity {
-        return Err(unexpected("archive"));
-    }
-    // removed when dropped, whatever happens
-    let aside = tempfile::Builder::new().prefix(STAGING).tempdir_in(folder).map_err(failed)?;
-    unpack(archive, aside.path())?;
-    if hashed(&aside.path().join("peekaboo")).map_err(failed)? != sha256 {
-        return Err(unexpected("program"));
-    }
-    let old = folder.join("node_modules");
-    if old.exists() {
-        std::fs::remove_dir_all(&old).map_err(failed)?;
-    }
-    let to = package_in(folder);
-    std::fs::create_dir_all(to.parent().unwrap_or(folder)).map_err(failed)?;
-    std::fs::rename(aside.path(), &to).map_err(failed)
-}
-
-/// Downloads the pinned version into `folder`, with nothing of it run, and checks it. Only from a click of the user.
-pub async fn install_driver(folder: &Path, options: &DriverOptions) -> Result<(), DriverError> {
-    if super::replacement(&options.env, &[]).is_some() {
-        return Ok(());
-    }
+/// Unpacks the archive aside, checks the program, and only then puts it where it runs from.
+async fn put(folder: &Path, archive: &[u8], release: &Release) -> Result<(), DriverError> {
     let mut own = std::fs::DirBuilder::new();
     own.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut own, 0o700);
     own.create(folder).map_err(failed)?;
-    // what an install cut short by the server stopping left
+    // what an install cut short by the server stopping left, and what the driver of before did
     for entry in std::fs::read_dir(folder).map_err(failed)?.flatten() {
-        if entry.file_name().to_string_lossy().starts_with(STAGING) {
-            std::fs::remove_dir_all(entry.path()).map_err(failed)?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with(STAGING) || LEFT_BY_PEEKABOO.contains(&name.as_str()) {
+            let _ = std::fs::remove_dir_all(entry.path()).or_else(|_| std::fs::remove_file(entry.path()));
         }
     }
-    let archive = timeout(INSTALL_TIMEOUT, options.registry.archive()).await.map_err(|_| unreachable("it took too long"))??;
-    let (folder, integrity, sha256) = (folder.to_owned(), options.integrity.clone(), options.sha256.clone());
-    tokio::task::spawn_blocking(move || put(&folder, &archive, &integrity, &sha256)).await.map_err(failed)?
+    // removed when dropped, whatever happens
+    let aside = tempfile::Builder::new().prefix(STAGING).tempdir_in(folder).map_err(failed)?;
+    let (file, app) = (aside.path().join("release.tar.gz"), aside.path().join("app"));
+    std::fs::write(&file, archive).map_err(failed)?;
+    own.create(&app).map_err(failed)?;
+    // macOS's own tar keeps what a signed app holds
+    let mut tar = Command::new("/usr/bin/tar");
+    tar.arg("-xzf").arg(&file).arg("-C").arg(&app).args(["--strip-components", "1"]).stdin(Stdio::null()).kill_on_drop(true);
+    let output = tar.output().await.map_err(failed)?;
+    if !output.status.success() {
+        return Err(failed(String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    if program_sha256(program_of(&app)).await.as_deref() != Some(release.program_sha256.as_str()) {
+        return Err(not_expected(&format!("The downloaded program is not the expected one of Cua Driver {VERSION}: it was not installed.")));
+    }
+    let to = app_in(folder);
+    if to.exists() {
+        std::fs::remove_dir_all(&to).map_err(failed)?;
+    }
+    std::fs::rename(&app, &to).map_err(failed)
+}
+
+/// Downloads the pinned release into `folder`, with nothing of it run, and checks it. Only from a click of the user.
+pub async fn install_driver(folder: &Path, options: &DriverOptions) -> Result<(), DriverError> {
+    if replacement(&options.env, &[]).is_some() {
+        return Ok(());
+    }
+    let Some(release) = &options.release else { return Err(failed(format!("Cua Driver has no program for {}.", std::env::consts::ARCH))) };
+    let url = format!("{DOWNLOADS}/{}", release.archive);
+    let archive = timeout(INSTALL_TIMEOUT, options.download.download(&url)).await.map_err(|_| unreachable("it took too long"))??;
+    if hex(&Sha256::digest(&archive)) != release.archive_sha256 {
+        return Err(not_expected(&format!("The download is not the expected one of Cua Driver {VERSION}: it was not installed.")));
+    }
+    put(folder, &archive, release).await
 }

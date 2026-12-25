@@ -412,7 +412,7 @@ fn takes_the_messages_of_the_machines() {
 /// take each thing the page asks for a session
 #[test]
 fn takes_what_the_page_asks_of_the_mac_apps() {
-    for action in ["on", "off", "resume", "install", "check", "askScreen", "askAccessibility", "openScreen", "openAccessibility"] {
+    for action in ["on", "off", "install", "check", "askScreen", "askAccessibility", "openScreen", "openAccessibility"] {
         kept(json!({ "t": "computer", "sessionId": "s1", "action": action }));
     }
     kept(json!({ "t": "computerStop", "sessionId": "s1" }));
@@ -427,6 +427,8 @@ fn takes_what_the_page_asks_of_the_mac_apps() {
 fn drops_an_unknown_action_of_the_mac_apps() {
     for message in [
         json!({ "t": "computer", "sessionId": "s1", "action": "click" }),
+        // the pause is gone: there is nothing to resume
+        json!({ "t": "computer", "sessionId": "s1", "action": "resume" }),
         json!({ "t": "computer", "sessionId": "s1" }),
         json!({ "t": "computer", "sessionId": 1, "action": "on" }),
         json!({ "t": "computerAnswer", "sessionId": "s1", "cardId": "c-1", "answer": "forever" }),

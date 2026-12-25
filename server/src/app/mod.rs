@@ -11,7 +11,7 @@ use std::io;
 use std::rc::Rc;
 
 use serde_json::Value;
-use shared::types::{ClientMessage, ComputerAnswer, EditorChoice, Hello, OwnMessage, ToastKind};
+use shared::types::{ClientMessage, EditorChoice, Hello, OwnMessage, ToastKind};
 use tokio::task::{spawn_local, yield_now};
 
 use areas::{
@@ -61,8 +61,6 @@ fn not_yet(message: &ClientMessage) -> bool {
             | M::SimulatorInput { .. }
             | M::SimulatorApp { .. }
             | M::SimulatorSettings { .. }
-            | M::ComputerForget { .. }
-            | M::ComputerAnswer { answer: ComputerAnswer::Always, .. }
     )
 }
 
@@ -312,7 +310,7 @@ impl App {
             return;
         }
         match &message {
-            ClientMessage::Presence { active, input, .. } => return self.presence(page, *active, *input),
+            ClientMessage::Presence { active, input, in_browser } => return self.presence(page, *active, *input, *in_browser),
             ClientMessage::StopLogs => return page.reads_log.set(false),
             ClientMessage::GetLogs => page.reads_log.set(true),
             _ => {}
@@ -348,11 +346,12 @@ impl App {
     }
 
     /// A page saying whether it is in front.
-    fn presence(&self, page: &Page, active: bool, input: bool) {
+    fn presence(&self, page: &Page, active: bool, input: bool, in_browser: bool) {
         let before = page.presence.get().unwrap_or_default();
         // the user touching a page counts for this computer's pages only: a phone's own counts by being in front
         let input_at = if page.is_master() && input { crate::base::now_ms() } else { before.input_at };
         page.presence.set(Some(Presence { active, input_at }));
+        page.in_browser.set(in_browser);
         if page.device_id().is_some() {
             self.devices.page_moved(page, before.active, active);
         }

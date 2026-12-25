@@ -1,4 +1,4 @@
-//! Carried over from the old `computer-mcp.test.ts`. Nothing here touches the Mac: fake-computer.mjs stands in for the
+//! Carried over from main's `computer-mcp.test.ts`. Nothing here touches the Mac: fake-computer.mjs stands in for the
 //! driver and for the watcher, on the computer's own node.
 
 use std::cell::{Cell, RefCell};
@@ -22,7 +22,8 @@ use super::super::driver::{Button, Direction, Driver, DriverError, DriverReason,
 use super::super::rules::gate::Refusal;
 use super::super::rules::watch::ComputerWatch;
 use super::super::sessions::{
-    AppSearch, Blocked, ComputerDriver, ComputerOutcome, ComputerRequest, ComputerServer, Computers, ComputersDeps, Limits, MacDriver, Picture, WaitingFor, Watcher,
+    AgreedApps, AppSearch, Blocked, ClickAt, ComputerDriver, ComputerOutcome, ComputerRequest, ComputerServer, Computers, ComputersDeps, Control, Limits, MacDriver, Picture,
+    WaitingFor, Watcher,
 };
 use super::*;
 
@@ -37,11 +38,13 @@ fn png() -> Rc<Picture> {
 }
 
 fn done(confirmed: bool, picture: Option<Rc<Picture>>, hidden: Option<ComputerHidden>, unread: bool) -> ComputerOutcome {
-    ComputerOutcome::Ok { app: Some(text_edit()), confirmed, picture, hidden, unread }
+    ComputerOutcome::Ok { app: Some(text_edit()), confirmed, picture, controls: Vec::new(), hidden, unread }
 }
 
 fn fine() -> ComputerOutcome {
-    done(true, Some(png()), None, false)
+    let control = |element, role: &str, label: &str, value: &str| Control { element, role: role.into(), label: label.into(), value: value.into() };
+    let controls = vec![control(0, "Button", "Save\nas", ""), control(1, "TextField", "Name", "Ada")];
+    ComputerOutcome::Ok { app: Some(text_edit()), confirmed: true, picture: Some(png()), controls, hidden: None, unread: false }
 }
 
 /// Computers as the tools see it: what it was asked, and how it ends every call.
@@ -111,14 +114,14 @@ async fn lists_its_tools() {
     let answer = rpc("tools/list", json!({})).await;
     let tools = answer["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["open_app", "look", "click", "type", "press", "scroll"]);
+    assert_eq!(names, ["open_app", "look", "click", "set_value", "type", "press", "scroll"]);
     for tool in tools {
         let looks = tool["name"] == "look";
         assert_eq!(tool["annotations"]["readOnlyHint"], looks, "{}", tool["name"]);
         assert_eq!(tool["annotations"]["destructiveHint"], !looks, "{}", tool["name"]);
     }
     assert_eq!(
-        tools[5]["inputSchema"],
+        tools[6]["inputSchema"],
         json!({
             "type": "object",
             "properties": {
@@ -161,8 +164,13 @@ async fn turns_each_tool_into_the_request_of_computers() {
     let cases = [
         ("open_app", json!({ "app": "TextEdit" }), ComputerRequest::Open { app: "TextEdit".into() }),
         ("look", json!({}), ComputerRequest::Look),
-        ("click", json!({ "x": 3, "y": 4, "button": "right", "double": true }), ComputerRequest::Click { x: 3.0, y: 4.0, button: Button::Right, double: true }),
-        ("click", json!({ "x": 3, "y": 4 }), ComputerRequest::Click { x: 3.0, y: 4.0, button: Button::Left, double: false }),
+        (
+            "click",
+            json!({ "x": 3, "y": 4, "button": "right", "double": true }),
+            ComputerRequest::Click { at: ClickAt::Point { x: 3.0, y: 4.0 }, button: Button::Right, double: true },
+        ),
+        ("click", json!({ "element": 2 }), ComputerRequest::Click { at: ClickAt::Element(2), button: Button::Left, double: false }),
+        ("set_value", json!({ "element": 2, "value": "green" }), ComputerRequest::Set { element: 2, text: "green".into() }),
         ("type", json!({ "text": "héllo 👋\n" }), ComputerRequest::Type { text: "héllo 👋\n".into() }),
         ("press", json!({ "keys": "cmd+s" }), ComputerRequest::Press { keys: vec!["cmd+s".into()] }),
         (
@@ -190,6 +198,9 @@ async fn asks_nothing_of_computers_for_arguments_that_are_wrong() {
         // null is something given, not nothing
         ("click", json!({ "x": 1, "y": 2, "button": null })),
         ("scroll", json!({ "direction": "up", "x": null })),
+        ("click", json!({ "element": -1 })),
+        ("click", json!({ "element": 1.5 })),
+        ("set_value", json!({ "element": 1 })),
         ("type", json!({})),
         ("press", json!({ "keys": ["cmd+s"] })),
         ("press", json!({ "keys": "" })),
@@ -214,6 +225,8 @@ async fn answers_an_action_with_what_was_done_the_picture_and_the_warning() {
     assert!(called.said.contains(&(st().computer.done)("click", "TextEdit")));
     assert!(called.said.contains(&(st().computer.picture)(400.0, 300.0)));
     assert!(called.said.contains(st().computer.data));
+    let rows = format!("{}\n[0] Button \"Save as\"\n[1] TextField \"Name\" = \"Ada\"", st().computer.elements);
+    assert!(called.said.contains(&rows), "{}", called.said);
     assert_eq!(called.content.last(), Some(&json!({ "type": "image", "data": "cGljdHVyZQ==", "mimeType": "image/png" })));
 }
 
@@ -233,7 +246,7 @@ async fn says_why_there_is_no_picture() {
 async fn tells_each_way_a_call_can_end() {
     let words = st();
     let waiting = |on, app, typed| ComputerOutcome::Waiting { on, holder: Some("a".into()), app, typed };
-    let blocked = |why, app| ComputerOutcome::Blocked { why, app, typed: 0 };
+    let blocked = |why| ComputerOutcome::Blocked { why, typed: 0 };
     let failed = |why: &str| ComputerOutcome::Failed { why: why.into(), typed: 0 };
     let cases = [
         (waiting(WaitingFor::Mouse, None, 0), words.computer.waiting.mouse.to_owned(), false),
@@ -241,8 +254,8 @@ async fn tells_each_way_a_call_can_end() {
         (waiting(WaitingFor::Card, Some(text_edit()), 4), (words.computer.typed)(4.0), false),
         (waiting(WaitingFor::Card, Some(text_edit()), 0), (words.computer.waiting.card)("TextEdit"), false),
         (ComputerOutcome::Refused { app: text_edit(), typed: 0 }, (words.computer.refused)("TextEdit"), true),
-        (blocked(Blocked::Rules(Refusal::Password), None), words.computer.blocked.password.to_owned(), true),
-        (blocked(Blocked::Rules(Refusal::Floating), Some(text_edit())), (words.computer.floating)("TextEdit"), true),
+        (blocked(Blocked::Rules(Refusal::Password)), words.computer.blocked.password.to_owned(), true),
+        (blocked(Blocked::NoElement), words.computer.blocked.no_element.to_owned(), true),
         (done(true, None, None, true), words.computer.unread.to_owned(), false),
         (failed("noReading"), words.computer.failed.no_reading.to_owned(), true),
         (failed("turnEnded"), words.computer.failed.turn_ended.to_owned(), true),
@@ -262,22 +275,10 @@ async fn tells_each_way_a_call_can_end() {
 
 #[tokio::test]
 async fn every_reason_to_block_has_its_words() {
-    let rules = [
-        Refusal::Stale,
-        Refusal::CardWaiting,
-        Refusal::NoApp,
-        Refusal::SystemWindow,
-        Refusal::PlanMode,
-        Refusal::Password,
-        Refusal::Shortcut,
-        Refusal::Sequence,
-        Refusal::Floating,
-        Refusal::NoTarget,
-        Refusal::Covered,
-    ];
-    let why = rules.into_iter().map(Blocked::Rules).chain([Blocked::NoPicture, Blocked::StalePicture, Blocked::NoWindow, Blocked::Outside]);
+    let rules = [Refusal::Stale, Refusal::CardWaiting, Refusal::NoApp, Refusal::SystemWindow, Refusal::PlanMode, Refusal::Password, Refusal::Shortcut, Refusal::Sequence];
+    let why = rules.into_iter().map(Blocked::Rules).chain([Blocked::NoPicture, Blocked::StalePicture, Blocked::NoWindow, Blocked::Outside, Blocked::NoElement]);
     for why in why {
-        assert_ne!(ends(ComputerOutcome::Blocked { why, app: None, typed: 0 }).await.said, "", "{why:?}");
+        assert_ne!(ends(ComputerOutcome::Blocked { why, typed: 0 }).await.said, "", "{why:?}");
     }
 }
 
@@ -307,9 +308,27 @@ impl ComputerServer for Server {
         false
     }
 
-    fn atrium_in_front(&self) -> bool {
+    fn atrium_in_browser(&self) -> bool {
         false
     }
+
+    fn is_atrium_page(&self, _: &str) -> bool {
+        false
+    }
+
+    fn in_turn(&self, _: &str) -> bool {
+        true
+    }
+
+    fn app_names<'a>(&'a self, _: &'a str) -> LocalBoxFuture<'a, Vec<(String, String)>> {
+        ready(vec![("TextEdit".to_owned(), "TextEdit".to_owned())]).boxed_local()
+    }
+
+    fn app_icon<'a>(&'a self, _: &'a str) -> LocalBoxFuture<'a, Option<Vec<u8>>> {
+        ready(None).boxed_local()
+    }
+
+    fn on_apps(&self, _: Vec<ComputerApp>) {}
 
     fn interrupt(&self, _: &str) -> LocalBoxFuture<'static, Result<(), String>> {
         ready(Ok(())).boxed_local()
@@ -350,11 +369,9 @@ async fn waits_for_the_card_then_acts_on_the_screen() {
             env.insert("OFFICE_COMPUTER_DRIVER".into(), FAKE.into());
             env.insert("OFFICE_COMPUTER_WATCH".into(), FAKE.into());
             env.insert("FAKE_COMPUTER".into(), fake.to_str().unwrap().into());
-            let mut driver = MacDriver::new(&folder, env.clone());
-            // never the account's own home, even in the fake
-            driver.options.home = fake.join("account");
+            let driver = MacDriver::new(&folder, env.clone());
             let computers = Computers::new(ComputersDeps {
-                folder,
+                always: AgreedApps::new(root.path().join("apps.json"), |said| panic!("{said}")),
                 driver: Rc::new(driver),
                 watch: Box::new(move |on_reading| Box::new(ComputerWatch::new(on_reading, env)) as Box<dyn Watcher>),
                 support: ComputerSupport::Yes,
@@ -373,14 +390,14 @@ async fn waits_for_the_card_then_acts_on_the_screen() {
                 assert!(Instant::now() < limit, "no card");
                 sleep(Duration::from_millis(10)).await;
             };
-            assert!(!done().contains("\"open\""));
+            assert!(!done().contains("\"start\""));
             computers.answer("a", &card.id, ComputerAnswer::Allow);
             let answer = opening.await.unwrap();
             let content = answer["result"]["content"].as_array().unwrap();
             assert_eq!(answer["result"]["isError"], Value::Null, "{}", content[0]);
-            assert!(done().contains("\"open\""));
+            assert!(done().contains("\"start\""));
             assert_eq!(content.last().unwrap()["type"], "image");
-            computers.shutdown();
+            computers.shutdown().await;
         })
         .await;
 }
@@ -458,10 +475,6 @@ impl ComputerSwitches for Noted {
         drop(self.note(format!("rest {session_id}")));
     }
 
-    fn resume(&self) {
-        drop(self.note("resume"));
-    }
-
     fn install(&self) -> LocalBoxFuture<'static, ()> {
         self.note("install")
     }
@@ -514,10 +527,11 @@ async fn refuses_to_turn_any_other_session_on() {
 #[tokio::test]
 async fn does_what_each_message_of_the_page_asks() {
     let (noted, switch) = switches();
+    // a pause is no more: the word of an older page asks for nothing
     for action in ["on", "resume", "install", "check", "askScreen", "askAccessibility", "openScreen", "openAccessibility", "off"] {
         switch.command(ComputerSupport::Yes, &info(&json!({})), ComputerCommand::from(action)).unwrap().await;
     }
-    assert_eq!(noted.calls(), ["turnOn a", "resume", "install", "check", "ask screen", "ask accessibility", "openPane screen", "openPane accessibility", "turnOff a"]);
+    assert_eq!(noted.calls(), ["turnOn a", "install", "check", "ask screen", "ask accessibility", "openPane screen", "openPane accessibility", "turnOff a"]);
 }
 
 /// follows the session: off when it rests or closes, once, and when it may no longer have it

@@ -54,6 +54,8 @@ pub struct Page {
     pub presence: Cell<Option<Presence>>,
     /// it has Settings > Logs open
     pub reads_log: Cell<bool>,
+    /// it is open in a web browser, not in the app
+    pub in_browser: Cell<bool>,
 }
 
 impl Page {
@@ -242,7 +244,7 @@ impl Hub {
             Principal::Device { device_id } => Caller::Device { device_id: device_id.clone(), computer },
         };
         self.next_page.set(self.next_page.get() + 1);
-        let page = Rc::new(Page { id: self.next_page.get(), client, caller, address, presence: Cell::default(), reads_log: Cell::default() });
+        let page = Rc::new(Page { id: self.next_page.get(), client, caller, address, presence: Cell::default(), reads_log: Cell::default(), in_browser: Cell::default() });
         self.pages.borrow_mut().push(page.clone());
         page
     }

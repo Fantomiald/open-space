@@ -1,18 +1,24 @@
 //! Atrium's own eyes on the Mac, apart from the driver: a program that writes one JSON line per tick, what is in front,
-//! where the pointer is and whether a password field has the focus. The rules (`gate`) judge each action on the last one.
-//! It only looks, and needs no permission of macOS.
+//! the windows on screen, whether a password field has the focus and how long the user has not touched anything. The rules
+//! (`gate`) judge each action on the last one. It only looks, and needs no permission of macOS. What a card shows of an app,
+//! its names and its icon, is asked of macOS here too.
 
 use std::cell::RefCell;
 use std::process::Stdio;
 use std::rc::Rc;
+use std::time::Duration;
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
+use shared::types::ComputerApp;
 use tokio::io::BufReader;
 use tokio::process::{Child, ChildStdout, Command};
+use tokio::time::timeout;
 
 use crate::base::environment::Environment;
 use crate::base::json;
 use crate::base::lines::Lines;
+use crate::base::text;
 
 use super::gate::Reading;
 
@@ -24,10 +30,11 @@ pub const WATCH_SCRIPT: &str = r#"
 ObjC.import('CoreGraphics');
 ObjC.import('AppKit');
 ObjC.bindFunction('IsSecureEventInputEnabled', ['bool', []]);
+ObjC.bindFunction('CGEventSourceSecondsSinceLastEventType', ['double', ['int', 'unsigned int']]);
+const HARDWARE = 1, ANY_INPUT = 0xffffffff;
 const out = $.NSFileHandle.fileHandleWithStandardOutput;
 const bundleOf = (app) => (app.isNil() ? '' : ObjC.unwrap(app.bundleIdentifier) || '');
 let bundles = new Map();
-let secureName = ObjC.unwrap($.NSAccessibilityRoleDescription($('AXTextField'), $('AXSecureTextField')));
 for (;;) {
   const kept = new Map();
   const windows = (ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1 | 16, 0))) || []).map((each) => {
@@ -41,20 +48,80 @@ for (;;) {
   bundles = kept;
   const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   const front = app.isNil() ? null : { pid: app.processIdentifier, bundleId: bundleOf(app), name: ObjC.unwrap(app.localizedName) || '' };
-  const screens = $.NSScreen.screens;
-  const usable = [];
-  for (let index = 0; index < screens.count; index += 1) {
-    const { origin, size } = screens.objectAtIndex(index).visibleFrame;
-    const height = screens.objectAtIndex(0).frame.size.height;
-    usable.push({ x: origin.x, y: height - origin.y - size.height, width: size.width, height: size.height });
-  }
-  const point = $.CGEventGetLocation($.CGEventCreate($()));
-  const line = JSON.stringify({ at: Date.now(), pointer: { x: point.x, y: point.y }, front, windows, usable, secure: $.IsSecureEventInputEnabled(), secureName });
+  const idleMs = Math.round($.CGEventSourceSecondsSinceLastEventType(HARDWARE, ANY_INPUT) * 1000);
+  const line = JSON.stringify({ at: Date.now(), front, windows, secure: $.IsSecureEventInputEnabled(), idleMs });
   out.writeData($(line + '\n').dataUsingEncoding($.NSUTF8StringEncoding));
-  secureName = undefined;
   $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.2));
 }
 "#;
+
+/// Every app macOS knows under a bundle id, the one it opens first: the name it shows, then the file's.
+const NAMES_SCRIPT: &str = r#"
+ObjC.import('AppKit');
+function run([bundleId]) {
+  const apps = $.NSWorkspace.sharedWorkspace;
+  const first = apps.URLForApplicationWithBundleIdentifier(bundleId);
+  if (first.isNil()) return '[]';
+  const paths = [first, ...ObjC.unwrap(apps.URLsForApplicationsWithBundleIdentifier(bundleId))].map((url) => ObjC.unwrap(url.path));
+  const short = (name) => name.replace(/\.app$/i, '');
+  return JSON.stringify([...new Set(paths)].map((path) => [short(ObjC.unwrap($.NSFileManager.defaultManager.displayNameAtPath(path))), short(path.split('/').pop())]));
+}
+"#;
+
+/// The icon of the app macOS opens under a bundle id, as the Finder draws it: a PNG in base64.
+const ICON_SCRIPT: &str = r#"
+ObjC.import('AppKit');
+function run([bundleId]) {
+  const apps = $.NSWorkspace.sharedWorkspace;
+  const app = apps.URLForApplicationWithBundleIdentifier(bundleId);
+  if (app.isNil()) return '';
+  const side = 128;
+  const picture = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, side, side, 8, 4, true, false, $.NSCalibratedRGBColorSpace, 0, 0);
+  $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(picture));
+  apps.iconForFile(app.path).drawInRect($.NSMakeRect(0, 0, side, side));
+  return ObjC.unwrap(picture.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).base64EncodedStringWithOptions(0));
+}
+"#;
+
+const ASK: Duration = Duration::from_secs(3);
+const MAX_NAMES: usize = 4;
+
+/// What a card calls an app: the name of the one macOS opens under its bundle id, then of any other that bears the same id
+/// (`names`, from NAMES_SCRIPT). An app can take the id of another one: a yes counts for the id, so the card says them all.
+pub fn shown_name(app: &ComputerApp, names: &[(String, String)]) -> String {
+    let Some((first, _)) = names.first() else { return format!("{} ({})", app.name, app.bundle_id) };
+    let known = names.iter().any(|(shown, file)| *shown == app.name || *file == app.name);
+    let mut all: Vec<&str> = Vec::new();
+    for name in [first].into_iter().chain((!known).then_some(&app.name)).chain(names.iter().map(|(shown, _)| shown)) {
+        if !all.contains(&name.as_str()) {
+            all.push(name);
+        }
+    }
+    if all.len() > MAX_NAMES { format!("{}…", all[..MAX_NAMES].join(" / ")) } else { all.join(" / ") }
+}
+
+/// What one of these scripts says of a bundle id; nothing in the tests, which ask nothing of the Mac.
+async fn ask_mac(script: &str, bundle_id: &str, env: &Environment) -> Option<String> {
+    let tried = env.get("OFFICE_COMPUTER_WATCH").is_some_and(|other| !other.is_empty());
+    let plain = !bundle_id.is_empty() && bundle_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'));
+    if tried || !plain {
+        return None;
+    }
+    let mut command = Command::new("/usr/bin/osascript");
+    command.args(["-l", "JavaScript", "-e", script, "--", bundle_id]).env_clear().envs(env).stdin(Stdio::null()).kill_on_drop(true);
+    let output = timeout(ASK, command.output()).await.ok()?.ok()?;
+    output.status.success().then(|| text::trim(&String::from_utf8_lossy(&output.stdout)).to_owned()).filter(|said| !said.is_empty())
+}
+
+/// The names NAMES_SCRIPT gives; none when macOS does not say, nor in the tests.
+pub async fn app_names(bundle_id: String, env: Environment) -> Vec<(String, String)> {
+    ask_mac(NAMES_SCRIPT, &bundle_id, &env).await.and_then(|said| serde_json::from_str(&said).ok()).unwrap_or_default()
+}
+
+/// The app's icon, None when macOS has none.
+pub async fn app_icon(bundle_id: String, env: Environment) -> Option<Vec<u8>> {
+    STANDARD.decode(ask_mac(ICON_SCRIPT, &bundle_id, &env).await?).ok()
+}
 
 /// OFFICE_COMPUTER_WATCH names another program, for the tests. One in JavaScript runs on the computer's own node.
 pub fn watch_command(env: &Environment) -> (String, Vec<String>) {
@@ -64,12 +131,9 @@ pub fn watch_command(env: &Environment) -> (String, Vec<String>) {
     if [".js", ".cjs", ".mjs"].iter().any(|end| other.ends_with(end)) { ("node".to_owned(), vec![other.clone()]) } else { (other.clone(), Vec::new()) }
 }
 
-/// The line as a reading, and the name of a password field when it gives one; none when anything of the reading is
-/// missing: the rules then refuse.
-fn parse(line: &str) -> Option<(Reading, Option<String>)> {
-    let value = json::parse(line)?;
-    let secure_name = value["secureName"].as_str().map(str::to_owned);
-    Some((Reading::deserialize(value).ok()?, secure_name))
+/// The line as a reading; none when anything of it is missing: the rules then refuse.
+fn parse(line: &str) -> Option<Reading> {
+    Reading::deserialize(json::parse(line)?).ok()
 }
 
 pub struct ComputerWatch {
@@ -91,7 +155,6 @@ struct State {
     running: Option<(u64, Option<Child>)>,
     starts: u64,
     reading: Option<Reading>,
-    password_field: String,
 }
 
 impl ComputerWatch {
@@ -125,11 +188,6 @@ impl ComputerWatch {
     pub fn last(&self) -> Option<Reading> {
         self.shared.state.borrow().reading.clone()
     }
-
-    /// What this Mac calls a password field, '' until the program said it (`has_secure_field` then withholds the picture).
-    pub fn secure_name(&self) -> String {
-        self.shared.state.borrow().password_field.clone()
-    }
 }
 
 impl Drop for ComputerWatch {
@@ -148,7 +206,6 @@ impl Shared {
         let mut state = self.state.borrow_mut();
         state.running = None;
         state.reading = None;
-        state.password_field.clear();
     }
 
     fn tell(&self, reading: Option<Reading>) {
@@ -168,12 +225,7 @@ async fn follow(shared: Rc<Shared>, start: u64, stdout: Option<ChildStdout>) {
             if !shared.runs(start) {
                 return;
             }
-            let (reading, secure_name) = parse(&line).unzip();
-            // macOS's name of a password field, given by the first line
-            if let Some(secure_name) = secure_name.flatten() {
-                shared.state.borrow_mut().password_field = secure_name;
-            }
-            shared.tell(reading);
+            shared.tell(parse(&line));
         }
     }
     if shared.runs(start) {

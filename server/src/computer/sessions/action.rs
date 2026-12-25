@@ -1,22 +1,26 @@
-//! One action of an agent: the mouse, no pause and no card, a new reading of the screen, the rules, the driver, then a
-//! look.
+//! One action of an agent: its turn, no card and the user out of that app, a new reading of the screen, the rules, the
+//! driver, then a look.
 
+use std::fmt::Write as _;
 use std::rc::Rc;
 use std::time::Duration;
 
+use fancy_regex::Regex;
 use ring::rand::{SecureRandom, SystemRandom};
-use shared::types::{ComputerApp, ComputerCard, ComputerReason};
+use shared::types::{ComputerApp, ComputerAsked, ComputerCard, ComputerPoint, ComputerReason};
 use tokio::task::spawn_local;
 
-use super::super::driver::{Button, Click, Direction, Done, Driver, DriverError, DriverReason, Scroll};
-use super::super::rules::gate::{ComputerAction, Point, Reading, Refusal, ScreenWindow, Verdict, is_atrium, overlap};
+use super::super::driver::{Button, Click, Direction, Done, Driver, DriverElement, DriverError, DriverReason, Scroll, Spot, Target};
+use super::super::rules::gate::{ComputerAction, Reading, Refusal, ScreenWindow, Verdict, has_secure_field, is_browser, overlap};
+use super::super::rules::watch::shown_name;
 use super::computers::{Card, Session, SessionRef, Signal, View, aborted, taken_since};
 use super::*;
 
-/// how long an app is waited for, once opened or brought back in front
-const OPEN: Duration = Duration::from_secs(10);
-const FRONT: Duration = Duration::from_secs(2);
+/// how long the window of an app just opened is waited for
+const OPEN: Duration = Duration::from_millis(2500);
 const SCROLL_AMOUNT: f64 = 3.0;
+/// a longer text is typed in parts of this many characters, each judged: the user may go to another app meanwhile
+const TYPED_AT_ONCE: usize = 200;
 
 pub(super) enum Failure {
     NoReading,
@@ -40,50 +44,24 @@ struct Call<'a> {
     confirmed: bool,
 }
 
-/// One thing done on the screen.
+/// One thing done in the app.
+#[derive(Debug, PartialEq)]
 enum Step {
     Open,
     Look,
-    Click { x: f64, y: f64, button: Button, double: bool },
+    Click { at: ClickAt, button: Button, double: bool },
+    Set { element: usize, text: String },
     Type(String),
     Press(Vec<String>),
     Scroll { direction: Direction, amount: Option<f64>, x: Option<f64>, y: Option<f64> },
 }
 
-/// What the driver is asked.
-enum Input {
-    Open(String),
-    Click(Click),
-    Type(i64, String),
-    Press(i64, Vec<String>),
-    Scroll(Scroll),
-}
-
-async fn send(driver: Rc<dyn Driver>, input: Input) -> Result<Done, DriverError> {
-    match input {
-        Input::Open(bundle_id) => driver.open(&bundle_id).await.map(|()| Done { confirmed: true }),
-        Input::Click(click) => driver.click(click).await,
-        Input::Type(window_id, text) => driver.type_text(window_id, text).await,
-        Input::Press(window_id, keys) => driver.press(window_id, keys).await,
-        Input::Scroll(scroll) => driver.scroll(scroll).await,
-    }
-}
-
-/// What a step does before the screen is judged again.
-enum Back {
-    Nothing,
-    /// the screen is to be read anew
-    Again,
+/// How an action that was allowed went.
+enum Carried {
+    Done,
     Stop(ComputerOutcome),
-}
-
-/// The pointer's move is Atrium's own until this is dropped.
-struct Acting<'a>(&'a Computers);
-
-impl Drop for Acting<'_> {
-    fn drop(&mut self) {
-        self.0.state.borrow_mut().acting = false;
-    }
+    /// the screen is to be judged again
+    Again,
 }
 
 /// A text is typed up to each tab and return, which are pressed: they may lead anywhere, and what follows is judged
@@ -92,18 +70,17 @@ fn steps_of(request: &ComputerRequest) -> Vec<Step> {
     match request {
         ComputerRequest::Open { .. } => vec![Step::Open],
         ComputerRequest::Look => vec![Step::Look],
-        &ComputerRequest::Click { x, y, button, double } => vec![Step::Click { x, y, button, double }],
+        &ComputerRequest::Click { at, button, double } => vec![Step::Click { at, button, double }],
+        ComputerRequest::Set { element, text } => vec![Step::Set { element: *element, text: text.clone() }],
         ComputerRequest::Press { keys } => vec![Step::Press(keys.clone())],
         &ComputerRequest::Scroll { direction, amount, x, y } => vec![Step::Scroll { direction, amount, x, y }],
         ComputerRequest::Type { text } => {
             let text = text.replace("\r\n", "\n").replace('\r', "\n");
             let mut steps = Vec::new();
             for part in text.split_inclusive(['\t', '\n']) {
-                let typed = part.trim_end_matches(['\t', '\n']);
-                if !typed.is_empty() {
-                    steps.push(Step::Type(typed.to_owned()));
-                }
-                if typed.len() < part.len() {
+                let typed: Vec<char> = part.trim_end_matches(['\t', '\n']).chars().collect();
+                steps.extend(typed.chunks(TYPED_AT_ONCE).map(|characters| Step::Type(characters.iter().collect())));
+                if part.ends_with(['\t', '\n']) {
                     let key = if part.ends_with('\t') { "tab" } else { "return" };
                     steps.push(Step::Press(vec![key.to_owned()]));
                 }
@@ -116,10 +93,53 @@ fn steps_of(request: &ComputerRequest) -> Vec<Step> {
     }
 }
 
-/// The app's main window: its frontmost ordinary one.
-pub(super) fn front_window(reading: &Reading) -> Option<&ScreenWindow> {
-    let pid = reading.front.as_ref()?.pid;
-    reading.windows.iter().find(|each| each.pid == pid && each.layer == 0 && each.bounds.width > 1.0 && each.bounds.height > 1.0)
+/// What a character nobody sees, or one that turns the text around, is on the card.
+fn visible(text: &str) -> String {
+    static HIDDEN: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("a set of classes"));
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut shown = String::new();
+    for each in text.chars() {
+        let mut bytes = [0; 4];
+        if each != '\n' && each != '\t' && HIDDEN.is_match(each.encode_utf8(&mut bytes)).unwrap_or(true) {
+            let _ = write!(shown, "<U+{:04X}>", u32::from(each));
+        } else {
+            shown.push(each);
+        }
+    }
+    shown
+}
+
+/// The request as its card says it.
+fn asked_of(request: &ComputerRequest, view: Option<&View>) -> ComputerAsked {
+    match request {
+        ComputerRequest::Open { .. } => ComputerAsked::Open,
+        ComputerRequest::Look => ComputerAsked::Look,
+        ComputerRequest::Set { text, .. } | ComputerRequest::Type { text } => ComputerAsked::Type { text: visible(text) },
+        ComputerRequest::Press { keys } => ComputerAsked::Press { keys: keys.iter().map(|key| visible(key)).collect::<Vec<_>>().join(" ") },
+        ComputerRequest::Scroll { direction, .. } => ComputerAsked::Scroll { direction: direction.word().to_owned() },
+        &ComputerRequest::Click { at, button, double } => {
+            let point = match at {
+                ClickAt::Point { x, y } => Some((x, y)),
+                ClickAt::Element(element) => view.and_then(|view| view.controls.get(element)?.at).map(|at| (at.x, at.y)),
+            };
+            let at = view.zip(point).map(|(view, (x, y))| ComputerPoint { x, y, width: view.size.width, height: view.size.height });
+            ComputerAsked::Click { button: button.word().to_owned(), double, at }
+        }
+    }
+}
+
+/// The app's main window: its frontmost ordinary one on screen.
+pub(super) fn window_of<'a>(reading: &'a Reading, app: Option<&ComputerApp>) -> Option<&'a ScreenWindow> {
+    let app = app?;
+    reading.windows.iter().find(|each| each.bundle_id == app.bundle_id && each.layer == 0 && each.bounds.width > 1.0 && each.bounds.height > 1.0)
+}
+
+fn in_front(reading: &Reading, app: Option<&ComputerApp>) -> bool {
+    app.is_some_and(|app| reading.front.as_ref().is_some_and(|front| front.bundle_id == app.bundle_id))
+}
+
+pub(super) fn target_of(window: &ScreenWindow) -> Target {
+    Target { pid: window.pid, window_id: window.id }
 }
 
 /// The larger window of the same app under this one. What an app lays over its window while one types (a suggestion) is a
@@ -130,17 +150,19 @@ pub(super) fn window_under<'a>(reading: &'a Reading, top: &ScreenWindow) -> Opti
     reading.windows[at + 1..].iter().find(|each| each.pid == top.pid && each.layer == 0 && overlap(&each.bounds, &top.bounds) && area(each) > area(top))
 }
 
-/// From the pixels of a picture to the screen's points.
-fn on_screen(view: &View, x: f64, y: f64) -> Point {
-    let View { bounds, size, .. } = view;
-    Point { x: bounds.x + (x * bounds.width) / size.width, y: bounds.y + (y * bounds.height) / size.height }
-}
-
-/// Why this click cannot be meant, before anything else is looked at.
-fn bad_click(request: &ComputerRequest, session: &Session) -> Option<ComputerOutcome> {
-    let &ComputerRequest::Click { x, y, .. } = request else { return None };
+/// Why what this names in the last picture cannot be used, before anything else is looked at.
+fn bad_aim(request: &ComputerRequest, session: &Session) -> Option<ComputerOutcome> {
+    let (element, point) = match request {
+        ComputerRequest::Click { at: ClickAt::Element(element), .. } | ComputerRequest::Set { element, .. } => (Some(*element), None),
+        &ComputerRequest::Click { at: ClickAt::Point { x, y }, .. } => (None, Some((x, y))),
+        &ComputerRequest::Scroll { x, y, .. } => (None, x.zip(y)),
+        _ => return None,
+    };
     let Some(view) = &session.view else { return Some(ComputerOutcome::blocked(Blocked::NoPicture)) };
-    let inside = (0.0..view.size.width).contains(&x) && (0.0..view.size.height).contains(&y);
+    if let Some(element) = element {
+        return view.controls.get(element).is_none().then(|| ComputerOutcome::blocked(Blocked::NoElement));
+    }
+    let inside = point.is_none_or(|(x, y)| (0.0..view.size.width).contains(&x) && (0.0..view.size.height).contains(&y));
     (!inside).then(|| ComputerOutcome::blocked(Blocked::Outside))
 }
 
@@ -161,7 +183,13 @@ impl Computers {
     /// the session ends it (Stop, off, the end of the turn). Dropped half way, a yes for one action would be served
     /// again, and the driver would go on with nobody to end it.
     pub fn act(&self, session_id: &str, request: ComputerRequest) -> impl Future<Output = ComputerOutcome> + use<> {
-        let call = self.me.upgrade().zip(self.session(session_id).filter(|session| session.borrow().on)).map(|(computers, session)| {
+        let session = self.session(session_id).filter(|session| session.borrow().on);
+        let refused = match &session {
+            None => Some(ComputerOutcome::Off),
+            Some(_) if !self.server.in_turn(session_id) => Some(ComputerOutcome::failed("turnEnded")),
+            Some(_) => None,
+        };
+        let call = self.me.upgrade().zip(session).filter(|_| refused.is_none()).map(|(computers, session)| {
             let (signal, lane) = {
                 let mut session = session.borrow_mut();
                 session.calls += 1;
@@ -181,7 +209,7 @@ impl Computers {
             match call {
                 // an error only when the server's tasks are dropped
                 Some(call) => call.await.unwrap_or(ComputerOutcome::Stopped),
-                None => ComputerOutcome::Off,
+                None => refused.unwrap_or(ComputerOutcome::Off),
             }
         }
     }
@@ -206,13 +234,9 @@ impl Computers {
         if self.holds(call.id) {
             self.arm_mouse();
         }
-        {
-            // a yes for one action does not outlive it; an app agreed for good and still to bring back is kept for the
-            // next call
-            let mut session = call.session.borrow_mut();
-            if !matches!(outcome, ComputerOutcome::Waiting { .. }) && !session.answered.as_ref().is_some_and(|answered| answered.raise && !answered.once) {
-                session.answered = None;
-            }
+        // a yes for one action does not outlive it
+        if !matches!(outcome, ComputerOutcome::Waiting { .. }) {
+            call.session.borrow_mut().answered = None;
         }
         self.publish();
         if call.typed > 0 { outcome.with_typed(call.typed) } else { outcome }
@@ -249,7 +273,7 @@ impl Computers {
                 AppSearch::App(app) => call.app = Some(app),
             }
         }
-        if let Some(wrong) = bad_click(&call.request, &call.session.borrow()) {
+        if let Some(wrong) = bad_aim(&call.request, &call.session.borrow()) {
             return Ok(wrong);
         }
         for step in steps_of(&call.request) {
@@ -260,7 +284,7 @@ impl Computers {
         self.see_after(call).await
     }
 
-    /// Waits for the mouse, the user and the card: None when the session may act.
+    /// Waits for the turn, the user and the card: None when the session may act.
     async fn ready(&self, call: &Call<'_>) -> Option<ComputerOutcome> {
         let id = call.id;
         if !self.holds(id) {
@@ -272,9 +296,11 @@ impl Computers {
             }
             self.grant();
         }
+        // looking and opening take nothing from the user
+        let beside = matches!(call.request, ComputerRequest::Look | ComputerRequest::Open { .. });
         let may = || {
             let state = self.state.borrow();
-            state.holder.as_deref() == Some(id) && state.paused_on.is_none() && call.session.borrow().card.is_none()
+            state.holder.as_deref() == Some(id) && call.session.borrow().card.is_none() && (!state.user_in_app || beside)
         };
         let left = Duration::from_secs_f64((call.deadline - self.server.now()).max(0.0) / 1000.0);
         if self.wait(left, may).await {
@@ -283,17 +309,16 @@ impl Computers {
         let state = self.state.borrow();
         let (on, app) = if state.holder.as_deref() != Some(id) {
             (WaitingFor::Mouse, None)
-        } else if state.paused_on.is_some() {
-            (WaitingFor::User, None)
+        } else if let Some(card) = &call.session.borrow().card {
+            (WaitingFor::Card, Some(card.card.app.clone()))
         } else {
-            (WaitingFor::Card, call.session.borrow().card.as_ref().map(|card| card.card.app.clone()))
+            (WaitingFor::User, None)
         };
         Some(ComputerOutcome::Waiting { on, holder: state.holder.clone(), app, typed: 0 })
     }
 
-    /// One thing done on the screen, once the rules allow it on a new reading: None when done, else why not.
+    /// One thing done in the app, once the rules allow it on a new reading: None when done, else why not.
     async fn step(&self, call: &mut Call<'_>, step: &Step) -> Result<Option<ComputerOutcome>, Failure> {
-        let mut left = false;
         loop {
             if let Some(waiting) = self.ready(call).await {
                 return Ok(Some(waiting));
@@ -301,24 +326,31 @@ impl Computers {
             self.wait(Duration::MAX, || !self.state.borrow().peeking).await;
             self.checked().await;
             let reading = self.screen_for_driver().await?;
-            match self.come_back(call, step, &reading, &mut left).await? {
-                Back::Again => continue,
-                Back::Stop(stopped) => return Ok(Some(stopped)),
-                Back::Nothing => {}
+            if self.state.borrow().user_in_app && !matches!(step, Step::Look | Step::Open) {
+                continue;
             }
-            let action = match self.action_of(call, step, &reading) {
-                Ok(action) => action,
-                Err(why) => return Ok(Some(self.blocked(&call.session, why, None))),
+            let action = match step {
+                Step::Open => ComputerAction::Open { app: call.app.clone().ok_or_else(|| DriverError::new(DriverReason::Refused, "No app to open."))? },
+                Step::Look => ComputerAction::Look,
+                Step::Click { .. } => ComputerAction::Click,
+                Step::Set { .. } => ComputerAction::Set,
+                Step::Type(_) => ComputerAction::Type,
+                Step::Press(keys) => ComputerAction::Press { keys: keys.clone() },
+                Step::Scroll { .. } => ComputerAction::Scroll,
             };
             let verdict = self.verdict(call.id, &reading, &action, allowed_once(&call.session, &call.request), self.server.plan_mode(call.id));
             match verdict {
-                Verdict::Allow => return self.carry_out(call, step, &action, &reading).await,
-                Verdict::Refuse { why, app } => return Ok(Some(self.blocked(&call.session, Blocked::Rules(why), app))),
+                Verdict::Refuse { why } => return Ok(Some(self.blocked(&call.session, Blocked::Rules(why)))),
                 Verdict::Ask { app, once, reason } => {
                     if let Some(stopped) = self.ask_user(call, app, once, reason).await {
                         return Ok(Some(stopped));
                     }
                 }
+                Verdict::Allow => match self.carry_out(call, step, &reading).await? {
+                    Carried::Done => return Ok(None),
+                    Carried::Stop(stopped) => return Ok(Some(stopped)),
+                    Carried::Again => {}
+                },
             }
         }
     }
@@ -336,221 +368,190 @@ impl Computers {
         Ok(reading)
     }
 
-    fn blocked(&self, session: &SessionRef, why: Blocked, app: Option<ComputerApp>) -> ComputerOutcome {
+    fn blocked(&self, session: &SessionRef, why: Blocked) -> ComputerOutcome {
         if why == Blocked::Rules(Refusal::Password) {
             self.hide(session);
         }
-        ComputerOutcome::Blocked { why, app, typed: 0 }
+        ComputerOutcome::blocked(why)
     }
 
-    /// The action as the rules judge it, or why there is none.
-    fn action_of(&self, call: &Call<'_>, step: &Step, reading: &Reading) -> Result<ComputerAction, Blocked> {
-        let session = call.session.borrow();
-        let view = session.view.as_ref();
-        Ok(match step {
-            Step::Open => ComputerAction::Open { app: call.app.clone().ok_or(Blocked::Rules(Refusal::NoApp))? },
-            Step::Look => ComputerAction::Look,
-            Step::Type(_) => ComputerAction::Type,
-            Step::Press(keys) => ComputerAction::Press { keys: keys.clone() },
-            // a driver started again has none of the pictures the agent was given
-            &Step::Click { x, y, .. } => ComputerAction::Click { at: on_screen(view.ok_or(Blocked::NoPicture)?, x, y) },
-            &Step::Scroll { x, y, .. } => {
-                let at = match (view, x, y) {
-                    (Some(view), Some(x), Some(y)) => on_screen(view, x, y),
-                    _ => {
-                        let bounds = front_window(reading).ok_or(Blocked::NoWindow)?.bounds;
-                        Point { x: bounds.x + bounds.width / 2.0, y: bounds.y + bounds.height / 2.0 }
-                    }
-                };
-                ComputerAction::Scroll { at }
+    /// One driver call of this session.
+    async fn input<T, F>(&self, call: &Call<'_>, ask: impl FnOnce(Rc<dyn Driver>) -> F) -> Result<T, DriverError>
+    where
+        F: Future<Output = Result<T, DriverError>>,
+    {
+        self.drive(Some((call.id, &call.signal)), ask).await
+    }
+
+    async fn carry_out(&self, call: &mut Call<'_>, step: &Step, reading: &Reading) -> Result<Carried, Failure> {
+        let stop = |why| Ok(Carried::Stop(ComputerOutcome::blocked(why)));
+        if *step == Step::Look {
+            return Ok(Carried::Done);
+        }
+        if *step == Step::Open {
+            {
+                let mut session = call.session.borrow_mut();
+                session.app.clone_from(&call.app);
+                session.pid = None;
+                session.view = None;
+                session.shows_atrium = false;
+                session.picture = None;
+                session.hidden = None;
             }
-        })
-    }
-
-    async fn carry_out(&self, call: &mut Call<'_>, step: &Step, action: &ComputerAction, reading: &Reading) -> Result<Option<ComputerOutcome>, Failure> {
-        // the rules allow nothing but `open` without an app in front
-        call.session.borrow_mut().app = match action {
-            ComputerAction::Open { app } => Some(app.clone()),
-            _ => reading.front.as_ref().map(|front| ComputerApp { bundle_id: front.bundle_id.clone(), name: front.name.clone() }),
-        };
-        self.publish();
-        let window = front_window(reading).map(|window| window.id);
+            self.publish();
+            let bundle_id = call.app.as_ref().map(|app| app.bundle_id.clone()).unwrap_or_default();
+            let pid = self.input(call, |driver| async move { driver.open(&bundle_id).await }).await?;
+            call.session.borrow_mut().pid = Some(pid);
+            if let Some(main) = self.input(call, |driver| async move { driver.main_window(pid).await }).await? {
+                self.set_aside(&call.session, main).await;
+            }
+            self.input(call, |driver| async move { driver.show(pid).await }).await?;
+            return Ok(Carried::Done);
+        }
         let view = call.session.borrow().view.clone();
-        // the window the keys go to: the one the picture shows, when what is over it could not be read
-        let target = match (&view, window) {
-            (Some(view), Some(window)) if view.front_id == window => view.window_id,
-            _ => window.unwrap_or_default(),
+        let target = match self.target_for(call, step, reading, view.as_ref()).await? {
+            Ok(target) => target,
+            Err(why) => return stop(why),
         };
-        let stop = |why| Ok(Some(ComputerOutcome::blocked(why)));
-        let input = match step {
-            Step::Look => return Ok(None),
-            Step::Type(_) | Step::Press(_) if window.is_none() => return stop(Blocked::NoWindow),
-            Step::Type(text) => Input::Type(target, text.clone()),
-            Step::Press(keys) => Input::Press(target, keys.clone()),
-            &Step::Click { x, y, button, double } => {
-                // a picture serves one click, on the window it shows
-                let shown = view.as_ref().filter(|view| !view.stale && window.is_some_and(|window| view.window_id == window || view.front_id == window));
-                let Some(shown) = shown else { return stop(Blocked::StalePicture) };
-                if let Some(view) = &mut call.session.borrow_mut().view {
-                    view.stale = true;
-                }
-                Input::Click(Click { snapshot: shown.snapshot.clone(), x, y, button, double })
-            }
-            &Step::Scroll { direction, amount, .. } => {
-                let &ComputerAction::Scroll { at } = action else { return stop(Blocked::NoWindow) };
-                Input::Scroll(Scroll { x: at.x, y: at.y, direction, amount: amount.unwrap_or(SCROLL_AMOUNT) })
-            }
-            Step::Open => Input::Open(call.app.as_ref().map(|app| app.bundle_id.clone()).unwrap_or_default()),
-        };
-        {
-            let mut state = self.state.borrow_mut();
-            state.acting = true;
-            state.expected = None;
+        let moved = self.set_aside(&call.session, target).await;
+        if moved && matches!(step, Step::Scroll { .. } | Step::Click { at: ClickAt::Point { .. }, .. }) {
+            return stop(Blocked::StalePicture);
         }
-        let _acting = Acting(self);
-        let done = self.drive(Some((call.id, &call.signal)), |driver| send(driver, input)).await?;
+        if !matches!(step, Step::Click { .. } | Step::Scroll { .. }) {
+            let elements = self.input(call, |driver| async move { driver.elements(target).await }).await?;
+            let Some(elements) = elements.filter(|elements| !has_secure_field(Some(&elements.iter().map(|each| &each.screen).collect::<Vec<_>>()))) else {
+                return Ok(Carried::Stop(self.blocked(&call.session, Blocked::Rules(Refusal::Password))));
+            };
+            if !call.session.borrow().shows_atrium && self.holds_atrium(&elements) {
+                call.session.borrow_mut().shows_atrium = true;
+                return Ok(Carried::Again);
+            }
+        }
+        if let Some(view) = &mut call.session.borrow_mut().view {
+            view.used = true;
+        }
+        let element = |index: usize| view.as_ref().and_then(|view| view.controls.get(index)).map(|control| control.id.clone());
+        let done: Done = match step {
+            &Step::Click { at, button, double } => {
+                let spot = match at {
+                    ClickAt::Element(index) => element(index).map(Spot::Element),
+                    ClickAt::Point { x, y } => view.as_ref().map(|view| Spot::Point { snapshot: view.snapshot.clone(), x, y }),
+                };
+                let Some(spot) = spot else { return stop(Blocked::NoPicture) };
+                self.input(call, |driver| async move { driver.click(target, Click { spot, button, double }).await }).await?
+            }
+            Step::Set { element: index, text } => {
+                let Some(id) = element(*index) else { return stop(Blocked::NoPicture) };
+                let text = text.clone();
+                self.input(call, |driver| async move { driver.set_value(target, id, text).await }).await?
+            }
+            &Step::Scroll { direction, amount, x, y } => {
+                let Some(view) = &view else { return stop(Blocked::NoPicture) };
+                let (x, y) = (x.unwrap_or(view.size.width / 2.0), y.unwrap_or(view.size.height / 2.0));
+                let scroll = Scroll { x, y, direction, amount: amount.unwrap_or(SCROLL_AMOUNT) };
+                self.input(call, |driver| async move { driver.scroll(target, scroll).await }).await?
+            }
+            Step::Type(text) => {
+                let typed = text.clone();
+                let done = self.input(call, |driver| async move { driver.type_text(target, typed).await }).await?;
+                call.typed += text.encode_utf16().count();
+                done
+            }
+            Step::Press(keys) => {
+                let chord = keys.first().cloned().unwrap_or_default();
+                self.input(call, |driver| async move { driver.press(target, chord).await }).await?
+            }
+            Step::Open | Step::Look => return Ok(Carried::Done),
+        };
         call.confirmed &= done.confirmed;
-        if let Step::Type(text) = step {
-            call.typed += text.encode_utf16().count();
+        Ok(Carried::Done)
+    }
+
+    /// The window goes to the screen nobody sees, unless the user has the app in front: whether it moved.
+    pub(super) async fn set_aside(&self, session: &SessionRef, target: Target) -> bool {
+        let app = session.borrow().app.clone();
+        match self.watcher.last() {
+            Some(reading) if !in_front(&reading, app.as_ref()) => self.stage.place(target).await,
+            _ => false,
         }
-        let expected = match action {
-            &(ComputerAction::Click { at } | ComputerAction::Scroll { at }) => at,
-            _ => reading.pointer,
+    }
+
+    pub(super) fn holds_atrium(&self, elements: &[DriverElement]) -> bool {
+        elements.iter().any(|each| !each.url.is_empty() && self.server.is_atrium_page(&each.url))
+    }
+
+    /// The window an action goes to: the one of the last picture when the action aims at something in it.
+    async fn target_for(&self, call: &Call<'_>, step: &Step, reading: &Reading, view: Option<&View>) -> Result<Result<Target, Blocked>, Failure> {
+        let (app, pid) = {
+            let session = call.session.borrow();
+            (session.app.clone(), session.pid)
         };
-        let now = self.server.now();
-        let mut state = self.state.borrow_mut();
-        state.expected = Some(expected);
-        state.since = now;
-        Ok(None)
-    }
-
-    /// Brings to the front the app the agent is due back in, once the rules allow it as they would `open`.
-    async fn come_back(&self, call: &Call<'_>, step: &Step, reading: &Reading, left: &mut bool) -> Result<Back, Failure> {
-        // paused by this very reading: wait for the user, then read again
-        if self.state.borrow().paused_on.is_some() {
-            return Ok(Back::Again);
-        }
-        let raised = self.to_raise(call);
-        let was_raised = raised.is_some();
-        let app = raised.or_else(|| if *left { None } else { self.left_for_atrium(call, step, reading) });
-        let Some(app) = app else { return Ok(Back::Nothing) };
-        if was_raised && reading.secure && reading.front.as_ref().is_some_and(|front| front.bundle_id == app.bundle_id) {
-            // in front already, on a password field of its own: the action is judged there
-            call.session.borrow_mut().answered.iter_mut().for_each(|answered| answered.raise = false);
-            return Ok(Back::Nothing);
-        }
-        match self.may_come_back(call, step, reading, &app) {
-            // a yes still to serve is kept: the app comes back once what refused it is gone
-            Err((why, app)) => return Ok(Back::Stop(self.blocked(&call.session, why, app))),
-            Ok(Verdict::Ask { app, once, reason }) => return Ok(self.ask_user(call, app, once, reason).await.map_or(Back::Again, Back::Stop)),
-            Ok(_) => {}
-        }
-        if was_raised {
-            call.session.borrow_mut().answered.iter_mut().for_each(|answered| answered.raise = false);
-        } else {
-            *left = true;
-        }
-        self.bring_back(call, app.bundle_id).await?;
-        Ok(Back::Again)
-    }
-
-    /// Whether the app may be brought to the front for this step: not when the step would be refused there anyway.
-    fn may_come_back(&self, call: &Call<'_>, step: &Step, reading: &Reading, app: &ComputerApp) -> Result<Verdict, (Blocked, Option<ComputerApp>)> {
-        let judged = |verdict: Verdict| match verdict {
-            Verdict::Refuse { why, app } => Err((Blocked::Rules(why), app)),
-            verdict => Ok(verdict),
+        let current = match (window_of(reading, app.as_ref()), pid) {
+            (Some(window), _) => Some(target_of(window)),
+            (None, Some(pid)) => self.input(call, |driver| async move { driver.main_window(pid).await }).await?,
+            (None, None) => None,
         };
-        let once = allowed_once(&call.session, &call.request);
-        // plan mode only looks, and a look needs its app in front
-        let plan_mode = !matches!(step, Step::Look) && self.server.plan_mode(call.id);
-        let opening = judged(self.verdict(call.id, reading, &ComputerAction::Open { app: app.clone() }, once.clone(), plan_mode))?;
-        if matches!(step, Step::Click { .. }) && call.session.borrow().view.as_ref().is_none_or(|view| view.stale) {
-            return Err((Blocked::StalePicture, None));
-        }
-        let action = match step {
-            Step::Press(keys) => ComputerAction::Press { keys: keys.clone() },
-            Step::Type(_) => ComputerAction::Type,
-            _ => return Ok(opening),
+        let Some(current) = current else { return Ok(Err(Blocked::NoWindow)) };
+        // whether the window of the picture is still the app's main one, or the one under a suggestion laid over it
+        let still_there = |view: &View| {
+            view.target.window_id == current.window_id
+                || reading
+                    .windows
+                    .iter()
+                    .find(|each| each.id == current.window_id)
+                    .is_some_and(|top| window_under(reading, top).is_some_and(|under| under.id == view.target.window_id))
         };
-        // the ordinary windows now over the app go behind it with Atrium's
-        let mut there = reading.clone();
-        there.windows.retain(|each| each.layer > 0);
-        there.front = Some(super::super::rules::gate::Front { pid: 0, bundle_id: app.bundle_id.clone(), name: app.name.clone() });
-        judged(self.verdict(call.id, &there, &action, once, self.server.plan_mode(call.id)))?;
-        Ok(opening)
-    }
-
-    /// The app the user just allowed on its card, still to bring back: their click left Atrium in front.
-    fn to_raise(&self, call: &Call<'_>) -> Option<ComputerApp> {
-        let mut session = call.session.borrow_mut();
-        let answered = session.answered.as_mut().filter(|answered| answered.raise && (!answered.once || answered.asked == call.request))?;
-        if !answered.app.bundle_id.is_empty() && !matches!(call.request, ComputerRequest::Open { .. }) {
-            return Some(answered.app.clone());
+        if matches!(step, Step::Type(_) | Step::Press(_)) {
+            return Ok(Ok(view.filter(|view| still_there(view)).map_or(current, |view| view.target)));
         }
-        // `open` brings it itself, and an app with no bundle id cannot be
-        answered.raise = false;
-        None
-    }
-
-    async fn bring_back(&self, call: &Call<'_>, bundle_id: String) -> Result<(), Failure> {
-        let input = Input::Open(bundle_id.clone());
-        self.drive(Some((call.id, &call.signal)), |driver| send(driver, input)).await?;
-        self.front(&bundle_id, FRONT).await;
-        Ok(())
-    }
-
-    /// Waits for the app to be in front, as long as `time`: what follows judges what is there.
-    async fn front(&self, bundle_id: &str, time: Duration) {
-        let from = self.server.now();
-        self.wait(time, || {
-            self.watcher.last().is_some_and(|reading| {
-                taken_since(&reading, from)
-                    && reading.front.as_ref().is_some_and(|front| front.bundle_id == bundle_id)
-                    && front_window(&reading).is_some()
-                    && !self.server.atrium_in_front()
-            })
-        })
-        .await;
-    }
-
-    /// The app this session was in, when only Atrium is in front of it: the user sends a message or lets the agent go on
-    /// from there, which is not another app to ask about. Not when the session is in Atrium itself.
-    fn left_for_atrium(&self, call: &Call<'_>, step: &Step, reading: &Reading) -> Option<ComputerApp> {
-        if matches!(step, Step::Open) {
-            return None;
-        }
-        let app = call.session.borrow().app.clone()?;
-        let front = reading.front.as_ref().map(|front| front.bundle_id.as_str()).unwrap_or_default();
-        if app.bundle_id.is_empty() || is_atrium(&app.bundle_id) || front == app.bundle_id {
-            return None;
-        }
-        (self.server.atrium_in_front() || is_atrium(front)).then_some(app)
+        let Some(view) = view else { return Ok(Err(Blocked::NoPicture)) };
+        Ok(if view.used || !still_there(view) { Err(Blocked::StalePicture) } else { Ok(view.target) })
     }
 
     /// Opens a card and waits for the answer: None when the user allowed it.
     async fn ask_user(&self, call: &Call<'_>, app: ComputerApp, once: bool, reason: ComputerReason) -> Option<ComputerOutcome> {
-        let refused = || ComputerOutcome::Refused { app: app.clone(), typed: 0 };
+        let refused = |app: ComputerApp| ComputerOutcome::Refused { app, typed: 0 };
         if refused_before(&call.session, &call.request, &app) {
-            return Some(refused());
+            return Some(refused(app));
+        }
+        let (named, alone) = self.named(app.clone()).await;
+        // never the Finder, which opens programs, a browser, signed in everywhere, nor an app that asks each time
+        let always = reason == ComputerReason::New && alone && !is_browser(&app.bundle_id);
+        if always && self.always.has(&named) {
+            call.session.borrow_mut().agreed.insert(app.bundle_id);
+            return None;
         }
         let mut id = [0; 16];
         let _ = SystemRandom::new().fill(&mut id);
         let id = id.iter().map(|byte| format!("{byte:02x}")).collect();
-        call.session.borrow_mut().card = Some(Card { card: ComputerCard { id, app: app.clone(), once, reason }, asked: call.request.clone() });
-        self.state.borrow_mut().expected = None;
+        let asked = asked_of(&call.request, call.session.borrow().view.as_ref());
+        let card = ComputerCard { id, app: named, once, reason, always: Some(always), asked: Some(asked) };
+        call.session.borrow_mut().card = Some(Card { card, asked: call.request.clone() });
         self.publish();
         let left = Duration::from_secs_f64((call.deadline - self.server.now()).max(0.0) / 1000.0);
         if !self.wait(left, || call.session.borrow().card.is_none()).await {
             let holder = Some(call.id.to_owned());
             return Some(ComputerOutcome::Waiting { on: WaitingFor::Card, holder, app: Some(app), typed: 0 });
         }
-        refused_before(&call.session, &call.request, &app).then(refused)
+        refused_before(&call.session, &call.request, &app).then(|| refused(app))
+    }
+
+    /// The app as its card names it, and whether no other bears its identifier: one macOS cannot identify keeps its own
+    /// name.
+    async fn named(&self, app: ComputerApp) -> (ComputerApp, bool) {
+        if app.bundle_id.is_empty() {
+            return (app, false);
+        }
+        let names = self.server.app_names(&app.bundle_id).await;
+        let name = shown_name(&app, &names);
+        let alone = names.first().is_some_and(|(first, _)| *first == name);
+        (ComputerApp { name, ..app }, alone)
     }
 
     /// The picture that goes back with an action.
     async fn see_after(&self, call: &Call<'_>) -> Result<ComputerOutcome, Failure> {
         if let Some(app) = call.app.as_ref().filter(|_| matches!(call.request, ComputerRequest::Open { .. })) {
-            self.front(&app.bundle_id, OPEN).await;
+            self.window_on_screen(app, OPEN).await;
         }
         let app = call.session.borrow().app.clone();
         let once = allowed_once(&call.session, &call.request);
@@ -560,7 +561,21 @@ impl Computers {
             Err(Failure::Driver(_)) if call.request != ComputerRequest::Look => (None, true),
             Err(failure) => return Err(failure),
         };
-        let hidden = call.session.borrow().hidden.clone();
-        Ok(ComputerOutcome::Ok { app, confirmed: call.confirmed, picture, hidden, unread })
+        let session = call.session.borrow();
+        let controls = session.view.as_ref().filter(|_| picture.is_some()).map(|view| view.controls.as_slice()).unwrap_or_default();
+        let controls = controls
+            .iter()
+            .enumerate()
+            .map(|(element, each)| {
+                let role = each.screen.role.strip_prefix("AX").unwrap_or(&each.screen.role).to_owned();
+                Control { element, role, label: each.label.clone(), value: each.value.clone() }
+            })
+            .collect();
+        Ok(ComputerOutcome::Ok { app, confirmed: call.confirmed, picture, controls, hidden: session.hidden.clone(), unread })
+    }
+
+    async fn window_on_screen(&self, app: &ComputerApp, time: Duration) {
+        let from = self.server.now();
+        self.wait(time, || self.watcher.last().is_some_and(|reading| taken_since(&reading, from) && window_of(&reading, Some(app)).is_some())).await;
     }
 }

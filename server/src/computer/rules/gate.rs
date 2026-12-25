@@ -1,9 +1,6 @@
 //! The rules of computer use: what an agent may do on the user's Mac, checked by Atrium before each action against the app
-//! really in front and under the point, never only told to the agent. Pure: the reading of the screen (the watcher's) and
-//! the time come in. In doubt (an old reading, no app in front, no window under the point) it asks or refuses.
-//!
-//! ponytail: windows are told apart by their app only, never by their title, so a page of Atrium in a second window of an
-//! agreed browser is not seen until it has the focus. The caller keeps to the picture of the front window.
+//! it opened and the screen as the watcher reads it, never only told to the agent. Pure: the reading of the screen and the
+//! time come in. In doubt (an old reading, no app, a password field that cannot be told) it asks or refuses.
 
 use std::collections::HashSet;
 
@@ -13,7 +10,8 @@ use shared::types::{ComputerApp, ComputerReason};
 use crate::base::text;
 
 const MAX_AGE_MS: f64 = 500.0;
-const MOVED_PX: f64 = 4.0;
+/// the user is at it while they touched the mouse or the keyboard less than this ago
+const USER_MS: f64 = 2000.0;
 
 // The lists below hold bundle ids in lower case (macOS does not mind the case), each matched from its start.
 
@@ -23,9 +21,6 @@ const NEVER: &[&str] = &[
     "com.apple.securityagent", "com.apple.usernotificationcenter", "com.apple.localauthentication.uiagent", "com.apple.loginwindow",
     "com.apple.spotlight", "com.apple.accessibility.universalaccessauthwarn", "com.apple.coreservices.uiagent",
 ];
-/// The same by their process names, for a window macOS gives no bundle id.
-#[rustfmt::skip]
-const NEVER_NAMES: &[&str] = &["securityagent", "usernotificationcenter", "coreautha", "loginwindow", "spotlight", "universalaccessauthwarn", "coreservicesuiagent"];
 
 /// Asked at each action: what they hold or can do is too much to agree to once.
 #[rustfmt::skip]
@@ -42,21 +37,28 @@ const ASKED_EACH_TIME: &[(ComputerReason, &[&str])] = &[
         "com.apple.terminal", "com.googlecode.iterm2", "net.kovidgoyal.kitty", "org.alacritty", "io.alacritty", "com.github.wez.wezterm",
         "dev.warp.", "com.mitchellh.ghostty", "co.zeit.hyper", "org.tabby", "com.raphaelamorim.rio", "dev.commandline.waveterm", "com.termius",
     ]),
+    // editors and coding agents: a terminal or a task of theirs runs any command
+    (ComputerReason::Code, &[
+        "com.microsoft.vscode", "com.vscodium", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf", "com.google.antigravity", "dev.kiro.",
+        "com.trae.", "dev.zed.", "com.apple.dt.xcode", "com.jetbrains.", "com.google.android.studio", "com.sublimetext.", "com.panic.nova",
+        "org.vim.macvim", "org.gnu.emacs", "com.openai.codex", "com.anthropic.claudefordesktop",
+    ]),
     // scripts and automations: they drive the other apps, past these rules
-    (ComputerReason::Automation, &["com.apple.scripteditor", "com.apple.automator", "com.apple.shortcuts"]),
+    (ComputerReason::Automation, &[
+        "com.apple.scripteditor", "com.apple.automator", "com.apple.shortcuts", "com.raycast.", "com.runningwithcrayons.alfred", "org.hammerspoon.",
+        "com.stairways.keyboardmaestro", "com.hegenberg.bettertouchtool",
+    ]),
     // Atrium itself, installed or run from its code (Electron): an agent could approve its own requests there
     (ComputerReason::Atrium, &["io.github.fantomiald.open-space", "com.github.electron"]),
 ];
 
-/// The Dock lays a window nobody sees over its whole screen, at this level: clicks go through it, off the Dock's own strip.
-const DOCK: &str = "com.apple.dock";
-const DOCK_OVERLAY_LAYER: i64 = 20;
-
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-pub struct Point {
-    pub x: f64,
-    pub y: f64,
-}
+const FINDER: &str = "com.apple.finder";
+/// A web browser: the user's accounts are open in it, so it is never agreed to for good.
+#[rustfmt::skip]
+const BROWSERS: &[&str] = &[
+    "com.google.chrome", "org.chromium.", "com.apple.safari", "org.mozilla.", "com.microsoft.edgemac", "com.brave.", "company.thebrowser.",
+    "com.operasoftware.", "com.vivaldi.", "app.zen-browser.", "com.kagi.", "com.duckduckgo.",
+];
 
 /// In the screen's points, from the top left of the main screen, as CGWindowList gives them.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -94,16 +96,16 @@ pub struct Front {
 pub struct Reading {
     /// when it was read, in ms
     pub at: f64,
-    pub pointer: Point,
     /// null when no app is in front; a line that leaves it out is no reading (serde would read it as null without this)
     #[serde(deserialize_with = "Option::deserialize")]
     pub front: Option<Front>,
     /// the windows on screen, front to back
     pub windows: Vec<ScreenWindow>,
-    /// each screen without its menu bar and its Dock: NSScreen.visibleFrame, with y = main screen's height - origin.y - height
-    pub usable: Vec<Bounds>,
     /// a password field has the focus (IsSecureEventInputEnabled)
     pub secure: bool,
+    /// how long since the user last touched the mouse or the keyboard, in ms
+    #[serde(rename = "idleMs")]
+    pub idle_ms: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -113,16 +115,12 @@ pub enum ComputerAction {
     },
     Look,
     Type,
+    Set,
+    Click,
+    Scroll,
     /// one chord only, as the driver reads it ('cmd+shift+t', 'Return'): what it changes is judged before the next one
     Press {
         keys: Vec<String>,
-    },
-    /// `at` in the screen's points
-    Click {
-        at: Point,
-    },
-    Scroll {
-        at: Point,
     },
 }
 
@@ -130,12 +128,12 @@ pub enum ComputerAction {
 pub struct GateContext {
     pub now: f64,
     pub plan_mode: bool,
-    /// a page of Atrium open on this computer (never a phone's) has the focus
-    pub atrium_in_front: bool,
+    /// a page of Atrium is in the window the agent uses, or may be: one is open in a web browser of this computer and this
+    /// is a browser
+    pub shows_atrium: bool,
     /// a card waits, for this session or another
     pub card_waiting: bool,
-    /// The app the user just allowed for this one action, on a card with `once`. Their click left Atrium in front: bring the
-    /// app back before judging the action again.
+    /// the app the user just allowed for this one action, on a card with `once`
     pub allowed_once: Option<ComputerApp>,
 }
 
@@ -149,31 +147,20 @@ pub enum Refusal {
     Password,
     Shortcut,
     Sequence,
-    Floating,
-    NoTarget,
-    Covered,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verdict {
     Allow,
-    Ask {
-        app: ComputerApp,
-        once: bool,
-        reason: ComputerReason,
-    },
-    /// `app`: whose panel is in the way, for `Floating`
-    Refuse {
-        why: Refusal,
-        app: Option<ComputerApp>,
-    },
+    Ask { app: ComputerApp, once: bool, reason: ComputerReason },
+    Refuse { why: Refusal },
 }
 
 /// An element of the driver's list, as far as the gate reads it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ScreenElement {
-    pub ax_role: Option<String>,
-    pub role_description: Option<String>,
+    pub role: String,
+    pub subrole: String,
 }
 
 fn listed(bundle_id: &str, ids: &[&str]) -> bool {
@@ -181,79 +168,55 @@ fn listed(bundle_id: &str, ids: &[&str]) -> bool {
     ids.iter().any(|id| lower.starts_with(id))
 }
 
-fn is_never(bundle_id: &str, name: &str) -> bool {
-    listed(bundle_id, NEVER) || NEVER_NAMES.contains(&name.to_lowercase().as_str())
-}
-
-fn group_of(bundle_id: &str) -> Option<ComputerReason> {
-    if bundle_id.is_empty() {
-        return Some(ComputerReason::Unidentified);
-    }
-    ASKED_EACH_TIME.iter().find(|(_, ids)| listed(bundle_id, ids)).map(|(reason, _)| reason.clone())
-}
-
-fn holds(area: &Bounds, point: Point) -> bool {
-    point.x >= area.x && point.x < area.x + area.width && point.y >= area.y && point.y < area.y + area.height
+pub fn is_browser(bundle_id: &str) -> bool {
+    listed(bundle_id, BROWSERS)
 }
 
 pub fn overlap(a: &Bounds, b: &Bounds) -> bool {
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
-/// macOS's menu bar, one a screen.
-fn is_menu_bar(window: &ScreenWindow) -> bool {
-    window.bundle_id.is_empty() && window.owner == "Window Server" && window.layer == 24
+/// Whether the user is using this app right now: the agent waits until they pause or leave it.
+pub fn user_is_in(reading: Option<&Reading>, app: Option<&ComputerApp>) -> bool {
+    let (Some(reading), Some(app)) = (reading, app) else { return false };
+    reading.front.as_ref().is_some_and(|front| front.bundle_id == app.bundle_id) && reading.idle_ms < USER_MS
 }
 
-fn within(area: &Bounds, bounds: &Bounds) -> bool {
-    bounds.x >= area.x && bounds.y >= area.y && bounds.x + bounds.width <= area.x + area.width && bounds.y + bounds.height <= area.y + area.height
-}
-
-/// Off the menu bars and the Dock: an icon up there is not a window on screen. The usable areas are not enough to tell:
-/// that of a second screen holds its menu bar.
-fn in_sight(reading: &Reading, window: &ScreenWindow) -> bool {
-    reading.usable.iter().any(|area| overlap(area, &window.bounds)) && !reading.windows.iter().any(|each| is_menu_bar(each) && within(&each.bounds, &window.bounds))
-}
-
-fn same_app(window: &ScreenWindow, front: &Front) -> bool {
-    if !window.bundle_id.is_empty() && !front.bundle_id.is_empty() { window.bundle_id == front.bundle_id } else { window.pid == front.pid }
-}
-
-/// The window a click at this point would reach, or none: the first one holding it, past the Dock's overlay. None in the
-/// menu bar, on the Dock or off the screens, where the windows do not tell who gets the click.
-pub fn owner_at(reading: &Reading, point: Point) -> Option<&ScreenWindow> {
-    if !reading.usable.iter().any(|area| holds(area, point)) {
+/// The card to show before acting on this app, or none when it may be acted on.
+fn card_for(app: &ComputerApp, agreed: &HashSet<String>, context: &GateContext, opening: bool) -> Option<Verdict> {
+    if context.allowed_once.as_ref().is_some_and(|once| once.bundle_id == app.bundle_id) {
         return None;
     }
-    reading.windows.iter().find(|each| holds(&each.bounds, point) && !(each.bundle_id == DOCK && each.layer == DOCK_OVERLAY_LAYER))
+    let protected_as = if context.shows_atrium && !opening {
+        Some(ComputerReason::Atrium)
+    } else {
+        ASKED_EACH_TIME.iter().find(|(_, ids)| listed(&app.bundle_id, ids)).map(|(reason, _)| reason.clone())
+    };
+    let ask = |once, reason| Some(Verdict::Ask { app: app.clone(), once, reason });
+    match protected_as {
+        Some(reason) => ask(true, reason),
+        None if agreed.contains(&app.bundle_id) => None,
+        None => ask(false, if app.bundle_id.to_lowercase() == FINDER { ComputerReason::Files } else { ComputerReason::New }),
+    }
 }
 
-/// Atrium's own app, installed or run from its code.
-pub fn is_atrium(bundle_id: &str) -> bool {
-    group_of(bundle_id) == Some(ComputerReason::Atrium)
-}
-
-fn refuse(why: Refusal) -> Verdict {
-    Verdict::Refuse { why, app: None }
-}
-
-/// What stops an action whatever app it is for.
-fn blocked(reading: &Reading, action: &ComputerAction, context: &GateContext) -> Option<Refusal> {
+/// What stops an action in this app, agreed or not.
+fn blocked(reading: &Reading, app: &ComputerApp, action: &ComputerAction, context: &GateContext) -> Option<Refusal> {
     if context.card_waiting {
         return Some(Refusal::CardWaiting);
     }
-    let Some(front) = reading.front.as_ref().filter(|front| !front.name.is_empty() || !front.bundle_id.is_empty()) else {
+    if app.bundle_id.is_empty() {
         return Some(Refusal::NoApp);
-    };
-    if is_never(&front.bundle_id, &front.name) || reading.windows.iter().any(|each| is_never(&each.bundle_id, &each.owner) && in_sight(reading, each)) {
+    }
+    if listed(&app.bundle_id, NEVER) {
         return Some(Refusal::SystemWindow);
     }
-    let clicks = matches!(action, ComputerAction::Click { .. } | ComputerAction::Scroll { .. });
     if context.plan_mode && *action != ComputerAction::Look {
         return Some(Refusal::PlanMode);
     }
-    // Only a click or a scroll in the app in front goes on: the rest would reach the field, picture it or take its focus away
-    if reading.secure && !clicks {
+    // a password field, in the app in front: this one, or one that cannot be told
+    let in_front = reading.front.as_ref().is_none_or(|front| front.bundle_id.is_empty() || front.bundle_id == app.bundle_id);
+    if in_front && reading.secure && !matches!(action, ComputerAction::Open { .. }) {
         return Some(Refusal::Password);
     }
     match action {
@@ -264,104 +227,28 @@ fn blocked(reading: &Reading, action: &ComputerAction, context: &GateContext) ->
     }
 }
 
-/// What macOS lays over the screen without taking the keys. Anything else that floats may take them: a launcher does, and never comes in front.
-#[rustfmt::skip]
-const KEYLESS: &[&str] = &[
-    "com.apple.notificationcenterui", "com.apple.windowmanager", "com.apple.osduihelper", "com.apple.screencaptureui",
-    "com.apple.textinputmenuagent", "com.apple.textinputui.xpc.cursoruiviewservice",
-    // the save panel of the app in front: the keys are for it
-    "com.apple.appkit.xpc.openandsavepanelservice",
-    // its window can be kept on top, and its pages say themselves when they have the focus
-    "io.github.fantomiald.open-space",
-];
-
-fn takes_no_keys(window: &ScreenWindow) -> bool {
-    let bundle_id = window.bundle_id.to_lowercase();
-    if bundle_id == DOCK {
-        return window.layer == DOCK_OVERLAY_LAYER;
-    }
-    // macOS asks every input method for this word in its bundle id
-    listed(&bundle_id, KEYLESS) || bundle_id.contains(".inputmethod.") || (bundle_id.is_empty() && window.owner == "Window Server")
+fn refuse(why: Refusal) -> Verdict {
+    Verdict::Refuse { why }
 }
 
-/// The window of another app that may take the keys although `front` is in front: one that floats, or an ordinary one laid
-/// over its window.
-///
-/// ponytail: a harmless panel of an app (a recorder's bar) cannot be told from a launcher's by the list of windows, so the
-/// user is asked to close it. Who has the keys is only known through Accessibility, should this refuse too much.
-fn panel_over<'a>(reading: &'a Reading, front: &Front) -> Option<&'a ScreenWindow> {
-    let main = reading.windows.iter().position(|each| each.layer == 0 && same_app(each, front));
-    let covers_main = |index: usize, window: &ScreenWindow| main.is_some_and(|main| index < main && overlap(&window.bounds, &reading.windows[main].bounds));
-    reading
-        .windows
-        .iter()
-        .enumerate()
-        .find(|&(index, each)| {
-            let above = each.layer > 0 || (each.layer == 0 && covers_main(index, each));
-            above && !same_app(each, front) && !takes_no_keys(each) && in_sight(reading, each)
-        })
-        .map(|(_, window)| window)
-}
-
-/// The card to show before acting on this app, or none when it may be acted on.
-fn card_for(bundle_id: &str, name: &str, agreed: &HashSet<String>, context: &GateContext, shows_atrium: bool) -> Option<Verdict> {
-    if context.allowed_once.as_ref().is_some_and(|once| once.bundle_id == bundle_id && (!bundle_id.is_empty() || once.name == name)) {
-        return None;
-    }
-    let app = || ComputerApp { bundle_id: bundle_id.to_owned(), name: name.to_owned() };
-    let protected_as = if shows_atrium { Some(ComputerReason::Atrium) } else { group_of(bundle_id) };
-    match protected_as {
-        Some(reason) => Some(Verdict::Ask { app: app(), once: true, reason }),
-        None => (!agreed.contains(bundle_id)).then(|| Verdict::Ask { app: app(), once: false, reason: ComputerReason::New }),
-    }
-}
-
-/// A click or a scroll must reach the app in front: a card for the other one only when agreeing to it would help.
-fn judge_point(reading: &Reading, point: Point, front: &Front, agreed: &HashSet<String>) -> Verdict {
-    let Some(target) = owner_at(reading, point) else { return refuse(Refusal::NoTarget) };
-    if same_app(target, front) {
-        return Verdict::Allow;
-    }
-    if group_of(&target.bundle_id).is_some() || agreed.contains(&target.bundle_id) {
-        return refuse(Refusal::Covered);
-    }
-    Verdict::Ask { app: ComputerApp { bundle_id: target.bundle_id.clone(), name: target.owner.clone() }, once: false, reason: ComputerReason::New }
-}
-
-pub fn judge(reading: Option<&Reading>, action: &ComputerAction, agreed: &HashSet<String>, context: &GateContext) -> Verdict {
-    // without the usable areas, a window on screen cannot be told from an icon of the menu bar: no reading at all.
-    // An age that is no number is in no range.
-    let Some(reading) = reading.filter(|reading| !reading.usable.is_empty() && (0.0..MAX_AGE_MS).contains(&(context.now - reading.at))) else {
+/// `app` is the one the session opened: the driver acts in it alone, wherever its window is.
+pub fn judge(reading: Option<&Reading>, app: Option<&ComputerApp>, action: &ComputerAction, agreed: &HashSet<String>, context: &GateContext) -> Verdict {
+    // an age that is no number is in no range
+    let Some(reading) = reading.filter(|reading| (0.0..MAX_AGE_MS).contains(&(context.now - reading.at))) else {
         return refuse(Refusal::Stale);
     };
-    if let Some(why) = blocked(reading, action, context) {
+    let target = match action {
+        ComputerAction::Open { app } => Some(app),
+        _ => app,
+    };
+    let Some(target) = target else { return refuse(Refusal::NoApp) };
+    if let Some(why) = blocked(reading, target, action, context) {
         return refuse(why);
     }
-    let front = reading.front.as_ref().expect("blocked refuses a reading with no app in front");
-    if matches!(action, ComputerAction::Type | ComputerAction::Press { .. })
-        && let Some(panel) = panel_over(reading, front)
-    {
-        return Verdict::Refuse { why: Refusal::Floating, app: Some(ComputerApp { bundle_id: panel.bundle_id.clone(), name: panel.owner.clone() }) };
-    }
-    if let ComputerAction::Open { app } = action {
-        if is_never(&app.bundle_id, &app.name) {
-            return refuse(Refusal::SystemWindow);
-        }
-        if app.bundle_id.is_empty() {
-            return refuse(Refusal::NoApp);
-        }
-        return card_for(&app.bundle_id, &app.name, agreed, context, false).unwrap_or(Verdict::Allow);
-    }
-    if let Some(card) = card_for(&front.bundle_id, &front.name, agreed, context, context.atrium_in_front) {
-        return card;
-    }
-    match *action {
-        ComputerAction::Click { at } | ComputerAction::Scroll { at } => judge_point(reading, at, front, agreed),
-        _ => Verdict::Allow,
-    }
+    card_for(target, agreed, context, matches!(action, ComputerAction::Open { .. })).unwrap_or(Verdict::Allow)
 }
 
-// A chord as the driver reads it (Peekaboo 4.11.0, KeyboardChord): modifiers then one key, joined by '+', any case.
+// A chord: modifiers then one key, joined by '+', any case.
 fn modifier(word: &str) -> Option<&'static str> {
     Some(match word {
         "cmd" | "command" => "cmd",
@@ -416,14 +303,29 @@ const LEAVING: &[(&[&str], &[&str])] = &[
     (&["cmd", "shift"], &["3", "4", "5", "6"]),
 ];
 
-fn chord_leaves(chord: &str) -> bool {
+/// The key of a chord, under the name the lists give it, and its modifiers (None for a word that is none).
+fn parts_of(chord: &str) -> (String, Vec<Option<&'static str>>) {
     let mut parts: Vec<String> = chord.split('+').map(|part| text::trim(part).to_lowercase()).collect();
     let last = parts.pop().unwrap_or_default();
-    let key = ALIASES.iter().find(|(alias, _)| *alias == last).map_or(last.as_str(), |(_, key)| key);
-    let mods: Option<HashSet<&str>> = parts.iter().map(|part| modifier(part)).collect();
+    let key = ALIASES.iter().find(|(alias, _)| *alias == last).map_or(last.as_str(), |(_, key)| key).to_owned();
+    (key, parts.iter().map(|part| modifier(part)).collect())
+}
+
+/// A chord judged already, as the keys the driver names: the modifiers, then the key.
+pub fn driver_keys(chord: &str) -> Vec<String> {
+    let (key, mods) = parts_of(chord);
+    // the driver knows a sign by itself, not by its name
+    let sign = ALIASES.iter().rev().find(|(alias, name)| alias.chars().count() == 1 && *name == key).map(|(alias, _)| (*alias).to_owned());
+    mods.into_iter().flatten().map(str::to_owned).chain([sign.unwrap_or(key)]).collect()
+}
+
+fn chord_leaves(chord: &str) -> bool {
+    let (key, held) = parts_of(chord);
+    let key = key.as_str();
+    let mods: Option<HashSet<&str>> = held.iter().copied().collect();
     // what cannot be read is refused; fn is macOS's own modifier (Quick Note, Control Center, the desktop)
     let Some(mods) = mods else { return true };
-    if !is_key(key) || mods.len() != parts.len() || mods.contains("fn") {
+    if !is_key(key) || mods.len() != held.len() || mods.contains("fn") {
         return true;
     }
     LEAVING.iter().any(|(held, keys)| keys.contains(&key) && held.iter().all(|each| mods.contains(each)))
@@ -434,21 +336,7 @@ pub fn leaves_the_app<S: AsRef<str>>(keys: &[S]) -> bool {
     keys.is_empty() || keys.iter().any(|chord| chord_leaves(chord.as_ref()))
 }
 
-/// Whether the driver's element list holds a password field: its role, or `secure_name`, what this Mac calls one (and the
-/// English name, for an app running in English). Without the list or the name, yes: the picture is withheld.
-pub fn has_secure_field(elements: Option<&[ScreenElement]>, secure_name: &str) -> bool {
-    let Some(elements) = elements.filter(|_| !secure_name.is_empty()) else { return true };
-    let secure_name = secure_name.to_lowercase();
-    elements.iter().any(|each| {
-        let described = each.role_description.as_deref().unwrap_or_default().to_lowercase();
-        each.ax_role.as_deref() == Some("AXSecureTextField") || described == secure_name || described == "secure text field"
-    })
-}
-
-/// Whether the user moved the mouse: it is away from where the last action left it, and no action is under way.
-pub fn taken_back(expected: Option<Point>, pointer: Point, acting: bool) -> bool {
-    let Some(expected) = expected.filter(|_| !acting) else { return false };
-    let moved = (pointer.x - expected.x).hypot(pointer.y - expected.y);
-    // an unreadable pointer counts as moved
-    moved.is_nan() || moved > MOVED_PX
+/// Whether a window holds a password field. Without the list, yes: its picture is withheld.
+pub fn has_secure_field(elements: Option<&[&ScreenElement]>) -> bool {
+    elements.is_none_or(|elements| elements.iter().any(|each| each.role == "AXSecureTextField" || each.subrole == "AXSecureTextField"))
 }

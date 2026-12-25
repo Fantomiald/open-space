@@ -1,6 +1,6 @@
-//! The sessions that use them: which have the apps of the Mac, what the user agreed to, who has the one mouse, the pause
-//! and Stop, the last picture. An action goes: the mouse, no pause and no card, a new reading of the screen, the rules
-//! (`rules::gate`), the driver, then a look. All of it is kept in memory only.
+//! The sessions that use them: which have the apps of the Mac, what the user agreed to, who acts, Stop, the last picture.
+//! An action goes: its turn, no card and the user out of that app, a new reading of the screen, the rules (`rules::gate`),
+//! the driver, then a look. One session acts at a time. Only the apps agreed to for good are kept on disk.
 //!
 //! Whatever can end a call (Stop, off, the end of the turn, a watcher that died) goes through `cancel`: the call is
 //! dropped where it waits, so nothing left of it goes on, and what the driver was asked is ended with the driver, never
@@ -21,12 +21,15 @@ use super::rules::gate::{Reading, Refusal};
 use super::rules::watch::ComputerWatch;
 
 mod action;
+mod agreed;
 mod apps;
 mod computers;
 mod pictures;
+mod stage;
 #[cfg(test)]
 mod tests;
 
+pub use agreed::AgreedApps;
 pub use apps::{app_places, find_app};
 pub use computers::Computers;
 pub use pictures::Viewer;
@@ -40,31 +43,40 @@ pub struct Limits {
     pub driver_idle: Duration,
     /// between two looks while someone watches
     pub look: Duration,
-    /// after a click of the user in Atrium (a card, “Let it go on”): the hand still moving takes nothing back
-    pub settle: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self {
-            wait: Duration::from_secs(50),
-            mouse_idle: Duration::from_secs(60),
-            driver_idle: Duration::from_secs(600),
-            look: Duration::from_secs(1),
-            settle: Duration::from_secs(3),
-        }
+        Self { wait: Duration::from_secs(50), mouse_idle: Duration::from_secs(60), driver_idle: Duration::from_secs(600), look: Duration::from_secs(1) }
     }
 }
 
-/// What the agent asks. Points are in the pixels of the last picture it was given.
+/// Where a click goes: a point, in the pixels of the last picture, or an element of its list by its number.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ClickAt {
+    Point { x: f64, y: f64 },
+    Element(usize),
+}
+
+/// What the agent asks. Points are in the pixels of the last picture it was given, elements are numbered as in its list.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ComputerRequest {
     Open { app: String },
     Look,
-    Click { x: f64, y: f64, button: Button, double: bool },
+    Click { at: ClickAt, button: Button, double: bool },
+    Set { element: usize, text: String },
     Type { text: String },
     Press { keys: Vec<String> },
     Scroll { direction: Direction, amount: Option<f64>, x: Option<f64>, y: Option<f64> },
+}
+
+/// Something of the window the agent can use, under the number it gives back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Control {
+    pub element: usize,
+    pub role: String,
+    pub label: String,
+    pub value: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -84,6 +96,7 @@ pub enum Blocked {
     StalePicture,
     NoWindow,
     Outside,
+    NoElement,
 }
 
 impl Blocked {
@@ -94,6 +107,7 @@ impl Blocked {
             Self::StalePicture => "stalePicture",
             Self::NoWindow => "noWindow",
             Self::Outside => "outside",
+            Self::NoElement => "noElement",
             Self::Rules(why) => match why {
                 Refusal::Stale => "stale",
                 Refusal::CardWaiting => "cardWaiting",
@@ -103,9 +117,6 @@ impl Blocked {
                 Refusal::Password => "password",
                 Refusal::Shortcut => "shortcut",
                 Refusal::Sequence => "sequence",
-                Refusal::Floating => "floating",
-                Refusal::NoTarget => "noTarget",
-                Refusal::Covered => "covered",
             },
         }
     }
@@ -126,6 +137,7 @@ pub enum ComputerOutcome {
         app: Option<ComputerApp>,
         confirmed: bool,
         picture: Option<Rc<Picture>>,
+        controls: Vec<Control>,
         hidden: Option<ComputerHidden>,
         unread: bool,
     },
@@ -141,7 +153,6 @@ pub enum ComputerOutcome {
     },
     Blocked {
         why: Blocked,
-        app: Option<ComputerApp>,
         typed: usize,
     },
     /// `why`: `turnEnded`, `idle`, `noReading`, or what the driver said
@@ -165,7 +176,7 @@ impl ComputerOutcome {
     }
 
     fn blocked(why: Blocked) -> Self {
-        Self::Blocked { why, app: None, typed: 0 }
+        Self::Blocked { why, typed: 0 }
     }
 
     fn with_typed(mut self, count: usize) -> Self {
@@ -220,7 +231,7 @@ impl ComputerDriver for MacDriver {
     }
 
     fn ask(&self, permission: Permission) -> Answer<'_, ()> {
-        Box::pin(driver::ask_permission(&self.folder, permission, &self.options))
+        Box::pin(driver::ask_permission(permission, &self.options))
     }
 
     fn open_pane(&self, permission: Permission) -> Answer<'_, ()> {
@@ -233,7 +244,6 @@ pub trait Watcher {
     fn start(&self);
     fn stop(&self);
     fn last(&self) -> Option<Reading>;
-    fn secure_name(&self) -> String;
 }
 
 impl Watcher for ComputerWatch {
@@ -248,17 +258,23 @@ impl Watcher for ComputerWatch {
     fn last(&self) -> Option<Reading> {
         ComputerWatch::last(self)
     }
-
-    fn secure_name(&self) -> String {
-        ComputerWatch::secure_name(self)
-    }
 }
 
 /// What Computers asks of the server around it.
 pub trait ComputerServer {
     fn plan_mode(&self, session_id: &str) -> bool;
-    /// a page of Atrium open on this computer has the focus
-    fn atrium_in_front(&self) -> bool;
+    /// a page of Atrium is open in a web browser of this computer, on screen or not
+    fn atrium_in_browser(&self) -> bool;
+    /// this address is Atrium's
+    fn is_atrium_page(&self, url: &str) -> bool;
+    /// the session's turn is under way: nothing left behind by an earlier one acts
+    fn in_turn(&self, session_id: &str) -> bool;
+    /// the apps macOS knows under a bundle id, for the card: the name each shows, then its file's
+    fn app_names<'a>(&'a self, bundle_id: &'a str) -> LocalBoxFuture<'a, Vec<(String, String)>>;
+    /// the icon macOS shows for a bundle id
+    fn app_icon<'a>(&'a self, bundle_id: &'a str) -> LocalBoxFuture<'a, Option<Vec<u8>>>;
+    /// the apps agreed to for good changed
+    fn on_apps(&self, apps: Vec<ComputerApp>);
     /// ends the session's turn, for Stop: never waited for
     fn interrupt(&self, session_id: &str) -> LocalBoxFuture<'static, Result<(), String>>;
     fn on_state(&self, session_id: &str, state: Option<&ComputerState>);
@@ -284,11 +300,11 @@ pub trait ComputerServer {
 pub type OnReading = Box<dyn Fn(Option<&Reading>)>;
 
 pub struct ComputersDeps {
-    /// OFFICE_DIR/computer
-    pub folder: PathBuf,
     pub driver: Rc<dyn ComputerDriver>,
     pub watch: Box<dyn FnOnce(OnReading) -> Box<dyn Watcher>>,
     pub support: ComputerSupport,
     pub server: Rc<dyn ComputerServer>,
+    /// the apps agreed to for good
+    pub always: AgreedApps,
     pub limits: Limits,
 }

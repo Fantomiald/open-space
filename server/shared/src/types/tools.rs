@@ -81,7 +81,9 @@ words! { enum ComputerPhase { Off = "off", Missing = "missing", Installing = "in
 words! { enum ComputerMissing { System = "system", Npm = "npm", Install = "install", Screen = "screen", Accessibility = "accessibility" } }
 words! {
     enum ComputerReason {
-        New = "new", Passwords = "passwords", System = "system", Terminal = "terminal", Automation = "automation", Atrium = "atrium", Unidentified = "unidentified",
+        New = "new", Files = "files", Passwords = "passwords", System = "system", Terminal = "terminal", Code = "code", Automation = "automation", Atrium = "atrium",
+        // no longer given: the page of this branch still knows it
+        Unidentified = "unidentified",
     }
 }
 words! { enum ComputerHidden { Password = "password" } }
@@ -94,6 +96,44 @@ pub struct ComputerCard {
     pub app: ComputerApp,
     pub once: bool,
     pub reason: ComputerReason,
+    /// it may be agreed to for good: an ordinary app, alone to bear its identifier
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always: Option<bool>,
+    /// what the agent wants to do
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<ComputerAsked>,
+}
+
+/// What the agent wants to do, as its card says it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ComputerAsked {
+    Open,
+    Look,
+    Type {
+        text: String,
+    },
+    Press {
+        keys: String,
+    },
+    Click {
+        button: String,
+        double: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<ComputerPoint>,
+    },
+    Scroll {
+        direction: String,
+    },
+}
+
+/// A point in the pixels of a picture of this size.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ComputerPoint {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

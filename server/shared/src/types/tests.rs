@@ -265,6 +265,7 @@ const NOT_WORDS: &[&[&str]] = &[
 /// (the test fails on a word listed here that the TypeScript has).
 const AHEAD: &[(&str, &[&str])] = &[
     ("ComputerAnswer", &["always"]),
+    ("ComputerReason", &["files", "code"]),
     ("ShortcutAction", &["nextWaiting", "lastTab"]),
     (
         "ModIcon",
