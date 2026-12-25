@@ -55,7 +55,9 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
 mac:
+  # a list of exclusions alone would make electron-builder take the whole project, the server's build folder with it
   files:
+    - package.json
     - "!node_modules/sherpa-onnx-win-*/**/*"
   category: public.app-category.developer-tools
   target:
@@ -79,7 +81,9 @@ dmg:
   artifactName: Atrium-${version}-${arch}.${ext}
 win:
   icon: desktop/build/icon.ico
+  # package.json: as under mac.files
   files:
+    - package.json
     - "!node_modules/serve-sim/**/*"
     - "!node_modules/ws/**/*"
     - "!node_modules/sherpa-onnx-darwin-*/**/*"
