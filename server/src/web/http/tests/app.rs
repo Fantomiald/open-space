@@ -6,6 +6,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use futures_util::future::LocalBoxFuture;
+#[cfg(unix)]
 use sha2::Digest as _;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
