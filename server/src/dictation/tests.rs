@@ -266,3 +266,20 @@ fn gives_its_process_none_of_the_users_keys() {
     let given = host_environment(&source.into_iter().collect(), std::path::Path::new("/model"));
     assert_eq!(given, [("PATH".to_owned(), "/bin".to_owned()), ("DICTATION_MODEL".to_owned(), "/model".to_owned())]);
 }
+
+#[tokio::test]
+async fn cannot_run_on_a_computer_with_no_node_and_no_app() {
+    local(async {
+        let folder = tempfile::tempdir().unwrap();
+        let env = Environment::from([("PATH".to_owned(), folder.path().to_string_lossy().into_owned())]);
+        let needs_node = || "needs Node".to_owned();
+        let host = Rc::new(NodeHost::new(folder.path().join("host.mjs"), env, folder.path().to_owned(), Vec::new(), Vec::new(), needs_node));
+        let said = Rc::new(RefCell::new(Vec::new()));
+        let told = said.clone();
+        let store = Rc::new(FakeStore { ready: Cell::new(false), fails: RefCell::default() });
+        let dictation = Dictation::new(store, host, Box::new(move |why| told.borrow_mut().push(why.to_owned())), IDLE);
+        assert!(!dictation.runs_here().await);
+        assert_eq!(*said.borrow(), ["dictation: needs Node"]);
+    })
+    .await;
+}

@@ -47,6 +47,8 @@ pub enum HearError {
 /// What the HTTP server asks of the dictation.
 pub trait Dictates {
     fn status(&self, can_install: bool) -> DictationModel;
+    /// Whether this computer can run it at all: there is nothing to install on one that cannot.
+    fn runs_here(&self) -> LocalBoxFuture<'static, bool>;
     fn install(&self);
     fn cancel_install(&self);
     fn warm(&self);
@@ -251,6 +253,18 @@ impl Dictates for Dictation {
             return DictationModel::Ready;
         }
         DictationModel::Missing { total, can_install, problem: self.problem.get().map(DictationProblem::from) }
+    }
+
+    fn runs_here(&self) -> LocalBoxFuture<'static, bool> {
+        let (lacks, me) = (self.host.lacks(), self.me.borrow().clone());
+        async move {
+            let Some(why) = lacks.await else { return true };
+            if let Some(dictation) = me.upgrade() {
+                (dictation.log)(&format!("dictation: {why}"));
+            }
+            false
+        }
+        .boxed_local()
     }
 
     fn install(&self) {

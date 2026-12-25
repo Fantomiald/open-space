@@ -395,7 +395,7 @@ impl Server {
             "/link" | "/link/computer" | "/link/claim" | "/link/tailscale" => self.link(call).await,
             _ if under("/device/") => self.link(call).await,
             "/upload" => self.upload(call).await,
-            _ if under("/dictation/") => Ok(self.dictation(call)),
+            _ if under("/dictation/") => Ok(self.dictation(call).await),
             "/transcribe" => self.transcribe(call).await,
             _ if under("/attachments/") => self.attachment(call).await,
             _ if under("/uploads/") => self.uploaded(call).await,

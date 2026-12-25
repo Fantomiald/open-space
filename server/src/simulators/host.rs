@@ -33,6 +33,10 @@ pub type Gone = Box<dyn FnOnce()>;
 pub trait Host {
     fn start(&self, on_gone: Gone) -> LocalBoxFuture<'static, Result<String, String>>;
     fn stop(&self);
+    /// What this computer is missing to run the process, when it is missing something.
+    fn lacks(&self) -> LocalBoxFuture<'static, Option<String>> {
+        async { None }.boxed_local()
+    }
 }
 
 /// `host.start`, given up after a while.
@@ -149,6 +153,11 @@ fn address_of(line: &str) -> Option<String> {
 }
 
 impl Host for NodeHost {
+    fn lacks(&self) -> LocalBoxFuture<'static, Option<String>> {
+        let (env, home, system, needs_node) = (self.env.clone(), self.home.clone(), self.system.clone(), self.needs_node);
+        async move { find_node(&env, &home, &system).await.is_none().then(needs_node) }.boxed_local()
+    }
+
     fn start(&self, on_gone: Gone) -> LocalBoxFuture<'static, Result<String, String>> {
         let (stop, mut stopped) = oneshot::channel();
         *self.running.borrow_mut() = Some(stop);
