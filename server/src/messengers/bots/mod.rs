@@ -8,7 +8,8 @@
 //! sessions it started or passed a reply or an answer to, or every session when `all_sessions`; not one of those it
 //! started or answered while Remote Control is on, since the Claude app already shows it, unless /follow asks for it,
 //! and never one /unfollow dropped): what they wait for, with buttons to answer (a permission, a question), when they
-//! finish or stop on an error, and the files they send. An answer given in Atrium removes the buttons.
+//! finish or stop on an error, and the files they send. An answer given in Atrium removes the buttons. What a session of
+//! a pipeline waits for is told to every linked bot, followed or not, and nothing else of it.
 //! Keys are given by replying to their request with the values: the reply is deleted from the chat at once and its
 //! text only goes to the session's key store, like the box in Atrium (never to its conversation, the agent nor the
 //! log). Any other reply to one of these messages goes to its session, files included; commands start, stop and list

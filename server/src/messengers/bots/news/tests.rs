@@ -1207,3 +1207,135 @@ async fn does_not_send_a_request_answered_while_an_earlier_one_was_going() {
     })
     .await;
 }
+
+// ── a pipeline's agents, which nobody follows ───────────────────────────────
+
+/// An agent of a pipeline waiting for `wait`, `extra` on top.
+fn pipeline_agent(wait: &PermissionPrompt, extra: Value) -> Value {
+    let mut agent = json!({ "state": "perm", "permissions": [wait], "team": { "runId": "r", "teamId": "t", "name": "Docs team", "member": "lead" } });
+    for (name, value) in extra.as_object().into_iter().flatten() {
+        agent[name] = value.clone();
+    }
+    agent
+}
+
+async fn command_to(rig: &Rig, said: &str, answered: &str) {
+    rig.fake.message(said, json!({}));
+    until(|| rig.fake.said(answered)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn tells_what_a_pipeline_agent_waits_for_and_nothing_else_of_it() {
+    local(async {
+        let rig = following(pipeline_agent(&command("r1", "git push"), json!({})), false).await;
+        rig.host.sessions.borrow_mut().push(session("s2", "Other", json!({ "state": "perm", "permissions": [command("r2", "npm publish")] })));
+        tick(&rig).await;
+        tick(&rig).await;
+        assert_eq!(rig.fake.texts().len(), 1, "once, and nothing of the session outside a pipeline");
+        let asked = message(&rig, "git push");
+        assert_eq!(keyboard(&asked).len(), 2, "the buttons of a followed session: Allow and Deny");
+        press(&rig, &decision(&rig, "allow"), asked.id).await;
+        assert_eq!(rig.done(), ["answer s1 r1 allow"]);
+        forget_calls(&rig);
+
+        set_waits(&rig, Vec::new());
+        log(&rig, json!({ "k": "files", "files": [{ "title": "notes.md", "path": "/work/notes.md", "stored": "0123456789abcdef/notes.md", "size": 1 }] }));
+        turn(&rig).await;
+        set_state(&rig, SessionState::Error);
+        tick(&rig).await;
+        assert!(rig.fake.got().is_empty() && rig.fake.sent("sendDocument").is_empty(), "not its turns, its files nor its errors: {:?}", rig.fake.calls.borrow().len());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn closes_a_pipeline_agent_s_wait_in_every_chat_once_answered_in_atrium() {
+    local(async {
+        let bot = |id: &str, chat: i64| json!({ "id": id, "name": "A", "token": TOKEN, "chatId": chat, "model": "" });
+        let rig = rig_on(Some(&json!([bot("abcdef0123456789", 42), bot("abcdef012345678a", 43)]).to_string()));
+        *rig.host.sessions.borrow_mut() = vec![jd(pipeline_agent(&command("r1", "git push"), json!({})))];
+        tick(&rig).await;
+        let mut chats: Vec<i64> = buttoned(&rig.fake).iter().filter_map(|call| call.body["chat_id"].as_i64()).collect();
+        chats.sort_unstable();
+        assert_eq!(chats, [42, 43]);
+        set_waits(&rig, Vec::new());
+        tick(&rig).await;
+        let closed: Vec<bool> = edited(&rig).iter().map(|body| body["text"].as_str().unwrap().ends_with(st().messengers.answered_elsewhere)).collect();
+        assert_eq!(closed, [true, true]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn answers_a_pipeline_agent_s_question_without_then_telling_its_turns() {
+    local(async {
+        let wait = questions(&[question("Which one?", &["This", "That"])]);
+        let rig = following(pipeline_agent(&wait, json!({})), false).await;
+        tick(&rig).await;
+        let asked = message(&rig, "Which one?");
+        press(&rig, &keyboard(&asked)[0].1, asked.id).await;
+        assert_eq!(rig.done(), [replied(json!({ "Which one?": "This" }))]);
+        forget_calls(&rig);
+        set_waits(&rig, Vec::new());
+        turn(&rig).await;
+        assert!(rig.fake.got().is_empty(), "its end is not told: {:?}", rig.fake.texts());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn takes_a_pipeline_lead_s_keys_from_the_chat() {
+    local(async {
+        let wait = permission(json!({ "secrets": ["ACME_KEY"], "detail": "to try acme" }));
+        let rig = following(pipeline_agent(&wait, json!({})), false).await;
+        tick(&rig).await;
+        let asked = message(&rig, "ACME_KEY");
+        rig.fake.reply("made-up-value", asked.id);
+        until(|| !rig.host.given.borrow().is_empty()).await;
+        assert_eq!(rig.host.given.borrow()[0].2, [("ACME_KEY".to_owned(), "made-up-value".to_owned())]);
+        assert!(!rig.fake.said("made-up-value"), "a key is never repeated");
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn leaves_an_unfollowed_pipeline_agent_alone() {
+    local(async {
+        let rig = following(pipeline_agent(&command("r1", "git push"), json!({ "permissions": [] })), false).await;
+        command_to(&rig, "/unfollow jd", &(st().messengers.unfollowed)("JD")).await;
+        set_waits(&rig, vec![command("r1", "git push")]);
+        tick(&rig).await;
+        assert!(!rig.fake.said("git push"));
+        command_to(&rig, "/follow jd", &(st().messengers.following)("JD")).await;
+        tick(&rig).await;
+        assert!(rig.fake.said("git push"));
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn leaves_to_the_claude_app_a_pipeline_agent_it_wrote_to_with_remote_control_on() {
+    local(async {
+        let rig = following(pipeline_agent(&command("r1", "git push"), json!({ "permissions": [], "remoteSession": "cse_1" })), false).await;
+        tick(&rig).await;
+        command_to(&rig, "/remote jd", &(st().messengers.remote_on)("JD")).await;
+        // written to from the chat, as a reply to its mention does
+        let key = format!("{}|s1", rig.id());
+        rig.bots.state.borrow_mut().replied.insert(key);
+        set_waits(&rig, vec![command("r1", "git push")]);
+        tick(&rig).await;
+        assert!(!rig.fake.said("git push"));
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn asks_nothing_of_an_unlinked_chat_about_a_pipeline_agent() {
+    local(async {
+        let rig = rig_on(Some(&json!([{ "id": "abcdef0123456789", "name": "A", "token": TOKEN, "model": "" }]).to_string()));
+        *rig.host.sessions.borrow_mut() = vec![jd(pipeline_agent(&command("r1", "git push"), json!({})))];
+        tick(&rig).await;
+        assert!(rig.fake.got().is_empty());
+    })
+    .await;
+}

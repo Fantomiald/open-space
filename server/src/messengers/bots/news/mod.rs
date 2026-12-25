@@ -1,5 +1,5 @@
-//! Questions, buttons and news: what each linked bot is told of the sessions it follows, on every tick, and what the
-//! buttons under those messages do.
+//! Questions, buttons and news: what each linked bot is told of the sessions it follows (and of what a pipeline's
+//! sessions wait for), on every tick, and what the buttons under those messages do.
 //!
 //! What was read before a message went may have changed by the time it is there (a button pressed, a box answered in
 //! Atrium), so the sessions are read again after each send.
@@ -97,7 +97,10 @@ impl Messengers {
         let mut now = self.host.sessions();
         for id in sessions.iter().map(|session| &session.id) {
             let Some(session) = now.iter().find(|each| &each.id == id).cloned() else { continue };
-            let Some(follow) = self.follows(bot_id, &session, triggers) else { continue };
+            let follow = self.follows(bot_id, &session, triggers);
+            if follow.is_none() && !self.hears_waits(bot_id, &session) {
+                continue;
+            }
             for wait in &session.permissions {
                 let key = format!("{bot_id}|{id}|{}", wait.request_id);
                 pending.insert(key.clone());
@@ -107,6 +110,7 @@ impl Messengers {
                     now = self.host.sessions();
                 }
             }
+            let Some(follow) = follow else { continue };
             let Some(session) = now.iter().find(|each| &each.id == id).cloned() else { continue };
             if self.news(bot_id, &session, &follow).await {
                 now = self.host.sessions();
@@ -454,10 +458,15 @@ impl Messengers {
         let Some(next) = questions.get(asked + 1) else {
             let answers = choice.borrow().answers.clone();
             let said: Vec<String> = answers.values().filter_map(Value::as_str).map(str::to_owned).collect();
+            // a pipeline's session the bot only hears the waits of: answering one does not make it follow its turns
+            let triggers = self.host.triggers();
+            let only_waits = self.host.sessions().iter().any(|each| each.id == session_id && each.team.is_some() && self.follows(bot_id, each, &triggers).is_none());
             self.host.reply(&session_id, &request_id, &Value::Object(answers))?;
             {
                 let mut state = self.state.borrow_mut();
-                state.replied.insert(format!("{bot_id}|{session_id}"));
+                if !only_waits {
+                    state.replied.insert(format!("{bot_id}|{session_id}"));
+                }
                 state.choices.remove(number);
             }
             self.settle(bot_id, &key, &(st().messengers.answered)(&said.join(" · "))).await;

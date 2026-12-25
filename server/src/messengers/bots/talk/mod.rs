@@ -102,6 +102,11 @@ fn folder_name(folder: &str) -> String {
     Path::new(folder).file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
+/// With Remote Control on, the user already follows in the Claude app a session it started or answered.
+fn remote_on(session: &SessionInfo) -> bool {
+    session.remote.as_ref().map_or_else(|| session.remote_session.as_deref().is_some_and(|id| !id.is_empty()), |remote| remote.state != RemoteState::Failed)
+}
+
 fn name_of(session: &SessionInfo) -> &str {
     display_name(&session.name, session.title.as_deref())
 }
@@ -384,10 +389,8 @@ impl Messengers {
         if state.bots.iter().any(|bot| bot.id == bot_id && bot.all_sessions) {
             return followed(true);
         }
-        // with Remote Control on, the user already follows a session it started or answered in the Claude app
-        let remote_on = session.remote.as_ref().map_or_else(|| session.remote_session.as_deref().is_some_and(|id| !id.is_empty()), |remote| remote.state != RemoteState::Failed);
         // one it started, or wrote to from the chat: its end is told, whatever its trigger's notifyDone says
-        if (state.started.contains(&key) || state.replied.contains(&key)) && !remote_on {
+        if (state.started.contains(&key) || state.replied.contains(&key)) && !remote_on(session) {
             return followed(true);
         }
         let trigger = session.trigger.as_ref().and_then(|tag| triggers.iter().find(|each| each.id == tag.id));
@@ -395,6 +398,17 @@ impl Messengers {
             Some(trigger) => followed(trigger.input.notify_done),
             None => state.awaited.contains_key(&key).then_some(Follow { done: false, muted: false }),
         }
+    }
+
+    /// Whether the bot is told what a pipeline's session waits for, though it does not follow it: nobody else would be,
+    /// and it would wait unheard. Nothing else of the session is told. Not one /unfollow dropped, nor one it started or
+    /// wrote to with Remote Control on.
+    pub(super) fn hears_waits(&self, bot_id: &str, session: &SessionInfo) -> bool {
+        let key = format!("{bot_id}|{}", session.id);
+        let state = self.state.borrow();
+        session.team.is_some()
+            && state.forced.get(&key) != Some(&FollowMode::Unfollow)
+            && !((state.started.contains(&key) || state.replied.contains(&key)) && remote_on(session))
     }
 
     /// A session's text leads with its name and a reply to it goes back to that session; with no session (the external

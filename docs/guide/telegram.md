@@ -42,6 +42,8 @@ A bot follows:
 - every session, when **Every session** is on in the bot's settings;
 - a session you chose with `/follow`, and not one you dropped with `/unfollow`.
 
+An agent of a pipeline, its lead included, never waits unheard. When it waits for a permission, an answer or a key, every linked chat gets the same message as for a session it follows, even if no rule above covers it, and nothing else of that agent: not the end of its turns, not its files. `/unfollow <name>` silences it. As above, a bot leaves alone one you wrote to or answered while Remote Control is on for it. A pipeline on a linked computer is not included: that computer's own bots tell you about it.
+
 ## Writing to a session
 
 Reply to one of the bot's messages to write to its session. Files you attach go with it, 20 MB at most each. The bot then tells you the session's next answer when its turn ends, unless Remote Control is on for it.

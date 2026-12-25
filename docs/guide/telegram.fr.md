@@ -42,6 +42,8 @@ Un bot suit :
 - toutes les sessions, quand **Toutes les sessions** est activé dans les réglages du bot ;
 - une session choisie avec `/follow`, et pas une retirée avec `/unfollow`.
 
+Un agent d'un pipeline, son lead compris, n'attend jamais sans que tu le saches. Quand il attend une permission, une réponse ou une clé, chaque conversation reliée reçoit le même message que pour une session suivie, même si aucune règle ci-dessus ne le couvre, et rien d'autre de cet agent : ni la fin de ses tours, ni ses fichiers. `/unfollow <nom>` le fait taire. Comme plus haut, un bot laisse de côté celui à qui tu as écrit ou répondu quand Remote Control est activé pour lui. Un pipeline sur un ordinateur lié n'est pas compris : ce sont les bots de cet ordinateur qui t'en préviennent.
+
 ## Écrire à une session
 
 Réponds à un des messages du bot pour écrire à sa session. Les fichiers joints partent avec, 20 Mo au plus chacun. Le bot te donne ensuite la réponse suivante de la session à la fin de son tour, sauf si Remote Control est activé pour elle.
