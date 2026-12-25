@@ -193,8 +193,7 @@ impl SessionManager {
         self.save();
         self.sweep();
         self.check_worktrees().await;
-        let manager = self.rc();
-        spawn_local(async move { manager.refresh_open_git().await });
+        spawn_local(self.rc().refresh_open_git());
         let manager = self.rc();
         spawn_local(async move { manager.fill_contexts().await });
         self.probe_all();

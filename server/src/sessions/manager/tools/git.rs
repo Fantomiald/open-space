@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::rc::Rc;
 
 use futures_util::future::join_all;
 use shared::types::SessionState;
@@ -50,8 +51,9 @@ impl SessionManager {
         }
     }
 
-    /// The folders of the open sessions, at the start: a few at a time.
-    pub(crate) async fn refresh_open_git(&self) {
+    /// The folders of the sessions open now, at the start: a few at a time. They are listed at the call, not when the
+    /// future first runs: a session made meanwhile reads its own folder.
+    pub(crate) fn refresh_open_git(self: &Rc<Self>) -> impl Future<Output = ()> + use<> {
         let mut folders: Vec<(String, Vec<String>)> = Vec::new();
         for info in self.list() {
             if info.untrusted == Some(true) || info.state == SessionState::Closed {
@@ -62,14 +64,17 @@ impl SessionManager {
                 None => folders.push((info.cwd, vec![info.id])),
             }
         }
-        let queue = RefCell::new(VecDeque::from(folders));
-        let work = || async {
-            loop {
-                let next = queue.borrow_mut().pop_front();
-                let Some((cwd, ids)) = next else { break };
-                self.read_git_for(cwd, ids).await;
-            }
-        };
-        join_all((0..GIT_READS_AT_ONCE).map(|_| work())).await;
+        let manager = self.clone();
+        async move {
+            let queue = RefCell::new(VecDeque::from(folders));
+            let work = || async {
+                loop {
+                    let next = queue.borrow_mut().pop_front();
+                    let Some((cwd, ids)) = next else { break };
+                    manager.read_git_for(cwd, ids).await;
+                }
+            };
+            join_all((0..GIT_READS_AT_ONCE).map(|_| work())).await;
+        }
     }
 }

@@ -309,6 +309,28 @@ async fn keeps_the_latest_read_of_git() {
     .await;
 }
 
+/// reads at the start the folders open then: a session made before the read runs is not one of them
+#[tokio::test(start_paused = true)]
+async fn reads_at_the_start_only_the_folders_open_then() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        let read: Rc<RefCell<u32>> = Rc::default();
+        let count = read.clone();
+        *server.deps.git.borrow_mut() = Some(Rc::new(move |_| {
+            *count.borrow_mut() += 1;
+            Box::pin(async { None })
+        }));
+        server.init().await;
+        let start = server.manager.refresh_open_git();
+        server.create(json!({ "cwd": world.a(), "text": "hi" })).await;
+        start.await;
+        assert_eq!(*read.borrow(), 0);
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
 /// never reads git in a folder that was not trusted
 #[tokio::test(start_paused = true)]
 async fn never_reads_git_in_an_untrusted_folder() {
