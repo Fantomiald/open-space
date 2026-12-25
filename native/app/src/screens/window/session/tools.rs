@@ -135,7 +135,7 @@ pub(super) fn agents(app: &Atrium, shown: &Shown, looks: Looks, layer: &mut Vec<
 }
 
 /// How many files the session changed, and the lines added and removed: in its repositories once they are known.
-fn changed(app: &Atrium, id: &str) -> (usize, u64, u64) {
+pub(super) fn changed(app: &Atrium, id: &str) -> (usize, u64, u64) {
     let Some(state) = app.state.git.state(id) else {
         return app.session_window.changes.get(id).copied().unwrap_or_default();
     };

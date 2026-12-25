@@ -13,7 +13,7 @@ use rune::{Cursor, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Placement, headless};
 
 use super::head::{large, zoom};
-use super::{Shown, find, has_simulator, run_of};
+use super::{ROOMY, Shown, find, has_simulator, run_of, tools};
 use crate::kit::buttons::icon_button;
 use crate::kit::digits;
 use crate::screens::git;
@@ -159,7 +159,11 @@ fn all(app: &Atrium, session: &Session) -> Vec<Tool> {
     let (store, id) = (&app.state.store, &session.id);
     let (short, words) = (&t().focus.tabs, &t().session.browser);
     let machine = session.machine.as_deref();
-    let changed = git::panel::count(app, id).unwrap_or_else(|| app.session_window.changes.get(id).map_or(0, |changes| changes.0));
+    // its repositories are read once there is room for a panel, or when theirs opens
+    if app.session_window.windows.get(id).is_some_and(|window| window.width >= ROOMY) {
+        git::panel::count(app, id);
+    }
+    let changed = tools::changed(app, id).0;
     let mut tools = vec![Tool { count: changed, ..Tool::new(PanelView::Changes, short.changes, icons::branch()) }];
     if can(store, "listFolder", None) {
         tools.push(Tool::new(PanelView::Files, short.files, icons::folder()));

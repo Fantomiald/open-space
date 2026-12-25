@@ -875,3 +875,15 @@ fn a_session_gone_while_its_window_is_open_leaves_nothing_behind() {
     assert!(!desk.there("head-a"));
     assert!(desk.rt.state.session_window.windows.is_empty());
 }
+
+#[test]
+fn the_repositories_are_asked_for_while_there_is_room_for_a_panel() {
+    let mut wide = Desk::with(WIDE, &[session("a", json!({}))]);
+    assert_eq!(wide.sent("git"), [json!({ "t": "git", "sessionId": "a" })]);
+    wide.draw();
+    assert!(wide.sent("git").is_empty(), "nothing moved");
+    let mut narrow = Desk::with(NARROW, &[session("a", json!({}))]);
+    assert!(narrow.sent("git").is_empty());
+    narrow.tool("a", "changes");
+    assert_eq!(narrow.sent("git").len(), 1, "its panel is open");
+}

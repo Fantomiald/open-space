@@ -14,7 +14,7 @@ use atrium_core::state::teams::graph::LEAD;
 use atrium_core::state::thread::diff::changes_message;
 use atrium_core::state::thread::feed::{Subagent, SubagentStatus, last_new_page, published_pages};
 use atrium_core::state::workspace::computer::has_computer_tab;
-use atrium_core::state::{Change, Kind, desk, git, thread};
+use atrium_core::state::{Change, Kind, desk, git as repositories, thread};
 use atrium_core::words::t;
 use rune::{Cx, El, PointerButton, PointerEvent, Shadow, TextEdit, Tx, col, el, row};
 use serde_json::{Value, json};
@@ -262,7 +262,7 @@ impl Place for SessionWindow {
                 ask(app, tx);
             }
             Change::Desk(desk::Change::Views) | Change::Simulator(_) | Change::Teams(_) => follow(app),
-            Change::Git(git::Change::Stale(_)) => ask(app, tx),
+            Change::Git(repositories::Change::Stale(_)) => ask(app, tx),
             Change::Thread(thread::Change::Rows(id, _)) => read(app, id, tx),
             Change::Store(_) => ask(app, tx),
             _ => {}
