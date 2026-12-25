@@ -457,3 +457,109 @@ async fn a_file_renamed_by_its_case_comes_back_under_its_old_name() {
     restore(&root, "case", restored.before.number).await.unwrap();
     assert_eq!(read(&root.join("README.ts")), "kept\n", "undone, it is still there");
 }
+
+/// a filter in the config of a submodule, or of a repository inside, never runs
+#[cfg(unix)]
+#[tokio::test]
+async fn a_submodules_own_filter_never_runs() {
+    let folder = scratch();
+    let root = repository(&folder);
+    let marker = folder.path.join("inner-filter-ran");
+    let inner = repository_in(&root, "inner");
+    write(&inner.join(".gitattributes"), "* filter=x\n");
+    sh(&inner, &["add", "."]);
+    sh(&inner, &["commit", "-q", "-m", "attributes"]);
+    sh(&root, &["-c", "advice.addEmbeddedRepo=false", "add", "inner"]);
+    sh(&root, &["commit", "-q", "-m", "inner"]);
+    sh(&inner, &["config", "filter.x.clean", &format!("touch '{}'; cat", marker.display())]);
+    sh(&root, &["config", "submodule.recurse", "true"]);
+    // its content is read again only when its time says it may have changed
+    let dirty = || fs::File::options().write(true).open(inner.join("app.ts")).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)).unwrap();
+    dirty();
+    write(&root.join("app.ts"), "two\n");
+    assert_eq!(take(&root, "sub").await, point(1, 1, 1));
+    write(&root.join("app.ts"), "three\n");
+    dirty();
+    take(&root, "sub").await;
+    restore(&root, "sub", 1).await.unwrap();
+    assert_eq!(read(&root.join("app.ts")), "two\n");
+    assert!(!marker.exists());
+}
+
+/// a hook the repository's config names never runs (git 2.54 and later), whatever its name
+#[cfg(unix)]
+#[tokio::test]
+async fn a_hook_named_in_the_config_never_runs() {
+    let folder = scratch();
+    let root = repository(&folder);
+    let marker = folder.path.join("config-hook-ran");
+    for name in ["q", "a=b c.d"] {
+        sh(&root, &["config", &format!("hook.{name}.command"), &format!("touch '{}' #", marker.display())]);
+        for event in ["reference-transaction", "post-index-change"] {
+            sh(&root, &["config", "--add", &format!("hook.{name}.event"), event]);
+        }
+    }
+    let _ = fs::remove_file(&marker);
+    write(&root.join("app.ts"), "two\n");
+    assert_eq!(take(&root, "hooked").await, point(1, 1, 1));
+    write(&root.join("app.ts"), "three\n");
+    take(&root, "hooked").await;
+    restore(&root, "hooked", 1).await.unwrap();
+    assert_eq!(read(&root.join("app.ts")), "two\n");
+    drop_checkpoints(&root, "hooked").await.unwrap();
+    assert!(!marker.exists());
+}
+
+/// what was deleted, staged, turned into a folder or a link, or left in conflict is kept as it is on disk
+#[cfg(unix)]
+#[tokio::test]
+async fn every_kind_of_change_is_kept_as_it_is_on_disk() {
+    let folder = scratch();
+    let root = repository(&folder);
+    for name in ["gone.ts", "to-folder", "to-link", "both.ts", "é space.ts", "run.sh"] {
+        write(&root.join(name), "base\n");
+    }
+    write(&root.join("to-file/inner.ts"), "inner\n");
+    sh(&root, &["add", "."]);
+    sh(&root, &["commit", "-q", "-m", "base"]);
+    sh(&root, &["checkout", "-q", "-b", "side"]);
+    write(&root.join("both.ts"), "side\n");
+    sh(&root, &["commit", "-qam", "side"]);
+    sh(&root, &["checkout", "-q", "main"]);
+    write(&root.join("both.ts"), "main\n");
+    sh(&root, &["commit", "-qam", "main"]);
+    assert!(!Command::new("git").args(["merge", "-q", "side"]).current_dir(&root).output().unwrap().status.success(), "in conflict");
+    fs::remove_file(root.join("gone.ts")).unwrap();
+    fs::remove_file(root.join("to-folder")).unwrap();
+    write(&root.join("to-folder/now.ts"), "now\n");
+    fs::remove_dir_all(root.join("to-file")).unwrap();
+    write(&root.join("to-file"), "a file\n");
+    fs::remove_file(root.join("to-link")).unwrap();
+    std::os::unix::fs::symlink("app.ts", root.join("to-link")).unwrap();
+    write(&root.join("é space.ts"), "changed\n");
+    fs::set_permissions(root.join("run.sh"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    write(&root.join("meant.ts"), "meant\n");
+    sh(&root, &["add", "-N", "meant.ts"]);
+    let status = sh(&root, &["status", "--porcelain"]);
+    take(&root, "kinds").await.unwrap();
+    assert_eq!(sh(&root, &["status", "--porcelain"]), status, "the user's index is left alone");
+    let listed = sh(&root, &["-c", "core.quotepath=off", "ls-tree", "-r", "--format=%(objectmode) %(path)", "refs/atrium/kinds/1"]);
+    let mut listed: Vec<&str> = listed.lines().collect();
+    listed.sort_unstable();
+    assert_eq!(
+        listed,
+        [
+            "100644 .gitignore",
+            "100644 app.ts",
+            "100644 both.ts",
+            "100644 lib/util.ts",
+            "100644 meant.ts",
+            "100644 to-file",
+            "100644 to-folder/now.ts",
+            "100644 é space.ts",
+            "100755 run.sh",
+            "120000 to-link",
+        ]
+    );
+    assert!(sh(&root, &["show", "refs/atrium/kinds/1:both.ts"]).contains("<<<<<<<"));
+}

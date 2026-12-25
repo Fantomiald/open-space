@@ -3,11 +3,12 @@
 //! user sees in git moves: the commits are made through a temporary index (a copy of theirs), never on a branch, and a
 //! restore only writes and removes files of the working tree; HEAD, the index, the branches and the stashes stay as they
 //! were. The untracked files git does not ignore are kept too, up to a size; the ignored ones are never touched. Git runs
-//! without the repository's hooks and without signing, and not at all in a repository whose config names a filter (clean
-//! / smudge commands run on add and checkout), nor in the user's home folder or one that holds Atrium's data folder.
+//! without any hook (those of the hooks folder and those a config names) and without signing, never inside a submodule
+//! (its config is its own), and not at all in a repository whose config names a filter (clean / smudge commands run on
+//! add and checkout), nor in the user's home folder or one that holds Atrium's data folder.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, FileTimes};
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
@@ -144,8 +145,34 @@ impl From<GitFailed> for Failure {
     }
 }
 
-/// git in `cwd`, without the repository's hooks, without signing, never waiting for a password.
+/// git in `cwd`, without any hook, without signing, never waiting for a password.
 async fn git(cwd: &Path, args: &[&str], env: &[(&str, &str)], input: &str) -> Result<String, GitFailed> {
+    let off = hooks_off(cwd, env).await?;
+    let env: Vec<(&str, &str)> = env.iter().copied().chain(off.iter().map(|(name, value)| (name.as_str(), value.as_str()))).collect();
+    spawn_git(cwd, args, &env, input).await
+}
+
+/// The variables that turn off each hook a config names: git 2.54 and later runs those whatever core.hooksPath says, and
+/// only a switch by their name stops them in every version. Through the environment, where a name may hold a "=".
+async fn hooks_off(cwd: &Path, env: &[(&str, &str)]) -> Result<Vec<(String, String)>, GitFailed> {
+    let named = match spawn_git(cwd, &["config", "-z", "--includes", "--name-only", "--get-regexp", r"^hook\..*\.(command|event)$"], env, "").await {
+        Ok(named) => named,
+        // none
+        Err(failed) if failed.code == Some(1) => return Ok(Vec::new()),
+        Err(failed) => return Err(failed),
+    };
+    let names: BTreeSet<&str> = listed(&named).filter_map(|key| key.rsplit_once('.')).map(|(hook, _)| hook).collect();
+    // after those the server was itself started with
+    let first = std::env::var("GIT_CONFIG_COUNT").ok().and_then(|count| count.parse::<usize>().ok()).unwrap_or(0);
+    let mut off = vec![("GIT_CONFIG_COUNT".to_owned(), (first + names.len()).to_string())];
+    for (at, hook) in (first..).zip(names) {
+        off.push((format!("GIT_CONFIG_KEY_{at}"), format!("{hook}.enabled")));
+        off.push((format!("GIT_CONFIG_VALUE_{at}"), "false".to_owned()));
+    }
+    Ok(off)
+}
+
+async fn spawn_git(cwd: &Path, args: &[&str], env: &[(&str, &str)], input: &str) -> Result<String, GitFailed> {
     let not_run = |said: String| GitFailed { code: None, said };
     let mut command = Command::new("git");
     command.args(["-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", NO_HOOKS, "-c", "commit.gpgSign=false"]).args(args).current_dir(cwd);
@@ -351,12 +378,19 @@ fn copy_index(from: &Path, to: &str) -> std::io::Result<()> {
     fs::File::options().write(true).open(to)?.set_times(FileTimes::new().set_accessed(info.accessed()?).set_modified(info.modified()?))
 }
 
-/// The bytes of the tracked files that differ from the index, as they are on disk.
-async fn modified_size(top: &Path, env: &[(&str, &str)]) -> Result<u64, Failure> {
+/// The tracked files that differ from the index, submodules left out: git would look inside them, running what their own
+/// config names.
+async fn modified_files(top: &Path, env: &[(&str, &str)]) -> Result<Vec<String>, Failure> {
     let _ = git(top, &["update-index", "-q", "--refresh"], env, "").await;
     let output = git(top, &["diff-files", "-z", "--name-only", "--ignore-submodules"], env, "").await?;
-    let files: HashSet<&str> = listed(&output).collect();
-    Ok(files.into_iter().filter_map(|file| fs::symlink_metadata(top.join(file)).ok()).filter(fs::Metadata::is_file).map(|info| info.len()).sum())
+    // one in conflict is listed twice
+    let files: BTreeSet<&str> = listed(&output).collect();
+    Ok(files.into_iter().map(str::to_owned).collect())
+}
+
+/// Their bytes, as they are on disk.
+fn size_of(top: &Path, files: &[String]) -> u64 {
+    files.iter().filter_map(|file| fs::symlink_metadata(top.join(file)).ok()).filter(fs::Metadata::is_file).map(|info| info.len()).sum()
 }
 
 /// The tracked files the user told git not to look at (skip-worktree, assume-unchanged): what is on disk may be theirs
@@ -378,10 +412,14 @@ async fn commit_working_tree(top: &Path, head: Option<&str>) -> Result<String, F
     {
         git(top, &["read-tree", head], &env, "").await?;
     }
-    if modified_size(top, &env).await? > TRACKED_TOTAL_LIMIT {
+    let modified = modified_files(top, &env).await?;
+    if size_of(top, &modified) > TRACKED_TOTAL_LIMIT {
         return Err(Failure::TooBig);
     }
-    git(top, &["add", "-u", "--", "."], &env, "").await?;
+    // not `add -u`, which asks each submodule whether it changed
+    if !modified.is_empty() {
+        git(top, &["update-index", "--add", "--remove", "--replace", "-z", "--stdin"], &env, &nul_ended(&modified)).await?;
+    }
     let (untracked, mut skipped) = untracked_files(top).await?;
     if !untracked.is_empty() {
         let list = format!("{index}.paths");
