@@ -9,27 +9,26 @@ use atrium_core::rules::session_names::display_name;
 use atrium_core::state::list::labels::{self, state_label};
 use atrium_core::state::list::list_groups::Need;
 use atrium_core::state::list::queue::{attention_kind, is_working};
+use atrium_core::state::list::session_line::{LineTone, SessionLine, session_line};
 use atrium_core::state::list::status::session_status;
 use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, DragPayload, El, Mods, PayloadDragOutcome, PayloadHover, Shadow, TextStyle, Tx, col, el, row, text};
-
-use rune_kit::headless;
 
 use super::lines::{Kind, Line, sections};
 use super::{Carried, agents_shown, face_of_run, file, fold, naming, open, open_run, part_key, send_sections, session};
 use crate::Atrium;
 use crate::icons;
+use crate::kit::shown::scrolling_name;
 use crate::kit::{digits, icon_button};
 use crate::screens::branches;
 use crate::screens::menus::context_menu;
 use crate::screens::rail::saved_tags;
 use crate::screens::sessions::naming::Named;
-use crate::screens::shared::marks::{cache_dot, can_set, fit_tags, machine_badge, machine_offline, provider_chip, pull_request_mark, session_pin, session_title, status_pin};
+use crate::screens::shared::marks::{cache_dot, can_set, machine_badge, machine_offline, machine_text, pull_request_mark, session_pin, session_title, status_pin, tag_dots};
+use crate::screens::window::session::last_there;
 use crate::theme::{Theme, sizes};
 
 pub const AGENTS_SHOWN: usize = 3;
-/// No tag of the list is wider (`shared/marks`).
-const TAG_MOST: f32 = 128.0;
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(20.0);
 const MINUTE: TextStyle = sizes::SMALL;
 /// What is beside the tile of a session starts there.
@@ -47,7 +46,7 @@ pub fn need_color(need: Need, theme: &Theme) -> Color {
 pub fn guess(line: &Line) -> f32 {
     match line.kind {
         Kind::Title { .. } => 42.0,
-        Kind::Row { .. } => 56.0,
+        Kind::Row { .. } => 57.0,
         Kind::Empty => 30.0,
     }
 }
@@ -56,22 +55,33 @@ fn edge(color: Color) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: true }
 }
 
-/// The parts of a line in sight that need to know how wide they are drawn: made with the view, the lines are not.
+/// The words of a line in sight that slide when they are too long, which takes their width: made with the view, the
+/// lines are not.
 pub struct Fitted {
     title: Option<El>,
-    tags: Option<El>,
-    /// what the tags leave empty of the room they are given, taken by what follows them
-    slack: f32,
-    branch: Option<El>,
+    /// what the session said last
+    said: Option<El>,
 }
 
-/// A title until it is fitted: the same elements.
-fn plain_title(key: &str, name: &str, font: TextStyle, color: Color) -> El {
-    row().key(format!("{key}-title")).w_fit().min_w(0.0).shrink_by(100.0).child(text(name.to_owned()).key(format!("{key}-title-words")).font(font).color(color).nowrap())
+/// Long words until they are fitted: the same elements.
+fn plain(key: String, words: &str, font: TextStyle, color: Color) -> El {
+    let inner = format!("{key}-words");
+    row().key(key).w_fit().min_w(0.0).shrink().child(text(words.to_owned()).key(inner).font(font).color(color).nowrap())
 }
 
-fn name_ink(idle: bool, lit: bool, theme: &Theme) -> Color {
-    if idle && !lit { theme.colors.text_secondary } else { theme.colors.text }
+/// As wide as its words, and no wider than its line.
+fn sliding(key: &str, words: &str, font: TextStyle, color: Color, lit: bool, cx: &Cx<Atrium>) -> El {
+    scrolling_name(key, words, font, color, lit, cx).w_fit().min_w(0.0)
+}
+
+fn name_ink(idle: bool, lit: bool, gone: bool, theme: &Theme) -> Color {
+    if gone {
+        theme.colors.text_muted
+    } else if idle && !lit {
+        theme.colors.text_secondary
+    } else {
+        theme.colors.text
+    }
 }
 
 fn active(app: &Atrium, id: &str) -> bool {
@@ -83,43 +93,39 @@ fn shown(app: &Atrium, id: &str) -> bool {
     app.state.desk.shown().iter().any(|shown| shown == id)
 }
 
-/// The tags drawn on the second line of a session or of a run.
-fn tags_of(app: &Atrium, session: &Session, run: Option<&str>) -> Vec<String> {
-    match run {
-        Some(run) => super::runs::run(app, run).and_then(|run| run.tags.clone()).unwrap_or_default(),
-        None => session.tags.clone().unwrap_or_default(),
+/// Its machine is out of reach.
+fn is_gone(app: &Atrium, session: &Session) -> bool {
+    session.machine.as_deref().and_then(|id| app.state.store.machine(id)).is_some_and(|machine| machine.listed.state == MachineState::Offline)
+}
+
+fn line_ink(tone: LineTone, theme: &Theme) -> Color {
+    match tone {
+        LineTone::Asks => theme.colors.permission,
+        LineTone::Error => theme.colors.error,
+        LineTone::Done => theme.colors.text_secondary,
+        LineTone::Quiet => theme.colors.text_muted,
     }
 }
 
 fn fitted(app: &Atrium, key: &str, session: &Session, run: Option<&str>, resting: bool, cx: &mut Cx<Atrium>) -> Fitted {
     let theme = &app.look.theme;
     let lit = app.sessions.pointed.as_deref() == Some(key);
-    let title = run.is_none().then(|| {
+    let gone = is_gone(app, session);
+    let title = format!("{key}-title");
+    let (title, line) = if let Some(run) = run {
+        let face = face_of_run(app, run, session);
+        let on = face.own.iter().any(|session| active(app, &session.id));
+        let ink = name_ink(face.status.is_none(), lit || on, false, theme);
+        (sliding(&title, &face.name, NAME, ink, lit, cx).role("group").label(face.name), Some(face.line))
+    } else {
         let idle = resting || session_status(session, app.state.store.seen()).is_none();
-        let font = if resting { sizes::BODY } else { NAME };
-        session_title(&format!("{key}-title"), session, font, name_ink(idle, lit || active(app, &session.id), theme), lit, cx)
-    });
-    let tags = tags_of(app, session, run);
-    let tags = (!resting && !tags.is_empty()).then(|| {
-        let (hidden, cut) = app.sessions.fits.get(key).cloned().unwrap_or_default();
-        let owner = key.to_owned();
-        fit_tags(&format!("{key}-tags"), &tags, hidden.min(tags.len().saturating_sub(1)), &cut, saved_tags(app), theme, cx, move |app: &mut Atrium, hidden, cut, _| {
-            app.sessions.fits.insert(owner.clone(), (hidden, cut));
-        })
-    });
-    let slack = if tags.is_some() { slack(app, key, tags_of(app, session, run).len(), cx) } else { 0.0 };
-    let branch = (!resting && run.is_none() && session.worktree.is_some()).then(|| branches::mark(app, &session.id, cx));
-    Fitted { title, tags, slack, branch }
-}
-
-fn slack(app: &Atrium, key: &str, count: usize, cx: &Cx<Atrium>) -> f32 {
-    let width = |name: &str| cx.layout_size(&format!("{key}-tags{name}")).map(|size| size[0]);
-    let hidden = app.sessions.fits.get(key).map_or(0, |(hidden, _)| *hidden);
-    let shown = count.saturating_sub(hidden);
-    let chips = (0..shown).map(|at| width(&format!("-measure-{at}")).map(|width| width.min(TAG_MOST) + 4.0));
-    let more = (hidden > 0).then(|| width("-measure-more").map(|width| width + 4.0));
-    let used: Option<f32> = chips.chain(more).sum();
-    width("").zip(used).map_or(0.0, |(room, used)| (room - used + 4.0).max(0.0))
+        let ink = name_ink(idle, lit || active(app, &session.id), gone, theme);
+        let title = session_title(&title, session, if resting { sizes::BODY } else { NAME }, ink, lit, cx);
+        // beside its machine, which gives way first
+        (if resting { title } else { title.shrink_by(1.0) }, (!resting && !gone).then(|| session_line(session, app.state.store.seen())))
+    };
+    let said = line.filter(|line| !line.code).map(|line| sliding(&format!("{key}-says-text"), &line.text, sizes::SMALL, line_ink(line.tone, theme), lit, cx));
+    Fitted { title: Some(title), said }
 }
 
 /// For every line that may be built: Rune builds two views' worth on both sides of what is in sight. A line in the tree
@@ -154,9 +160,9 @@ fn ringed(area: El, app: &Atrium, key: &str, part: usize, inset: f32) -> El {
     if here { area.box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 2.0, color: app.look.theme.colors.focus, inset: inset > 0.0 }) } else { area }
 }
 
-/// Out of reach, without since when: the time of a zone takes a library the window does not have yet.
-fn away(machine: &Machine) -> Option<String> {
-    (machine.state == MachineState::Offline).then(String::new)
+/// Since when a machine is out of reach.
+fn away(app: &Atrium) -> impl Fn(&Machine) -> Option<String> {
+    |machine| last_there(machine, app.sessions.now as i64, app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()))
 }
 
 fn age(app: &Atrium, session: &Session) -> String {
@@ -358,39 +364,57 @@ fn alive(area: El, key: &str, id: &str, press: impl Fn(&mut Atrium, bool, &mut T
     })
 }
 
-struct Words {
-    first: El,
-    second: Option<El>,
-}
-
 /// The tile, then two lines at its right.
-fn item(tile: El, words: Words, offline: Option<El>) -> El {
-    let body = col().grow(1.0).min_w(0.0).gap(3.0).child(words.first).children(words.second).children(offline);
+fn item(tile: El, first: El, second: El) -> El {
+    let body = col().grow(1.0).min_w(0.0).gap(3.0).child(first).child(second);
     row().w_full().min_h(50.0).px(8.0).py(7.0).gap(10.0).items_center().child(tile).child(body)
 }
 
 fn first_line(name: El, marks: impl IntoIterator<Item = El>, time: El, after: Option<El>) -> El {
-    row().w_full().h(20.0).gap(6.0).items_center().child(name).child(el().grow(1.0).min_w(0.0)).children(marks).child(time).children(after)
+    row().w_full().h(20.0).gap(6.0).items_center().clip_x().child(name).child(el().grow(1.0).min_w(0.0)).children(marks).child(time).children(after)
 }
 
-/// Beside the tags, whose room is all of the line.
-fn beside(part: El, fitted: Option<&Fitted>) -> El {
-    match fitted.map(|fitted| fitted.slack) {
-        Some(slack) if slack > 0.0 => part.transform_matrix([1.0, 0.0, 0.0, 1.0, -slack, 0.0]),
-        _ => part,
+/// What comes before the words of a line: who asks in a pipeline, and what for.
+fn leads(line: &SessionLine, who: Option<&str>) -> (Option<String>, Option<String>) {
+    let mut lead = line.lead.clone();
+    if who.is_some() {
+        lead = lead.map(|lead| {
+            let mut letters = lead.chars();
+            letters.next().into_iter().flat_map(char::to_lowercase).chain(letters).collect()
+        });
     }
+    (who.map(|who| format!("{who}:")), lead)
 }
 
-fn meta(parts: Vec<El>) -> Option<El> {
-    (!parts.is_empty()).then(|| row().w_full().min_w(0.0).h(18.0).gap(6.0).items_center().clip_x().children(parts))
+/// The line under a title: what the session asks, else what it said last.
+fn says(key: &str, line: &SessionLine, who: Option<&str>, fitted: Option<&Fitted>, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let part = |name: &str| format!("{key}-says-{name}");
+    let ink = line_ink(line.tone, theme);
+    let small = |name: &str, words: String, color: Color| text(words).key(part(name)).font(sizes::SMALL).color(color).nowrap();
+    let (who, lead) = leads(line, who);
+    let words = if line.code {
+        text(line.text.clone()).key(part("text")).font(TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR).mono()).color(c.text).truncate().shrink().min_w(0.0)
+    } else {
+        fitted.and_then(|fitted| fitted.said.clone()).unwrap_or_else(|| plain(part("text"), &line.text, sizes::SMALL, ink))
+    };
+    row()
+        .key(format!("{key}-says"))
+        .w_full()
+        .h(19.0)
+        .gap(5.0)
+        .items_center()
+        .clip_x()
+        .children(who.map(|who| small("lead", who, ink)))
+        .children(lead.map(|lead| small("asked", lead, ink)))
+        .child(words)
+        .children(line.more.map(|more| small("more", format!("+{more}"), c.text_muted)))
 }
 
-fn tags_drawn(key: &str, tags: &[String], fitted: Option<&Fitted>) -> Option<El> {
-    if tags.is_empty() {
-        return None;
-    }
-    let drawn = fitted.and_then(|fitted| fitted.tags.clone());
-    Some(drawn.unwrap_or_else(|| col().key(format!("{key}-tags")).w_full().child(row().key(format!("{key}-tags-row")).h(sizes::HEIGHT_TAG))))
+/// The same line for who hears the list.
+fn heard(line: &SessionLine, who: Option<&str>) -> String {
+    let (who, lead) = leads(line, who);
+    [who, lead, Some(line.text.clone()), line.more.map(|more| format!("+{more}"))].into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
 fn session_row(app: &Atrium, line: &Line, session: &Session, pinned: bool, fitted: Option<&Fitted>) -> (bool, El) {
@@ -404,82 +428,54 @@ fn session_row(app: &Atrium, line: &Line, session: &Session, pinned: bool, fitte
     let state = state_label(session, attention_kind(session, seen));
     let words = &t().session.list;
     let since = age(app, session);
-    let gone = session.machine.as_deref().and_then(|id| store.machine(id)).is_some_and(|machine| machine.listed.state == MachineState::Offline);
-    let dim = |part: El| if gone { part.opacity(0.5) } else { part };
+    let gone = is_gone(app, session);
     let title = fitted.and_then(|fitted| fitted.title.clone());
-    let title = title.unwrap_or_else(|| plain_title(key, name, NAME, c.text_secondary));
-    let marks = provider_chip(&format!("{key}-provider"), session, store.preferences(), theme).into_iter().chain(pin(pinned, theme));
-    let cache = cache_dot(&format!("{key}-cache"), session, app.sessions.now, store.preferences(), theme);
-    let first = dim(first_line(title, marks, time(app, since.clone()), cache));
-
-    let tags = tags_of(app, session, None);
-    let mut second = vec![];
-    second.extend(machine_badge(&format!("{key}-machine"), session, store, false, theme, away));
-    second.extend(tags_drawn(key, &tags, fitted));
-    if let Some(tag) = session.suggested_tag.as_ref().filter(|tag| tags.is_empty() && !tag.is_empty()) {
-        let icon = icons::sized(icons::sparkles(), sizes::ICON_XS).color(c.compact);
-        let words = text(tag.clone()).font(sizes::CAPTION).color(c.text_muted).nowrap();
-        let chip = row().h(sizes::HEIGHT_TAG).px(6.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).border(1.0, c.tint_4).border_dash(3.0, 3.0);
-        second.push(chip.help(t().session.detail.suggested_title).child(icon).child(words));
-    }
-    second.extend(fitted.and_then(|fitted| fitted.branch.clone()).map(|mark| beside(mark, fitted)));
+    let title = title.unwrap_or_else(|| plain(format!("{key}-title"), name, NAME, c.text_secondary));
+    let mut marks: Vec<El> = pin(pinned, theme).into_iter().collect();
+    // it gives way before the title
+    marks.extend(machine_badge(&format!("{key}-machine"), session, store, false, theme, away(app)).map(|badge| badge.min_w(16.0).max_w(80.0).shrink_by(4.0).clip_x()));
     let links = session.pull_requests.as_deref().unwrap_or_default();
-    second.extend(pull_request_mark(&format!("{key}-pr"), links, false, theme).map(|mark| beside(mark, fitted)));
+    if session.worktree.is_some() && links.is_empty() {
+        marks.push(branches::mark(app, &session.id));
+    }
+    marks.extend(pull_request_mark(&format!("{key}-pr"), links, false, theme));
     let agents = &session.subagents;
     if !agents_shown(app) && !agents.is_empty() {
         let count = digits(text(format!("+{}", agents.len())).font(TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD))).color(c.text_muted);
-        second.push(beside(count.help((words.subagents)(agents.len() as f64)), fitted));
+        marks.push(count.help((words.subagents)(agents.len() as f64)));
     }
-    let second = meta(second);
-    let two = second.is_some();
-    let tile = dim(session_pin(&format!("{key}-pin"), session, seen, false, Some(state), true, theme));
-    let offline = machine_offline(&format!("{key}-offline"), session, store, theme, away);
-    let item = item(tile, Words { first, second }, offline);
-
-    let mut below = vec![];
-    if let Some(answers) = answers(app, line, session, two) {
-        below.push(answers);
-    }
-    if agents_shown(app) && !agents.is_empty() {
-        let near = two || !below.is_empty();
-        below.push(agents_drawn(app, line, session, near));
-    }
+    let tags = session.tags.as_deref().unwrap_or_default();
+    marks.extend(tag_dots(&format!("{key}-dots"), tags, session.suggested_tag.as_deref(), saved_tags(app), theme));
+    let cache = cache_dot(&format!("{key}-cache"), session, app.sessions.now, store.preferences(), theme);
+    let first = first_line(title, marks, time(app, since.clone()), cache);
+    let line_said = session_line(session, seen);
+    let (second, second_said) = match machine_offline(&format!("{key}-offline"), session, store, theme, away(app)) {
+        Some(offline) => (offline.h(19.0).items_center(), session.machine.as_deref().and_then(|id| store.machine(id)).map(|machine| machine_text(&machine.listed, away(app)))),
+        None => (says(key, &line_said, None, fitted, theme), Some(heard(&line_said, None))),
+    };
+    let tile = session_pin(&format!("{key}-pin"), session, seen, false, Some(state), true, theme);
+    let item = item(if gone { tile.opacity(0.5) } else { tile }, first, second);
+    let below = (agents_shown(app) && !agents.is_empty()).then(|| agents_drawn(app, line, session));
     let card = ringed(ground(col().w_full().radius(sizes::RADIUS_MD).child(item).children(below), app, key, active(app, &session.id)), app, key, 0, 2.0);
     let id = session.id.clone();
     let area = alive(col().px(8.0).child(card), key, &session.id, move |app, alone, tx| super::pressed(app, &id, alone, tx));
     let area = if session.trigger.is_none() { carried(area, app, key, Carried::Session(session.id.clone())) } else { area };
     let other = if name == session.name { "" } else { &session.name };
     let label = [name, other, state].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ");
-    let mut said = tags;
+    let mut said = tags.to_vec();
+    said.extend(session.suggested_tag.as_ref().filter(|tag| tags.is_empty() && !tag.is_empty()).map(|tag| format!("{tag} ?")));
     said.extend(pinned.then(|| words.pinned.to_owned()));
+    said.extend(second_said);
     said.push(since);
     (true, area.label(label).description(said.join(", ")).checked(shown(app, &session.id)).focus_selected(false))
 }
 
-/// The one question a session asks, answered from its line.
-fn answers(app: &Atrium, line: &Line, session: &Session, two: bool) -> Option<El> {
-    let (prompt, question) = super::quick_question(session)?;
-    let c = &app.look.theme.colors;
-    let mut choices = row().key(format!("{}-answers", line.key)).w_full().gap(4.0).scroll_x();
-    for (at, option) in question.options.iter().enumerate() {
-        let (id, request, label) = (session.id.clone(), prompt.request_id.clone(), option.label.clone());
-        let key = part_key(&line.key, at + 1);
-        let name = text(option.label.clone()).font(sizes::LABEL).color(c.text_secondary).group_color(c.text).truncate().shrink().min_w(0.0);
-        let button = row().key(key).w_fit().max_w(160.0).h(22.0).px(8.0).items_center().radius(sizes::RADIUS_SM).fill(c.tint_1).hover_fill(c.tint_2).hover_group();
-        let button = button.box_shadow(edge(c.tint_2)).cursor(Cursor::Pointer).help(option.label.clone()).child(name);
-        let press = move |app: &mut Atrium, tx: &mut Tx| super::answer(app, &id, &request, &label, tx);
-        let button = headless::Button::new(button).label(option.label.clone()).on_press(press).build().focusable(false);
-        choices = choices.child(ringed(button, app, &line.key, at + 1, 2.0));
-    }
-    Some(col().w_full().pl(BESIDE).pr(8.0).pb(8.0).mt(if two { -2.0 } else { -4.0 }).child(choices))
-}
-
-fn agents_drawn(app: &Atrium, line: &Line, session: &Session, near: bool) -> El {
+fn agents_drawn(app: &Atrium, line: &Line, session: &Session) -> El {
     let c = &app.look.theme.colors;
     let words = &t().session.list;
     let agents = &session.subagents;
     let all = app.sessions.unfolded.contains(&session.id);
-    let mut lines = col().key(format!("{}-agents", line.key)).w_full().pl(BESIDE).pr(8.0).pb(6.0).mt(if near { -2.0 } else { -8.0 });
+    let mut lines = col().key(format!("{}-agents", line.key)).w_full().pl(BESIDE).pr(8.0).pb(6.0).mt(-8.0);
     for agent in agents.iter().take(if all { agents.len() } else { AGENTS_SHOWN }) {
         let task = agent.task.as_deref().filter(|task| !task.is_empty() && *task != agent.name);
         let font = if task.is_some() { TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD) } else { sizes::LABEL };
@@ -490,13 +486,12 @@ fn agents_drawn(app: &Atrium, line: &Line, session: &Session, near: bool) -> El 
         lines = lines.child(row().w_full().h(21.6).gap(6.0).items_center().child(dot).child(name).children(task));
     }
     if agents.len() > AGENTS_SHOWN {
-        let part = super::quick_question(session).map_or(0, |(_, question)| question.options.len()) + 1;
         let said = if all { words.agents_less.to_owned() } else { (words.agents_more)((agents.len() - AGENTS_SHOWN) as f64) };
         let id = session.id.clone();
-        let more = row().key(part_key(&line.key, part)).w_fit().h(21.6).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).role("button").label(said.clone());
+        let more = row().key(part_key(&line.key, 1)).w_fit().h(21.6).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).role("button").label(said.clone());
         let more = more.expanded(all).hover_group().child(text(said).font(sizes::LABEL).color(c.text_muted).group_color(c.text));
         let more = more.on_press(move |app: &mut Atrium, _: &mut Tx| super::unfold(app, &id)).focusable(false);
-        lines = lines.child(ringed(more, app, &line.key, part, 0.0));
+        lines = lines.child(ringed(more, app, &line.key, 1, 0.0));
     }
     lines
 }
@@ -506,18 +501,20 @@ fn run_row(app: &Atrium, line: &Line, run: &str, front: &Session, pinned: bool, 
     let (c, key) = (&theme.colors, line.key.as_str());
     let face = face_of_run(app, run, front);
     let on = face.own.iter().any(|session| active(app, &session.id));
-    let lit = on || app.sessions.pointed.as_deref() == Some(key);
-    let name = text(face.name.clone()).font(NAME).color(name_ink(face.status.is_none(), lit, theme)).truncate().shrink().min_w(0.0);
+    let name = fitted.and_then(|fitted| fitted.title.clone()).unwrap_or_else(|| plain(format!("{key}-title"), &face.name, NAME, c.text_secondary));
     let since = age(app, front);
     let goes = !face.ready.is_empty();
-    // the button that gives the go takes the place of the time
+    // the button that gives the go takes the place of the time and of the dots
     let going = goes && (app.sessions.pointed.as_deref() == Some(key) || app.sessions.keys && app.sessions.focused && app.sessions.cursor.as_deref() == Some(key));
-    let time = time(app, since.clone());
-    let first = first_line(name, pin(pinned, theme), if going { time.opacity(0.0) } else { time }, None).help(face.last.clone());
-    let mut second: Vec<El> = tags_drawn(key, &face.tags, fitted).into_iter().collect();
-    second.extend(pull_request_mark(&format!("{key}-pr"), &face.pull_requests, false, theme).map(|mark| beside(mark, fitted)));
+    let hidden = |part: El| if going { part.opacity(0.0) } else { part };
+    let mut marks: Vec<El> = pin(pinned, theme).into_iter().collect();
+    marks.extend(pull_request_mark(&format!("{key}-pr"), &face.pull_requests, false, theme));
+    marks.extend(tag_dots(&format!("{key}-dots"), &face.tags, None, saved_tags(app), theme).map(hidden));
+    let first = first_line(name, marks, hidden(time(app, since.clone())), None);
+    let second = says(key, &face.line, face.who.as_deref(), fitted, theme);
     let tile = status_pin(&format!("{key}-pin"), face.status, false, Some(&face.state), true, theme);
-    let mut card = ground(row().w_full().items_center().radius(sizes::RADIUS_MD).child(item(tile, Words { first, second: meta(second) }, None)), app, key, on);
+    let item = item(tile, first, if going { second.pr(36.0) } else { second });
+    let mut card = ground(row().w_full().items_center().radius(sizes::RADIUS_MD).child(item), app, key, on);
     if goes {
         let (run, ready) = (run.to_owned(), face.ready.clone());
         let go = icon_button(part_key(key, 1), face.go.clone(), icons::play().color(c.permission))
@@ -536,7 +533,7 @@ fn run_row(app: &Atrium, line: &Line, run: &str, front: &Session, pinned: bool, 
     let area = if front.trigger.is_none() { carried(area, app, key, Carried::Session(front.id.clone())) } else { area };
     let mut said = face.tags.clone();
     said.extend(pinned.then(|| t().session.list.pinned.to_owned()));
-    said.extend([face.last.clone(), since]);
+    said.extend([heard(&face.line, face.who.as_deref()), since]);
     let open = face.own.iter().any(|session| shown(app, &session.id));
     (true, area.label(format!("{}, {}", face.name, face.state)).description(said.join(", ")).checked(open).focus_selected(false))
 }
@@ -552,9 +549,11 @@ pub fn resting(app: &Atrium, at: usize, fitted: &HashMap<String, Fitted>) -> El 
     }
     let name = display_name(&session.name, session.title.as_deref());
     let title = fitted.get(key).and_then(|fitted| fitted.title.clone());
-    let title = title.unwrap_or_else(|| plain_title(key, name, sizes::BODY, theme.colors.text_secondary));
+    let title = title.unwrap_or_else(|| plain(format!("{key}-title"), name, sizes::BODY, theme.colors.text_secondary));
     let since = age(app, session);
-    let badge = machine_badge(&format!("{key}-machine"), session, store, false, theme, away);
+    // the machine gives way long before the title, down to the start of its name
+    let title = title.shrink_by(1.0);
+    let badge = machine_badge(&format!("{key}-machine"), session, store, false, theme, away(app)).map(|badge| badge.shrink_by(100.0));
     let item = row().w_full().h(32.0).px(8.0).gap(10.0).items_center().radius(sizes::RADIUS_MD);
     let item = item.child(title).children(badge).child(el().grow(1.0).min_w(0.0)).child(time(app, since.clone()));
     let item = ringed(ground(item, app, key, active(app, key)), app, key, 0, 2.0);

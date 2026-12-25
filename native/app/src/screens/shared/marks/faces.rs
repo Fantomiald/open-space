@@ -1,9 +1,6 @@
 //! Faces, titles, state marks, tags and search snippets.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
-use atrium_core::protocol::{LibraryAgent, Preferences, SavedTag, Session, TeamMember};
+use atrium_core::protocol::{LibraryAgent, SavedTag, Session, TeamMember};
 use atrium_core::rules::js;
 use atrium_core::rules::tags::room_tags;
 use atrium_core::state::list::labels::state_label;
@@ -11,7 +8,7 @@ use atrium_core::state::list::queue::{Seen, attention_kind, display_name};
 use atrium_core::state::list::status::{Status, session_status};
 use atrium_core::state::teams::agents::mark_kind;
 use atrium_core::words::t;
-use rune::{Color, Cx, El, LoopSpec, Shadow, Span, TextStyle, Tx, col, el, rich, row, text};
+use rune::{Color, Cx, El, LoopSpec, Shadow, Span, TextStyle, el, rich, row, text};
 
 use crate::icons;
 use crate::icons::marks::{MarkSize, agent_mark};
@@ -146,55 +143,8 @@ pub fn session_title<S>(key: &str, session: &Session, font: TextStyle, color: Co
     scrolling_name(key, name, font, color, lit, cx).w_fit().min_w(0.0).shrink_by(100.0).role("group").label(name).help(name)
 }
 
-fn provider_color(cli: &str, theme: &Theme) -> Color {
-    let c = &theme.colors;
-    match cli {
-        "codex" => c.codex,
-        "gemini" => c.gemini,
-        "kimi" => c.kimi,
-        "opencode" => c.opencode,
-        _ => c.custom_agent,
-    }
-}
-
-/// The agent a session runs on instead of Claude: a tag whose dot alone has the agent's colour.
-pub fn provider_chip(key: &str, session: &Session, preferences: Option<&Preferences>, theme: &Theme) -> Option<El> {
-    let cli = session.provider.as_deref()?;
-    let name = atrium_core::state::teams::agents::agent_name(cli, preferences);
-    let c = &theme.colors;
-    let dot = el().size(6.0, 6.0).radius(3.0).fill(provider_color(cli, theme));
-    let words = text(name.clone()).key(format!("{key}-name")).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_secondary).truncate().shrink().min_w(0.0);
-    Some(
-        row()
-            .key(key.to_owned())
-            .w_fit()
-            .min_w(36.0)
-            .max_w(144.0)
-            .h(sizes::HEIGHT_TAG)
-            .px(7.0)
-            .gap(9.0)
-            .items_center()
-            .radius(sizes::RADIUS_SM)
-            .border(1.0, c.tint_2)
-            .shrink_by(100_000.0)
-            .role("img")
-            .label(name.clone())
-            .help(name)
-            .child(dot)
-            .child(words),
-    )
-}
-
-/// No tag of a list is wider: a longer one is cut, its whole name on hover.
-const WIDEST: f32 = 128.0;
-
 fn chip(key: &str) -> El {
     row().key(key.to_owned()).w_fit().h(sizes::HEIGHT_TAG).px(7.0).gap(5.0).items_center().radius(sizes::RADIUS_SM)
-}
-
-/// Laid out to know its size, never seen, heard nor clicked.
-fn measured(chip: El) -> El {
-    chip.absolute(0.0, 0.0).opacity(0.0).a11y_hidden().inert()
 }
 
 /// One tag, with the stable colour of its name on its dot.
@@ -228,77 +178,23 @@ pub fn tag_chips(key: &str, tags: &[String], short: bool, saved: &[SavedTag], th
     line
 }
 
-fn estimated_tag(tag: &str) -> f32 {
-    js::len(tag) as f32 * 6.0 + 25.0
-}
+/// No more dots than this on a row of the list.
+const DOTS_SHOWN: usize = 4;
 
-/// How many tags do not fit on one line of `room`, "+N" taking its own room once there is one: the first always shows,
-/// and is cut when it is alone and still too long.
-fn hidden_in(widths: &[f32], more: f32, room: f32) -> usize {
-    let hidden = |room: f32| {
-        let mut used = -4.0;
-        let fits = widths.iter().take_while(|width| {
-            used += width.min(WIDEST) + 4.0;
-            used <= room
-        });
-        widths.len().saturating_sub(fits.count().max(1))
+/// The tags of a row of the list, a dot each, all their names on hover; the one suggested, when there is none, is a ring.
+pub fn tag_dots(key: &str, tags: &[String], suggested: Option<&str>, saved: &[SavedTag], theme: &Theme) -> Option<El> {
+    let (hues, said) = if tags.is_empty() {
+        let tag = suggested.filter(|tag| !tag.is_empty())?;
+        (session_hues(&[tag], saved), format!("{tag} ?"))
+    } else {
+        (session_hues(tags, saved), tags.join(", "))
     };
-    match hidden(room) {
-        0 => 0,
-        _ => hidden(room - more - 4.0),
-    }
-}
-
-/// Tags that fit whole on one line, then "+N". The screen keeps `hidden` and `cut_short`; `measure` receives their next values.
-#[allow(clippy::too_many_arguments)]
-pub fn fit_tags<S: 'static>(
-    key: &str,
-    tags: &[String],
-    hidden: usize,
-    cut_short: &[String],
-    saved: &[SavedTag],
-    theme: &Theme,
-    cx: &Cx<S>,
-    measure: impl Fn(&mut S, usize, Vec<String>, &mut Tx) + 'static,
-) -> El {
-    let hues = session_hues(tags, saved);
-    let widths: Vec<f32> = tags.iter().enumerate().map(|(at, tag)| cx.layout_size(&format!("{key}-measure-{at}")).map_or_else(|| estimated_tag(tag), |size| size[0])).collect();
-    let more_width = cx.layout_size(&format!("{key}-measure-more")).map_or(32.0, |size| size[0]);
-    let shown = tags.len().saturating_sub(hidden);
-    let mut line = row().key(format!("{key}-row")).w_full().min_w(0.0).gap(4.0).items_center().clip_x();
-    for (at, tag) in tags.iter().take(shown).enumerate() {
-        let mut chip = tag_chip(&format!("{key}-{at}"), tag, hues[at], theme).max_w(WIDEST);
-        if at == 0 {
-            chip = chip.shrink().min_w(0.0);
-        }
-        if cut_short.iter().any(|cut| cut == tag) {
-            chip = chip.help(tag.clone());
-        }
-        line = line.child(chip);
-    }
-    if hidden > 0 {
-        line = line.child(more_chip(&format!("{key}-more"), hidden, tags[shown..].join(", "), true, theme));
-    }
-    let mut root = col().key(key.to_owned()).w_full().min_w(0.0).shrink().role("group").label(tags.join(", ")).child(line);
-    for (at, tag) in tags.iter().enumerate() {
-        root = root.child(measured(tag_chip(&format!("{key}-measure-{at}"), tag, hues[at], theme)));
-    }
-    root = root.child(measured(more_chip(&format!("{key}-measure-more"), hidden.max(1), String::new(), true, theme)));
-    let last = Rc::new(RefCell::new((hidden, cut_short.to_vec())));
-    let previous = last.clone();
-    let tags = tags.to_vec();
-    root.on_layout_tx(move |state, rect, tx| {
-        let hidden = hidden_in(&widths, more_width, rect[2]);
-        let shown = tags.len() - hidden;
-        let alone = rect[2] - if hidden > 0 { more_width + 4.0 } else { 0.0 };
-        let is_cut = |width: f32| width > WIDEST + 0.5 || shown == 1 && width > alone + 0.5;
-        let cut: Vec<String> = tags.iter().zip(&widths).take(shown).filter(|(_, width)| is_cut(**width)).map(|(tag, _)| tag.clone()).collect();
-        let mut previous = previous.borrow_mut();
-        if *previous != (hidden, cut.clone()) {
-            *previous = (hidden, cut.clone());
-            measure(state, hidden, cut, tx);
-        }
-    })
+    let dot = |(at, hue): (usize, usize)| {
+        let (dot, color) = (el().key(format!("{key}-{at}")).size(7.0, 7.0).radius(3.5), theme.tag_dot(hue));
+        if tags.is_empty() { dot.border(1.5, color) } else { dot.fill(color) }
+    };
+    let dots = hues.into_iter().take(DOTS_SHOWN).enumerate().map(dot);
+    Some(row().key(key.to_owned()).h(20.0).gap(3.0).items_center().role("img").label(said.clone()).help(said).children(dots))
 }
 
 /// A snippet of found text with the UTF-16 range marked, as JavaScript slices it.

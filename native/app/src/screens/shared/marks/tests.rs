@@ -1,7 +1,7 @@
 use atrium_core::help::format;
 use atrium_core::protocol::{
-    AddedAgent, CacheCostStyle, CacheTtlChoice, ChecksState, LibraryAgent, Machine, MachineState, Preferences, PullRequestLink, PullRequestState, Quota, QuotaWindow, Session,
-    SessionState, TeamMember,
+    CacheCostStyle, CacheTtlChoice, ChecksState, LibraryAgent, Machine, MachineState, Preferences, PullRequestLink, PullRequestState, Quota, QuotaWindow, Session, SessionState,
+    TeamMember,
 };
 use atrium_core::state::State;
 use atrium_core::state::list::labels;
@@ -24,8 +24,6 @@ pub struct Desk {
     pub session: Session,
     pub state: State,
     pub preferences: Option<Preferences>,
-    pub hidden: usize,
-    pub cut_short: Vec<String>,
     pub lit: bool,
     pub edit: TextEdit,
     pub now: f64,
@@ -139,19 +137,8 @@ fn faces(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let theme = &desk.theme;
     let session = &desk.session;
     let seen = Seen::new();
-    let long = "a-very-long-agent-name-that-must-be-cut".to_owned();
-    let preferences = Preferences { agents: Some(vec![AddedAgent { id: "acp-long".into(), name: long, command: None, on: true, model: String::new() }]), ..Preferences::default() };
-    let mut provider_session = session.clone();
-    provider_session.provider = Some("acp-long".into());
     let tags = vec!["a-very-long-tag-that-must-be-cut".to_owned(), "PDF".into(), "Urgent".into(), "Review".into()];
     let title = session_title("title", session, sizes::STRONG, theme.colors.text, desk.lit, cx);
-    let fitted = fit_tags("fit", &tags, desk.hidden, &desk.cut_short, &[], theme, cx, |desk: &mut Desk, hidden, cut, tx| {
-        if (desk.hidden, &desk.cut_short) != (hidden, &cut) {
-            desk.hidden = hidden;
-            desk.cut_short = cut;
-            tx.instant();
-        }
-    });
     col()
         .key("faces")
         .w_full()
@@ -165,9 +152,10 @@ fn faces(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .child(status_pin("resting", None, true, None, false, theme))
         .child(session_pin("session-pin", session, &seen, false, None, true, theme))
         .child(row().key("title-row").w(220.0).child(title))
-        .children(provider_chip("provider", &provider_session, Some(&preferences), theme))
         .child(tag_chips("tags", &tags, true, &[], theme))
-        .child(row().key("fit-row").w(220.0).child(fitted))
+        .children(tag_dots("dots", &["one".to_owned(), "two".into(), "three".into(), "four".into(), "five".into()], Some("other"), &[], theme))
+        .children(tag_dots("suggested", &[], Some("maybe"), &[], theme))
+        .children(tag_dots("none", &[], Some(""), &[], theme))
         .child(snippet("snippet", "A😀foundZ", 3, 5, sizes::BODY, theme.colors.text, theme))
 }
 
@@ -235,18 +223,6 @@ fn status_marks_say_working_waiting_and_resting() {
 }
 
 #[test]
-fn a_provider_chip_uses_the_custom_name_and_gives_way_at_220_points() {
-    let bench = Bench::sized(Desk { session: session(), ..Desk::default() }, (220.0, 800.0), faces);
-    let name = "a-very-long-agent-name-that-must-be-cut";
-    bench.heard("image", name);
-    let [_, _, width, _] = bench.element("provider").rect;
-    assert!((36.0..=144.0).contains(&width), "{width}");
-    let mut claude = session();
-    claude.provider = None;
-    assert!(provider_chip("none", &claude, None, &Theme::default()).is_none());
-}
-
-#[test]
 fn a_session_title_falls_back_to_its_name_and_stays_in_its_row() {
     let bench = Bench::sized(Desk { session: session(), ..Desk::default() }, (220.0, 800.0), faces);
     assert!(bench.named("A session title"));
@@ -258,18 +234,21 @@ fn a_session_title_falls_back_to_its_name_and_stays_in_its_row() {
 }
 
 #[test]
-fn short_and_fitted_tags_keep_their_names_and_cut_at_220_points() {
+fn short_tags_say_how_many_are_left_out() {
     let bench = Bench::sized(Desk { session: session(), ..Desk::default() }, (220.0, 800.0), faces);
     assert!(bench.find("tags-more").is_some(), "short tags show +2");
     assert!(bench.named("Urgent, Review"));
-    let widths: Vec<f32> = (0..4).map(|at| bench.element(&format!("fit-measure-{at}")).rect[2]).collect();
-    assert_eq!(bench.rt.state.hidden, 2, "only the first long tag and PDF fit at 220 points: {widths:?}, more {:?}", bench.element("fit-measure-more").rect);
-    assert_eq!(bench.rt.state.cut_short, ["a-very-long-tag-that-must-be-cut"]);
-    assert!(bench.find("fit-1").is_some(), "PDF stays whole");
-    assert!(bench.find("fit-2").is_none(), "Urgent is in +2");
-    assert!(bench.find("fit-more").is_some());
-    assert!(bench.element("fit").rect[2] <= 220.0);
-    assert!(bench.named("a-very-long-tag-that-must-be-cut"));
+}
+
+#[test]
+fn tags_are_four_dots_at_most_and_a_suggested_one_a_ring() {
+    let bench = Bench::sized(Desk { session: session(), ..Desk::default() }, (220.0, 800.0), faces);
+    bench.heard("image", "one, two, three, four, five");
+    bench.heard("image", "maybe ?");
+    assert!(bench.find("dots-3").is_some() && bench.find("dots-4").is_none());
+    assert!(bench.find("none").is_none(), "no tag and none suggested");
+    let (full, ring) = (bench.element("dots-0"), bench.element("suggested-0"));
+    assert!(full.fill.a > 0.9 && full.rect[2] == 7.0 && ring.fill.a < 0.1 && ring.border_color.is_some());
 }
 
 #[test]
@@ -289,58 +268,6 @@ fn a_long_snippet_runs_on_as_one_paragraph() {
     let [_, _, width, height] = bench.element("snippet").rect;
     // twelve times "before" beside twelve times "after" would be two narrow columns, twice as tall
     assert!(width <= 220.0 && height <= 8.0 * 20.0, "{width} x {height}");
-}
-
-fn tags_in(room: f32) -> Bench {
-    fn page(desk: &Desk, cx: &mut Cx<Desk>) -> El {
-        let tags = ["a-very-long-tag-that-must-be-cut".to_owned(), "PDF".into(), "Urgent".into()];
-        let fitted = fit_tags("fit", &tags, desk.hidden, &desk.cut_short, &[], &desk.theme, cx, |desk: &mut Desk, hidden, cut, tx| {
-            (desk.hidden, desk.cut_short) = (hidden, cut);
-            tx.instant();
-        });
-        col().items_start().child(row().w(desk.now as f32).child(fitted))
-    }
-    Bench::of(Desk { now: f64::from(room), ..Desk::default() }, page)
-}
-
-#[test]
-fn a_provider_gives_way_before_the_title_and_neither_when_there_is_room() {
-    fn page(desk: &Desk, cx: &mut Cx<Desk>) -> El {
-        let session = Session { title: Some("Router work, part 1".into()), provider: Some("codex".into()), ..session() };
-        let title = session_title("title", &session, sizes::STRONG, desk.theme.colors.text, false, cx);
-        let line = row().w(desk.now as f32).gap(6.0).child(title).children(provider_chip("provider", &session, None, &desk.theme));
-        col().items_start().child(line)
-    }
-    let widths = |room: f64| {
-        let bench = Bench::of(Desk { now: room, ..Desk::default() }, page);
-        (bench.element("title").rect[2], bench.element("provider").rect[2])
-    };
-    let (title, provider) = widths(400.0);
-    assert!(title < 140.0 && provider > 60.0, "each as wide as its words: {title} {provider}");
-    let (cut_title, cut_provider) = widths(f64::from(title) + 6.0 + 45.0);
-    assert!((cut_title - title).abs() < 1.5 && (cut_provider - 45.0).abs() < 1.5, "the chip gives way first: {cut_title} {cut_provider}");
-    let (cut_title, cut_provider) = widths(120.0);
-    assert!((cut_provider - 36.0).abs() < 1.0 && cut_title < title, "then the title: {cut_title} {cut_provider}");
-}
-
-/// The sizes are those measured in the page.
-#[test]
-fn tags_are_as_wide_as_in_the_page_and_the_first_one_gives_way_only_when_alone() {
-    let bench = tags_in(400.0);
-    let width = |bench: &Bench, key: &str| bench.element(key).rect[2];
-    assert!((width(&bench, "fit-0") - 128.0).abs() < 1.0, "{}", width(&bench, "fit-0"));
-    assert!((width(&bench, "fit-1") - 46.4).abs() < 1.5, "{}", width(&bench, "fit-1"));
-    assert_eq!(bench.rt.state.hidden, 0);
-    assert_eq!(bench.rt.state.cut_short, ["a-very-long-tag-that-must-be-cut"], "cut at 128 points even with room left");
-
-    let bench = tags_in(189.0);
-    assert_eq!(bench.rt.state.hidden, 2, "the first is not cut further to keep the second");
-    assert!((width(&bench, "fit-0") - 128.0).abs() < 1.0);
-    assert!((width(&bench, "fit-more") - 26.0).abs() < 2.0, "{}", width(&bench, "fit-more"));
-
-    let bench = tags_in(94.0);
-    assert_eq!(bench.rt.state.hidden, 2);
-    assert!(width(&bench, "fit-0") < 70.0, "{}", width(&bench, "fit-0"));
 }
 
 fn cache_desk(expired: bool, cheap: bool) -> Desk {

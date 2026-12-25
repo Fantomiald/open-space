@@ -24,7 +24,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{ClientMessage, ListSections, PermissionPrompt, Preferences, Question, Session};
+use atrium_core::protocol::{ClientMessage, ListSections, Preferences, Session};
 use atrium_core::rules::js;
 use atrium_core::rules::list_sections::{Listed, add_section, place_run, place_session, placement_of};
 use atrium_core::state::desk::{NewSessionDraft, ToastKind};
@@ -104,8 +104,6 @@ pub struct Sessions {
     /// what was picked in the menu opens something: the keyboard goes there
     elsewhere: bool,
 
-    /// by line, how many of its tags do not fit and those cut
-    fits: HashMap<String, (usize, Vec<String>)>,
     /// the lines in sight
     seen: Range<usize>,
     seen_resting: Range<usize>,
@@ -171,22 +169,12 @@ fn part_key(line: &str, part: usize) -> String {
     format!("{line}-part-{part}")
 }
 
-/// The one question a session asks, when its line can answer it.
-fn quick_question(session: &Session) -> Option<(&PermissionPrompt, &Question)> {
-    let prompt = session.permissions.first()?;
-    let [question] = prompt.questions.as_deref()? else { return None };
-    (!question.multi_select && !question.options.is_empty()).then_some((prompt, question))
-}
-
 /// How many buttons a line has.
 fn parts(app: &Atrium, key: &str) -> usize {
     match app.sessions.line(key).map(|line| (&line.kind, &line.section)) {
         Some((Kind::Title { .. }, section)) => usize::from(section.is_some()),
         Some((Kind::Row { session: id, run: Some(run), .. }, _)) => session(app, id).map_or(0, |front| usize::from(!face_of_run(app, run, front).ready.is_empty())),
-        Some((Kind::Row { session: id, run: None, .. }, _)) => session(app, id).map_or(0, |session| {
-            let answers = quick_question(session).map_or(0, |(_, question)| question.options.len());
-            answers + usize::from(agents_shown(app) && session.subagents.len() > rows::AGENTS_SHOWN)
-        }),
+        Some((Kind::Row { session: id, run: None, .. }, _)) => session(app, id).map_or(0, |session| usize::from(agents_shown(app) && session.subagents.len() > rows::AGENTS_SHOWN)),
         _ => 0,
     }
 }
@@ -244,14 +232,10 @@ fn press(app: &mut Atrium, alone: bool, tx: &mut Tx) {
             }
         }
         Kind::Row { session: id, run: None, .. } => {
-            let Some(at) = part.checked_sub(1) else { return open(app, &id, alone, tx) };
-            let asked = session(app, &id).and_then(quick_question).and_then(|(prompt, question)| {
-                let option = question.options.get(at)?;
-                Some((prompt.request_id.clone(), option.label.clone()))
-            });
-            match asked {
-                Some((request, label)) => answer(app, &id, &request, &label, tx),
-                None => unfold(app, &id),
+            if part == 0 {
+                open(app, &id, alone, tx);
+            } else {
+                unfold(app, &id);
             }
         }
         Kind::Empty => {}
@@ -331,14 +315,6 @@ fn give_go(app: &mut Atrium, run: &str, members: &[String], tx: &mut Tx) {
         let (_, effects) = app.state.edit(|state, effects| state.teams.approve_member(&state.store, run, member, "", true, effects));
         app.apply(effects, tx);
     }
-}
-
-fn answer(app: &mut Atrium, id: &str, request: &str, label: &str, tx: &mut Tx) {
-    // the question may have changed since its buttons were drawn
-    let question = session(app, id).and_then(quick_question).filter(|(prompt, _)| prompt.request_id == request);
-    let Some(question) = question.map(|(_, question)| question.question.clone()) else { return };
-    app.act(tx, |desk| desk.answer_questions(id, request, [(question, label.to_owned())].into(), now()));
-    app.sessions.part = 0;
 }
 
 fn unfold(app: &mut Atrium, id: &str) {

@@ -380,32 +380,149 @@ fn the_tree_gives_the_name_the_state_and_the_place_in_the_list() {
     assert!(served.tree().contains(r#""setSize":3"#));
 }
 
-#[test]
-fn a_question_is_answered_from_its_line_with_the_keys_or_a_click() {
-    let ask = |id: &str| {
-        let options = json!([{ "label": "Yes", "description": "" }, { "label": "No", "description": "" }]);
-        session(
-            id,
-            500,
-            json!({ "state": "perm", "permissions": [{ "requestId": format!("r-{id}"), "tool": "AskUserQuestion", "questions": [{ "question": "Go?", "header": "", "options": options, "multiSelect": false }] }] }),
-        )
-    };
-    HELD.set(Some(super::now()));
-    let mut served = Served::new(vec![ask("a"), ask("b")], json!({}));
-    served.press(Key::Right);
-    served.press(Key::Right);
-    served.press(Key::Enter);
-    let asked = served.asked();
-    assert_eq!(asked.len(), 1, "{asked:?}");
-    assert_eq!((&asked[0]["requestId"], &asked[0]["answers"]), (&json!("r-a"), &json!({ "Go?": "No" })));
-    served.window.rt.click("b-part-1");
-    assert!(served.asked().is_empty(), "not right after another: it may have been a second click");
+fn asks(id: &str, prompt: &Value) -> Value {
+    let mut whole = json!({ "requestId": format!("r-{id}"), "who": "chef", "tool": "Bash", "detail": "", "canAlways": true });
+    for (key, value) in prompt.as_object().expect("an object") {
+        whole[key] = value.clone();
+    }
+    session(id, 500, json!({ "state": "perm", "permissions": [whole] }))
+}
 
-    let mut served = Served::new(vec![ask("a"), ask("b")], json!({}));
-    served.window.rt.click("b-part-1");
-    let asked = served.asked();
-    assert_eq!((&asked[0]["requestId"], &asked[0]["answers"]), (&json!("r-b"), &json!({ "Go?": "Yes" })));
-    assert_eq!(served.window.opened(), Some("a"), "an answer opens nothing");
+fn question(text: &str) -> Value {
+    json!({ "question": text, "header": "", "options": [{ "label": "Yes", "description": "" }, { "label": "No", "description": "" }], "multiSelect": false })
+}
+
+impl Served {
+    /// The words drawn on the line under a title, with the colour of each.
+    fn says(&self, key: &str) -> Vec<(String, rune::Color)> {
+        let ours = [format!("{key}-says-lead"), format!("{key}-says-asked"), format!("{key}-says-text"), format!("{key}-says-text-words"), format!("{key}-says-more")];
+        let elements = self.window.rt.elements();
+        let of = |ours: &String| elements.iter().find(|element| element.key.as_ref() == Some(ours) && element.text.is_some());
+        ours.iter().filter_map(of).map(|element| (element.text.clone().unwrap_or_default(), element.text_color.unwrap_or(rune::Color::TRANSPARENT))).collect()
+    }
+
+    fn rect(&self, key: &str) -> [f32; 4] {
+        self.window.rt.presented(key).unwrap_or_else(|| panic!("{key} is not drawn")).0
+    }
+
+    fn wide(&mut self, width: f32) {
+        self.window.rt.update(|app, _| app.sessions.width = Some(width));
+        self.settle();
+    }
+}
+
+fn colors(served: &Served) -> crate::theme::Colors {
+    served.window.rt.state.look.theme.colors
+}
+
+#[test]
+fn each_line_says_where_its_session_is_at_in_its_tone() {
+    let mut served = Served::new(
+        vec![
+            asks("one", &json!({ "tool": "AskUserQuestion", "questions": [question("Which one?")] })),
+            asks("two", &json!({ "tool": "AskUserQuestion", "questions": [question("Now?"), question("Where?")] })),
+            asks("runs", &json!({ "detail": "npm test\n -- cart" })),
+            asks("edits", &json!({ "tool": "Edit", "detail": "src/a.ts" })),
+            asks("keys", &json!({ "secrets": ["STRIPE_KEY"] })),
+            session("fails", 400, json!({ "state": "error", "lastSeq": 9, "lastMessage": "Refused." })),
+            session("done", 300, json!({ "lastSeq": 9, "lastMessage": "It is **done**." })),
+            session("read", 200, json!({ "lastMessage": "All read." })),
+            session("mute", 100, json!({})),
+        ],
+        json!({}),
+    );
+    let words = &t().session.list;
+    for width in [220.0, 480.0] {
+        served.wide(width);
+        let c = colors(&served);
+        let line = |key: &str| served.says(key);
+        let said = |words: &str, color| (words.to_owned(), color);
+        assert_eq!(line("one"), [said("Which one?", c.permission)]);
+        assert_eq!(line("two"), [said("Now?", c.permission), said("+1", c.text_muted)]);
+        assert_eq!(line("runs"), [said(words.wants_to_run, c.permission), said("npm test -- cart", c.text)]);
+        assert_eq!(line("edits"), [said(words.wants_to_edit, c.permission), said("src/a.ts", c.text)]);
+        assert_eq!(line("keys"), [said(&(words.wants_keys)(&["STRIPE_KEY".to_owned()]), c.permission)]);
+        assert_eq!(line("fails"), [said("Refused.", c.error)]);
+        assert_eq!(line("done"), [said("It is done.", c.text_secondary)]);
+        assert_eq!(line("read"), [said("All read.", c.text_muted)]);
+        assert_eq!(line("mute"), [said(t().session.states.wait, c.text_muted)]);
+        for key in ["two", "runs", "keys"] {
+            let ([x, _, w, _], [row, _, whole, _]) = (served.rect(&format!("{key}-says")), served.rect(key));
+            assert!(x + w <= row + whole - 15.0, "{key} at {width}: its line stays in its row");
+        }
+    }
+    assert!(served.tree().contains("npm test -- cart"), "what it asks is heard too");
+    served.press(Key::Right);
+    assert_eq!(served.window.rt.state.sessions.part, 0, "no answer in the row");
+}
+
+fn studio(state: &str) -> Value {
+    json!({ "machines": [{ "id": "m", "name": "Studio of the long corridor", "address": "studio.ts.net", "state": state, "addedAt": 1, "platform": "darwin" }] })
+}
+
+#[test]
+fn a_session_whose_machine_is_away_says_so_in_place_of_its_line() {
+    let there = vec![session("a", 300, json!({ "machine": "m", "lastMessage": "Halfway." }))];
+    let served = Served::new(there.clone(), studio("online"));
+    assert_eq!(served.says("a")[0].0, "Halfway.");
+    let served = Served::new(there, studio("offline"));
+    assert!(served.says("a").is_empty());
+    assert!(served.window.rt.presented("a-offline").is_some() && served.tree().contains(t().session.machine.offline));
+}
+
+/// gives way before the title does
+#[test]
+fn the_machine_gives_way_before_the_title_and_a_long_title_pushes_nothing_out() {
+    let long = "A very long title that no list is wide enough for, however far its edge is dragged to the right of the window";
+    let more = |title: &str| json!({ "title": title, "machine": "m", "tags": ["one", "two", "three", "four", "five"] });
+    let mut served = Served::new(vec![session("a", 300, more("Checkout page")), session("b", 200, more(long))], studio("online"));
+    served.wide(480.0);
+    assert!((served.rect("a-machine")[2] - 80.0).abs() < 1.0, "no wider than 80 points: {:?}", served.rect("a-machine"));
+    let whole = served.rect("a-title")[2];
+    served.wide(260.0);
+    let (title, machine) = (served.rect("a-title")[2], served.rect("a-machine")[2]);
+    assert!(80.0 - machine > whole - title, "the machine gives way first: {machine}, {title} of {whole}");
+    for width in [220.0, 480.0] {
+        served.wide(width);
+        let [row, _, wide, _] = served.rect("b");
+        let ([title, _, title_wide, _], [machine, _, machine_wide, _], [dots, _, dots_wide, _]) = (served.rect("b-title"), served.rect("b-machine"), served.rect("b-dots"));
+        assert!(title_wide > 20.0 && title + title_wide <= machine && machine_wide >= 15.9 && machine + machine_wide <= dots, "at {width}");
+        assert!(dots + dots_wide <= row + wide - 16.0, "at {width}: the dots stay in the row");
+    }
+}
+
+/// gives way long before the title does, down to the start of its name
+#[test]
+fn the_machine_of_a_sleeping_session_gives_way_long_before_its_title() {
+    let mut served = Served::new(vec![session("a", 300, json!({ "resting": true, "machine": "m", "title": "Checkout page of the shop" }))], studio("online"));
+    served.window.rt.click("list-rest");
+    served.wide(480.0);
+    let whole = served.rect("a-title")[2];
+    served.wide(320.0);
+    assert!((served.rect("a-title")[2] - whole).abs() < 1.5 && served.rect("a-machine")[2] < 110.0);
+    served.wide(220.0);
+    assert!((served.rect("a-machine")[2] - 56.0).abs() < 1.0 && served.rect("a-title")[2] < whole, "{:?}", served.rect("a-machine"));
+}
+
+#[test]
+fn tags_are_four_dots_at_most_with_all_their_names() {
+    let tags = json!({ "tags": ["one", "two", "three", "four", "five"], "suggestedTag": "other" });
+    let served = Served::new(vec![session("a", 300, tags), session("b", 200, json!({ "suggestedTag": "maybe" })), session("c", 100, json!({}))], json!({}));
+    let dots = |key: &str| (0..5).filter(|at| served.window.rt.presented(&format!("{key}-dots-{at}")).is_some()).count();
+    assert_eq!((dots("a"), dots("b"), dots("c")), (4, 1, 0));
+    assert!(served.window.names("image").contains(&"one, two, three, four, five".to_owned()), "{:?}", served.window.names("image"));
+    assert!(served.window.names("image").contains(&"maybe ?".to_owned()));
+}
+
+#[test]
+fn a_branch_shows_until_a_pull_request_does() {
+    let tree =
+        json!({ "branch": "os/a", "base": "main", "root": "/w/a", "mainRoot": "/w", "home": "/w", "status": { "ahead": 2, "behind": 0, "files": 0, "dirty": 0, "head": "x" } });
+    let links = json!([{ "url": "https://example.test/pull/1", "number": 1, "title": "One", "state": "open", "checks": "none" }]);
+    let served = Served::new(vec![session("a", 300, json!({ "worktree": tree })), session("b", 200, json!({ "worktree": tree, "pullRequests": links }))], json!({}));
+    let shown = |key: &str| served.window.rt.presented(key).is_some();
+    assert_eq!((shown("branch-a-mark"), shown("branch-b-mark"), shown("b-pr")), (true, false, true));
+    assert!(served.rect("branch-a-mark")[2] < 20.0, "its icon alone");
 }
 
 #[test]
@@ -555,6 +672,32 @@ fn a_run_is_one_line_opened_on_its_lead_and_given_its_go() {
     served.press(Key::Enter);
     let asked: Vec<Value> = served.asked().into_iter().filter(|message| message["t"] == "approveTeamMember").collect();
     assert_eq!(asked, [json!({ "t": "approveTeamMember", "runId": "r", "memberId": "m2" })]);
+}
+
+#[test]
+fn a_run_says_what_the_agent_that_asks_wants_and_its_name() {
+    let team = |member: &str| json!({ "runId": "r", "teamId": "t", "name": "Release", "member": member });
+    let mut builder = asks("m", &json!({ "detail": "npm publish" }));
+    (builder["team"], builder["title"]) = (team("m1"), json!("Builder of Release"));
+    let lead = session("l", 100, json!({ "team": team("lead") }));
+    let run = |feed: Value| json!({ "id": "r", "teamId": "t", "teamName": "Release", "at": 1, "task": "Ship", "leadSessionId": "l", "tags": ["ship"], "feed": feed, "members": [{ "memberId": "m1", "name": "Builder", "step": "started", "sessionId": "m" }] });
+    let mut served = Served::new(vec![builder, lead.clone()], json!({}));
+    served.told(&json!({ "t": "teams", "state": { "teams": [], "runs": [run(json!([]))] } }));
+    served.settle();
+    let c = colors(&served);
+    let lead_words: String = t().session.list.wants_to_run.char_indices().map(|(at, c)| if at == 0 { c.to_ascii_lowercase() } else { c }).collect();
+    let words: Vec<String> = served.says("run:r").into_iter().map(|(words, _)| words).collect();
+    assert_eq!(words, ["Builder of Release:".to_owned(), lead_words, "npm publish".to_owned()]);
+    assert_eq!((served.says("run:r")[0].1, served.says("run:r")[2].1), (c.permission, c.text));
+    assert!(served.window.rt.presented("run:r-dots-0").is_some());
+
+    // then what was last said there
+    let mut works = session("m", 100, json!({ "state": "work" }));
+    works["team"] = team("m1");
+    served.told(&json!({ "t": "session", "session": works }));
+    served.told(&json!({ "t": "teams", "state": { "teams": [], "runs": [run(json!([{ "id": 1, "at": 2, "kind": "say", "from": "m1", "text": "Half **done**." }]))] } }));
+    served.settle();
+    assert_eq!(served.says("run:r"), [("Builder: Half done.".to_owned(), c.text_muted)]);
 }
 
 /// Lines change while the list glides: Rune draws what is there, not what was.

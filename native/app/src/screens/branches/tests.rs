@@ -24,7 +24,7 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         .padding(16.0)
         .children(told)
         .child(super::news(app, "a", cx))
-        .child(super::mark(app, "a", cx))
+        .child(super::mark(app, "a"))
         .child(name(app, "a", cx))
         .child(Branches::of(app, "a", cx))
 }
@@ -324,12 +324,11 @@ fn what_became_of_a_branch_is_told_in_the_conversation() {
 }
 
 #[test]
-fn the_mark_of_the_list_names_the_branch_only_when_the_line_says_nothing_else() {
-    let mut bench = Bench::new(vec![session(json!({ "state": "work" }))]);
+fn the_mark_of_the_list_is_an_icon_that_names_the_branch() {
+    let bench = Bench::new(vec![session(json!({ "state": "work" }))]);
     assert!(bench.named("On the branch os/pay").is_some());
-    let lone = bench.rt.presented("branch-a-mark").expect("the mark").0[2];
-    bench.told(session(json!({ "state": "work", "tags": ["pay"] })));
-    assert!(bench.rt.presented("branch-a-mark").expect("the mark").0[2] < lone);
+    let wide = bench.rt.presented("branch-a-mark").expect("the mark").0[2];
+    assert!(wide < 20.0, "its icon alone, the branch on hover: {wide}");
     // a branch no session is on yet
     let _: El = written("os/pay", 12.0, &bench.rt.state.look.theme);
 }

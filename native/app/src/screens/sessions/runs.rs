@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use atrium_core::help::format::without_marks;
 use atrium_core::protocol::{MemberStep, PostKind, PullRequestLink, Session, SessionState, Team, TeamRun, TeamRunMember, TeamWait};
-use atrium_core::rules::plain_formats::without_formats;
+use atrium_core::rules::session_names::display_name;
 use atrium_core::state::list::labels::state_label;
 use atrium_core::state::list::queue::attention_kind;
+use atrium_core::state::list::session_line::{LineTone, SessionLine, asker_of, from_sentence, plain, session_line};
 use atrium_core::state::list::status::{Status, session_status};
 use atrium_core::state::teams::graph::LEAD;
 use atrium_core::state::teams::runs::{RunReason, run_progress};
@@ -18,8 +18,10 @@ pub struct Face<'a> {
     pub name: String,
     pub status: Option<Status>,
     pub state: String,
-    /// the last thing said, on hover
-    pub last: String,
+    /// what the one that asks wants, else the last thing said
+    pub line: SessionLine,
+    /// the name of the one that asks
+    pub who: Option<String>,
     /// the session a click opens
     pub target: String,
     /// those that have not ended
@@ -64,24 +66,6 @@ fn asks_user(run: &TeamRun, member: &TeamRunMember) -> bool {
             .and_then(|crew| crew.members.iter().find(|each| each.id == member.member_id))
             .and_then(|each| each.wait.as_ref())
             .is_none_or(|wait| matches!(wait, TeamWait::You { .. }))
-}
-
-fn plain(text: &str) -> String {
-    without_marks(&without_formats(text))
-}
-
-/// A preview cut at its start begins at the next sentence (`fromSentence`, shared/activity.ts).
-fn from_sentence(text: &str) -> &str {
-    if !text.starts_with('…') {
-        return text;
-    }
-    let mut ends = text.char_indices().filter(|(_, c)| matches!(c, '.' | '!' | '?' | ':'));
-    ends.find_map(|(at, _)| {
-        let rest = &text[at + 1..];
-        let next = rest.trim_start();
-        (next.len() < rest.len() && !next.is_empty()).then_some(next)
-    })
-    .unwrap_or(text)
 }
 
 fn said(reason: RunReason, names: &str) -> String {
@@ -158,32 +142,24 @@ pub fn face<'a>(app: &'a Atrium, id: &str, front: &'a Session) -> Face<'a> {
             }
         }
     }
+    let own: Vec<&Session> = all.into_iter().filter(|session| session.state != SessionState::Closed).collect();
+    let asker = asker_of(&own);
+    let quiet = if ready.is_empty() { LineTone::Quiet } else { LineTone::Asks };
+    let line = asker.map_or_else(|| SessionLine { tone: quiet, text: last, ..SessionLine::default() }, |asker| session_line(asker, seen));
     let name = filled([run.map(|run| run.team_name.as_str()), tag.map(|tag| tag.name.as_str()), team.map(|team| team.input.name.as_str())]);
     let goes = run.is_some_and(|run| run.halted != Some(true));
     Face {
         name: name.unwrap_or_default().to_owned(),
         status,
         state,
-        last,
+        line,
+        who: asker.map(|asker| display_name(&asker.name, asker.title.as_deref()).to_owned()),
         target: lead.unwrap_or(front).id.clone(),
-        own: all.into_iter().filter(|session| session.state != SessionState::Closed).collect(),
+        own,
         tags: run.and_then(|run| run.tags.clone()).unwrap_or_default(),
         pull_requests: links,
         ready: if goes { ready } else { vec![] },
         go: (t().focus.go_on_title)(&waiting),
         known: run.is_some(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::from_sentence;
-
-    /// starts a text cut at its start on its next sentence
-    #[test]
-    fn a_preview_cut_at_its_start_begins_at_the_next_sentence() {
-        assert_eq!(from_sentence("Whole. Two."), "Whole. Two.");
-        assert_eq!(from_sentence("…of it. Then this."), "Then this.");
-        assert_eq!(from_sentence("…v1.2 only"), "…v1.2 only");
     }
 }

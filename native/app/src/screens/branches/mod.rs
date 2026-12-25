@@ -82,27 +82,12 @@ fn last_error(app: &Atrium) -> u64 {
     app.state.desk.ui().toasts.iter().filter(|toast| toast.kind == ToastKind::Error).map(|toast| toast.id).max().unwrap_or(0)
 }
 
-/// The mark of a branch on a row of the list: written beside it when the line says nothing else.
-pub fn mark(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
-    let Some((session, worktree)) = session(app, id).and_then(|session| Some((session, session.worktree.as_ref()?))) else { return el() };
-    let none = |list: Option<bool>| list.unwrap_or(true);
-    let alone =
-        none(session.tags.as_ref().map(Vec::is_empty)) && none(session.suggested_tag.as_ref().map(String::is_empty)) && none(session.pull_requests.as_ref().map(Vec::is_empty));
-    let c = &app.look.theme.colors;
+/// The mark of a branch on a row of the list: its name on hover.
+pub fn mark(app: &Atrium, id: &str) -> El {
+    let Some(worktree) = session(app, id).and_then(|session| session.worktree.as_ref()) else { return el() };
     let said = (t().branches.icon)(&worktree.branch);
-    let words = || text(worktree.branch.clone()).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM).lh(18.0).mono()).color(c.text_muted).truncate().shrink().min_w(0.0);
-    row()
-        .key(format!("branch-{id}-mark"))
-        .w_fit()
-        .min_w(0.0)
-        .shrink()
-        .gap(4.0)
-        .items_center()
-        .role("img")
-        .label(said.clone())
-        .help(said)
-        .child(icons::sized(icons::branch(), sizes::ICON_XS).color(c.accent))
-        .children(alone.then(words))
+    let icon = icons::sized(icons::branch(), sizes::ICON_XS).color(app.look.theme.colors.text_muted);
+    row().key(format!("branch-{id}-mark")).w_fit().items_center().role("img").label(said.clone()).help(said).child(icon)
 }
 
 /// The name of the branch of a session.
