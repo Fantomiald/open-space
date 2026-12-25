@@ -25,6 +25,7 @@ use crate::kit::{Button, Tone, digits, icon_button, ring, switch};
 use crate::screens::composer::r#box::{self as message_box, drop_overlay};
 use crate::screens::menus::{FolderMenuProps, Item, MenuItems, PersonPickerProps, folder_menu, menu_under, tune_menu, who_picker};
 use crate::screens::shared::marks::{snippet, tag_chips};
+use crate::screens::window::stack;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
@@ -75,7 +76,7 @@ pub fn launcher(app: &Atrium, replacing: Option<&str>, cx: &mut Cx<Atrium>) -> E
     let mut card = el().key("launcher").role("complementary").label(words.label).w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
     card = card.on_key_preview(escape).linear_gradient(std::f32::consts::PI, theme.work_fill()).border(sizes::BORDER, c.border).child(body);
     // in tabs, its tab has the cross
-    if app.state.desk.ui().launcher_open && !app.state.desk.tabbed() {
+    if app.state.desk.ui().launcher_open && !stack::in_a_tab(app) {
         let close = icon_button("launcher-close", words.close, icons::close()).on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.close_launcher()));
         card = card.child(row().key("launcher-corner").pin(None, Some(if frame.compact { 9.0 } else { 12.0 }), Some(12.0), None).child(close.build(theme)));
     }

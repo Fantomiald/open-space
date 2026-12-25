@@ -590,3 +590,24 @@ fn a_session_gone_while_its_tab_is_renamed_or_carried_takes_that_with_it() {
     assert_eq!(desk.groups(), [["s3"]]);
     assert!(desk.rt.state.tab_bar.carried.is_none() && desk.rt.state.tab_bar.over.is_none());
 }
+
+#[test]
+fn with_only_a_mod_docked_a_new_session_is_asked_for_beside_it() {
+    let mut desk = Desk::with(WIDE, &[session(1)], &preferences(json!({})));
+    desk.hears(json!({ "t": "mods", "mods": [{ "id": "demo", "name": "Demo", "url": "http://demo.localhost:9/mods/k3y/demo/", "version": 1 }] }));
+    desk.rt.update(|app, tx| {
+        app.act(tx, |desk| {
+            desk.open_mod("demo");
+            desk.dock_window("mod:demo", None);
+        });
+    });
+    desk.draw();
+    desk.tabs(&["s1"]);
+    desk.press("open-tab-s1-close");
+    assert!(desk.rt.state.state.opened().is_none() && !desk.rt.state.state.desk.ui().columns.is_empty(), "{:?}", desk.rt.state.state.desk.ui().columns);
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(Default::default()))));
+    desk.draw();
+    assert!(desk.rect("launcher")[3] > 500.0);
+    desk.press("launcher-close");
+    assert!(!desk.there("launcher"));
+}

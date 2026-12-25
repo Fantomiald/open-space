@@ -64,7 +64,12 @@ fn with_launcher(ui: &Ui, tabbed: bool, columns: &Columns, max: usize) -> Option
 
 /// In tabs, the session in whose window a new one is being asked for.
 pub fn asking(app: &Atrium) -> Option<&str> {
-    app.state.opened().filter(|_| app.state.desk.ui().launcher_open && app.state.desk.tabbed())
+    app.state.opened().filter(|_| app.state.desk.ui().launcher_open && in_a_tab(app))
+}
+
+/// Whether a new session is asked for in a tab. With only mods docked there is no bar to hold one: it is beside them.
+pub fn in_a_tab(app: &Atrium) -> bool {
+    app.state.desk.tabbed() && app.state.opened().is_some()
 }
 
 pub fn is_docked(ui: &Ui, id: &str) -> bool {
@@ -79,12 +84,12 @@ pub fn wide(app: &Atrium) -> bool {
 /// Whether windows can be carried and resized: on a wide window, with none shown alone.
 pub fn movable(app: &Atrium) -> bool {
     let ui = app.state.desk.ui();
-    wide(app) && ui.zoomed.is_none() && (!ui.launcher_open || app.state.desk.tabbed() || with_launcher(ui, false, &ui.columns, max_columns(app.stack.width(), TILING)).is_some())
+    wide(app) && ui.zoomed.is_none() && (!ui.launcher_open || in_a_tab(app) || with_launcher(ui, false, &ui.columns, max_columns(app.stack.width(), TILING)).is_some())
 }
 
 impl Scene {
     pub fn of(app: &Atrium) -> Self {
-        let (ui, area, tabbed) = (app.state.desk.ui(), app.stack.area(), app.state.desk.tabbed());
+        let (ui, area, tabbed) = (app.state.desk.ui(), app.stack.area(), in_a_tab(app));
         let max = max_columns(app.stack.width(), TILING);
         let size = area_size(area);
         let boxes = |columns: &Columns| grid_boxes(columns, ui.grid_sizes.as_ref(), size, TILING, FOCUS_GAP);
