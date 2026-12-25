@@ -12,10 +12,13 @@ pub fn cut_markdown(text: &str, max: usize) -> String {
     }
     let room_for = max.saturating_sub(ROOM_FOR_END);
     let mut units = 0;
-    let room: String = text.chars().take_while(|c| {
-        units += c.len_utf16();
-        units <= room_for
-    }).collect();
+    let room: String = text
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= room_for
+        })
+        .collect();
     let kept = match room.rfind('\n') {
         Some(end) if js::len(&room[..end]) > js::len(&room) / 2 => &room[..end],
         _ => &room,

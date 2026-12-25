@@ -429,7 +429,13 @@ impl Normalizer {
         tell_fast_mode(line, message);
         // before the turn is told over, so that its cost is whole
         self.settle(line, model_usage);
-        line.out.push(Output::Result(TurnResult { ok: !failed && message["subtype"] == "success", text: string(&message["result"]), ms: as_number(&message["duration_ms"], 0.0), answered, signed_out }));
+        line.out.push(Output::Result(TurnResult {
+            ok: !failed && message["subtype"] == "success",
+            text: string(&message["result"]),
+            ms: as_number(&message["duration_ms"], 0.0),
+            answered,
+            signed_out,
+        }));
     }
 
     fn rate_limit(&mut self, line: &mut Line, info: &Value) {

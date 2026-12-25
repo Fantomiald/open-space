@@ -8,7 +8,8 @@ use shared::accounts::providers::{is_worker_cli, provider_can, sign_in_command};
 use shared::automation::triggers::is_restricted;
 use shared::lists::session_names::is_numbered_name;
 use shared::types::{
-    ConversationPlace, Effort, FolderCode, ImageUpload, LoggedEvent, MergeState, OfficeEvent, OwnMessage, PermissionMode, ProviderCapability, SessionInfo, SessionOptions, SpawnedPolicy, Trust, WorkerCli,
+    ConversationPlace, Effort, FolderCode, ImageUpload, LoggedEvent, MergeState, OfficeEvent, OwnMessage, PermissionMode, ProviderCapability, SessionInfo, SessionOptions,
+    SpawnedPolicy, Trust, WorkerCli,
 };
 use tokio::task::spawn_local;
 

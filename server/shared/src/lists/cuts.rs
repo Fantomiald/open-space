@@ -5,6 +5,9 @@ use crate::types::{LoggedEvent, OfficeEvent};
 
 /// The thread as it is shown: what the cuts still standing hide is left out, and so are the `uncut` events.
 pub fn visible_events(events: &[LoggedEvent]) -> Vec<LoggedEvent> {
+    if !events.iter().any(|logged| matches!(logged.ev, OfficeEvent::Cut { .. })) {
+        return events.to_vec();
+    }
     // (the seq of the cut, what it hides)
     let mut cuts: Vec<(f64, f64, f64)> = Vec::new();
     for LoggedEvent { seq, ev, .. } in events {
@@ -13,9 +16,6 @@ pub fn visible_events(events: &[LoggedEvent]) -> Vec<LoggedEvent> {
             OfficeEvent::Uncut { of } => cuts.retain(|cut| cut.0 != of.0),
             _ => {}
         }
-    }
-    if !events.iter().any(|logged| matches!(logged.ev, OfficeEvent::Cut { .. })) {
-        return events.to_vec();
     }
     events
         .iter()
@@ -102,7 +102,8 @@ mod tests {
     /// what the user wrote, not what Atrium or a handoff sent
     #[test]
     fn a_message_of_the_user_is_one_to_go_back_before() {
-        let events = log(&[ask("a"), json!({ "k": "start", "text": "h", "handoff": true }), json!({ "k": "start", "text": "q", "quiet": true }), json!({ "k": "note", "text": "n" })]);
+        let events =
+            log(&[ask("a"), json!({ "k": "start", "text": "h", "handoff": true }), json!({ "k": "start", "text": "q", "quiet": true }), json!({ "k": "note", "text": "n" })]);
         assert_eq!(events.iter().map(is_ask).collect::<Vec<_>>(), [true, false, false, false]);
     }
 }

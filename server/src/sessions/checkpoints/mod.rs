@@ -92,7 +92,10 @@ pub enum Failure {
     TooBig,
     /// a restore that failed once it had begun: some files may be back and others not; `restored.before` keeps them all
     /// as they were
-    Interrupted { restored: Restored, why: String },
+    Interrupted {
+        restored: Restored,
+        why: String,
+    },
     /// what git or the disk said
     Said(String),
 }
@@ -158,7 +161,8 @@ async fn git(cwd: &Path, args: &[&str], env: &[(&str, &str)], input: &str) -> Re
             let _ = pipe.write_all(input.as_bytes()).await;
         }
     };
-    let (_, output) = tokio::time::timeout(GIT_LIMIT, async { tokio::join!(feed, child.wait_with_output()) }).await.map_err(|_| not_run(format!("git {} took too long", args[0])))?;
+    let (_, output) =
+        tokio::time::timeout(GIT_LIMIT, async { tokio::join!(feed, child.wait_with_output()) }).await.map_err(|_| not_run(format!("git {} took too long", args[0])))?;
     let output = output.map_err(|error| not_run(error.to_string()))?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
