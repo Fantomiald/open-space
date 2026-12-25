@@ -4,6 +4,7 @@ import { hasNews, unreadMods } from '../../shared/dashboards.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { stateGroups, userQueue } from '../state/status.ts';
+import { listedCount } from '../state/list-groups.ts';
 import { seatedRuns } from '../state/automata.ts';
 import { notHidden } from '../state/teams.ts';
 import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
@@ -43,12 +44,13 @@ export function Header() {
     return s.view !== 'dashboards' && unread.size > 0 && (s.preferences.dashboards ?? []).some((dashboard) => hasNews(dashboard, unread));
   });
   const runs = useSessions((s) => s.teams.runs);
+  const sections = useSessions((s) => s.preferences.listSections);
   const counts = useMemo(() => {
     const list = Object.values(sessions).filter(notHidden);
     const queue = userQueue(list, runs, seen);
     const active = stateGroups(list, seen, 'active').flat();
-    return { waiting: queue.length, active: active.length, signal: sessionsSignal(queue, active.some((each) => isWorking(each) && !isPaused(each))), automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };
-  }, [sessions, seen, automata, runs]);
+    return { waiting: queue.length, listed: listedCount(list, runs, seen, sections), signal: sessionsSignal(queue, active.some((each) => isWorking(each) && !isPaused(each))), automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };
+  }, [sessions, seen, automata, runs, sections]);
 
   const words = t.common.header;
   const modPage = useSessions((s) => s.modPage);
@@ -73,7 +75,7 @@ export function Header() {
             <button type="button" className="cp-header__home" aria-label={words.recap} aria-pressed={recapOpen} onClick={() => openRecap(!recapOpen)}><BrandMark /></button>
           </Tooltip>
           <nav className="cp-header__tabs" aria-label={words.rooms}>
-            <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
+            <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.listed} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
             {pages.map(({ page, label, icon }) => (
               <RailPageSlot key={page} page={page} label={label} isOpen={tabs[page].pressed}>
                 <Tab label={label} {...tabs[page]}>{icon}</Tab>

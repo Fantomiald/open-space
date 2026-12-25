@@ -2,10 +2,12 @@
 // the triggers' runs last. In each: the pinned ones, then the order the user picked (ListSort), by state at first: what
 // waits for the user, who works, then the others.
 import { foldTag, type SavedTag } from '../../shared/tags.ts';
-import { attentionOf, NO_STATUSES, stateGroups, type RunStatuses } from './status.ts';
+import { attentionOf, NO_STATUSES, runStatuses, stateGroups, type RunStatuses } from './status.ts';
 import { ATTENTION_RANK, attentionKind, byLatest, displayName, isWorking, type AttentionKind, type SeenSequences } from './queue.ts';
+import { outsideEndedRuns } from './teams.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { isPinned, NO_SECTIONS, placementOf, type ListSections } from '../../shared/list-sections.ts';
+import type { TeamRun } from '../../shared/teams.ts';
+import { filedRuns, isPinned, NO_SECTIONS, placementOf, type ListSections } from '../../shared/list-sections.ts';
 
 export const NEEDS = ['ask', 'error', 'finished'] as const;
 export type Need = (typeof NEEDS)[number];
@@ -95,6 +97,12 @@ export function listGroups(all: readonly SessionInfo[], seen: SeenSequences, { s
     ...sections.sections.map((section) => group({ key: `section:${section.id}`, kind: 'section', section: section.id, label: section.name }, placed.get(section.id) ?? [])),
     ...(automata.length ? [group({ key: 'automata', kind: 'automata' }, automata)] : []),
   ];
+}
+
+export function listedCount(all: readonly SessionInfo[], runs: readonly TeamRun[], seen: SeenSequences, sections: ListSections = NO_SECTIONS): number {
+  const byId = Object.fromEntries(all.map((session) => [session.id, session]));
+  const groups = listGroups(outsideEndedRuns(all, runs, filedRuns(sections)), seen, { sections, runs: runStatuses(runs, byId, seen) });
+  return groups.reduce((count, group) => (group.kind === 'automata' ? count : count + group.sessions.length), 0);
 }
 
 export function teamFronts(all: readonly SessionInfo[], seen: SeenSequences): Map<string, SessionInfo> {
