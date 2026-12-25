@@ -544,8 +544,8 @@ mod tests {
         let told = |data: &[u8]| [format!("--frame\r\nContent-Type: image/png\r\ncontent-length: {}\r\n\r\n", data.len()).as_bytes(), data, b"\r\n"].concat();
         let (one, two) = (b"one\r\n--frame\r\n".to_vec(), b"two".to_vec());
         let mut parts = Parts::default();
-        assert_eq!(parts.push(&told(&one)).unwrap(), [one.clone()]);
-        assert_eq!(parts.push(&told(&two)).unwrap(), [two.clone()]);
+        assert_eq!(parts.push(&told(&one)).unwrap(), std::slice::from_ref(&one));
+        assert_eq!(parts.push(&told(&two)).unwrap(), std::slice::from_ref(&two));
         let mut parts = Parts::default();
         let got: Vec<Vec<u8>> = [told(&one), told(&two)].concat().iter().flat_map(|byte| parts.push(&[*byte]).unwrap()).collect();
         assert_eq!(got, [one, two], "a byte at a time");
