@@ -17,7 +17,10 @@ const isServed = (url, method = 'GET') => (method === 'POST' ? ACT : SERVED).tes
 
 const server = http.createServer((req, res) => {
   if ((req.method !== 'GET' && req.method !== 'POST') || !isServed(req.url, req.method)) { res.writeHead(404).end(); return; }
-  middleware(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
+  middleware(req, res).catch(() => {
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  });
 });
 server.on('upgrade', (req, socket, head) => {
   if (isServed(req.url)) middleware.handleUpgrade(req, socket, head);

@@ -8,7 +8,7 @@ import type { AppUpdate } from './protocol.ts';
 const LIGHT_MBPS = 2;
 
 /** What the process of the iOS simulators gets of the environment: enough for `xcrun`, none of the user's keys; `light`: serve-sim's cap on its video, in Mb/s. */
-export const hostEnvironment = (source: NodeJS.ProcessEnv, light = false): NodeJS.ProcessEnv =>
+export const hostEnvironment = (source: Readonly<Record<string, string | undefined>>, light = false): Record<string, string | undefined> =>
   Object.fromEntries(['PATH', 'HOME', 'USER', 'TMPDIR', 'LANG', 'DEVELOPER_DIR'].flatMap((name) => (source[name] === undefined ? [] : [[name, source[name]]])).concat(light ? [['SERVE_SIM_MAX_BITRATE', String(LIGHT_MBPS)]] : []));
 
 /** From the server to the app. */
