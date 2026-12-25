@@ -406,9 +406,7 @@ impl Messengers {
     pub(super) fn hears_waits(&self, bot_id: &str, session: &SessionInfo) -> bool {
         let key = format!("{bot_id}|{}", session.id);
         let state = self.state.borrow();
-        session.team.is_some()
-            && state.forced.get(&key) != Some(&FollowMode::Unfollow)
-            && !((state.started.contains(&key) || state.replied.contains(&key)) && remote_on(session))
+        session.team.is_some() && state.forced.get(&key) != Some(&FollowMode::Unfollow) && !((state.started.contains(&key) || state.replied.contains(&key)) && remote_on(session))
     }
 
     /// A session's text leads with its name and a reply to it goes back to that session; with no session (the external
