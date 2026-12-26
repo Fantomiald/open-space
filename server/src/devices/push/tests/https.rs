@@ -79,6 +79,10 @@ fn goes_through_the_proxy_node_would_take_for_each_host() {
         proxy_of(&environment(&all), host)
     };
     let upper = Some("http://upper:1".to_owned());
+    // alone, HTTP_PROXY is the proxy of https too, as Node takes it
+    let alone = [("NODE_USE_ENV_PROXY", "1"), ("HTTP_PROXY", "http://plain:1")];
+    assert_eq!(proxy_of(&environment(&alone), "web.push.apple.com"), Some("http://plain:1".to_owned()));
+    assert_eq!(with(&[("HTTP_PROXY", "http://plain:1")], "web.push.apple.com"), upper, "the https one wins");
     assert_eq!(with(&[], "web.push.apple.com"), upper);
     assert_eq!(with(&[("https_proxy", "http://lower:1")], "web.push.apple.com"), Some("http://lower:1".to_owned()));
     assert_eq!(proxy_of(&environment(&[("HTTPS_PROXY", "http://upper:1")]), "web.push.apple.com"), None, "not asked for");

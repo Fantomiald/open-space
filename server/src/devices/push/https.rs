@@ -32,7 +32,8 @@ pub(super) fn proxy_of(environment: &Environment, host: &str) -> Option<String> 
         return None;
     }
     let around = value("NO_PROXY").is_some_and(|list| list.split([',', ' ']).any(|entry| goes_around(entry, host)));
-    (!around).then(|| value("HTTPS_PROXY").cloned()).flatten()
+    // as `fetch` of Node: without one for https, the one of http
+    (!around).then(|| value("HTTPS_PROXY").or_else(|| value("HTTP_PROXY")).cloned()).flatten()
 }
 
 /// Whether an entry of NO_PROXY covers `host`: `*`, its name or a domain above it, on its port when one is given.

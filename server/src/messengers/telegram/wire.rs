@@ -60,7 +60,8 @@ fn proxy_of(environment: &Environment) -> Option<String> {
         return None;
     }
     let around = value("NO_PROXY").is_some_and(|list| list.split([',', ' ']).any(goes_around));
-    (!around).then(|| value("HTTPS_PROXY").cloned()).flatten()
+    // as `fetch` of Node: without one for https, the one of http
+    (!around).then(|| value("HTTPS_PROXY").or_else(|| value("HTTP_PROXY")).cloned()).flatten()
 }
 
 /// Whether an entry of NO_PROXY covers Telegram: `*`, its name or a domain above it, on its port when one is given.
@@ -251,6 +252,9 @@ mod tests {
         assert_eq!(proxy_of(&environment(&[("HTTPS_PROXY", "http://upper:1")])), None, "not asked for");
         assert_eq!(with(&[("NODE_USE_ENV_PROXY", "0")]), None);
         assert_eq!(with(&[("HTTPS_PROXY", "")]), None);
+        // alone, it is the proxy of https too, as Node takes it
+        assert_eq!(proxy_of(&environment(&[("NODE_USE_ENV_PROXY", "1"), ("HTTP_PROXY", "http://plain:1")])), Some("http://plain:1".to_owned()));
+        assert_eq!(with(&[("HTTP_PROXY", "http://plain:1")]), upper, "the https one wins");
         for around in ["*", "api.telegram.org", "telegram.org", ".telegram.org", "*.telegram.org", "x.io, api.telegram.org:443", "x.io api.telegram.org", "API.Telegram.ORG"] {
             assert_eq!(with(&[("NO_PROXY", around)]), None, "{around}");
             assert_eq!(with(&[("no_proxy", around)]), None, "{around}");
