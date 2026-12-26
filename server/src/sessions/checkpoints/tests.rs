@@ -566,3 +566,21 @@ async fn every_kind_of_change_is_kept_as_it_is_on_disk() {
     );
     assert!(sh(&root, &["show", "refs/atrium/kinds/1:both.ts"]).contains("<<<<<<<"));
 }
+
+/// a tracked folder moved away, a link left in its place: git will not look beyond the link, and the checkpoints go on
+#[cfg(unix)]
+#[tokio::test]
+async fn a_tracked_folder_replaced_by_a_link_is_still_kept() {
+    let folder = scratch();
+    let root = repository(&folder);
+    take(&root, "s").await;
+    let elsewhere = folder.path.join("elsewhere");
+    fs::rename(root.join("lib"), &elsewhere).unwrap();
+    write(&elsewhere.join("util.ts"), "theirs, outside\n");
+    std::os::unix::fs::symlink(&elsewhere, root.join("lib")).unwrap();
+    assert_eq!(take(&root, "s").await, point(2, 2, 1));
+    assert_eq!(names(&root, "refs/atrium/s/2"), [".gitignore", "app.ts", "lib"]);
+    // going back would write through the link, over a file no checkpoint holds: refused
+    assert_eq!(restore(&root, "s", 1).await.unwrap_err(), Failure::Blocked(vec!["lib/util.ts".to_owned()]));
+    assert_eq!(read(&elsewhere.join("util.ts")), "theirs, outside\n");
+}

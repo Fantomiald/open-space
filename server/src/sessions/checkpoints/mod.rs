@@ -388,6 +388,11 @@ async fn modified_files(top: &Path, env: &[(&str, &str)]) -> Result<Vec<String>,
     Ok(files.into_iter().map(str::to_owned).collect())
 }
 
+/// Whether a folder on the way to `file` is a link: what is on disk there is not this file.
+fn beyond_a_link(top: &Path, file: &str) -> bool {
+    Path::new(file).ancestors().skip(1).filter(|folder| !folder.as_os_str().is_empty()).any(|folder| fs::symlink_metadata(top.join(folder)).is_ok_and(|info| info.is_symlink()))
+}
+
 /// Their bytes, as they are on disk.
 fn size_of(top: &Path, files: &[String]) -> u64 {
     files.iter().filter_map(|file| fs::symlink_metadata(top.join(file)).ok()).filter(fs::Metadata::is_file).map(|info| info.len()).sum()
@@ -412,7 +417,11 @@ async fn commit_working_tree(top: &Path, head: Option<&str>) -> Result<String, F
     {
         git(top, &["read-tree", head], &env, "").await?;
     }
-    let modified = modified_files(top, &env).await?;
+    // a tracked folder replaced by a link: its files are gone, and `update-index` will only take them out by force
+    let (linked, modified): (Vec<_>, Vec<_>) = modified_files(top, &env).await?.into_iter().partition(|file| beyond_a_link(top, file));
+    if !linked.is_empty() {
+        git(top, &["update-index", "--force-remove", "-z", "--stdin"], &env, &nul_ended(&linked)).await?;
+    }
     if size_of(top, &modified) > TRACKED_TOTAL_LIMIT {
         return Err(Failure::TooBig);
     }
