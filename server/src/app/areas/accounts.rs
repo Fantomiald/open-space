@@ -49,6 +49,7 @@ use crate::sessions::manager::{AcpFactory, ClaudeAccounts, SessionManager, Sessi
 use crate::settings::accounts::Accounts as AccountStore;
 use crate::settings::agent_roles::roles_for;
 use crate::tools::catalog::{forget_hidden, forget_uses};
+use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 use tokio::time::{Instant, sleep};
 
@@ -158,7 +159,8 @@ struct Center {
     states: RefCell<HashMap<String, ClaudeAccount>>,
     /// None until it was read
     main: RefCell<Option<ClaudeAccount>>,
-    signing: Cell<bool>,
+    /// the sign-ins and sign-outs that run, by account ("" the main one), each with what stops it
+    signings: RefCell<HashMap<String, oneshot::Sender<()>>>,
     account_keys: Rc<RefCell<Rc<dyn KeyShelf>>>,
     mod_keys: RefCell<Rc<dyn KeyShelf>>,
     trigger_keys: RefCell<Rc<dyn KeyShelf>>,
@@ -181,6 +183,11 @@ impl Center {
         let own = self.store.borrow().env(id).map_err(|error| error.to_string())?;
         env.extend(own.iter().map(|(name, value)| (name.to_owned(), value.expose().to_owned())));
         Ok(env)
+    }
+
+    /// Whether `claude auth` runs for this account.
+    fn signing(&self, id: &str) -> bool {
+        self.signings.borrow().contains_key(id)
     }
 
     /// Who an account is signed in as, "" being the main one.
@@ -761,7 +768,7 @@ impl Accounts {
             store: RefCell::new(store),
             states: RefCell::default(),
             main: RefCell::default(),
-            signing: Cell::new(false),
+            signings: RefCell::default(),
             account_keys,
             mod_keys: RefCell::new(Rc::new(KeyFile::new(&config.data_dir.join("mods-env.json"), log(hub)))),
             trigger_keys: RefCell::new(Rc::new(KeyFile::new(&config.data_dir.join("trigger-keys.json"), log(hub)))),
@@ -1078,7 +1085,7 @@ impl Accounts {
                 self.check_claude_version().await;
             }),
             async {
-                if !self.center.signing.get() {
+                if !self.center.signing("") {
                     checks.account.run(self.check_main(None)).await;
                 }
             },
@@ -1093,7 +1100,8 @@ impl Accounts {
     }
 
     async fn sign_account(&self, id: &str, action: LoginStep) {
-        if self.center.store.borrow().api_of(id).is_some() || self.center.states.borrow().get(id).is_some_and(|state| state.busy.is_some()) {
+        // a sign-in asked again starts over, a sign-out waits for what runs
+        if self.center.store.borrow().api_of(id).is_some() || (action != LoginStep::Login && self.center.signing(id)) {
             return;
         }
         let Some(claude) = self.hub.claude() else { return };
@@ -1101,7 +1109,10 @@ impl Accounts {
         self.center.states.borrow_mut().insert(id.to_owned(), busy);
         self.broadcast();
         let failed = match self.center.env(id) {
-            Ok(env) => run_auth(&claude.binary.path, &env, action.clone()).await.err(),
+            Ok(env) => match self.run_signing(id, &claude.binary.path, &env, action.clone()).await {
+                Some(ran) => ran.err(),
+                None => return,
+            },
             Err(error) => Some(error),
         };
         let state = match self.center.env(id) {
@@ -1116,6 +1127,21 @@ impl Accounts {
             self.resume_signed_in(id);
         }
         self.broadcast();
+    }
+
+    /// `claude auth`, in place of the one of this account that runs: the page it opened may have been closed. None: another
+    /// one took its place in turn.
+    async fn run_signing(&self, id: &str, claude: &str, env: &Environment, action: LoginStep) -> Option<Result<(), String>> {
+        let (stop, stopped) = oneshot::channel();
+        // what stopped the one before is dropped here: it ends, and its `claude` with it
+        self.center.signings.borrow_mut().insert(id.to_owned(), stop);
+        let ran = tokio::select! {
+            biased;
+            _ = stopped => return None,
+            ran = run_auth(claude, env, action) => ran,
+        };
+        self.center.signings.borrow_mut().remove(id);
+        Some(ran.map(drop))
     }
 
     /// The sessions its refused sign-in had stopped go on, unless it is now signed in as someone else (confirmAccount).
@@ -1139,7 +1165,7 @@ impl Accounts {
         }
         futures_util::join!(
             async {
-                if !self.center.signing.get() {
+                if !self.center.signing("") {
                     self.check_main(None).await;
                 }
             },
@@ -1157,16 +1183,15 @@ impl Accounts {
     }
 
     async fn sign_main(&self, action: LoginStep) {
-        if self.center.signing.get() {
+        if action != LoginStep::Login && self.center.signing("") {
             return;
         }
         let Some(claude) = self.hub.claude() else { return };
-        self.center.signing.set(true);
         let busy = ClaudeAccount { busy: Some(action.clone()), ..self.center.state_of("") };
         self.hub.broadcast(OwnMessage::ClaudeAccount { account: busy });
         let env = build_claude_environment(&self.hub.env, &self.hub.config().passthrough);
-        let failed = run_auth(&claude.binary.path, &env, action.clone()).await.err();
-        self.center.signing.set(false);
+        let Some(ran) = self.run_signing("", &claude.binary.path, &env, action.clone()).await else { return };
+        let failed = ran.err();
         let signed = action == LoginStep::Login && failed.is_none();
         self.check_main(Some(failed)).await;
         if signed {
@@ -2071,6 +2096,56 @@ mod tests {
                 let entry = shared::types::SecretEntry { name: "ACCESS_TOKEN".to_owned(), value: Secret::from("tok-123456".to_owned()), scope: None };
                 app.accounts.key_shelf(ShelfKind::Tool).set("0123456789abcdef", &[entry]).unwrap();
                 assert!(app.accounts.secrets().contains(&"tok-123456".to_owned()));
+            })
+            .await;
+    }
+
+    /// "Open the page again" starts the sign-in over, for the main account as for an added one: the page of the one before
+    /// may have been closed
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sign_in_asked_again_starts_over() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                claude(&app, folder.path(), SIGNED_IN, ANSWERS);
+                // the first one of each round waits for a browser that never comes back
+                let script = folder.path().join("claude");
+                let waits = "\"auth login\") echo $$ >> \"$here/opened\"; [ -e \"$here/once\" ] || { touch \"$here/once\"; exec sleep 30; };;\n\"auth \"*) ;;";
+                std::fs::write(&script, std::fs::read_to_string(&script).unwrap().replace("\"auth \"*) ;;", waits)).unwrap();
+                let (from, _screen) = asker(&app).await;
+                let from = Rc::new(from);
+                let added = app.accounts.center.store.borrow_mut().add("Work", None).unwrap().id;
+                let opened = || std::fs::read_to_string(folder.path().join("opened")).unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
+                for message in [ClientMessage::ClaudeLogin, ClientMessage::AccountLogin { id: added.clone() }] {
+                    let _ = std::fs::remove_file(folder.path().join("once"));
+                    let before = opened().len();
+                    let first = tokio::task::spawn_local({
+                        let (app, from, message) = (app.clone(), from.clone(), message.clone());
+                        async move { app.accounts.handle(message, &from).await }
+                    });
+                    while opened().len() == before {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                    let again = async { tokio::join!(app.accounts.handle(message, &from), first) };
+                    let (second, first) = tokio::time::timeout(Duration::from_secs(10), again).await.expect("the sign-in starts over");
+                    (second.unwrap(), first.unwrap().unwrap());
+                    assert_eq!(opened().len(), before + 2);
+                    // the one before is gone
+                    let pid: i32 = opened()[before].parse().unwrap();
+                    for _ in 0..200 {
+                        // SAFETY: signal 0 only asks whether there is such a process
+                        if unsafe { libc::kill(pid, 0) } != 0 {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                    // SAFETY: as above
+                    assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the first sign-in still runs");
+                }
+                assert_eq!(app.accounts.center.state_of("").busy, None);
+                assert_eq!(app.accounts.center.state_of(&added).busy, None);
             })
             .await;
     }
