@@ -1429,7 +1429,7 @@ impl Simulators {
         self.send_to(live, TOUCH, &body);
     }
 
-    async fn type_text(&self, live: &Live, text: &str) -> Result<(), Error> {
+    async fn type_text(&self, live: &Rc<Live>, text: &str) -> Result<(), Error> {
         let waiting = !live.typed.borrow().is_empty();
         live.typed.borrow_mut().push_str(text);
         let _turn = live.queue.lock().await;
@@ -1446,7 +1446,7 @@ impl Simulators {
         Ok(())
     }
 
-    async fn paste(&self, live: &Live, text: String) -> Result<(), Error> {
+    async fn paste(&self, live: &Rc<Live>, text: String) -> Result<(), Error> {
         const UTF8: &[(&str, &str)] = &[("LANG", "en_US.UTF-8"), ("LC_ALL", "en_US.UTF-8")];
         let udid = live.udid();
         let options = RunOptions { input: Some(text), timeout: Some(Duration::from_secs(15)), env: UTF8 };
@@ -1458,20 +1458,26 @@ impl Simulators {
         Ok(())
     }
 
-    async fn shortcut(&self, live: &Live, letter: &str) {
+    async fn shortcut(&self, live: &Rc<Live>, letter: &str) {
         let layout = layout_of(&self.keyboard(live).await).unwrap_or_else(us);
         self.press(live, &shortcut_events(letter, layout)).await;
     }
 
     /// The name of the device's keyboard, read again now and then, without making the keys wait for it.
-    async fn keyboard(&self, live: &Live) -> String {
-        let udid = live.udid();
+    async fn keyboard(&self, live: &Rc<Live>) -> String {
         let cached = live.keyboard.borrow().clone();
-        if let Some((name, at)) = &cached
-            && self.now() - at <= KEYBOARD_MS
-        {
-            return name.clone();
+        let Some((name, at)) = cached else { return self.read_keyboard(live).await };
+        if self.now() - at > KEYBOARD_MS {
+            // dated now: the keys that follow do not ask for it again while it is read
+            *live.keyboard.borrow_mut() = Some((name.clone(), self.now()));
+            let (simulators, live) = (self.rc(), live.clone());
+            spawn_local(async move { drop(simulators.read_keyboard(&live).await) });
         }
+        name
+    }
+
+    async fn read_keyboard(&self, live: &Live) -> String {
+        let udid = live.udid();
         let read = self.simctl(&["spawn", &udid, "defaults", "read", "com.apple.keyboard.preferences", "KeyboardsCurrentAndNext"]).await;
         let name = if read.code == 0 { read.stdout.split('"').nth(1).unwrap_or_default().to_owned() } else { String::new() };
         *live.keyboard.borrow_mut() = Some((name.clone(), self.now()));

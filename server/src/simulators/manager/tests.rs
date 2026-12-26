@@ -1170,6 +1170,29 @@ async fn types_with_the_keys_of_the_keyboard_the_device_has() {
     .await;
 }
 
+/// a layout read a while ago is read again, and the keys do not wait for that: they go with the one already known
+#[tokio::test]
+async fn keys_do_not_wait_for_the_keyboard_to_be_read_again() {
+    local(async {
+        let s = setup().await;
+        let keyboard = |name: &str| ok(&format!("(\n    \"{name};hw=Automatic\"\n)\n"));
+        s.mac.answers.borrow_mut().insert("spawn", keyboard("fr_FR@sw=AZERTY-French"));
+        s.start("s1", PRO).await;
+        let typed = async || {
+            s.simulators.input("s1", SimulatorInput::Text { text: "a".to_owned() }).await.unwrap();
+            settle(|| s.shown.sent().len() == 2).await;
+            s.shown.take_sent()[0].1["usage"].as_u64().unwrap()
+        };
+        assert_eq!(typed().await, 0x14, "where AZERTY has its a");
+        s.mac.answers.borrow_mut().insert("spawn", keyboard("en_US@sw=QWERTY"));
+        s.ahead.set(s.ahead.get() + 10_000);
+        assert_eq!(typed().await, 0x14, "the layout known goes while the new one is read");
+        assert_eq!(typed().await, 0x04, "then the new one");
+        s.simulators.stop("s1").await;
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn shows_the_user_where_the_agent_touches_never_where_they_do() {
     local(async {
