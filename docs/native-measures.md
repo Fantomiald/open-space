@@ -77,6 +77,17 @@ Measured at `3ccd0a2a`, 26 December 2026, on the same Mac: the app now starts `a
 
 The app is 25 MB smaller to download and 91 MB smaller once installed. Typing, processor and memory are as before. The start is that of a run's first round, which is slow as in the earlier runs. The one pause over 50 ms came while the computer was not quiet (load 5.4 at the start of the round, 4.7 at the pause, other programs running), most of it spent building the frame: it was not measured again on a quiet one.
 
+### The start, over several rounds
+
+Measured at `fdfd59be`, 26 December 2026, on the same Mac (M4 Pro, macOS 27.2): seven short rounds of the native window on the Rust server (`npm run speed -- --native --alone --rounds 7 --minutes 0.2`), one after the other. The first one is left aside: it is the slow one of every run.
+
+| Figure | Rounds 2 to 7, median (range) | First round |
+|---|---|---|
+| start of the window, the server already up, ms | 106 (105 to 107) | 920 |
+| start of the server, up to its pairing link, ms | 269 (266 to 275) | 794 |
+
+Today's app starts in 897 ms (791 to 1215) by the same measure of the window, on the Node server, in runs 1 and 2: it was not measured again. The load was 5.6 when the command started and 2.2 when it ended.
+
 ## Where the time of a pause goes
 
 The bench now says, for each pause over 50 ms, where the time went. The quiet round with two of them, in milliseconds:
