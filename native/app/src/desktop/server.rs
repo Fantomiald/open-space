@@ -664,11 +664,16 @@ mod tests {
     use super::*;
     use crate::testing::{Window, nowhere};
 
-    static REPOSITORY: LazyLock<PathBuf> = LazyLock::new(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap());
+    static REPOSITORY: LazyLock<PathBuf> = LazyLock::new(|| real(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")));
     static NODE: LazyLock<PathBuf> = LazyLock::new(|| {
         let said = Command::new("node").args(["-p", "process.execPath"]).output().expect("Node, to run the server");
         PathBuf::from(String::from_utf8(said.stdout).unwrap().trim())
     });
+
+    /// The path as Node takes it: on Windows `canonicalize` writes `\\?\`, which Node cannot open.
+    fn real(path: &Path) -> PathBuf {
+        if cfg!(windows) { std::path::absolute(path).unwrap() } else { path.canonicalize().unwrap() }
+    }
 
     /// A folder of its own, removed with the server it was for.
     struct Folder(PathBuf);
@@ -679,7 +684,7 @@ mod tests {
             for folder in ["home", "tmp", "office", "root"] {
                 std::fs::create_dir_all(path.join(folder)).unwrap();
             }
-            Self(path.canonicalize().unwrap())
+            Self(real(&path))
         }
 
         fn log(&self) -> String {
