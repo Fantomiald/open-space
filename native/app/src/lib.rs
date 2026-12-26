@@ -29,8 +29,9 @@ use atrium_core::protocol::Message;
 use atrium_core::state::{Change, Effects, State, desk};
 use atrium_core::words::t;
 use futures::channel::mpsc::UnboundedReceiver;
-use rune::{App, AppSpec, Cx, El, Ime, KeyEvent, SharedWindowSpec, Tx, Waker, col, el};
+use rune::{App, AppSpec, Cx, El, Ime, KeyEvent, PanicReport, SharedWindowSpec, Tx, Waker, col, el, text};
 
+use crate::kit::{Button, Tone};
 use crate::screens::window::{out::Out, root::Root, root::open_link};
 
 /// The key of the main window.
@@ -332,7 +333,8 @@ pub fn app(atrium: Atrium) -> App<Atrium> {
     spec.on_key = Some(key);
     spec.fonts = theme::sizes::FONTS;
     spec.families = theme::sizes::FAMILIES;
-    theme::dressed(atrium, |atrium| spec.with_state(atrium).on_ime(composed).on_open_url(open_link))
+    // a panic in one screen must not end the process: the server it started would go with it, turns under way and all
+    theme::dressed(atrium, |atrium| spec.with_state(atrium).on_ime(composed).on_open_url(open_link).recover_panics_with(broken))
 }
 
 /// Another window on the same state: `window::out` draws it from its key.
@@ -341,6 +343,29 @@ pub fn window_spec(key: impl Into<String>, title: impl Into<String>, size: (f32,
     spec.poll = Some(places_poll);
     spec.on_key = Some(self::key);
     desktop::window::dress(spec)
+}
+
+/// What a window shows in place of a screen that panicked (the page's `ErrorBoundary`): why, and a way back.
+fn broken(app: &Atrium, report: &PanicReport, cx: &mut Cx<Atrium>) -> El {
+    theme::dress(app, cx);
+    let (theme, words) = (&app.look.theme, &t().common.error_boundary);
+    let c = &theme.colors;
+    let said = |words: &str, color| text(words.to_owned()).font(theme::sizes::BODY).color(color).wrap().max_w(440.0).align(rune::Align::Center);
+    let reload = Button::new("panic-reload", words.reload).tone(Tone::Primary).on_press(|_: &mut Atrium, tx: &mut Tx| tx.recover_panic());
+    col()
+        .key("panic")
+        .role("alert")
+        .w_full()
+        .h_full()
+        .items_center()
+        .justify_center()
+        .gap(theme::sizes::SPACE_3)
+        .padding(theme::sizes::SPACE_6)
+        .fill(c.floor)
+        .child(text(words.title).font(theme::sizes::HEADING).color(c.text))
+        .child(said(words.body, c.text_muted))
+        .child(said(report.message(), c.text_muted))
+        .child(reload.build(theme))
 }
 
 fn setup(app: &mut Atrium, waker: Waker) {

@@ -119,6 +119,29 @@ fn a_session_taken_out_leaves_the_main_window_and_its_news_reach_both() {
     assert_eq!(there(&mut window, "session:a", |other| other.window_title().map(str::to_owned)).as_deref(), Some("Renamed · Atrium"));
 }
 
+/// A panic is a fault of one screen: the window says so and goes on, the server it started with it.
+#[test]
+fn a_panic_in_a_screen_is_said_in_its_window_and_a_button_brings_it_back() {
+    let (mut window, _sent) = start();
+    pop_out(&mut window, &a_session("b"));
+    let other = keys(&window).remove(0);
+    let title = t().common.error_boundary.title;
+    there(&mut window, &other, |other| other.update(|_, _| panic!("made up in the other window")));
+    // a window of its own has Rune's words and button: only the main one can be given ours
+    assert!(says(&mut window, &other, "made up in the other window"));
+    window.rt.update(|_, _| panic!("made up"));
+    settle(&mut window);
+    assert!(window.rt.accessibility_json().to_string().contains(title));
+    let (x, y) = window.rt.find("panic-reload").expect("a way back");
+    window.rt.pointer_down(x, y);
+    window.rt.pointer_up(x, y);
+    settle(&mut window);
+    assert!(!window.rt.accessibility_json().to_string().contains(title));
+    assert_eq!(shown(&window), ["a"], "what was shown still is");
+    press(&mut window, &other, "rune-panic-reload");
+    assert!(!says(&mut window, &other, "made up in the other window"));
+}
+
 #[test]
 fn asked_for_again_it_comes_forward_and_the_main_window_stays_as_it_is() {
     let (mut window, _sent) = start();
