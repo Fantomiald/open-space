@@ -825,11 +825,17 @@ fn back(app: &mut Atrium, field: &Field, tx: &mut Tx) {
     }
 }
 
-/// A window closed: what it showed is not told that it left.
+/// A window closed: what it showed is not told that it left. The main one opens again with what it showed, nothing
+/// mounted a second time: its fields are kept, out of sight.
 pub fn window_closed(app: &mut Atrium, tx: &mut Tx) {
     let there: Vec<String> = app.dictation.boxes.iter().filter(|(_, one)| one.window.as_deref() == tx.window_key()).map(|(id, _)| id.clone()).collect();
-    app.dictation.placed.retain(|one| one.window.as_deref() != tx.window_key());
-    there.iter().for_each(|id| left(app, id, tx));
+    if tx.window_key().is_none_or(|key| key == MAIN) {
+        app.dictation.placed.iter_mut().filter(|one| one.window.as_deref() == tx.window_key()).for_each(|one| one.seen = false);
+        there.iter().for_each(|id| leave(app, id, tx));
+    } else {
+        app.dictation.placed.retain(|one| one.window.as_deref() != tx.window_key());
+        there.iter().for_each(|id| left(app, id, tx));
+    }
 }
 
 /// The button of a field, and what takes its place while it listens.

@@ -830,6 +830,22 @@ fn a_window_that_closes_closes_the_microphone_and_keeps_the_words() {
     desk.written("bonjour");
 }
 
+/// The main window closed and opened again keeps what it shows: nothing is mounted a second time.
+#[test]
+fn a_main_window_opened_again_answers_the_shortcut_and_still_closes_the_microphone_under_a_page() {
+    let mut desk = Desk::new();
+    desk.both();
+    desk.rt.update(super::window_closed);
+    desk.pass(0.1);
+    let mut did = false;
+    desk.rt.update(|app, tx| did = super::toggle(app, Some("a"), tx));
+    assert!(did, "the field is still there");
+    desk.until(|_| device::any_open());
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.open_settings(true, None, None)));
+    desk.pass(0.2);
+    assert!(!device::any_open(), "nothing goes on listening where it is not seen");
+}
+
 #[test]
 fn the_shortcut_starts_one_and_stops_the_one_that_runs() {
     let mut desk = Desk::new();
