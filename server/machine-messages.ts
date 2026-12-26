@@ -175,7 +175,7 @@ const preferences = z.custom<Json>(isJson).transform((raw) => {
 const claudeDefaults = z.object({ current: z.custom<Json>(isJson).transform((claudeSettings) => settings({ claude: claudeSettings }).claude ?? {}), outputStyles: strs });
 const browserState = z.object({
   tabs: array(z.object({ id: str, url: str, title: str })), active: str.nullable(), format: z.enum(['desktop', 'mobile']),
-  size: z.object({ width: num, height: num }).nullable(), pointer: z.object({ x: num, y: num, clicks: num }).nullable(), typing: bool,
+  size: z.object({ width: num, height: num }).nullable(), pointer: z.object({ x: num, y: num, clicks: num }).nullable(), typing: bool, password: bool.optional(), typingChecks: num.optional(),
 });
 const scope = z.object({ messages: strs, preferences: strs, full: may(yes) });
 

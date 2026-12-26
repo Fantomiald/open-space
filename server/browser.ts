@@ -357,6 +357,8 @@ interface Live {
   format: BrowserFormat;
   pointer: BrowserPointer | null;
   typing: boolean;
+  password: boolean;
+  typingChecks: number;
   viewers: Set<http.ServerResponse>;
   relays: number;
   idleSince: number;
@@ -409,7 +411,7 @@ export class Browsers {
 
   state(id: string): BrowserState | null {
     const live = this.live.get(id);
-    return live ? { tabs: [...live.tabs.values()], active: live.active, format: live.format, size: live.frame && { width: live.frame.width, height: live.frame.height }, pointer: live.pointer, typing: live.typing } : null;
+    return live ? { tabs: [...live.tabs.values()], active: live.active, format: live.format, size: live.frame && { width: live.frame.width, height: live.frame.height }, pointer: live.pointer, typing: live.typing, password: live.password, typingChecks: live.typingChecks } : null;
   }
 
   states(): Record<string, BrowserState> {
@@ -678,7 +680,7 @@ export class Browsers {
 
   /** A view of `chrome`, showing nothing yet. */
   private view(chrome: Chrome, id: string): Live {
-    return { chrome, tabs: new Map(), active: null, attached: null, casting: false, following: Promise.resolve(), frame: null, format: this.formats.get(id) ?? 'desktop', pointer: null, typing: false, viewers: new Set(), relays: 0, idleSince: this.now() };
+    return { chrome, tabs: new Map(), active: null, attached: null, casting: false, following: Promise.resolve(), frame: null, format: this.formats.get(id) ?? 'desktop', pointer: null, typing: false, password: false, typingChecks: 0, viewers: new Set(), relays: 0, idleSince: this.now() };
   }
 
   private async launch(id: string): Promise<Live> {
@@ -1031,6 +1033,8 @@ export class Browsers {
   private async checkTyping(id: string, live: Live, page: string) {
     const focused = asJson((await live.chrome.cdp.send('Runtime.evaluate', { expression: FOCUSED_FIELD, returnByValue: true }, page)).result).value;
     live.typing = focused === 'text' || focused === 'password' || focused === 'frame';
+    live.password = focused === 'password';
+    live.typingChecks++;
     this.deps.onState(id, this.state(id));
   }
 
