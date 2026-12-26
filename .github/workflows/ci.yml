@@ -157,6 +157,10 @@ jobs:
           restore-keys: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: node scripts/native.ts lint
       - run: node scripts/native.ts test
+      # the throwaway server that window shows runs the program as the app ships it
+      - name: Windows, the server built for the picture
+        if: runner.os == 'Windows'
+        run: npm run build && node scripts/server.ts app
       - name: Windows, a picture of the window without a screen
         if: runner.os == 'Windows'
         run: node native/package/ci/windows.ts picture

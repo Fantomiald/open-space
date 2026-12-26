@@ -4,6 +4,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { WebSocket } from 'ws';
+import { claudeBin, systemPath, WINDOWS } from '../../contract/stand-in.ts';
 import { until } from './chrome.ts';
 import { findChrome } from './find-chrome.ts';
 import type { Seeded } from './seed.ts';
@@ -60,12 +61,15 @@ export function chromeOf(root: string, env: NodeJS.ProcessEnv): { OFFICE_CHROME?
 export async function startServer(here: Throwaway, project: string, data: Seeded, maxLive: string | null = '20', program = programOf(project)) {
   const [port, hooks, mods] = [await freePort(), await freePort(), await freePort()];
   // nothing of the caller's environment, so nothing of theirs is read, and no real agent on the PATH is started
+  const home = path.join(here.root, 'home'), tmp = path.join(here.root, 'tmp');
+  // what Windows asks for besides, and it runs no script by its first line (contract/stand-in.ts)
+  const windows = WINDOWS ? { USERPROFILE: home, TEMP: tmp, TMP: tmp, SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT } : {};
   const env = {
-    PATH: [path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
-    HOME: path.join(here.root, 'home'), TMPDIR: path.join(here.root, 'tmp'),
+    PATH: systemPath(),
+    HOME: home, TMPDIR: tmp, ...windows,
     PORT: String(port), OFFICE_HOOKS_PORT: String(hooks), OFFICE_MODS_PORT: String(mods),
     OFFICE_DIR: data.office, OFFICE_ROOTS: data.roots, ...(maxLive === null ? {} : { OFFICE_MAX_LIVE: maxLive }),
-    CLAUDE_BIN: path.join(import.meta.dirname, 'fake-claude.ts'), ...chromeOf(here.root, process.env),
+    CLAUDE_BIN: claudeBin(path.join(import.meta.dirname, 'fake-claude.ts'), here.root), ...chromeOf(here.root, process.env),
   };
   const from = performance.now();
   let startedMs: number | undefined;

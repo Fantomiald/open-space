@@ -20,7 +20,10 @@ export const WHY = 'A call that fails is tried again after a longer wait each ti
 export function seedChanges(root: string, cwd: string, session: string, everyKind: boolean) {
   const repository = path.join(cwd, 'shop');
   mkdirSync(repository, { recursive: true });
-  const git = (...args: string[]) => execFileSync('/usr/bin/git', ['-c', 'user.name=Sample', '-c', 'user.email=sample@example.com', ...args], { cwd: repository, env: { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }, stdio: 'pipe' });
+  // git from the PATH: Windows has none in /usr/bin, and needs SystemRoot to run. Git for Windows reads /dev/null as such.
+  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  // eslint-disable-next-line sonarjs/no-os-command-from-path -- installed where its user chose
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Sample', '-c', 'user.email=sample@example.com', ...args], { cwd: repository, env, stdio: 'pipe' });
   const written: string[] = [];
   const write = (file: string, content: string | Uint8Array) => {
     writeFileSync(path.resolve(repository, file), content);
