@@ -73,7 +73,7 @@ The places are in `PLACES` of [tools/pictures.ts](tools/pictures.ts): a screen w
 
 ## What the installed app remembers
 
-At its first start the app, once packaged, copies `window.json`, `out-windows.json` and the page's `poste:` values from the installed app's folder (`open-space` in the system's folder for app data) into its own (`Atrium`, beside it), then never reads them again. The old folder is only read, so the old app opens it as before. What could not be read is said in one line of `server.log` and tried again at the next start. A build run from its sources does none of this: to try it, give both folders, `ATRIUM_OLD_DATA` and `ATRIUM_DATA` ([old_data.rs](app/src/desktop/old_data.rs)).
+At its first start the app, once packaged, copies `window.json`, `out-windows.json` and the page's `poste:` values from the installed app's folder (`open-space` in the system's folder for app data) into its own (`Atrium`, beside it), then never reads them again. The old folder is only read, so the old app opens it as before, with one exception: signing out of claude.ai also removes what the old app kept of that account (`Partitions/claude-*`). What could not be read is said in one line of `server.log` and tried again at the next start. A build run from its sources does none of this: to try it, give both folders, `ATRIUM_OLD_DATA` and `ATRIUM_DATA` ([old_data.rs](app/src/desktop/old_data.rs)).
 
 The tests read a folder written by Electron, as the app was until the native one, with made up data, kept in one file (`app/src/desktop/old_data/fixtures/electron-user-data.json`): `npm install --no-save electron@44.5.1 && node native/app/src/desktop/old_data/fixtures/write.cjs` writes it again.
 

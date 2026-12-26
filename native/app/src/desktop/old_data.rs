@@ -79,6 +79,26 @@ pub fn carry_over() {
     }
 }
 
+/// The installed Electron app's folder, when this run may touch it.
+pub fn old_folder() -> Option<PathBuf> {
+    let var = |name: &str| std::env::var_os(name);
+    places(&std::env::current_exe().ok()?, &var).map(|(old, _)| old)
+}
+
+/// Removes what the Electron app kept of one claude.ai sign-in (`Partitions/claude-*`), which nothing else clears: the
+/// one thing ever written in its folder, and only as the user signs out. `partition`: `persist:claude-<account>`.
+pub fn forget_sign_in(old: &Path, partition: &str) -> Result<(), String> {
+    let name = partition.strip_prefix("persist:").unwrap_or_default();
+    let ours = name.strip_prefix("claude-").is_some_and(|account| !account.is_empty() && account.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+    if !ours {
+        return Ok(());
+    }
+    match std::fs::remove_dir_all(old.join("Partitions").join(name)) {
+        Err(why) if why.kind() != std::io::ErrorKind::NotFound => Err(why.to_string()),
+        _ => Ok(()),
+    }
+}
+
 /// Where to read and where to write. A build run from its sources touches neither folder of this computer: it takes
 /// both from `ATRIUM_OLD_DATA` and `ATRIUM_DATA`, or does nothing.
 fn places(exe: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Option<(PathBuf, PathBuf)> {

@@ -4,11 +4,13 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use rune::{Cx, El, NativeView, OpenUrlError, PresentedOutcome, Tx, el, text};
 
+use crate::desktop::old_data;
 use crate::{Atrium, MAIN, Place};
 
 const PATIENCE: Duration = Duration::from_secs(15);
@@ -77,6 +79,8 @@ pub struct ClaudePages {
     drawn: RefCell<HashMap<String, u64>>,
     /// Sign-outs waiting for the system's answer, and what the last one of an account could not do.
     signouts: RefCell<HashMap<String, Signout>>,
+    /// the Electron app's folder, whose sign-ins a sign-out removes too; none looked for until one is asked
+    old: Option<PathBuf>,
     unfinished: RefCell<HashMap<String, String>>,
     /// Addresses for the browser, with the page that asked.
     leaving: RefCell<Vec<(Key, String)>>,
@@ -333,6 +337,11 @@ fn sign_out_where(app: &mut Atrium, account: &str, kept_here: bool) {
     let account = account.to_owned();
     let me = &mut app.claude_pages;
     me.unfinished.get_mut().remove(&account);
+    if let Some(old) = me.old.clone().or_else(old_data::old_folder)
+        && let Err(error) = old_data::forget_sign_in(&old, &account)
+    {
+        me.unfinished.get_mut().insert(account.clone(), unfinished(&error));
+    }
     if !kept_here {
         // nothing to clear, and closing the page would open it in the browser again
         me.unfinished.get_mut().insert(account, unfinished("this system opens Claude pages in your browser, sign out there"));
@@ -1819,6 +1828,29 @@ mod tests {
         assert!(me.signouts.borrow().is_empty());
         assert_eq!(me.pages.borrow().len(), 2, "nothing closed, so no page goes to the browser again");
         assert!(me.problem_of(&key("a")).expect("said").contains("in your browser"));
+    }
+
+    /// The sign-ins the Electron app kept are still in its folder: signing out of an account takes its own away.
+    #[test]
+    fn signing_out_also_removes_what_the_electron_app_kept_of_that_account() {
+        let old = std::env::temp_dir().join(format!("atrium-old-partitions-{}", std::process::id()));
+        let kept = |name: &str| old.join("Partitions").join(name);
+        for name in ["claude-one_example_com", "claude-main", "other"] {
+            std::fs::create_dir_all(kept(name).join("Network")).expect("made");
+            std::fs::write(kept(name).join("Network/Cookies"), b"made up").expect("written");
+        }
+        let mut rt = polled(framed_two_panels);
+        frames(&mut rt, 2);
+        rt.update(|app, _| app.claude_pages.old = Some(old.clone()));
+        // whatever this system can clear of its own
+        rt.update(|app, _| sign_out_where(app, "persist:claude-one_example_com", false));
+        assert!(!kept("claude-one_example_com").exists());
+        assert!(kept("claude-main").exists() && kept("other").exists());
+        for unsafe_name in ["persist:claude-..", "persist:claude-/../other", "persist:other", "other"] {
+            rt.update(|app, _| sign_out_where(app, unsafe_name, false));
+        }
+        assert!(kept("claude-main").exists() && kept("other").exists() && old.exists());
+        std::fs::remove_dir_all(&old).expect("cleared");
     }
 
     #[test]
