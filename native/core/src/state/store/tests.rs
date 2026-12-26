@@ -694,7 +694,9 @@ fn two_thousand_three_hundred_sessions_with_eight_writing_cost_under_two_millise
         })
         .min()
         .unwrap();
-    assert!(best < Duration::from_millis(2), "{best:?}");
+    // the 2 ms are those of an optimised build; unoptimised, on a small runner, the bound only catches a cost that grows
+    let bound = if cfg!(debug_assertions) { 20 } else { 2 };
+    assert!(best < Duration::from_millis(bound), "{best:?}");
 }
 
 /// A backlog: many sessions told at once must cost about what they cost one by one, not their square.

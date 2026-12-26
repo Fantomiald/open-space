@@ -211,8 +211,9 @@ describe('port.mjs and the process that hears the dictation', () => {
     const [, , , pid, model, names] = (given.address ?? '').split('/');
     assert.equal(model, 'made-up-model');
     const expected = Object.keys(dictationEnvironment(process.env, 'made-up-model'));
-    // what Node's own channel to its child adds, and macOS to any process
-    const added = new Set(['NODE_CHANNEL_FD', 'NODE_CHANNEL_SERIALIZATION_MODE', '__CF_USER_TEXT_ENCODING']);
+    // what Node's own channel to its child adds, macOS to any process, and Windows' Node to any child (libuv)
+    const windows = ['HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'SYSTEMDRIVE', 'USERDOMAIN', 'USERNAME', 'WINDIR'];
+    const added = new Set(['NODE_CHANNEL_FD', 'NODE_CHANNEL_SERIALIZATION_MODE', '__CF_USER_TEXT_ENCODING', ...(process.platform === 'win32' ? windows : [])]);
     assert.deepEqual(names.split(',').filter((name) => !added.has(name)), expected.sort());
     dictate(1, false);
     await ends(Number(pid));

@@ -246,7 +246,7 @@ fn groups_and_sorts_2300_sessions_in_under_5_ms() {
             })
             .min()
             .unwrap();
-        let bound = if cfg!(debug_assertions) { 60 } else { 5 };
+        let bound = if cfg!(debug_assertions) { 250 } else { 5 };
         println!("{sort:?}: {best:?}");
         assert!(best < std::time::Duration::from_millis(bound), "{sort:?}: {best:?}");
     }

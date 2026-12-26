@@ -702,20 +702,21 @@ mod tests {
         driver.window.gpu = Duration::from_millis(80);
         key(&mut driver, "a");
         driver.tick();
-        driver.beat(Duration::from_millis(120));
+        // longer than the key and the frame ever take, a loaded runner included
+        driver.beat(Duration::from_secs(10));
         let report = pauses(&mut driver);
         let [long] = report["long"].as_array().expect("the long gaps").as_slice() else { panic!("{report}") };
         let part = |name: &str| long[name].as_f64().unwrap_or_else(|| panic!("no {name}: {long}"));
-        assert_eq!(part("gap"), 120.0);
+        assert_eq!(part("gap"), 10_000.0);
         assert!(part("wait") >= 80.0, "{long}");
         assert!(part("build") > 0.0 && part("build") < 80.0, "{long}");
         assert!(part("news") >= 0.0 && part("commands") >= 0.0 && part("load") >= 0.0 && part("at") > 0.0, "{long}");
         let counted: f64 = ["build", "again", "encode", "wait", "news", "commands", "rest"].into_iter().map(part).sum();
-        assert!((counted - 120.0).abs() < 1.0, "{long}");
+        assert!((counted - 10_000.0).abs() < 1.0, "{long}");
         // every gap is also given without that wait, beside the whole one
-        assert_eq!(report["pauses"], json!([5.0, 120.0]));
+        assert_eq!(report["pauses"], json!([5.0, 10_000.0]));
         assert_eq!(report["unwaited"][0], 5.0);
-        assert!((report["unwaited"][1].as_f64().expect("a gap") + part("wait") - 120.0).abs() < 0.2, "{report}");
+        assert!((report["unwaited"][1].as_f64().expect("a gap") + part("wait") - 10_000.0).abs() < 0.2, "{report}");
         // said once, and the next gap starts from nothing
         driver.beat(Duration::from_millis(60));
         let report = pauses(&mut driver);
