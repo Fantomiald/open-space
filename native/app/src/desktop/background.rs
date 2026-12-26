@@ -158,7 +158,7 @@ pub fn setup(app: App<Atrium>) -> App<Atrium> {
     }
     #[cfg(not(target_os = "macos"))]
     install_tray(&handle, &tray, language);
-    app.keep_running().release_gpu_when_closed()
+    app.keep_running()
 }
 
 /// Another Atrium runs already and was brought to the front: this one stops.
