@@ -202,8 +202,6 @@ impl Wire for Https {
 mod tests {
     use tokio::net::TcpListener;
 
-    use tokio::net::TcpStream;
-
     use super::*;
 
     const TOKEN: &str = "123456:made-up_token";
@@ -290,6 +288,7 @@ mod tests {
     mod through_tls {
         use std::{path::Path, sync::Arc};
 
+        use tokio::net::TcpStream;
         use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
 
         use super::*;
