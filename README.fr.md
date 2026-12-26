@@ -184,7 +184,7 @@ Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigate
 | `npm run app:dev` | l'app de bureau depuis le repo |
 | `npm run app` | un `.dmg` signé ad hoc, pour le processeur de ce Mac. Les commandes `app` compilent le serveur, donc demandent [Rust](https://rustup.rs) |
 | `npm run app:win` | un installeur Windows dans `release/` (`app:win:arm64` pour ARM64) |
-| `npm run app:publish` | signé, notarisé, envoyé sur une release GitHub en brouillon. Depuis un Mac, il compile le serveur pour les deux processeurs Mac et pour Windows (`rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-xwin`) |
+| `npm run app:publish` | signé, notarisé, envoyé sur une release GitHub en brouillon. Depuis un Mac, il compile le serveur pour les deux processeurs Mac et pour Windows (`rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-xwin` ; cargo-xwin demande aussi `brew install llvm` et `rustup component add llvm-tools`) |
 
 Le fonctionnement interne: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Les règles pour toucher au code: [CLAUDE.md](CLAUDE.md).
 

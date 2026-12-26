@@ -185,7 +185,7 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 | `npm run app:dev` | the desktop app from the repo |
 | `npm run app` | a `.dmg` signed ad hoc, for this Mac's processor. The `app` commands build the server, so they need [Rust](https://rustup.rs) |
 | `npm run app:win` | a Windows installer in `release/` (`app:win:arm64` for ARM64) |
-| `npm run app:publish` | signed, notarized, uploaded to a draft GitHub release. From a Mac it builds the server for both Mac processors and Windows (`rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-xwin`) |
+| `npm run app:publish` | signed, notarized, uploaded to a draft GitHub release. From a Mac it builds the server for both Mac processors and Windows (`rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-xwin`; cargo-xwin also needs `brew install llvm` and `rustup component add llvm-tools`) |
 
 How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Rules for changing the code: [CLAUDE.md](CLAUDE.md).
 
