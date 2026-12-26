@@ -602,33 +602,3 @@ fn the_dashboards_left_open_are_there_at_the_next_start() {
     bench.hears(&hello(json!({})));
     assert_eq!((bench.rt.state.state.desk.ui().view, bench.opened()), (View::Dashboards, Some("b")));
 }
-
-/// Rune can panic planning how the room of a removed node closes, in the first commit after a window nobody draws has
-/// rested. It plans nothing with reduced motion, which such a commit asks for.
-#[test]
-fn a_window_out_of_sight_does_not_animate_until_it_has_been_drawn_again() {
-    let mut bench = Bench::started(1440.0);
-    assert!(!bench.rt.reduced_motion());
-    bench.rt.set_live_visible(false);
-    bench.hears(&json!({ "t": "toast", "kind": "error", "text": "No" }));
-    assert!(bench.rt.reduced_motion(), "closed, or out of sight");
-    bench.rt.rest();
-    bench.rt.set_live_visible(true);
-    bench.rt.frame(1.0 / 60.0);
-    assert!(bench.rt.reduced_motion(), "the commit it comes back with: it follows the rest");
-    bench.draw();
-    assert!(!bench.rt.reduced_motion(), "then it animates as before");
-}
-
-#[test]
-fn a_window_seen_again_keeps_the_motion_the_user_chose() {
-    let mut bench = Bench::new(1440.0);
-    bench.hears(&hello(json!({ "preferences": { "reduceMotion": true } })));
-    assert!(bench.rt.reduced_motion());
-    bench.rt.set_live_visible(false);
-    bench.draw();
-    bench.rt.set_live_visible(true);
-    bench.draw();
-    bench.draw();
-    assert!(bench.rt.reduced_motion());
-}

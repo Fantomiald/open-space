@@ -11,7 +11,6 @@ pub mod terminal;
 #[cfg(test)]
 mod tests;
 
-use std::cell::Cell;
 use std::sync::{Arc, OnceLock};
 
 use atrium_core::state::workspace::terminal::Palette;
@@ -23,7 +22,7 @@ use serde_json::Value;
 pub use colors::Colors;
 use style::{Rgb, Style, built_in};
 
-use crate::{Atrium, MAIN, Place};
+use crate::{Atrium, Place};
 
 const CLASSIC: &str = "classic";
 
@@ -199,21 +198,6 @@ pub struct Look {
     zoom: i32,
     /// the app once it exists: its menus, title bars and system panels go light or dark with the style
     chrome: Arc<OnceLock<AppHandle<Atrium>>>,
-    sight: Cell<Sight>,
-}
-
-/// Whether anyone sees the main window. Rune can panic planning how the room of a removed node closes, in the first commit
-/// after a window nobody draws has rested, and plans nothing with reduced motion: so the window asks for it while it is
-/// closed or out of sight, and for the commit it comes back with, which can run while it already counts as visible.
-#[derive(Clone, Copy, Default, PartialEq)]
-enum Sight {
-    #[default]
-    Seen,
-    Unseen,
-    /// visible again, not committed yet
-    Back,
-    /// committed once since: the next poll gives the motion back
-    Drawn,
 }
 
 impl Look {
@@ -254,20 +238,7 @@ impl Look {
     }
 }
 
-/// `App::on_visibility`, which only the main window has.
-pub fn seen(app: &mut Atrium, visible: bool, _: &mut Tx) {
-    app.look.sight.set(if visible { Sight::Back } else { Sight::Unseen });
-}
-
 impl Place for Look {
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
-        let back = tx.window_key().is_none_or(|key| key == MAIN) && app.look.sight.get() == Sight::Drawn;
-        if back {
-            app.look.sight.set(Sight::Seen);
-        }
-        back
-    }
-
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         if *change != Change::Store(store::Change::Preferences) {
             return;
@@ -295,16 +266,8 @@ pub fn dressed(atrium: Atrium, make: impl FnOnce(Atrium) -> App<Atrium>) -> App<
 pub fn dress(app: &Atrium, cx: &mut Cx<Atrium>) {
     crate::kit::dress(&app.look.theme, cx);
     cx.zoom(app.look.zoom() * cx.system_text_scale());
-    let unseen = cx.window_key().is_none_or(|key| key == MAIN) && app.look.sight.get() != Sight::Seen;
-    if unseen && app.look.sight.get() == Sight::Back {
-        app.look.sight.set(Sight::Drawn);
-        // for the poll that gives the motion back
-        if let Some(wake) = &app.waker {
-            wake();
-        }
-    }
     // off, the system still decides
-    if unseen || app.look.choice.reduce_motion {
+    if app.look.choice.reduce_motion {
         cx.reduced_motion(true);
     }
 }

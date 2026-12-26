@@ -332,7 +332,7 @@ pub fn app(atrium: Atrium) -> App<Atrium> {
     spec.on_key = Some(key);
     spec.fonts = theme::sizes::FONTS;
     spec.families = theme::sizes::FAMILIES;
-    theme::dressed(atrium, |atrium| spec.with_state(atrium).on_ime(composed).on_open_url(open_link).on_visibility(theme::seen))
+    theme::dressed(atrium, |atrium| spec.with_state(atrium).on_ime(composed).on_open_url(open_link))
 }
 
 /// Another window on the same state: `window::out` draws it from its key.
