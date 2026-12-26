@@ -124,6 +124,14 @@ test('the Info.plist keeps the names, the identity and the texts of the app of t
   assert.match(plist, /<key>LSMinimumSystemVersion<\/key>\s*<string>13\.5<\/string>/);
 });
 
+test('the Mac is told the app speaks French, and lets it run on the small graphics card', () => {
+  const plist = infoPlist('9.0.0');
+  // without the list, the system's own panels (open, save, print) are in English for a French user
+  assert.match(plist, /<key>CFBundleLocalizations<\/key>\s*<array>\s*<string>en<\/string>\s*<string>fr<\/string>\s*<\/array>/);
+  // an Intel Mac with two graphics cards would otherwise wake the large one for as long as the app runs
+  assert.match(plist, /<key>NSSupportsAutomaticGraphicsSwitching<\/key>\s*<true\/>/);
+});
+
 test('the program is built for the macOS the app asks for, and for a Windows with nothing to install first', () => {
   // with Rust's own minimum, 10.12, the Intel program looks for Swift libraries it cannot find and does not start
   assert.equal(buildEnv('mac', '9.0.0', {}).MACOSX_DEPLOYMENT_TARGET, '13.5');

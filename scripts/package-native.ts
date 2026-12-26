@@ -145,6 +145,14 @@ export function infoPlist(version: string): string {
 ${entries.join('\n')}
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key>
+  <true/>
+  <!-- the languages of the app: the system's own panels follow them -->
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>fr</string>
+  </array>
   <!-- the mods' pages, served by this computer over http -->
   <key>NSAppTransportSecurity</key>
   <dict>
