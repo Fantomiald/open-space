@@ -634,3 +634,23 @@ fn without_a_file_the_tree_has_the_whole_width() {
     bench.opens("main.rs", "one", "v1");
     assert!(width(&bench) < 300.0 && bench.rt.find("files-a-split").is_some());
 }
+
+/// Through the keys of the editor, on a file that mixes both endings, then on a Windows one.
+#[test]
+fn the_line_keys_keep_every_line_whole_whatever_ends_it() {
+    let mut bench = Bench::editing("one\r\ntwo\né\nz");
+    bench.key(Key::Down, NONE);
+    bench.key(Key::Down, ALT);
+    assert_eq!(bench.text(), "one\r\né\ntwo\nz");
+    bench.key(Key::Command('k'), Mods { shift: true, ..CMD });
+    assert_eq!(bench.text(), "one\r\né\nz");
+
+    let mut bench = Bench::new();
+    bench.lists("", &[("notes.md", false)]);
+    bench.opens("notes.md", "- a\r\nb", "v1");
+    bench.click("input");
+    bench.key(Key::Home, CMD);
+    bench.key(Key::End, NONE);
+    bench.key(Key::Enter, NONE);
+    assert_eq!(bench.text(), "- a\r\n- \r\nb");
+}
