@@ -1,0 +1,33 @@
+//! The screens, a folder each: how one is written is in native/README.md.
+
+pub mod accounts;
+pub mod automations;
+pub mod board;
+pub mod branches;
+pub mod browser;
+pub mod changes;
+pub mod claude_views;
+pub mod composer;
+pub mod computer;
+pub mod conversation;
+pub mod decoration;
+pub mod files;
+pub mod git;
+pub mod menus;
+pub mod mods;
+pub mod new_session;
+pub mod notices;
+pub mod onboarding;
+pub mod pages;
+pub mod palette;
+pub mod pipelines;
+pub mod questions;
+pub mod rail;
+pub mod sessions;
+pub mod settings;
+pub mod shared;
+pub mod simulator;
+pub mod terminal;
+pub mod tools;
+pub mod usage;
+pub mod window;

@@ -6,7 +6,6 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { noticeShown } from '../state/notice-cards.ts';
 import { attentionKind, isWorking, limitQuestionLines } from '../state/queue.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
-import { IN_APP } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
 import { starDue, withDay, withFinished, type StarPrompt } from '../state/star-prompt.ts';
 import { notHidden } from '../state/teams.ts';
@@ -62,7 +61,7 @@ export function NoticeCards() {
   const ready = update?.state === 'ready' ? update.version : null;
   const shown = noticeShown({
     signedOut: !!expired, limit: !!limit, blocked,
-    ready, updateDismissed, canRestart: !phone && (IN_APP || (isDevice(scope) && !isLimited(scope))),
+    ready, updateDismissed, canRestart: !phone && isDevice(scope) && !isLimited(scope),
     phoneDone, phonePossible: !phone && !isDevice(scope), devices, looked, starDue: !phone && starDue(star, Date.now()),
   });
 

@@ -1,0 +1,115 @@
+// A throwaway Atrium with made up data, to run the native window against. Ctrl+C removes it.
+//
+//   node native/tools/serve.ts [number of sessions] [--every-change]
+//
+// The first conversation has changed files; --every-change adds a binary one, one outside git and one too long.
+import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { seed } from '../../scripts/bench/seed.ts';
+import { startServer } from '../../scripts/bench/server.ts';
+import { throwaway } from '../../scripts/bench/throwaway.ts';
+import { seedChanges } from './changes.ts';
+
+/** the pipelines and the open conversations of the made up data take this many */
+const FEWEST = 130;
+const { values: asked, positionals } = parseArgs({ options: { 'every-change': { type: 'boolean' } }, allowPositionals: true });
+const count = Number(positionals[0] ?? 2300);
+if (!Number.isInteger(count) || count < FEWEST) throw new Error(`the number of sessions is a whole number, ${FEWEST} or more`);
+
+const MOD_PAGE = `<!doctype html>
+<meta charset="utf-8">
+<title>Demo mod</title>
+<link rel="stylesheet" href="/mod-kit/kit.css">
+<script src="/mod-kit/kit.js"></script>
+<h1>Demo mod</h1>
+<p id="theme">Waiting for the theme.</p>
+<p id="sessions">Waiting for the sessions.</p>
+<button id="count">Clicked 0 times</button>
+<input id="field" aria-label="Type here" placeholder="Type here">
+<p id="key">No key yet.</p>
+<script>
+  const by = (id) => document.getElementById(id);
+  let clicks = 0;
+  OpenSpace.ready.then(() => { by('theme').textContent = 'Theme received.'; });
+  OpenSpace.watch('sessions', (sessions) => { by('sessions').textContent = 'Sessions received: ' + Object.keys(sessions ?? {}).length; });
+  by('count').addEventListener('click', () => { by('count').textContent = 'Clicked ' + ++clicks + ' times'; });
+  by('field').addEventListener('keydown', (event) => { by('key').textContent = 'Key: ' + event.key; });
+</script>
+`;
+
+/** A pipeline with every kind of link and card, and a run of it, beside the flat one of the benchmark's data. */
+function release(office: string) {
+  const file = path.join(office, 'teams.json');
+  const { teams, runs } = JSON.parse(readFileSync(file, 'utf8')) as { teams: { cwd: string }[]; runs: object[] };
+  const agent = (id: string, name: string, job: string, after: string[], extra: object = {}) => ({ id, name, job, command: '', prompt: '', model: '', effort: '', after, ...extra });
+  const members = [
+    agent('scout', 'Scout', 'Writes the plan', []),
+    agent('build', 'Builder', 'Builds', ['scout'], { model: 'sonnet', afterKo: ['review'] }),
+    agent('review', 'Reviewer', 'Reads the change', ['build']),
+    agent('checks', 'Checks', '', ['build'], { script: { command: 'npm test', minutes: 10, keys: [] }, onKo: 'lead' }),
+    agent('fix', 'Fixer', 'Takes over', [], { afterKo: ['checks'] }),
+    agent('ship', 'Shipper', 'Releases', ['review', 'checks'], { wait: { kind: 'you', label: 'Your review' } }),
+  ];
+  const id = 'team00000002';
+  const step = (memberId: string, value: object) => ({ memberId, ...value });
+  const run = {
+    id: 'release00001', teamId: id, teamName: 'Release', at: Date.now(), task: 'Ship it', leadSessionId: '', feed: [],
+    members: [
+      step('scout', { step: 'done', verdict: 'ok' }),
+      step('build', { step: 'done', verdict: 'ok' }),
+      step('review', { step: 'done', verdict: 'ko', reason: 'The second test is red' }),
+      step('checks', { step: 'ready' }),
+      step('fix', { step: 'waiting' }),
+      step('ship', { step: 'waiting' }),
+    ],
+  };
+  const team = { id, createdAt: Date.now(), name: 'Release', note: '', cwd: teams[0].cwd, permissionMode: 'auto', lead: { name: 'Lena', prompt: '', model: '', effort: '' }, members };
+  writeFileSync(file, JSON.stringify({ teams: [team, ...teams], runs: [run, ...runs] }));
+}
+
+/** A result card with its file and a check, and a pull request, on the first session; a mod that asks for a service. */
+function brought(office: string, id: string) {
+  cpSync(path.join(import.meta.dirname, '..', '..', 'public', 'mod-catalog', 'sentry'), path.join(office, 'mods', 'sentry'), { recursive: true });
+  const attach = path.join(office, 'attachments', id);
+  mkdirSync(attach, { recursive: true });
+  writeFileSync(path.join(attach, 'report.html'), '<!doctype html><body style="font:16px system-ui;padding:24px"><h1>Totals</h1><p>12 of 12 pass.</p>');
+  const log = path.join(office, 'logs', `${id}.jsonl`);
+  const lines = readFileSync(log, 'utf8').trimEnd().split('\n');
+  const add = (ev: object) => lines.push(JSON.stringify({ seq: lines.length + 1, at: Date.now() - 1000 + lines.length, ev }));
+  add({ k: 'start', text: 'Show me the totals.' });
+  add({ k: 'say', who: 'chef', text: 'Here they are, with what I ran.' });
+  add({ k: 'files', who: 'chef', caption: 'The totals page', files: [{ title: 'report.html', stored: `/attachments/${id}/report.html`, image: false, page: true, size: 140 }], result: { title: 'Totals of the order', labels: ['After'], checks: [{ command: 'npm test', label: 'Tests', status: 'passed', output: { lines: ['ok 12 tests passed'], total: 1 } }] } });
+  add({ k: 'end', ok: true, text: 'Done.', ms: 4000 });
+  writeFileSync(log, `${lines.join('\n')}\n`);
+  const file = path.join(office, 'sessions.json');
+  const saved = JSON.parse(readFileSync(file, 'utf8')) as { sessions: { id: string; pullRequests?: object[]; tags: string[] }[] };
+  saved.sessions[0].pullRequests = [{ forge: 'github', host: 'github.com', repo: 'acme/app', number: 12, url: 'https://github.com/acme/app/pull/12', title: 'Add the totals of the order', state: 'open', base: 'main', head: 'feat/totals', checks: 'success', review: 'approved', watched: true, checkedAt: Date.now() }];
+  writeFileSync(file, JSON.stringify(saved));
+}
+
+const here = throwaway();
+try {
+  // git names a file by its real path, and macOS reaches its temporary folder through a link
+  const root = realpathSync(here.root);
+  const data = seed(root, count);
+  seedChanges(root, path.join(data.roots, 'app'), data.open[0], asked['every-change'] ?? false);
+  const mod = path.join(data.office, 'mods', 'demo');
+  mkdirSync(mod, { recursive: true });
+  writeFileSync(path.join(mod, 'mod.json'), JSON.stringify({ name: 'Demo', description: 'Says what the window gave it', icon: 'chart', width: 320, height: 400 }));
+  writeFileSync(path.join(mod, 'index.html'), MOD_PAGE);
+  release(data.office);
+  brought(data.office, data.open[0]);
+  const server = await startServer(here, path.join(import.meta.dirname, '..', '..'), data);
+  console.log(`A throwaway Atrium with ${count} made up sessions, two pipelines and two mods is running. Ctrl+C removes it.
+
+Its data is under ${here.root}. In another terminal, from the root of the repository:
+
+  ATRIUM_PAIR='${server.pair}' native/headless.sh --shot window.png
+`);
+  // the server is what keeps this running
+} catch (error) {
+  await here.remove();
+  // after Ctrl+C everything fails at once: that is no news
+  if (!here.interrupted()) throw error;
+}

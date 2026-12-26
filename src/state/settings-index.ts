@@ -3,7 +3,7 @@
 import { t } from '../i18n/index.ts';
 import type { SettingEntry } from './search.ts';
 import type { SettingsSection } from './sessions.ts';
-import { IN_APP, IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
+import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import type { DeviceScope } from '../../shared/devices.ts';
 import { type ClientMessage, type Preferences, workerKey, workerModelKey } from '../../shared/protocol.ts';
 import { BUILT_IN_CLIS, type BuiltInCli } from '../../shared/providers.ts';
@@ -104,7 +104,7 @@ export function sectionsShown<S extends SettingsSection>(scope: DeviceScope | nu
 /** The rows and the sections without rows, with the words they answer to (their title, hint and section); those this page shows. */
 export function settingEntries(scope: DeviceScope | null = null): SettingEntry[] {
   const words = t.settings.prefs;
-  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ((row !== 'computerApps' && row !== 'lidAwake') || IS_MAC) && ((row !== 'confirmQuit' && row !== 'autoUpdate') || IN_APP) && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
+  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ((row !== 'computerApps' && row !== 'lidAwake') || IS_MAC) && row !== 'confirmQuit' && row !== 'autoUpdate' && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
     const { title, hint } = words.rows[row] as { title: string; hint?: string };
     return { section: ROWS[row], row, label: title, sectionLabel: words.sections[ROWS[row]], words: `${hint ?? ''} ${CONFIG_LABELS[row] ? `${CONFIG_LABELS[row]} /config` : ''}` };
   });

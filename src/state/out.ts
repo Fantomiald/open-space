@@ -1,5 +1,5 @@
-// A window taken out of Open Space: a session, a mod or a browser in a window of its own, over the other apps (in the Mac
-// app, see desktop/main.ts; a popup in a browser). Its page is Open Space's own on /?out=<key>, showing that window alone.
+// A window taken out of Open Space: a session, a mod or a browser in a popup of the browser. Its page is Open Space's own
+// on /?out=<key>, showing that window alone.
 import { MOD_HEAD } from './mods.ts';
 import { SIMULATOR_LANE } from '../../shared/simulator.ts';
 

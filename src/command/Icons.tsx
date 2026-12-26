@@ -6,7 +6,7 @@ import type { ModIcon } from '../../shared/mods.ts';
 import {
   BadgeCheck, Split, Forward, TextQuote, AppWindow, Crown, Hand, Archive, ShieldCheck, ShieldOff, Eraser, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight,
   Bell, BellOff, ChevronDown, ChevronUp, CircleStop, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, MessagesSquare, Monitor, Moon, Sun,
-  PanelLeftClose, PanelLeftOpen, Paperclip, Pause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn, Clock, Minus, Folder, FolderOpen,
+  Paperclip, Pause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn, Clock, Minus, Folder, FolderOpen,
   FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, Activity, Webhook, TrendingUp, CalendarDays, Bot,
   CornerDownLeft, ArrowUpDown, ScrollText, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings,
   SlidersHorizontal, Layers, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff,
@@ -54,8 +54,6 @@ export const SessionsIcon = icon(MessagesSquare);
 export const MachineIcon = icon(Server);
 
 export const FilterIcon = icon(ListFilter);
-export const FoldListIcon = icon(PanelLeftClose);
-export const UnfoldListIcon = icon(PanelLeftOpen);
 export const InfoIcon = icon(Info);
 export const PagesIcon = icon(AppWindow);
 /** The floating windows docked back in the grid. */

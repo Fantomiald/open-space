@@ -10,6 +10,7 @@
 <a href="https://github.com/Fantomiald/open-space/releases/latest"><img src="https://img.shields.io/github/v/release/Fantomiald/open-space" alt="Dernière version"></a>
 <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-lightgrey" alt="macOS">
 <img src="https://img.shields.io/badge/Windows-x64-blue" alt="Windows">
+<img src="https://img.shields.io/badge/Linux-%C3%A0%20compiler-lightgrey" alt="Linux, à compiler">
 <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="Licence MIT"></a>
 </p>
 
@@ -18,6 +19,8 @@
 ![Les sessions rangées dans des sections à gauche, une session au travail au milieu, les fichiers modifiés à droite](docs/images/sessions.png)
 
 Atrium est un environnement de développement agentique. Des agents tournent côte à côte et la liste montre d'un coup d'œil lequel attend une réponse. Les tâches s'enchaînent en pipelines, partent à heure fixe, et se suivent aussi sur téléphone. Chaque session tourne sur l'agent de ton choix: Claude Code, Codex, Gemini, Kimi, OpenCode, une quarantaine d'autres qui parlent ACP, ou un modèle local. Atrium utilise les agents déjà installés sur la machine, avec leur connexion et leurs réglages, sans migration.
+
+Sur un ordinateur, Atrium est une app native, écrite en Rust. Un téléphone ou un simple navigateur a le même Atrium sous forme de page web.
 
 ## Sessions
 
@@ -111,7 +114,7 @@ L'agent ne voit jamais la valeur d'une clé, seulement son nom. Il s'en sert par
 
 ## Sur téléphone
 
-Un QR code lie le téléphone par Tailscale. La même app tient sur une colonne, avec les notifications, et une commande s'autorise depuis le canapé.
+Un QR code lie le téléphone par Tailscale. Le téléphone ouvre Atrium comme une page web qui tient sur une colonne, avec les notifications, et une commande s'autorise depuis le canapé.
 
 <p align="center"><img src="docs/images/mobile.png" width="720" alt="La liste des sessions et un fil avec une question, sur un téléphone"></p>
 
@@ -127,11 +130,29 @@ Prérequis: **au moins un agent de code installé et connecté**: [Claude Code](
 
 **Windows**: l'installeur `Setup-<version>-x64.exe` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest). Il n'est pas encore signé: si SmartScreen affiche un avertissement, **Informations complémentaires** puis **Exécuter quand même**.
 
-Fermer la fenêtre laisse tourner les sessions. Quitter l'app les arrête, et elles reprennent au lancement suivant.
+**Linux**: aucun paquet n'est encore publié, tu le [compiles](#compiler-lapp): il en sort un `.deb` et une AppImage. Il ne se met pas à jour tout seul.
+
+Fermer la fenêtre laisse tourner les sessions (sous Windows et Linux, Atrium reste dans la zone de notification). Quitter l'app les arrête, et elles reprennent au lancement suivant.
+
+L'app a son propre serveur et son propre Node. Si un Atrium tourne déjà sur le port (`npm start`), la fenêtre s'y branche et le laisse tourner quand tu la quittes.
+
+### Ce qui change d'un système à l'autre
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Se met à jour seule | oui | oui | non |
+| Pages claude.ai (artifacts publiés, connexion) | dans l'app | dans l'app, les fenêtres de connexion dans ton navigateur | dans ton navigateur |
+| [Mods](docs/guide/mods.fr.md) | oui | compilés, pas encore essayés sur un vrai PC | avec WebKitGTK 4.1, sur X11 ou XWayland |
+| [Clés enregistrées](docs/guide/secrets.fr.md) | Trousseau | ton compte Windows | ton trousseau ; sans lui, en mémoire seulement |
+| [Apps du Mac](docs/guide/sessions.fr.md) | macOS 15 ou plus récent | non | non |
+
+**Linux, Wayland et les mods**: un mod est une page web, et elle ne peut pas être dessinée dans une fenêtre Wayland. Sur un bureau Wayland qui a XWayland, Atrium dessine toute sa fenêtre par X11, et les mods marchent. Sans X11, le panneau des mods le dit et le reste marche. Linux a été essayé dans des conteneurs, pas encore sur un vrai bureau.
+
+**La fenêtre et la page web** montrent les mêmes écrans, avec les mêmes mots. Ce qui diffère, et pourquoi, est listé dans [docs/native/parity.md](docs/native/parity.md) (en anglais).
 
 ### Lancer depuis le code
 
-Prérequis: Node.js 22.18 ou plus récent, et Git.
+Le serveur et la page web, dans ton navigateur. Prérequis: Node.js 22.18 ou plus récent, et Git.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git
@@ -140,7 +161,24 @@ npm ci --ignore-scripts
 npm start
 ```
 
-Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigateur », à ouvrir une seule fois. L'interface existe en français et en anglais.
+Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigateur », à ouvrir une seule fois. L'interface existe en français et en anglais. Sous Linux, lance `npm ci` sans `--ignore-scripts`, sinon le terminal intégré ne marche pas (il est compilé à l'installation).
+
+### Compiler l'app
+
+Prérequis, en plus de ceux ci-dessus: un [Rust](https://rustup.rs) stable récent (essayé avec 1.100). Chaque système compile sa propre app.
+
+- **macOS**: les outils en ligne de commande de Xcode (`xcode-select --install`).
+- **Windows**: les outils de compilation C++ de Visual Studio.
+- **Linux** (Debian, Ubuntu): `sudo apt-get install -y build-essential python3 curl libgtk-3-dev libwebkit2gtk-4.1-dev`
+
+Dans le dossier cloné:
+
+```bash
+npm ci
+npm run app
+```
+
+Les paquets sont dans `release/native/`: un `.dmg` et un `.zip` sur macOS (signés ad hoc, donc la première ouverture se fait par un clic droit puis **Ouvrir**), un installeur sous Windows, un `.deb` et une AppImage sous Linux. Pour lancer l'app sans l'empaqueter, `npm run app:dev` (quitte d'abord l'Atrium installé).
 
 ## Sécurité
 
@@ -151,6 +189,7 @@ Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigate
 ## Bon à savoir
 
 - Le [guide](docs/guide/README.fr.md) détaille les sessions, un autre ordinateur, les automates, Telegram, les clés, le serveur MCP et les mods.
+- Pour contribuer: le serveur est dans `server/`, la page web (téléphones et navigateurs) dans `src/`, la fenêtre dans `native/` ([comment un écran s'écrit](native/README.md#how-a-screen-is-written), en anglais). Un changement visible des deux côtés s'écrit deux fois, dans `src/` et `native/`, et ses mots viennent de `src/i18n` (puis `node native/tools/convert-words.ts`).
 - Quelques aides demandent Claude Code: les tags et titres automatiques, et l'agent derrière un bot Telegram. Sans lui elles restent éteintes, et le reste marche.
 - Atrium pilote Claude Code par `claude -p` en stream-json, en partie non documenté, et les autres par ACP. Une version plus récente d'un agent peut casser une fonction: les [issues](https://github.com/Fantomiald/open-space/issues) sont là pour le signaler.
 
@@ -175,16 +214,16 @@ Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigate
 | Commande | |
 |---|---|
 | `npm run dev` | serveur + Vite avec rechargement à chaud (http://localhost:5174) |
-| `npm run check` | types |
-| `npm run lint` | [Biome](https://biomejs.dev) |
-| `npm test` | tests (`node:test`) |
+| `npm run check` | types, et clippy sur `native/` |
+| `npm run lint` | [Biome](https://biomejs.dev), et `cargo fmt` et clippy |
+| `npm test` | tests (`node:test` et `cargo test`) |
 | `npm run speed` | la vitesse de la copie face à sa base, comme à chaque pull request ([comment la lire](docs/DESIGN.md#9-vérifier)) |
-| `npm run app:dev` | l'app de bureau depuis le repo |
-| `npm run app` | un `.dmg` signé ad hoc |
-| `npm run app:win` | un installeur Windows dans `release/` (`app:win:arm64` pour ARM64) |
+| `npm run app:dev` | l'app native depuis le repo, en build de debug |
+| `npm run app` | l'app de cet ordinateur, empaquetée dans `release/native/` |
+| `npm run app:win` | un installeur Windows (`app:win:arm64` pour ARM64), hors de Windows avec [cargo-xwin](https://github.com/rust-cross/cargo-xwin) |
 | `npm run app:publish` | signé, notarisé, envoyé sur une release GitHub en brouillon |
 
-Le fonctionnement interne: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Les règles pour toucher au code: [CLAUDE.md](CLAUDE.md).
+Sans Rust, `check`, `lint` et `test` le disent et sautent `native/`. Le fonctionnement interne: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Les règles pour toucher au code: [CLAUDE.md](CLAUDE.md).
 
 </details>
 

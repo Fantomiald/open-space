@@ -1,0 +1,3 @@
+# Rune drops the layouts of a window closed this way and keeps its elements: those gone from the view meanwhile are never
+# removed, and the app panics at a later removal under one of them. Closing the window keeps the GPU instead.
+disallowed-methods = [{ path = "rune::App::release_gpu_when_closed", reason = "the app panics after the window is opened again" }]

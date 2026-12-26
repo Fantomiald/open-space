@@ -1,0 +1,80 @@
+[package]
+name = "atrium-rune"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+# the other program, `atrium-webview`, draws the mods' pages on Linux and is started by this one
+default-run = "atrium-rune"
+
+# some are declared here for the pieces still to be written, so that writing them touches no manifest
+[lints.cargo]
+unused_dependencies = "allow"
+
+[features]
+# Rune's headless flags (--snap, --tree) in a release build: see headless.sh
+tooling = ["rune/tooling"]
+
+[dependencies]
+atrium-core = { path = "../core" }
+futures = "0.3"
+serde_json = "1"
+# the search of the code editor
+fancy-regex = "0.22.0"
+# Rune's default features, all but `jspi`, which is for a browser, and `retained-paint`: at 42a2073 it took a
+# list that has just appeared for an unchanged one, which panics a debug build (two short conversations side by side).
+# Without it frames cost the same here.
+rune = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600", default-features = false, features = [
+    "a11y-tree", "aat", "accessibility", "animated", "animated-icons", "app-drag", "autohint", "bmp", "cpu-boot", "css-grid", "dbus", "desktop-shell",
+    "devtools", "embedded-fonts", "full-runtime", "gif", "headless", "hunspell", "icc", "ico", "icons", "jpeg", "json", "layer-effects", "macos-media",
+    "macos-standard-menus", "media", "memory-inspect", "metal-backend", "metal-wgsl-compiler", "partial-damage", "pdf-preview", "png",
+    "spellcheck", "svg", "svg-raster", "terminal-grid", "text-edit", "text-full", "text-selection", "tt-hinting", "uber-shaders", "virtual-list",
+    "audio-decode", "wayland-csd-frame", "wayland-csd-title", "web-browser", "web-video", "webp", "wgsl-compiler", "windows-media", "x11",
+] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600", default-features = false, features = ["chart", "code-editor", "extra-widgets", "markdown", "media-viewer", "menu", "mermaid", "node-graph", "shell-layout", "sortable", "syntax", "table", "zoom-pan"] }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600" }
+
+# the mod's web view
+wry = "0.57.3"
+ureq = { version = "3.6.0", default-features = false }
+qrcode = { version = "0.15.0", default-features = false }
+rusty-leveldb = "4.0.2"
+aes = "0.8"
+cbc = "0.1"
+aes-gcm = "0.10"
+pbkdf2 = "0.12"
+sha1 = "0.10"
+base64 = "0.22"
+
+# the sum of a downloaded update
+sha2 = "0.10"
+
+# the mod's web view: its snapshot, and what has to be said to macOS
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+objc2-web-kit = "0.3"
+# the live video of a phone, decoded by the system
+objc2-core-foundation = "0.3"
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMTime", "objc2"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
+objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "VTDecompressionSession", "VTErrors", "block2", "objc2", "objc2-core-media", "objc2-core-video"] }
+
+# the program that draws the mods' pages
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+webkit2gtk = "=2.0.2"
+# the keyring that seals the saved keys
+rune-dbus = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600" }
+
+# what wry leaves to its user: saying that the process of a WebView2 is gone
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.39"
+
+[dev-dependencies]
+# a test that chooses a language changes nothing for those beside it; no build but the tests' has this feature
+atrium-core = { path = "../core", features = ["language-per-thread"] }
+# a made up server for the tests of the live picture, WebSocket included
+tungstenite = "0.30"

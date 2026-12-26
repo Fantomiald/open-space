@@ -18,6 +18,9 @@ jobs:
           - os: ubuntu-latest
             node: 22.18.0
     runs-on: ${{ matrix.os }}
+    env:
+      # the native window has a job of its own
+      ATRIUM_NATIVE: skip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,14 +36,115 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
       - run: npm run build
-      - name: Build Windows installers
-        if: runner.os == 'Windows'
-        run: npm run app:build && npx electron-builder --win --x64 --arm64 --publish never
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
+
+  # the app's installers, made as a release makes them but not signed: native/package/README.md. The Mac's are in mac.yml
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        # an older Ubuntu: the program asks for the C library it was built with, or a newer one
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          name: windows-installers
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
           path: |
-            release/*.exe
-            release/*.blockmap
-            release/latest*.yml
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock') }}
+          restore-keys: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-
+      - run: npm run app
+      # Windows: the installer just made goes silently over the last published Atrium, with made up data. One command
+      # a step, so that a red run names what failed (native/package/ci/windows.ts)
+      - name: Windows, the published Atrium installed and run with made up data
+        if: runner.os == 'Windows'
+        run: node native/package/ci/windows.ts old
+        # longer than all it waits for, so that a failure is told and pictured by the step itself
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Windows, the new installer run silently over it
+        if: runner.os == 'Windows'
+        run: node native/package/ci/windows.ts over
+        timeout-minutes: 10
+      - name: Windows, the new app started and stopped
+        if: runner.os == 'Windows'
+        run: node native/package/ci/windows.ts run
+        timeout-minutes: 10
+      - name: Windows, what the published app had compared
+        if: runner.os == 'Windows'
+        run: node native/package/ci/windows.ts compare
+        timeout-minutes: 5
+      # a red run keeps them too
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        with:
+          name: windows-over-published
+          path: release/native-ci/windows/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ runner.os }}
+          path: |
+            release/native/*/*.zip
+            release/native/*/*.dmg
+            release/native/*/*.exe
+            release/native/*/*.AppImage
+            release/native/*/*.deb
+            release/native/*/*.blockmap
+            release/native/*/latest*.yml
+
+  # the window in native/: one version of Rust on the three systems (mac.yml for the Mac), so that a new lint does not turn
+  # a run red by itself
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # the words of the window are compared with what Node makes of src/i18n
+      - run: npm ci --ignore-scripts
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock') }}
+          restore-keys: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-
+      - run: node scripts/native.ts lint
+      - run: node scripts/native.ts test
+      - name: Windows, a picture of the window without a screen
+        if: runner.os == 'Windows'
+        run: node native/package/ci/windows.ts picture
+        timeout-minutes: 45
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        with:
+          name: windows-picture
+          path: release/native-ci/windows/

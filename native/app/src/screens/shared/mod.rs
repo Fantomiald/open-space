@@ -1,0 +1,4 @@
+//! What several screens draw the same way.
+
+pub mod marks;
+pub mod media;

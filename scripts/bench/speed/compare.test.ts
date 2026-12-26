@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, mock, test } from 'node:test';
 import { throwaway } from '../throwaway.ts';
-import { baseCommit, compare, parseOptions, type Tools } from './compare.ts';
+import { baseCommit, compare, parseOptions, serverBuild, type Tools } from './compare.ts';
 import { FIGURES } from './figures.ts';
 
 // what is said differs on a GitHub runner: the tests that want that set it themselves
@@ -70,6 +70,18 @@ async function run(project: string, options: { description?: string; summary?: s
     error.mock.restore();
   }
 }
+
+describe('the server\'s build', () => {
+  test('each side is built under its own name for it: the commit compared with may have the old one', () => {
+    const named = (script: string) => {
+      const folder = mkdtempSync(path.join(scratch, 'scripts-'));
+      writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ scripts: { [script]: 'vite build' } }));
+      return serverBuild(folder);
+    };
+    assert.equal(named('server:build'), 'server:build');
+    assert.equal(named('app:build'), 'app:build');
+  });
+});
 
 describe('options', () => {
   test('three rounds and nothing else unless said', () => {

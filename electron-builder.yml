@@ -1,93 +1,55 @@
-# The macOS app (npm run app): release/Open Space-<version>-<arch>.dmg, plus the .zip and latest-mac.yml that
-# electron-updater reads from the GitHub release. The Windows app (npm run app:win): the NSIS installer, its .blockmap
-# and latest.yml. Everything the app runs is bundled in out/ (vite.desktop.config.ts), so no node_modules ships, but
-# node-pty (the integrated terminal, server/terminal.ts): native, so left out of the bundle and shipped whole, for the
-# platform being built, its binaries unpacked from the asar (a .node and the helpers run from real files, and on
-# Windows the conout worker script); its JavaScript stays in the asar, under its integrity check.
+# electron-builder is only the packager: the app is native (native/) and holds no Electron. scripts/package-native.ts
+# lays the app out, signs it, and has `electron-builder --prepackaged` make the dmg, zip, NSIS installer, AppImage, deb,
+# block maps and latest*.yml: the same files, under the same names, so that the apps installed from the Electron releases
+# update themselves to this one.
 appId: io.github.fantomiald.open-space
 productName: Atrium
 copyright: Fantomiald
+# electron-builder reads it from an installed electron to start, even when it packs none: written here, the last one the
+# app was made with. No Electron is downloaded.
+electronVersion: 44.5.1
 directories:
   output: release
-  buildResources: desktop/build
-files:
-  - out/**/*
-  - package.json
-  - "!node_modules/**/*"
-  - node_modules/node-pty/package.json
-  - node_modules/node-pty/lib/**/*
-  - "!node_modules/node-pty/lib/**/*.{map,test.js}"
-  - "node_modules/node-pty/prebuilds/${platform}-${arch}/**/*"
-  - "!node_modules/node-pty/prebuilds/**/*.pdb"
-  # the iOS simulators (server/simulator-host.ts), on the Mac only (see win.files): serve-sim's middleware, its native
-  # module (arm64) and the ws it asks for. Here and not under mac.files, where nothing of node_modules is taken
-  - node_modules/serve-sim/package.json
-  - node_modules/serve-sim/dist/middleware.js
-  - node_modules/serve-sim/dist/native/**/*
-  - node_modules/serve-sim/dist/simduo/**/*
-  - node_modules/ws/package.json
-  - node_modules/ws/wrapper.mjs
-  - node_modules/ws/index.js
-  - node_modules/ws/lib/**/*
-  - node_modules/sherpa-onnx-node/**/*
-  - "node_modules/sherpa-onnx-darwin-${arch}/**/*"
-  - "node_modules/sherpa-onnx-win-${arch}/**/*"
-# N-API prebuilds (the same binary for every Electron): nothing to compile, and nothing from the machine that builds
-npmRebuild: false
-asarUnpack:
-  - node_modules/node-pty/prebuilds/**/*
-  - out/codex-acp.mjs
-  - node_modules/sherpa-onnx-*/**/*
-# The keys vault (server/vault.ts) trusts that only this app's own code asks the main process to decrypt: no running it
-# as plain node, no NODE_OPTIONS or inspector to inject code, and only the signed app.asar is loaded. That matters on
-# macOS, where the Keychain gives the key to this signed app alone; on Windows (DPAPI) and Linux (the session keyring)
-# any program of the user's account can decrypt the file anyway, so there the vault only keeps keys off the disk in clear.
-electronFuses:
-  runAsNode: false
-  enableNodeOptionsEnvironmentVariable: false
-  enableNodeCliInspectArguments: false
-  enableEmbeddedAsarIntegrityValidation: true
-  onlyLoadAppFromAsar: true
+  # icon.png, icon.ico, installer.nsh
+  buildResources: native/package
 mac:
-  asarUnpack:
-    - node_modules/node-pty/prebuilds/**/*
-    - out/codex-acp.mjs
-    - node_modules/serve-sim/dist/native/**/*
-    - node_modules/serve-sim/dist/simduo/**/*
-    - node_modules/sherpa-onnx-*/**/*
-  files:
-    - "!node_modules/sherpa-onnx-win-*/**/*"
   category: public.app-category.developer-tools
   target:
     - target: dmg
       arch: [arm64, x64]
     - target: zip
       arch: [arm64, x64]
-  hardenedRuntime: true
-  entitlements: desktop/build/entitlements.mac.plist
-  entitlementsInherit: desktop/build/entitlements.mac.plist
-  extendInfo:
-    # asked once, the first time Open Space opens a terminal
-    NSAppleEventsUsageDescription: Atrium ouvre ton terminal.
-    NSMicrophoneUsageDescription: Atrium écoute ta voix quand tu dictes un message, et la transcrit sur ton Mac.
 dmg:
   artifactName: Atrium-${version}-${arch}.${ext}
 win:
-  files:
-    - "!node_modules/serve-sim/**/*"
-    - "!node_modules/ws/**/*"
-    - "!node_modules/sherpa-onnx-darwin-*/**/*"
-  asarUnpack:
-    - node_modules/node-pty/prebuilds/**/*
-    - node_modules/node-pty/lib/worker/**/*
-    - out/codex-acp.mjs
-    - node_modules/sherpa-onnx-*/**/*
-  icon: desktop/build/icon.ico
+  icon: native/package/icon.ico
   target:
     - target: nsis
       arch: [x64]
   artifactName: Atrium-Setup-${version}-${arch}.${ext}
-# one click, per user (no UAC): electron-updater runs it again silently for each update
+# the AppImage's own starter, static: the default one needs libz.so, which only a developer's system has
+toolsets:
+  appimage: 1.0.3
+linux:
+  category: Development
+  executableName: atrium
+  icon: native/package/icon.png
+  maintainer: Fantomiald
+  # what the running window calls itself (native/app/src/main.rs): X11 finds its launcher by it, Wayland by the file's name
+  desktop:
+    entry:
+      StartupWMClass: atrium
+  target:
+    - AppImage
+    - deb
+  artifactName: Atrium-${version}-${arch}.${ext}
+# WebKitGTK draws the mods' pages
+deb:
+  depends:
+    - libgtk-3-0
+    - libwebkit2gtk-4.1-0
+    - libxkbcommon-x11-0
+# one click, per user (no UAC): the app's updater runs it again silently for each update
 nsis:
   oneClick: true
   perMachine: false

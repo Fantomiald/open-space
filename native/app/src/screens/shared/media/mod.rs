@@ -1,0 +1,88 @@
+//! Markdown, pictures, sounds and the file viewer.
+//!
+//! What a conversation draws of the words and files it holds: [`Prose`], [`gallery`], [`sent_pictures`],
+//! [`user_pictures`], [`picture`], [`audio_player`], and [`open`], which shows one of them large over the window ([`open_among`]: with others).
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+
+use rune::{Cx, El, KeyEvent, Tx};
+use rune_kit::CopyButtonState;
+
+use crate::{Atrium, Place};
+
+mod audio;
+mod load;
+mod pictures;
+mod prose;
+mod shelf;
+mod viewer;
+mod web;
+
+// for Atrium's copy of a published page (`screens::pages`)
+pub(in crate::screens) use load::Fetch;
+pub(in crate::screens) use shelf::{Holds, Shelf, What};
+pub(in crate::screens) use web::Web;
+
+pub use audio::audio_player;
+pub use pictures::{gallery, picture, sent_pictures, size_of, user_pictures};
+pub use prose::{Mark, Prose, copied, texts};
+pub use viewer::{Kind, Original, Source, Viewed, open, open_among};
+
+/// A shell block to paste into the terminal of its session, and to run there too when `run`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paste {
+    pub session: String,
+    pub text: String,
+    pub run: bool,
+}
+
+#[derive(Default)]
+pub struct Media {
+    /// the sections opened, by the key of their message, their place and their title
+    sections: HashSet<String>,
+    /// the code just copied, by the key of its button
+    copies: HashMap<String, CopyButtonState>,
+    pictures: RefCell<load::Pictures>,
+    sounds: RefCell<audio::Sounds>,
+    viewer: Option<viewer::Viewer>,
+    /// the server was there at the last frame
+    connected: bool,
+    /// what the terminal panel takes in its `poll` (`Option::take`): it is never kept for later by it
+    pub paste: Option<Paste>,
+}
+
+impl Place for Media {
+    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+        viewer::overlay(app, cx)
+    }
+
+    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+        viewer::key(app, event, tx)
+    }
+
+    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        app.media.copies.retain(|_, copied| {
+            changed |= copied.poll(now);
+            copied.is_copied()
+        });
+        // what failed while the server was away is asked again once it is back
+        if std::mem::replace(&mut app.media.connected, app.connected) != app.connected && app.connected {
+            app.media.pictures.get_mut().forget_failures();
+            app.media.sounds.get_mut().forget_failures();
+            changed = true;
+        }
+        changed |= app.media.pictures.get_mut().poll(app.link.as_ref(), tx);
+        changed |= app.media.sounds.get_mut().poll(app.link.as_ref(), tx);
+        changed | viewer::poll(app, tx)
+    }
+}
+
+fn locale() -> atrium_core::help::format::Locale {
+    use atrium_core::help::format::Locale;
+    if atrium_core::words::locale() == "fr" { Locale::Fr } else { Locale::En }
+}
+
+#[cfg(test)]
+pub(in crate::screens) mod testing;

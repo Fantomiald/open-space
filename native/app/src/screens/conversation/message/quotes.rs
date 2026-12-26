@@ -1,0 +1,49 @@
+//! The passages quoted in the message being written (`src/command/Quotes.tsx`).
+
+use atrium_core::words::t;
+use rune::{Cx, El, Tx, col, row, text};
+
+use super::to_field;
+use crate::kit::icon_button;
+use crate::theme::sizes;
+use crate::{Atrium, icons};
+
+/// The passages quoted in the message being written, over its field; none without any.
+pub fn quotes(app: &Atrium, field: &str, _: &mut Cx<Atrium>) -> Option<El> {
+    let quotes = app.state.thread.quotes.of(field);
+    if quotes.is_empty() {
+        return None;
+    }
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let words = &t().session.message;
+    let items = quotes.iter().map(|quote| {
+        let (of, id) = (field.to_owned(), quote.id);
+        let off = icon_button(format!("unquote-{id}"), words.unquote, icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.unquote(&of, id, effects));
+            app.apply(effects, tx);
+            // the button is gone: back to what is being written
+            to_field(&of, tx);
+        });
+        let from = quote.from.as_ref().map_or_else(|| words.quoted.to_owned(), |from| (words.message_of)(from));
+        let line = |said: String, ink| text(said).font(sizes::SMALL).color(ink).truncate().w_full();
+        let said = quote.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let body = col().grow(1.0).min_w(0.0).child(line(from, c.text_muted)).child(line(said, c.text));
+        let icon = if quote.from.is_some() { icons::message() } else { icons::quote() };
+        row()
+            .key(format!("quote-{id}"))
+            .role("listitem")
+            .w_full()
+            .gap(10.0)
+            .pl(10.0)
+            .pr(6.0)
+            .py(6.0)
+            .items_center()
+            .radius(sizes::RADIUS_MD)
+            .fill(c.tint_2)
+            .child(icons::sized(icon, sizes::ICON_SM).color(c.text_muted))
+            .child(body)
+            .child(off.build(theme))
+    });
+    Some(col().key("quotes").role("list").label(words.quoted).w_full().gap(4.0).px(8.0).pt(8.0).children(items))
+}

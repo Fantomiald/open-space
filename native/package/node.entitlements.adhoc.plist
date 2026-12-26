@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- for the Node the app ships, not for the app: what V8's JIT needs under the hardened runtime -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <!-- an ad hoc signature has no team to check a library against (node-pty): only npm run app takes this file, the
+       Developer ID builds keep library validation -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <!-- osascript for the terminal (server/desktop.ts) -->
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+</dict>
+</plist>

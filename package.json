@@ -19,7 +19,6 @@
     "dashboard"
   ],
   "type": "module",
-  "main": "out/desktop/main.js",
   "engines": {
     "node": ">=22.18"
   },
@@ -28,19 +27,19 @@
     "dev": "node scripts/dev.ts",
     "build": "vite build",
     "serve": "node server/index.ts",
-    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/pwa/tsconfig.json && tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p desktop/tsconfig.json && node scripts/check-orphans.ts",
+    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/pwa/tsconfig.json && tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p native/tsconfig.json && node scripts/check-orphans.ts && node scripts/native.ts check",
     "orphans": "node scripts/check-orphans.ts",
     "machine": "node scripts/machine.ts",
-    "lint": "biome lint",
-    "test": "node --test \"server/**/*.test.ts\" \"shared/**/*.test.ts\" \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
+    "lint": "biome lint && node scripts/native.ts lint",
+    "test": "node --test \"server/**/*.test.ts\" \"shared/**/*.test.ts\" \"src/**/*.test.ts\" \"scripts/**/*.test.ts\" \"native/tools/**/*.test.ts\" && node scripts/native.ts test",
     "speed": "node scripts/bench/speed/compare.ts",
-    "app:build": "node scripts/clean-app.mjs && vite build --outDir out/dist --emptyOutDir --logLevel warn && vite build -c vite.desktop.config.ts --logLevel warn && node scripts/copy-desktop-assets.mjs && node scripts/speech-engines.mjs",
-    "app:dev": "npm run app:build && electron .",
-    "app": "npm run app:build && electron-builder --mac -c.mac.identity=- -c.mac.entitlements=desktop/build/entitlements.adhoc.plist -c.mac.entitlementsInherit=desktop/build/entitlements.adhoc.plist",
-    "app:release": "npm run app:build && electron-builder --mac",
-    "app:publish": "npm run app:build && electron-builder --mac --win --publish always",
-    "app:win": "npm run app:build && electron-builder --win --x64",
-    "app:win:arm64": "npm run app:build && electron-builder --win --arm64"
+    "server:build": "node scripts/clean-app.mjs && vite build --outDir out/dist --emptyOutDir --logLevel warn && vite build -c vite.server.config.ts --logLevel warn && node scripts/copy-server-assets.mjs && node scripts/speech-engines.mjs",
+    "app:dev": "node scripts/package-native.ts dev",
+    "app": "node scripts/package-native.ts app",
+    "app:release": "node scripts/package-native.ts release",
+    "app:publish": "node scripts/package-native.ts publish",
+    "app:win": "node scripts/package-native.ts app --win --x64",
+    "app:win:arm64": "node scripts/package-native.ts app --win --arm64"
   },
   "dependencies": {
     "@agentclientprotocol/codex-acp": "2.16.1",
@@ -80,9 +79,8 @@
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.2",
-    "electron": "44.5.1",
     "electron-builder": "26.15.3",
-    "electron-updater": "6.8.9",
+    "resedit": "^1.7.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.4"
   }

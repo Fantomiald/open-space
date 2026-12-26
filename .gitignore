@@ -62,5 +62,5 @@ Thumbs.db
 .impeccable/
 
 # The macOS app: its bundled code and the packaged .dmg (npm run app)
-out/
-release/
+/out/
+/release/

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { ClaudeUpdate } from '../../shared/protocol.ts';
 import { CLAUDE_INSTALL, isWorkerCli, type Provider } from '../../shared/providers.ts';
 import { t } from '../i18n/index.ts';
-import { IN_APP, IS_WINDOWS } from '../lib/platform.ts';
+import { IS_WINDOWS } from '../lib/platform.ts';
 import { agentName } from '../state/agent-name.ts';
 import { isLimited } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -32,7 +32,7 @@ export function AboutHero({ onNews, onIntro, onStar }: { onNews: () => void; onI
         <button type="button" className="cp-button" data-variant="quiet" onClick={onIntro}>{words.links.intro}</button>
         <button type="button" className="cp-button" data-variant="quiet" onClick={onNews}>{words.links.title}</button>
         <a className="cp-button" data-variant="quiet" href={REPOSITORY} target="_blank" rel="noreferrer" title={words.star.hint} onClick={onStar}><StarIcon />GitHub</a>
-        {!limited && (IN_APP || update) && <AppUpdateAction />}
+        {!limited && update && <AppUpdateAction />}
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import { sleep, until } from '../chrome.ts';
 import { seed } from '../seed.ts';
 import { connectDesk, startServer } from '../server.ts';
 import { assertUnderTemporary, type Throwaway, throwaway } from '../throwaway.ts';
+import { footprintMB } from './native.ts';
 import { openPage } from './page.ts';
 import { cpuSecondsBetween, megabytes, readProcesses, stopTree } from './processes.ts';
 
@@ -20,11 +21,15 @@ export interface Screen {
   pid: number;
   /** from asking for the conversation to the last change of what is drawn of it */
   startedMs: number;
+  /** from starting its program to the same, when `startedMs` counts from later */
+  fromLaunchMs?: number;
   press(key: string): Promise<void>;
   /** for each key shown so far, the time it took */
   keys(): Promise<number[]>;
   /** the gaps between two beats of the screen since the last call */
   pauses(): Promise<number[]>;
+  /** where a screen can say it: all the gaps given so far, without what it only waited for */
+  unwaited?(): number[];
   close(): Promise<void>;
 }
 
@@ -36,7 +41,14 @@ const quantile = (list: number[], at: number) => {
 };
 const tenth = (value: number) => Math.round(value * 10) / 10;
 
-export async function measureRound(here: Throwaway, project: string, openScreen: OpenScreen = openPage): Promise<Record<string, number>> {
+export interface Long {
+  /** the sessions write at least this long before the memory is read, and the pauses are those of the whole time */
+  minutes?: number;
+  /** beside another kind of screen: memory by footprint, start from the launch of the screen's program */
+  beside?: boolean;
+}
+
+export async function measureRound(here: Throwaway, project: string, openScreen: OpenScreen = openPage, { minutes = 0, beside = false }: Long = {}): Promise<Record<string, number>> {
   mkdirSync(here.root, { recursive: true });
   // the server's OFFICE_DIR is made there: never a real one
   assertUnderTemporary(path.join(realpathSync(here.root), 'office'), realpathSync(os.tmpdir()), realpathSync(os.homedir()));
@@ -54,7 +66,9 @@ export async function measureRound(here: Throwaway, project: string, openScreen:
     screen = await openScreen(round, server.pair, data.open[0]);
     const paired = await fetch(server.pair, { redirect: 'manual' });
     const desk = await connectDesk(server.port, paired.headers.getSetCookie().map((cookie) => cookie.split(';')[0]).join('; '));
-    for (const sessionId of data.writers) desk.send({ t: 'send', sessionId, text: 'write for 900s' });
+    const writing = performance.now();
+    const seconds = Math.max(900, Math.ceil(minutes * 60) + 300);
+    for (const sessionId of data.writers) desk.send({ t: 'send', sessionId, text: `write for ${seconds}s` });
     await sleep(5000);
 
     const take = () => ({ at: performance.now(), screen: readProcesses(screen!.pid, { group: true }), server: readProcesses(server.pid, { group: false }) });
@@ -76,6 +90,14 @@ export async function measureRound(here: Throwaway, project: string, openScreen:
     const to = take();
     const keys = await screen.keys();
     const pauses = await screen.pauses();
+    const rest = minutes * 60_000 - (performance.now() - writing);
+    if (rest > 0) {
+      await sleep(rest);
+      for (const gap of await screen.pauses()) pauses.push(gap);
+    }
+    // read after the long wait, or with the figures of the typing
+    const memory = beside ? footprintMB(readProcesses(screen.pid, { group: true })) : megabytes(to.screen);
+    const unwaited = screen.unwaited?.() ?? [];
     const writers = data.writers.filter((id) => desk.heard.writers.has(id)).length;
     if (writers < data.writers.length) throw new Error(`only ${writers} of the ${data.writers.length} sessions wrote`);
 
@@ -83,11 +105,15 @@ export async function measureRound(here: Throwaway, project: string, openScreen:
     return {
       'typing-p50': tenth(quantile(keys, 0.5)),
       'typing-p95': tenth(quantile(keys, 0.95)),
-      'longest-pause': tenth(Math.max(...pauses)),
+      'longest-pause': tenth(pauses.reduce((longest, gap) => Math.max(longest, gap), 0)),
       'pauses-over-50': pauses.filter((ms) => ms > 50).length,
+      ...(unwaited.length > 0 && {
+        'longest-pause-unwaited': tenth(unwaited.reduce((longest, gap) => Math.max(longest, gap), 0)),
+        'pauses-over-50-unwaited': unwaited.filter((ms) => ms > 50).length,
+      }),
       processor: percent('screen'),
-      memory: megabytes(to.screen),
-      start: Math.round(screen.startedMs),
+      memory,
+      start: Math.round((beside && screen.fromLaunchMs) || screen.startedMs),
       'server-start': Math.round(server.startedMs),
       'server-processor': percent('server'),
       'server-memory': megabytes(to.server),

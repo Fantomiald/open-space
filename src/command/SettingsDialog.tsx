@@ -7,7 +7,7 @@ import { AgreedAppsRow } from './AgreedAppsRow.tsx';
 import { keptSiteOf, keptSitesOf } from '../../shared/browser.ts';
 import { TERMINAL_MODES, type TerminalKind, type TerminalMode } from '../../shared/terminal.ts';
 import { useTerminals } from '../state/terminals.ts';
-import { IN_APP, IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
+import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
 import { CLEAN_WORKTREES_DAYS, GIT_MODELS, isBranchPrefix, isWorktreesFolder, MAX_BRANCH_PREFIX, SEND_KEYS, THREAD_SIZES, THREAD_WIDTHS } from '../../shared/app-preferences.ts';
@@ -103,7 +103,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   git: [['commits', ['gitSuggest', 'gitModel', 'gitStyle', 'gitRule']], ['pullRequests', ['gitDraft', 'gitReview', 'gitMerge', 'gitPullRule']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']]],
-  about: IN_APP ? [['app', ['autoUpdate']]] : [],
+  about: [],
 };
 
 /** At the top of the settings while the Mac app downloads a new Open Space, then to restart on it. */
@@ -420,16 +420,9 @@ function SettingsEditor() {
           <Switch checked={draft.gitDraft} onChange={(gitDraft) => change({ gitDraft })} label={rows.gitDraft.title} />
         </Row>
       );
-      case 'confirmQuit': return !IN_APP ? null : (
-        <Row key={id} id={id} flash={flash} icon={<CloseIcon />} title={rows.confirmQuit.title} hint={rows.confirmQuit.hint}>
-          <Switch checked={draft.confirmQuit} onChange={(confirmQuit) => change({ confirmQuit })} label={rows.confirmQuit.title} />
-        </Row>
-      );
-      case 'autoUpdate': return !IN_APP ? null : (
-        <Row key={id} id={id} flash={flash} icon={<DownloadIcon />} title={rows.autoUpdate.title} hint={rows.autoUpdate.hint}>
-          <Switch checked={draft.autoUpdate} onChange={(autoUpdate) => change({ autoUpdate })} label={rows.autoUpdate.title} />
-        </Row>
-      );
+      // the native window's own: a browser cannot quit nor update the app from here
+      case 'confirmQuit':
+      case 'autoUpdate': return null;
       case 'branchPrefix': return (
         <Row key={id} id={id} flash={flash} icon={<BranchIcon />} title={rows.branchPrefix.title} hint={<>{rows.branchPrefix.hint} <code>{worktreeNames('', 'apple pay', 1, draft.branchPrefix.trim()).branch}</code></>}>
           <input aria-labelledby={`setting-${id}-title`} value={draft.branchPrefix} maxLength={MAX_BRANCH_PREFIX} spellCheck={false} autoCapitalize="none" onChange={(e) => change({ branchPrefix: e.target.value.trim() })} />
@@ -825,7 +818,7 @@ function SettingsEditor() {
       case 'version': return (
         <Row key={id} id={id} flash={flash} icon={<BrandMark />} title={rows.version.title} badge={__APP_VERSION__} hint={limited ? undefined : rows.version.hint}>
           {/* a phone with full access drives the Mac app's update, when the server runs in it (it says how its update goes) */}
-          {(IN_APP || (onDevice && !limited && appUpdate)) && <AppUpdateAction />}
+          {onDevice && !limited && appUpdate && <AppUpdateAction />}
         </Row>
       );
       case 'claude': return <AgentsCheckup key={id} />;
