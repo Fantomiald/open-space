@@ -539,4 +539,18 @@ mod mac {
         assert!(failure(&seen).contains("Applications"), "{seen:?}");
         assert_eq!(version(&app), "1.0.0");
     }
+
+    /// An app another account installed, in an Applications folder this one can write in: the swap at quit would be
+    /// refused, so the update must not be said to be ready.
+    #[test]
+    fn an_app_of_another_account_is_told_before_the_quit_not_after_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let (config, app) = installed("theirs", |folder| bundle(folder, "9.0.0", ID));
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let (staged, seen) = round(&config, false);
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(staged, None);
+        assert!(failure(&seen).contains("another account"), "{seen:?}");
+        assert_eq!(version(&app), "1.0.0");
+    }
 }

@@ -522,6 +522,10 @@ fn staging(app: &Path) -> PathBuf {
 }
 
 fn unpack(app: &Path, zip: &Path, version: &str) -> Result<Staged, String> {
+    // the swap at quit moves the app itself, which asks for the right to write in it: said now, not after "ready"
+    if said("/bin/test", &["-w".as_ref(), app.as_os_str()]).is_err() {
+        return Err("Atrium cannot be replaced: it belongs to another account of this Mac, install it again from this one".into());
+    }
     let folder = staging(app);
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir(&folder)
