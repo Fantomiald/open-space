@@ -1,0 +1,2 @@
+# LF on every system: the tests and the build read files as text, and compare what they read
+* text=auto eol=lf
