@@ -20,7 +20,7 @@ use crate::automation::teams::{Attached, Run, TeamPlan, Teams};
 use crate::base::text;
 use crate::i18n::{EN, FR, LeadPrompt, MemberPrompt, MemberPromptWays, ServerDictionary, Teams as TeamWords, st};
 
-pub(crate) const LAST_WORDS: usize = 4000;
+const LAST_WORDS: usize = 4000;
 const RETRY: Duration = Duration::from_secs(3);
 /// The longest message handed to a session: a whole line of the room, and what is said around it.
 const MAX_HANDED: usize = MAX_POST + 1000;

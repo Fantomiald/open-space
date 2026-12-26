@@ -12,7 +12,7 @@ use super::Ending;
 use crate::automation::teams::runs::defused;
 use crate::automation::teams::runs::orders::member_of;
 use crate::automation::teams::runs::stored::run_key;
-use crate::automation::teams::runs::words::{LAST_WORDS, dictionary_of, member_mut};
+use crate::automation::teams::runs::words::{dictionary_of, last_words_of, member_mut};
 use crate::automation::teams::{Run, TeamPlan, Teams};
 use crate::base::text;
 use crate::scripts::run::{ScriptOwner, ScriptRefused, ScriptRequest, ScriptResult};
@@ -85,7 +85,7 @@ impl Teams {
                 let done = member_of(run, id)?;
                 let output = match (done.script, done.session_id) {
                     (Some(script), _) => done.verdict.map(|_| script.output)?,
-                    (None, session) => js::head(&self.host.last_words(&session?), LAST_WORDS),
+                    (None, session) => last_words_of(&self.host.last_words(&session?)),
                 };
                 Some(json!({ "name": self.name_of(plan, id), "output": output }))
             })

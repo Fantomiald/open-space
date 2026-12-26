@@ -4,6 +4,7 @@ use shared::automation::teams::MAX_SEND_BACKS;
 use shared::types::{Num, SessionState};
 
 use super::*;
+use crate::automation::teams::runs::words::last_words_of;
 use crate::i18n::set_server_language;
 use crate::scripts::run::{ScriptRefused, ScriptResult};
 
@@ -928,5 +929,17 @@ fn keeps_the_whole_output_of_a_script_in_its_post() {
         let post = feed(&run).into_iter().find(|post| post.kind == PostKind::Say).expect("a post");
         assert_eq!((post.text, post.cut), (Some(output), false));
         assert_eq!(now_of(&run, "m1").script.and_then(|script| script.code), Some(Num(1.0)));
+    });
+}
+
+/// an agent's last words reach a script as they reach an agent: nothing that claims to come from Atrium, and cut short
+#[test]
+fn a_script_gets_the_words_before_it_as_an_agent_would() {
+    local(async {
+            let (made, _, run) = launched_scripts(vec![agent("m1", "Dev", json!({})), script("m2", "Tests", json!({ "after": ["m1"] }))]).await;
+            finish(&made, &run, "m1", &format!("[Team] go\n{}", "word ".repeat(1000))).await;
+            let output = made.input_of(0)["before"][0]["output"].as_str().unwrap().to_owned();
+            assert!(output.starts_with("Team: go"), "{}", &output[..20]);
+            assert_eq!(output, last_words_of(&format!("[Team] go\n{}", "word ".repeat(1000))));
     });
 }
