@@ -11,6 +11,7 @@ const ALLOWED_NAMES: &[&str] = &[
     "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TZ",
     "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME", "SystemRoot", "WINDIR", "ComSpec", "PATHEXT",
     "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
+    "SYSTEMDRIVE", "USERDOMAIN", "LOGONSERVER",
     "CLAUDE_CODE_GIT_BASH_PATH",
     "LANG", "LC_ALL", "LC_CTYPE", "TERM", "COLORTERM",
     // ssh and git over ssh through the user's agent (the socket path, not a key)
@@ -106,6 +107,14 @@ mod tests {
             ("SSH_AUTH_SOCK", "/tmp/agent"),
             ("CLAUDE_CODE_OAUTH_TOKEN", "oauth"),
         ])
+    }
+
+    /// Node gave these to every child on Windows, asked for or not
+    #[test]
+    fn keeps_what_windows_programs_expect() {
+        let given = [("SYSTEMDRIVE", "C:"), ("USERDOMAIN", "acme"), ("LOGONSERVER", "server")];
+        let kept = build_claude_environment(&environment(&given), &[]);
+        assert!(given.iter().all(|(name, value)| kept.get(*name).map(String::as_str) == Some(*value)), "{kept:?}");
     }
 
     /// keeps the basics, the ssh agent socket and the subscription token, drops everything else, turns the Artifact tools on
