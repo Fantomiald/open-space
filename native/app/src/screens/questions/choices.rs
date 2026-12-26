@@ -158,7 +158,9 @@ fn other_key(id: &str) -> String {
 /// A digit picks a choice, the arrows move between the questions. What is typed in the field stays the field's.
 fn pressed(app: &mut Atrium, id: &str, request: &str, direct: bool, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(question) = current(app, id, request) else { return moved(app, id, request, event) };
-    if event.mods != Mods::default() || tx.focused() == Some(&other_key(id)) {
+    // Shift is let through: the digits of the top row need it on some keyboards
+    let Mods { cmd, ctrl, alt, logo, .. } = event.mods;
+    if cmd || ctrl || alt || logo || tx.focused() == Some(&other_key(id)) {
         return false;
     }
     if let Key::Text(digit) = &event.key

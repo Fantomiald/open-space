@@ -341,6 +341,21 @@ fn one_question_is_answered_with_its_choice() {
     assert_eq!(bench.answered(), [json!({ "t": "reply", "sessionId": "a", "requestId": "q1", "answers": { "Which one?": "Blue" } })]);
 }
 
+/// On a French keyboard the digits of the top row need Shift; Cmd, Ctrl and Alt are other shortcuts.
+#[test]
+fn a_digit_typed_with_shift_picks_its_choice() {
+    let mut bench = Bench::asked_by(&[session("a", &[questions("q1", &[question("Which one?", "Pick", &["Red", "Blue"], false)])])]);
+    for mods in [Mods { cmd: true, ..Mods::default() }, Mods { ctrl: true, ..Mods::default() }, Mods { alt: true, ..Mods::default() }] {
+        bench.rt.key(KeyEvent { key: Key::Text("2".into()), mods });
+        bench.draw();
+    }
+    assert!(bench.off("Answer"), "nothing picked");
+    bench.rt.key(KeyEvent { key: Key::Text("2".into()), mods: Mods::SHIFT });
+    bench.draw();
+    bench.press("button", "Answer");
+    assert_eq!(bench.answered()[0]["answers"], json!({ "Which one?": "Blue" }));
+}
+
 #[test]
 fn an_answer_of_ones_own_takes_the_place_of_the_choice() {
     let mut bench = Bench::asked_by(&[session("a", &[questions("q1", &[question("Which one?", "Pick", &["Red", "Blue"], false)])])]);
