@@ -9,9 +9,7 @@ use futures_util::future::LocalBoxFuture;
 use http_body_util::{BodyExt, Full};
 use hyper::{client::conn::http1, header};
 use hyper_util::rt::TokioIo;
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
 use url::{Position, Url};
 

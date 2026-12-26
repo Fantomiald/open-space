@@ -424,8 +424,14 @@ impl Center {
     }
 
     async fn check_workers_sign_in(&self, only: Option<&[String]>) {
-        let launches: Vec<(String, Launch)> =
-            self.worker.borrow().launches.iter().filter(|(cli, _)| only.is_none_or(|only| only.iter().any(|each| each == cli))).map(|(cli, launch)| (cli.to_owned(), launch.clone())).collect();
+        let launches: Vec<(String, Launch)> = self
+            .worker
+            .borrow()
+            .launches
+            .iter()
+            .filter(|(cli, _)| only.is_none_or(|only| only.iter().any(|each| each == cli)))
+            .map(|(cli, launch)| (cli.to_owned(), launch.clone()))
+            .collect();
         for (cli, launch) in launches {
             let state = sign_in_state(&launch.agent_launch(), &self.client(), None).await;
             if let Some(state) = state {
@@ -2134,7 +2140,8 @@ mod tests {
                     }
                     let again = async { tokio::join!(app.accounts.handle(message, &from), first) };
                     let (second, first) = tokio::time::timeout(Duration::from_secs(10), again).await.expect("the sign-in starts over");
-                    (second.unwrap(), first.unwrap().unwrap());
+                    second.unwrap();
+                    first.unwrap().unwrap();
                     assert_eq!(opened().len(), before + 2);
                     // the one before is gone
                     let pid: i32 = opened()[before].parse().unwrap();
@@ -2167,7 +2174,8 @@ mod tests {
                 assert!(!app.hub.settings.borrow().notifications());
                 let (from, _screen) = asker(&app).await;
                 app.accounts.handle(ClientMessage::TestNotification, &from).await.unwrap();
-                let read = tokio::task::spawn_blocking(move || std::io::BufRead::lines(std::io::BufReader::new(written)).map_while(Result::ok).find(|line| line.contains("\"notify\"")));
+                let read =
+                    tokio::task::spawn_blocking(move || std::io::BufRead::lines(std::io::BufReader::new(written)).map_while(Result::ok).find(|line| line.contains("\"notify\"")));
                 let line = tokio::time::timeout(Duration::from_secs(5), read).await.expect("a notification").unwrap().unwrap();
                 assert!(line.contains(crate::i18n::st().notifier.test_title), "{line}");
             })

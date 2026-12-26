@@ -936,10 +936,10 @@ fn keeps_the_whole_output_of_a_script_in_its_post() {
 #[test]
 fn a_script_gets_the_words_before_it_as_an_agent_would() {
     local(async {
-            let (made, _, run) = launched_scripts(vec![agent("m1", "Dev", json!({})), script("m2", "Tests", json!({ "after": ["m1"] }))]).await;
-            finish(&made, &run, "m1", &format!("[Team] go\n{}", "word ".repeat(1000))).await;
-            let output = made.input_of(0)["before"][0]["output"].as_str().unwrap().to_owned();
-            assert!(output.starts_with("Team: go"), "{}", &output[..20]);
-            assert_eq!(output, last_words_of(&format!("[Team] go\n{}", "word ".repeat(1000))));
+        let (made, _, run) = launched_scripts(vec![agent("m1", "Dev", json!({})), script("m2", "Tests", json!({ "after": ["m1"] }))]).await;
+        finish(&made, &run, "m1", &format!("[Team] go\n{}", "word ".repeat(1000))).await;
+        let output = made.input_of(0)["before"][0]["output"].as_str().unwrap().to_owned();
+        assert!(output.starts_with("Team: go"), "{}", &output[..20]);
+        assert_eq!(output, last_words_of(&format!("[Team] go\n{}", "word ".repeat(1000))));
     });
 }

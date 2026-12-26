@@ -285,14 +285,8 @@ mod tests {
                 let (reader, writer) = tokio::io::split(client);
                 let (heard, mut heard_by_it) = mpsc::unbounded_channel();
                 let rpc = Rpc::connect(Box::new(reader), Box::new(writer), Rc::new(Fails(heard)));
-                let lines = concat!(
-                    r#"{"jsonrpc":"2.0","method":"boom"}"#,
-                    "\n",
-                    r#"{"jsonrpc":"2.0","id":7,"method":"boom"}"#,
-                    "\n",
-                    r#"{"jsonrpc":"2.0","method":"after"}"#,
-                    "\n"
-                );
+                let lines =
+                    concat!(r#"{"jsonrpc":"2.0","method":"boom"}"#, "\n", r#"{"jsonrpc":"2.0","id":7,"method":"boom"}"#, "\n", r#"{"jsonrpc":"2.0","method":"after"}"#, "\n");
                 agent.write_all(lines.as_bytes()).await.unwrap();
                 let said = timeout(Duration::from_secs(5), heard_by_it.recv()).await.expect("it reads on");
                 assert_eq!(said.as_deref(), Some("after"));

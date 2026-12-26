@@ -9,9 +9,7 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Method, client::conn::http1, header};
 use hyper_util::rt::TokioIo;
 use shared::types::Secret;
-use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_rustls::{
     TlsConnector,
     rustls::{
