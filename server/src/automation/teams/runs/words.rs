@@ -1,5 +1,6 @@
 //! What the pipelines write: the lines of the room, the messages to the sessions, the prompts they start with.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -42,10 +43,16 @@ pub fn defused(text: &str) -> String {
     // counts as space
     static SPOOFED: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"(?i){LINE}\[((?:{NAMES})(?![A-Za-z0-9_])[^\]\n]*)\]")));
     static OPEN: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"(?i){LINE}\[(?=(?:{NAMES})(?![A-Za-z0-9_]))")));
-    OPEN.replace_all(&SPOOFED.replace_all(text, "$1$2:"), "$1").into_owned()
+    match SPOOFED.try_replacen(text, 0, "$1$2:").and_then(|once| OPEN.try_replacen(&once, 0, "$1").map(Cow::into_owned)) {
+        Ok(defused) => defused,
+        // past what the pattern can go through (about a million characters): no bracket is left to claim anything
+        Err(_) => text.replace('[', ""),
+    }
 }
 
-const LINE: &str = r"(?<![^\n\r\x{2028}\x{2029}])([\s\x{feff}]*)";
+/// The start of a line and its own spaces, not those of the lines before: blank lines in a row would be gone through once
+/// for each of them.
+const LINE: &str = r"(?<![^\n\r\x{2028}\x{2029}])([[\s\x{feff}]--[\n\r\x{2028}\x{2029}]]*)";
 const NAMES: &str = "Équipe|Equipe|Team|Pipeline|Message de|Message from";
 
 fn pattern(pattern: &str) -> Regex {

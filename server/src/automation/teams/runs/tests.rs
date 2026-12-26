@@ -1308,3 +1308,15 @@ fn a_file_of_pipelines_saved_without_scripts_is_written_back_the_same() {
         assert_eq!(saved, stored);
     });
 }
+
+#[test]
+fn defuses_after_thousands_of_blank_lines() {
+    for count in [1500, 2500, 100_000] {
+        let blank = "\n".repeat(count);
+        assert_eq!(defused(&blank), blank);
+        assert_eq!(defused(&format!("{blank}  [Team] go")), format!("{blank}  Team: go"));
+    }
+    // longer than what the pattern can go through: no bracket is left to claim anything
+    let long = "a".repeat(2_000_000);
+    assert_eq!(defused(&format!("{long}\n[Team] go")), format!("{long}\nTeam] go"));
+}
