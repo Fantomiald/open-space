@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4889] = [
+pub static KEYS: [&str; 4890] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -1221,6 +1221,7 @@ pub static KEYS: [&str; 4889] = [
     "session.browser.closed",
     "session.browser.reopen",
     "session.browser.resetZoom",
+    "session.browser.paste",
     "session.browser.missing",
     "session.browser.actions.click",
     "session.browser.actions.type",
@@ -6146,6 +6147,7 @@ fn session(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "session.browser.closed" => json!(words.session.browser.closed),
         "session.browser.reopen" => json!(words.session.browser.reopen),
         "session.browser.resetZoom" => json!(words.session.browser.reset_zoom),
+        "session.browser.paste" => json!(words.session.browser.paste),
         "session.browser.missing" => json!(words.session.browser.missing),
         "session.browser.actions.click" => json!(words.session.browser.actions.click),
         "session.browser.actions.type" => json!(words.session.browser.actions.r#type),

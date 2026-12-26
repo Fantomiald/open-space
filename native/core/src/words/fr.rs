@@ -1449,6 +1449,7 @@ pub static FR: Dictionary = Dictionary {
             closed: "Navigateur fermé.",
             reopen: "Rouvrir",
             reset_zoom: "Revenir à la taille normale",
+            paste: "Coller",
             missing: "Aucun Chrome sur cet ordinateur: installe Google Chrome (ou Chromium, Edge, Brave) pour avoir le navigateur intégré.",
             actions: SessionBrowserActions {
                 click: "Clique",

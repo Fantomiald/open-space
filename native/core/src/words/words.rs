@@ -3091,6 +3091,7 @@ pub struct SessionBrowser {
     pub closed: &'static str,
     pub reopen: &'static str,
     pub reset_zoom: &'static str,
+    pub paste: &'static str,
     pub missing: &'static str,
     pub actions: SessionBrowserActions,
     pub acting: &'static str,

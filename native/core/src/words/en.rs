@@ -1422,6 +1422,7 @@ pub static EN: Dictionary = Dictionary {
             closed: "Browser closed.",
             reopen: "Reopen",
             reset_zoom: "Back to normal size",
+            paste: "Paste",
             missing: "No Chrome on this computer: install Google Chrome (or Chromium, Edge, Brave) to get the built-in browser.",
             actions: SessionBrowserActions {
                 click: "Clicking",
