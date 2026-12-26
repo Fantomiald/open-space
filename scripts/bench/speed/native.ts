@@ -8,7 +8,7 @@ import type { Throwaway } from '../throwaway.ts';
 import { stopTree } from './processes.ts';
 import type { Screen } from './scenario.ts';
 
-interface Said { error?: string; event?: string; drawnAt?: number; key?: number; pauses?: number[]; draws?: number; long?: object[] }
+interface Said { error?: string; event?: string; drawnAt?: number; key?: number; pauses?: number[]; draws?: number; long?: object[]; unwaited?: number[] }
 
 /** `command` is the program and its arguments; `env` is all the environment it has. */
 export async function openNative(here: Throwaway, command: string[], env: NodeJS.ProcessEnv): Promise<Screen> {
@@ -21,6 +21,7 @@ export async function openNative(here: Throwaway, command: string[], env: NodeJS
   let beats: Said | undefined;
   let asked = 0;
   const times: number[] = [];
+  const unwaited: number[] = [];
   app.stderr!.on('data', (chunk: Buffer) => { logs = `${logs}${chunk.toString()}`.slice(-5000); });
   // writing to an app that is gone: its end says why
   app.stdin!.on('error', () => {});
@@ -59,9 +60,11 @@ export async function openNative(here: Throwaway, command: string[], env: NodeJS
       if (asked++) {
         if (!said.draws) throw new Error('the window drew nothing while the sessions wrote');
         for (const gap of said.long ?? []) console.error(`long pause ${JSON.stringify(gap)}`);
+        for (const gap of said.unwaited ?? []) unwaited.push(gap);
       }
       return said.pauses!;
     },
+    unwaited: () => [...unwaited],
     async close() {
       if (app.exitCode === null && app.signalCode === null) {
         const gone = once(app, 'exit');

@@ -2,6 +2,7 @@
 // The screen of today's app is its page in a headless Chrome, the engine of its Electron window; the native window runs
 // off screen. Each side has the server of its own checkout, on the same made up data, and they are measured in turns.
 // Then both apps are packaged as `npm run app` does, and weighed. With --alone, the native window only, not weighed.
+// With --no-gpu-wait the native window never waits for the GPU, as on screen (native/app/src/bench.rs).
 import type { SpawnOptions } from 'node:child_process';
 import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -13,15 +14,15 @@ import { FIGURES } from './figures.ts';
 import { median } from './judge.ts';
 import { openNative } from './native.ts';
 
-const USAGE = 'usage: npm run speed -- --native [--base <ref>] [--rounds 3] [--minutes 10] [--alone] [--json <file>]';
+const USAGE = 'usage: npm run speed -- --native [--base <ref>] [--rounds 3] [--minutes 10] [--alone] [--no-gpu-wait] [--json <file>]';
 
 export function parseBeside(args: string[]) {
   const string = { type: 'string' } as const;
-  const { values } = parseArgs({ args, options: { native: { type: 'boolean' }, alone: { type: 'boolean' }, base: string, rounds: string, minutes: string, json: string } });
+  const { values } = parseArgs({ args, options: { native: { type: 'boolean' }, alone: { type: 'boolean' }, 'no-gpu-wait': { type: 'boolean' }, base: string, rounds: string, minutes: string, json: string } });
   const rounds = Number(values.rounds ?? 3), minutes = Number(values.minutes ?? 10);
   if (!Number.isInteger(rounds) || rounds < 1) throw new Error('--rounds takes a whole number above 0');
   if (Number.isNaN(minutes) || minutes <= 0) throw new Error('--minutes takes a number above 0');
-  return { rounds, minutes, alone: values.alone ?? false, base: values.base, json: values.json };
+  return { rounds, minutes, alone: values.alone ?? false, gpuWait: !values['no-gpu-wait'], base: values.base, json: values.json };
 }
 
 /** What `npm run app` leaves in `release`, in MB: the two downloads and the app once installed. */
@@ -40,8 +41,11 @@ export function packageSizes(release: string) {
   };
 }
 
-const SHOWN = [
+/** `beside` names the page's figure, where the native window has one the page does not. */
+const SHOWN: { name: string; label: string; unit: string; beside?: string }[] = [
   ...FIGURES.filter(({ name }) => !name.startsWith('server-') && name !== 'size'),
+  { name: 'longest-pause-unwaited', label: 'longest pause, without the wait for the GPU', unit: 'ms', beside: 'longest-pause' },
+  { name: 'pauses-over-50-unwaited', label: 'pauses over 50 ms, without the wait for the GPU', unit: 'count', beside: 'pauses-over-50' },
   { name: 'dmg', label: 'download, dmg', unit: 'MB' },
   { name: 'zip', label: 'download, zip (updates)', unit: 'MB' },
   { name: 'installed', label: 'installed', unit: 'MB' },
@@ -58,10 +62,11 @@ function amount(values: number[], unit: string) {
 
 /** One row per figure both sides have, what is worse in the native window first. For every figure, higher is worse. Without a page, the native window's figures alone. */
 export function table(page: Record<string, number>[] | undefined, native: Record<string, number>[]) {
-  const rows = SHOWN.filter(({ name }) => [...(page ?? []), ...native].every((each) => name in each)).map(({ name, label, unit }) => {
+  const known = SHOWN.filter(({ name, beside = name }) => native.every((each) => name in each) && (page ?? []).every((each) => beside in each));
+  const rows = known.map(({ name, label, unit, beside = name }) => {
     const after = native.map((each) => each[name]);
     if (!page) return { verdict: '', line: `| ${label} | ${amount(after, unit)} |` };
-    const before = page.map((each) => each[name]);
+    const before = page.map((each) => each[beside]);
     let verdict = 'no clear difference';
     if (Math.min(...after) > Math.max(...before)) verdict = 'worse';
     else if (Math.max(...after) < Math.min(...before)) verdict = 'better';
@@ -95,7 +100,7 @@ const UNREACHED = ['com.apple.windowserver.active', 'com.apple.windowserver', 'c
 const denied = UNREACHED.map((name) => `(global-name "${name}")`).join(' ');
 const SANDBOX = `(version 1)(allow default)(deny mach-lookup ${denied})`;
 
-async function measureBoth(here: Throwaway, project: string, base: Base, { rounds, minutes, alone }: ReturnType<typeof parseBeside>) {
+async function measureBoth(here: Throwaway, project: string, base: Base, { rounds, minutes, alone, gpuWait }: ReturnType<typeof parseBeside>) {
   const before = path.join(here.root, 'base');
   console.error('building the page of today and the native window');
   await TOOLS.build(here, project);
@@ -114,7 +119,7 @@ async function measureBoth(here: Throwaway, project: string, base: Base, { round
     native: {
       folder: project,
       open: (round: Throwaway, pair: string, sessionId: string) => openNative(round, ['/usr/bin/sandbox-exec', '-p', SANDBOX, program, '--bench'], {
-        PATH: '/usr/bin:/bin', HOME: path.join(round.root, 'home'), TMPDIR: path.join(round.root, 'tmp'), ATRIUM_PAIR: pair, ATRIUM_BENCH_OPEN: sessionId,
+        PATH: '/usr/bin:/bin', HOME: path.join(round.root, 'home'), TMPDIR: path.join(round.root, 'tmp'), ATRIUM_PAIR: pair, ATRIUM_BENCH_OPEN: sessionId, ...(!gpuWait && { ATRIUM_BENCH_GPU_WAIT: 'no' }),
       }),
     },
   };

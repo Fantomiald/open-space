@@ -11,14 +11,24 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe('npm run speed -- --native', () => {
   test('takes rounds, minutes of writing, a base and a file for the figures', () => {
-    assert.deepEqual(parseBeside(['--native']), { rounds: 3, minutes: 10, alone: false, base: undefined, json: undefined });
-    assert.deepEqual(parseBeside(['--native', '--rounds', '2', '--minutes', '1', '--base', 'abc', '--json', 'a.json']), { rounds: 2, minutes: 1, alone: false, base: 'abc', json: 'a.json' });
+    assert.deepEqual(parseBeside(['--native']), { rounds: 3, minutes: 10, alone: false, gpuWait: true, base: undefined, json: undefined });
+    assert.deepEqual(parseBeside(['--native', '--rounds', '2', '--minutes', '1', '--base', 'abc', '--json', 'a.json']), { rounds: 2, minutes: 1, alone: false, gpuWait: true, base: 'abc', json: 'a.json' });
     for (const wrong of [['--rounds', '0'], ['--minutes', '0'], ['--minutes', 'x'], ['--summary', 'a']]) assert.throws(() => parseBeside(['--native', ...wrong]), wrong.join(' '));
   });
 
   test('can measure the native window alone, without the page beside it', () => {
     assert.equal(parseBeside(['--native', '--alone']).alone, true);
+    assert.equal(parseBeside(['--native', '--no-gpu-wait']).gpuWait, false);
     assert.equal(table(undefined, [{ memory: 200 }, { memory: 210 }]), ['| Figure | Native window |', '|---|---|', '| memory | 205 MB (200 to 210) |'].join('\n'));
+  });
+
+  test('sets the pauses without the wait for the GPU beside the whole pauses of the page', () => {
+    assert.equal(table([{ 'longest-pause': 100 }], [{ 'longest-pause': 120, 'longest-pause-unwaited': 40 }]), [
+      '| Figure | Page (today\'s app) | Native window | |',
+      '|---|---|---|---|',
+      '| longest pause | 100 ms | 120 ms | worse |',
+      '| longest pause, without the wait for the GPU | 100 ms | 40 ms | better |',
+    ].join('\n'));
   });
 
   test('weighs what is downloaded and what is installed', () => {
@@ -57,7 +67,7 @@ test('the command reaches it, and refuses what it cannot take before anything is
 });
 
 test('the file of figures names the commit measured against, not the words that asked for it', () => {
-  const said = JSON.parse(figuresFile({ sha: 'abc123', how: '--base main' }, { rounds: 1, minutes: 1, alone: false, base: 'main', json: 'a.json' }, { page: [], native: [] }, { page: {}, native: {} })) as { base: string; rounds: number };
+  const said = JSON.parse(figuresFile({ sha: 'abc123', how: '--base main' }, { rounds: 1, minutes: 1, alone: false, gpuWait: true, base: 'main', json: 'a.json' }, { page: [], native: [] }, { page: {}, native: {} })) as { base: string; rounds: number };
   assert.equal(said.base, 'abc123');
   assert.equal(said.rounds, 1);
 });

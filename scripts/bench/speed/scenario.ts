@@ -28,6 +28,8 @@ export interface Screen {
   keys(): Promise<number[]>;
   /** the gaps between two beats of the screen since the last call */
   pauses(): Promise<number[]>;
+  /** where a screen can say it: all the gaps given so far, without what it only waited for */
+  unwaited?(): number[];
   close(): Promise<void>;
 }
 
@@ -95,6 +97,7 @@ export async function measureRound(here: Throwaway, project: string, openScreen:
     }
     // read after the long wait, or with the figures of the typing
     const memory = beside ? footprintMB(readProcesses(screen.pid, { group: true })) : megabytes(to.screen);
+    const unwaited = screen.unwaited?.() ?? [];
     const writers = data.writers.filter((id) => desk.heard.writers.has(id)).length;
     if (writers < data.writers.length) throw new Error(`only ${writers} of the ${data.writers.length} sessions wrote`);
 
@@ -104,6 +107,10 @@ export async function measureRound(here: Throwaway, project: string, openScreen:
       'typing-p95': tenth(quantile(keys, 0.95)),
       'longest-pause': tenth(pauses.reduce((longest, gap) => Math.max(longest, gap), 0)),
       'pauses-over-50': pauses.filter((ms) => ms > 50).length,
+      ...(unwaited.length > 0 && {
+        'longest-pause-unwaited': tenth(unwaited.reduce((longest, gap) => Math.max(longest, gap), 0)),
+        'pauses-over-50-unwaited': unwaited.filter((ms) => ms > 50).length,
+      }),
       processor: percent('screen'),
       memory,
       start: Math.round((beside && screen.fromLaunchMs) || screen.startedMs),

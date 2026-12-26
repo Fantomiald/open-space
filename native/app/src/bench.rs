@@ -8,6 +8,9 @@
 //!
 //! Each gap between two beats longer than [`LONG`] is also said with where its time went.
 //!
+//! The headless runtime waits for the GPU to finish each draw, to time it. A window on screen does not: it presents and
+//! goes on. So every gap is also given without that wait, and `ATRIUM_BENCH_GPU_WAIT=no` measures with no wait at all.
+//!
 //! It needs a build with `--features tooling`.
 
 use std::cell::Cell;
@@ -200,13 +203,31 @@ struct Driver<W> {
     gpu: f64,
     /// the gaps longer than [`LONG`] since the last report
     long: Vec<Value>,
+    /// the same gaps as `beats`, without what the draws waited for the GPU
+    unwaited: Vec<f64>,
 }
 
 impl<W: Shown> Driver<W> {
     fn new(mut window: W, size: (f32, f32), scale: f32) -> Self {
         window.runtime().poll = Some(timed_poll);
         let (keys, typed, beats, primitives) = (vec![], String::new(), vec![], vec![]);
-        Self { window, size, scale, keys, typed, beats, primitives, stepped: Instant::now(), last: None, drawn: 0, ready: false, spent: Spent::default(), gpu: 0., long: vec![] }
+        Self {
+            window,
+            size,
+            scale,
+            keys,
+            typed,
+            beats,
+            primitives,
+            stepped: Instant::now(),
+            last: None,
+            drawn: 0,
+            ready: false,
+            spent: Spent::default(),
+            gpu: 0.,
+            long: vec![],
+            unwaited: vec![],
+        }
     }
 
     /// A beat: the main thread answers, `gap` after the one before.
@@ -214,6 +235,7 @@ impl<W: Shown> Driver<W> {
         let gap = millis(gap);
         self.beats.push(gap);
         let (spent, news, gpu) = (std::mem::take(&mut self.spent), NEWS.replace(0.), std::mem::take(&mut self.gpu));
+        self.unwaited.push(rounded((gap - spent.wait).max(0.)));
         if gap <= LONG {
             return;
         }
@@ -340,7 +362,9 @@ impl<W: Shown> Driver<W> {
                 said
             }
             Ok(Command::Pauses) => {
-                vec![json!({ "pauses": std::mem::take(&mut self.beats), "draws": std::mem::take(&mut self.drawn), "long": std::mem::take(&mut self.long) })]
+                vec![
+                    json!({ "pauses": std::mem::take(&mut self.beats), "draws": std::mem::take(&mut self.drawn), "long": std::mem::take(&mut self.long), "unwaited": std::mem::take(&mut self.unwaited) }),
+                ]
             }
             Err(why) => vec![error(why)],
         }
@@ -418,7 +442,9 @@ fn start() -> Result<(), String> {
     let app = window_of(&asked("ATRIUM_PAIR")?, &asked("ATRIUM_BENCH_OPEN")?)?;
     let size = size_of(std::env::var("ATRIUM_BENCH_SIZE").ok())?;
     stay_awake();
-    let config = HeadlessStepperConfig { size: Some(size), scale: SCALE, ..HeadlessStepperConfig::default() };
+    // the timestamps are what the runtime waits for
+    let gpu_timestamps = std::env::var("ATRIUM_BENCH_GPU_WAIT").as_deref() != Ok("no");
+    let config = HeadlessStepperConfig { size: Some(size), scale: SCALE, gpu_timestamps, ..HeadlessStepperConfig::default() };
     let window = OnGpu(app.headless_stepper(config)?);
     let (send, lines) = channel();
     // the arrival is stamped off the main thread, so that what a key waits for a busy window counts
@@ -686,6 +712,10 @@ mod tests {
         assert!(part("news") >= 0.0 && part("commands") >= 0.0 && part("load") >= 0.0 && part("at") > 0.0, "{long}");
         let counted: f64 = ["build", "again", "encode", "wait", "news", "commands", "rest"].into_iter().map(part).sum();
         assert!((counted - 120.0).abs() < 1.0, "{long}");
+        // every gap is also given without that wait, beside the whole one
+        assert_eq!(report["pauses"], json!([5.0, 120.0]));
+        assert_eq!(report["unwaited"][0], 5.0);
+        assert!((report["unwaited"][1].as_f64().expect("a gap") + part("wait") - 120.0).abs() < 0.2, "{report}");
         // said once, and the next gap starts from nothing
         driver.beat(Duration::from_millis(60));
         let report = pauses(&mut driver);

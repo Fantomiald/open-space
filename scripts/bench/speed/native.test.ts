@@ -19,7 +19,7 @@ const WORKING = window(`
   lines.on('line', (line) => {
     const { cmd, key } = JSON.parse(line);
     if (cmd === 'key') say({ key: key === 'a' ? 3 : 4 });
-    if (cmd === 'pauses') say({ pauses: [5, 51.5], draws: 7 });
+    if (cmd === 'pauses') say({ pauses: [5, 51.5], unwaited: [5, 30], draws: 7 });
   });`);
 
 describe('the native window as a screen', () => {
@@ -30,6 +30,10 @@ describe('the native window as a screen', () => {
     await screen.press('a');
     await screen.press('b');
     assert.deepEqual(await screen.pauses(), [5, 51.5]);
+    // the gaps without what was only waited for: those of the start are left out, as for the whole ones
+    assert.deepEqual(screen.unwaited!(), []);
+    await screen.pauses();
+    assert.deepEqual(screen.unwaited!(), [5, 30]);
     assert.deepEqual(await screen.keys(), [3, 4]);
     assert.deepEqual(await screen.keys(), [3, 4]);
     await screen.close();
