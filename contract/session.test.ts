@@ -191,5 +191,5 @@ test('a message no process can start for waits in the queue, and reaches the age
   page.send({ t: 'rest', sessionId: other });
   await page.wait('session', { session: { id: other, resting: true } });
   const answer = await events(server, page, id, page.send({ t: 'sendNow', sessionId: id }), state('wait'));
-  assert.deepEqual(answer.filter((ev) => ev.k === 'start'), [start_('again')]);
+  assert.deepEqual((answer as OfficeEvent[]).filter((ev) => ev.k === 'start'), [start_('again')]);
 });

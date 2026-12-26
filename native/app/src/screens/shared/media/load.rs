@@ -71,12 +71,8 @@ impl<T> Shelved<T> {
         if over == 0 {
             return;
         }
-        let mut out: Vec<(Instant, String, usize)> = self
-            .all
-            .iter()
-            .filter(|(_, (drawn, _))| now.saturating_duration_since(*drawn) > SHOWN)
-            .map(|(path, (drawn, one))| (*drawn, path.clone(), weight(one)))
-            .collect();
+        let mut out: Vec<(Instant, String, usize)> =
+            self.all.iter().filter(|(_, (drawn, _))| now.saturating_duration_since(*drawn) > SHOWN).map(|(path, (drawn, one))| (*drawn, path.clone(), weight(one))).collect();
         out.sort_unstable();
         for (_, path, weighs) in out {
             if over == 0 {

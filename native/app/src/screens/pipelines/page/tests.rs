@@ -536,7 +536,11 @@ fn what_was_just_changed_on_one_side_is_in_what_the_other_sends() {
     page.click("pipe-launch-button");
     page.key(Key::Enter, false);
     let said = page.said();
-    assert_eq!((said[0]["t"].as_str(), said[0]["team"]["name"].as_str(), said[0]["team"]["members"].as_array().map(Vec::len)), (Some("saveTeam"), Some("ReleaseX"), Some(2)), "{said:?}");
+    assert_eq!(
+        (said[0]["t"].as_str(), said[0]["team"]["name"].as_str(), said[0]["team"]["members"].as_array().map(Vec::len)),
+        (Some("saveTeam"), Some("ReleaseX"), Some(2)),
+        "{said:?}"
+    );
     assert_eq!(said[1]["t"], "launchTeam", "{said:?}");
 }
 

@@ -522,7 +522,10 @@ fn close(app: &mut Atrium, id: &str, tx: &mut Tx) {
 fn send(draft: &mut Draft, app: &mut Atrium, now: bool, effects: &mut Effects, sent: &mut Vec<(String, TeamInput)>, tx: &mut Tx) -> bool {
     let waited = *draft.save.status() != Status::Saved;
     let shown = draft.send(&mut app.state, app.graph.heard, now, effects, tx);
-    if waited && *draft.save.status() == Status::Saved && let Some(id) = &draft.id {
+    if waited
+        && *draft.save.status() == Status::Saved
+        && let Some(id) = &draft.id
+    {
         sent.push((id.clone(), draft.input.clone()));
     }
     shown

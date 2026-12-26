@@ -470,7 +470,10 @@ mod mac {
         let folder = scratch(name);
         let app = bundle(&folder.join("Applications"), "1.0.0", ID);
         releases.mac("9.0.0", &zip(&update(&folder.join("published"))));
-        (Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: folder.join("cache"), app: Some(app.clone()), stall: 5, settings: None, system: "23.1.0".into() }, app)
+        (
+            Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: folder.join("cache"), app: Some(app.clone()), stall: 5, settings: None, system: "23.1.0".into() },
+            app,
+        )
     }
 
     #[test]
