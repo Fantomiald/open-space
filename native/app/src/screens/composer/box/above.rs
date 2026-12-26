@@ -6,6 +6,7 @@ use atrium_core::help::format::TimeWords;
 use atrium_core::protocol::{ClientMessage, PlanStatus, Preferences, Session, SessionState, TimeFormat};
 use atrium_core::rules::js;
 use atrium_core::rules::providers::{Capability, provider_can};
+use atrium_core::state::layout::out::parse_out;
 use atrium_core::state::list::labels::{ContextLevel, Words, context_level, is_running};
 use atrium_core::state::list::queue::is_paused;
 use atrium_core::state::teams::agents::agent_name;
@@ -89,7 +90,11 @@ fn escape(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     let composing = app.message_box.drafts.get(id).is_some_and(|draft| draft.edit.is_composing());
     let own = event.key == Key::Escape && tx.text_focused() && !composing && offers::chosen(app, id).is_none() && session(app, id).is_some();
     if own {
-        crate::key(app, event, tx);
+        // the keys of its own window: one taken out has none of the main window's shortcuts
+        match tx.window_key().and_then(parse_out) {
+            Some(_) => out::key(app, event, tx),
+            None => crate::key(app, event, tx),
+        };
     } else {
         message::typing(app);
     }

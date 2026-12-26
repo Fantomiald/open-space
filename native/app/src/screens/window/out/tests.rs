@@ -253,6 +253,30 @@ fn what_is_seen_there_is_seen_once_for_both() {
     assert_eq!(sent(&messages, "seen"), [json!({ "t": "seen", "sessionId": "a", "seq": 6 })]);
 }
 
+/// The message box keeps Escape from the field: it must still go to its own window, whatever the main one is on.
+#[test]
+fn escape_from_the_message_box_of_a_window_stops_its_session_whatever_the_main_one_shows() {
+    let (mut window, messages) = start();
+    window.rt.update(|app, tx| app.show("b", tx));
+    pop_out(&mut window, &a_session("a"));
+    hears(&mut window, &json!({ "t": "session", "session": session("a", "work") }));
+    for page in ["launcher", "settings"] {
+        window.rt.update(|app, tx| {
+            app.act(tx, |desk| match page {
+                "launcher" => desk.open_new_session(Some(Default::default())),
+                _ => desk.open_settings(true, None, None),
+            });
+        });
+        settle(&mut window);
+        there(&mut window, "session:a", |other| other.update(|_, tx| tx.focus_in("s-a", "message", true)));
+        drop(sent(&messages, ""));
+        types(&mut window, "session:a", Key::Escape, Mods::default());
+        assert_eq!(sent(&messages, "interrupt"), [json!({ "t": "interrupt", "sessionId": "a" })], "{page}");
+        let ui = window.rt.state.state.desk.ui();
+        assert!(if page == "launcher" { ui.launcher_open } else { ui.settings_open }, "the main window keeps its {page}");
+    }
+}
+
 #[test]
 fn escape_is_for_the_session_of_the_window() {
     let (mut window, messages) = start();
