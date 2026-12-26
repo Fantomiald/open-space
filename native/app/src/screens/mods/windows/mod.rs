@@ -56,7 +56,7 @@ struct Held {
 }
 
 /// A window as last drawn, in its own points, and how large these are.
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Drawn {
     width: f32,
     height: f32,
@@ -74,7 +74,7 @@ pub struct ModWindows {
     /// the mods open, in the order they were opened: the state's order is the one they were touched in
     opened: Vec<String>,
     /// the size a window of its own had when it was last asked to be no taller than its content
-    fitted: BTreeMap<String, (Drawn, f64)>,
+    fitted: BTreeMap<String, Fitted>,
     form: settings::Form,
     #[cfg(all(target_os = "macos", debug_assertions))]
     proof: Option<proof::Proof>,
@@ -481,14 +481,39 @@ fn note(app: &mut Atrium, tx: &mut Tx) {
     app.apply(effects, tx);
 }
 
-/// A window of its own is never taller than what the mod has to show.
+/// The last height asked of a window of its own, from what it was drawn at, and the height it may grow back to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fitted {
+    from: Drawn,
+    asked: f32,
+    full: f32,
+}
+
+/// What to ask of a window of its own drawn as `drawn`, whose content needs `need`: it is never taller than that, and
+/// grows back with it while it is at the height asked here, up to `own` (the mod's) or what it was before shrinking.
+fn fitting(need: f32, drawn: Drawn, own: f32, last: Option<Fitted>) -> Option<Fitted> {
+    let full = match last {
+        None => drawn.height.max(own),
+        Some(last) if (drawn.height - last.asked).abs() <= 1.0 || drawn == last.from => last.full,
+        // the user resized it
+        Some(_) => drawn.height,
+    };
+    let asked = need.min(full);
+    let ours = last.is_some_and(|last| (drawn.height - last.asked).abs() <= 1.0);
+    let wanted = drawn.height - asked > 1.0 || (ours && asked - drawn.height > 1.0);
+    // asked once for each size: the system may refuse to make it so
+    (wanted && last.is_none_or(|last| (last.from, last.asked) != (drawn, asked))).then_some(Fitted { from: drawn, asked, full })
+}
+
+/// A window of its own is as tall as what the mod has to show, no taller than it opened.
 fn fit(app: &mut Atrium, key: &str, tx: &mut Tx) {
     let Some(OutTarget::Mod { mod_id }) = parse_out(key) else { return };
     let Some(drawn) = app.mod_windows.windows.borrow().get(key).copied() else { return };
     let Some(fit) = page::shown(app, WINDOW, &mod_id, Some(key)).fit else { return };
-    let tallest = (MOD_HEAD + fit) as f32;
-    // asked once for each size: the system may refuse to make it so small
-    if drawn.height - tallest > 1.0 && app.mod_windows.fitted.insert(key.to_owned(), (drawn, fit)) != Some((drawn, fit)) {
-        tx.resize_window_instant((drawn.width * drawn.zoom, tallest * drawn.zoom));
+    let Some(own) = listed(app, &mod_id).map(|of| (of.height as f64 + MOD_HEAD) as f32) else { return };
+    let last = app.mod_windows.fitted.get(key).copied();
+    if let Some(next) = fitting((MOD_HEAD + fit) as f32, drawn, own, last) {
+        app.mod_windows.fitted.insert(key.to_owned(), next);
+        tx.resize_window_instant((drawn.width * drawn.zoom, next.asked * drawn.zoom));
     }
 }

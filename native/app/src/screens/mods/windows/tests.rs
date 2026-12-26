@@ -13,6 +13,7 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
 use super::page::{Heard, PRESSED};
+use super::{Drawn, fitting};
 use crate::{Atrium, app};
 
 struct Bench {
@@ -418,6 +419,21 @@ fn taken_out_it_is_in_a_window_of_its_own_no_taller_than_its_content() {
     let target = OutTarget::Mod { mod_id: "clock".into() };
     assert_eq!(bench.rt.state.state.desk.ui().out, [atrium_core::state::layout::out::out_key(&target)]);
     assert!(!bench.drawn("mod-clock"), "no longer in the main window");
+}
+
+/// A window taken out shrinks to what it shows first, before its figures came: it grows again with them, never past
+/// the size it opened at, and never against the user.
+#[test]
+fn a_window_of_its_own_that_shrank_grows_again_with_its_content() {
+    let at = |height| Drawn { width: 980.0, height, zoom: 1.0 };
+    let shrunk = fitting(201.0, at(400.0), 400.0, None).expect("shrinks to the content");
+    assert_eq!((shrunk.asked, shrunk.full), (201.0, 400.0));
+    // not yet done by the system: nothing more is asked
+    assert_eq!(fitting(201.0, at(400.0), 400.0, Some(shrunk)), None);
+    let grown = fitting(560.0, at(201.0), 400.0, Some(shrunk)).expect("grows back");
+    assert_eq!((grown.asked, grown.full), (400.0, 400.0));
+    // the user made it smaller: it is left so
+    assert_eq!(fitting(560.0, at(150.0), 400.0, Some(grown)), None);
 }
 
 // ---- the pages
