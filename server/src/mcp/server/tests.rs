@@ -552,3 +552,12 @@ fn gives_a_session_the_server_under_its_name() {
     let config = open_space_mcp_config("http://127.0.0.1:4848/mcp/s1/key");
     assert_eq!(serde_json::from_str::<Value>(&config).unwrap(), json!({ "mcpServers": { "open-space": { "type": "http", "url": "http://127.0.0.1:4848/mcp/s1/key" } } }));
 }
+
+/// the list is written out in tools.json: it names every logo the server takes
+#[test]
+fn configure_mod_offers_every_logo() {
+    let catalog: Value = serde_json::from_str(include_str!("tools.json")).unwrap();
+    let tool = catalog["tools"].as_array().unwrap().iter().find(|tool| tool["name"] == "configure_mod").unwrap();
+    let offered: Vec<&str> = tool["inputSchema"]["properties"]["logo"]["enum"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert_eq!(offered, [&[""][..], &shared::accounts::tools::TOOL_LOGOS[..]].concat());
+}
