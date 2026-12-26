@@ -17,6 +17,9 @@ use ureq::{Agent, Body, SendBody};
 
 use super::link::{Link, Trouble};
 
+/// How long a transfer may stay silent: nothing is limited in all, a slow link takes what it takes.
+const SILENCE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 120 });
+
 /// The largest file the server takes (`MAX_UPLOAD_BYTES`, server/src/files/guard/uploads.rs), and the largest one read back.
 pub const MAX_UPLOAD_BYTES: u64 = 200 << 20;
 
@@ -211,7 +214,7 @@ impl Link {
             Trouble::Refused(_) => Failure::Refused,
             Trouble::Unreachable => Failure::Unreachable,
         })?;
-        let wait = Some(Duration::from_secs(120));
+        let silence = Some(SILENCE);
         // never through a proxy of the environment, nor to where a redirect says: the cookie goes to the server only
         let config = Agent::config_builder()
             .proxy(None)
@@ -219,9 +222,9 @@ impl Link {
             .max_redirects_will_error(false)
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(5)))
-            .timeout_send_body(wait)
-            .timeout_recv_response(wait)
-            .timeout_recv_body(wait);
+            .timeout_per_write(silence)
+            .timeout_per_read(silence)
+            .timeout_recv_response(silence);
         Ok((config.build().new_agent(), cookie))
     }
 }
@@ -519,6 +522,49 @@ mod tests {
         // more than the 10 MB the library stops at by itself
         reply(stream, "200 OK", "", &vec![7; 11 << 20]);
         assert_eq!(wait(answer).map(|bytes| bytes.len()), Ok(11 << 20));
+    }
+
+    /// A slow link takes what it takes: only a transfer where nothing moves is given up on.
+    #[test]
+    fn a_transfer_longer_than_the_limit_but_never_silent_goes_through() {
+        let pause = SILENCE * 6 / 10;
+        let (listener, link) = serving();
+        let answer = link.fetch("/attachments/a.png".into());
+        pairing(&listener);
+        let mut stream = request(&listener).1.into_inner();
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\n").unwrap();
+        for part in [b"one", b"two", b"end"] {
+            std::thread::sleep(pause);
+            stream.write_all(part).unwrap();
+        }
+        assert_eq!(wait(answer), Ok(b"onetwoend".to_vec()));
+
+        let (listener, link) = serving();
+        let path = file("slow.bin", 64 << 20);
+        let answer = link.upload(path.clone(), None);
+        pairing(&listener);
+        let (_, mut stream) = request(&listener);
+        for _ in 0..3 {
+            std::thread::sleep(pause);
+            std::io::copy(&mut (&mut stream).take(16 << 20), &mut std::io::sink()).unwrap();
+        }
+        std::io::copy(&mut (&mut stream).take(16 << 20), &mut std::io::sink()).unwrap();
+        reply(stream, "200 OK", "", br#"{"id":"0123456789abcdef/slow.bin","size":67108864}"#);
+        assert_eq!(wait(answer).map(|sent| sent.size), Ok(64 << 20));
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_server_gone_silent_is_given_up_on() {
+        let (listener, link) = serving();
+        let answer = link.fetch("/attachments/a.png".into());
+        pairing(&listener);
+        let mut stream = request(&listener).1.into_inner();
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhalf").unwrap();
+        let asked = Instant::now();
+        assert_eq!(wait(answer), Err(Failure::Unreachable));
+        assert!(asked.elapsed() < SILENCE * 3);
+        drop(stream);
     }
 
     #[test]
