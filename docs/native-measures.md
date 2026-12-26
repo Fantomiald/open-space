@@ -1,51 +1,110 @@
 # Speed and size of the native window
 
-The native window beside today's app (its page), measured twice in full on 26 December 2026.
+The native window beside today's app (its page), measured on 26 December 2026.
 
-## What is worse
+## What is worse, or was
 
-- **Longest pause.** The native window's worst freeze is about twice that of today's app: 302 ms against 136 in the first run, 299 against 147 in the second (medians). Over the six rounds it was 46, 241, 299, 302, 578 and 2822 ms, against 132 to 312 ms for the page. The 2822 ms round ran while the computer's load passed 70. The cause is not established. The bench draws the native window on its main thread and waits for each drawing, so other programs using the graphics card may lengthen its pauses, which a window on screen may not feel. This has to be settled before the native window replaces today's app.
-- **Typing.** A key is shown about 6 ms later: 21 ms against 15 (p50), 36 to 39 against 22 to 25 (p95). Both sides draw at 60 frames a second, so part of each figure is the wait for the next frame. Why the native side takes longer is not known.
+- **Typing, as the 10 minute rounds time it.** A key is shown after 21 ms against 15 (p50) and 36 against 24 (p95). The cause is the bench, not the window: after each drawing the bench waits for the graphics card, which a window on screen does not do, and a key that arrives meanwhile waits too. Measured without that wait, the native window takes 14 ms (p50) and 22 ms (p95), the page's level.
+- **Longest pause on a busy computer.** In the first two runs the native window's longest pause was twice the page's: 302 ms against 136, and 299 against 147 (medians). Those pauses include the wait for the graphics card, and other programs were running. On a quiet computer it is 42 ms, and 29 ms without the wait. The native window was not measured on a busy computer without the wait, and the page was not measured again on a quiet one.
 
-Memory, processor time, the size to download and installed, and in most rounds the number of pauses over 50 ms are better.
+Memory, processor time, the size to download and installed, the longest pause on a quiet computer and the number of pauses over 50 ms are better.
 
-## The two runs
+## The figures
 
-Each figure is the median of three rounds of 10 minutes, with the range seen.
+Each figure is a median with the range seen. The page's are from six rounds of 10 minutes (runs 1 and 2), the native window's from the last three.
 
-| Figure | Page, run 1 | Native, run 1 | Page, run 2 | Native, run 2 |
+| Figure | Page, 6 rounds | Native window, 3 rounds |
+|---|---|---|
+| longest pause, ms | 142 (132 to 312) | 42 (41 to 49) |
+| longest pause without the wait for the GPU, ms | | 29 (29 to 32) |
+| pauses over 50 ms | 145 (104 to 183) | 0 (0 to 0) |
+| typing p50, ms | 14.8 (13.6 to 15.9) | 20.9 (20.6 to 21.3) |
+| typing p95, ms | 23.7 (20.3 to 39.9) | 35.8 (33 to 36.2) |
+| processor, % of a core | 43.5 (40.6 to 49.2) | 34.8 (34 to 35) |
+| memory after 10 minutes, MB | 908 (901 to 922) | 363 (362 to 386) |
+| start, ms | 897 (791 to 1215) | 126 (121 to 940) |
+| download, dmg, MB | 126.1 | 93.4 |
+| download, zip (updates), MB | 125.6 | 93 |
+| installed, MB | 306.4 | 271.4 |
+
+**The page's rounds ran on a busier computer than the native window's** (see the load below), which flatters the native window's pauses. In five of the page's six rounds the longest pause stayed between 132 and 183 ms whatever the load.
+
+In each run the first round of the native window starts in 0.9 to 1.3 s and the next ones in 0.12 to 0.29 s. Each run starts a new copy of the program, and macOS likely checks it at its first launch.
+
+### Typing with and without the wait
+
+Typing is timed in the first seconds of a round, so three short rounds of each were run, in turns.
+
+| Figure | With the wait | Without |
+|---|---|---|
+| typing p50, ms | 20.3 (19.2 to 20.8) | 14.2 (13.9 to 14.9) |
+| typing p95, ms | 32.8 (32.4 to 32.9) | 21.9 (21.1 to 22.5) |
+
+### Every round of the native window
+
+| When | Commit | Longest pause, ms | Pauses over 50 ms | Load (1 minute) |
 |---|---|---|---|---|
-| longest pause, ms | 136 (135 to 183) | 302 (241 to 2822) | 147 (132 to 312) | 299 (46 to 578) |
-| typing p50, ms | 14.6 (13.6 to 14.9) | 21.2 (20.7 to 23.7) | 15 (14.7 to 15.9) | 20.9 (20.2 to 21) |
-| typing p95, ms | 22 (21.8 to 26.9) | 38.5 (32.2 to 44.8) | 25.4 (20.3 to 39.9) | 36.1 (30.6 to 39) |
-| start, ms | 883 (791 to 910) | 289 (148 to 1285) | 919 (840 to 1215) | 277 (131 to 1202) |
-| pauses over 50 ms | 127 (104 to 163) | 73 (55 to 471) | 170 (124 to 183) | 4 (0 to 91) |
-| processor, % of a core | 43.1 (42.3 to 44.1) | 35.8 (35 to 41.1) | 43.9 (40.6 to 49.2) | 36.6 (35.3 to 37) |
-| memory after 10 minutes, MB | 907 (901 to 908) | 363 (361 to 364) | 915 (907 to 922) | 363 (361 to 364) |
-| download, dmg, MB | 126.1 | 93.4 | 126.1 | 93.4 |
-| download, zip (updates), MB | 125.6 | 93 | 125.6 | 93 |
-| installed, MB | 306.4 | 271.4 | 306.4 | 271.4 |
+| run 1 | `9493f4cb` | 241, 2822, 302 | 73, 471, 55 | 1.9 to 76, median 6.4 |
+| run 2 | `9493f4cb` | 578, 46, 299 | 91, 0, 4 | 2.3 to 14, median 4.2 |
+| one round with its pauses split | `ae244675` | 51 | 2 | 2.2 to 3.4 |
+| last three | `758eb616` | 42, 49, 41 | 0, 0, 0 | 0.5 to 1.9, median 1.1 |
 
-For every figure, the ranges of the two runs overlap. For the native window's pauses they are very wide: one run says little about them.
+The 2822 ms round ran while another program loaded the computer past 70. It is in the range, not left out. A trial of one minute, run to check the command, is not counted.
 
-In each run the first round of the native window starts in 1.2 to 1.3 s and the next ones in 0.13 to 0.29 s. Each run builds a new program, and macOS likely checks it at its first launch. The median is that of a later launch.
+The two first runs agree: their ranges overlap for every figure, very widely for the native window's pauses. The last three rounds agree with them on typing, processor and memory (one round used 22 MB more). Their pauses are at the low end of what the two runs saw.
+
+The window's code is the same at the three commits: between them only the bench changed.
+
+## Where the time of a pause goes
+
+The bench now says, for each pause over 50 ms, where the time went. The quiet round with two of them, in milliseconds:
+
+| Part of the pause | First | Second |
+|---|---|---|
+| building the frame | 12.2 | 13.4 |
+| building it a second time, in the headless runtime | 7 | 12.3 |
+| news of the server and each screen's turn | 6 | 7.7 |
+| encoding and submitting the drawing | 0.7 | 0.9 |
+| **waiting for the GPU** | 21.4 | 14 |
+| thread not running, or anything else | 2.7 | 2.9 |
+| whole pause | 50.1 | 51.1 |
+
+The last three rounds had no pause over 50 ms.
+
+A window on screen does not wait for the GPU. In the toolkit (Rune at `a29d16a`):
+
+- the headless runtime times each drawing with GPU timestamps and blocks until they can be read: `GpuTimer::read_ms` in `rune-host/src/app/headless_stepper/timings.rs`, on by default (`HeadlessStepperConfig::gpu_timestamps`);
+- the real window presents and goes on: `rune-host/src/window/host/render/submit.rs` waits on macOS only for the first frame of a window;
+- when the GPU is behind, the real window does not stall either: `rune-gpu/src/metal/surface.rs` reports a timeout and the frame is drawn later.
+
+So every pause is given twice: whole, and less the wait measured in it.
 
 ## What was measured
 
-- Native window: commit `9493f4cb`. Today's app: commit `66f7d6e5`.
+- Native window: commits in the table above. Today's app: commit `66f7d6e5`.
 - Apple M4 Pro (14 cores, 24 GB), macOS 27.2.1, 26 December 2026.
-- Two runs one after the other, three rounds on each side in each.
-- **The computer was not idle.** Its one minute load average, read every minute, went from 1.9 to 76 in the first run (median 6.4) and from 2.3 to 14 in the second (median 4.2). Rust builds, a browser and other desktop programs ran at times.
+- Runs 1 and 2: three rounds on each side in each, over an hour each. Rust builds, a browser and other desktop programs ran at times.
+- Sizes are from runs 1 and 2. Nothing that ships has changed since.
 
 ## Run it
 
 On macOS, after `npm ci`, with Rust and Chrome installed:
 
 ```sh
-npm run speed -- --native --base 66f7d6e5 --json figures.json   # one run: 3 rounds of 10 minutes on each side, over an hour
+# runs 1 and 2: 3 rounds of 10 minutes on each side, over an hour, both apps packaged and weighed
+npm run speed -- --native --base 66f7d6e5 --json figures.json
+
+# the last three rounds: the native window alone, not weighed, about half an hour
+npm run speed -- --native --alone --rounds 3 --minutes 10 --json figures.json
+
+# typing with and without the wait: each of the two, three times in turn
+npm run speed -- --native --alone --rounds 1 --minutes 0.1
+npm run speed -- --native --alone --rounds 1 --minutes 0.1 --no-gpu-wait
 ```
 
-It builds both sides, measures them in turns, packages both apps with `npm run app` and weighs them. Each figure is the median of the rounds with the range seen. "No clear difference" means the two ranges overlap. Nothing is judged, and the exit code only says whether it could measure.
+Each pause over 50 ms is written on the error output as `long pause {...}`, with its time, the load and its parts.
+
+Each figure is the median of the rounds with the range seen. "No clear difference" means the two ranges overlap. Nothing is judged, and the exit code only says whether it could measure.
 
 `npm run speed` without `--native` is the page against its base, as before.
 
@@ -65,6 +124,7 @@ Both sides have a server of their own checkout on the same made up data: 2,300 s
 ## What is not inside
 
 - **No window on screen.** Today's app is its page in a headless Chrome, the engine of its Electron window: Electron's main process is not in the memory, the processor or the start. The native window runs on the toolkit's headless runtime: no window surface, and nothing is shown by the system.
-- **Typing stops before the picture.** Neither side counts the time the GPU takes to draw and the screen to show a frame. The native window's GPU work is in its pauses, not in its typing figure.
+- **A second build of each frame.** The headless runtime builds the frame again before drawing it, which a window on screen does not. That time stays in the native window's pauses and typing, so they are on the high side.
+- **Typing stops before the picture.** Neither side counts the time the GPU takes to draw and the screen to show a frame. The page's GPU work is in another process.
 - **The server** is left out of both: it is measured by `npm run speed`.
 - One computer, macOS only. Windows and Linux are not measured.
