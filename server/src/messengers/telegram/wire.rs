@@ -118,7 +118,7 @@ impl Https {
             return Ok(Box::new(net::connect(HOST, PORT).await?));
         };
         // never around a proxy that was asked for, even one that cannot be read
-        let unreadable = || io::Error::other("the address of the proxy (HTTPS_PROXY) is not an http or https one");
+        let unreadable = || io::Error::other("the address of the proxy (HTTPS_PROXY or HTTP_PROXY) is not an http or https one");
         let url = Url::parse(proxy).ok().filter(|url| matches!(url.scheme(), "http" | "https")).ok_or_else(unreadable)?;
         let host = url.host_str().ok_or_else(unreadable)?.trim_matches(['[', ']']);
         let port = url.port_or_known_default().ok_or_else(unreadable)?;
@@ -281,8 +281,9 @@ mod tests {
 
     #[tokio::test]
     async fn says_so_when_the_proxy_is_not_an_address_rather_than_go_around_it() {
-        let wire = Https::new(&environment(&[("NODE_USE_ENV_PROXY", "1"), ("HTTPS_PROXY", "proxy:8080")]));
-        assert!(wire.fetch(get_me()).await.unwrap_err().contains("proxy"));
+        let wire = Https::new(&environment(&[("NODE_USE_ENV_PROXY", "1"), ("HTTP_PROXY", "proxy:8080")]));
+        // the variable the user did set is among those named
+        assert!(wire.fetch(get_me()).await.unwrap_err().contains("HTTPS_PROXY or HTTP_PROXY"));
     }
 
     #[cfg(unix)]

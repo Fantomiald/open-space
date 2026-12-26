@@ -73,7 +73,7 @@ impl Https {
             return Ok(Box::new(net::connect(host, port).await?));
         };
         // never around a proxy that was asked for, even one that cannot be read
-        let unreadable = || io::Error::other("the address of the proxy (HTTPS_PROXY) is not an http or https one");
+        let unreadable = || io::Error::other("the address of the proxy (HTTPS_PROXY or HTTP_PROXY) is not an http or https one");
         let url = Url::parse(&proxy).ok().filter(|url| matches!(url.scheme(), "http" | "https")).ok_or_else(unreadable)?;
         let proxy_host = url.host_str().ok_or_else(unreadable)?.trim_matches(['[', ']']);
         let proxy_port = url.port_or_known_default().ok_or_else(unreadable)?;

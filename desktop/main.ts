@@ -105,8 +105,6 @@ function loginPath(): Promise<string | undefined> {
   });
 }
 
-/** Whether something already answers on the port: an Open Space started with npm start. */
-
 /**
  * How the vault's values can be sealed here, once the app is ready: by the Keychain, by Windows for the user's account,
  * by a Linux keyring; null when there is none (Linux with no keyring gives "basic_text", a key written in clear).
