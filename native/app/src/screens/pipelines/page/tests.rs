@@ -10,6 +10,7 @@ use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use rune_kit::headless::node_graph::node_el_key;
 use serde_json::{Value, json};
 
+use super::list::SIDE;
 use super::{PipelinesPage, change, draft, undo};
 use crate::testing::inks;
 use crate::{Atrium, Place};
@@ -474,4 +475,20 @@ fn a_new_pipeline_has_its_canvas_and_creates_what_it_shows() {
     page.click("pipe-create");
     let said = page.said();
     assert_eq!(said[0]["team"]["members"][0]["name"].as_str(), Some("Dev"));
+}
+
+/// What is opened on the canvas takes the place of the settings, not a third column beside them.
+#[test]
+fn what_the_canvas_opens_takes_the_place_of_the_settings() {
+    let mut page = Page::open();
+    page.click("pipe-new");
+    page.click("first-step");
+    let search = page.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("text-new-search")).expect("the agents to add");
+    assert!(search.rect[0] > 1200.0 - SIDE - 20.0, "in the column of the settings, not beside the canvas: {:?}", search.rect);
+    assert!(!page.there("flow-beside"));
+    assert!(!page.there("pipe-panel"), "the settings give up their place");
+    // the first Escape leaves the text being typed, as on the canvas
+    page.key(Key::Escape, false);
+    page.key(Key::Escape, false);
+    assert!(page.there("pipe-panel"), "and have it back");
 }

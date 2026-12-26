@@ -1,8 +1,8 @@
 //! The pipelines, their runs and the launch of one (`src/command/TeamsDialog.tsx`).
 //!
-//! The draft of the pipeline shown is kept here, with its undo and its saving by itself: the canvas edits it through
-//! [`draft`], [`change`], [`undo`] and [`redo`], and puts the settings of a step in place of the page's in
-//! [`PipelinesPage::step_panel`].
+//! The draft of the pipeline shown is kept here, with its undo and its saving by itself. The canvas keeps the draft of
+//! a saved one; of the one being made it has the page's ([`from_canvas`] and back). What is open on the canvas is drawn
+//! in the column of the settings.
 
 use std::collections::{BTreeMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -140,8 +140,6 @@ pub struct PipelinesPage {
     known: HashSet<String>,
     /// what the ages are written from, in milliseconds
     now: f64,
-    /// What the canvas shows in place of the settings of the pipeline: those of a step, the agents to add.
-    pub step_panel: Option<fn(&Atrium, &mut Cx<Atrium>) -> El>,
 }
 
 /// What a row's menu asks of its pipeline.
@@ -245,7 +243,6 @@ fn pick(app: &mut Atrium, id: Option<&str>, tx: &mut Tx) {
     let before = current(app);
     app.pipelines.shown = id.map(str::to_owned);
     app.pipelines.agents = false;
-    app.pipelines.step_panel = None;
     if let Some(before) = before.filter(|before| id != Some(before)) {
         leave(app, &before, tx);
     }
@@ -445,7 +442,6 @@ fn moved(app: &mut Atrium, tx: &mut Tx) {
         app.apply(effects, tx);
     } else if !open && app.pipelines.open {
         app.pipelines.open = false;
-        app.pipelines.step_panel = None;
         for id in app.pipelines.details.keys().cloned().collect::<Vec<_>>() {
             leave(app, &id, tx);
         }
@@ -468,7 +464,6 @@ fn told(app: &mut Atrium, tx: &mut Tx) {
     page.details.retain(|id, _| id == NEW || page.known.contains(id));
     if page.shown.as_ref().is_some_and(|id| id != NEW && !page.known.contains(id)) {
         page.shown = None;
-        page.step_panel = None;
     }
     let mut done = vec![];
     for (id, detail) in &mut page.details {

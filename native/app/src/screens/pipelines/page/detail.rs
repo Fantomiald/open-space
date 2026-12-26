@@ -54,6 +54,7 @@ pub(super) fn draw(app: &Atrium, detail: &Detail, small: bool, cx: &mut Cx<Atriu
         let make = Button::new("pipe-create", t().teams.create).tone(Tone::Primary).on_press(create).build(theme);
         col().key("pipe-foot").w_full().child(frames::line(theme)).child(row().w_full().px(16.0).py(12.0).gap(8.0).justify_end().child(quit).child(make))
     });
+    let canvas = if detail.id == NEW { graph::NEW } else { &detail.id };
     let work = if small && detail.view != View::Flow {
         let shown = match detail.view {
             View::Runs => runs::draw(app, &detail.id, cx),
@@ -62,8 +63,8 @@ pub(super) fn draw(app: &Atrium, detail: &Detail, small: bool, cx: &mut Cx<Atriu
         col().key("pipe-body").w_full().grow(1.0).min_h(0.0).px(16.0).py(24.0).scroll(ScrollSpec::default()).child(shown)
     } else {
         // the editor lays the field over its canvas: it keeps its own tools out of the way
-        let around = graph::Around { prompt: manages.then(|| describer(app, detail)), ..graph::Around::default() };
-        el().key("pipe-canvas").w_full().grow(1.0).min_h(0.0).fill(c.canvas).child(col().w_full().h_full().child(graph::editor_in(app, if detail.id == NEW { graph::NEW } else { &detail.id }, around, cx)))
+        let around = graph::Around { prompt: manages.then(|| describer(app, detail)), apart: !small, ..graph::Around::default() };
+        el().key("pipe-canvas").w_full().grow(1.0).min_h(0.0).fill(c.canvas).child(col().w_full().h_full().child(graph::editor_in(app, canvas, around, cx)))
     };
     let sheet = frames::card(theme)
         .grow(1.0)
@@ -75,8 +76,9 @@ pub(super) fn draw(app: &Atrium, detail: &Detail, small: bool, cx: &mut Cx<Atriu
         .children(alert)
         .child(work)
         .children(foot);
-    let panel = (!small).then(|| match app.pipelines.step_panel {
-        Some(step) => step(app, cx),
+    // a step opened, or an agent to add, takes the place of the settings
+    let panel = (!small).then(|| match graph::opened(app, canvas, &mut layer, cx) {
+        Some(opened) => opened,
         None => panel(app, detail, manages, cx, &mut layer),
     });
     let panel = panel.map(|inside| frames::card(theme).w(SIDE).h_full().child(inside));

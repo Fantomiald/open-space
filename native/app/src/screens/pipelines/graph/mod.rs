@@ -70,6 +70,8 @@ pub struct Around {
     pub prompt: Option<El>,
     /// opens an agent of the library
     pub agent: Option<Go>,
+    /// the page draws what is open ([`opened`]) in its own column, not beside the canvas
+    pub apart: bool,
 }
 
 /// How a run is shown.
@@ -457,7 +459,7 @@ pub fn editor_in(app: &Atrium, team: &str, around: Around, cx: &mut Cx<Atrium>) 
     let canvas = col().key("flow-canvas").grow(1.0).min_w(0.0).min_h(0.0).h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).clip_rounded(sizes::RADIUS_LG);
     let mut canvas = canvas.children(around.head).child(pane);
     let narrow = cx.window_width() <= NARROW;
-    let opened = board.and_then(|board| if manages(app) { panel::panel(app, board, around.agent, &mut layer, cx) } else { None });
+    let opened = board.filter(|_| !around.apart && manages(app)).and_then(|board| panel::panel(app, board, around.agent, &mut layer, cx));
     // what the page shows beside has its own tabs there
     let beside = if narrow { opened } else { opened.or(around.side) };
     let framed = |body: El| col().key("flow-beside").h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).fill(c.work).clip_rounded(sizes::RADIUS_LG).child(body);
@@ -475,6 +477,16 @@ pub fn editor_in(app: &Atrium, team: &str, around: Around, cx: &mut Cx<Atrium>) 
         .on_key_preview(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| keys(app, &ahead, event, true, tx))
         .on_unmount(move |app: &mut Atrium, tx: &mut Tx| close(app, &closed, tx));
     over(all, layer)
+}
+
+/// What is open on the canvas of `team`, for a page that puts it in a column of its own. The keys of the canvas
+/// (Escape) work in it too.
+pub fn opened(app: &Atrium, team: &str, layer: &mut Vec<El>, cx: &mut Cx<Atrium>) -> Option<El> {
+    let board = app.graph.boards.get(team).filter(|board| board.mounted && manages(app))?;
+    let panel = panel::panel(app, board, None, layer, cx)?;
+    let id = team.to_owned();
+    let all = col().key("pipe-opened").w_full().h_full().min_h(0.0).child(panel);
+    Some(all.on_key_preview(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| keys(app, &id, event, true, tx)))
 }
 
 /// The editor is closed: what waited is saved now. What cannot be is kept, and sent once it can.
