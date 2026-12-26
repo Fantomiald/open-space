@@ -35,6 +35,18 @@ describe('the native window as a screen', () => {
     await screen.close();
   });
 
+  test('writes where the time of each long gap went, those of the start apart', async (t) => {
+    const written = t.mock.method(console, 'error', () => {});
+    const screen = await openNative(here, window(`
+      say({ event: 'ready', drawnAt: Date.now() });
+      let asked = 0;
+      lines.on('line', () => say({ pauses: [60], draws: 1, long: [{ at: ++asked, gap: 60, wait: 40 }] }));`), {});
+    await screen.pauses();
+    await screen.pauses();
+    assert.deepEqual(written.mock.calls.map((call) => call.arguments[0]), ['long pause {"at":2,"gap":60,"wait":40}']);
+    await screen.close();
+  });
+
   test('says why it could not be: an error it gives, or how it stopped', async () => {
     await assert.rejects(openNative(here, window(`say({ error: 'no GPU' });`), {}), /no GPU/);
     await assert.rejects(openNative(here, window(`console.error('it broke'); process.exit(3);`), {}), /stopped \(3\)[\s\S]*it broke/);

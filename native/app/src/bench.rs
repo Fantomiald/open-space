@@ -6,15 +6,18 @@
 //! it built differ from those of the draw before, and what is drawn is rendered on the GPU. A key is timed from the moment
 //! its line arrives to the end of the draw that holds it, before the GPU takes it: the page's clock stops there too.
 //!
+//! Each gap between two beats longer than [`LONG`] is also said with where its time went.
+//!
 //! It needs a build with `--features tooling`.
 
+use std::cell::Cell;
 use std::io::BufRead;
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rune::tooling::{HeadlessStepper, HeadlessStepperConfig};
-use rune::{App, Key, KeyEvent, Mods, Runtime};
+use rune::{App, Key, KeyEvent, Mods, Runtime, Tx};
 use serde_json::{Value, json};
 
 use crate::{Atrium, app};
@@ -32,6 +35,81 @@ const SIZE: (f32, f32) = (1728., 1030.);
 const SCALE: f32 = 2.;
 /// The key of the message box (composer.rs).
 const BOX: &str = "message";
+/// A gap longer than this, in milliseconds, is said with where its time went.
+const LONG: f64 = 50.;
+
+thread_local! {
+    /// What `poll` took since the last beat, in milliseconds: the news of the server and each place's turn.
+    static NEWS: Cell<f64> = const { Cell::new(0.) };
+}
+
+fn timed_poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    let from = Instant::now();
+    let changed = crate::poll(app, now, tx);
+    NEWS.set(NEWS.get() + since(from));
+    changed
+}
+
+/// Where the main thread's time went since the last beat, in milliseconds; `news` is in none of the others.
+#[derive(Default)]
+struct Spent {
+    /// the bench's own build of the frame
+    build: f64,
+    /// the build the headless runtime does again before it draws
+    again: f64,
+    /// the upload, encoding and submission of the draw
+    encode: f64,
+    /// what the draw took besides: the headless runtime waits for the GPU to finish
+    wait: f64,
+    /// keys, reports and what is written back
+    commands: f64,
+}
+
+impl Spent {
+    fn all(&self) -> f64 {
+        self.build + self.again + self.encode + self.wait + self.commands
+    }
+}
+
+/// What a draw says of itself, in milliseconds.
+#[derive(Default)]
+struct Rendered {
+    again: f64,
+    encode: f64,
+    /// what the GPU worked on it, when it says
+    gpu: f64,
+}
+
+fn since(from: Instant) -> f64 {
+    from.elapsed().as_secs_f64() * 1000.
+}
+
+/// Runs `work` and gives what it took, the news apart.
+fn timed<T>(work: impl FnOnce() -> T) -> (T, f64) {
+    let (from, news) = (Instant::now(), NEWS.get());
+    let done = work();
+    (done, since(from) - (NEWS.get() - news))
+}
+
+/// The load of the computer over the last minute.
+fn load() -> f64 {
+    #[cfg(unix)]
+    {
+        unsafe extern "C" {
+            fn getloadavg(into: *mut f64, count: i32) -> i32;
+        }
+        let mut one = 0.;
+        // SAFETY: room for the one number asked for
+        if unsafe { getloadavg(&mut one, 1) } == 1 {
+            return one;
+        }
+    }
+    0.
+}
+
+fn rounded(millis: f64) -> f64 {
+    (millis * 10.).round() / 10.
+}
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -62,7 +140,7 @@ fn size_of(given: Option<String>) -> Result<(f32, f32), String> {
 }
 
 fn millis(time: Duration) -> f64 {
-    (time.as_secs_f64() * 10_000.).round() / 10.
+    rounded(time.as_secs_f64() * 1000.)
 }
 
 /// Answers for the keys a frame holds, those the window took before it began to draw it: the time from each arrival to
@@ -81,7 +159,7 @@ trait Shown {
     fn runtime(&mut self) -> &mut Runtime<Atrium>;
 
     /// The window drew.
-    fn render(&mut self) -> Result<(), String>;
+    fn render(&mut self) -> Result<Rendered, String>;
 }
 
 struct OnGpu(HeadlessStepper<Atrium>);
@@ -91,9 +169,10 @@ impl Shown for OnGpu {
         self.0.runtime_mut()
     }
 
-    fn render(&mut self) -> Result<(), String> {
+    fn render(&mut self) -> Result<Rendered, String> {
         // no time passes: what was just built is rendered
-        self.0.step_by(0.0).map(drop)
+        let took = self.0.step_by(0.0)?;
+        Ok(Rendered { again: took.update_ms, encode: took.encode_ms, gpu: took.gpu_ms.unwrap_or_default() })
     }
 }
 
@@ -116,11 +195,43 @@ struct Driver<W> {
     /// draws since the last report
     drawn: u64,
     ready: bool,
+    spent: Spent,
+    /// what the GPU worked on the draws since the last beat, in milliseconds
+    gpu: f64,
+    /// the gaps longer than [`LONG`] since the last report
+    long: Vec<Value>,
 }
 
 impl<W: Shown> Driver<W> {
-    fn new(window: W, size: (f32, f32), scale: f32) -> Self {
-        Self { window, size, scale, keys: vec![], typed: String::new(), beats: vec![], primitives: vec![], stepped: Instant::now(), last: None, drawn: 0, ready: false }
+    fn new(mut window: W, size: (f32, f32), scale: f32) -> Self {
+        window.runtime().poll = Some(timed_poll);
+        let (keys, typed, beats, primitives) = (vec![], String::new(), vec![], vec![]);
+        Self { window, size, scale, keys, typed, beats, primitives, stepped: Instant::now(), last: None, drawn: 0, ready: false, spent: Spent::default(), gpu: 0., long: vec![] }
+    }
+
+    /// A beat: the main thread answers, `gap` after the one before.
+    fn beat(&mut self, gap: Duration) {
+        let gap = millis(gap);
+        self.beats.push(gap);
+        let (spent, news, gpu) = (std::mem::take(&mut self.spent), NEWS.replace(0.), std::mem::take(&mut self.gpu));
+        if gap <= LONG {
+            return;
+        }
+        self.long.push(json!({
+            "at": SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
+            "gap": gap,
+            "load": rounded(load()),
+            "build": rounded(spent.build),
+            "again": rounded(spent.again),
+            "encode": rounded(spent.encode),
+            "wait": rounded(spent.wait),
+            "news": rounded(news),
+            "commands": rounded(spent.commands),
+            // the thread was not running, or was in none of these
+            "rest": rounded(gap - spent.all() - news),
+            // the GPU's own time, part of none: it works while the thread waits
+            "gpu": rounded(gpu),
+        }));
     }
 
     /// Steps the app by the time that passed: true when it drew something else than before.
@@ -142,14 +253,24 @@ impl<W: Shown> Driver<W> {
     /// A step, what it drew, and the answers for the keys that shows.
     fn frame(&mut self) -> Vec<Value> {
         let from = Instant::now();
-        if !self.step() {
+        let (changed, build) = timed(|| self.step());
+        self.spent.build += build;
+        if !changed {
             return vec![];
         }
         // the clock stops here, as the page's does: what the GPU then takes is in the pauses, not in a key
         let shown = Instant::now();
-        if let Err(why) = self.window.render() {
-            return vec![error(format!("no picture of the window: {why}"))];
-        }
+        let (rendered, took) = timed(|| self.window.render());
+        let rendered = match rendered {
+            Ok(rendered) => rendered,
+            Err(why) => return vec![error(format!("no picture of the window: {why}"))],
+        };
+        // the news it polled again are not in `took`; taken off the rebuild they were part of
+        let again = rendered.again.min(took);
+        self.spent.again += again;
+        self.spent.encode += rendered.encode;
+        self.spent.wait += (took - again - rendered.encode).max(0.);
+        self.gpu += rendered.gpu;
         self.drawn += 1;
         self.last = Some((shown, SystemTime::now()));
         answers(&mut self.keys, from, shown)
@@ -210,17 +331,25 @@ impl<W: Shown> Driver<W> {
                 // what already waits for a frame is drawn before the key
                 let mut said = self.frame();
                 let taken = Instant::now();
-                match self.press(&key) {
+                let (pressed, took) = timed(|| self.press(&key));
+                self.spent.commands += took;
+                match pressed {
                     Ok(()) => self.keys.push((arrived, taken)),
                     Err(why) => said.push(error(why)),
                 }
                 said
             }
             Ok(Command::Pauses) => {
-                vec![json!({ "pauses": std::mem::take(&mut self.beats), "draws": std::mem::take(&mut self.drawn) })]
+                vec![json!({ "pauses": std::mem::take(&mut self.beats), "draws": std::mem::take(&mut self.drawn), "long": std::mem::take(&mut self.long) })]
             }
             Err(why) => vec![error(why)],
         }
+    }
+
+    /// Writes what is answered: a script slow to read holds the thread here.
+    fn say_all(&mut self, said: &[Value]) {
+        let ((), took) = timed(|| said.iter().for_each(say));
+        self.spent.commands += took;
     }
 
     /// Takes the commands and draws until the script closes its end.
@@ -234,9 +363,9 @@ impl<W: Shown> Driver<W> {
                 Err(RecvTimeoutError::Disconnected) => return,
                 Err(RecvTimeoutError::Timeout) => vec![],
             };
-            said.iter().for_each(say);
+            self.say_all(&said);
             if beat.elapsed() >= BEAT {
-                self.beats.push(millis(beat.elapsed()));
+                self.beat(beat.elapsed());
                 beat = Instant::now();
             }
             if Instant::now() >= next {
@@ -244,7 +373,8 @@ impl<W: Shown> Driver<W> {
                 while next <= Instant::now() {
                     next += FRAME;
                 }
-                self.tick().iter().for_each(say);
+                let said = self.tick();
+                self.say_all(&said);
             }
         }
     }
@@ -317,7 +447,7 @@ pub fn run() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, Driver, Shown, answers, parse, size_of};
+    use super::{Command, Driver, Rendered, Shown, answers, parse, size_of};
     use crate::{Atrium, app};
     use atrium_core::Part;
     use atrium_core::net::link::{self, Link, News};
@@ -340,10 +470,10 @@ mod tests {
             &mut self.rt
         }
 
-        fn render(&mut self) -> Result<(), String> {
+        fn render(&mut self) -> Result<Rendered, String> {
             self.rendered += 1;
             std::thread::sleep(self.gpu);
-            Ok(())
+            Ok(Rendered::default())
         }
     }
 
@@ -534,6 +664,42 @@ mod tests {
         driver.beats = vec![5.0, 51.5];
         assert_eq!(pauses(&mut driver)["pauses"], json!([5.0, 51.5]));
         assert_eq!(pauses(&mut driver)["pauses"], json!([]));
+    }
+
+    #[test]
+    fn a_long_gap_says_where_its_time_went() {
+        let (mut driver, send) = driver(None);
+        conversation(&send);
+        ready(&mut driver);
+        pauses(&mut driver);
+        driver.beat(Duration::from_millis(5));
+        driver.window.gpu = Duration::from_millis(80);
+        key(&mut driver, "a");
+        driver.tick();
+        driver.beat(Duration::from_millis(120));
+        let report = pauses(&mut driver);
+        let [long] = report["long"].as_array().expect("the long gaps").as_slice() else { panic!("{report}") };
+        let part = |name: &str| long[name].as_f64().unwrap_or_else(|| panic!("no {name}: {long}"));
+        assert_eq!(part("gap"), 120.0);
+        assert!(part("wait") >= 80.0, "{long}");
+        assert!(part("build") > 0.0 && part("build") < 80.0, "{long}");
+        assert!(part("news") >= 0.0 && part("commands") >= 0.0 && part("load") >= 0.0 && part("at") > 0.0, "{long}");
+        let counted: f64 = ["build", "again", "encode", "wait", "news", "commands", "rest"].into_iter().map(part).sum();
+        assert!((counted - 120.0).abs() < 1.0, "{long}");
+        // said once, and the next gap starts from nothing
+        driver.beat(Duration::from_millis(60));
+        let report = pauses(&mut driver);
+        assert_eq!(report["long"][0]["wait"], 0.0, "{report}");
+    }
+
+    #[test]
+    fn what_the_news_take_is_counted_apart_from_the_frame() {
+        let (mut driver, send) = driver(None);
+        conversation(&send);
+        driver.tick();
+        driver.beat(Duration::from_millis(60));
+        let report = pauses(&mut driver);
+        assert!(report["long"][0]["news"].as_f64() > Some(0.0), "{report}");
     }
 
     #[test]
