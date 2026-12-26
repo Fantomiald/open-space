@@ -1,7 +1,10 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { AppMessage } from '../shared/app-port.ts';
-import { startServer, type ServerHandlers } from './server.ts';
+import { serverThere, startServer, type ServerHandlers } from './server.ts';
 
 /** The program's stand-in: a line of JavaScript, run by this Node. */
 function start(t: TestContext, code: string, env: NodeJS.ProcessEnv = {}) {
@@ -85,4 +88,27 @@ test('stop asks the program to end and lets it close', async (t) => {
   server.child.stop();
   assert.equal(await server.exit, 'exit 0');
   await server.until(() => server.lines.includes('saved'));
+});
+
+test('a server that is stopping is waited out, not attached to', async (t) => {
+  let asked = 0;
+  const server = http.createServer((_, response) => {
+    asked += 1;
+    response.writeHead(503).end();
+    // it ends a moment later, as one does once its sessions are saved
+    if (asked === 2) server.close();
+    server.closeAllConnections();
+  });
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  t.after(() => server.close());
+  const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  assert.equal(await serverThere(address), false);
+  assert.equal(asked, 2);
+});
+
+test('a server that answers is there, whatever it answers', async (t) => {
+  const server = http.createServer((_, response) => response.writeHead(403).end());
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  t.after(() => server.close());
+  assert.equal(await serverThere(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), true);
 });

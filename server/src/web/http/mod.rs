@@ -105,6 +105,8 @@ pub struct Options {
     pub computer: Option<Rc<dyn Computer>>,
     pub simulators: Option<Rc<dyn Simulators>>,
     pub browser: Option<Rc<dyn Browsers>>,
+    /// whether the server has begun to stop: asked for `/`, which the desktop app probes, it then says so
+    pub stopping: Box<dyn Fn() -> bool>,
 }
 
 impl Options {
@@ -135,6 +137,7 @@ impl Options {
             computer: None,
             simulators: None,
             browser: None,
+            stopping: Box::new(|| false),
         }
     }
 }
@@ -350,6 +353,7 @@ impl Server {
             Door::Hooks if call.url.as_ref().is_some_and(|url| url.path().starts_with("/hooks/")) => self.hook(call).await,
             Door::Hooks => Ok(reply::empty(StatusCode::NOT_FOUND)),
             Door::Main if upgrade::asked(&call.parts.headers) => Ok(self.upgrade(call)),
+            Door::Main if (self.options.stopping)() && call.url.as_ref().is_some_and(|url| url.path() == "/") => Ok(reply::empty(StatusCode::SERVICE_UNAVAILABLE)),
             Door::Main => {
                 // taken before the answer is worked out: a device unlinked meanwhile gets none of it
                 let held = self.hold(call);

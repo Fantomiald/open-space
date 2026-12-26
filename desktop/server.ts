@@ -2,6 +2,7 @@
 // and stdout (shared/app-port.ts). What it prints comes on stderr.
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { AppMessage, AppNews } from '../shared/app-port.ts';
 
 export interface ServerHandlers {
@@ -21,6 +22,24 @@ export interface ServerChild {
 
 /** A server that does not end when asked is ended: past the 10 s it gives itself to stop. */
 const STOP_WITHIN_MS = 15_000;
+
+/**
+ * Whether a server answers at `address` and stays. One that says it is stopping (503), as the server of an app that
+ * crashed does while it saves its sessions, is waited out: attached to, it would leave the app without one.
+ */
+export async function serverThere(address: string): Promise<boolean> {
+  const until = Date.now() + STOP_WITHIN_MS;
+  for (;;) {
+    let status: number;
+    try {
+      status = (await fetch(`${address}/`, { signal: AbortSignal.timeout(1000) })).status;
+    } catch {
+      return false;
+    }
+    if (status !== 503 || Date.now() >= until) return true;
+    await sleep(200);
+  }
+}
 
 export function startServer(program: string, args: string[], { env, cwd }: { env: NodeJS.ProcessEnv; cwd: string }, handlers: ServerHandlers): ServerChild {
   const child = spawn(program, args, { cwd, env: { ...env, OPEN_SPACE_APP: 'stdio' }, stdio: 'pipe', windowsHide: true });

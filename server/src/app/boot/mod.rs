@@ -223,6 +223,8 @@ fn web_server(app: &Rc<App>) -> Rc<Server> {
     options.computer = app.computer.web();
     options.simulators = app.simulator.web();
     options.browser = app.browser.web();
+    let stopping = hub.clone();
+    options.stopping = Box::new(move || stopping.stopping());
     Server::new(options)
 }
 

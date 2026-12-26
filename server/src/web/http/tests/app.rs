@@ -203,6 +203,24 @@ async fn serves_nothing_a_session_put_in_the_updates_folder() {
     .await;
 }
 
+/// after a crash of the app its server takes a moment to end: it says so, and the app reopened does not attach to it
+#[tokio::test]
+async fn a_server_that_is_stopping_says_so() {
+    local(async {
+        let stopping = Rc::new(std::cell::Cell::new(false));
+        let asked = stopping.clone();
+        let site = site(|options, base, ports| {
+            filled(options, base, ports);
+            options.stopping = Box::new(move || asked.get());
+        })
+        .await;
+        assert_eq!(site.get("/").await.status, 200);
+        stopping.set(true);
+        assert_eq!(site.get("/").await.status, 503);
+    })
+    .await;
+}
+
 /// refuses a foreign Host header (DNS rebinding)
 #[tokio::test]
 async fn refuses_a_foreign_host() {

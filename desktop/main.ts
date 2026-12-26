@@ -14,7 +14,7 @@ import type { AppUpdate, Preferences } from '../shared/protocol.ts';
 import { loadConfig } from '../shared/config.ts';
 import { APP_PALETTE } from '../src/design/app-palette.ts';
 import { attentionBadge } from './badge.ts';
-import { startServer, type ServerChild } from './server.ts';
+import { serverThere, startServer, type ServerChild } from './server.ts';
 import { sealedProgram } from './signature.ts';
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -106,14 +106,6 @@ function loginPath(): Promise<string | undefined> {
 }
 
 /** Whether something already answers on the port: an Open Space started with npm start. */
-async function alreadyRunning(): Promise<boolean> {
-  try {
-    await fetch(`${address}/`, { signal: AbortSignal.timeout(1000) });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * How the vault's values can be sealed here, once the app is ready: by the Keychain, by Windows for the user's account,
@@ -603,7 +595,7 @@ async function start() {
   ]));
   createWindowsTray();
   showWindow();
-  if (await alreadyRunning()) {
+  if (await serverThere(address)) {
     // the bridge started by npm start: same data folder, so same secret
     try {
       page = `${address}/pair?secret=${readFileSync(path.join(config.dataDir, 'secret'), 'utf8').trim()}`;
