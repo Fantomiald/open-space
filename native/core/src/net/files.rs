@@ -7,7 +7,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures::channel::oneshot;
@@ -83,7 +83,7 @@ struct Leaving<'a> {
 
 impl Read for Leaving<'_> {
     fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
-        if self.way.stopped.load(Ordering::Relaxed) {
+        if self.way.stopped.load(Ordering::Acquire) {
             return Err(io::Error::other("nobody waits for it any more"));
         }
         let read = self.file.read(into)?;
@@ -165,6 +165,8 @@ impl Link {
             on.total.store(total, Ordering::Relaxed);
             let (agent, cookie) = link.web()?;
             let (upload, left) = (upload_id(), Mutex::new(files));
+            // the failure that stopped the others: what they meet once cut says nothing of it
+            let first = OnceLock::new();
             let next = || left.lock().ok().and_then(|mut left| left.pop());
             let send = || {
                 while let Some((name, path, size)) = next() {
@@ -172,7 +174,11 @@ impl Link {
                     let address = link.url(&format!("/simulator-app?upload={upload}&name={}", encoded(&name)));
                     let request = agent.post(address).header("Cookie", &cookie).header("Origin", link.url("")).header("Content-Length", size.to_string());
                     // one refused: the others are of no use
-                    read(request.send(SendBody::from_reader(&mut leaving))).inspect_err(|_| on.stopped.store(true, Ordering::Relaxed))?;
+                    if let Err(why) = read(request.send(SendBody::from_reader(&mut leaving))) {
+                        let _ = first.set(why);
+                        on.stopped.store(true, Ordering::Release);
+                        break;
+                    }
                 }
                 Ok(())
             };
@@ -180,7 +186,7 @@ impl Link {
                 let all: Vec<_> = (0..SENT_AT_ONCE).map(|_| threads.spawn(send)).collect();
                 all.into_iter().try_for_each(|one| one.join().unwrap_or(Err(Failure::Unreachable)))
             })?;
-            Ok(upload)
+            first.into_inner().map_or(Ok(upload), Err)
         });
         AppSent { answer, way }
     }
@@ -445,6 +451,42 @@ mod tests {
         assert_eq!(wait_app(link.send_app(app.clone())), Err(Failure::TooBig));
         std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
         assert_eq!(wait_app(link.send_app(app)), Err(Failure::Vanished));
+    }
+
+    /// Once one file is refused the others are cut: what their senders then meet is not what happened.
+    #[test]
+    fn an_app_with_one_file_refused_says_the_refusal_not_what_cut_the_others() {
+        // each file in turn, so that every sender is once the refused one
+        let names: Vec<_> = (0..SENT_AT_ONCE).map(|at| format!("asset-{at}")).collect();
+        for refuses in &names {
+            let (listener, link) = serving();
+            let app = app("cut", 3);
+            for file in ["Info.plist", "fr.lproj/a.strings", "Hikes"] {
+                std::fs::remove_file(app.join(file)).unwrap();
+            }
+            for name in &names {
+                File::create(app.join(name)).unwrap().set_len(16 << 20).unwrap();
+            }
+            let wanted = format!("{refuses} ");
+            std::thread::spawn(move || {
+                pairing(&listener);
+                let (mut refused, mut others) = (None, vec![]);
+                for _ in 0..SENT_AT_ONCE {
+                    let (head, stream) = request(&listener);
+                    if head.contains(&wanted) { refused = Some(stream) } else { others.push(stream) }
+                }
+                let mut refused = refused.expect("the refused file");
+                std::io::copy(&mut (&mut refused).take(16 << 20), &mut std::io::sink()).unwrap();
+                reply(refused, "400 Bad Request", "", b"");
+                // read on only once the refusal was heard
+                std::thread::sleep(Duration::from_millis(200));
+                for mut other in others {
+                    std::thread::spawn(move || std::io::copy(&mut other, &mut std::io::sink()));
+                }
+            });
+            assert_eq!(wait_app(link.send_app(app.clone())), Err(Failure::Status(400)), "{refuses}");
+            std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+        }
     }
 
     #[test]
