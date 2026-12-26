@@ -1760,6 +1760,8 @@ pub static EN: Dictionary = Dictionary {
             model_missing: "Install dictation to talk",
             model_help: |size| format!("{size} MB, only once. Your voice stays on your computer."),
             model_elsewhere: "To do from the computer Atrium runs on",
+            model_node: "Dictation needs Node",
+            model_node_help: "Install it on the computer Atrium runs on, from nodejs.org, then try again",
             model_install: "Install",
             model_installing: "Installing…",
             model_progress: |received, total| format!("{received} of {total} MB"),

@@ -44,7 +44,8 @@ pub enum HearError {
 
 /// What the HTTP server asks of the dictation.
 pub trait Dictates {
-    fn status(&self, can_install: bool) -> DictationModel;
+    /// `runs_here`: as [`Self::runs_here`] just said. What cannot run is told as such, its model installed or not.
+    fn status(&self, can_install: bool, runs_here: bool) -> DictationModel;
     /// Whether this computer can run it at all: there is nothing to install on one that cannot.
     fn runs_here(&self) -> LocalBoxFuture<'static, bool>;
     fn install(&self);
@@ -236,8 +237,12 @@ impl Dictation {
 }
 
 impl Dictates for Dictation {
-    fn status(&self, can_install: bool) -> DictationModel {
+    fn status(&self, can_install: bool, runs_here: bool) -> DictationModel {
         let total = Num(self.store.total() as f64);
+        // all it can lack is a Node: nothing is heard or installed until there is one
+        if !runs_here {
+            return DictationModel::Missing { total, can_install: false, problem: Some(DictationProblem::Node) };
+        }
         if let Some((received, _)) = self.installing.borrow().as_ref() {
             return DictationModel::Installing { total, can_install, received: Num(received.get() as f64) };
         }

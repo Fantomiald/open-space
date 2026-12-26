@@ -91,7 +91,7 @@ pub struct AgentProgram {
 
 // ── Dictation (shared/dictation.ts) ─────────────────────────────────────────
 
-words! { enum DictationProblem { Network = "network", Disk = "disk", Damaged = "damaged" } }
+words! { enum DictationProblem { Network = "network", Disk = "disk", Damaged = "damaged", Node = "node" } }
 
 /// What `GET /dictation/model` answers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

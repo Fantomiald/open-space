@@ -247,15 +247,15 @@ async fn hears_nothing_without_its_model_and_says_how_its_installation_goes() {
         dictation.warm();
         assert_eq!(host.started.get(), 0);
         dictation.install();
-        assert_eq!(dictation.status(true), DictationModel::Installing { total: Num(10.0), can_install: true, received: Num(4.0) });
+        assert_eq!(dictation.status(true, true), DictationModel::Installing { total: Num(10.0), can_install: true, received: Num(4.0) });
         fail.send(Problem::Disk("full".to_owned())).unwrap();
         for _ in 0..200 {
-            if matches!(dictation.status(true), DictationModel::Missing { .. }) {
+            if matches!(dictation.status(true, true), DictationModel::Missing { .. }) {
                 break;
             }
             sleep(Duration::from_millis(5)).await;
         }
-        assert_eq!(dictation.status(false), DictationModel::Missing { total: Num(10.0), can_install: false, problem: Some(DictationProblem::Disk) });
+        assert_eq!(dictation.status(false, true), DictationModel::Missing { total: Num(10.0), can_install: false, problem: Some(DictationProblem::Disk) });
     })
     .await;
 }
@@ -276,9 +276,11 @@ async fn cannot_run_on_a_computer_with_no_node_and_no_app() {
         let host = Rc::new(NodeHost::new(folder.path().join("host.mjs"), env, folder.path().to_owned(), Vec::new(), Vec::new(), needs_node));
         let said = Rc::new(RefCell::new(Vec::new()));
         let told = said.clone();
-        let store = Rc::new(FakeStore { ready: Cell::new(false), fails: RefCell::default() });
+        // with its model installed: it still hears nothing, and says why rather than that it failed
+        let store = Rc::new(FakeStore { ready: Cell::new(true), fails: RefCell::default() });
         let dictation = Dictation::new(store, host, Box::new(move |why| told.borrow_mut().push(why.to_owned())), IDLE);
         assert!(!dictation.runs_here().await);
+        assert_eq!(dictation.status(false, false), DictationModel::Missing { total: Num(10.0), can_install: false, problem: Some(DictationProblem::Node) });
         assert_eq!(*said.borrow(), ["dictation: needs Node"]);
     })
     .await;
