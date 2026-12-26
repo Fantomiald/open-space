@@ -23,29 +23,39 @@ pub struct Change {
 
 type Selection = (usize, usize);
 
+/// What ends a line of this file: what is written between two is the same.
+fn eol(text: &str) -> &'static str {
+    if text.contains("\r\n") { "\r\n" } else { "\n" }
+}
+
 /// The lines a selection is in, without the end of the last. One only touched at its start is not among them.
 fn lines_of(text: &str, (from, to): Selection) -> Range<usize> {
     let start = text[..from].rfind('\n').map_or(0, |at| at + 1);
     let to = if to > from && text[..to].ends_with('\n') { to - 1 } else { to };
-    start..text[to..].find('\n').map_or(text.len(), |at| to + at)
+    let end = text[to..].find('\n').map_or(text.len(), |at| to + at);
+    // the `\r` of a Windows ending is no part of the line
+    let end = if end > start && text[end..].starts_with('\n') && text[..end].ends_with('\r') { end - 1 } else { end };
+    start..end
 }
 
 /// The lines moved past the one above, or under.
 pub fn move_lines(text: &str, on: Selection, up: bool) -> Option<Change> {
-    let lines = lines_of(text, on);
+    let (lines, eol) = (lines_of(text, on), eol(text));
     let moved = &text[lines.clone()];
     if up {
-        let above = lines_of(text, (lines.start.checked_sub(1)?, lines.start - 1));
+        let before = lines.start.checked_sub(1)?;
+        let above = lines_of(text, (before, before));
         let by = lines.start - above.start;
-        let with = format!("{moved}\n{}", &text[above.clone()]);
+        let with = format!("{moved}{eol}{}", &text[above.clone()]);
         return Some(Change { at: above.start..lines.end, with, anchor: on.0 - by, focus: on.1 - by });
     }
     if lines.end == text.len() {
         return None;
     }
-    let below = lines_of(text, (lines.end + 1, lines.end + 1));
-    let by = below.len() + 1;
-    let with = format!("{}\n{moved}", &text[below.clone()]);
+    let next = lines.end + eol.len();
+    let below = lines_of(text, (next, next));
+    let by = below.len() + eol.len();
+    let with = format!("{}{eol}{moved}", &text[below.clone()]);
     // without an end of line, the last line has no start of the next to be selected up to
     let end = lines.start + with.len();
     Some(Change { at: lines.start..below.end, with, anchor: on.0 + by, focus: (on.1 + by).min(end) })
@@ -53,14 +63,15 @@ pub fn move_lines(text: &str, on: Selection, up: bool) -> Option<Change> {
 
 /// The lines written once more, the selection on those above or under.
 pub fn copy_lines(text: &str, on: Selection, up: bool) -> Option<Change> {
-    let lines = lines_of(text, on);
-    let by = if up { 0 } else { lines.len() + 1 };
-    Some(Change { at: lines.end..lines.end, with: format!("\n{}", &text[lines]), anchor: on.0 + by, focus: on.1 + by })
+    let (lines, eol) = (lines_of(text, on), eol(text));
+    let by = if up { 0 } else { lines.len() + eol.len() };
+    Some(Change { at: lines.end..lines.end, with: format!("{eol}{}", &text[lines]), anchor: on.0 + by, focus: on.1 + by })
 }
 
 pub fn delete_lines(text: &str, on: Selection) -> Option<Change> {
-    let lines = lines_of(text, on);
-    let at = if lines.end < text.len() { lines.start..lines.end + 1 } else { lines.start.saturating_sub(1)..lines.end };
+    let (lines, eol) = (lines_of(text, on), eol(text));
+    // with the ending after the lines, or the one before the last
+    let at = if lines.end < text.len() { lines.start..lines.end + eol.len() } else { lines.start.saturating_sub(eol.len())..lines.end };
     let caret = if lines.end < text.len() { lines.start } else { at.start };
     (!at.is_empty()).then(|| Change { at, with: String::new(), anchor: caret, focus: caret })
 }
@@ -72,7 +83,7 @@ fn margin(line: &str) -> &str {
 /// A line under this one, as far in.
 pub fn blank_line(text: &str, on: Selection) -> Option<Change> {
     let line = lines_of(text, (on.1, on.1));
-    let with = format!("\n{}", margin(&text[line.clone()]));
+    let with = format!("{}{}", eol(text), margin(&text[line.clone()]));
     let caret = line.end + with.len();
     Some(Change { at: line.end..line.end, with, anchor: caret, focus: caret })
 }
@@ -202,10 +213,10 @@ pub fn enter(text: &str, on: Selection, language: Option<&str>) -> Option<Change
             // nothing in it: the list is over
             return Some(Change { at: line.start..on.1, with: String::new(), anchor: line.start, focus: line.start });
         }
-        let caret = on.0 + 1 + next.len();
-        return Some(Change { at: on.0..on.1, with: format!("\n{next}"), anchor: caret, focus: caret });
+        let caret = on.0 + eol(text).len() + next.len();
+        return Some(Change { at: on.0..on.1, with: format!("{}{next}", eol(text)), anchor: caret, focus: caret });
     }
-    let with = format!("\n{}", margin(before));
+    let with = format!("{}{}", eol(text), margin(before));
     let caret = on.0 + with.len();
     Some(Change { at: on.0..on.1, with, anchor: caret, focus: caret })
 }
@@ -364,6 +375,25 @@ mod tests {
         assert_eq!(on("  a|b\nc", blank_line), "  ab\n  |\nc");
         assert_eq!(select_lines("a\nbb\nc", (3, 3)), (2, 5));
         assert_eq!(select_lines("a\nbb", (3, 3)), (2, 4));
+    }
+
+    /// A file with Windows line endings keeps them, and only them.
+    #[test]
+    fn a_crlf_file_stays_one_whatever_the_line_commands_do() {
+        let up = |text: &str, on| move_lines(text, on, true);
+        let down = |text: &str, on| move_lines(text, on, false);
+        assert_eq!(on("a\r\nb|b\r\nc", up), "b|b\r\na\r\nc");
+        assert_eq!(on("a\r\nb|b\r\nc", down), "a\r\nc\r\nb|b");
+        assert_eq!(on("a\r\nb|", up), "b|\r\na");
+        assert_eq!(on("a|\r\nb", |text, on| copy_lines(text, on, false)), "a\r\na|\r\nb");
+        assert_eq!(on("a|\r\nb", |text, on| copy_lines(text, on, true)), "a|\r\na\r\nb");
+        assert_eq!(on("a\r\nb|b\r\nc", delete_lines), "a\r\n|c");
+        assert_eq!(on("a\r\nb|", delete_lines), "a|");
+        assert_eq!(on("  a|b\r\nc", blank_line), "  ab\r\n  |\r\nc");
+        assert_eq!(on("a|\r\nb", |text, on| enter(text, on, Some("markdown"))), "a\r\n|\r\nb");
+        assert_eq!(on("- a|\r\nb", |text, on| enter(text, on, Some("markdown"))), "- a\r\n- |\r\nb");
+        assert_eq!(on("x\r\n- |\r\ny", |text, on| enter(text, on, Some("markdown"))), "x\r\n|\r\ny", "an empty item ends the list");
+        assert_eq!(on("  a|\r\nb", |text, on| enter(text, on, None)), "  a\r\n  |\r\nb");
     }
 
     #[test]
