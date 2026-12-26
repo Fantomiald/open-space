@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use rune::{App, ColorScheme, Cx, Display, SharedWindowSpec, Tx, WindowHandle, WindowPlacement};
 use serde_json::{Value, json};
@@ -23,10 +24,71 @@ const JOIN_ALL_SPACES: usize = 1 << 0;
 const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
 const ON_TOP_SPACES: usize = JOIN_ALL_SPACES | FULL_SCREEN_AUXILIARY;
 
+/// How long the window manager has to fill the screen with the window again before its place is saved as it is.
+const ANSWER: Duration = Duration::from_secs(2);
+
+/// How the main window fills the screen, kept over a close: on X11 a hidden window loses it for its window manager, and
+/// comes back at its normal size.
 #[derive(Default)]
-pub struct MainWindow;
+pub struct MainWindow {
+    fill: Fill,
+    back: Option<Back>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Fill {
+    maximized: bool,
+    full_screen: bool,
+}
+
+/// The window was closed.
+enum Back {
+    Closed,
+    /// shown again, and asked at that time to fill the screen as before
+    Asked(Instant),
+}
 
 impl Place for MainWindow {}
+
+impl From<WindowPlacement> for Fill {
+    fn from(placement: WindowPlacement) -> Self {
+        Self { maximized: placement.maximized, full_screen: placement.full_screen }
+    }
+}
+
+impl Fill {
+    /// What `self` has and `other` lacks.
+    fn without(self, other: Self) -> Self {
+        Self { maximized: self.maximized && !other.maximized, full_screen: self.full_screen && !other.full_screen }
+    }
+}
+
+impl MainWindow {
+    fn closed(&mut self) {
+        self.back = Some(Back::Closed);
+    }
+
+    /// The window is on the screen: what to ask for so that it fills it as before, once after a close.
+    fn shown(&mut self, fill: Fill, now: Instant) -> Fill {
+        if !matches!(self.back, Some(Back::Closed)) {
+            return Fill::default();
+        }
+        let ask = self.fill.without(fill);
+        self.back = (ask != Fill::default()).then_some(Back::Asked(now));
+        ask
+    }
+
+    /// The window has a new place: whether to save it.
+    fn placed(&mut self, fill: Fill, now: Instant) -> bool {
+        let answered = self.fill.without(fill) == Fill::default();
+        if !answered && matches!(self.back, Some(Back::Asked(at)) if now.duration_since(at) < ANSWER) {
+            return false;
+        }
+        self.back = None;
+        self.fill = fill;
+        true
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Bounds {
@@ -81,7 +143,7 @@ pub fn setup(app: App<Atrium>) -> App<Atrium> {
 }
 
 fn setup_in(app: App<Atrium>, folder: Option<PathBuf>) -> App<Atrium> {
-    let mut app = app.on_key_capture(dictation::capture).on_close(dictation::window_closed);
+    let mut app = app.on_key_capture(dictation::capture).on_close(main_closed).on_visibility(main_visible);
     app.spec.size = (1440.0, 900.0);
     app.spec.min_size = Some(MAIN_MIN);
     app.color_scheme = ColorScheme::Dark;
@@ -152,9 +214,40 @@ pub fn keep_on_top(key: &str, handle: &WindowHandle, on_top: bool) {
     }
 }
 
-fn placed(_: &mut Atrium, placement: WindowPlacement, tx: &mut Tx) -> bool {
-    let key = tx.window_key().unwrap_or(MAIN);
-    if let Some(handle) = handle(key) {
+fn main_closed(app: &mut Atrium, tx: &mut Tx) {
+    dictation::window_closed(app, tx);
+    if cfg!(target_os = "linux") {
+        app.main_window.closed();
+    }
+}
+
+fn main_visible(app: &mut Atrium, visible: bool, tx: &mut Tx) {
+    if let Some(placement) = handle(MAIN).filter(|_| visible).and_then(|handle| handle.placement()) {
+        fill_again(app, placement.into(), tx);
+    }
+}
+
+fn fill_again(app: &mut Atrium, now: Fill, tx: &mut Tx) {
+    let ask = app.main_window.shown(now, Instant::now());
+    if ask.maximized
+        && let Some(handle) = handle(MAIN)
+    {
+        handle.zoom();
+    }
+    if ask.full_screen {
+        tx.set_full_screen(true);
+    }
+}
+
+fn placed(app: &mut Atrium, placement: WindowPlacement, tx: &mut Tx) -> bool {
+    let key = tx.window_key().unwrap_or(MAIN).to_owned();
+    if key == MAIN {
+        fill_again(app, placement.into(), tx);
+        if !app.main_window.placed(placement.into(), Instant::now()) {
+            return false;
+        }
+    }
+    if let Some(handle) = handle(&key) {
         save(&handle, placement);
     }
     false
@@ -386,14 +479,20 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
 
     use rune::WindowPlacement;
     use serde_json::{Value, json};
 
     use super::{
-        FLOATING_LEVEL, MAIN_MIN, ON_TOP_SPACES, OUT_MIN, Restore, Screen, bounds_json, dress_in, main_restore, out_restore, read_bounds, save_main, save_on_top, save_out, screen,
-        setup_in,
+        ANSWER, FLOATING_LEVEL, Fill, MAIN_MIN, MainWindow, ON_TOP_SPACES, OUT_MIN, Restore, Screen, bounds_json, dress_in, main_restore, out_restore, read_bounds, save_main,
+        save_on_top, save_out, screen, setup_in,
     };
+
+    const NORMAL: Fill = Fill { maximized: false, full_screen: false };
+    const MAXIMIZED: Fill = Fill { maximized: true, full_screen: false };
+    const FULL_SCREEN: Fill = Fill { maximized: false, full_screen: true };
+    const BOTH: Fill = Fill { maximized: true, full_screen: true };
 
     fn folder() -> PathBuf {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -486,6 +585,70 @@ mod tests {
         assert_eq!(value["behind"], json!([]));
         assert_eq!(value["future"], json!(7));
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_window_closed_maximized_is_maximized_again_once_and_not_saved_small_meanwhile() {
+        let start = Instant::now();
+        let mut window = MainWindow::default();
+        assert!(window.placed(MAXIMIZED, start));
+        window.closed();
+        assert_eq!(window.shown(NORMAL, start), MAXIMIZED, "asked when it is shown");
+        assert_eq!(window.shown(NORMAL, start), NORMAL, "asked once: a second request would make it small");
+        assert!(!window.placed(NORMAL, start), "not saved small while the answer is awaited");
+        assert_eq!(window.shown(NORMAL, start), NORMAL);
+        assert!(window.placed(MAXIMIZED, start), "the answer");
+        assert!(window.placed(NORMAL, start), "made small by the user right after");
+        window.closed();
+        assert_eq!(window.shown(NORMAL, start), NORMAL, "closed small");
+        assert!(window.placed(NORMAL, start));
+    }
+
+    #[test]
+    fn a_window_closed_in_full_screen_is_asked_for_what_it_lacks() {
+        let start = Instant::now();
+        let mut window = MainWindow::default();
+        window.placed(FULL_SCREEN, start);
+        window.closed();
+        assert_eq!(window.shown(NORMAL, start), FULL_SCREEN);
+        assert!(!window.placed(NORMAL, start));
+        assert!(window.placed(FULL_SCREEN, start));
+        assert!(window.placed(BOTH, start));
+        window.closed();
+        assert_eq!(window.shown(MAXIMIZED, start), FULL_SCREEN);
+        assert!(!window.placed(MAXIMIZED, start), "half of the answer");
+        assert!(window.placed(BOTH, start));
+        window.closed();
+        assert_eq!(window.shown(NORMAL, start), BOTH);
+    }
+
+    #[test]
+    fn a_window_that_is_not_maximized_again_is_saved_as_it_is_after_a_short_time() {
+        let start = Instant::now();
+        let mut window = MainWindow::default();
+        window.placed(MAXIMIZED, start);
+        window.closed();
+        assert_eq!(window.shown(NORMAL, start), MAXIMIZED);
+        assert!(!window.placed(NORMAL, start));
+        window.closed();
+        assert_eq!(window.shown(NORMAL, start), MAXIMIZED, "closed before the answer, it is still to be maximized");
+        assert!(!window.placed(NORMAL, start));
+        assert!(!window.placed(NORMAL, start + ANSWER - Duration::from_millis(1)));
+        assert!(window.placed(NORMAL, start + ANSWER));
+        window.closed();
+        assert_eq!(window.shown(NORMAL, start), NORMAL);
+    }
+
+    #[test]
+    fn a_window_hidden_without_a_close_or_back_maximized_by_itself_is_asked_nothing() {
+        let start = Instant::now();
+        let mut window = MainWindow::default();
+        window.placed(MAXIMIZED, start);
+        assert_eq!(window.shown(NORMAL, start), NORMAL, "minimized or covered, not closed");
+        window.closed();
+        assert_eq!(window.shown(MAXIMIZED, start), NORMAL, "maximized already");
+        assert_eq!(window.shown(NORMAL, start), NORMAL);
+        assert!(window.placed(NORMAL, start), "made small by the user");
     }
 
     #[test]
