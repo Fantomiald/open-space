@@ -458,7 +458,7 @@ fn a_computer_is_linked_by_its_address_and_the_digits_of_both_sides() {
     let mut desk = Desk::at(SettingsSection::Devices);
     let words = &t().settings.machines;
     desk.click("ghost-computer-link");
-    assert!(desk.reads(words.steps.open) && desk.reads("npm run machine -- link"));
+    assert!(desk.reads(words.steps.open) && desk.reads("~/atrium/current/atrium-server machine link"));
     // the keyboard is in the field
     desk.key(Key::Enter);
     assert!(desk.said().is_empty());

@@ -487,7 +487,7 @@ fn drive(app: &Atrium, look: Look) -> (El, Vec<El>) {
 /// Where the other computer shows its address.
 fn there(theme: &Theme) -> El {
     let words = &t().settings.machines;
-    let command = "npm run machine -- link";
+    let command = "~/atrium/current/atrium-server machine link";
     let said = format!("{}\n{} {command}", words.how, words.no_screen);
     let from = said.len() - command.len();
     let span = Span::new(from, said.len()).mono();
