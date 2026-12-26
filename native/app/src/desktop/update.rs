@@ -522,7 +522,7 @@ pub(super) fn signed_alike(app: &Path, new: &Path) -> Result<(), String> {
     let test = format!("--test-requirement=={requirement}");
     said("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), test.as_ref(), new.as_os_str()])
         .map(drop)
-        .map_err(|why| format!("the update's signature is not this app's: {why}"))
+        .map_err(|why| format!("the signature is not this app's: {why}"))
 }
 
 fn bundle_version(app: &Path) -> Option<String> {

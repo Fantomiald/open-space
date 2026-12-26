@@ -221,7 +221,8 @@ struct Plan {
     closing: Duration,
     cipher: Cipher,
     /// the program and its macOS bundle: the Keychain gives the key to the signed program whatever files are beside it,
-    /// so the bundle is checked before each server is started. None where any program can open the vault anyway
+    /// so the bundle is checked before each server is started. None for a server of the repository and a debug build
+    #[cfg(target_os = "macos")]
     sealed: Option<(PathBuf, PathBuf)>,
     /// what holds the computer awake: the system's own, a stand-in in the tests
     take: awake::Take,
@@ -261,7 +262,8 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
         take: awake::system,
         login_path: own && cfg!(target_os = "macos"),
         // a debug build is run from the sources and signs no bundle
-        sealed: exe.ancestors().nth(3).filter(|_| own && cfg!(target_os = "macos") && !cfg!(debug_assertions)).map(|bundle| (exe.to_owned(), bundle.to_owned())),
+        #[cfg(target_os = "macos")]
+        sealed: exe.ancestors().nth(3).filter(|_| own && !cfg!(debug_assertions)).map(|bundle| (exe.to_owned(), bundle.to_owned())),
     };
     // a server of the repository, to try the app's way of running it: never on the everyday data
     if let Some(entry) = var("ATRIUM_SERVER") {
@@ -324,17 +326,16 @@ fn login_path() -> Option<String> {
 impl Plan {
     /// This plan, with no keys where the bundle is no longer what was signed.
     fn vetted(&self, note: impl FnOnce(&str)) -> Plan {
-        let mut plan = self.clone();
         #[cfg(target_os = "macos")]
         if let Some((program, bundle)) = &self.sealed
             && let Err(why) = update::signed_alike(program, bundle)
         {
             note(&format!("the saved keys stay closed, this Atrium is not as it was signed: {why}"));
-            plan.cipher = NO_KEYS;
+            return Plan { cipher: NO_KEYS, ..self.clone() };
         }
         #[cfg(not(target_os = "macos"))]
         let _ = note;
-        plan
+        self.clone()
     }
 
     fn command(&self, path: Option<&str>) -> Command {
@@ -744,6 +745,7 @@ mod tests {
             cipher: CIPHER,
             take: || None,
             login_path: false,
+            #[cfg(target_os = "macos")]
             sealed: None,
         }
     }
