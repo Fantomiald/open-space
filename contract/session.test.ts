@@ -170,3 +170,26 @@ test('a page that asks at once for more than 8 MB of threads gets each one, and 
   await until('the eight threads', 30, () => other.messages.filter((message) => message.t === 'log').length === 8);
   assert.ok(JSON.stringify(other.messages).length > 64_000_000, 'far past the mark');
 });
+
+test('a message no process can start for waits in the queue, and reaches the agent once', LIMIT, async (t) => {
+  const server = await start(t, { env: { OFFICE_MAX_LIVE: '1' } });
+  const page = await server.connect();
+  const { id } = await create(server, page);
+  await turn(server, page, id, 'hello');
+  page.send({ t: 'rest', sessionId: id });
+  await page.wait('session', { session: { id, resting: true } });
+  // the only place is taken by another one at work
+  const beta = page.send({ t: 'create', options: { cwd: server.work, name: 'Beta' } });
+  const other = (await page.wait('session', { session: { name: 'Beta' } }, beta)).session.id;
+  await page.wait('partial', { sessionId: other }, page.send({ t: 'send', sessionId: other, text: 'keep writing' }));
+  const from = page.send({ t: 'send', sessionId: id, text: 'again' });
+  const told = await page.wait('session', { session: { id, queued: [{ text: 'again' }] } }, from);
+  assert.equal(told.session.queued?.length, 1);
+  assert.deepEqual(page.messages.slice(from).filter((message) => message.t === 'toast'), [], 'not told as failed: the page would put it back in the box');
+  // a place again: what waited leaves, once
+  await events(server, page, other, page.send({ t: 'interrupt', sessionId: other }), state('wait'));
+  page.send({ t: 'rest', sessionId: other });
+  await page.wait('session', { session: { id: other, resting: true } });
+  const answer = await events(server, page, id, page.send({ t: 'sendNow', sessionId: id }), state('wait'));
+  assert.deepEqual(answer.filter((ev) => ev.k === 'start'), [start_('again')]);
+});
