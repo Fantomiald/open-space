@@ -425,7 +425,10 @@ impl Area for Branches {
             loop {
                 sleep(PULL_REQUEST_POLL).await;
                 let Some(app) = hub.upgrade().filter(|hub| !hub.stopping()).and_then(|hub| hub.app()) else { return };
-                app.branches.git().1.poll().await;
+                // not waited for: a slow repository would hold back the next rounds of the others (one already at
+                // work is left alone)
+                let autopilot = app.branches.git().1.clone();
+                spawn_local(async move { autopilot.poll().await });
             }
         });
     }

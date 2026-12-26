@@ -64,8 +64,8 @@ impl Answer {
     }
 
     /// A header as text, "" without it.
-    pub fn header(&self, name: &str) -> &str {
-        self.headers.get(name).and_then(|value| value.to_str().ok()).unwrap_or_default()
+    pub fn header(&self, name: &str) -> String {
+        joined(&self.headers, name)
     }
 
     /// The whole body; None when it is longer than `max` or cut short.
@@ -122,5 +122,25 @@ impl Web {
         let response = sender.send_request(request).await.ok()?;
         let (parts, incoming) = response.into_parts();
         Some(Answer { status: parts.status.as_u16(), headers: parts.headers, body: Body { incoming, _connection: connection } })
+    }
+}
+
+/// Every value of the header, in the order it came, as `headers.get` of `fetch` gave them.
+fn joined(headers: &HeaderMap, name: &str) -> String {
+    headers.get_all(name).iter().filter_map(|value| value.to_str().ok()).collect::<Vec<_>>().join(", ")
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    /// a server may give one challenge a line: they read as `headers.get` gave them
+    #[test]
+    fn a_header_said_twice_reads_as_both() {
+        let mut headers = HeaderMap::new();
+        headers.append("www-authenticate", "Basic".parse().unwrap());
+        headers.append("www-authenticate", "Bearer resource_metadata=\"x\"".parse().unwrap());
+        assert_eq!(joined(&headers, "WWW-Authenticate"), "Basic, Bearer resource_metadata=\"x\"");
+        assert_eq!(joined(&headers, "location"), "");
     }
 }
