@@ -63,7 +63,7 @@ pub(super) fn draw(app: &Atrium, detail: &Detail, small: bool, cx: &mut Cx<Atriu
     } else {
         // the editor lays the field over its canvas: it keeps its own tools out of the way
         let around = graph::Around { prompt: manages.then(|| describer(app, detail)), ..graph::Around::default() };
-        el().key("pipe-canvas").w_full().grow(1.0).min_h(0.0).fill(c.canvas).child(col().w_full().h_full().child(graph::editor_in(app, &detail.id, around, cx)))
+        el().key("pipe-canvas").w_full().grow(1.0).min_h(0.0).fill(c.canvas).child(col().w_full().h_full().child(graph::editor_in(app, if detail.id == NEW { graph::NEW } else { &detail.id }, around, cx)))
     };
     let sheet = frames::card(theme)
         .grow(1.0)

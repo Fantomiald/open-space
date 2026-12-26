@@ -34,6 +34,7 @@ use crate::kit::autosave::Status;
 use crate::kit::{Button, icon_button, over};
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::shared::marks::can;
+use crate::screens::pipelines::page;
 use crate::screens::window::out;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, Place, icons};
@@ -140,6 +141,16 @@ pub fn change(app: &mut Atrium, team: &str, next: TeamInput, field: Option<&str>
             sync(board, app);
         }
     });
+    tell_page(app, team);
+}
+
+/// The pipeline being made is created by its page: what the canvas has of it goes there.
+fn tell_page(app: &mut Atrium, team: &str) {
+    if team == NEW
+        && let Some(next) = draft(app, NEW).cloned()
+    {
+        page::from_canvas(app, &next);
+    }
 }
 
 /// Why the last change was not taken, or why the pipeline cannot be created.
@@ -217,6 +228,7 @@ fn step_back(app: &mut Atrium, id: &str, back: bool, tx: &mut Tx) {
             sync(board, app);
         }
     });
+    tell_page(app, id);
 }
 
 /// Another step like this one, open.
@@ -488,7 +500,14 @@ fn mounted(app: &mut Atrium, id: &str, pane: Pane, tx: &mut Tx) {
         let runs = &app.state.teams.pipelines().runs;
         let made = match pane.run {
             Some(upright) => runs.iter().any(|run| run.id == id).then(|| Board::of_run(id, upright)),
-            None if id == NEW => Some(Board::editor(Draft::blank(&app.state))),
+            None if id == NEW => {
+                let mut draft = Draft::blank(&app.state);
+                // what the page already has of it: a canvas closed and opened again starts from there
+                if let Some(input) = page::draft(app, "") {
+                    draft.input = input.clone();
+                }
+                Some(Board::editor(draft))
+            }
             None => Draft::of(&app.state.teams, id).map(Board::editor),
         };
         let Some(made) = made else {

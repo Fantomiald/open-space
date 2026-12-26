@@ -450,3 +450,28 @@ fn the_badge_of_a_pipeline_under_way_has_the_soft_ground_of_its_tone() {
     assert!(inks(&page.rt, t().teams.pipes.live).iter().all(|ink| *ink == (c.working, 1.0)));
     assert!(page.rt.elements().iter().any(|one| one.fill == c.working_soft));
 }
+
+/// The canvas of the page and its settings are one draft: what is added by hand is what gets created.
+#[test]
+fn a_new_pipeline_has_its_canvas_and_creates_what_it_shows() {
+    let mut page = Page::open();
+    page.click("pipe-new");
+    assert!(page.there("first-step"), "the place of the first agent");
+    page.click("first-step");
+    let new = crate::screens::pipelines::graph::NEW;
+    let mut next = page.draft("");
+    next.members.push(protocol::TeamMember { id: "dev".into(), name: "Dev".into(), ..Default::default() });
+    page.rt.update(|app, tx| crate::screens::pipelines::graph::change(app, new, next, None, tx));
+    page.draw();
+    assert_eq!(page.draft("").members.len(), 1, "added on the canvas, kept by the page");
+    page.rt.update(|app, tx| {
+        let next = TeamInput { name: "Mine".into(), lead: protocol::TeamLead { name: "Lena".into(), ..Default::default() }, ..draft(app, "").expect("a draft").clone() };
+        change(app, "", next, None, tx);
+    });
+    page.draw();
+    let shown = crate::screens::pipelines::graph::draft(&page.rt.state, new).cloned();
+    assert_eq!(shown.map(|one| (one.name, one.members.len())), Some(("Mine".to_owned(), 1)));
+    page.click("pipe-create");
+    let said = page.said();
+    assert_eq!(said[0]["team"]["members"][0]["name"].as_str(), Some("Dev"));
+}

@@ -21,6 +21,7 @@ use rune::{Cx, El, TextEdit, Tx};
 
 use crate::kit::autosave::{Autosave, Saving};
 use crate::kit::undo::Undo;
+use crate::screens::pipelines::graph;
 use crate::screens::shared::marks::can;
 use crate::{Atrium, MAIN, Place};
 
@@ -386,6 +387,27 @@ pub fn change(app: &mut Atrium, id: &str, next: TeamInput, field: Option<&str>, 
     detail.history.change(&mut detail.draft, next, field, tx.clock());
     detail.write();
     detail.settle(tx);
+    on_canvas(app, id, field, tx);
+}
+
+/// The canvas of the pipeline being made holds no draft of its own: it is told what changed here.
+fn on_canvas(app: &mut Atrium, id: &str, field: Option<&str>, tx: &mut Tx) {
+    if id != NEW {
+        return;
+    }
+    let Some(next) = app.pipelines.details.get(NEW).map(|detail| detail.draft.clone()) else { return };
+    if graph::draft(app, graph::NEW).is_some_and(|there| *there != next) {
+        graph::change(app, graph::NEW, next, field, tx);
+    }
+}
+
+/// And it tells what was changed on it.
+pub(super) fn from_canvas(app: &mut Atrium, next: &TeamInput) {
+    if let Some(detail) = app.pipelines.details.get_mut(NEW).filter(|detail| detail.draft != *next) {
+        detail.draft = next.clone();
+        detail.write();
+        detail.problem = None;
+    }
 }
 
 /// Whether there is something to undo, and to redo.
@@ -407,6 +429,7 @@ fn step(app: &mut Atrium, id: &str, by: fn(&mut Undo<TeamInput>, &mut TeamInput)
         detail.write();
         detail.settle(tx);
     }
+    on_canvas(app, id, None, tx);
 }
 
 /// The page opened, closed, or was asked for a launch.
