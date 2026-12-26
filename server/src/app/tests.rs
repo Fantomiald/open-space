@@ -179,6 +179,17 @@ async fn the_logs_are_sent_to_a_page_that_asks_then_each_new_line_until_it_stops
     .await;
 }
 
+/// a page's text cut in the middle of an emoji is answered like any other
+#[tokio::test]
+async fn a_message_with_half_an_emoji_is_read() {
+    on_an_app(|app| async move {
+        let (master, mut screen) = page(&app, Principal::Master, false).await;
+        app.hear(&master, r#"{"t":"previewRewind","sessionId":"s1","before":2,"cut":"\ud83d"}"#.to_owned());
+        assert_eq!(screen.next().await["text"], crate::i18n::st().sessions.not_found);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn once_the_stop_began_a_message_is_refused_and_not_run() {
     on_an_app(|app| async move {

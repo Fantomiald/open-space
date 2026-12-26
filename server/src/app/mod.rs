@@ -20,6 +20,7 @@ use areas::{
 };
 use hub::{Hub, Page, Presence, Started};
 
+use crate::base::json;
 use crate::base::once::Once;
 use crate::devices::linked::computer_scope::computer_may;
 use crate::devices::linked::device_scope::device_may;
@@ -283,7 +284,7 @@ impl App {
             return self.hub.send(page, OwnMessage::Toast { kind: ToastKind::Error, text: st().server.stopping_retry.to_owned(), r#ref: None, back: None });
         }
         // a number JavaScript would take and serde refuses reads as no message, as anything that is not JSON
-        let raw: Value = serde_json::from_str(&data).unwrap_or_default();
+        let raw: Value = json::parse(&data).unwrap_or_default();
         let message = parse_client_message(&raw, &self.hub.home);
         let app = self.clone();
         let page = page.clone();

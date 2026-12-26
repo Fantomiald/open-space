@@ -616,8 +616,12 @@ impl sides::Devices for Web {
     }
 
     fn resubscribe(&self, device_id: &str, subscription: &Value) -> bool {
-        let Some(subscription) = parse_push_subscription(subscription) else { return false };
-        match self.inner.linked.set_push(device_id, Some(subscription)) {
+        // null: the push service dropped the subscription, and the old one goes
+        let parsed = parse_push_subscription(subscription);
+        if parsed.is_none() && !subscription.is_null() {
+            return false;
+        }
+        match self.inner.linked.set_push(device_id, parsed) {
             Ok(true) => {
                 self.inner.push_changed(device_id);
                 true
@@ -1521,6 +1525,10 @@ pub(crate) mod tests {
 
             assert!(!web.resubscribe(&id, &json!({ "endpoint": "https://example.com", "keys": {} })));
             assert!(app.devices.inner.linked.push_on(&id), "a bad replacement leaves the working subscription alone");
+
+            // the push service dropped it and gave no other
+            assert!(web.resubscribe(&id, &Value::Null));
+            assert!(!app.devices.inner.linked.push_on(&id));
         })
         .await;
     }
