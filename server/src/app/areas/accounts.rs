@@ -132,7 +132,8 @@ impl From<AgentLaunch> for Launch {
 
 #[derive(Default)]
 struct WorkerState {
-    launches: HashMap<String, Launch>,
+    /// in the order they were found in, which is the one they are offered in
+    launches: Record<Launch>,
     drivers: HashMap<String, Rc<dyn WorkerDriver>>,
     status: Record<WorkerSignIn>,
     details: Record<WorkerDetails>,
@@ -424,7 +425,7 @@ impl Center {
 
     async fn check_workers_sign_in(&self, only: Option<&[String]>) {
         let launches: Vec<(String, Launch)> =
-            self.worker.borrow().launches.iter().filter(|(cli, _)| only.is_none_or(|only| only.contains(cli))).map(|(cli, launch)| (cli.clone(), launch.clone())).collect();
+            self.worker.borrow().launches.iter().filter(|(cli, _)| only.is_none_or(|only| only.iter().any(|each| each == cli))).map(|(cli, launch)| (cli.to_owned(), launch.clone())).collect();
         for (cli, launch) in launches {
             let state = sign_in_state(&launch.agent_launch(), &self.client(), None).await;
             if let Some(state) = state {
@@ -446,7 +447,7 @@ impl Center {
             let gone = worker.added_commands.keys().filter(|cli| !added.iter().any(|agent| agent.id == **cli)).cloned().collect::<Vec<_>>();
             let changed = added
                 .iter()
-                .filter(|agent| worker.added_commands.get(&agent.id) != Some(&command(agent)) || (again && !worker.launches.contains_key(&agent.id)))
+                .filter(|agent| worker.added_commands.get(&agent.id) != Some(&command(agent)) || (again && !worker.launches.get(&agent.id).is_some()))
                 .cloned()
                 .collect::<Vec<_>>();
             (gone, changed)
@@ -488,7 +489,7 @@ impl Center {
         let env = self.worker_env();
         let found = find_agents(LaunchTools { node: node.as_deref(), codex_script: script.as_deref() }, &env).await;
         for (cli, launch) in found {
-            if !self.worker.borrow().launches.contains_key(&cli) {
+            if !self.worker.borrow().launches.get(&cli).is_some() {
                 self.put_launch(&cli, launch);
             }
         }
@@ -517,7 +518,7 @@ impl Center {
     }
 
     async fn read_worker_details(&self) {
-        if !self.worker.borrow().launches.contains_key("codex") {
+        if !self.worker.borrow().launches.get("codex").is_some() {
             return;
         }
         let details = read_codex_details(codex_home(&self.worker_env())).await;
@@ -526,12 +527,12 @@ impl Center {
     }
 
     fn found_clis(&self) -> Vec<WorkerCli> {
-        self.worker.borrow().launches.keys().cloned().collect()
+        self.worker.borrow().launches.iter().map(|(cli, _)| cli.to_owned()).collect()
     }
 
     fn ready_clis(&self) -> Vec<WorkerCli> {
         let worker = self.worker.borrow();
-        worker.launches.iter().filter(|(cli, _)| worker.status.get(cli.as_str()) == Some(&WorkerSignIn::Ready) && self.agent_on(cli)).map(|(cli, _)| cli.clone()).collect()
+        worker.launches.iter().filter(|(cli, _)| worker.status.get(cli) == Some(&WorkerSignIn::Ready) && self.agent_on(cli)).map(|(cli, _)| cli.to_owned()).collect()
     }
 
     fn drivers(&self) -> Vec<Rc<dyn WorkerDriver>> {
@@ -2169,6 +2170,23 @@ mod tests {
                 let read = tokio::task::spawn_blocking(move || std::io::BufRead::lines(std::io::BufReader::new(written)).map_while(Result::ok).find(|line| line.contains("\"notify\"")));
                 let line = tokio::time::timeout(Duration::from_secs(5), read).await.expect("a notification").unwrap().unwrap();
                 assert!(line.contains(crate::i18n::st().notifier.test_title), "{line}");
+            })
+            .await;
+    }
+
+    /// the agents stay in the order they were found in: the autopilot's reviewer is the first of them that is ready
+    #[tokio::test]
+    async fn the_agents_keep_the_order_they_were_found_in() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let names: Vec<String> = (1..=12).map(|at| format!("agent-{at}")).collect();
+                for name in &names {
+                    let launch = AgentLaunch { file: "nothing".to_owned(), args: Vec::new(), env: Environment::new(), masked: Vec::new() };
+                    app.accounts.center.put_launch(name, launch);
+                }
+                assert_eq!(app.accounts.center.found_clis(), names);
             })
             .await;
     }
