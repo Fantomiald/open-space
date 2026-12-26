@@ -334,7 +334,9 @@ pub fn app(atrium: Atrium) -> App<Atrium> {
     spec.fonts = theme::sizes::FONTS;
     spec.families = theme::sizes::FAMILIES;
     // a panic in one screen must not end the process: the server it started would go with it, turns under way and all
-    theme::dressed(atrium, |atrium| spec.with_state(atrium).on_ime(composed).on_open_url(open_link).recover_panics_with(broken))
+    // a window in sight but not in front: what runs by itself (the lights of what works) is drawn far less often, in
+    // every window, where the page pauses it
+    theme::dressed(atrium, |atrium| spec.with_state(atrium).on_ime(composed).on_open_url(open_link).recover_panics_with(broken).unfocused_fps(10.0))
 }
 
 /// Another window on the same state: `window::out` draws it from its key.
@@ -450,4 +452,18 @@ fn drawn(view: fn(&Atrium, &mut Cx<Atrium>) -> El, app: &Atrium, cx: &mut Cx<Atr
         }
     }
     window
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lights run as long as something works: a window in sight but not in front draws them far less often. Rune ignores
+    /// the cap without a screen, so what is asked of it is read back.
+    #[test]
+    fn a_window_that_is_not_in_front_draws_less_often() {
+        let (outbox, news) = testing::nowhere();
+        let asked = app(Atrium::new(outbox, news, None, None)).unfocused_period;
+        assert_eq!(asked, Some(std::time::Duration::from_millis(100)));
+    }
 }
