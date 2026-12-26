@@ -205,11 +205,12 @@ function ModelNote({ dictation: { start, dismiss } }: { dictation: DictationStat
     );
   }
   const problems: Record<DictationProblem, string> = { network: words.modelNetwork, disk: words.modelDisk(megabytes(model.total)), damaged: words.modelDamaged, node: words.modelNodeHelp };
+  const failed = model.problem === 'node' ? words.modelNode : words.modelFailed;
   return (
     <div className="cp-compact-hint cp-dictation-note" data-level={model.problem ? 'high' : 'install'} role={model.problem ? 'alert' : 'status'}>
       {model.problem ? <AlertIcon /> : <MicIcon />}
       <span>
-        <strong>{model.problem === 'node' ? words.modelNode : model.problem ? words.modelFailed : words.modelMissing}</strong>
+        <strong>{model.problem ? failed : words.modelMissing}</strong>
         <span>{model.problem ? problems[model.problem] : model.canInstall ? words.modelHelp(megabytes(model.total)) : words.modelElsewhere}</span>
       </span>
       {model.canInstall && (
