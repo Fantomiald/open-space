@@ -6,6 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::future::ready;
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::{ExitStatus, Stdio};
 use std::rc::Rc;
 use std::time::Duration;
@@ -195,7 +196,9 @@ impl Inner {
             let response = message.get("response").filter(|_| message.get("type").is_some_and(|kind| kind == "control_response"));
             let waiting = response.and_then(|response| Some((self.replies.borrow_mut().remove(response["request_id"].as_str()?)?, response)));
             let Some((reply, response)) = waiting else {
-                on_message(message);
+                // the session may fail on a message (the panic is printed as it happens): the next one is still read. Past
+                // this task, it would take with it the wait for the process, and the session would stay at work for good
+                let _ = catch_unwind(AssertUnwindSafe(|| on_message(message)));
                 continue;
             };
             let answer = if response["subtype"] == "success" {
@@ -432,6 +435,30 @@ mod tests {
             sleep(Duration::from_millis(25)).await;
         }
         false
+    }
+
+    #[tokio::test]
+    async fn goes_on_after_a_message_it_could_not_handle() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let path = script(folder.path(), "claude", "echo '{\"n\":1}'; echo '{\"n\":2}'; exec cat > /dev/null");
+                let factory = create_process_factory(ClaudeBinary { path, version: "0".into() }, Environment::from([("PATH".into(), "/usr/bin:/bin".into())]));
+                let launch = LaunchOptions { cwd: folder.path().to_string_lossy().into_owned(), ..Default::default() };
+                let (said, messages) = mpsc::unbounded_channel();
+                let (ended, exit) = oneshot::channel();
+                let on_message = move |message: Json| {
+                    assert!(message["n"] != 1, "an injected panic");
+                    drop(said.send(message));
+                };
+                let handle = factory(launch, ProcessHandlers { on_message: Box::new(on_message), on_exit: Box::new(move |info| drop(ended.send(info))) });
+                let mut running = Running { handle, messages, exit, folder };
+                assert_eq!(running.message().await, json!({ "n": 2 }));
+                running.handle.stop(Duration::from_secs(10)).await;
+                running.exit().await;
+                assert!(!running.handle.alive());
+            })
+            .await;
     }
 
     /// gives up on one Claude Code never answers, after a minute

@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use futures_util::future::LocalBoxFuture;
@@ -21,6 +22,7 @@ pub(super) const PARSE_ERROR: i64 = -32700;
 pub(super) const INVALID_REQUEST: i64 = -32600;
 pub(super) const METHOD_NOT_FOUND: i64 = -32601;
 pub(super) const INVALID_PARAMS: i64 = -32602;
+const INTERNAL_ERROR: i64 = -32603;
 
 /// Why a request to an agent has no answer.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,7 +92,8 @@ impl Rpc {
             let mut line = Vec::new();
             let why = loop {
                 match read_line(&mut reader, &mut line).await {
-                    Ok(true) => reading.receive(&line, &incoming),
+                    // a message we fail on (the panic is printed as it happens) does not stop the reading of the next
+                    Ok(true) => drop(catch_unwind(AssertUnwindSafe(|| reading.receive(&line, &incoming)))),
                     Ok(false) => break None,
                     Err(error) => break Some(error.to_string()),
                 }
@@ -165,7 +168,7 @@ impl Rpc {
                     answer["error"]["data"] = data;
                 }
             }
-            Err(error) => answer["error"] = json!({ "code": -32603, "message": error.to_string() }),
+            Err(error) => answer["error"] = json!({ "code": INTERNAL_ERROR, "message": error.to_string() }),
         }
         self.send(&answer);
     }
@@ -194,12 +197,14 @@ impl Rpc {
         match message.get("method").and_then(Value::as_str) {
             Some(method) if versioned => match id {
                 None => incoming.notification(method, params),
-                Some(id @ (Value::Null | Value::String(_) | Value::Number(_))) => match incoming.request(method, params) {
-                    Reply::Now(result) => self.respond(&id, result),
-                    Reply::Later(result) => {
+                Some(id @ (Value::Null | Value::String(_) | Value::Number(_))) => match catch_unwind(AssertUnwindSafe(|| incoming.request(method, params))) {
+                    Ok(Reply::Now(result)) => self.respond(&id, result),
+                    Ok(Reply::Later(result)) => {
                         let rpc = self.clone();
                         spawn_local(async move { rpc.respond(&id, Ok(result.await)) });
                     }
+                    // the agent waits for an answer
+                    Err(_) => self.respond(&id, Err(AcpError::Agent { code: INTERNAL_ERROR, message: "Internal error".to_owned(), data: Value::Null })),
                 },
                 Some(_) => self.refuse(INVALID_REQUEST, "Invalid request"),
             },
@@ -245,5 +250,58 @@ async fn read_line(reader: &mut (impl AsyncBufRead + Unpin), line: &mut Vec<u8>)
         if end.is_some() {
             return Ok(true);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::task::LocalSet;
+    use tokio::time::timeout;
+
+    use super::*;
+
+    /// Panics on "boom", passes the rest on.
+    struct Fails(mpsc::UnboundedSender<String>);
+
+    impl Incoming for Fails {
+        fn request(&self, method: &str, _: Value) -> Reply {
+            assert!(method != "boom", "an injected panic");
+            Reply::Now(Ok(Value::Null))
+        }
+
+        fn notification(&self, method: &str, _: Value) {
+            assert!(method != "boom", "an injected panic");
+            let _ = self.0.send(method.to_owned());
+        }
+    }
+
+    #[tokio::test]
+    async fn goes_on_after_a_message_it_could_not_handle() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut agent, client) = tokio::io::duplex(4096);
+                let (reader, writer) = tokio::io::split(client);
+                let (heard, mut heard_by_it) = mpsc::unbounded_channel();
+                let rpc = Rpc::connect(Box::new(reader), Box::new(writer), Rc::new(Fails(heard)));
+                let lines = concat!(
+                    r#"{"jsonrpc":"2.0","method":"boom"}"#,
+                    "\n",
+                    r#"{"jsonrpc":"2.0","id":7,"method":"boom"}"#,
+                    "\n",
+                    r#"{"jsonrpc":"2.0","method":"after"}"#,
+                    "\n"
+                );
+                agent.write_all(lines.as_bytes()).await.unwrap();
+                let said = timeout(Duration::from_secs(5), heard_by_it.recv()).await.expect("it reads on");
+                assert_eq!(said.as_deref(), Some("after"));
+                // the request it failed on is answered, so the agent does not wait for ever
+                let mut answer = String::new();
+                BufReader::new(&mut agent).read_line(&mut answer).await.unwrap();
+                assert_eq!(serde_json::from_str::<Value>(&answer).unwrap(), json!({ "jsonrpc": "2.0", "id": 7, "error": { "code": -32603, "message": "Internal error" } }));
+                rpc.close();
+            })
+            .await;
     }
 }
