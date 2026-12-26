@@ -95,6 +95,12 @@ not_maximized() {
   ! maximized
 }
 
+# the app runs without a window: a second start gives it back
+open_again() {
+  timeout 20 atrium >>/results/linux-open-again.log 2>&1 || true
+  wait_for 10 "the window opened again" xdotool search --onlyvisible --class atrium
+}
+
 closed() {
   ! xdotool search --onlyvisible --class atrium
 }
@@ -140,6 +146,27 @@ frame_button 10
 wait_for 10 "the window closed" closed
 sleep 2
 kept_after "closing the maximized window" true
+open_again
+wait_for 10 "the window opened again maximized" maximized
+sleep 3
+kept_after "opening the maximized window again" true
+frame_button 32
+wait_for 10 "the window opened again no longer maximized" not_maximized
+sleep 1
+again=$(size)
+[ "$again" = "$first" ] || fail "opened again and no longer maximized, the window has another size:" $again "instead of" $first
+kept_after "making it small right after it was opened again" false
+frame_button 10
+wait_for 10 "the small window closed" closed
+open_again
+sleep 3
+not_maximized || fail "a window closed small came back maximized"
+kept_after "opening the small window again" false
+frame_button 32
+wait_for 10 "the window maximized again" maximized
+wait_for 10 "the window maximized again saved" kept true
+frame_button 10
+wait_for 10 "the window closed again" closed
 quit
 kept_after "quitting without a window" true
 
