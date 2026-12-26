@@ -1,5 +1,5 @@
-// Open Space as a desktop app: a window on the bridge (server/index.ts), which runs inside the app as an Electron
-// utility process and stops with it. When an Open Space already listens on the port (npm start), the window opens
+// Open Space as a desktop app: a window on the bridge, the program atrium-server (server/), which the app runs as
+// its child and stops with it. When an Open Space already listens on the port (npm start), the window opens
 // that one instead, and quitting the app leaves it running. Closing the window keeps the sessions going: the Dock
 // or Windows tray icon brings it back, and the notifications still come.
 import { execFile } from 'node:child_process';
@@ -9,14 +9,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron';
 import electronUpdater from 'electron-updater';
-import { dictationEnvironment, hostEnvironment, type AppMessage, type AppNews } from '../server/app-port.ts';
+import { dictationEnvironment, hostEnvironment, type AppMessage, type AppNews } from '../shared/app-port.ts';
 import type { AppUpdate, Preferences } from '../shared/protocol.ts';
-import { loadConfig } from '../server/config.ts';
+import { loadConfig } from '../shared/config.ts';
 import { APP_PALETTE } from '../src/design/app-palette.ts';
 import { attentionBadge } from './badge.ts';
+import { serverThere, startServer, type ServerChild } from './server.ts';
+import { sealedProgram } from './signature.ts';
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BRIDGE = path.join(OUT, 'server', 'index.js');
+/** in the app, beside its archive, with the page and the adapter of Codex; from the repo, where app:dev built it */
+const PROGRAM = path.join(app.isPackaged ? process.resourcesPath : path.join(OUT, 'native', `${process.platform}-${process.arch}`),
+  process.platform === 'win32' ? 'atrium-server.exe' : 'atrium-server');
 /** how often the app looks for a new Open Space, besides at launch */
 const UPDATE_CHECK_MS = 60 * 60 * 1000;
 /** a bridge that stops sooner than this after it started is broken: it is not started again */
@@ -29,7 +33,7 @@ const address = `http://127.0.0.1:${config.port}`;
 const logFile = path.join(config.dataDir, 'server.log');
 const boundsFile = path.join(app.getPath('userData'), 'window.json');
 const outFile = path.join(app.getPath('userData'), 'out-windows.json');
-/** the keys vault (server/vault.ts): in this app's own folder, so the app run from the repo (app:dev) has another one */
+/** the keys vault (server/src/keys/vault.rs): in this app's own folder, so the app run from the repo (app:dev) has another one */
 const vaultFile = path.join(app.getPath('userData'), 'keys-vault.json');
 /** how long the window stays still before where it is gets written down */
 const BOUNDS_SAVE_MS = 500;
@@ -42,13 +46,7 @@ const outWindows = new Map<string, BrowserWindow>();
 /** which are open (opened again at the next launch), where each was, and the ones the user let go behind */
 interface OutSaved { open: string[]; bounds: Record<string, Electron.Rectangle>; behind: string[] }
 let tray: Tray | null = null;
-let bridge: UtilityProcess | null = null;
-
-/** SIGTERM, or a message on Windows, where kill() ends the bridge at once, before it closes its sessions. */
-function stopBridge(child: UtilityProcess) {
-  if (process.platform === 'win32') child.postMessage({ t: 'shutdown' } satisfies AppNews);
-  else child.kill();
-}
+let bridge: ServerChild | null = null;
 /** where the window goes: the /pair link, which sets the session cookie, then the page */
 let page = '';
 let quitting = false;
@@ -95,6 +93,7 @@ const log = (line: string) => {
   try { appendFileSync(logFile, `${line}\n`); } catch { /* no data folder yet */ }
 };
 
+
 /** An app opened from the Dock gets a bare PATH: the login shell's, so that claude, git and the MCP servers are found. */
 function loginPath(): Promise<string | undefined> {
   if (process.platform !== 'darwin') return Promise.resolve(process.env.PATH);
@@ -104,16 +103,6 @@ function loginPath(): Promise<string | undefined> {
       resolve(error ? undefined : stdout.split(marker)[1] || undefined);
     });
   });
-}
-
-/** Whether something already answers on the port: an Open Space started with npm start. */
-async function alreadyRunning(): Promise<boolean> {
-  try {
-    await fetch(`${address}/`, { signal: AbortSignal.timeout(1000) });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -126,27 +115,55 @@ async function vaultStorage(): Promise<'keychain' | 'windows' | 'linux' | null> 
   return process.platform === 'darwin' ? 'keychain' : process.platform === 'win32' ? 'windows' : 'linux';
 }
 
+/** the servers already seen to be the app's own program */
+const vouched = new WeakSet<ServerChild>();
+let toldRefused = false;
+
+/** Whether this server may be handed the values of the vault (desktop/signature.ts), looked at once for each start. */
+async function mayHaveKeys(child: ServerChild): Promise<boolean> {
+  if (process.platform !== 'darwin' || !app.isPackaged || vouched.has(child)) return true;
+  if (await sealedProgram(path.resolve(process.execPath, '../../..'), PROGRAM, child.pid)) {
+    vouched.add(child);
+    return true;
+  }
+  log('  !  the server is not the program this app was signed with: no key of the vault is given to it');
+  if (!toldRefused) {
+    toldRefused = true;
+    const english = inEnglish();
+    void dialog.showMessageBox({
+      type: 'warning',
+      message: english ? 'Atrium did not hand your saved keys to its server' : 'Atrium n’a pas donné tes clés enregistrées à son serveur',
+      detail: english
+        ? 'The server inside the app is not the one Atrium was signed with. Your keys are kept. Quit Atrium and open it again; if this comes back, download Atrium again.'
+        : 'Le serveur de l’app n’est pas celui avec lequel Atrium a été signé. Tes clés sont gardées. Quitte Atrium et rouvre-le ; si le message revient, télécharge de nouveau Atrium.',
+    });
+  }
+  return false;
+}
+
 /** Seals or opens values of the vault for the bridge (only this app's main process has safeStorage). */
-async function answerVault(child: UtilityProcess, message: Extract<AppMessage, { t: 'seal' | 'open' }>) {
+async function answerVault(child: ServerChild, message: Extract<AppMessage, { t: 'seal' | 'open' }>) {
   if (message.t === 'seal') {
     const sealed = await safeStorage.encryptStringAsync(message.text).then((bytes) => bytes.toString('base64'), () => null);
-    child.postMessage({ t: 'sealed', id: message.id, sealed } satisfies AppNews);
+    child.post({ t: 'sealed', id: message.id, sealed });
     return;
   }
-  const texts = await Promise.all(message.sealed.map((each) => safeStorage.decryptStringAsync(Buffer.from(each, 'base64')).then(({ result }) => result, () => null)));
-  child.postMessage({ t: 'opened', id: message.id, texts } satisfies AppNews);
+  const texts = (await mayHaveKeys(child))
+    ? await Promise.all(message.sealed.map((each) => safeStorage.decryptStringAsync(Buffer.from(each, 'base64')).then(({ result }) => result, () => null)))
+    : message.sealed.map(() => null);
+  child.post({ t: 'opened', id: message.id, texts });
 }
 
 const simulatorHosts = new Map<boolean, UtilityProcess>();
 
-/** The process that shows the iOS simulators (server/simulator-host.ts), and the one of their light picture, for the bridge: the app cannot run as plain Node. */
-function runSimulatorHost(child: UtilityProcess, id: number, light: boolean, on: boolean) {
+/** The process that shows the iOS simulators (desktop/simulator-host.mjs), and the one of their light picture, for the bridge: the app cannot run as plain Node. */
+function runSimulatorHost(child: ServerChild, id: number, light: boolean, on: boolean) {
   simulatorHosts.get(light)?.kill();
   simulatorHosts.delete(light);
   if (!on) return;
-  const host = utilityProcess.fork(path.join(OUT, 'server', 'simulator-host.js'), [], { env: hostEnvironment(process.env, light), stdio: 'pipe', serviceName: 'Atrium Simulator' });
+  const host = utilityProcess.fork(path.join(OUT, 'desktop', 'simulator-host.mjs'), [], { env: hostEnvironment(process.env, light), stdio: 'pipe', serviceName: 'Atrium Simulator' });
   simulatorHosts.set(light, host);
-  const tellBridge = (address: string | null) => { if (bridge === child) child.postMessage({ t: 'simulatorHost', id, light, address } satisfies AppNews); };
+  const tellBridge = (address: string | null) => { if (bridge === child) child.post({ t: 'simulatorHost', id, light, address }); };
   host.stdout?.on('data', () => {});
   host.stderr?.on('data', (chunk: Buffer) => log(chunk.toString().trimEnd()));
   host.once('message', (message: { address: string }) => { if (simulatorHosts.get(light) === host) tellBridge(message.address); });
@@ -155,13 +172,13 @@ function runSimulatorHost(child: UtilityProcess, id: number, light: boolean, on:
 
 let dictationHost: UtilityProcess | null = null;
 
-function runDictationHost(child: UtilityProcess, id: number, model: string, on: boolean) {
+function runDictationHost(child: ServerChild, id: number, model: string, on: boolean) {
   dictationHost?.kill();
   dictationHost = null;
   if (!on) return;
-  const host = utilityProcess.fork(path.join(OUT, 'server', 'dictation-host.js'), [], { env: dictationEnvironment(process.env, model), stdio: 'pipe', serviceName: 'Atrium Dictation' });
+  const host = utilityProcess.fork(path.join(OUT, 'desktop', 'dictation-host.mjs'), [], { env: dictationEnvironment(process.env, model), stdio: 'pipe', serviceName: 'Atrium Dictation' });
   dictationHost = host;
-  const tellBridge = (address: string | null) => { if (bridge === child) child.postMessage({ t: 'dictationHost', id, address } satisfies AppNews); };
+  const tellBridge = (address: string | null) => { if (bridge === child) child.post({ t: 'dictationHost', id, address } satisfies AppNews); };
   host.stdout?.on('data', () => {});
   host.stderr?.on('data', (chunk: Buffer) => log(chunk.toString().trimEnd()));
   host.once('message', (message: { address: string }) => { if (dictationHost === host) tellBridge(message.address); });
@@ -171,34 +188,35 @@ function runDictationHost(child: UtilityProcess, id: number, model: string, on: 
 /** Starts the bridge; resolves with its /pair link once it listens. It is started again if it stops on its own. */
 function startBridge(environment: NodeJS.ProcessEnv): Promise<string> {
   const startedAt = Date.now();
-  const child = utilityProcess.fork(BRIDGE, [], { env: environment, cwd: os.homedir(), stdio: 'pipe', serviceName: 'Atrium' });
-  bridge = child;
-  child.stdout?.on('data', (chunk: Buffer) => log(chunk.toString().trimEnd()));
-  child.stderr?.on('data', (chunk: Buffer) => log(chunk.toString().trimEnd()));
   return new Promise((resolve, reject) => {
-    child.on('message', (message: AppMessage) => {
-      if (message.t === 'ready') { resolve(message.link); if (update) tell(update); }
-      else if (message.t === 'notify') showNotification(message.title, message.body, message.sessionId);
-      else if (message.t === 'restart' && update?.state === 'ready') { installing = true; quitting = true; stopBridge(child); }
-      else if (message.t === 'check') checkNow();
-      else if (message.t === 'host') applyHost(message);
-      else if (message.t === 'seal' || message.t === 'open') void answerVault(child, message);
-      else if (message.t === 'simulatorHost') runSimulatorHost(child, message.id, message.light, message.on);
-      else if (message.t === 'dictationHost') runDictationHost(child, message.id, message.model, message.on);
+    const child = startServer(PROGRAM, [], { env: environment, cwd: os.homedir() }, {
+      log,
+      message: (message) => {
+        if (message.t === 'ready') { resolve(message.link); if (update) tell(update); }
+        else if (message.t === 'notify') showNotification(message.title, message.body, message.sessionId);
+        else if (message.t === 'restart' && update?.state === 'ready') { installing = true; quitting = true; child.stop(); }
+        else if (message.t === 'check') checkNow();
+        else if (message.t === 'host') applyHost(message);
+        else if (message.t === 'seal' || message.t === 'open') void answerVault(child, message);
+        else if (message.t === 'simulatorHost') runSimulatorHost(child, message.id, message.light, message.on);
+        else if (message.t === 'dictationHost') runDictationHost(child, message.id, message.model, message.on);
+      },
+      exit: (why) => {
+        bridge = null;
+        applyHost({ ...host, working: 0, awake: false });
+        for (const light of [...simulatorHosts.keys()]) runSimulatorHost(child, 0, light, false);
+        runDictationHost(child, 0, '', false);
+        // the sessions are saved: Squirrel (Mac) or the silent NSIS installer (Windows) replaces the app and opens the new one
+        if (installing) { electronUpdater.autoUpdater.quitAndInstall(true, true); return; }
+        if (quitting) { app.quit(); return; }
+        log(`  !  the bridge stopped (${why})`);
+        // said even when its page was already open, and nothing waits for the link any more
+        if (Date.now() - startedAt < STEADY_AFTER_MS) { reject(new Error(why)); showBroken(); return; }
+        // the open page reconnects by itself; one that was still waiting for the first link gets this one's
+        startBridge(environment).then(resolve, reject);
+      },
     });
-    child.once('exit', (code) => {
-      bridge = null;
-      applyHost({ ...host, working: 0, awake: false });
-      for (const light of [...simulatorHosts.keys()]) runSimulatorHost(child, 0, light, false);
-      runDictationHost(child, 0, '', false);
-      // the sessions are saved: Squirrel (Mac) or the silent NSIS installer (Windows) replaces the app and opens the new one
-      if (installing) { electronUpdater.autoUpdater.quitAndInstall(true, true); return; }
-      if (quitting) { app.quit(); return; }
-      log(`  !  the bridge stopped (${code})`);
-      if (Date.now() - startedAt < STEADY_AFTER_MS) { reject(new Error(`exit ${code}`)); return; }
-      // the open page reconnects by itself
-      startBridge(environment).catch(() => showBroken());
-    });
+    bridge = child;
   });
 }
 
@@ -492,7 +510,7 @@ function createWindowsTray() {
 
 function tell(found: AppUpdate) {
   update = found;
-  bridge?.postMessage({ t: 'update', update: found } satisfies AppNews);
+  bridge?.post({ t: 'update', update: found });
 }
 
 const lookForUpdate = () => electronUpdater.autoUpdater.checkForUpdates();
@@ -575,7 +593,7 @@ async function start() {
   ]));
   createWindowsTray();
   showWindow();
-  if (await alreadyRunning()) {
+  if (await serverThere(address)) {
     // the bridge started by npm start: same data folder, so same secret
     try {
       page = `${address}/pair?secret=${readFileSync(path.join(config.dataDir, 'secret'), 'utf8').trim()}`;
@@ -588,6 +606,8 @@ async function start() {
     try {
       page = await startBridge({ ...process.env, ...(found ? { PATH: found } : {}),
         OPEN_SPACE_VAULT: storage ? vaultFile : '', OPEN_SPACE_VAULT_STORAGE: storage ?? '',
+        // packaged, the page is beside the program
+        ...(app.isPackaged ? {} : { OFFICE_DIST: path.join(OUT, 'dist') }),
         ...(process.platform === 'win32' ? { OPEN_SPACE_KNOWN_FOLDERS: JSON.stringify([app.getPath('desktop'), app.getPath('documents')]) } : {}),
       });
     } catch {
@@ -613,7 +633,7 @@ else {
     event.preventDefault();
     if (quitting || !agreesToQuit()) return;
     quitting = true;
-    stopBridge(bridge);
+    bridge.stop();
   });
   app.on('web-contents-created', (_event, contents) => guardPages(contents));
   app.whenReady().then(start).catch((error: unknown) => { log(`  !  ${error instanceof Error ? error.message : error}`); showBroken(); });

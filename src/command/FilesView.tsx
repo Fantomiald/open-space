@@ -110,7 +110,7 @@ function Placeholder() {
 
 function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }: { session: SessionInfo; rows: TreeRow[]; listed: boolean; expanded: string[]; openPath: string | null; dirty: string | null; onOpened: () => void }) {
   const { toggle, open, act, refresh } = useFiles.getState();
-  // a linked phone reads the files, it never makes, renames nor deletes one (server/device-scope.ts)
+  // a linked phone reads the files, it never makes, renames nor deletes one (server/src/devices/linked/device_scope.rs)
   const writes = useCan('fileAction', session);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [removing, setRemoving] = useState<TreeRow | null>(null);

@@ -1,6 +1,6 @@
 // Finding words the way people type them: without caring about capitals or accents ("cafe" finds "Café"). Pure
 // functions, used by a thread's search bar (src/command/useFeedSearch.ts) and by the search over every session
-// (server/search.ts).
+// (server/src/sessions/manager/tools/search.rs).
 
 /** The text in lowercase without accents, and for each of its characters, the index it comes from in `text`. */
 export function fold(text: string): { folded: string; origin: number[] } {

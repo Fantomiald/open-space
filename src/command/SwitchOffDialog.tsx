@@ -17,7 +17,7 @@ export function SwitchOffDialog({ session, onClose }: { session: SessionInfo; on
   const send = useSessions((s) => s.send);
   const closeOpen = useSessions((s) => s.closeOpen);
   const worktree = session.worktree;
-  // a phone without the branches keeps the branch: merging or throwing it away is the desktop's (server/device-scope.ts)
+  // a phone without the branches keeps the branch: merging or throwing it away is the desktop's (server/src/devices/linked/device_scope.rs)
   const branches = useCan('branch', session);
   if (!worktree) return null;
   const words = t.branches.switchOff;

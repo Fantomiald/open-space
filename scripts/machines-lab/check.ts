@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import type { LoggedEvent } from '../../shared/protocol.ts';
-import { back, BOX, cut, docker, downMine, downOnSignal, FOLDER, inBox, laptopPid, laptopRuns, page, reason, startLaptop, stopLaptop, up } from './bench.ts';
+import { back, BOX, cut, docker, downMine, downOnSignal, FOLDER, inBox, page, reason, startLaptop, stopLaptop, up } from './bench.ts';
 import { type Page, Thread } from './page.ts';
 
 /** long enough for 500 events and more, at the pace of the stand-in claude */
@@ -102,15 +102,13 @@ export async function check() {
   await up();
   const clean = async () => {
     if (!await downMine()) return;
-    assert.equal((await docker('ps', '-aq', '--filter', `name=^${BOX}$`)).trim(), '', 'no container is left');
+    assert.equal((await docker('ps', '-aq', '--filter', `name=^${BOX}`)).trim(), '', 'no container is left');
     assert.ok(!existsSync(FOLDER), 'no folder is left');
   };
   downOnSignal();
-  let pid: number | undefined;
   let passed = false;
   try {
     await scenario();
-    pid = laptopPid();
     passed = true;
   } finally {
     // after a failure, what the cleaning could not do is said beside it, not in its place
@@ -119,6 +117,5 @@ export async function check() {
       console.error(reason(error));
     });
   }
-  assert.ok(!await laptopRuns(pid), 'no process is left');
-  step('down: no container, process or folder left');
+  step('down: no container or folder left');
 }

@@ -82,6 +82,8 @@ const TOOLS: Tools = {
     // dist/ is what the server serves, out/ what the app ships
     await finished(here.run(process.execPath, [path.join(folder, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn'], quiet(folder)), 'vite build');
     await finished(here.run('npm', ['run', 'app:build'], quiet(folder)), 'npm run app:build');
+    // a server in Rust is a program the app ships: built, so that it is measured and weighed. An older base has none
+    if (existsSync(path.join(folder, 'server/Cargo.toml'))) await finished(here.run(process.execPath, ['scripts/server.ts', 'app'], quiet(folder)), 'the build of the server');
   },
   async measure(here, folder) {
     // loaded here: it needs the dependencies, which are checked first
@@ -198,7 +200,7 @@ async function prepare(args: string[], project: string) {
   const options = parseOptions(args);
   if (process.platform === 'win32') throw new Error('the speed test runs on macOS and Linux');
   if (!existsSync(path.join(project, 'node_modules'))) throw new Error(`no node_modules in ${project}: run npm ci first`);
-  const { findChrome } = await import('../../../server/browser.ts');
+  const { findChrome } = await import('../find-chrome.ts');
   if (!findChrome(process.env)) throw new Error('no Chrome found: set OFFICE_CHROME to its path');
   return { ...options, base: baseCommit(project, options.base), description: options.description === undefined ? '' : readFileSync(options.description, 'utf8') };
 }

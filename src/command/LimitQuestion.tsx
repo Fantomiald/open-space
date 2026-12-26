@@ -17,7 +17,7 @@ import { useRelays } from './useRelays.ts';
 const MANY = 5;
 
 /**
- * One question for every session a usage limit stopped, in a notice card (server/limit-question.ts): which ones go on,
+ * One question for every session a usage limit stopped, in a notice card (server/src/agents/specs/limit_question.rs): which ones go on,
  * and with whom, a button per agent that can take over. Once the limit resets: back to the agent they left, or stay.
  */
 export function LimitQuestionCard({ line }: { line: LimitQuestionLine }) {

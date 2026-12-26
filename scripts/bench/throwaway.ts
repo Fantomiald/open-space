@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { signalTree } from '../../server/process-tree.ts';
+import { signalTree } from '../process-tree.ts';
 
 // long enough for the server's own shutdown, which gives up after 10 s
 const STOP_MS = 12_000;
@@ -36,16 +36,17 @@ export function throwaway() {
     erase();
   });
 
-  async function stop(child: ChildProcess) {
+  async function stop(child: ChildProcess, signal: NodeJS.Signals = 'SIGTERM') {
+    if (child.exitCode !== null || child.signalCode !== null) return;
     const gone = once(child, 'exit');
-    signalTree(child.pid, 'SIGTERM');
+    signalTree(child.pid, signal);
     const insist = setTimeout(() => signalTree(child.pid, 'SIGKILL'), STOP_MS);
     await gone;
     clearTimeout(insist);
   }
 
   function remove() {
-    removing ??= Promise.all([...running].map(stop)).then(erase);
+    removing ??= Promise.all([...running].map((child) => stop(child))).then(erase);
     return removing;
   }
 
@@ -59,6 +60,8 @@ export function throwaway() {
   return {
     root,
     remove,
+    /** Stops one of them with `signal`, by force if it does not end. */
+    stop,
     interrupted: () => interrupted,
     /** Starts a program in a process group of its own: Ctrl+C reaches the bench only, which then stops them in order. */
     run(command: string, args: string[], options: SpawnOptions = {}) {

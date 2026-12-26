@@ -14,7 +14,11 @@ Le token reste sur cet ordinateur, dans `messengers.json` sous `OFFICE_DIR`, lis
 
 ## Relier ton téléphone
 
-Un nouveau bot n'est relié à aucune conversation. Scanne le code QR avec ton téléphone et appuie sur **Démarrer**. Sans le code QR, envoie au bot le message affiché dans Atrium : `/start <code>`, avec un code à usage unique de 6 chiffres. Seule la conversation qui envoie ce code pilote le bot. Toutes les autres sont ignorées.
+Atrium ne relie un bot qu'à une conversation : ta conversation privée avec lui. Les groupes et les canaux ne peuvent pas être reliés, car n'importe lequel de leurs membres pourrait lire tes sessions et répondre à leurs permissions.
+
+Un nouveau bot n'est relié à aucune conversation. Scanne le code QR avec ton téléphone et appuie sur **Démarrer**. Sans le code QR, envoie au bot le message affiché dans Atrium : `/start <code>`, avec un code à usage unique de 6 chiffres. Seule la conversation qui envoie ce code pilote le bot. Toutes les autres sont ignorées. Un groupe ou un canal qui essaie de se relier reçoit un court refus, et le code qu'il a montré est remplacé.
+
+Si tu avais relié un groupe avec une version précédente, Atrium le délie : il ne reçoit plus ni message ni bouton, rien de ce qui y est envoyé ou touché n'est pris en compte, et le bot apparaît comme non relié dans Atrium. Relie ta conversation privée avec le nouveau code. Une conversation privée déjà reliée continue de marcher.
 
 **Relier un autre téléphone** crée un nouveau code. **Envoyer un test** vérifie que le bot t'écrit.
 
@@ -41,6 +45,8 @@ Un bot suit :
 - les sessions qu'il a lancées, et celles à qui tu as répondu ou dont tu as répondu à la question depuis le chat, sauf si Remote Control est activé pour elles (l'app Claude les montre déjà). Il dit quand elles ont fini, même si leur déclencheur a **Prévenir à la fin** désactivé ;
 - toutes les sessions, quand **Toutes les sessions** est activé dans les réglages du bot ;
 - une session choisie avec `/follow`, et pas une retirée avec `/unfollow`.
+
+Un agent d'un pipeline, son lead compris, n'attend jamais sans que tu le saches. Quand il attend une permission, une réponse ou une clé, chaque conversation reliée reçoit le même message que pour une session suivie, même si aucune règle ci-dessus ne le couvre, et rien d'autre de cet agent : ni la fin de ses tours, ni ses fichiers. `/unfollow <nom>` le fait taire. Comme plus haut, un bot laisse de côté celui à qui tu as écrit, ou dont tu as répondu à la question, quand Remote Control est activé pour lui. Un pipeline sur un ordinateur lié n'est pas compris : ce sont les bots de cet ordinateur qui t'en préviennent.
 
 ## Écrire à une session
 

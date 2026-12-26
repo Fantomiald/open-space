@@ -1,0 +1,116 @@
+{
+  "measured": "2026-12-25",
+  "machine": {
+    "cpu": "Apple M4 Pro",
+    "cores": 14,
+    "system": "linux 7.2.12-orbstack-00394-gbecdd6130068",
+    "node": "24.24.0",
+    "container": true
+  },
+  "sessions": 2300,
+  "steps": 10,
+  "base": {
+    "median": {
+      "startMs": 1713,
+      "idleMB": 159,
+      "writingMB": 222,
+      "peakMB": 224,
+      "processorPercent": 10.9,
+      "delayP50": 7,
+      "delayP95": 25,
+      "delays": 255,
+      "lines": 621
+    },
+    "rounds": [
+      {
+        "startMs": 1852,
+        "idleMB": 158,
+        "writingMB": 231,
+        "peakMB": 234,
+        "processorPercent": 10.1,
+        "delayP50": 7,
+        "delayP95": 25,
+        "delays": 255,
+        "lines": 621,
+        "load": 1
+      },
+      {
+        "startMs": 1713,
+        "idleMB": 159,
+        "writingMB": 217,
+        "peakMB": 219,
+        "processorPercent": 10.9,
+        "delayP50": 7,
+        "delayP95": 30,
+        "delays": 255,
+        "lines": 621,
+        "load": 0.2
+      },
+      {
+        "startMs": 1682,
+        "idleMB": 162,
+        "writingMB": 222,
+        "peakMB": 224,
+        "processorPercent": 10.9,
+        "delayP50": 7,
+        "delayP95": 22,
+        "delays": 255,
+        "lines": 621,
+        "load": 0.2
+      }
+    ],
+    "commit": "66f7d6e5"
+  },
+  "branch": {
+    "median": {
+      "startMs": 215,
+      "idleMB": 93,
+      "writingMB": 94,
+      "peakMB": 95,
+      "processorPercent": 3.5,
+      "delayP50": 1,
+      "delayP95": 4,
+      "delays": 255,
+      "lines": 621
+    },
+    "rounds": [
+      {
+        "startMs": 236,
+        "idleMB": 93,
+        "writingMB": 94,
+        "peakMB": 95,
+        "processorPercent": 3.5,
+        "delayP50": 1,
+        "delayP95": 6,
+        "delays": 255,
+        "lines": 621,
+        "load": 0.6
+      },
+      {
+        "startMs": 212,
+        "idleMB": 93,
+        "writingMB": 94,
+        "peakMB": 94,
+        "processorPercent": 3.5,
+        "delayP50": 1,
+        "delayP95": 4,
+        "delays": 255,
+        "lines": 621,
+        "load": 0.4
+      },
+      {
+        "startMs": 215,
+        "idleMB": 93,
+        "writingMB": 94,
+        "peakMB": 95,
+        "processorPercent": 3.5,
+        "delayP50": 1,
+        "delayP95": 3,
+        "delays": 255,
+        "lines": 621,
+        "load": 0.4
+      }
+    ],
+    "commit": "c6bcc33c"
+  }
+}

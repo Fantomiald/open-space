@@ -2,7 +2,7 @@
 import { type ChildProcess, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { signalTree } from '../../../server/process-tree.ts';
+import { signalTree } from '../../process-tree.ts';
 
 export interface Process { pid: number; pgid: number; rssKB: number; cpuSeconds: number }
 

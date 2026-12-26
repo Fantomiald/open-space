@@ -1,4 +1,4 @@
-// Settings > Keys: the keys of the vault (server/vault.ts), names only: who each is kept for (every session, a project,
+// Settings > Keys: the keys of the vault (server/src/keys/vault.rs), names only: who each is kept for (every session, a project,
 // a trigger, a mod), who used it and when (in amber after a month), and the way to add, replace or delete one. A key
 // replaced here is replaced for every session it was handed to. The last line says how they are kept on this computer.
 import { useLayoutEffect, useRef, useState } from 'react';

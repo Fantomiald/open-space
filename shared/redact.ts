@@ -1,5 +1,5 @@
 // What Settings > Logs may show of an error or a toast: the keys it might carry masked, the user's home folder as "~",
-// and no longer than MAX_LOG_TEXT. The server runs it before keeping a line (server/server-log.ts), with the values it
+// and no longer than MAX_LOG_TEXT. The server runs it before keeping a line (server/src/base/server_log.rs), with the values it
 // knows to be secret; the page runs it on the toasts it shows, which it keeps too.
 
 export const MASK = '•••';
@@ -22,7 +22,7 @@ const RULES: readonly (readonly [RegExp, string | ((match: string, ...groups: st
   [/\b(Basic|Token)(\s+)([A-Za-z0-9._~+/-]{6,}=*)/g, (match, name, space, value) => (/[\d=+/]|.[A-Z]/.test(value) ? `${name}${space}${MASK}` : match)],
   // https://user:password@host
   [/\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi, `$1${MASK}@`],
-  // Open Space's own addresses with a key in them (server/http.ts)
+  // Open Space's own addresses with a key in them (server/src/web/http/)
   [/(\/(?:mcp|secrets|hooks)\/[^/\s?#'"]+\/|\/browser\/[^/\s?#'"]+\/(?:cdp|shared)\/)[^/\s?#'"&)]+/g, `$1${MASK}`],
   // "token": "value", and secret=value in an address, a command line or an environment
   [new RegExp(String.raw`("${SECRET_NAME}"\s*:\s*")[^"]*`, 'gi'), `$1${MASK}`],

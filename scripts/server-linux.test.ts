@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { interruptible, newestGlibc, newer, platforms } from './server-linux.ts';
+
+const SCRIPT = fileURLToPath(new URL('server-linux.ts', import.meta.url));
+
+test('finds the newest glibc a program asks for, by number and not by letter', () => {
+  const symbols = [
+    '0000000000000000      DF *UND*  0000000000000000 (GLIBC_2.2.5) free',
+    '0000000000000000      DF *UND*  0000000000000000 (GLIBC_2.34)  pthread_create',
+    '0000000000000000      DF *UND*  0000000000000000 (GLIBC_2.9)   epoll_create1',
+  ].join('\n');
+  assert.equal(newestGlibc(symbols), '2.34');
+  assert.equal(newestGlibc('no symbol of glibc here'), null);
+});
+
+test('says which glibc is newer', () => {
+  assert.equal(newer('2.36', '2.35'), true);
+  assert.equal(newer('2.9', '2.35'), false);
+  assert.equal(newer('2.35', '2.35'), false);
+});
+
+test('tries both processors unless one is named', () => {
+  assert.deepEqual(platforms([]), [['arm64', 'linux/arm64'], ['x64', 'linux/amd64']]);
+  assert.deepEqual(platforms(['x64']), [['x64', 'linux/amd64']]);
+  assert.equal(platforms(['mips']), null);
+  assert.equal(platforms(['toString']), null);
+});
+
+test('says how it is used for a processor it does not know', () => {
+  const run = spawnSync(process.execPath, [SCRIPT, 'mips'], { encoding: 'utf8' });
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /server-linux\.ts \[arm64\] \[x64\]/);
+});
+
+test('says in one line that Docker is missing', { skip: process.platform === 'win32' }, () => {
+  const run = spawnSync(process.execPath, [SCRIPT, 'x64'], { encoding: 'utf8', env: { PATH: path.dirname(SCRIPT) } });
+  assert.equal(run.status, 1);
+  assert.equal(run.stderr, 'Docker is needed to try the server on Linux, and `docker` was not found.\n');
+});
+
+// Docker passes Ctrl+C on to the first process of the container alone: a shell that waits for a step would go on
+test('a signal ends the run at once, whatever step it is in', { skip: process.platform === 'win32', timeout: 10_000 }, async () => {
+  const [command, ...args] = interruptible('echo started; sleep 5; echo next');
+  const run = spawn(command!, args, { stdio: ['ignore', 'pipe', 'inherit'] });
+  let said = '';
+  run.stdout.on('data', (chunk) => { said += String(chunk); });
+  await once(run.stdout, 'data');
+  const asked = Date.now();
+  run.kill('SIGINT');
+  const [code] = await once(run, 'exit');
+  assert.equal(code, 130);
+  assert.ok(Date.now() - asked < 3000);
+  assert.equal(said, 'started\n');
+});

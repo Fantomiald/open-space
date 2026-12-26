@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const { packages } = JSON.parse(readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
 const WINDOWS = ['win-x64', 'win-arm64'];
-const platforms = process.platform === 'darwin' ? ['darwin-arm64', 'darwin-x64', ...WINDOWS] : WINDOWS;
+// the systems named as arguments (the server's archive), else those the app is packaged for from this computer
+const named = process.argv.slice(2);
+const packaged = process.platform === 'darwin' ? ['darwin-arm64', 'darwin-x64', ...WINDOWS] : WINDOWS;
+const platforms = named.length ? named : packaged;
 
 const versionIn = (folder) => {
   const manifest = path.join(folder, 'package.json');

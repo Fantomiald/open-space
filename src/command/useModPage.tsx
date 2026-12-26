@@ -53,7 +53,7 @@ function currentTheme() {
 
 /**
  * A mod's page wherever it is shown (its window, a dashboard's tile): the sandboxed frame (an origin of its own, see
- * server/http.ts), the look of the user's windows and the data the page asks for (the kit's OpenSpace.watch), its
+ * server/src/web/http/), the look of the user's windows and the data the page asks for (the kit's OpenSpace.watch), its
  * refresh (the button, and the pace of its settings while `paced`), and the trigger it asks to start. The button runs
  * the mod's refresh trigger when its settings name one: it turns while the run works, then the page loads again.
  */

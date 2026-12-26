@@ -2,7 +2,7 @@
 
 [Français](settings.fr.md) · [Guide index](README.md)
 
-Atrium reads these variables once, when the server starts (`server/config.ts`). Change one, then restart Atrium.
+Atrium reads these variables once, when the server starts (`server/src/base/config.rs`). Change one, then restart Atrium.
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -32,4 +32,4 @@ The desktop app passes two variables to the server it starts: `OPEN_SPACE_VAULT`
 
 ## The agents' browser
 
-`OFFICE_CHROME` (read in `server/browser.ts`, not in `server/config.ts`) is the path of the Chromium browser Atrium launches for agents. When it is set and the file does not exist, no browser is found. When it is not set, Atrium takes the first one installed among Google Chrome, Chromium, Microsoft Edge and Brave.
+`OFFICE_CHROME` (read in `server/src/browser/`, not in `server/src/base/config.rs`) is the path of the Chromium browser Atrium launches for agents. When it is set and the file does not exist, no browser is found. When it is not set, Atrium takes the first one installed among Google Chrome, Chromium, Microsoft Edge and Brave.

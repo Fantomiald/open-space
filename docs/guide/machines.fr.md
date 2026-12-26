@@ -40,19 +40,14 @@ install -m 600 -o atrium -g atrium /root/.ssh/authorized_keys /home/atrium/.ssh/
 
 `adduser` demande un mot de passe, que `sudo` te redemandera : appuie sur Entrée à ses autres questions, puis `y`. Les deux dernières lignes te laissent entrer avec la clé SSH que tu utilises pour `root` : saute-les si tu te connectes avec un mot de passe. Tape ensuite `exit` et reconnecte-toi avec `ssh atrium@<adresse du serveur>`. Si la connexion coupe en route, `passwd atrium` redéfinit le mot de passe.
 
-### 1. Git, les outils de compilation et Node.js
-
-Atrium demande Node.js 22.18 ou plus récent. Celui des paquets de Debian et d'Ubuntu peut être trop vieux, on prend donc Node 24 chez [NodeSource](https://github.com/nodesource/distributions).
+### 1. Git
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y git build-essential python3 curl
-curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
-sudo apt-get install -y nodejs
-node --version
+sudo apt-get install -y git curl
 ```
 
-Les outils de compilation servent à compiler le terminal. Sur une autre distribution, installe les mêmes outils et [Node.js](https://nodejs.org/en/download) avec son gestionnaire de paquets.
+Sur une autre distribution, installe les mêmes avec son gestionnaire de paquets. Atrium ne demande pas Node.js ici : vois [ce qui le demande encore](server.fr.md#ce-qui-demande-encore-nodejs) si tu veux Codex ou un navigateur dans les sessions.
 
 ### 2. Claude Code
 
@@ -98,54 +93,11 @@ Ensuite, dans la console d'administration de Tailscale :
 
 ### 5. Atrium
 
-```bash
-cd ~
-git clone https://github.com/Fantomiald/open-space.git
-cd open-space
-npm ci
-npm run build
-```
-
-Compte environ 1,5 Go de disque. Lance `npm ci` tel quel : avec `--ignore-scripts`, le terminal ne marche pas sous Linux. Un avertissement de npm sur les scripts d'installation est normal.
+Fais [Installer](server.fr.md#installer), avec le même utilisateur.
 
 ### 6. Le garder en marche
 
-Un **service** est un programme que Linux lance tout seul et relance s'il s'arrête. Ce bloc en écrit un pour Atrium, dans ton compte, et le démarre. Colle-le en entier :
-
-```bash
-mkdir -p ~/projects ~/.config/systemd/user
-cat > ~/.config/systemd/user/atrium.service <<EOF
-[Unit]
-Description=Atrium
-
-[Service]
-WorkingDirectory=$HOME/open-space
-ExecStart=$(command -v node) server/index.ts
-Environment=PATH=$HOME/.local/bin:$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin
-Environment=OFFICE_ROOTS=$HOME/projects
-Restart=always
-KillMode=mixed
-
-[Install]
-WantedBy=default.target
-EOF
-systemctl --user daemon-reload
-systemctl --user enable --now atrium
-sudo loginctl enable-linger $USER
-```
-
-La dernière ligne compte : sans elle, Atrium s'arrête quand tu fermes SSH et ne démarre pas après un redémarrage.
-
-`OFFICE_ROOTS` est la liste des dossiers où les sessions peuvent travailler, séparés par `:`. Les dossiers doivent exister. Il n'y a pas d'écran pour les choisir, donc règle-les ici.
-
-Le service ne lit pas les réglages de ton shell (`.bashrc`). Une variable dont une session a besoin va dans le fichier sur une autre ligne `Environment=`, et son nom dans `OFFICE_ENV_PASSTHROUGH` (voir [Les variables d'environnement](settings.fr.md)). Après avoir changé le fichier, lance `systemctl --user daemon-reload`, puis `systemctl --user restart atrium`.
-
-| Pour | Lance |
-|---|---|
-| Voir s'il tourne | `systemctl --user status atrium` |
-| Lire ce qu'il dit | `journalctl --user -u atrium -n 50` |
-| L'arrêter | `systemctl --user stop atrium` |
-| Le relancer | `systemctl --user start atrium` |
+Fais [Le laisser tourner sous Linux](server.fr.md#le-laisser-tourner-sous-linux). Les sessions travaillent dans `~/projects` : il n'y a pas d'écran pour choisir d'autres dossiers, donc change `OFFICE_ROOTS` dans le service pour le faire.
 
 Maintenant, [lie les deux](#lier-les-deux).
 
@@ -163,72 +115,27 @@ Pour le lier, utilise là-bas **Réglages › Appareils › Lier un appareil ›
 
 ## Un Mac sans l'app
 
-Pour un Mac que tu n'atteins qu'en SSH. Il te faut Git (`xcode-select --install`), [Node.js](https://nodejs.org/en/download) 22.18 ou plus récent, Claude Code connecté à ton compte, et Tailscale connecté avec les certificats HTTPS activés (voir [l'étape 4](#4-tailscale) pour la console d'administration ; sur un Mac, `--operator` ne sert pas).
+Pour un Mac que tu n'atteins qu'en SSH. Il te faut Git (`xcode-select --install`), Claude Code connecté à ton compte, et Tailscale connecté avec les certificats HTTPS activés (voir [l'étape 4](#4-tailscale) pour la console d'administration ; sur un Mac, `--operator` ne sert pas).
 
-Sur macOS, Claude Code garde sa connexion dans le Trousseau, qui est verrouillé dans une session SSH. Connecte-toi depuis un Terminal sur le Mac lui-même, ou lance d'abord `security unlock-keychain`.
-
-```bash
-cd ~
-git clone https://github.com/Fantomiald/open-space.git
-cd open-space
-npm ci
-npm run build
-```
-
-Puis confie-le à `launchd`, qui le lance à l'ouverture de ta session et le relance s'il s'arrête :
-
-```bash
-mkdir -p ~/projects ~/Library/LaunchAgents
-cat > ~/Library/LaunchAgents/local.atrium.plist <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>local.atrium</string>
-  <key>ProgramArguments</key>
-  <array><string>$(command -v node)</string><string>server/index.ts</string></array>
-  <key>WorkingDirectory</key><string>$HOME/open-space</string>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key><string>$HOME/.local/bin:$(dirname "$(command -v node)"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-    <key>OFFICE_ROOTS</key><string>$HOME/projects</string>
-  </dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>$HOME/Library/Logs/atrium.log</string>
-  <key>StandardErrorPath</key><string>$HOME/Library/Logs/atrium.log</string>
-</dict>
-</plist>
-EOF
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.atrium.plist
-```
-
-Le premier démarrage peut prendre quelques dizaines de secondes. L'utilisateur doit avoir sa session ouverte sur le Mac : active l'ouverture de session automatique s'il doit revenir seul après un redémarrage, et empêche-le de dormir.
-
-| Pour | Lance |
-|---|---|
-| Voir s'il tourne | `launchctl print gui/$(id -u)/local.atrium` |
-| Lire ce qu'il dit | `tail -n 50 ~/Library/Logs/atrium.log` |
-| Le redémarrer | `launchctl kill SIGTERM gui/$(id -u)/local.atrium` |
-| L'arrêter | `launchctl bootout gui/$(id -u)/local.atrium` |
-| Le relancer | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.atrium.plist` |
+Fais [Installer](server.fr.md#installer), puis [Le laisser tourner sur un Mac](server.fr.md#le-laisser-tourner-sur-un-mac). Ensuite, [lie les deux](#lier-les-deux).
 
 ## Lier les deux
 
-Sur une machine sans écran, `npm run machine` fait ce que fait **Réglages › Appareils**. Atrium doit y tourner. Dans une session SSH sur la machine :
+Sur une machine sans écran, `atrium-server machine` fait ce que fait **Réglages › Appareils**. Atrium doit y tourner. Dans une session SSH sur la machine :
 
 ```bash
-cd ~/open-space
-npm run machine -- on
+~/atrium/current/atrium-server machine on
 ```
 
-`npm run machine` répond dans la langue de ta session SSH (sa variable `LANG`) : en français si elle est française, en anglais sinon. Elle dit `Accès à distance prêt : https://<machine>.<ton-réseau>.ts.net`, ou en anglais `Remote access is ready: …`. S'il manque quelque chose, elle dit quoi et comment le corriger : fais-le, et relance-la. Puis :
+La commande répond dans la langue de ta session SSH (sa variable `LANG`) : en français si elle est française, en anglais sinon. Elle dit `Accès à distance prêt : https://<machine>.<ton-réseau>.ts.net`, ou en anglais `Remote access is ready: …`. S'il manque quelque chose, elle dit quoi et comment le corriger : fais-le, et relance-la. Puis :
 
 ```bash
-npm run machine -- link
+~/atrium/current/atrium-server machine link
 ```
 
 Elle affiche une adresse, valable 2 minutes et une seule fois.
+
+Dans un clone du code, `npm run machine -- on` fait la même chose que `atrium-server machine on`. Un `PORT` ou un `OFFICE_DIR` fixé dans le service doit être donné à la commande aussi.
 
 1. Sur ton ordinateur, ouvre **Réglages › Appareils › Lier un appareil › Piloter un autre ordinateur**, colle l'adresse et choisis **Continuer**.
 2. Les deux côtés affichent 6 chiffres. Vérifie qu'ils sont identiques.
@@ -274,32 +181,16 @@ Ses notifications nomment la machine. Elles n'ont pas de bouton **Autoriser** ni
 
 Mets à jour les deux ordinateurs. Les deux versions peuvent différer un peu ; quand elles diffèrent trop, **Réglages › Appareils** dit quel côté mettre à jour, et les sessions de la machine ne s'affichent pas tant que ce n'est pas fait.
 
-Fais-le quand aucune session de la machine ne travaille : un redémarrage arrête le tour en cours, avec les terminaux et tout ce que les sessions ont lancé. Les conversations sont gardées : écris à une session et elle reprend.
-
-Sous Linux :
-
-```bash
-cd ~/open-space
-git pull && systemctl --user stop atrium && npm ci && npm run build && systemctl --user start atrium
-```
-
-Sur un Mac sans l'app :
-
-```bash
-cd ~/open-space
-git pull && { launchctl bootout gui/$(id -u)/local.atrium || true; } && npm ci && npm run build && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.atrium.plist
-```
-
-Si SSH coupe ou qu'une étape échoue en route, Atrium peut rester arrêté : relance la même ligne. L'app Mac se met à jour toute seule.
+Sur une machine sans l'app, suis [Mettre à jour](server.fr.md#mettre-à-jour). L'app Mac se met à jour toute seule. Une machine qui tourne encore depuis un clone, avec npm, se [déplace](server.fr.md#passer-dune-installation-avec-npm) une fois : `git pull` seul ne suffit pas.
 
 ## Délier
 
 Chaque côté peut le faire, et c'est immédiat.
 
 - **Depuis ton ordinateur** : **Réglages › Appareils**, menu « ⋯ » de la machine, **Retirer**. Ses sessions quittent ta liste et continuent là-bas. Si la machine est hors ligne, elle ne peut pas être prévenue : délie aussi ton ordinateur sur la machine.
-- **Depuis la machine** : `npm run machine -- list` montre les ordinateurs liés, `npm run machine -- revoke <nom>` en délie un. Avec un écran, **Réglages › Appareils**. Fais-le si tu perds ton ordinateur, puis change les clés et les mots de passe gardés sur la machine : délier coupe l'accès, mais n'annule pas ce qui y a été lu ou lancé avant.
+- **Depuis la machine** : `~/atrium/current/atrium-server machine list` montre les ordinateurs liés, `machine revoke <nom>` en délie un. Avec un écran, **Réglages › Appareils**. Fais-le si tu perds ton ordinateur, puis change les clés et les mots de passe gardés sur la machine : délier coupe l'accès, mais n'annule pas ce qui y a été lu ou lancé avant.
 
-`npm run machine -- off` ferme tout à fait l'accès à distance de la machine. Un ordinateur qui ne s'est pas connecté depuis 30 jours est délié tout seul : lie-le à nouveau.
+`~/atrium/current/atrium-server machine off` ferme tout à fait l'accès à distance de la machine. Un ordinateur qui ne s'est pas connecté depuis 30 jours est délié tout seul : lie-le à nouveau.
 
 ## Quand ça ne marche pas
 

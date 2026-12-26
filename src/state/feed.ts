@@ -58,7 +58,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
     // a command run with "!" is the user's own, outside the turns
     if (!turnFirst && ev.k !== 'state' && ev.k !== 'init' && ev.k !== 'shell' && ev.k !== 'shell_done') turnFirst = seq;
     switch (ev.k) {
-      // the thread handed to another provider (server/handoff.ts): its note says so, the text is not the user's
+      // the thread handed to another provider (server/src/agents/specs/handoff.rs): its note says so, the text is not the user's
       case 'start': if (!ev.handoff && !ev.quiet) items.push({ id: seq, kind: 'user', at, text: ev.text, images: ev.images ?? [], files: ev.files ?? [] }); turnStart = items.length; break;
       // older logs hold the sub-agents' hand-backs as messages from another session: their report is in their tab
       case 'peer': {
@@ -222,7 +222,7 @@ const showsResult = (item: FeedItem & { kind: 'tool' }) => /^mcp__.+__show_resul
 
 export interface PublishedPage { url: string; title: string; copy: string | null }
 
-/** Where Open Space serves its own copy of a published page, with its pictures and files when it has them (servePage in server/http.ts). */
+/** Where Open Space serves its own copy of a published page, with its pictures and files when it has them (servePage in server/src/web/http/). */
 export function pageCopy(item: { bundle: string | null; stored: string | null }, sessionId = ''): string | null {
   // a machine's page is the single copy it stored: this computer has none of its files under /pages/
   if (item.bundle && !machineOf(sessionId)) return `/pages/${item.bundle.split('.')[0]}/`;

@@ -1,11 +1,19 @@
-// npm run dev: the bridge (restarted on change) and Vite (hot reload) side by side.
+// npm run dev: the server (built and started again when its sources change) and Vite (hot reload) side by side.
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { develop } from './server.ts';
 
-const procs = [
-  spawn(process.execPath, ['--watch-path=server', '--watch-path=shared', 'server/index.ts', '--dev'], { stdio: 'inherit' }),
-  spawn('npx', ['vite'], { stdio: 'inherit', shell: process.platform === 'win32' }),
-];
-const stop = () => { for (const p of procs) p.kill('SIGINT'); setTimeout(() => process.exit(0), 800); };
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
-for (const p of procs) p.on('exit', (code) => { if (code) stop(); });
+const server = develop();
+const vite = spawn(process.execPath, [fileURLToPath(new URL('../node_modules/vite/bin/vite.js', import.meta.url))], { stdio: 'inherit' });
+/** both ended, the server given the time to save its sessions */
+const stop = async () => {
+  vite.kill('SIGINT');
+  await server.stop();
+  process.exit();
+};
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, stop);
+vite.on('exit', (code) => {
+  if (!code) return;
+  process.exitCode = code;
+  void stop();
+});

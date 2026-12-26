@@ -1,4 +1,4 @@
-// Settings > Logs: the server's last errors and toasts (server/server-log.ts) and the toasts this page showed
+// Settings > Logs: the server's last errors and toasts (server/src/base/server_log.rs) and the toasts this page showed
 // (state/logs.ts), newest first, redacted on both sides (shared/redact.ts), to read again a message gone too fast.
 import { useEffect, useMemo, useState } from 'react';
 import type { LogEntry } from '../../shared/protocol.ts';

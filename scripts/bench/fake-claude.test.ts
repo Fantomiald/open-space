@@ -32,3 +32,22 @@ test('writes for the time asked, under the session id it was given, and stamps i
   assert.ok(Date.now() - from >= 1000);
   assert.ok(stamps.length > 0 && stamps.every((at) => at >= from && at <= Date.now()));
 });
+
+// the same work whatever the machine does meanwhile: two servers are then asked to carry the same lines
+test('writes the number of steps asked: the same lines every time', { skip: process.platform === 'win32' }, async () => {
+  const write = async () => {
+    const child = spawn(fake, ['-p', '--session-id', 'abc12345-test'], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+    child.stdin.write(`${JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text: 'write 2 steps' }] } })}\n`);
+    let lines = 0;
+    for await (const line of readline.createInterface({ input: child.stdout })) {
+      lines++;
+      if ((JSON.parse(line) as { type: string }).type === 'result') break;
+    }
+    child.stdin.end();
+    return lines;
+  };
+  const [first, second] = await Promise.all([write(), write()]);
+  assert.equal(first, second);
+  // 2 steps of 3 tool calls each
+  assert.ok(first > 100, `${first} lines`);
+});

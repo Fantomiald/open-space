@@ -24,6 +24,17 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      # the server in server/: one version on the three systems, so that a new lint does not turn a run red by itself
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            server/target
+          key: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/Cargo.lock') }}
+          restore-keys: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm run lint
@@ -33,6 +44,14 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
       - run: npm run build
+      # npm test leaves contract/ out on Windows (scripts/server.ts): run here, on the program its Rust tests built
+      - name: Contract tests (Windows)
+        if: runner.os == 'Windows'
+        run: node --test "contract/**/*.test.ts"
+        env:
+          ATRIUM_SERVER_CMD: ${{ github.workspace }}\server\target\debug\atrium-server.exe
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - name: Build Windows installers
         if: runner.os == 'Windows'
         run: npm run app:build && npx electron-builder --win --x64 --arm64 --publish never

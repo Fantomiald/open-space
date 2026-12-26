@@ -163,7 +163,7 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
   const [typing, setTyping] = useState(false);
   useEffect(() => { if (!typing) setAddress(tab && tab.url !== 'about:blank' ? tab.url : ''); }, [tab, typing]);
   const act = (action: BrowserAction) => send({ t: 'browser', sessionId: session.id, lane, action });
-  // a linked phone watches the page, it does not drive the browser (server/device-scope.ts)
+  // a linked phone watches the page, it does not drive the browser (server/src/devices/linked/device_scope.rs)
   const drives = useCan('browser', session);
   const pagesOpen = browser?.tabs ?? [];
 
@@ -206,7 +206,7 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
 }
 
 /**
- * The page of one browser of the session as its pictures come (server/browser.ts), and the user's clicks, scrolls and
+ * The page of one browser of the session as its pictures come (server/src/browser/), and the user's clicks, scrolls and
  * keys passed on to it. The same browser its Playwright tools drive, so both see what the other does.
  */
 export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: number }) {

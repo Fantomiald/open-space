@@ -1,0 +1,4 @@
+# Windows: the C runtime goes into the program. A PC without the Visual C++ runtime would not start it, and the installer
+# does not carry that runtime. Cargo reads this from the folder it is run in: the root, for every npm command.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

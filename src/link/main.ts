@@ -1,4 +1,4 @@
-// The /link page (server/http.ts serveLink): what a phone opens from the QR code of Settings > Devices, before it holds
+// The /link page (server/src/web/http/ serveLink): what a phone opens from the QR code of Settings > Devices, before it holds
 // any cookie. Plain DOM, no React, under a strict CSP. It reads the offer from the fragment (#<offerId>.<code>, never
 // sent to a server) and wipes it, makes the device's key (WebCrypto, not extractable) and a nonce, lets the user name
 // the phone, asks the computer, shows the 6 digits the computer shows too, then asks every 1.5 s until the computer

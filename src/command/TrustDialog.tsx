@@ -7,13 +7,13 @@ import { Modal } from './Modal.tsx';
 
 /**
  * Asked before the first session in a folder that runs code of its own (hooks, MCP servers, settings) and was never trusted,
- * here or in Claude Code: Claude Code asks this in a terminal, but not when Open Space runs it (server/trust.ts). Another
+ * here or in Claude Code: Claude Code asks this in a terminal, but not when Open Space runs it (server/src/files/guard/trust.rs). Another
  * agent only runs in a trusted folder: without trust, the session starts on Claude, and the dialog says so.
  */
 export function TrustDialog() {
   const request = useSessions((s) => s.trustRequest);
   const answerTrust = useSessions((s) => s.answerTrust);
-  // trusting a folder's own code is the desktop's decision: a linked phone may only start it without (server/device-scope.ts)
+  // trusting a folder's own code is the desktop's decision: a linked phone may only start it without (server/src/devices/linked/device_scope.rs)
   const trusts = useSessions((s) => s.device === null);
   const agents = useSessions((s) => homeOf(s, { machine: s.trustRequest?.machine }).preferences?.agents);
   const machine = useSessions((s) => (s.trustRequest?.machine ? s.machines[s.trustRequest.machine]?.name : undefined));

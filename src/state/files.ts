@@ -1,7 +1,7 @@
 // The file explorer of each session's window (the "Fichiers" tab): the folders listed so far, those unfolded, and the
 // file open in the editor with what the user typed in it. Kept by session while the page lives, so leaving the tab or
 // the window loses nothing. A save carries the version it was read at; the server refuses it when the session changed
-// the file meanwhile, and the user then picks their text or the disk's (server/files.ts).
+// the file meanwhile, and the user then picks their text or the disk's (server/src/files/explorer/files.rs).
 import { create } from 'zustand';
 import { type FileAction, type FileEntry, PREVIEW_TYPES, type ServerMessage, type SessionFile } from '../../shared/protocol.ts';
 import { fileUrl, machineOf, reachOf } from './machines.ts';

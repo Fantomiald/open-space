@@ -17,6 +17,16 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            server/target
+          key: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/Cargo.lock') }}
+          restore-keys: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm run lint

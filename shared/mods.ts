@@ -29,7 +29,7 @@ export const MOD_REFRESH = [0, 60, 300, 900, 1800, 3600, 21600] as const;
 export const MAX_MOD_ENV = 30;
 /** What a mod's page saves (the kit's OpenSpace.store): a name per value, a JSON value of this many bytes at most. */
 export const MAX_MOD_STORE = 256 * 1024;
-/** The https port `tailscale serve` gives the mods on the phone (server/tailscale.ts): <mod>.localhost only reaches the Mac itself. */
+/** The https port `tailscale serve` gives the mods on the phone (server/src/devices/linked/tailscale.rs): <mod>.localhost only reaches the Mac itself. */
 export const PHONE_MODS_PORT = 8443;
 
 /** Where the page opens a mod: its own address on the Mac, the same path on the phone's mods port once opened through Tailscale (https). */

@@ -1,5 +1,5 @@
 // A script: a command Atrium runs itself, without the model, for a step of a pipeline or for a trigger. What is saved, what
-// a run of it gives back, and what its exit code means. server/scripts.ts runs it.
+// a run of it gives back, and what its exit code means. server/src/scripts/ runs it.
 import { isSecretName } from './secrets.ts';
 
 /** `minutes`: the time it is given; `keys`: the names of the saved keys it gets as environment variables. */

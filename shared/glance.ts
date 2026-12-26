@@ -1,4 +1,4 @@
-// What the native app's Live Activity and Home Screen widget show (server/glance.ts works it out, server/glance-sender.ts
+// What the native app's Live Activity and Home Screen widget show (server/src/devices/push/glance.rs works it out, server/src/devices/push/glance_sender.rs
 // sends it through Apple): the app draws it as is, so a change of these fields needs a new capability.
 export type GlanceTone = 'permission' | 'work' | 'reply' | 'error';
 

@@ -1,0 +1,58 @@
+name: Server archives
+
+# The server alone, for a computer without the app: built on a version tag and attached to the draft release, the one
+# `npm run app:publish` fills with the apps.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the oldest systems, for an old enough glibc (Debian 12, Ubuntu 22.04)
+          - { os: ubuntu-22.04, system: linux-x64 }
+          - { os: ubuntu-22.04-arm, system: linux-arm64 }
+          - { os: macos-latest, system: darwin-arm64 }
+          - { os: macos-latest, system: darwin-x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node scripts/server.ts archive ${{ matrix.system }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.system }}
+          path: release/atrium-server-*.tar.gz
+          if-no-files-found: error
+
+  attach:
+    needs: archive
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: archives
+          merge-multiple: true
+      - name: Attach to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "${TAG#v}" --notes ""
+          gh release upload "$TAG" archives/*.tar.gz --clobber

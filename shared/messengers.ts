@@ -1,6 +1,6 @@
 // The messengers: a chat app (Telegram for now) where the user follows and drives Open Space from the phone. A bot the
 // user made sends what the sessions wait for (with buttons to answer), what they finished and the files they send;
-// the user answers, writes to a session, or asks in plain words a small agent that drives Open Space (server/messengers.ts).
+// the user answers, writes to a session, or asks in plain words a small agent that drives Open Space (server/src/messengers/).
 
 export const MESSENGER_KINDS = ['telegram'] as const;
 export type MessengerKind = (typeof MESSENGER_KINDS)[number];

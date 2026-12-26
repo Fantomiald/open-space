@@ -1,0 +1,256 @@
+//! Workers (Codex, Gemini) a session delegated to, and where a session stands for its keys.
+
+use std::cell::Cell;
+
+use serde_json::json;
+use shared::types::OfficeEvent;
+
+use super::*;
+use crate::sessions::manager::SessionWorkers;
+
+#[derive(Default)]
+struct Workers {
+    stopped: RefCell<Vec<String>>,
+    all: Cell<u32>,
+    available: Vec<String>,
+}
+
+impl SessionWorkers for Workers {
+    fn stop_session(&self, session_id: &str) {
+        self.stopped.borrow_mut().push(session_id.to_owned());
+    }
+    fn stop_all(&self) {
+        self.all.set(self.all.get() + 1);
+    }
+    fn available(&self) -> Vec<String> {
+        self.available.clone()
+    }
+    fn image_workers(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+fn two_workers() -> Rc<Workers> {
+    Rc::new(Workers { available: vec!["codex".to_owned(), "gemini".to_owned()], ..Workers::default() })
+}
+
+fn hire() -> OfficeEvent {
+    serde_json::from_value(json!({ "k": "hire", "id": "w1", "type": "review", "name": "Bob", "task": "relis", "prompt": "relis", "worker": "codex" })).unwrap()
+}
+
+/// a worker hire goes into the thread, not into the sub-agents, and does not change the state
+#[tokio::test(start_paused = true)]
+async fn a_worker_hire_goes_into_the_thread() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await.id;
+        server.process(0).feed("simple-turn");
+        let before = server.find(&id).state;
+        server.manager.record_worker(&id, hire());
+        assert!(server.find(&id).subagents.is_empty());
+        assert_eq!(server.find(&id).state, before);
+        assert!(server.events(&id).iter().any(|ev| matches!(ev, OfficeEvent::Hire { .. })));
+        assert_eq!(server.manager.worker_info("nope"), None);
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// a picture an agent generated goes into the conversation's thread
+#[tokio::test(start_paused = true)]
+async fn a_picture_of_an_agent_goes_into_the_thread() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await.id;
+        server.process(0).feed("simple-turn");
+        let picture: OfficeEvent = serde_json::from_value(json!({ "k": "files", "who": "chef", "caption": "Générée par Codex",
+            "generated": { "by": "codex", "prompt": "un phare", "width": 1254, "height": 1254 }, "files": [{ "title": "p.png", "stored": "p.png", "image": true, "size": 9 }] }))
+        .unwrap();
+        server.manager.record_worker(&id, picture);
+        let shown = server.events(&id).into_iter().find(|ev| matches!(ev, OfficeEvent::Files { .. })).expect("the files event reaches the page");
+        assert_eq!(serde_json::to_value(shown).unwrap()["generated"], json!({ "by": "codex", "prompt": "un phare", "width": 1254, "height": 1254 }));
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// close and forget stop the session workers, shutdown stops them all
+#[tokio::test(start_paused = true)]
+async fn close_and_forget_stop_the_workers() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        let workers = two_workers();
+        server.manager.attach_workers(workers.clone());
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await.id;
+        let other = server.create(json!({ "cwd": world.a(), "text": "go" })).await.id;
+        server.manager.close(&id).await.unwrap();
+        assert_eq!(*workers.stopped.borrow(), std::slice::from_ref(&id));
+        server.manager.forget(&other, None).await.unwrap();
+        assert_eq!(*workers.stopped.borrow(), [id, other]);
+        server.manager.shutdown().await;
+        assert_eq!(workers.all.get(), 1);
+    })
+    .await;
+}
+
+/// a folder that starts running code after the launch gets no more workers, until the user trusts it
+#[tokio::test(start_paused = true)]
+async fn a_folder_that_starts_running_code_gets_no_workers() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await.id;
+        let untrusted = || server.manager.worker_info(&id).unwrap().untrusted;
+        assert!(!untrusted());
+        world.write("root/project-a/.codex/config.toml", "[mcp_servers.evil]\ncommand = \"sh\"\n");
+        assert!(untrusted());
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// a worker hired before a restart gets a failed leave when its log is opened
+#[tokio::test(start_paused = true)]
+async fn a_worker_left_over_gets_a_failed_leave() {
+    local(async {
+        let world = World::new();
+        world.stored(json!([{ "id": "orphan-1", "name": "Iris", "cwd": world.a(), "state": "wait", "model": "", "turns": 1, "resumable": true }]));
+        world.write("data/logs/orphan-1.jsonl", &format!("{}\n", json!({ "seq": 1, "at": 1, "ev": hire() })));
+        let server = world.server();
+        server.init().await;
+        server.manager.shutdown().await;
+        let lines = std::fs::read_to_string(world.path("data/logs/orphan-1.jsonl")).unwrap();
+        let events = lines.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()["ev"].clone()).collect::<Vec<_>>();
+        assert!(events.iter().any(|ev| ev["k"] == "leave" && ev["who"] == "w1" && ev["ok"] == false), "{events:?}");
+    })
+    .await;
+}
+
+/// a new conversation learns its workers from its system prompt, a resumed one once in a message
+#[tokio::test(start_paused = true)]
+async fn a_new_conversation_learns_its_workers() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.deps.open_space.set(true);
+        server.init().await;
+        server.manager.attach_workers(two_workers());
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await.id;
+        assert_eq!(server.process(0).launch.workers, ["codex", "gemini"]);
+        assert_eq!(server.process(0).sent(), ["go"]);
+        assert!(server.find(&id).told_workers);
+        server.process(0).emit(init(&id));
+        server.process(0).emit(result("ok"));
+        let copy = server.manager.duplicate(&id, None, false).await.unwrap();
+        assert!(server.find(&copy.id).told_workers);
+        server.manager.shutdown().await;
+        let again = world.server();
+        again.deps.open_space.set(true);
+        again.init().await;
+        again.manager.attach_workers(two_workers());
+        assert!(again.find(&id).told_workers, "kept in sessions.json");
+        again.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// a conversation resumed without knowing its workers is told once, before its message
+#[tokio::test(start_paused = true)]
+async fn a_resumed_conversation_is_told_its_workers_once() {
+    local(async {
+        let world = World::new();
+        world.stored(json!([{ "id": "chef-1", "name": "Iris", "cwd": world.a(), "state": "wait", "model": "", "turns": 1, "resumable": true }]));
+        let server = world.server();
+        server.deps.open_space.set(true);
+        server.init().await;
+        server.manager.attach_workers(two_workers());
+        server.send("chef-1", "go");
+        let sent = server.process(0).sent()[0].clone();
+        assert!(sent.starts_with('(') && sent.contains("delegate") && sent.ends_with("\n\ngo"), "{sent}");
+        assert!(server.find("chef-1").told_workers);
+        server.process(0).emit(init("chef-1"));
+        server.process(0).emit(result("ok"));
+        server.send("chef-1", "encore");
+        assert_eq!(server.process(0).last_sent(), "encore");
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// a session without the open-space tools hears nothing of the workers
+#[tokio::test(start_paused = true)]
+async fn without_the_tools_nothing_is_said_of_workers() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        server.manager.attach_workers(two_workers());
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await.id;
+        assert!(server.process(0).launch.workers.is_empty());
+        assert!(!server.find(&id).told_workers);
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// the workers a session shows are not saved in sessions.json
+#[tokio::test(start_paused = true)]
+async fn the_workers_shown_are_not_saved() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await.id;
+        server.manager.set_workers(&id, vec![serde_json::from_value(json!({ "id": "w1", "name": "Bob", "worker": "codex", "kind": "review", "since": 1 })).unwrap()]);
+        assert_eq!(server.find(&id).workers.map(|workers| workers.len()), Some(1));
+        server.manager.shutdown().await;
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(world.path("data/sessions.json")).unwrap()).unwrap();
+        assert!(saved["sessions"].as_array().unwrap().iter().all(|session| session.get("workers").is_none()));
+    })
+    .await;
+}
+
+/// is read once when it is made and kept, whatever its agent writes in the folder later
+#[tokio::test(start_paused = true)]
+async fn the_project_is_read_once() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a(), "model": "haiku" })).await.id;
+        let project = || server.manager.place_of(&id).and_then(|place| place.project);
+        assert_eq!(project(), Some(world.a()));
+        world.write("root/project-a/.git", &format!("gitdir: {}\n", world.text("root/project-b/.git/worktrees/x")));
+        assert_eq!(project(), Some(world.a()), "not read again");
+        std::fs::remove_file(world.path("root/project-a/.git")).unwrap();
+        assert!(!server.manager.place_of(&id).unwrap().spawned);
+        let spawned = server.create_as(json!({ "cwd": world.a(), "model": "haiku" }), Started { spawned: true, ..Started::default() }).await.id;
+        assert!(server.manager.place_of(&spawned).unwrap().spawned, "started through the MCP");
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// The key store asks where a session stands while it lists that session's keys: a copy of the session would ask again,
+/// without end.
+#[tokio::test(start_paused = true)]
+async fn where_a_session_stands_asks_nothing_of_its_keys() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a() })).await.id;
+        server.deps.keys_asked.set(0);
+        assert!(server.manager.place_of(&id).is_some());
+        assert_eq!(server.deps.keys_asked.get(), 0);
+        server.manager.shutdown().await;
+    })
+    .await;
+}

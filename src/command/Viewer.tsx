@@ -28,7 +28,7 @@ export function Viewer({ viewed: opened, onClose }: { viewed: Viewed; onClose: (
     if (element && !element.open) element.showModal();
     return () => element?.close();
   }, []);
-  // Escape pressed in a page shown here stays in its frame: the page passes it on (ESCAPE_RELAY in server/http.ts)
+  // Escape pressed in a page shown here stays in its frame: the page passes it on (ESCAPE_RELAY in server/src/web/http/)
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.data === 'open-space:escape' && event.source === dialog.current?.querySelector('iframe')?.contentWindow) onClose();

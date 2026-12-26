@@ -35,7 +35,7 @@ export function useWorkViews({ session, pages, driving, computer, flow, changes 
   const browser = useBrowserTab(session?.machine);
   const simulates = useHasSimulator(session);
   const touching = useSessions((s) => !!session && !!s.simulators[session.id]?.act);
-  // a linked phone browses the files only when the desktop allows it (server/device-scope.ts)
+  // a linked phone browses the files only when the desktop allows it (server/src/devices/linked/device_scope.rs)
   const browsesFiles = useCan('listFolder');
   const words = t.focus.tabs;
   const live = t.session.feed;

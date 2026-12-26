@@ -1,10 +1,12 @@
-// The phones (and any other browser) linked to this computer (server/devices.ts), and the other computers running Atrium,
+// The phones (and any other browser) linked to this computer (server/src/devices/linked/devices.rs), and the other computers running Atrium,
 // through Tailscale (shared/access.ts): what the desktop's Settings > Devices shows, and the verification code both screens compute
 // during a pairing. Each device has a token of its own, never the master secret, and a key of its own kept by its
 // browser (WebCrypto, not extractable).
 import { ACCESS_OFF, type AccessState } from './access.ts';
 import type { ClientMessage, Preferences } from './protocol.ts';
 
+/** The cookie of a page of this computer, holding the secret of OFFICE_DIR (the server's `SESSION_COOKIE`). */
+export const SESSION_COOKIE = 'poste_session';
 /** At most this many devices linked at once. */
 export const MAX_DEVICES = 5;
 /** How long an offer (the QR code) can be scanned, and its request approved. */
@@ -16,7 +18,7 @@ export const MAX_DEVICE_NAME = 40;
 /**
  * How a device was linked, so how it comes in: under this computer's Tailscale name, the only access there is. Its
  * cookie belongs to that address (a browser keeps cookies per origin). Kept in devices.json, so that a device linked
- * through an access that no longer exists is recognised and dropped (server/devices.ts).
+ * through an access that no longer exists is recognised and dropped (server/src/devices/linked/devices.rs).
  */
 export type DeviceVia = 'tailscale';
 export const DEVICE_VIAS: readonly DeviceVia[] = ['tailscale'];
@@ -30,7 +32,7 @@ export const DEVICE_KINDS: readonly DeviceKind[] = ['mobile', 'computer'];
 
 /**
  * A device as the desktop's page sees it: never its token, its key nor its subscription. `lastAddress`: '' until it
- * first connected; `notifications`: whether it subscribed to them (server/push.ts).
+ * first connected; `notifications`: whether it subscribed to them (server/src/devices/push/).
  */
 export interface DeviceInfo { id: string; name: string; kind: DeviceKind; via: DeviceVia; createdAt: number; lastSeenAt: number; lastAddress: string; notifications: boolean }
 
@@ -59,7 +61,7 @@ export const NO_DEVICES: DevicesState = { devices: [], pairing: null, max: MAX_D
 
 /**
  * What the desktop lets the linked phones do on top of following and driving the sessions (Settings > Devices,
- * Preferences.devicePermissions): which messages each one opens is server/device-scope.ts's. `full`: everything a
+ * Preferences.devicePermissions): which messages each one opens is server/src/devices/linked/device_scope.rs's. `full`: everything a
  * browser of this computer does, the keys and the devices included, but the permissions themselves.
  */
 export const DEVICE_PERMISSIONS = ['notes', 'files', 'branches', 'triggers', 'preferences', 'full'] as const;

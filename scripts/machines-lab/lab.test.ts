@@ -3,55 +3,15 @@ import assert from 'node:assert/strict';
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { servesBridge, tailscaleName } from '../../server/tailscale.ts';
 import { Thread } from './page.ts';
 
 const run = promisify(execFile);
 const here = import.meta.dirname;
-const preload = pathToFileURL(path.join(here, 'preload.ts')).href;
-const NAME = 'box.example.ts.net';
-
-const script = (code: string, env: NodeJS.ProcessEnv) =>
-  run(process.execPath, ['--import', preload, '--input-type=module', '-e', code], { env: { ...process.env, ...env }, timeout: 20_000 });
-
-async function listening(t: TestContext) {
-  const server = net.createServer((socket) => socket.destroy());
-  await once(server.listen(0, '127.0.0.1'), 'listening');
-  t.after(() => server.close());
-  return { server, port: (server.address() as net.AddressInfo).port };
-}
-
-test('preload: the name of the machine goes to the published port', async (t) => {
-  const { server, port } = await listening(t);
-  const reached = once(server, 'connection', { signal: AbortSignal.timeout(15_000) });
-  const code = `import tls from 'node:tls';
-    tls.connect({ host: '${NAME}', port: 443, servername: '${NAME}' }).on('error', () => {});`;
-  const [[socket]] = await Promise.all([reached, script(code, { LAB_NAME: NAME, LAB_PORT: String(port) })]);
-  assert.ok(socket instanceof net.Socket);
-});
-
-test('preload: the Tailscale of this computer is not to be found', async (t) => {
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'atrium-lab-test-'));
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
-  for (const name of ['tailscale', 'Tailscale', 'other']) writeFileSync(path.join(folder, name), '');
-  const code = `import { existsSync } from 'node:fs';
-    console.log(JSON.stringify(['tailscale', 'Tailscale', 'other'].map((name) => existsSync(process.env.FOLDER + '/' + name))));`;
-  const { stdout } = await script(code, { LAB_NAME: NAME, LAB_PORT: '1', FOLDER: folder });
-  assert.deepEqual(JSON.parse(stdout), [false, false, true]);
-});
-
-test('the stand-in tailscale says what the server reads', { skip: process.platform === 'win32' }, async () => {
-  const ask = async (...args: string[]) => JSON.parse((await run(path.join(here, 'tailscale'), args)).stdout) as unknown;
-  assert.equal(tailscaleName(await ask('status', '--json')), NAME);
-  assert.ok(servesBridge(await ask('serve', 'status', '--json'), NAME, 4848));
-});
 
 test('check without Docker says so and ends well', async (t) => {
   const empty = mkdtempSync(path.join(os.tmpdir(), 'atrium-lab-test-'));

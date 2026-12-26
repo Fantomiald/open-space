@@ -2644,7 +2644,7 @@ dl.cp-keys { gap: 0; }
 .cp-qr { display: block; width: 12rem; max-width: 100%; height: auto; flex: none; border-radius: var(--radius-sm); }
 .cp-qr__ground { fill: var(--qr-light); }
 .cp-qr__modules { fill: var(--qr-dark); }
-/* whether each device turned its notifications on (server/push.ts) */
+/* whether each device turned its notifications on (server/src/devices/push/) */
 /* the two steps; step 1's way in, Tailscale (shared/access.ts), as it really is: off, waiting with its fix, or ready */
 .cp-devices__step { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 0; font-size: var(--text-sm); }
 .cp-access__status { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; font-size: var(--text-sm); min-width: 0; }

@@ -188,7 +188,7 @@ export const settings: Dictionary['settings'] = {
     remove: 'Remove',
     removeAsk: (name: string) => `Remove ${name}?`,
     removeText: 'Its sessions leave this list and go on over there.',
-    revokeThere: (name: string) => `${name} cannot be told now: remove this computer there too (in its Settings > Devices, or with npm run machine -- revoke).`,
+    revokeThere: (name: string) => `${name} cannot be told now: remove this computer there too, in its Settings > Devices, or with ~/atrium/current/atrium-server machine list, then machine revoke followed by this computer’s name (from a clone of the sources: npm run machine -- list).`,
   },
   prefs: {
     open: 'Open',

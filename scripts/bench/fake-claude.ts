@@ -46,7 +46,8 @@ async function tool(messageId: string, call: string, n: number) {
   out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'ok 12 tests passed' }] }, parent_tool_use_id: null });
 }
 
-async function work(ms: number) {
+/** Writes until `ms` have passed or `steps` steps are written, whichever comes first. */
+async function work(ms: number, steps: number) {
   if (!started) {
     started = true;
     out({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Read', 'Edit'], mcp_servers: [], model, permissionMode: 'default', slash_commands: ['compact'], claude_code_version: '2.1.337', agents: [], skills: [], plugins: [] });
@@ -54,7 +55,7 @@ async function work(ms: number) {
   const from = Date.now();
   stopped = false;
   let step = 0;
-  while (!stopped && Date.now() - from < ms) {
+  while (!stopped && step < steps && Date.now() - from < ms) {
     const messageId = `msg_${id.slice(0, 8)}_${turn}_${step}`;
     await say(messageId, step);
     for (let n = 0; n < 3 && !stopped; n++) await tool(`${messageId}_${n}`, `toolu_${id.slice(0, 8)}_${turn}_${step}_${n}`, n);
@@ -80,8 +81,9 @@ function read(line: string) {
     out({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: { commands: [], models: [], account: {} } } });
   } else if (message.type === 'user') {
     const text = message.message?.content.map((part) => part.text ?? '').join('') ?? '';
+    const steps = Number(/write (\d+) steps/.exec(text)?.[1] ?? Number.POSITIVE_INFINITY);
     const seconds = Number(/write for (\d+)s/.exec(text)?.[1] ?? 1);
-    queue = queue.then(() => work(seconds * 1000));
+    queue = queue.then(() => work(steps === Number.POSITIVE_INFINITY ? seconds * 1000 : steps * 60_000, steps));
   }
 }
 readline.createInterface({ input: process.stdin }).on('line', read).on('close', () => process.exit(0));

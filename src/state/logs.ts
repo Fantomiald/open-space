@@ -1,5 +1,5 @@
 // Settings > Logs on the page's side: the toasts this page raised itself (in memory, gone at a reload), merged with the
-// server's lines (server/server-log.ts), which hold every toast the server sent. Both are redacted (shared/redact.ts).
+// server's lines (server/src/base/server_log.rs), which hold every toast the server sent. Both are redacted (shared/redact.ts).
 import type { LogEntry } from '../../shared/protocol.ts';
 import { redact } from '../../shared/redact.ts';
 

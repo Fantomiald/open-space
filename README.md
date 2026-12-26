@@ -127,11 +127,13 @@ Requires **at least one coding agent, installed and signed in**: [Claude Code](h
 
 **Windows**: the `Setup-<version>-x64.exe` installer from the [latest release](https://github.com/Fantomiald/open-space/releases/latest). It isn't signed yet: if SmartScreen shows a warning, **More info** then **Run anyway**.
 
+**Server alone** (Linux, or a Mac without the app; no Node to install): the `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` of the [latest release](https://github.com/Fantomiald/open-space/releases/latest). Unpack it, run `./atrium-server`, and open the link it prints. [The server alone](docs/guide/server.md) covers the service, updates, going back, and moving an install made with npm. Codex, a session's browser, dictation and your own scripts that call `node` [run on your own Node](docs/guide/server.md#what-still-needs-nodejs). The Mac archive isn't signed: downloaded with a browser, allow it once in System Settings > Privacy & Security.
+
 Closing the window keeps sessions running. Quitting the app stops them, and they resume at the next launch.
 
 ### Run from source
 
-Requires Node.js 22.18 or later, and Git.
+Requires Node.js 22.18 or later, Git, and Rust 1.91 or later ([rustup](https://rustup.rs)) to build the server. Node only builds the page and runs these commands: the server does not use it.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git
@@ -150,7 +152,7 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 
 ## Good to know
 
-- The [user guide](docs/guide/README.md) covers sessions, another computer, automations, Telegram, secrets, the MCP server and mods.
+- The [user guide](docs/guide/README.md) covers sessions, the server alone, another computer, automations, Telegram, secrets, the MCP server and mods.
 - A few helpers need Claude Code: automatic tags and titles, and the agent behind a Telegram bot. Without it they stay off, and the rest works.
 - Atrium drives Claude Code through `claude -p` in stream-json mode, partly undocumented, and the others over ACP. A newer version of an agent may break a feature: [issues](https://github.com/Fantomiald/open-space/issues) are the place to report it.
 - The changelog, code comments and internal docs ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [DESIGN.md](docs/DESIGN.md), [CLAUDE.md](CLAUDE.md)) are partly in French.
@@ -176,14 +178,14 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 | Command | |
 |---|---|
 | `npm run dev` | server + Vite with hot reload (http://localhost:5174) |
-| `npm run check` | types |
-| `npm run lint` | [Biome](https://biomejs.dev) |
-| `npm test` | tests (`node:test`) |
+| `npm run check` | types, and Clippy on the Rust server ([`server/`](server/README.md)) |
+| `npm run lint` | [Biome](https://biomejs.dev), and rustfmt |
+| `npm test` | tests (`node:test`, then `cargo test`). Without [Rust](https://rustup.rs) these three say so and check the rest |
 | `npm run speed` | the speed of the checkout against its base, as measured on every pull request ([how to read it](docs/DESIGN.md#9-vérifier), in French) |
 | `npm run app:dev` | the desktop app from the repo |
-| `npm run app` | a `.dmg` signed ad hoc |
+| `npm run app` | a `.dmg` signed ad hoc, for this Mac's processor. The `app` commands build the server, so they need [Rust](https://rustup.rs) |
 | `npm run app:win` | a Windows installer in `release/` (`app:win:arm64` for ARM64) |
-| `npm run app:publish` | signed, notarized, uploaded to a draft GitHub release |
+| `npm run app:publish` | signed, notarized, uploaded to a draft GitHub release. From a Mac it builds the server for both Mac processors and Windows (`rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-xwin`; cargo-xwin also needs `brew install llvm` and `rustup component add llvm-tools`) |
 
 How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Rules for changing the code: [CLAUDE.md](CLAUDE.md).
 

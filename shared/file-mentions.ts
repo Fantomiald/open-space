@@ -1,6 +1,6 @@
 // "@path" in a message: a file or a folder of the session's folder, written the way Claude Code reads it. Claude Code
 // attaches what such a path names to the message, in `claude -p` too (a file's text, a folder's list: see
-// docs/ARCHITECTURE.md). The server lists the folder (server/file-mentions.ts) and ranks its paths here; the page ranks
+// docs/ARCHITECTURE.md). The server lists the folder (server/src/files/explorer/file_mentions.rs) and ranks its paths here; the page ranks
 // the last answer again while the next one comes.
 import { fold } from './search.ts';
 

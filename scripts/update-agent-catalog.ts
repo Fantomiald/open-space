@@ -1,4 +1,4 @@
-// Rewrites the list of ACP agents Atrium ships (shared/agent-catalog-data.ts) and their logos (public/agents) from the
+// Rewrites the list of ACP agents Atrium ships (shared/agent-catalog-data.json) and their logos (public/agents) from the
 // ACP registry: `node scripts/update-agent-catalog.ts`, by hand before a release. The app itself never fetches it.
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -100,6 +100,6 @@ for (const file of readdirSync(folder)) if (file.endsWith('.svg')) rmSync(`${fol
 const drawn = new Set<string>();
 for (const logo of logos) if (logo) { writeFileSync(`${folder}/${logo[0]}.svg`, logo[1]); drawn.add(logo[0]); }
 
-const rows = entries.map((entry) => `  ${JSON.stringify({ ...entry, ...(drawn.has(entry.id) ? { logo: true } : {}) })},`);
-writeFileSync(root('shared/agent-catalog-data.ts'), `// Written by scripts/update-agent-catalog.ts from the ACP registry (agentclientprotocol.com): never by hand.\nimport type { CatalogAgent } from './agent-catalog.ts';\n\nexport const AGENT_CATALOG: readonly CatalogAgent[] = [\n${rows.join('\n')}\n];\n`);
+const rows = entries.map((entry) => `  ${JSON.stringify({ ...entry, ...(drawn.has(entry.id) ? { logo: true } : {}) })}`);
+writeFileSync(root('shared/agent-catalog-data.json'), `[\n${rows.join(',\n')}\n]\n`);
 console.log(`${entries.length} agents, ${drawn.size} logos`);

@@ -1,5 +1,5 @@
 // A short ding when a session finishes or needs the user, synthesised with the Web Audio API (no sound file), and
-// macOS's "Basso" when one fails (served by the bridge, see server/sounds.ts; a low tone of our own where it is
+// macOS's "Basso" when one fails (served by the bridge, see server/src/settings/sounds.rs; a low tone of our own where it is
 // missing). Browsers keep a page silent until it gets a click or a key press, so the first one unlocks the sound.
 import type { AttentionItem } from '../state/queue.ts';
 

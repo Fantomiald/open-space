@@ -241,7 +241,7 @@ function DriveSteps({ onBack, onClose }: { onBack?: () => void; onClose: () => v
       <ol className="cp-linking">
         <Step number={1} state={step === 3 ? 'done' : 'now'} title={words.steps.open}>
           <p>{words.how}</p>
-          <p>{words.noScreen} <code>npm run machine -- link</code></p>
+          <p>{words.noScreen} <code>~/atrium/current/atrium-server machine link</code></p>
         </Step>
         <Step number={2} state={stepState(2, step)} title={words.steps.paste}>
           <input value={address} data-autofocus disabled={!!running} aria-label={words.address} onChange={(event) => setAddress(event.target.value)} placeholder="https://name.ts.net/computer#…" autoComplete="off" spellCheck={false} />

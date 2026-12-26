@@ -1,0 +1,1035 @@
+{
+  "scopes": {
+    "everything": {
+      "messages": [
+        "log",
+        "search",
+        "presence",
+        "answer",
+        "reply",
+        "send",
+        "interrupt",
+        "unqueue",
+        "sendNow",
+        "resumeNow",
+        "limitAnswer",
+        "switchProvider",
+        "aside",
+        "asideClose",
+        "stopTask",
+        "stopWorker",
+        "dismissPending",
+        "computerStop",
+        "rename",
+        "tags",
+        "dismissSuggestedTag",
+        "seen",
+        "unread",
+        "tune",
+        "rest",
+        "wake",
+        "close",
+        "forget",
+        "duplicate",
+        "fork",
+        "create",
+        "directories",
+        "folderInfo",
+        "conversations",
+        "changes",
+        "git",
+        "gitFiles",
+        "pr",
+        "prFiles",
+        "branches",
+        "costs",
+        "modSeen",
+        "pushSubscribe",
+        "pushUnsubscribe",
+        "apnsRegister",
+        "apnsUnregister",
+        "apnsActivity",
+        "teamSay",
+        "approveTeamMember",
+        "sendBackTeamMember",
+        "stopTeamRun",
+        "haltTeamRun",
+        "continueTeamRun",
+        "reopenTeamRun",
+        "relaunchTeamMember",
+        "forgetTeamRun",
+        "renameTeamRun",
+        "tagTeamRun",
+        "notes",
+        "readNote",
+        "writeNote",
+        "deleteNote",
+        "renameNote",
+        "searchNotes",
+        "listFolder",
+        "readFile",
+        "inspect",
+        "findPaths",
+        "branch",
+        "cleanBranches",
+        "gitAct",
+        "prAct",
+        "previewRewind",
+        "rewind",
+        "undoRewind",
+        "retry",
+        "showVersion",
+        "runTrigger",
+        "cancelTriggerRun",
+        "preferences"
+      ],
+      "preferences": [
+        "timeFormat",
+        "timestamps",
+        "turnDuration",
+        "detailedActions",
+        "windowStyle",
+        "customStyles",
+        "customStyleId",
+        "styleOverrides",
+        "threadFont",
+        "threadSize",
+        "threadWidth",
+        "terminalThread",
+        "listSections",
+        "favoriteNotes"
+      ]
+    },
+    "full": {
+      "messages": [
+        "log",
+        "search",
+        "presence",
+        "answer",
+        "reply",
+        "send",
+        "interrupt",
+        "unqueue",
+        "sendNow",
+        "resumeNow",
+        "limitAnswer",
+        "switchProvider",
+        "aside",
+        "asideClose",
+        "stopTask",
+        "stopWorker",
+        "dismissPending",
+        "computerStop",
+        "rename",
+        "tags",
+        "dismissSuggestedTag",
+        "seen",
+        "unread",
+        "tune",
+        "rest",
+        "wake",
+        "close",
+        "forget",
+        "duplicate",
+        "fork",
+        "create",
+        "directories",
+        "folderInfo",
+        "conversations",
+        "changes",
+        "git",
+        "gitFiles",
+        "pr",
+        "prFiles",
+        "branches",
+        "costs",
+        "modSeen",
+        "pushSubscribe",
+        "pushUnsubscribe",
+        "apnsRegister",
+        "apnsUnregister",
+        "apnsActivity",
+        "teamSay",
+        "approveTeamMember",
+        "sendBackTeamMember",
+        "stopTeamRun",
+        "haltTeamRun",
+        "continueTeamRun",
+        "reopenTeamRun",
+        "relaunchTeamMember",
+        "forgetTeamRun",
+        "renameTeamRun",
+        "tagTeamRun"
+      ],
+      "preferences": [],
+      "full": true
+    }
+  },
+  "may": {
+    "accessRetry": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "accountColor": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "accountLogin": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "accountsBrowser": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "addAccount": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "addApiAccount": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "addServer": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "addTool": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "agentRoles": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "answer": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "apnsActivity": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "apnsRegister": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "apnsUnregister": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "approveTeamMember": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "aside": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "asideClose": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "automatonLog": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "branch": [
+      "1 000fff000fff000fff000fffffffffffffffffffffffffff"
+    ],
+    "branches": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "browser": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "browserInput": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "cancelTriggerRun": [
+      "0 000000ffffff000000ffffffffffffffffffffffffffffff"
+    ],
+    "changes": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "checkApp": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "checkSetup": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "claudeLogin": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "claudeLogout": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "cleanBranches": [
+      "0 000fff000fff000fff000fffffffffffffffffffffffffff",
+      "1 000fff000fff000fff000fffffffffffffffffffffffffff"
+    ],
+    "clearLogs": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "close": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "computer": [
+      "0 000000000000000000000000000000000000000000000000"
+    ],
+    "computerAnswer": [
+      "0 000000000000000000000000000000000000000000000000"
+    ],
+    "computerForget": [
+      "0 000000000000000000000000000000000000000000000000"
+    ],
+    "computerStop": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "configureMod": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "confirmAccount": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "connectMod": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "connection": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "continueTeamRun": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "conversations": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "costs": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "create": [
+      "0 000000000000000000000000ffffffffffffffffffffffff",
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "createMod": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "deleteKey": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "deleteMessenger": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "deleteMod": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "deleteNote": [
+      "0 1c71c71c71c71c71c71c71c7ffffffffffffffffffffffff"
+    ],
+    "deleteTeam": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "deleteTrigger": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "deviceDecide": [
+      "0 000000000000000000000000db6db6db6db6db6db6db6db6"
+    ],
+    "deviceOffer": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "deviceOfferCancel": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "deviceRename": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "deviceRevoke": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "deviceRevokeAll": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "directories": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "disconnectMod": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "dismissPending": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "dismissSuggestedTag": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "duplicate": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "externalMcp": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "fileAction": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "findPaths": [
+      "0 03f03f03f03f03f03f03f03fffffffffffffffffffffffff",
+      "1 03f03f03f03f03f03f03f03fffffffffffffffffffffffff"
+    ],
+    "folderInfo": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "forges": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "forget": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "forgetSecrets": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "forgetTeamRun": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "forgetTriggerKey": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "fork": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "getLogs": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "git": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "gitAct": [
+      "1 000fff000fff000fff000fffffffffffffffffffffffffff"
+    ],
+    "gitFiles": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "haltTeamRun": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "inspect": [
+      "1 03f03f03f03f03f03f03f03fffffffffffffffffffffffff"
+    ],
+    "installMod": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "interrupt": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "launchTeam": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "limitAnswer": [
+      "0 000000000000000000000000ffffffffffffffffffffffff",
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "linkTriggerKeys": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "listFolder": [
+      "1 03f03f03f03f03f03f03f03fffffffffffffffffffffffff"
+    ],
+    "log": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "machineLink": [
+      "0 000000000000000000000000000000000000000000000000"
+    ],
+    "machineLinkCancel": [
+      "0 000000000000000000000000000000000000000000000000"
+    ],
+    "machineRemove": [
+      "0 000000000000000000000000000000000000000000000000"
+    ],
+    "machineRename": [
+      "0 000000000000000000000000000000000000000000000000"
+    ],
+    "machineRetry": [
+      "0 000000000000000000000000000000000000000000000000"
+    ],
+    "mcpAction": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "modCall": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "modEnv": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "modSeen": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "modStoreGet": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "modStoreSet": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "nameConnection": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "notes": [
+      "0 1c71c71c71c71c71c71c71c7ffffffffffffffffffffffff"
+    ],
+    "onboard": [
+      "0 000000000000000000000000000000000000000000000000"
+    ],
+    "openIn": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "openTerminal": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "pr": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "prAct": [
+      "1 000fff000fff000fff000fffffffffffffffffffffffffff"
+    ],
+    "prFiles": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "preferences": [
+      "0 000000000000000000000000000000000000000000000000",
+      "0 1c71c71c71c7ffffffffffffffffffffffffffffffffffff"
+    ],
+    "presence": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "previewRewind": [
+      "1 000fff000fff000fff000fffffffffffffffffffffffffff"
+    ],
+    "pullRequest": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "pushSubscribe": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "pushUnsubscribe": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "readFile": [
+      "1 03f03f03f03f03f03f03f03fffffffffffffffffffffffff"
+    ],
+    "readNote": [
+      "0 1c71c71c71c71c71c71c71c7ffffffffffffffffffffffff"
+    ],
+    "relaunchTeamMember": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "relinkMessenger": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "remoteControl": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "removeAccount": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "removeAgent": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "removeServer": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "rename": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "renameAccount": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "renameNote": [
+      "0 1c71c71c71c71c71c71c71c7ffffffffffffffffffffffff"
+    ],
+    "renameTag": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "renameTeamRun": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "reopenTeamRun": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "replaceKey": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "reply": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "resetAgent": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "rest": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "restartApp": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "restartOutdated": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "restoreTrigger": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "resumeNow": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "retry": [
+      "1 000fff000fff000fff000fffffffffffffffffffffffffff"
+    ],
+    "revealFile": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "rewind": [
+      "1 000fff000fff000fff000fffffffffffffffffffffffffff"
+    ],
+    "runTrigger": [
+      "0 000000ffffff000000ffffffffffffffffffffffffffffff"
+    ],
+    "saveAgent": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "saveKey": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "saveMessenger": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "saveTeam": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "saveTrigger": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "search": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "searchNotes": [
+      "0 1c71c71c71c71c71c71c71c7ffffffffffffffffffffffff"
+    ],
+    "secrets": [
+      "0 000000000000000000000000ffffffffffffffffffffffff",
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "seen": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "send": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "sendBackTeamMember": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "sendNow": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "serverLogin": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "serverLoginCancel": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "serverLogout": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "sessionAccount": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "shell": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "showVersion": [
+      "1 000fff000fff000fff000fffffffffffffffffffffffffff"
+    ],
+    "simulator": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "simulatorApp": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "simulatorInput": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "simulatorSettings": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "stopLogs": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "stopShell": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "stopTask": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "stopTeamRun": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "stopWorker": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "suggestRoots": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "switchProvider": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "tagTeamRun": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "tags": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "teamAccount": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "teamSay": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "teamSecrets": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "terminalAttach": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "terminalClose": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "terminalDetach": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "terminalInput": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "terminalOpen": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "terminalResize": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "testMessenger": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "testNotification": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "tools": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "triggerKeys": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "tune": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "undoRewind": [
+      "1 000fff000fff000fff000fffffffffffffffffffffffffff"
+    ],
+    "unlinkMe": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "unqueue": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "unread": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "updateAgent": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "updateApiAccount": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "updateClaude": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "updateMod": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "wake": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "writeFile": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "writeNote": [
+      "0 1c71c71c71c71c71c71c71c7ffffffffffffffffffffffff"
+    ]
+  },
+  "sees": {
+    "absence": [
+      "-========"
+    ],
+    "accounts": [
+      "--------="
+    ],
+    "agentRoles": [
+      "--------="
+    ],
+    "agentUpdate": [
+      "--------="
+    ],
+    "agents": [
+      "-========"
+    ],
+    "androidSupport": [
+      "-========"
+    ],
+    "appUpdate": [
+      "-========"
+    ],
+    "aside": [
+      "========="
+    ],
+    "automata": [
+      "-========"
+    ],
+    "automatonEvents": [
+      "-========"
+    ],
+    "automatonLog": [
+      "--------="
+    ],
+    "branches": [
+      "========="
+    ],
+    "browser": [
+      "========="
+    ],
+    "changes": [
+      "========="
+    ],
+    "claude": [
+      "=========",
+      "~~~~~~~~="
+    ],
+    "claudeAccount": [
+      "-========",
+      "-~~~~~~~="
+    ],
+    "claudeUpdate": [
+      "--------="
+    ],
+    "commands": [
+      "========="
+    ],
+    "computer": [
+      "-========"
+    ],
+    "computerApps": [
+      "--------="
+    ],
+    "conversations": [
+      "========="
+    ],
+    "costs": [
+      "-========"
+    ],
+    "crew": [
+      "-========"
+    ],
+    "deviceScope": [
+      "-========"
+    ],
+    "devices": [
+      "--------=",
+      "--------~"
+    ],
+    "directories": [
+      "========="
+    ],
+    "ev": [
+      "========="
+    ],
+    "file": [
+      "=--=---=="
+    ],
+    "folder": [
+      "=--=---=="
+    ],
+    "folderCommands": [
+      "========="
+    ],
+    "folderInfo": [
+      "========="
+    ],
+    "forges": [
+      "--------="
+    ],
+    "forgotten": [
+      "========="
+    ],
+    "git": [
+      "========="
+    ],
+    "gitDone": [
+      "========="
+    ],
+    "gitFiles": [
+      "========="
+    ],
+    "gitStale": [
+      "========="
+    ],
+    "hello": [
+      "~========",
+      "~~~~~~~~=",
+      "~~~~~~~~~"
+    ],
+    "inspection": [
+      "=--=---=="
+    ],
+    "installedApps": [
+      "--------="
+    ],
+    "iosFolders": [
+      "-========"
+    ],
+    "keys": [
+      "--------="
+    ],
+    "limitQuestions": [
+      "========="
+    ],
+    "log": [
+      "========="
+    ],
+    "logEntry": [
+      "--------="
+    ],
+    "logs": [
+      "--------="
+    ],
+    "machine": [
+      "-========"
+    ],
+    "machineCut": [
+      "-========"
+    ],
+    "machines": [
+      "-========",
+      "-~~~~~~~~"
+    ],
+    "modAnswer": [
+      "--------="
+    ],
+    "modCreated": [
+      "--------="
+    ],
+    "modEnv": [
+      "--------="
+    ],
+    "modStore": [
+      "--------="
+    ],
+    "models": [
+      "========="
+    ],
+    "mods": [
+      "-========"
+    ],
+    "note": [
+      "--=----=="
+    ],
+    "noteMatches": [
+      "--=----=="
+    ],
+    "notes": [
+      "--=----=="
+    ],
+    "partial": [
+      "========="
+    ],
+    "paths": [
+      "========="
+    ],
+    "places": [
+      "--------="
+    ],
+    "pr": [
+      "========="
+    ],
+    "prFiles": [
+      "========="
+    ],
+    "preferences": [
+      "=========",
+      "~~~~~~~~="
+    ],
+    "push": [
+      "-========"
+    ],
+    "quota": [
+      "========="
+    ],
+    "rewindPreview": [
+      "=---=--=="
+    ],
+    "rootSuggestions": [
+      "--------="
+    ],
+    "searchResults": [
+      "-========"
+    ],
+    "session": [
+      "========="
+    ],
+    "setup": [
+      "--------="
+    ],
+    "simulator": [
+      "-========",
+      "-~~~~~~~="
+    ],
+    "simulatorApp": [
+      "--------="
+    ],
+    "simulatorDevices": [
+      "--------="
+    ],
+    "simulatorElements": [
+      "--------="
+    ],
+    "simulatorLog": [
+      "--------="
+    ],
+    "simulatorSettings": [
+      "--------="
+    ],
+    "simulatorSupport": [
+      "-========"
+    ],
+    "teamError": [
+      "--------="
+    ],
+    "teams": [
+      "-========",
+      "-~~~~~~~="
+    ],
+    "terminalOpened": [
+      "=-------="
+    ],
+    "terminalOutput": [
+      "=-------="
+    ],
+    "terminalTabs": [
+      "=-------="
+    ],
+    "terminals": [
+      "--------="
+    ],
+    "toast": [
+      "========="
+    ],
+    "took": [
+      "=-------="
+    ],
+    "tools": [
+      "--------="
+    ],
+    "triggerError": [
+      "--------="
+    ],
+    "triggers": [
+      "-========",
+      "-~~~~~~~="
+    ],
+    "trustNeeded": [
+      "========="
+    ],
+    "workerStatus": [
+      "========="
+    ]
+  }
+}

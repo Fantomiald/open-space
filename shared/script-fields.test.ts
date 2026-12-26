@@ -1,18 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { after, describe, it } from 'node:test';
-import { Teams } from '../server/teams.ts';
-import { runRefusal, Triggers } from '../server/triggers.ts';
-import { st } from '../server/i18n/index.ts';
+import { describe, it } from 'node:test';
 import { canRelaunch, inputOfTeam, keepsScripts, membersWithout, parseTeamInput, type TeamMember, type TeamRunMember } from './teams.ts';
 import { changedFields, DEFAULT_TRIGGER, inputOf, parseTriggerInput, type TriggerInput } from './triggers.ts';
-
-const base = mkdtempSync(path.join(os.tmpdir(), 'script-fields-'));
-after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
-const office = (name: string) => path.join(mkdtempSync(path.join(base, 'office-')), name);
-const saved = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 
 const SCRIPT = { command: 'npm test', minutes: 10, keys: [] };
 const agent = (id: string, name: string, more: Partial<TeamMember> = {}): TeamMember => ({ id, name, job: '', command: '', prompt: '', model: '', effort: '', after: [], ...more });
@@ -119,92 +108,5 @@ describe('the script of a trigger', () => {
 
   it('counts among the changed fields', () => {
     assert.deepEqual(changedFields(parsed({}), parsed({ script: { command: 'x' } })), ['script']);
-  });
-
-  const made = (file = office('triggers.json')) => new Triggers({
-    file,
-    start: async () => { throw new Error('not here'); },
-    sessionState: () => null,
-    allowedFolder: (cwd) => (cwd === '/work' || cwd.startsWith('/work/') ? path.posix.resolve(cwd) : null),
-    hasTeam: (id) => id === 'pipeline1',
-    onChange: () => {},
-    log: () => {},
-  });
-  const add = async (triggers: Triggers, fields: Record<string, unknown>) => {
-    const result = await triggers.save(undefined, parsed(fields));
-    assert.ok('trigger' in result, JSON.stringify(result));
-    return result.trigger;
-  };
-
-  it('runs in a folder of the allowed roots, its own or the trigger\'s', async () => {
-    const triggers = made();
-    assert.equal((await add(triggers, { script: { command: 'x' } })).script?.cwd, '', 'the trigger\'s, followed when it moves');
-    assert.equal((await add(triggers, { script: { command: 'x', cwd: '/work/tools/' } })).script?.cwd, '/work/tools');
-    assert.deepEqual(await triggers.save(undefined, parsed({ script: { command: 'x', cwd: '/etc' } })), { error: 'folder' });
-    // a trigger that starts a pipeline has no folder of its own
-    assert.deepEqual(await triggers.save(undefined, parsed({ team: 'pipeline1', script: { command: 'x' } })), { error: 'folder' });
-    assert.equal((await add(triggers, { team: 'pipeline1', script: { command: 'x', cwd: '/work/app' } })).script?.cwd, '/work/app');
-  });
-
-  it('goes when a save has none, comes back with the version restored, and survives a reload', async () => {
-    const file = office('triggers.json');
-    const triggers = made(file);
-    const { id } = await add(triggers, { script: { command: 'check-news' } });
-    const removed = await triggers.save(id, parsed({ script: null }, inputOf(triggers.get(id)!)), { kind: 'page' });
-    assert.ok('trigger' in removed);
-    assert.equal('script' in triggers.get(id)!, false);
-    await triggers.restore(id, triggers.versions()[id][0].at);
-    assert.equal(triggers.get(id)?.script?.command, 'check-news');
-    const again = made(file);
-    await again.load();
-    assert.deepEqual(again.get(id), triggers.get(id));
-  });
-
-  it('stops a run that waited for a place when the script changed meanwhile', async () => {
-    const triggers = made();
-    const fired = await add(triggers, { script: { command: 'x' } });
-    assert.equal(runRefusal(fired, fired, {}, false), null);
-    assert.equal(runRefusal({ ...fired, script: { ...fired.script!, command: 'y' } }, fired, {}, false), st.triggers.changedWhileWaiting);
-  });
-
-  it('reads a script that was running when Atrium stopped as failed', async () => {
-    const file = office('triggers.json');
-    writeFileSync(file, JSON.stringify({ triggers: [], runs: [{ id: 'abcdef0123', triggerId: 'abcdef4567', at: 1, source: 'cron', outcome: 'script' }] }));
-    const triggers = made(file);
-    await triggers.load();
-    assert.deepEqual(triggers.recentRuns().map((run) => [run.outcome, run.error]), [['failed', st.triggers.scriptStopped]]);
-  });
-});
-
-describe('files saved without scripts', () => {
-  it('load and save back equal (triggers)', async () => {
-    const file = office('triggers.json');
-    const stored = {
-      triggers: [{
-        name: 'Recap', cwd: '/work/app', prompt: 'Sum up.', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true,
-        browser: '', account: '', allowedTools: [], mayStart: [], launchChoices: false, team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false,
-        once: false, spawned: 'keep', restrict: { plugins: [], mcpServers: [], claudeMd: [], skills: [], autoMemoryOff: false }, id: 'abcdef0123', token: 't'.repeat(43), createdAt: 1,
-      }],
-      runs: [{ id: 'abcdef4567', triggerId: 'abcdef0123', at: 2, source: 'cron', outcome: 'started', sessionId: 's1', end: 'succeeded' }],
-      checkedAt: 3, history: {}, deleted: [],
-    };
-    writeFileSync(file, JSON.stringify(stored));
-    const triggers = new Triggers({ file, start: async () => { throw new Error('not here'); }, sessionState: () => null, allowedFolder: (cwd) => cwd, onChange: () => {}, log: () => {}, now: () => 3 });
-    await triggers.load();
-    await triggers.save('abcdef0123', inputOf(triggers.get('abcdef0123')!));
-    assert.deepEqual(saved(file), stored);
-  });
-
-  it('load and save back equal (pipelines)', async () => {
-    const file = office('teams.json');
-    const stored = { teams: [{ ...team([agent('m1', 'Dev'), agent('m2', 'QA', { after: ['m1'], wait: { kind: 'you' } })]), id: 'abcdefgh12', createdAt: 1 }], runs: [] };
-    writeFileSync(file, JSON.stringify(stored));
-    const teams = new Teams({
-      file, start: async () => { throw new Error('not here'); }, send: () => {}, sessionState: () => null, lastWords: () => '',
-      allowedFolder: (cwd) => cwd, user: () => '', onChange: () => {}, log: () => {},
-    });
-    await teams.load();
-    await teams.save('abcdefgh12', inputOfTeam(teams.get('abcdefgh12')!));
-    assert.deepEqual(saved(file), stored);
   });
 });

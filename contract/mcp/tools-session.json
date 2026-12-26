@@ -1,0 +1,3522 @@
+{
+ "tools": [
+  {
+   "name": "list_triggers",
+   "description": "Lists Atrium triggers (scheduled or webhook-started sessions), one short row each. To read one (prompt, rules, restrict, latest runs), call it with ids: [\"its name\"]. mayStart: the ids of the triggers its runs may start with run_trigger.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Ids or exact names, any case: those, whole"
+     },
+     "name": {
+      "type": "string",
+      "description": "Part of the name"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "That absolute folder or below"
+     },
+     "enabled": {
+      "type": "boolean",
+      "description": "Turned on or off"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "create_trigger",
+   "description": "Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file). From a session, its runs never get a freer permission mode than the session's own, and the user is told. A trigger's script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it whole. Answers the id, the name and what differs from the default, long values by their length (the external program: the whole).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "Short name shown in Atrium"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "Absolute project folder, inside the folders Atrium allows (default: the calling session's folder)"
+     },
+     "prompt": {
+      "type": "string",
+      "description": "First message of each run"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "cron",
+       "webhook"
+      ]
+     },
+     "cron": {
+      "type": "string",
+      "description": "For kind cron: 5 fields, local time, e.g. \"0 8 * * 1-5\""
+     },
+     "enabled": {
+      "type": "boolean"
+     },
+     "role": {
+      "type": "string",
+      "description": "Claude Code role (.claude/agents/<role>.md) the run uses as --agent (optional)"
+     },
+     "model": {
+      "type": "string",
+      "description": "Model alias or name (optional)"
+     },
+     "effort": {
+      "type": "string",
+      "enum": [
+       "",
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "description": "How hard its runs think, given as --effort; \"\" for the effort of the user's Claude Code settings, else the model's own (the default)"
+     },
+     "permissionMode": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "acceptEdits",
+       "manual",
+       "plan"
+      ]
+     },
+     "remote": {
+      "type": "boolean",
+      "description": "Remote Control on for each run (default true)"
+     },
+     "account": {
+      "type": "string",
+      "description": "The Claude account its runs use: its name, email or id (list_accounts), \"main\" for the main one, or \"\" for the default account; refused when unknown or not signed in"
+     },
+     "browser": {
+      "type": "string",
+      "enum": [
+       "",
+       "shared",
+       "chrome"
+      ],
+      "description": "The browser of the user's accounts its runs use: \"chrome\" (their own Chrome), \"shared\", or \"\" for the setting's. Only the external program sets it, never a session."
+     },
+     "allowedTools": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Claude Code permission rules its runs use without asking, e.g. \"Bash(git push *)\". Only the external program sets them, never a session."
+     },
+     "launchChoices": {
+      "type": "boolean",
+      "description": "For a trigger that starts a pipeline: a webhook call may pick the model, effort and account of some of its agents, with a members list in its JSON body ({\"members\": [{\"name\": \"Developer\", \"model\": \"sonnet\", \"effort\": \"xhigh\", \"account\": \"main\"}]}). Off by default. Only the external program sets it, never a session."
+     },
+     "team": {
+      "type": "string",
+      "description": "Id of a pipeline (list_pipelines) its runs start instead of a session; its prompt becomes the pipeline's task, and cwd, model and the session settings are not used. Empty: a session."
+     },
+     "mayStart": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Ids of the other triggers its runs may start with run_trigger, e.g. a coordinator's workers; an id that is not another trigger's is dropped. Only the external program sets them, never a session."
+     },
+     "messengers": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Bots told what its runs wait for and the files they send, by name or @username (the user's bots, Connections page in Atrium); [] for none"
+     },
+     "notifyDone": {
+      "type": "boolean",
+      "description": "Its bots are also told when a run finishes (default true)"
+     },
+     "maxCost": {
+      "type": "number",
+      "description": "A run is stopped once it has spent this many dollars, estimated at list prices (0: no cap, the default)"
+     },
+     "maxMinutes": {
+      "type": "number",
+      "description": "A run is stopped after this many minutes (0: no cap, the default)"
+     },
+     "once": {
+      "type": "boolean",
+      "description": "Turns itself off once a run of it starts: a one-off task at a set time, e.g. cron \"0 10 20 12 *\" (default false)"
+     },
+     "spawned": {
+      "type": "string",
+      "enum": [
+       "close",
+       "hide",
+       "keep"
+      ],
+      "description": "What becomes of the sessions its runs or agents start with create_session: \"close\" (default) puts them to rest once a turn ends with nothing left for the user, freeing their place (a message wakes them); \"hide\" does the same and keeps them out of the list unless they ask something; \"keep\" leaves them as any session. Only the external program sets it, never a session"
+     },
+     "restrict": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What its runs start without, for a lighter start. Each key only turns something off; the keys left out stay as they were.",
+      "properties": {
+       "plugins": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Plugins turned off, as \"name@marketplace\"; \"*\" for every plugin turned on in the user's ~/.claude/settings.json"
+       },
+       "mcpServers": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "MCP servers turned off, by name; never open-space nor the browser servers Atrium adds"
+       },
+       "claudeMd": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "CLAUDE.md files not loaded at start: absolute paths or globs, e.g. \"/path/to/repo/CLAUDE.md\", \"/path/to/notes/**\", \"**/legacy/CLAUDE.md\". From a session: project files by absolute path only, never the user's ~/.claude ones nor a glob"
+       },
+       "skills": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. \"deploy\", \"anthropic-skills:pdf\". A plugin's skills go with its plugin (plugins). Leave \"workflow-authoring\" on: off, Claude Code puts its reference in the Workflow tool, a heavier start"
+       },
+       "autoMemoryOff": {
+        "type": "boolean",
+        "description": "true: auto memory off"
+       }
+      }
+     },
+     "provider": {
+      "type": "string",
+      "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
+     },
+     "atOnce": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "Webhook triggers only: how many of its runs work at once, 1 to 20 (default 3); the next calls wait in order, and runs never take the places kept for the sessions the user opens. Lowering it stops no run. Never from an automaton's run or a pipeline."
+     }
+    },
+    "required": [
+     "name",
+     "prompt",
+     "kind"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "update_trigger",
+   "description": "Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger's history, restorable from the Automatons panel. Before changing a prompt, restrict or another value made of parts, read the whole trigger first (list_triggers with ids). From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider, a script) stay theirs. Never from an automaton's run. A trigger's script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it whole. Answers the id, the name and what changed, long values by their length (the external program: the whole).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "description": "Short name shown in Atrium"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "Absolute project folder, inside the folders Atrium allows (default: the calling session's folder)"
+     },
+     "prompt": {
+      "type": "string",
+      "description": "First message of each run"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "cron",
+       "webhook"
+      ]
+     },
+     "cron": {
+      "type": "string",
+      "description": "For kind cron: 5 fields, local time, e.g. \"0 8 * * 1-5\""
+     },
+     "enabled": {
+      "type": "boolean"
+     },
+     "role": {
+      "type": "string",
+      "description": "Claude Code role (.claude/agents/<role>.md) the run uses as --agent (optional)"
+     },
+     "model": {
+      "type": "string",
+      "description": "Model alias or name (optional)"
+     },
+     "effort": {
+      "type": "string",
+      "enum": [
+       "",
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "description": "How hard its runs think, given as --effort; \"\" for the effort of the user's Claude Code settings, else the model's own (the default)"
+     },
+     "permissionMode": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "acceptEdits",
+       "manual",
+       "plan"
+      ]
+     },
+     "remote": {
+      "type": "boolean",
+      "description": "Remote Control on for each run (default true)"
+     },
+     "account": {
+      "type": "string",
+      "description": "The Claude account its runs use: its name, email or id (list_accounts), \"main\" for the main one, or \"\" for the default account; refused when unknown or not signed in"
+     },
+     "browser": {
+      "type": "string",
+      "enum": [
+       "",
+       "shared",
+       "chrome"
+      ],
+      "description": "The browser of the user's accounts its runs use: \"chrome\" (their own Chrome), \"shared\", or \"\" for the setting's. Only the external program sets it, never a session."
+     },
+     "allowedTools": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Claude Code permission rules its runs use without asking, e.g. \"Bash(git push *)\". Only the external program sets them, never a session."
+     },
+     "launchChoices": {
+      "type": "boolean",
+      "description": "For a trigger that starts a pipeline: a webhook call may pick the model, effort and account of some of its agents, with a members list in its JSON body ({\"members\": [{\"name\": \"Developer\", \"model\": \"sonnet\", \"effort\": \"xhigh\", \"account\": \"main\"}]}). Off by default. Only the external program sets it, never a session."
+     },
+     "team": {
+      "type": "string",
+      "description": "Id of a pipeline (list_pipelines) its runs start instead of a session; its prompt becomes the pipeline's task, and cwd, model and the session settings are not used. Empty: a session."
+     },
+     "mayStart": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Ids of the other triggers its runs may start with run_trigger, e.g. a coordinator's workers; an id that is not another trigger's is dropped. Only the external program sets them, never a session."
+     },
+     "messengers": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Bots told what its runs wait for and the files they send, by name or @username (the user's bots, Connections page in Atrium); [] for none"
+     },
+     "notifyDone": {
+      "type": "boolean",
+      "description": "Its bots are also told when a run finishes (default true)"
+     },
+     "maxCost": {
+      "type": "number",
+      "description": "A run is stopped once it has spent this many dollars, estimated at list prices (0: no cap, the default)"
+     },
+     "maxMinutes": {
+      "type": "number",
+      "description": "A run is stopped after this many minutes (0: no cap, the default)"
+     },
+     "once": {
+      "type": "boolean",
+      "description": "Turns itself off once a run of it starts: a one-off task at a set time, e.g. cron \"0 10 20 12 *\" (default false)"
+     },
+     "spawned": {
+      "type": "string",
+      "enum": [
+       "close",
+       "hide",
+       "keep"
+      ],
+      "description": "What becomes of the sessions its runs or agents start with create_session: \"close\" (default) puts them to rest once a turn ends with nothing left for the user, freeing their place (a message wakes them); \"hide\" does the same and keeps them out of the list unless they ask something; \"keep\" leaves them as any session. Only the external program sets it, never a session"
+     },
+     "restrict": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What its runs start without, for a lighter start. Each key only turns something off; the keys left out stay as they were.",
+      "properties": {
+       "plugins": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Plugins turned off, as \"name@marketplace\"; \"*\" for every plugin turned on in the user's ~/.claude/settings.json"
+       },
+       "mcpServers": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "MCP servers turned off, by name; never open-space nor the browser servers Atrium adds"
+       },
+       "claudeMd": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "CLAUDE.md files not loaded at start: absolute paths or globs, e.g. \"/path/to/repo/CLAUDE.md\", \"/path/to/notes/**\", \"**/legacy/CLAUDE.md\". From a session: project files by absolute path only, never the user's ~/.claude ones nor a glob"
+       },
+       "skills": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. \"deploy\", \"anthropic-skills:pdf\". A plugin's skills go with its plugin (plugins). Leave \"workflow-authoring\" on: off, Claude Code puts its reference in the Workflow tool, a heavier start"
+       },
+       "autoMemoryOff": {
+        "type": "boolean",
+        "description": "true: auto memory off"
+       }
+      }
+     },
+     "provider": {
+      "type": "string",
+      "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
+     },
+     "atOnce": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "Webhook triggers only: how many of its runs work at once, 1 to 20 (default 3); the next calls wait in order, and runs never take the places kept for the sessions the user opens. Lowering it stops no run. Never from an automaton's run or a pipeline."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "delete_trigger",
+   "description": "Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton's run, only its own trigger (a one-off task done).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "run_trigger",
+   "description": "Starts a trigger's run now (a new session); never a trigger turned off. A run: only one its trigger lists in mayStart. needsApproval: see with_approval. A webhook trigger with atOnce runs at work queues it; a cron one still at work skips it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string",
+      "description": "Model alias or name for this run only (optional; the trigger's otherwise)"
+     },
+     "effort": {
+      "type": "string",
+      "enum": [
+       "",
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "description": "Effort for this run only (optional; the trigger's otherwise)"
+     },
+     "provider": {
+      "type": "string",
+      "description": "Agent for this run only (\"claude\": Claude Code). Only the external program sets it, never a session"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "create_session",
+   "description": "Starts a new Atrium session in a project folder with a first message. Tell the user the answer's `notes`: what differs from what was asked. From a session, its permission mode never goes above the caller's own (plan, manual, acceptEdits, auto).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "cwd": {
+      "type": "string",
+      "description": "Absolute project folder, inside the folders Atrium allows (default: the calling session's folder)"
+     },
+     "prompt": {
+      "type": "string",
+      "description": "First message"
+     },
+     "name": {
+      "type": "string",
+      "description": "Crew member or name (optional)"
+     },
+     "model": {
+      "type": "string",
+      "description": "Model alias or name (list_accounts); the default when left out or not offered"
+     },
+     "permissionMode": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "acceptEdits",
+       "manual",
+       "plan"
+      ]
+     },
+     "role": {
+      "type": "string",
+      "description": "Claude Code role (.claude/agents/<role>.md) the run uses as --agent (optional)"
+     },
+     "remote": {
+      "type": "boolean",
+      "description": "Remote Control on, to follow and answer it from the Claude app (default false)"
+     },
+     "account": {
+      "type": "string",
+      "description": "The Claude account it runs on: its name, email or id (list_accounts); the default account when left out"
+     },
+     "section": {
+      "type": "string",
+      "description": "One of the user's sections of the session list, by name like move_to_section (never made here); the new session is filed in it"
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Tags put on it, one or two words each (5 at most)"
+     },
+     "effort": {
+      "type": "string",
+      "enum": [
+       "",
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "description": "How hard its runs think, given as --effort; \"\" for the effort of the user's Claude Code settings, else the model's own (the default)"
+     },
+     "isolate": {
+      "type": "boolean",
+      "description": "true: on a branch of its own, in a worktree of the folder's repository"
+     },
+     "resumeId": {
+      "type": "string",
+      "description": "A Claude Code conversation of the folder to go on with, instead of a new one"
+     },
+     "provider": {
+      "type": "string",
+      "description": "The agent it runs on, by id or name: claude (default), codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts. One not ready (list_accounts) is refused. Not from a run, pipeline or chat"
+     }
+    },
+    "required": [
+     "prompt"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_accounts",
+   "description": "Lists the Claude accounts Atrium sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage. Then the other agents for create_session (kind \"agent\"): ready or why not, models.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "switch_account",
+   "description": "Moves a session to another Claude account: its process restarts on it at its next message, the conversation goes on. A session: itself or one it started.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string",
+      "description": "The session; from a session, your own when left out"
+     },
+     "account": {
+      "type": "string",
+      "description": "Its name, email or id (list_accounts)"
+     }
+    },
+    "required": [
+     "account"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_roles",
+   "description": "Lists the Claude Code roles (.claude/agents) a session of a folder can use.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "cwd": {
+      "type": "string",
+      "description": "Absolute project folder, inside the folders Atrium allows (default: the calling session's folder)"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_agents",
+   "description": "Lists the agents of the Atrium library, the ones the pipelines (create_pipeline) use: id, name, role, model and skills; the built-in ones first.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "create_agent",
+   "description": "Adds an agent to the Atrium library (like Agents > New agent), for the pipelines to use: a short name, their role, how they work (a system prompt), their model and skills. Gives back its id.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "role": {
+      "type": "string",
+      "description": "Their job in a pipeline, e.g. Designer"
+     },
+     "prompt": {
+      "type": "string",
+      "description": "How they work: their rules and habits, written to them"
+     },
+     "model": {
+      "type": "string"
+     },
+     "skills": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Skills or commands they use, e.g. kit:design"
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_sessions",
+   "description": "Lists the Atrium sessions, one short row each: state (work, perm = waits for an answer, wait = turn done) and the kinds they wait for; `address`, when given, replaces `name` in SendMessage \"to\". To read one (what it said last, what it waits for and its requestId), call it with ids: [\"its name\"]. Poll it to relay permissions.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Ids or exact names, any case: those, whole"
+     },
+     "name": {
+      "type": "string",
+      "description": "Part of the name"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "That absolute folder or below"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "starting",
+       "work",
+       "perm",
+       "wait",
+       "done",
+       "error"
+      ]
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "send_message",
+   "description": "Sends a message to a session (it waits for the end of a turn under way, and wakes a session at rest). From outside a session, as if typed in Atrium. From a session, it says it comes from you and how to answer you: use it for a session on another agent than Claude, or when you are one (between two sessions of Claude Code, SendMessage does it); never to one in a freer permission mode than yours, unless you started it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sessionId",
+     "text"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "rest_session",
+   "description": "Puts a session to rest (like Rest in Atrium): its process and browser stop, freeing its place; a turn under way is cut short. Its conversation stays, and its next message wakes it up. From a session, only one it started with create_session, once done with your task.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sessionId"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "rename_session",
+   "description": "Renames a session or a pipeline run in Atrium: a short name for what it works on, e.g. a ticket's key. From a session, sessionId left out renames your own; another one only when the user asks for it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "sessionId": {
+      "type": "string",
+      "description": "The session (list_sessions); left out, your own"
+     },
+     "runId": {
+      "type": "string",
+      "description": "A pipeline run (list_section), instead of a session"
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "tag_session",
+   "description": "Puts a tag on your own session in Atrium, as the user does by hand: one or two words naming what it is about, e.g. \"lyrics\" for a ticket on a lyrics option. Added to its tags (5 at most, 24 characters each), or taken off with remove: true; the answer lists them. sessionId tags another session instead: from a session only one it started with create_session, always given from outside a session. dismissSuggested: true drops the tag Atrium suggests for the session, without adding one.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "tag": {
+      "type": "string"
+     },
+     "remove": {
+      "type": "boolean",
+      "description": "Takes this tag off instead (default false)"
+     },
+     "sessionId": {
+      "type": "string",
+      "description": "The session to tag (list_sessions); from a session, your own when left out"
+     },
+     "dismissSuggested": {
+      "type": "boolean",
+      "description": "true: dismisses the suggested tag; no tag needed"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "rename_tag",
+   "description": "Renames a tag everywhere, as the tag menu does: on every session and pipeline run, in the user's saved tags and in the sections filed by tag. Case and accents aside, a tag already there merges.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "from",
+     "to"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "tune_session",
+   "description": "Changes the model, the effort or the permission mode of a session, as the picker of its composer does: at once if it runs, else from its next start. From a session, only one it started with create_session, and its permission mode only goes down (plan, manual, acceptEdits, auto).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     },
+     "effort": {
+      "type": "string",
+      "enum": [
+       "",
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "description": "\"\" for the default"
+     },
+     "permissionMode": {
+      "type": "string",
+      "enum": [
+       "plan",
+       "manual",
+       "acceptEdits",
+       "auto"
+      ]
+     }
+    },
+    "required": [
+     "sessionId"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "duplicate_session",
+   "description": "Makes a copy of a session's conversation in a new session, as Duplicate in Atrium (it needs a conversation to copy). From a session, only one it started with create_session. Gives the new session's id.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sessionId"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "session_messages",
+   "description": "Lists what the user asked in a session's conversation, oldest first: seq (what `before` takes in fork_session and rewind_session), when, and the start of the text. From a session: your own (sessionId left out) or one you started with create_session.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "fork_session",
+   "description": "Makes a new session that goes on from a session's conversation as it was before one of its messages, as Fork in Atrium; the original and the files stay as they are. From a session: your own (sessionId left out) or one you started with create_session. Gives the new session's id; it waits for a message, or starts on `prompt`.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "before": {
+      "type": "integer",
+      "description": "The seq of the message to go back before (session_messages); left out, the conversation as it is now"
+     },
+     "prompt": {
+      "type": "string",
+      "description": "First message of the new session"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "rewind_session",
+   "description": "Takes a session back before one of its messages, as Rewind in Atrium. files: true also brings its files back to what they were then (a git repository no other session worked in since). preview: true changes nothing and says what would go. undo: true takes the last rewind back, until its next message. The session must not be at work. From a session, only one it started with create_session.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "before": {
+      "type": "integer",
+      "description": "The seq of the message to go back before (session_messages)"
+     },
+     "files": {
+      "type": "boolean",
+      "description": "Its files too (default false)"
+     },
+     "preview": {
+      "type": "boolean"
+     },
+     "undo": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "sessionId"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "retry_session",
+   "description": "Asks a session's last message again, as Retry in Atrium, with another model if given: the answer before stays as another version, and the files go back to before it when they can. The session must not be at work. From a session, only one it started with create_session.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sessionId"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "mark_unread",
+   "description": "Marks a session as unread in Atrium's list, as its right click does, for the user to come back to it. From a session, sessionId left out marks your own.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_machines",
+   "description": "Lists the other computers linked to Atrium (Settings > Devices): id, name, whether they are online, and their sessions.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "start_on_machine",
+   "description": "Starts a session on another computer linked to Atrium (list_machines), with a first message: it goes on there when this one sleeps, and shows in the user's list. Only when the user asked for that computer. From a session, its permission mode never goes above your own.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "machine": {
+      "type": "string",
+      "description": "Its name or id"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "Absolute project folder on that computer, inside the folders its Atrium allows"
+     },
+     "prompt": {
+      "type": "string",
+      "description": "First message"
+     },
+     "name": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     },
+     "effort": {
+      "type": "string",
+      "enum": [
+       "",
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ]
+     },
+     "permissionMode": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "acceptEdits",
+       "manual",
+       "plan"
+      ]
+     },
+     "isolate": {
+      "type": "boolean",
+      "description": "true: on a branch of its own, in a worktree"
+     }
+    },
+    "required": [
+     "machine",
+     "cwd",
+     "prompt"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": true
+   }
+  },
+  {
+   "name": "pin_session",
+   "description": "Pins a session or a pipeline run at the top of the session list, or unpins it. From a session, sessionId left out pins your own.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pinned": {
+      "type": "boolean"
+     },
+     "sessionId": {
+      "type": "string",
+      "description": "The session (list_sessions); left out, your own"
+     },
+     "runId": {
+      "type": "string",
+      "description": "A pipeline run (list_section), instead of a session"
+     }
+    },
+    "required": [
+     "pinned"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "manage_section",
+   "description": "Renames, moves or deletes one of the user's own sections of the session list, as the right click on its title does, matched by name like move_to_section (never made here: move_to_section makes them). delete sends its sessions back to \"To sort\". Only when the user asked for it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "section": {
+      "type": "string",
+      "description": "The section's name"
+     },
+     "rename": {
+      "type": "string",
+      "description": "Its new name"
+     },
+     "move": {
+      "type": "string",
+      "enum": [
+       "up",
+       "down"
+      ],
+      "description": "One place up or down the list"
+     },
+     "delete": {
+      "type": "boolean",
+      "description": "true: deletes the section; its sessions stay, unfiled"
+     }
+    },
+    "required": [
+     "section"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "move_to_section",
+   "description": "Moves a session into one of the user's own sections of Atrium's session list (\"My sections\" grouping), e.g. \"move it to À MEP\". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section \"\" sends it back to \"To sort\". From a session, sessionId left out moves your own. A pipeline run moves as one: a session of a run, or its runId, moves the whole run. With the user's \"file by tag\" setting on, a section also takes the sessions tagged with its name, and the tag wins: the answer says heldByTag when a tag keeps the session elsewhere.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "section": {
+      "type": "string",
+      "description": "The section's name, as the user's list has it; \"\" for To sort"
+     },
+     "create": {
+      "type": "boolean",
+      "description": "Make the section when none has that name: only when the user asked for a new section"
+     },
+     "sessionId": {
+      "type": "string",
+      "description": "The session to move (list_sessions, list_section); left out, your own"
+     },
+     "runId": {
+      "type": "string",
+      "description": "A pipeline run to move (list_section), instead of a session"
+     }
+    },
+    "required": [
+     "section"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_section",
+   "description": "Lists what is placed in one of the user's own sections of Atrium's session list (\"My sections\" grouping), matched by name like move_to_section; \"\" for To sort. Each entry: id, kind (session or run: a pipeline run, placed as one), name, state, and its task (a run's task, a session's tags and branch). Give an id back to move_to_section (sessionId or runId).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "section": {
+      "type": "string",
+      "description": "The section's name, as the user's list has it; \"\" for To sort"
+     }
+    },
+    "required": [
+     "section"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "set_pending",
+   "description": "Sets what only the user can still settle for your task, replacing the previous list: a key or an access to give, a step to do by hand, a decision to make. Not the state of git (Atrium reads it itself), not what you could do next, not suggestions: when in doubt, leave it out. Call it with an empty list once all is settled. One short line per item.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "One short line per item, at most 8"
+     }
+    },
+    "required": [
+     "items"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "switch_browser",
+   "description": "Switches the browser of the user's accounts your session uses: \"chrome\" (the user's own Chrome, through Claude in Chrome, the default) or \"shared\" (Atrium's shared browser). Only when the user asked for it in this conversation or in your task, never on your own. The user confirms it in Atrium, Telegram or the Claude app; once it is done, end your turn: Atrium relaunches your session with that browser and tells you to go on.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "browser": {
+      "type": "string",
+      "enum": [
+       "shared",
+       "chrome"
+      ]
+     },
+     "reason": {
+      "type": "string",
+      "description": "What the user asked for, in a few words (shown to them with the confirmation)"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "keep_signed_in",
+   "description": "Keeps the user signed in to a site in the shared browser: its cookies and those of its subdomains stay there for every session, and no session can change them. Only when the user asked for it (« garde ça connecté », « keep me signed in »), never on your own. The user confirms it in Atrium, Telegram or the Claude app.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "site": {
+      "type": "string",
+      "description": "The site's host name, such as example.com (an address is cut down to it)"
+     },
+     "reason": {
+      "type": "string",
+      "description": "What the user asked for, in a few words (shown to them with the confirmation)"
+     }
+    },
+    "required": [
+     "site"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "use_mac_apps",
+   "description": "Asks the user to turn on the Mac's apps for your session: you can then open their real apps (Notes, Slack, Figma), look, click and type. Call it when the user asks for it, or when what they asked can only be done in an app of the Mac: do not tell them to turn it on themselves. They confirm it in Atrium, at the Mac; then end your turn: Atrium relaunches your session with those tools and tells you to go on. Each app is still asked for.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "reason": {
+      "type": "string",
+      "description": "What it is for, in a few words (shown to them with the confirmation)"
+     }
+    },
+    "required": [
+     "reason"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "connect_tool",
+   "description": "Asks the user to connect a tool of Atrium's Tools page you do not have: sentry, vercel, supabase, cloudflare, gitlab, linear, atlassian, notion, airtable, posthog, stripe. Call it when what they asked needs it, or when they ask for it. They confirm, then sign in themselves in their browser: never ask them for a key. Then end your turn: once they are signed in, Atrium relaunches your session with the tool and tells you to go on.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "tool": {
+      "type": "string",
+      "enum": [
+       "sentry",
+       "vercel",
+       "supabase",
+       "cloudflare",
+       "gitlab",
+       "linear",
+       "atlassian",
+       "notion",
+       "airtable",
+       "posthog",
+       "stripe"
+      ]
+     },
+     "reason": {
+      "type": "string",
+      "description": "What it is for, in a few words (shown to them with the confirmation)"
+     }
+    },
+    "required": [
+     "tool"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": true
+   }
+  },
+  {
+   "name": "with_approval",
+   "description": "Runs run_trigger, launch_pipeline or create_trigger once the user says yes, for a trigger or a pipeline with rights the user gave it or a freer permission mode than your session's (needsApproval in list_triggers and list_pipelines). The user sees its name and the arguments, and answers in Atrium, Telegram or the Claude app.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "tool": {
+      "type": "string",
+      "enum": [
+       "run_trigger",
+       "launch_pipeline",
+       "create_trigger"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "description": "The exact name of the trigger (run_trigger) or pipeline (launch_pipeline, create_trigger) the arguments are for"
+     },
+     "arguments": {
+      "type": "object",
+      "description": "The arguments of that tool"
+     }
+    },
+    "required": [
+     "tool",
+     "name",
+     "arguments"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "show_result",
+   "description": "Shows the user a result card in the thread, once a change is finished: what can be seen (items) and what proves it (checks). A screen: screenshots, videos or HTML pages side by side (before and after; options to choose from, labels \"1 · Name\"; a mockup and the result, labels \"Mockup\", \"Result\"). No screen (server, API, database, script, bug): checks alone, no items. Once, right before your final answer; the same title again replaces the card. Not for a question, an intermediate step, or a tiny change (a renaming, a comment, a config value): a sentence is enough. Frame the captures on the part that changes, large enough to read in a thumbnail. Real captures only, never a drawing of what it should look like, except for a mockup they asked for.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "description": "What it shows, in a few words (\"Export button\")"
+     },
+     "items": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "What can be seen, in reading order; leave out when there is no screen",
+      "items": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Absolute path of a picture, a video or an HTML page"
+        },
+        "label": {
+         "type": "string",
+         "description": "A word or two (\"Before\", \"After\", \"Phone\")"
+        }
+       },
+       "required": [
+        "path",
+        "label"
+       ]
+      }
+     },
+     "checks": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+       "type": "object",
+       "properties": {
+        "command": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string",
+         "description": "What it checks, in a few plain words (\"Tests\", \"GET /vat answers\")"
+        }
+       },
+       "required": [
+        "command",
+        "label"
+       ]
+      },
+      "description": "Commands you already ran that prove it, exactly as you ran them, alone or chained with &&, without a pipe that hides their exit code (\"npm test\", a curl of the route, a dry run of the job). Atrium shows how each really ended and what it wrote, and that it failed before when it did"
+     }
+    },
+    "required": [
+     "title"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "finish_run",
+   "description": "For an automaton's run only: says your task is done and nothing waits for the user; your session closes at the end of this turn (its conversation stays in Resume).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "quiet": {
+      "type": "boolean",
+      "description": "Nothing for the user: the bots are not told this run finished (the files you sent and an error still are). Default false"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "link_pull_request",
+   "description": "Links a pull request to your session in Atrium, which shows it with its checks and reviews. Call it for every pull request you create or push to (GitHub through gh, Gitea / Forgejo through gt). Give `url`, or `number` alone for one of the origin repository of your folder. Watched (the default), Atrium reads it every minute and writes to you only when its checks fail or changes are requested (passing checks, an approval or a merge only update what it shows): wait for that by ending your turn, never in a loop (an automaton run that waits on it does not call finish_run yet).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "The address of the pull request, e.g. https://github.com/OWNER/REPO/pull/12 or https://gitea.example.com/OWNER/REPO/pulls/12"
+     },
+     "number": {
+      "type": "integer",
+      "description": "Its number, instead of url"
+     },
+     "watch": {
+      "type": "boolean",
+      "description": "Default true"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": true
+   }
+  },
+  {
+   "name": "watch_pull_request",
+   "description": "Watches a pull request (linking it to your session if needed): when you are told to wait for its checks or a review. Atrium writes to you when its checks fail or changes are requested; end your turn meanwhile.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "The address of the pull request, e.g. https://github.com/OWNER/REPO/pull/12 or https://gitea.example.com/OWNER/REPO/pulls/12"
+     }
+    },
+    "required": [
+     "url"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": true
+   }
+  },
+  {
+   "name": "unwatch_pull_request",
+   "description": "Stops watching a pull request linked to your session: Atrium no longer writes to you about it, and still shows it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "The address of the pull request, e.g. https://github.com/OWNER/REPO/pull/12 or https://gitea.example.com/OWNER/REPO/pulls/12"
+     }
+    },
+    "required": [
+     "url"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "pull_request_points",
+   "description": "Only when a message of Atrium asks for it: says what you think of the points of a pull request it gave you (comments, checks, conflict), which Atrium then shows to the user. Nothing is sent to GitHub.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "The address of the pull request, e.g. https://github.com/OWNER/REPO/pull/12 or https://gitea.example.com/OWNER/REPO/pulls/12"
+     },
+     "points": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "id",
+        "verdict"
+       ],
+       "properties": {
+        "id": {
+         "type": "string",
+         "description": "The id in brackets above the point"
+        },
+        "verdict": {
+         "type": "string",
+         "enum": [
+          "fix",
+          "leave",
+          "ask"
+         ]
+        },
+        "title": {
+         "type": "string",
+         "description": "The point in one short sentence"
+        },
+        "reason": {
+         "type": "string",
+         "description": "Your view, one sentence"
+        },
+        "reply": {
+         "type": "string",
+         "description": "The answer to give in its thread"
+        },
+        "options": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "For ask: 2 to 4 short answers"
+        }
+       }
+      }
+     }
+    },
+    "required": [
+     "url",
+     "points"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "review_points",
+   "description": "Only when a message of Atrium asks for a review: gives what it found, which Atrium shows to the user, who sends it or not. Nothing is sent to GitHub.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "The pull request reviewed; left out for your own changes"
+     },
+     "points": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "text"
+       ],
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "From the root of the repository"
+        },
+        "line": {
+         "type": "integer",
+         "description": "In the new version"
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    },
+    "required": [
+     "points"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "send_file",
+   "description": "Sends a file to the user's chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Atrium allows or a file a session sent. For a one-off \"send me this on Telegram\"; never make a trigger for it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string"
+     },
+     "caption": {
+      "type": "string"
+     },
+     "bot": {
+      "type": "string",
+      "description": "From a session: the bot, by name or @username (the user's bots, Connections page in Atrium); optional when there is only one; with several and none given by the user, ask them which"
+     }
+    },
+    "required": [
+     "path"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "notify",
+   "description": "Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. From a session, their reply to it comes back to you as a message; from the external program it does not, the text is plain. Not for what Atrium already tells them (your permissions, the end of your turn).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string"
+     },
+     "bot": {
+      "type": "string",
+      "description": "The bot, by name or @username; optional when there is only one"
+     }
+    },
+    "required": [
+     "text"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "delegate",
+   "description": "Hands a code review or a task to an external agent, another AI agent run in your folder in the background. Only when the user asks for it. review: reads the changes of scope (the uncommitted ones by default) and reports, changes nothing. task: changes the files of your folder, one task at a time; check its work before you build on it. Up to 3 external agents at once. Its report comes to you as a message once it is done: end your turn rather than wait in a loop. External agents available: OpenCode (opencode).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "worker": {
+      "type": "string",
+      "description": "The id of one of the external agents available, given above"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "review",
+       "task"
+      ]
+     },
+     "task": {
+      "type": "string",
+      "description": "What to do or what to look at, in full: the external agent knows nothing of your conversation"
+     },
+     "model": {
+      "type": "string",
+      "description": "The external agent's model (optional; default: the one of the settings, else its own)"
+     },
+     "scope": {
+      "type": "object",
+      "description": "For a review: { \"uncommitted\": true } (the default), { \"base\": \"<branch>\" } (the changes since it) or { \"commit\": \"<sha>\" }",
+      "properties": {
+       "uncommitted": {
+        "type": "boolean"
+       },
+       "base": {
+        "type": "string"
+       },
+       "commit": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "required": [
+     "worker",
+     "kind",
+     "task"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "generate_image",
+   "description": "Generates an image from a description and shows it in the thread, drawn by an external agent: for when the user asks for a picture (an illustration, a logo, a photo, a bitmap mockup). It returns at once; the report, with the path of the image, comes as a message when it is ready. Nothing is written in the folder. It makes no video, SVG, HTML or chart.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "prompt": {
+      "type": "string",
+      "description": "The image in full (subject, style, framing, size or ratio, text in it): the external agent knows nothing of your conversation"
+     },
+     "model": {
+      "type": "string",
+      "description": "The external agent's model (optional; default: the one of the settings, else its own)"
+     }
+    },
+    "required": [
+     "prompt"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_workers",
+   "description": "Lists the external agents of your session still at work: id, name, agent, review or task, since when.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "stop_worker",
+   "description": "Stops one of your session's external agents (list_workers); its report then never comes.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_pipelines",
+   "description": "Lists the Atrium pipelines: a lead and agents prepared ahead, launched together on one task. Each agent starts at launch, after the agents it waits for (all or any), on a KO of another (afterKo), and after its wait (the user's go, a pull request event, a delay, the lead). One short row each. To read one (lead, agents, their prompts and waits), call it with ids: [\"its name\"].",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Ids or exact names, any case: those, whole"
+     },
+     "name": {
+      "type": "string",
+      "description": "Part of the name"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "That absolute folder or below"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "pipeline_run",
+   "description": "Acts on a pipeline run (list_section gives their ids): stop ends it and puts its sessions to rest, halt pauses it (the sessions at work are cut), continue resumes a halted one, reopen reopens an ended one. name renames the run, alone or with an action. Never from a pipeline's own agents.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "runId": {
+      "type": "string"
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "stop",
+       "halt",
+       "continue",
+       "reopen"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "description": "The run's new name"
+     }
+    },
+    "required": [
+     "runId"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "create_pipeline",
+   "description": "Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline). From a session, it and its agents never get a freer permission mode than the session's own. Script steps (a command Atrium runs itself) are written and changed only in Atrium: give one back by its name as list_pipelines shows it whole, or leave it out when no step waits for it. Answers the id, name, folder, mode and agents' names (the external program: the whole).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "Short pipeline name"
+     },
+     "note": {
+      "type": "string",
+      "description": "A few words under the name (\"kit\", \"back, front, QA\")"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "Absolute project folder, inside the folders Atrium allows (default: the calling session's folder)"
+     },
+     "permissionMode": {
+      "type": "string",
+      "enum": [
+       "manual",
+       "acceptEdits",
+       "auto",
+       "plan"
+      ]
+     },
+     "lead": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "prompt": {
+        "type": "string",
+        "description": "The lead's role"
+       },
+       "model": {
+        "type": "string"
+       },
+       "effort": {
+        "type": "string",
+        "enum": [
+         "",
+         "low",
+         "medium",
+         "high",
+         "xhigh",
+         "max"
+        ]
+       }
+      },
+      "required": [
+       "name"
+      ]
+     },
+     "members": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "First name, unique in the pipeline"
+        },
+        "agent": {
+         "type": "string",
+         "description": "Id of an agent of the library (list_agents) this one is: their role, how they work, model and skills come with them. Name it like the agent, or otherwise for a second copy"
+        },
+        "job": {
+         "type": "string",
+         "description": "What they do, a word or two (\"Design\", \"Server\")"
+        },
+        "command": {
+         "type": "string",
+         "description": "Optional slash command or skill they start with, without the slash (\"kit:design\")"
+        },
+        "prompt": {
+         "type": "string",
+         "description": "What they do in this pipeline, in a few sentences"
+        },
+        "model": {
+         "type": "string",
+         "description": "Model alias or name (optional)"
+        },
+        "effort": {
+         "type": "string",
+         "enum": [
+          "",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+         ]
+        },
+        "after": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "First names of the agents they wait for; empty: starts at launch"
+        },
+        "afterYou": {
+         "type": "boolean",
+         "description": "Shortcut for wait {kind: \"you\"}: also waits for the user's go"
+        },
+        "wait": {
+         "type": "object",
+         "description": "What it waits for once the agents in after are done, before it starts. kind \"you\": the user's go (a button); \"pullRequest\": an event of the pull requests an agent linked (link_pull_request), with event (opened, checksPassed, approved, merged; a merge counts for all), from (that agent's first name) and repo (optional: repository names or OWNER/REPO, separated by commas, to pick its pull requests in those, e.g. \"web, api\"); \"delay\": minutes; \"lead\": the lead's start_pipeline_agent. label: a short name shown on the canvas (\"go MEP\")",
+         "properties": {
+          "kind": {
+           "type": "string",
+           "enum": [
+            "you",
+            "pullRequest",
+            "delay",
+            "lead"
+           ]
+          },
+          "event": {
+           "type": "string",
+           "enum": [
+            "opened",
+            "checksPassed",
+            "approved",
+            "merged"
+           ]
+          },
+          "from": {
+           "type": "string"
+          },
+          "all": {
+           "type": "boolean",
+           "description": "true: every pull request of that agent (in repo) must reach the event; default: the first one does"
+          },
+          "repo": {
+           "type": "string"
+          },
+          "minutes": {
+           "type": "number"
+          },
+          "label": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "kind"
+         ]
+        },
+        "afterKo": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "First names of the agents whose KO verdict starts it (its KO output): it starts when one ends KO, or is sent back to work with the reason when it is done already (a QA linked back to its Dev)"
+        },
+        "finish": {
+         "type": "string",
+         "enum": [
+          "turn",
+          "verdict"
+         ],
+         "description": "\"turn\" (default): done when its turn ends; \"verdict\": done only once it called pipeline_verdict, so it can end turns to wait (a watched pull request, a background task) without its part being done"
+        },
+        "limit": {
+         "type": "object",
+         "description": "How long it may work: past minutes, action \"notify\" tells the lead and the user, \"halt\" stops the pipeline",
+         "properties": {
+          "minutes": {
+           "type": "number"
+          },
+          "action": {
+           "type": "string",
+           "enum": [
+            "notify",
+            "halt"
+           ]
+          }
+         },
+         "required": [
+          "minutes"
+         ]
+        },
+        "afterAny": {
+         "type": "boolean",
+         "description": "With several in after: starts once any one of them is done, instead of all"
+        },
+        "onKo": {
+         "type": "string",
+         "enum": [
+          "halt",
+          "lead",
+          "continue"
+         ],
+         "description": "When its verdict is KO (pipeline_verdict): \"halt\" stops the pipeline and tells the user (default), \"lead\" holds those waiting for it until the lead decides, \"continue\" starts them anyway"
+        },
+        "role": {
+         "type": "string",
+         "description": "Claude Code role (.claude/agents/<role>.md) its session uses as --agent, as a trigger's (optional)"
+        },
+        "cwd": {
+         "type": "string",
+         "description": "Its own absolute project folder, e.g. one whose .claude/settings.json points to another provider; empty: the team's. A session does not change an existing agent's folder"
+        },
+        "allowedTools": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Claude Code permission rules its session uses without asking, e.g. \"Bash(git push *)\", as a trigger's. Only the external program sets them, never a session; left out, they are kept"
+        },
+        "restrict": {
+         "type": "object",
+         "additionalProperties": false,
+         "description": "What its session starts without, as a trigger's restrict",
+         "properties": {
+          "plugins": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Plugins turned off, as \"name@marketplace\"; \"*\" for every plugin turned on in the user's ~/.claude/settings.json"
+          },
+          "mcpServers": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "MCP servers turned off, by name; never open-space nor the browser servers Atrium adds"
+          },
+          "claudeMd": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "CLAUDE.md files not loaded at start: absolute paths or globs, e.g. \"/path/to/repo/CLAUDE.md\", \"/path/to/notes/**\", \"**/legacy/CLAUDE.md\". From a session: project files by absolute path only, never the user's ~/.claude ones nor a glob"
+          },
+          "skills": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. \"deploy\", \"anthropic-skills:pdf\". A plugin's skills go with its plugin (plugins). Leave \"workflow-authoring\" on: off, Claude Code puts its reference in the Workflow tool, a heavier start"
+          },
+          "autoMemoryOff": {
+           "type": "boolean",
+           "description": "true: auto memory off"
+          }
+         }
+        },
+        "account": {
+         "type": "string",
+         "description": "The account it runs on, whatever the run's: its name, email or id (list_accounts), \"main\" for the main one; empty: the run's"
+        },
+        "permissionMode": {
+         "type": "string",
+         "enum": [
+          "",
+          "manual",
+          "acceptEdits",
+          "auto",
+          "plan"
+         ],
+         "description": "Its own permission mode; empty: the pipeline's"
+        },
+        "fastMode": {
+         "type": "boolean",
+         "description": "Claude Code's fast mode for its session"
+        },
+        "ultracode": {
+         "type": "boolean",
+         "description": "Claude Code's ultracode for its session"
+        },
+        "provider": {
+         "type": "string",
+         "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
+        }
+       },
+       "required": [
+        "name"
+       ]
+      }
+     },
+     "account": {
+      "type": "string",
+      "description": "The Claude account its runs use by default, lead and agents alike: its name, email or id (list_accounts), \"main\" for the main one, \"\" for the default account"
+     },
+     "spawned": {
+      "type": "string",
+      "enum": [
+       "close",
+       "hide",
+       "keep"
+      ],
+      "description": "What becomes of the sessions its runs or agents start with create_session: \"close\" (default) puts them to rest once a turn ends with nothing left for the user, freeing their place (a message wakes them); \"hide\" does the same and keeps them out of the list unless they ask something; \"keep\" leaves them as any session. Only the external program sets it, never a session"
+     }
+    },
+    "required": [
+     "name",
+     "lead",
+     "members"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "update_pipeline",
+   "description": "Changes a pipeline; only the fields given change. members given replace them all: read the whole pipeline first (list_pipelines with ids) and give every one of them back. Script steps (a command Atrium runs itself) are written and changed only in Atrium: give one back by its name as list_pipelines shows it whole, or leave it out when no step waits for it. Answers the id, the name and what changed, long values by their length (the external program: the whole).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "description": "Short pipeline name"
+     },
+     "note": {
+      "type": "string",
+      "description": "A few words under the name (\"kit\", \"back, front, QA\")"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "Absolute project folder, inside the folders Atrium allows (default: the calling session's folder)"
+     },
+     "permissionMode": {
+      "type": "string",
+      "enum": [
+       "manual",
+       "acceptEdits",
+       "auto",
+       "plan"
+      ]
+     },
+     "lead": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "prompt": {
+        "type": "string",
+        "description": "The lead's role"
+       },
+       "model": {
+        "type": "string"
+       },
+       "effort": {
+        "type": "string",
+        "enum": [
+         "",
+         "low",
+         "medium",
+         "high",
+         "xhigh",
+         "max"
+        ]
+       }
+      },
+      "required": [
+       "name"
+      ]
+     },
+     "members": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "First name, unique in the pipeline"
+        },
+        "agent": {
+         "type": "string",
+         "description": "Id of an agent of the library (list_agents) this one is: their role, how they work, model and skills come with them. Name it like the agent, or otherwise for a second copy"
+        },
+        "job": {
+         "type": "string",
+         "description": "What they do, a word or two (\"Design\", \"Server\")"
+        },
+        "command": {
+         "type": "string",
+         "description": "Optional slash command or skill they start with, without the slash (\"kit:design\")"
+        },
+        "prompt": {
+         "type": "string",
+         "description": "What they do in this pipeline, in a few sentences"
+        },
+        "model": {
+         "type": "string",
+         "description": "Model alias or name (optional)"
+        },
+        "effort": {
+         "type": "string",
+         "enum": [
+          "",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+         ]
+        },
+        "after": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "First names of the agents they wait for; empty: starts at launch"
+        },
+        "afterYou": {
+         "type": "boolean",
+         "description": "Shortcut for wait {kind: \"you\"}: also waits for the user's go"
+        },
+        "wait": {
+         "type": "object",
+         "description": "What it waits for once the agents in after are done, before it starts. kind \"you\": the user's go (a button); \"pullRequest\": an event of the pull requests an agent linked (link_pull_request), with event (opened, checksPassed, approved, merged; a merge counts for all), from (that agent's first name) and repo (optional: repository names or OWNER/REPO, separated by commas, to pick its pull requests in those, e.g. \"web, api\"); \"delay\": minutes; \"lead\": the lead's start_pipeline_agent. label: a short name shown on the canvas (\"go MEP\")",
+         "properties": {
+          "kind": {
+           "type": "string",
+           "enum": [
+            "you",
+            "pullRequest",
+            "delay",
+            "lead"
+           ]
+          },
+          "event": {
+           "type": "string",
+           "enum": [
+            "opened",
+            "checksPassed",
+            "approved",
+            "merged"
+           ]
+          },
+          "from": {
+           "type": "string"
+          },
+          "all": {
+           "type": "boolean",
+           "description": "true: every pull request of that agent (in repo) must reach the event; default: the first one does"
+          },
+          "repo": {
+           "type": "string"
+          },
+          "minutes": {
+           "type": "number"
+          },
+          "label": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "kind"
+         ]
+        },
+        "afterKo": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "First names of the agents whose KO verdict starts it (its KO output): it starts when one ends KO, or is sent back to work with the reason when it is done already (a QA linked back to its Dev)"
+        },
+        "finish": {
+         "type": "string",
+         "enum": [
+          "turn",
+          "verdict"
+         ],
+         "description": "\"turn\" (default): done when its turn ends; \"verdict\": done only once it called pipeline_verdict, so it can end turns to wait (a watched pull request, a background task) without its part being done"
+        },
+        "limit": {
+         "type": "object",
+         "description": "How long it may work: past minutes, action \"notify\" tells the lead and the user, \"halt\" stops the pipeline",
+         "properties": {
+          "minutes": {
+           "type": "number"
+          },
+          "action": {
+           "type": "string",
+           "enum": [
+            "notify",
+            "halt"
+           ]
+          }
+         },
+         "required": [
+          "minutes"
+         ]
+        },
+        "afterAny": {
+         "type": "boolean",
+         "description": "With several in after: starts once any one of them is done, instead of all"
+        },
+        "onKo": {
+         "type": "string",
+         "enum": [
+          "halt",
+          "lead",
+          "continue"
+         ],
+         "description": "When its verdict is KO (pipeline_verdict): \"halt\" stops the pipeline and tells the user (default), \"lead\" holds those waiting for it until the lead decides, \"continue\" starts them anyway"
+        },
+        "role": {
+         "type": "string",
+         "description": "Claude Code role (.claude/agents/<role>.md) its session uses as --agent, as a trigger's (optional)"
+        },
+        "cwd": {
+         "type": "string",
+         "description": "Its own absolute project folder, e.g. one whose .claude/settings.json points to another provider; empty: the team's. A session does not change an existing agent's folder"
+        },
+        "allowedTools": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Claude Code permission rules its session uses without asking, e.g. \"Bash(git push *)\", as a trigger's. Only the external program sets them, never a session; left out, they are kept"
+        },
+        "restrict": {
+         "type": "object",
+         "additionalProperties": false,
+         "description": "What its session starts without, as a trigger's restrict",
+         "properties": {
+          "plugins": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Plugins turned off, as \"name@marketplace\"; \"*\" for every plugin turned on in the user's ~/.claude/settings.json"
+          },
+          "mcpServers": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "MCP servers turned off, by name; never open-space nor the browser servers Atrium adds"
+          },
+          "claudeMd": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "CLAUDE.md files not loaded at start: absolute paths or globs, e.g. \"/path/to/repo/CLAUDE.md\", \"/path/to/notes/**\", \"**/legacy/CLAUDE.md\". From a session: project files by absolute path only, never the user's ~/.claude ones nor a glob"
+          },
+          "skills": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. \"deploy\", \"anthropic-skills:pdf\". A plugin's skills go with its plugin (plugins). Leave \"workflow-authoring\" on: off, Claude Code puts its reference in the Workflow tool, a heavier start"
+          },
+          "autoMemoryOff": {
+           "type": "boolean",
+           "description": "true: auto memory off"
+          }
+         }
+        },
+        "account": {
+         "type": "string",
+         "description": "The account it runs on, whatever the run's: its name, email or id (list_accounts), \"main\" for the main one; empty: the run's"
+        },
+        "permissionMode": {
+         "type": "string",
+         "enum": [
+          "",
+          "manual",
+          "acceptEdits",
+          "auto",
+          "plan"
+         ],
+         "description": "Its own permission mode; empty: the pipeline's"
+        },
+        "fastMode": {
+         "type": "boolean",
+         "description": "Claude Code's fast mode for its session"
+        },
+        "ultracode": {
+         "type": "boolean",
+         "description": "Claude Code's ultracode for its session"
+        },
+        "provider": {
+         "type": "string",
+         "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
+        }
+       },
+       "required": [
+        "name"
+       ]
+      }
+     },
+     "account": {
+      "type": "string",
+      "description": "The Claude account its runs use by default, lead and agents alike: its name, email or id (list_accounts), \"main\" for the main one, \"\" for the default account"
+     },
+     "spawned": {
+      "type": "string",
+      "enum": [
+       "close",
+       "hide",
+       "keep"
+      ],
+      "description": "What becomes of the sessions its runs or agents start with create_session: \"close\" (default) puts them to rest once a turn ends with nothing left for the user, freeing their place (a message wakes them); \"hide\" does the same and keeps them out of the list unless they ask something; \"keep\" leaves them as any session. Only the external program sets it, never a session"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "launch_pipeline",
+   "description": "Launches a pipeline on a task now: its lead, then each agent at its time, on one Claude account unless a member picks its own. needsApproval: see with_approval.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "task": {
+      "type": "string",
+      "description": "What the pipeline works on"
+     },
+     "account": {
+      "type": "string",
+      "description": "The Claude account of this run: its name, email or id (list_accounts), \"main\" for the main one; the pipeline's own when left out"
+     },
+     "members": {
+      "type": "array",
+      "description": "This run's own model, effort or account for some of them, by first name (the pipeline stays as it is)",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "First name of the lead or an agent"
+        },
+        "model": {
+         "type": "string"
+        },
+        "effort": {
+         "type": "string",
+         "enum": [
+          "",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+         ]
+        },
+        "account": {
+         "type": "string",
+         "description": "Its own Claude account, as the run's account"
+        }
+       },
+       "required": [
+        "name"
+       ]
+      }
+     }
+    },
+    "required": [
+     "id",
+     "task"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "pipeline_status",
+   "description": "Your pipeline (when your session is one of a pipeline): who is who, and where each agent stands (waiting, ready = waits for the user's go, started, blocked = left pending lines, done, failed, interrupted), their verdict (ok or ko) and who a KO holds, and whether the user stopped it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "pipeline_say",
+   "description": "Speaks in your pipeline's room, the chat the user and the whole pipeline read. Short, like a chat message. Tag @Name to talk to someone (they get it as a message; one not started yet gets it when it starts); with no tag, it goes to the lead. Use it when it helps another: what is ready for them, what you need from them. With news: true and no tag, it is a progress update for the room: shown, sent to nobody, the lead is not woken.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string"
+     },
+     "news": {
+      "type": "boolean",
+      "description": "A progress update (what you are tackling, a step reached): shown in the room, sent to nobody"
+     }
+    },
+    "required": [
+     "text"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "pipeline_rename",
+   "description": "Lead only: renames your pipeline's run, as the user does by hand, so the list tells it apart (e.g. \"Ticket PROJ-1371\"). Short: the pipeline and what it handles.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "pipeline_tag",
+   "description": "Puts a tag on your pipeline's run, as the user does by hand: what it is about, such as a ticket key or a project (\"PROJ-1371\", \"Acme\"). Added to its tags (5 at most, 24 characters each), or taken off with remove: true; the answer lists them.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "tag": {
+      "type": "string"
+     },
+     "remove": {
+      "type": "boolean",
+      "description": "Takes this tag off instead (default false)"
+     }
+    },
+    "required": [
+     "tag"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "pipeline_verdict",
+   "description": "Agents of a pipeline: your step's outcome, given right before ending your part (a KO once your part is done is refused: tell the lead with pipeline_say). ok=false when it fails (red tests, QA KO, red CI, a check KO): those waiting for you then wait as your \"if KO\" setting says; ok=true otherwise. Without it, your part counts as OK.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "ok": {
+      "type": "boolean"
+     },
+     "reason": {
+      "type": "string",
+      "description": "Why, in one short line"
+     }
+    },
+    "required": [
+     "ok",
+     "reason"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "start_pipeline_agent",
+   "description": "Lead only: starts an agent of your pipeline that still waits, now.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "First name"
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "pipeline_send_back",
+   "description": "Gives an agent of your pipeline who is done (or failed) their part back to rework, with a note: they start on it again, and once done their work comes back to you (an agent who sent it starts again on it). Not counted in the room's messages; at most 10 times per agent and run.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "First name"
+     },
+     "note": {
+      "type": "string",
+      "description": "What to rework, and why, said to them as a colleague in the chat: short plain sentences, the main points first, no numbered list nor code dump (they read the details in your session)"
+     }
+    },
+    "required": [
+     "name",
+     "note"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_mods",
+   "description": "Lists the Atrium mods: small windows the user's agents make (a page in a folder), with their id, name and folder, and the service (Jira, Linear, Sentry, GitHub) some are connected to: read_mod and act_on_mod use it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "create_mod",
+   "description": "Makes a new mod, e.g. \"my Claude costs this week\". From a session: makes its folder (a draft from the starter) and gives you its path and the rules; you then write the mod yourself, there. build: \"session\" instead hands it to a new session that builds it in the background, like Mods > New mod (always the case from outside a session).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "request": {
+      "type": "string",
+      "description": "What the mod should show or do, in the user's words"
+     },
+     "build": {
+      "type": "string",
+      "enum": [
+       "self",
+       "session"
+      ]
+     }
+    },
+    "required": [
+     "request"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "install_mod",
+   "description": "Installs a mod of Atrium's catalogue, as the Mods page does (kanban, costs, Jira, Linear, Sentry…): look there before making one with create_mod. entry left out: lists the catalogue. A mod that needs an account asks the user for it when they open it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "string",
+      "description": "Its id in the catalogue"
+     },
+     "another": {
+      "type": "boolean",
+      "description": "true: a second copy beside the one installed, for another account"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "configure_mod",
+   "description": "Changes a mod's settings, as its window's settings do: name, icon or logo, how often it refreshes (seconds) and the trigger that refreshes it. Only the fields given change; its variables (keys) are never touched from here.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "icon": {
+      "type": "string",
+      "enum": [
+       "puzzle",
+       "chart",
+       "bars",
+       "coins",
+       "timer",
+       "list",
+       "bell",
+       "calendar",
+       "star",
+       "heart",
+       "bolt",
+       "globe",
+       "note",
+       "terminal",
+       "trophy",
+       "shield",
+       "message",
+       "hourglass",
+       "pull-request",
+       "branch",
+       "merge",
+       "commit",
+       "code",
+       "bug",
+       "test",
+       "robot",
+       "workflow",
+       "webhook",
+       "server",
+       "database",
+       "cloud",
+       "cpu",
+       "package",
+       "rocket",
+       "plug",
+       "key",
+       "lock",
+       "wrench",
+       "activity",
+       "gauge",
+       "trend",
+       "pie",
+       "target",
+       "table",
+       "layers",
+       "board",
+       "dashboard",
+       "search",
+       "eye",
+       "alert",
+       "inbox",
+       "mail",
+       "send",
+       "tasks",
+       "ticket",
+       "flag",
+       "pin",
+       "tag",
+       "bookmark",
+       "clock",
+       "alarm",
+       "folder",
+       "file",
+       "book",
+       "link",
+       "briefcase",
+       "building",
+       "user",
+       "users",
+       "bulb",
+       "brain",
+       "sparkles",
+       "palette",
+       "image",
+       "camera",
+       "video",
+       "music",
+       "headphones",
+       "mic",
+       "game",
+       "phone",
+       "monitor",
+       "card",
+       "wallet",
+       "receipt",
+       "cart",
+       "store",
+       "gift",
+       "home",
+       "sun",
+       "moon",
+       "fire",
+       "leaf",
+       "paw",
+       "coffee",
+       "food",
+       "fitness",
+       "school",
+       "car",
+       "plane",
+       "map",
+       "compass"
+      ]
+     },
+     "logo": {
+      "type": "string",
+      "enum": [
+       "",
+       "airtable",
+       "atlassian",
+       "cloudflare",
+       "figma",
+       "github",
+       "gitlab",
+       "linear",
+       "notion",
+       "posthog",
+       "sentry",
+       "stripe",
+       "supabase",
+       "vercel",
+       "algolia",
+       "amplitude",
+       "appium",
+       "asana",
+       "bitbucket",
+       "brave",
+       "circleci",
+       "clickup",
+       "datadog",
+       "discord",
+       "docker",
+       "elasticsearch",
+       "expo",
+       "firebase",
+       "gmail",
+       "googleanalytics",
+       "googlecalendar",
+       "googlechrome",
+       "googledrive",
+       "googletagmanager",
+       "grafana",
+       "growthbook",
+       "hubspot",
+       "huggingface",
+       "intercom",
+       "jenkins",
+       "kubernetes",
+       "miro",
+       "mixpanel",
+       "mongodb",
+       "mysql",
+       "n8n",
+       "neon",
+       "netlify",
+       "obsidian",
+       "paypal",
+       "perplexity",
+       "playwright",
+       "postgresql",
+       "prisma",
+       "puppeteer",
+       "railway",
+       "redis",
+       "resend",
+       "revenuecat",
+       "sanity",
+       "scrapegraph",
+       "shopify",
+       "slack",
+       "snowflake",
+       "sonarqube",
+       "telegram",
+       "todoist",
+       "trello",
+       "webflow",
+       "wordpress",
+       "zapier",
+       "1password",
+       "admob",
+       "adyen",
+       "ahrefs",
+       "airbnb",
+       "android",
+       "anthropic",
+       "apify",
+       "apollographql",
+       "apple",
+       "appstore",
+       "argo",
+       "arxiv",
+       "astro",
+       "attio",
+       "auth0",
+       "aws",
+       "axiom",
+       "azure",
+       "betterstack",
+       "bigquery",
+       "blender",
+       "bluesky",
+       "box",
+       "brevo",
+       "browserbase",
+       "browserstack",
+       "bugsnag",
+       "buildkite",
+       "cal",
+       "calendly",
+       "canva",
+       "chroma",
+       "chromatic",
+       "claude",
+       "clerk",
+       "clickhouse",
+       "cockroachdb",
+       "coda",
+       "codecov",
+       "cohere",
+       "coinbase",
+       "contentful",
+       "context7",
+       "convex",
+       "crowdin",
+       "cypress",
+       "databricks",
+       "dbt",
+       "deepl",
+       "deepseek",
+       "digitalocean",
+       "directus",
+       "docusign",
+       "dropbox",
+       "drupal",
+       "duckdb",
+       "duckduckgo",
+       "dynatrace",
+       "elevenlabs",
+       "exa",
+       "excalidraw",
+       "facebook",
+       "fal",
+       "firecrawl",
+       "flutter",
+       "fly",
+       "forgejo",
+       "framer",
+       "gemini",
+       "ghost",
+       "git",
+       "gitbook",
+       "gitea",
+       "godot",
+       "google",
+       "googleads",
+       "googlecloud",
+       "googledocs",
+       "googlemaps",
+       "googlemeet",
+       "googleplay",
+       "googlesearchconsole",
+       "googlesheets",
+       "googleslides",
+       "googletasks",
+       "gumroad",
+       "hasura",
+       "heroku",
+       "homeassistant",
+       "ifttt",
+       "insomnia",
+       "instagram",
+       "jetbrains",
+       "jfrog",
+       "jina",
+       "kafka",
+       "keycloak",
+       "langchain",
+       "laravel",
+       "launchdarkly",
+       "lemonsqueezy",
+       "linkedin",
+       "looker",
+       "loom",
+       "mailchimp",
+       "mailgun",
+       "make",
+       "mapbox",
+       "mariadb",
+       "meta",
+       "metabase",
+       "microsoft",
+       "milvus",
+       "mintlify",
+       "mistral",
+       "monday",
+       "neo4j",
+       "newrelic",
+       "nextjs",
+       "npm",
+       "okta",
+       "ollama",
+       "onedrive",
+       "openai",
+       "openrouter",
+       "openstreetmap",
+       "opentelemetry",
+       "optimizely",
+       "outlook",
+       "paddle",
+       "pagerduty",
+       "payload",
+       "pinecone",
+       "planetscale",
+       "plausible",
+       "postman",
+       "powerbi",
+       "prestashop",
+       "prometheus",
+       "pulumi",
+       "python",
+       "qdrant",
+       "quickbooks",
+       "rabbitmq",
+       "raycast",
+       "readthedocs",
+       "reddit",
+       "render",
+       "replicate",
+       "rollbar",
+       "salesforce",
+       "segment",
+       "selenium",
+       "semrush",
+       "sendgrid",
+       "shadcn",
+       "sharepoint",
+       "similarweb",
+       "sketch",
+       "smithery",
+       "snyk",
+       "sourcegraph",
+       "splunk",
+       "spotify",
+       "sqlite",
+       "square",
+       "squarespace",
+       "storybook",
+       "strapi",
+       "strava",
+       "surveymonkey",
+       "svelte",
+       "swagger",
+       "swift",
+       "tableau",
+       "tailwindcss",
+       "tavily",
+       "teams",
+       "terraform",
+       "threads",
+       "tiktok",
+       "turso",
+       "twilio",
+       "twitch",
+       "typeform",
+       "unity",
+       "unrealengine",
+       "upstash",
+       "vault",
+       "weaviate",
+       "whatsapp",
+       "wikipedia",
+       "wise",
+       "wix",
+       "woocommerce",
+       "workos",
+       "x",
+       "xcode",
+       "xero",
+       "youtube",
+       "zendesk",
+       "zoom"
+      ],
+      "description": "A service's logo shown instead of the icon; \"\" for none"
+     },
+     "refresh": {
+      "type": "integer",
+      "enum": [
+       0,
+       60,
+       300,
+       900,
+       1800,
+       3600,
+       21600
+      ],
+      "description": "Seconds between two refreshes, 0: only when asked"
+     },
+     "refreshTrigger": {
+      "type": "string",
+      "description": "Id of a trigger (list_triggers) its refresh button starts; \"\" for none"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "update_mod",
+   "description": "Asks for a change to a mod: its session (or a new one in its folder) makes it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "request": {
+      "type": "string",
+      "description": "The change, in the user's words"
+     }
+    },
+    "required": [
+     "id",
+     "request"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "read_mod",
+   "description": "Reads through a mod, with the account the user connected it to: the tickets of a Jira or Linear mod, the errors of a Sentry one, and what any mod's page saved (a kanban's tasks). action left out: lists what this mod can read, and what act_on_mod can do with it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The mod's id (list_mods)"
+     },
+     "action": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object",
+      "description": "The action's own arguments, as the list gives them"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": true
+   }
+  },
+  {
+   "name": "act_on_mod",
+   "description": "Acts through a mod, in the user's name, on what they asked for: fill any field of a ticket by its name (a pull request's address in \"Deliverable URL\"), move it, comment on it, resolve an error, change what the mod's page saved. The mod shows it at once. read_mod without an action lists the actions and their arguments.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The mod's id (list_mods)"
+     },
+     "action": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object",
+      "description": "The action's own arguments"
+     }
+    },
+    "required": [
+     "id",
+     "action"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": true
+   }
+  },
+  {
+   "name": "delete_mod",
+   "description": "Deletes a mod (its folder goes to the Trash).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_dashboards",
+   "description": "Lists the dashboards of Atrium's Dashboards view: grids of mods, with each tile's mod and place (x, w in columns of 12; y, h in rows).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "save_dashboard",
+   "description": "Makes a dashboard of mods in Atrium's Dashboards view, or replaces the tiles of one (give its id). The grid has 12 columns and rows of 32 px (a row and its gap: 44 px, so h 8 is about 340 px high). Each tile is a mod id from list_mods; x (0 to 11) and w (2 to 12) count in columns, y and h in rows. Leave x and y out to fill the first free spot in the order given (left to right, then the next row); leave w and h out for the size of the mod's own window. Tiles in the way are pushed down and every tile moves up as far as it can, like Grafana. A mod at most once per dashboard. To lay out well: related mods side by side, wide charts w 12, small cards w 3 or 4, same height on a row.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The dashboard to change (list_dashboards); none to make a new one"
+     },
+     "name": {
+      "type": "string",
+      "description": "Its name, shown on its tab (needed for a new one)"
+     },
+     "tiles": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "mod": {
+         "type": "string"
+        },
+        "x": {
+         "type": "integer"
+        },
+        "y": {
+         "type": "integer"
+        },
+        "w": {
+         "type": "integer"
+        },
+        "h": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "mod"
+       ]
+      }
+     }
+    },
+    "required": [
+     "tiles"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "delete_dashboard",
+   "description": "Deletes a dashboard (its mods stay).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_tag_rules",
+   "description": "Lists the rules of Settings > Tags and sections: the PR status group (one row at a time, the first that holds wins and replaces the tags and section of the others) and the other rules, in order (a session has one section: the highest rule wins). Also gives the repositories already seen (where sessions read or changed files, by folder, with their sessions and working copies), the user's tags and sections. A tag the user took off a session by hand is never put back on it by the rules, one they added is never taken off, and a session they filed by hand stays there; the other tags go on.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "save_tag_rule",
+   "description": "Makes a rule of Settings > Tags and sections, or replaces one (its id, a PR status row too). when: every condition must hold; actions: every action is done. Conditions: { kind: \"repo\", repos: [\"~/work\", \"~/Code/*\", \"/abs/path\"] } (the git repository of the first file the session reads or changes: a folder covers what is inside it, a repository covers its worktrees); { kind: \"text\", text: \"PROJ-\", fields: [\"title\", \"branch\", \"message\"] } (message: its first one); { kind: \"pr\", state: one of open, draft, approved, changes, merged, closed, none, target: one of any, main, staging } (its latest linked pull request; open includes drafts; main means main or master); { kind: \"run\", state: one of working, waiting, idle }. Actions: { kind: \"add\" | \"remove\", value: tag } or { kind: \"section\", value: section name, made when missing }. A new tag is added to the user's tags. The rules run when a session touches its first file, links a pull request or its state changes, is renamed or changes state, and right away on the open sessions.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The rule to replace (list_tag_rules); left out, a new one"
+     },
+     "on": {
+      "type": "boolean",
+      "description": "false: kept but off (default true)"
+     },
+     "when": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "actions": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "position": {
+      "type": "integer",
+      "description": "Its place in the list, from 0; left out, the end (or where it was)"
+     }
+    },
+    "required": [
+     "when",
+     "actions"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "delete_tag_rule",
+   "description": "Deletes a rule of Settings > Tags and sections (list_tag_rules), a PR status row too. The tags and sections it gave stay.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "move_tag_rule",
+   "description": "Moves a rule (or a PR status row, within its group) to another place, from 0: the highest rule wins the section.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "position": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "position"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "set_status_rules",
+   "description": "Makes, changes or deletes the PR status group of Settings > Tags and sections. Made with 4 rows: PR open to main or master: To MEP; to staging: To staging; merged: Done; no PR: In progress. One row at a time: the first that holds wins and replaces the tags and section of the others. Change a row with save_tag_rule.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "on": {
+      "type": "boolean"
+     },
+     "repos": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The repositories or folders it applies to (paths like the repo condition); [] for all"
+     },
+     "sections": {
+      "type": "boolean",
+      "description": "Also file each session in a section named like its row's tag (default true)"
+     },
+     "reset": {
+      "type": "boolean",
+      "description": "Puts the 4 rows back as made"
+     },
+     "delete": {
+      "type": "boolean",
+      "description": "Deletes the group; the tags it gave stay"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "get_settings",
+   "description": "Reads Atrium settings that are safe to change: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, gitModel, gitDraft, branchPrefix, cleanWorktreesDays. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to 40), how many of them runs of triggers and pipeline agents may take (forRuns: 2 are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "update_settings",
+   "description": "Changes some of these Atrium settings: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, gitModel, gitDraft, branchPrefix, cleanWorktreesDays. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its 6 shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; railHidden: the pages taken off the rail, among pipelines, automata, tools, mods, dashboards, [] to show them all; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, 3 to 40, 2 of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "settings": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "settings"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  }
+ ]
+}

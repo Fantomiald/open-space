@@ -11,11 +11,14 @@ import type { ServerMessage, SessionState } from '../../shared/protocol.ts';
 import type { TriggerRun } from '../../shared/triggers.ts';
 import { until } from './chrome.ts';
 import { seed } from './seed.ts';
+import { buildHere } from '../server.ts';
 import { startServer } from './server.ts';
 import { throwaway } from './throwaway.ts';
 
 const project = fileURLToPath(new URL('../..', import.meta.url));
-const skip = process.platform === 'win32';
+// built once for the file; without Rust these are left out, but in CI, where nothing may pass unchecked
+const program = process.platform === 'win32' ? null : buildHere();
+const skip = process.platform === 'win32' || (program === null && !process.env.CI);
 const HOOK = 'abcdef1234';
 const TOKEN = 't'.repeat(40);
 
@@ -30,7 +33,8 @@ async function start(t: TestContext, { seconds, atOnce, maxLive }: { seconds: nu
   const trigger = { id: HOOK, name: 'Hook', cwd: work, prompt: `write for ${seconds}s`, kind: 'webhook', token: TOKEN, enabled: true, atOnce };
   writeFileSync(path.join(data.office, 'triggers.json'), JSON.stringify({ triggers: [trigger] }));
 
-  const server = await startServer(here, project, data, null);
+  assert.ok(typeof program === 'string', 'the server did not build');
+  const server = await startServer(here, project, data, null, program);
   const paired = await fetch(server.pair, { redirect: 'manual' });
   const cookie = paired.headers.getSetCookie().map((line) => line.split(';')[0]).join('; ');
   const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws`, { headers: { cookie, origin: `http://127.0.0.1:${server.port}` }, maxPayload: 256_000_000 });

@@ -1,0 +1,199 @@
+//! What is sent to a session: it leaves now, or waits in the queue.
+
+use shared::types::{Handoff, ImageUpload, Num, QueuedMessage};
+
+use crate::agents::specs::labels::agent_label;
+use crate::agents::specs::limit_question::random_id;
+use crate::base::text;
+use crate::i18n::st;
+use crate::sessions::session::{MAX_FIRST_MESSAGE, Session};
+use crate::sessions::store::state::MachineInput;
+
+fn count(number: usize) -> Option<Num> {
+    (number > 0).then_some(Num(number as f64))
+}
+
+impl Session {
+    /// A message from the user. During a turn it waits in the queue (the user sees it, can take it back, or interrupt the
+    /// turn to send it at once with send_now); it leaves when the turn ends. Otherwise it leaves now, after anything still
+    /// queued. `quiet`: an external agent's report, which the thread shows otherwise.
+    pub fn send(&self, message: &str, images: Vec<ImageUpload>, files: Vec<String>, quiet: bool) -> Result<(), String> {
+        let clean = text::trim(message).to_owned();
+        if clean.is_empty() && images.is_empty() && files.is_empty() {
+            return Ok(());
+        }
+        if self.get().stop_request.is_some() {
+            return Err(st().sessions.closing.to_owned());
+        }
+        {
+            let mut inner = self.set();
+            if !quiet && inner.info.first_message.is_none() && !clean.is_empty() && !clean.starts_with('/') {
+                inner.info.first_message = Some(text::slice(&clean, 0, Some(MAX_FIRST_MESSAGE as i64)));
+            }
+            let id = random_id();
+            let queued = QueuedMessage { id: id.clone(), text: clean, images: count(images.len()), files: count(files.len()), handoff: None, relay: None, quiet };
+            if !images.is_empty() {
+                inner.queued_images.insert(id.clone(), images);
+            }
+            if !files.is_empty() {
+                inner.queued_files.insert(id, files);
+            }
+            inner.info.queued.get_or_insert_default().push(queued);
+        }
+        if self.busy() || self.get().preparing || self.paused() {
+            self.publish();
+            return Ok(());
+        }
+        if let Some(pending) = self.live_switch() {
+            if !self.can_hand_over() {
+                self.publish();
+                return Ok(());
+            }
+            let stopping = self.alive();
+            self.hand_over(pending.to, pending.reason, stopping);
+            if stopping {
+                return Ok(());
+            }
+        }
+        self.send_queued()
+    }
+
+    /// Takes a message back from the queue.
+    pub fn unqueue(&self, queue_id: &str) {
+        {
+            let mut inner = self.set();
+            inner.queued_images.remove(queue_id);
+            inner.queued_files.remove(queue_id);
+            inner.info.queued =
+                inner.info.queued.take().map(|queued| queued.into_iter().filter(|message| message.id != queue_id).collect::<Vec<_>>()).filter(|queued| !queued.is_empty());
+        }
+        self.publish();
+    }
+
+    /// Sends the queue now: the running turn is interrupted, and the queue leaves when it ends.
+    pub fn send_now(&self) -> Result<(), String> {
+        // its folder is being made or moved: the queue leaves once it is done
+        if self.get().preparing {
+            return Ok(());
+        }
+        if self.paused() {
+            self.resume_after_limit();
+            return Ok(());
+        }
+        if !self.busy() {
+            return self.send_queued();
+        }
+        self.interrupt();
+        // an interrupt with no turn to stop (the session looked busy, Claude Code was waiting) never ends one: the queue
+        // then leaves anyway, Claude Code takes it as soon as it can
+        self.after(self.deps.grace_ms(), |session| {
+            if session.busy() && session.get().info.queued.is_some() {
+                session.send_queued_or_say();
+            }
+        });
+        Ok(())
+    }
+
+    /// Sends the oldest queued messages as one: the plain ones together, a slash command alone (it must come first).
+    pub(crate) fn send_queued(&self) -> Result<(), String> {
+        let queued = self.get().info.queued.clone().unwrap_or_default();
+        // asked to go, a process may still end its turn: what is queued waits for the next one, not written into this one
+        if queued.is_empty() || self.paused() || self.get().stop_request.is_some() {
+            return Ok(());
+        }
+        let alone = queued.iter().position(|message| message.text.starts_with('/') || message.handoff.is_some() || message.quiet);
+        let size = match alone {
+            Some(0) => 1,
+            Some(at) => at,
+            None => queued.len(),
+        };
+        let (batch, rest) = queued.split_at(size);
+        let handoff = batch[0].handoff.clone();
+        let relay = handoff.as_ref().map(|to| {
+            let seen = self.get().info.provider_seen.as_ref().and_then(|seen| seen.get(to).copied());
+            batch[0].relay.clone().unwrap_or(Handoff { from: "claude".to_owned(), since: seen })
+        });
+        let message = batch.iter().map(|message| message.text.as_str()).filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n");
+        let images = batch.iter().flat_map(|message| self.get().queued_images.get(&message.id).cloned().unwrap_or_default()).collect();
+        let files = batch.iter().flat_map(|message| self.get().queued_files.get(&message.id).cloned().unwrap_or_default()).collect();
+        let shown = handoff.map(|to| (st().handoff.shown)(&agent_label(&to)));
+        // the queue only shrinks once the message has left: a refusal (too many live sessions) keeps it
+        self.deliver(&message, images, files, shown, relay, batch[0].quiet)?;
+        {
+            let mut inner = self.set();
+            for message in batch {
+                inner.queued_images.remove(&message.id);
+                inner.queued_files.remove(&message.id);
+            }
+            inner.info.queued = (!rest.is_empty()).then(|| rest.to_vec());
+        }
+        self.publish();
+        Ok(())
+    }
+
+    /// The queue leaves now; when no process can start (too many alive), it stays and the thread says why.
+    pub(crate) fn send_queued_or_say(&self) {
+        if let Err(error) = self.send_queued() {
+            self.note(error);
+            self.publish();
+        }
+    }
+
+    /// Called at startup: the pictures and files of the queued messages were kept in memory only. The messages go without
+    /// them, one left with nothing is dropped, and the thread says how many were lost.
+    pub fn drop_lost_attachments(&self) {
+        let queued = self.get().info.queued.clone().unwrap_or_default();
+        let lost: f64 = queued.iter().map(|message| message.images.map_or(0.0, |num| num.0) + message.files.map_or(0.0, |num| num.0)).sum();
+        if lost == 0.0 {
+            return;
+        }
+        let kept: Vec<_> = queued.into_iter().filter(|message| !message.text.is_empty()).map(|message| QueuedMessage { images: None, files: None, ..message }).collect();
+        self.set().info.queued = (!kept.is_empty()).then_some(kept);
+        self.note((st().sessions.queued_attachments_lost)(lost));
+        self.publish();
+    }
+
+    /// Its folder is being made (a worktree of its own): it shows as starting, with `note` in the thread, and what is sent
+    /// meanwhile waits in the queue.
+    pub fn start_preparing(&self, note: &str) {
+        self.set().preparing = true;
+        self.note(note);
+        self.apply(MachineInput::Prepare, None);
+    }
+
+    /// Its folder is being moved under it: like preparing, what is sent waits in the queue and no process starts, but
+    /// nothing shows. finish_preparing ends it.
+    pub fn hold(&self) {
+        self.set().preparing = true;
+    }
+
+    /// The folder is ready: the queue leaves (`send`), or stays for the user to send or take back (it could not be made).
+    pub fn finish_preparing(&self, send: bool) {
+        self.set().preparing = false;
+        self.apply(MachineInput::Prepared, None);
+        if self.retry_switch(send) || !send || self.get().context != shared::types::SessionState::Wait {
+            return;
+        }
+        // refused (too many sessions alive): the queue stays, and the thread says why
+        self.send_queued_or_say();
+    }
+
+    pub fn is_preparing(&self) -> bool {
+        self.get().preparing
+    }
+
+    /// Something Open Space asks of the session itself (merge its branch, open a pull request): `prompt` goes to Claude,
+    /// the thread shows `shown`, a short line in the user's name. Only between turns.
+    pub fn instruct(&self, prompt: &str, shown: &str) -> Result<(), String> {
+        let name = self.get().info.name.clone();
+        if self.paused() {
+            return Err((st().limit.paused)(&name));
+        }
+        if self.busy() || self.get().preparing || self.get().stop_request.is_some() || self.get().info.queued.is_some() {
+            return Err((st().worktree.wait_turn)(&name));
+        }
+        self.deliver(prompt, Vec::new(), Vec::new(), Some(shown.to_owned()), None, false)?;
+        self.publish();
+        Ok(())
+    }
+}

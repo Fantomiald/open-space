@@ -81,7 +81,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
   const say = (word: string) => { setNote(word); window.setTimeout(() => setNote(null), 2000); };
 
   // "!command": run in the session's folder at once, without Claude, like Claude Code's bash mode
-  // a linked phone has no shell of the computer's (server/device-scope.ts): "!" is then only text
+  // a linked phone has no shell of the computer's (server/src/devices/linked/device_scope.rs): "!" is then only text
   const shells = useCan('shell', session);
   const inspects = useCan('inspect', session);
   const shellCommand = shells && text.startsWith('!') ? text.slice(1).trim() : null;

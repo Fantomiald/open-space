@@ -1,6 +1,6 @@
 // The external runs: headless `claude -p` that another program of the user's launches on its own (launchd, cron, a
 // script), outside Open Space. Open Space only watches them, read-only, from the folder named in the settings
-// (Preferences.automataFolder), through a small generic contract (AutomatonRun). See server/automata.ts.
+// (Preferences.automataFolder), through a small generic contract (AutomatonRun). See server/src/automation/watch/automata.rs.
 // The sessions Open Space starts itself from a trigger (shared/triggers.ts) are ordinary sessions, not these.
 import { isFullPath } from './paths.ts';
 

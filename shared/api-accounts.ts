@@ -33,7 +33,7 @@ export const PRESETS: Readonly<Record<ApiProvider, Preset>> = {
 
 /**
  * The variable a program reads its key from, by provider: an agent asking for it (`os-secret ask DEEPSEEK_API_KEY`) is
- * offered the key of an account of that provider (server/secrets.ts). None for Bedrock (a bearer token) nor a custom endpoint.
+ * offered the key of an account of that provider (server/src/keys/secrets.rs). None for Bedrock (a bearer token) nor a custom endpoint.
  */
 export const KEY_NAMES: Readonly<Partial<Record<ApiProvider, string>>> = { anthropic: 'ANTHROPIC_API_KEY', deepseek: 'DEEPSEEK_API_KEY', openrouter: 'OPENROUTER_API_KEY' };
 
@@ -42,7 +42,7 @@ export const LOCAL_TOKEN = 'local';
 
 export const runsClaude = (api: AccountApi | undefined) => !api || api.provider === 'anthropic' || api.provider === 'bedrock';
 
-/** Its answers say what they used only once finished: they are counted then (server/normalizer.ts, `settles`). */
+/** Its answers say what they used only once finished: they are counted then (server/src/claude/stream/normalizer.rs, `settles`). */
 export const countsAtEnd = (api: Pick<AccountApi, 'provider'> | undefined) => api?.provider === 'openrouter' || api?.provider === 'deepseek' || api?.provider === 'custom';
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];

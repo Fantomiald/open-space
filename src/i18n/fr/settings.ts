@@ -189,7 +189,7 @@ export const settings = {
     remove: 'Retirer',
     removeAsk: (name: string) => `Retirer ${name} ?`,
     removeText: 'Ses sessions quittent cette liste et continuent là-bas.',
-    revokeThere: (name: string) => `${name} ne peut pas être prévenu maintenant: retire aussi cet ordinateur là-bas (dans ses Réglages > Appareils, ou avec npm run machine -- revoke).`,
+    revokeThere: (name: string) => `${name} ne peut pas être prévenu maintenant: retire aussi cet ordinateur là-bas, dans ses Réglages > Appareils, ou avec ~/atrium/current/atrium-server machine list, puis machine revoke suivi du nom de cet ordinateur (depuis un clone du code : npm run machine -- list).`,
   },
   prefs: {
     open: 'Ouvrir',

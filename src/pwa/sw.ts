@@ -3,7 +3,7 @@
 // reached does it open on the page kept from last time (the app then says the computer is out of reach), or, never kept
 // yet, on a page saying so. The compiled files are taken from the cache first (their names change with their bytes).
 // Everything else goes to the network as if there were no worker, and only a plain 200 is ever kept (shared/pwa.ts).
-// It also shows the notifications the computer pushes (server/push.ts): one per session, replaced by the next; a tap
+// It also shows the notifications the computer pushes (server/src/devices/push/): one per session, replaced by the next; a tap
 // opens the app on that session, and "Refuser" on a permission denies it from the locked phone, with the device's
 // cookie and a proof signed by its key (lib/device-key.ts), never allowing anything.
 import { PWA_COLORS } from '../design/pwa.ts';
