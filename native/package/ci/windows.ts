@@ -3,7 +3,7 @@
 //
 //   node native/package/ci/windows.ts picture   the window drawn without a screen, on a throwaway Atrium
 //   node native/package/ci/windows.ts old       the last published Atrium installed, given made up data, run once
-//   node native/package/ci/windows.ts over      the installer of this checkout run silently over it
+//   node native/package/ci/windows.ts over      the installer of this checkout run silently over it, restarting the app
 //   node native/package/ci/windows.ts run       the new app started, its window and server seen, stopped
 //   node native/package/ci/windows.ts compare   what the published app had is still there, and was carried over
 //
@@ -228,7 +228,12 @@ async function over() {
   const app = installFolder();
   const kept = keep(userDataFolder(), OFFICE);
   writeFileSync(path.join(RESULTS, 'kept.json'), JSON.stringify(kept, null, 1));
-  run(installer(path.join(ROOT, 'release', 'native', 'win')), ['--updated', '/S'], 5);
+  // as an update asked with a restart runs it: the installer then starts the app itself, with --updated
+  run(installer(path.join(ROOT, 'release', 'native', 'win')), ['--updated', '/S', '--force-run'], 5, appEnv());
+  await until('the server of the app the installer started', 90, () => listens(PORT));
+  await until('a window of the app the installer started', 60, hasWindow);
+  screen('restarted.png');
+  await stop(app, true);
   const resources = path.join(app, 'resources');
   const wrong = ['atrium-server.exe', 'dictation-host.mjs', path.join('dist', 'index.html')].filter((file) => !existsSync(path.join(resources, file))).map((file) => `resources/${file} is not there`);
   if (existsSync(path.join(resources, 'app.asar'))) wrong.push('resources/app.asar of the published app is still there');

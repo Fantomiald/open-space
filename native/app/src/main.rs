@@ -40,7 +40,8 @@ fn args(mut given: impl Iterator<Item = String>, tooling: bool) -> Result<Args, 
                 let value = given.next().ok_or(USAGE)?;
                 args.passed.extend([arg, value]);
             }
-            "--no-sandbox" => {}
+            // an AppImage's starter adds the first, the Windows installer the second after an update
+            "--no-sandbox" | "--updated" => {}
             _ => return Err(USAGE.into()),
         }
     }
@@ -136,6 +137,18 @@ mod tests {
     #[test]
     fn the_flag_an_appimage_adds_is_passed_over() {
         assert_eq!(read(&["--no-sandbox"], false), Ok(Args::default()));
+    }
+
+    /// The Windows installer starts the app itself once it installed an update: what it adds must open a window.
+    #[test]
+    fn the_flags_the_windows_installer_adds_are_passed_over() {
+        let installer = include_str!("../../package/installer.nsh");
+        let started: Vec<&str> = installer.lines().filter_map(|line| line.trim().strip_prefix("Exec '\"$INSTDIR\\${APP_EXECUTABLE_FILENAME}\"")).collect();
+        assert_eq!(started.len(), 2, "one launch after an update, one after a first install");
+        for line in started {
+            let given: Vec<&str> = line.trim_end_matches('\'').split_whitespace().collect();
+            assert_eq!(read(&given, false), Ok(Args::default()), "{given:?}");
+        }
     }
 
     /// A desktop finds the launcher and the icon of a running window by this name: the packager writes the same one.

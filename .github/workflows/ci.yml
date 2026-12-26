@@ -95,7 +95,7 @@ jobs:
         timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
-      - name: Windows, the new installer run silently over it
+      - name: Windows, the new installer run silently over it and restarting the app
         if: runner.os == 'Windows'
         run: node native/package/ci/windows.ts over
         timeout-minutes: 10
