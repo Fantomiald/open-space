@@ -17,6 +17,7 @@ import { spawnSync, type SpawnSyncOptions } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { tooOld } from './native.ts';
 import { buildHere, buildProgram, layBeside } from './server.ts';
 
 export type System = 'mac' | 'win' | 'linux';
@@ -464,6 +465,8 @@ async function main(args: string[]) {
   if (missing.length) throw new Error(`Missing: ${missing.join(', ')}.`);
   // found before the long build, not after
   if (systems.includes('mac')) identity(asked.mode);
+  const old = tooOld(process.env.CARGO || 'cargo');
+  if (old) throw new Error(old);
   if (asked.mode === 'publish') said('gh', ['--version']);
   const { version } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string };
   run(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', PAGES, '--emptyOutDir', '--logLevel', 'warn']);

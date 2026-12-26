@@ -72,6 +72,14 @@ test('a cargo that fails or is killed fails the step, clippy red too under lint'
   assert.equal(run('lint', folderWith(t, 'if [ "$1" = clippy ]; then exit 101; fi')).status, 101);
 });
 
+test('a Rust too old for the window is said in words, where cargo only says it finds no `rune`', unix, (t) => {
+  const cargo = (version: string) => folderWith(t, `[ "$1" = --version ] && { echo "cargo ${version} (abc 2026-09-01)"; exit 0; }; exit 101`);
+  const old = run('test', cargo('1.98.1'));
+  assert.equal(old.status, 101);
+  assert.match(old.stderr, /needs Rust 1\.99 or newer, this one is 1\.98\.1/);
+  for (const version of ['1.99.0', '1.100.1', '2.0.0']) assert.doesNotMatch(run('test', cargo(version)).stderr, /needs Rust/, version);
+});
+
 test('an unknown step is refused', (t) => {
   assert.equal(run('publish', folderWith(t)).status, 2);
 });

@@ -154,7 +154,7 @@ L'app porte son propre serveur, et pas de Node.js : ce qui en demande, Codex, le
 
 ### Lancer depuis le code
 
-Prérequis: Node.js 22.18 ou plus récent, Git, et Rust 1.91 ou plus récent ([rustup](https://rustup.rs)) pour construire le serveur. Node ne sert qu'à construire la page et à lancer ces commandes: le serveur ne l'utilise pas.
+Prérequis: Node.js 22.18 ou plus récent, Git, et Rust 1.91 ou plus récent ([rustup](https://rustup.rs)) pour construire le serveur, 1.99 ou plus récent pour la fenêtre native (`npm run app`, `app:dev`). Node ne sert qu'à construire la page et à lancer ces commandes: le serveur ne l'utilise pas.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git

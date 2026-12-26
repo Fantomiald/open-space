@@ -16,7 +16,7 @@ How it is packaged, signed and published: [package/README.md](package/README.md)
 
 ## Build and test
 
-A recent stable Rust (tried with 1.100). Rune is pre-release and pinned to one git revision in `app/Cargo.toml`.
+Rust 1.99 or newer (tried with 1.100): an older cargo cannot read the manifest of Rune and only says it finds no package named `rune`. Rune is pre-release and pinned to one git revision in `app/Cargo.toml`.
 
 From the root of the repository, `npm run check`, `npm run lint` and `npm test` run `cargo clippy`, `cargo fmt --check` and `cargo test` here with the rest. Without Rust they say so in one line and go on (they fail under CI); `ATRIUM_NATIVE=skip` leaves this folder out. By hand:
 

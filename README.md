@@ -154,7 +154,7 @@ The app carries its own server, and no Node.js: what needs it, Codex, a session'
 
 ### Run from source
 
-Requires Node.js 22.18 or later, Git, and Rust 1.91 or later ([rustup](https://rustup.rs)) to build the server. Node only builds the page and runs these commands: the server does not use it.
+Requires Node.js 22.18 or later, Git, and Rust 1.91 or later ([rustup](https://rustup.rs)) to build the server, 1.99 or later for the native window (`npm run app`, `app:dev`). Node only builds the page and runs these commands: the server does not use it.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git
