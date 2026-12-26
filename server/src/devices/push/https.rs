@@ -11,7 +11,6 @@ use hyper::{client::conn::http1, header};
 use hyper_util::rt::TokioIo;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
 };
 use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
 use url::{Position, Url};
@@ -20,7 +19,7 @@ use super::{
     Pipe, tls,
     web::{PushWire, WebAnswer, WebRequest, push_endpoint},
 };
-use crate::base::environment::Environment;
+use crate::base::{environment::Environment, net};
 
 const PORT: u16 = 443;
 /// What is read of a refusal's reason.
@@ -72,14 +71,14 @@ impl Https {
     /// A stream to `host`, TLS not begun: straight, or a tunnel the proxy opens.
     pub(crate) async fn reach(&self, host: &str, port: u16) -> io::Result<Pipe> {
         let Some(proxy) = proxy_of(&self.environment, host) else {
-            return Ok(Box::new(TcpStream::connect((host, port)).await?));
+            return Ok(Box::new(net::connect(host, port).await?));
         };
         // never around a proxy that was asked for, even one that cannot be read
         let unreadable = || io::Error::other("the address of the proxy (HTTPS_PROXY) is not an http or https one");
         let url = Url::parse(&proxy).ok().filter(|url| matches!(url.scheme(), "http" | "https")).ok_or_else(unreadable)?;
         let proxy_host = url.host_str().ok_or_else(unreadable)?.trim_matches(['[', ']']);
         let proxy_port = url.port_or_known_default().ok_or_else(unreadable)?;
-        let mut pipe: Pipe = Box::new(TcpStream::connect((proxy_host, proxy_port)).await?);
+        let mut pipe: Pipe = Box::new(net::connect(proxy_host, proxy_port).await?);
         if url.scheme() == "https" {
             pipe = self.secure(proxy_host, pipe).await?;
         }

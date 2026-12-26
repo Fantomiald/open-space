@@ -5,6 +5,7 @@ pub mod date;
 pub mod environment;
 pub mod json;
 pub mod lines;
+pub mod net;
 pub mod once;
 pub mod order;
 pub mod process_tree;

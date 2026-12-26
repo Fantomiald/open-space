@@ -8,7 +8,7 @@ use std::{cell::RefCell, collections::HashMap, io, rc::Rc, time::Duration};
 
 use bytes::Bytes;
 use futures_util::future::LocalBoxFuture;
-use tokio::{net::TcpStream, sync::OnceCell, task::AbortHandle, task::spawn_local};
+use tokio::{sync::OnceCell, task::AbortHandle, task::spawn_local};
 use tokio_rustls::rustls::pki_types::ServerName;
 
 use super::{
@@ -16,7 +16,7 @@ use super::{
     apns::{APNS_PRODUCTION, APNS_SANDBOX, ApnsAnswer, ApnsRequest, ApnsWire},
     tls,
 };
-use crate::base::{environment::Environment, json};
+use crate::base::{environment::Environment, json, net};
 
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 /// Apple's reason for a refusal is a few dozen bytes.
@@ -56,7 +56,7 @@ impl Http2 {
             let tls = tls.clone();
             Box::pin(async move {
                 let name = ServerName::try_from(host).map_err(|_| io::Error::other("not a host name"))?;
-                let stream = tls.connect(name, TcpStream::connect((host, 443)).await?).await?;
+                let stream = tls.connect(name, net::connect(host, 443).await?).await?;
                 Ok(Box::new(stream) as Pipe)
             })
         };

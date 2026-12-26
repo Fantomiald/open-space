@@ -24,14 +24,13 @@ use serde_json::{Map, Value, json};
 use shared::accounts::devices::{OFFER_TTL_MS, device_name, verification_code};
 use shared::accounts::machines::{MAX_MACHINES, is_machine_id, machine_address, parse_offer_link};
 use shared::types::Secret;
-use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::ServerName;
 use url::Url;
 
 use crate::base::environment::Environment;
 use crate::base::stored_file::{read_stored_json, write_whole};
-use crate::base::{json as js, now_ms, text};
+use crate::base::{json as js, net, now_ms, text};
 use crate::devices::push::{Pipe, tls};
 use crate::i18n::st;
 use crate::web::security::DEVICE_COOKIE;
@@ -69,7 +68,7 @@ impl Dial for Tls {
     fn dial(&self, hostname: &str) -> LocalBoxFuture<'static, io::Result<Pipe>> {
         let (connector, host) = (Self(self.0.clone()), hostname.to_owned());
         Box::pin(async move {
-            let stream = TcpStream::connect((host.as_str(), 443)).await?;
+            let stream = net::connect(&host, 443).await?;
             connector.secure(&host, Box::new(stream)).await
         })
     }

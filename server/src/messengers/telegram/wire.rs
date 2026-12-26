@@ -11,7 +11,6 @@ use hyper_util::rt::TokioIo;
 use shared::types::Secret;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    net::TcpStream,
 };
 use tokio_rustls::{
     TlsConnector,
@@ -23,7 +22,7 @@ use tokio_rustls::{
 use url::{Position, Url};
 
 use super::MAX_SEND;
-use crate::base::environment::Environment;
+use crate::base::{environment::Environment, net};
 
 /// One request to api.telegram.org. The path holds the bot's token, so it is a secret.
 #[derive(Debug, Clone)]
@@ -117,14 +116,14 @@ impl Https {
     /// A stream to Telegram, TLS not begun: straight, or a tunnel the proxy opens.
     async fn reach(&self) -> io::Result<Pipe> {
         let Some(proxy) = &self.proxy else {
-            return Ok(Box::new(TcpStream::connect((HOST, PORT)).await?));
+            return Ok(Box::new(net::connect(HOST, PORT).await?));
         };
         // never around a proxy that was asked for, even one that cannot be read
         let unreadable = || io::Error::other("the address of the proxy (HTTPS_PROXY) is not an http or https one");
         let url = Url::parse(proxy).ok().filter(|url| matches!(url.scheme(), "http" | "https")).ok_or_else(unreadable)?;
         let host = url.host_str().ok_or_else(unreadable)?.trim_matches(['[', ']']);
         let port = url.port_or_known_default().ok_or_else(unreadable)?;
-        let mut pipe: Pipe = Box::new(TcpStream::connect((host, port)).await?);
+        let mut pipe: Pipe = Box::new(net::connect(host, port).await?);
         if url.scheme() == "https" {
             pipe = self.secure(host, pipe).await?;
         }
@@ -203,6 +202,8 @@ impl Wire for Https {
 #[cfg(test)]
 mod tests {
     use tokio::net::TcpListener;
+
+    use tokio::net::TcpStream;
 
     use super::*;
 

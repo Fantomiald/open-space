@@ -16,7 +16,6 @@ use hyper::{client::conn::http1, header};
 use hyper_util::rt::TokioIo;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio::process::Command;
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
@@ -24,7 +23,7 @@ use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName, pem::PemObject
 use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 use url::Url;
 
-use crate::base::environment::Environment;
+use crate::base::{environment::Environment, net};
 
 use super::{DriverError, DriverOptions, DriverReason, app_in, replacement};
 
@@ -134,7 +133,7 @@ impl Https {
     /// A stream to `host`, TLS begun: straight, or through a tunnel the proxy opens.
     pub(crate) async fn connect(&self, host: &str, port: u16) -> io::Result<Pipe> {
         let Some(proxy) = proxy_of(&self.environment, host) else {
-            return self.secure(host, Box::new(TcpStream::connect((host, port)).await?)).await;
+            return self.secure(host, Box::new(net::connect(host, port).await?)).await;
         };
         let to = (host, port);
         // never around a proxy that was asked for, even one that cannot be read
@@ -142,7 +141,7 @@ impl Https {
         let url = Url::parse(&proxy).ok().filter(|url| matches!(url.scheme(), "http" | "https")).ok_or_else(unreadable)?;
         let host = url.host_str().ok_or_else(unreadable)?.trim_matches(['[', ']']);
         let port = url.port_or_known_default().ok_or_else(unreadable)?;
-        let mut pipe: Pipe = Box::new(TcpStream::connect((host, port)).await?);
+        let mut pipe: Pipe = Box::new(net::connect(host, port).await?);
         if url.scheme() == "https" {
             pipe = self.secure(host, pipe).await?;
         }

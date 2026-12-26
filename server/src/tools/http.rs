@@ -11,11 +11,10 @@ use hyper::body::{Frame, Incoming, SizeHint};
 use hyper::client::conn::http1;
 use hyper::header::{HOST, HeaderMap};
 use hyper_util::rt::TokioIo;
-use tokio::net::TcpStream;
 use tokio::task::{AbortHandle, spawn_local};
 use url::{Position, Url};
 
-use crate::base::environment::Environment;
+use crate::base::{environment::Environment, net};
 use crate::devices::push::https::Https;
 
 /// The request did not reach the server, or it did not answer.
@@ -116,7 +115,7 @@ impl Web {
         // a proxy is for what leaves this computer: http goes straight, it is only ever signed in to on this computer
         let pipe = match secure {
             true => self.0.secure(&host, self.0.reach(&host, port).await.ok()?).await.ok()?,
-            false => Box::new(TcpStream::connect((host.as_str(), port)).await.ok()?),
+            false => Box::new(net::connect(&host, port).await.ok()?),
         };
         let (mut sender, connection) = http1::handshake(TokioIo::new(pipe)).await.ok()?;
         let connection = Connection(spawn_local(connection).abort_handle());

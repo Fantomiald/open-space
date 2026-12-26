@@ -18,12 +18,11 @@ use hyper::header;
 use hyper_util::rt::TokioIo;
 use shared::lists::dictation::speech_type;
 use shared::types::{DictationModel, DictationProblem, Num};
-use tokio::net::TcpStream;
 use tokio::task::{AbortHandle, spawn_local};
 use tokio::time::timeout;
 use url::Url;
 
-use crate::base::environment::Environment;
+use crate::base::{environment::Environment, net};
 use crate::base::json::{self, Value};
 use crate::i18n::st;
 use crate::keys::app_port::AppPort;
@@ -131,7 +130,7 @@ impl Drop for Hearing {
 async fn ask(address: &str, speech: Vec<u8>, rate: u32) -> Result<String, String> {
     let url = Url::parse(address).map_err(|error| error.to_string())?;
     let (Some(host), Some(port)) = (url.host_str(), url.port()) else { return Err("the dictation host has no address".to_owned()) };
-    let stream = TcpStream::connect((host, port)).await.map_err(|error| error.to_string())?;
+    let stream = net::connect(host, port).await.map_err(|error| error.to_string())?;
     let (mut sender, connection) = http1::handshake(TokioIo::new(stream)).await.map_err(|error| error.to_string())?;
     spawn_local(connection);
     let request = hyper::Request::post(url.path())
