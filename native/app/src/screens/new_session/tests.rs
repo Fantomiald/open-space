@@ -824,3 +824,14 @@ fn a_narrow_launcher_keeps_its_choices_to_their_icons_as_the_page() {
     desk.click("launcher-find-box");
     assert!(desk.rt.presented("launcher-find-box").expect("the search").0[2] > 200.0);
 }
+
+/// The first run: the folders are chosen after the launcher asked what there is in them.
+#[test]
+fn folders_allowed_later_are_asked_for_again() {
+    let mut desk = Desk::new(hello(json!({ "roots": [] })));
+    desk.rests();
+    desk.asked("directories");
+    desk.hears(json!({ "t": "preferences", "preferences": { "language": "en", "permissionMode": "auto" }, "roots": ["/code/app"] }));
+    desk.rests();
+    assert_eq!(desk.asked("directories"), [json!({ "t": "directories" })]);
+}

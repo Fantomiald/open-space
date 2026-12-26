@@ -121,7 +121,8 @@ pub struct NewSession {
     followed: bool,
     repo: Asking<(String, u64)>,
     conversations: Asking<(Looked, u64)>,
-    directories: Asking<(Option<String>, u64)>,
+    /// by machine, what it lets sessions work in, and whether it can be reached
+    directories: Asking<(Option<String>, Vec<String>, u64)>,
     /// the words sent to a machine and the numbers of the files: taken away once its session shows, the words if
     /// they are still these
     asked: Option<(String, Vec<u64>)>,
@@ -423,6 +424,8 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
     let (place, may) = (now.place(), there && !now.cwd.is_empty());
     let (team, lists) = (now.team.is_some(), now.lists_conversations());
     let machine = now.machine.map(str::to_owned);
+    // the page asks again as the folders a session may work in change
+    let roots = app.state.store.home(now.machine).roots.clone();
     let about = (place.clone(), now.query.to_owned(), now.provider.clone(), team);
     let new_session = &mut app.new_session;
     new_session.repo.about((place, reach), may, tx);
@@ -430,7 +433,7 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
     if new_session.conversations.about((about.clone(), reach), may && lists, tx) && before.is_some_and(|before| before != about) {
         new_session.chosen.resume = None;
     }
-    if new_session.directories.about((machine.clone(), reach), false, tx) && there {
+    if new_session.directories.about((machine.clone(), roots, reach), false, tx) && there {
         app.act(tx, |desk| desk.send(&ClientMessage::Directories { machine }));
     }
 }
