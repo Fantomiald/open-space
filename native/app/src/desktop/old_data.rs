@@ -181,7 +181,8 @@ fn carry(old: &Path, new: &Path, port: u16) -> Option<String> {
 /// returned, or with the process.
 fn turn(new: &Path) -> io::Result<File> {
     fs::create_dir_all(new)?;
-    let file = OpenOptions::new().append(true).create(true).open(new.join(TURN))?;
+    // read too: Windows refuses to lock a file opened only to append
+    let file = OpenOptions::new().read(true).append(true).create(true).open(new.join(TURN))?;
     file.lock()?;
     Ok(file)
 }
