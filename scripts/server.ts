@@ -100,9 +100,11 @@ function addSimulators(root: string, folder: string) {
  * engine for this system (fetched by its lock file's hash when npm left it out, as for another system than this one).
  */
 function addDictation(root: string, folder: string, system: string) {
-  const engine = path.join('node_modules', `sherpa-onnx-${system}`);
+  // sherpa-onnx names its packages "win", not "win32"
+  const platform = system.replace('win32', 'win');
+  const engine = path.join('node_modules', `sherpa-onnx-${platform}`);
   if (!existsSync(path.join(root, engine))) {
-    const fetched = spawnSync(process.execPath, [path.join(root, 'scripts', 'speech-engines.mjs'), system], { stdio: 'inherit' });
+    const fetched = spawnSync(process.execPath, [path.join(root, 'scripts', 'speech-engines.mjs'), platform], { stdio: 'inherit' });
     if (fetched.status !== 0) throw new Error(`the speech engine of ${system} could not be fetched`);
   }
   copyFileSync(path.join(root, 'desktop', 'dictation-host.mjs'), path.join(folder, 'dictation-host.mjs'));

@@ -141,6 +141,16 @@ test('the archive of the server alone holds the program, the pages, the adapter 
     .map((name) => (name ? `${top}/${name}` : top)));
 });
 
+test('the archive for Windows takes the speech engine under the name of its package', unix, (t) => {
+  const { root } = building(t);
+  const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); };
+  put('package.json', '{"version":"9.8.7"}');
+  for (const file of ['LICENSE', 'dist/index.html', 'node_modules/@agentclientprotocol/codex-acp/dist/index.js', 'node_modules/@agentclientprotocol/codex-acp/LICENSE',
+    'desktop/dictation-host.mjs', 'desktop/licenses/sherpa-onnx.LICENSE', 'node_modules/sherpa-onnx-node/package.json', 'node_modules/sherpa-onnx-win-x64/package.json']) put(file, 'x');
+  const listed = spawnSync('/usr/bin/tar', ['-tzf', archive('win32-x64', root)], { encoding: 'utf8' }).stdout;
+  assert.match(listed, /node_modules\/sherpa-onnx-win-x64\/package\.json/);
+});
+
 test('the archive for a Mac with Apple Silicon also holds the simulators’ process and what it needs', unix, (t) => {
   const { root } = building(t);
   const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); };
