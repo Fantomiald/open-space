@@ -17,7 +17,7 @@ use shared::types::ImageUpload;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStderr, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::spawn_local;
+use tokio::task::{spawn_local, yield_now};
 use tokio::time::timeout;
 
 use crate::base::environment::Environment;
@@ -199,6 +199,9 @@ impl Inner {
                 // the session may fail on a message (the panic is printed as it happens): the next one is still read. Past
                 // this task, it would take with it the wait for the process, and the session would stay at work for good
                 let _ = catch_unwind(AssertUnwindSafe(|| on_message(message)));
+                // what it set in motion goes on before the next line: in a burst the pages are written to as it comes,
+                // where it would otherwise pile up until a page that reads is cut off
+                yield_now().await;
                 continue;
             };
             let answer = if response["subtype"] == "success" {
@@ -365,7 +368,7 @@ mod tests {
     use std::path::PathBuf;
 
     use futures_util::FutureExt;
-    use tokio::task::{LocalSet, yield_now};
+    use tokio::task::LocalSet;
     use tokio::time::{Instant, advance, sleep};
 
     use super::super::cli::tests::script;
@@ -457,6 +460,31 @@ mod tests {
                 running.handle.stop(Duration::from_secs(10)).await;
                 running.exit().await;
                 assert!(!running.handle.alive());
+            })
+            .await;
+    }
+
+    /// what a message set in motion (the pages being written to) goes on before the next one of a burst
+    #[tokio::test]
+    async fn lets_what_a_message_set_in_motion_run_before_the_next() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let path = script(folder.path(), "claude", r#"printf '{"n":1}\n{"n":2}\n'"#);
+                let factory = create_process_factory(ClaudeBinary { path, version: "0".into() }, Environment::from([("PATH".into(), "/usr/bin:/bin".into())]));
+                let launch = LaunchOptions { cwd: folder.path().to_string_lossy().into_owned(), ..Default::default() };
+                let heard = Rc::new(RefCell::new(Vec::new()));
+                let (ended, exit) = oneshot::channel();
+                let log = heard.clone();
+                let on_message = move |message: Json| {
+                    log.borrow_mut().push(message["n"].to_string());
+                    let log = log.clone();
+                    spawn_local(async move { log.borrow_mut().push("in between".into()) });
+                };
+                factory(launch, ProcessHandlers { on_message: Box::new(on_message), on_exit: Box::new(move |info| drop(ended.send(info))) });
+                timeout(Duration::from_secs(20), exit).await.expect("it ends").unwrap();
+                yield_now().await;
+                assert_eq!(*heard.borrow(), ["1", "in between", "2", "in between"]);
             })
             .await;
     }
