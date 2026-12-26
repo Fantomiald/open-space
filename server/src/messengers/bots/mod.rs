@@ -216,18 +216,22 @@ impl Stored {
         let id = text(take("id")).filter(|id| is_messenger_id(id))?;
         let token = Secret::from(text(take("token"))?);
         take("kind");
+        let chat_id = take("chatId").as_i64();
+        // only a private chat is linked (its id is positive): a group or a channel linked by an earlier version is
+        // forgotten, with what the agent was told there
+        let group = chat_id.is_some_and(|id| id < 0);
         Some(Self {
             id,
             token,
             name: text(take("name")).unwrap_or_default(),
-            chat_id: take("chatId").as_i64(),
+            chat_id: chat_id.filter(|_| !group),
             username: text(take("username")),
             link_code: text(take("linkCode")).map(Secret::from),
             link_code_at: take("linkCodeAt").as_f64(),
             all_sessions: take("allSessions") == true,
             mark_relayed: take("markRelayed").as_bool(),
             model: text(take("model")).unwrap_or_default(),
-            conversation: text(take("conversation")),
+            conversation: text(take("conversation")).filter(|_| !group),
             key_requests: take("keyRequests").as_array().map(|ids| ids.iter().filter_map(Value::as_i64).collect()),
             last_asked: take("lastAsked").as_f64(),
             rest: fields,

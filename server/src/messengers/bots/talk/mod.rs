@@ -121,6 +121,10 @@ impl Messengers {
     /// The bots of `file`. `telegram`: what reaches api.telegram.org, and nothing else.
     pub fn new(host: Rc<dyn BotsHost>, file: PathBuf, telegram: Telegram) -> Rc<Self> {
         let raw = read_stored_json(&file, Value::is_array, |message| host.log(&format!("messengers: {message}"), None));
+        let grouped = |bot: &Value| bot["chatId"].as_i64().is_some_and(|id| id < 0);
+        if raw.as_ref().and_then(Value::as_array).is_some_and(|bots| bots.iter().any(grouped)) {
+            host.log("messengers: a group chat was unlinked, only a private chat can be linked", None);
+        }
         let bots = match raw {
             Some(Value::Array(bots)) => bots.into_iter().filter_map(Stored::read).take(MAX_MESSENGERS).collect(),
             _ => Vec::new(),
@@ -355,6 +359,30 @@ impl Messengers {
         }
     }
 
+    /// `/start` from a group or a channel while the bot is not linked: it is told that only a private chat is, and a code
+    /// its members could read there is replaced.
+    fn refuse_link(self: &Rc<Self>, bot_id: &str, code: &str, chat: i64) {
+        let now = self.host.now();
+        let seen = {
+            let mut state = self.state.borrow_mut();
+            let State { bots, link_tries, .. } = &mut *state;
+            let bot = bots.iter_mut().find(|bot| bot.id == bot_id && bot.link_code.as_ref().is_some_and(|kept| kept.expose() == code));
+            bot.map(|bot| new_link_code(bot, now, link_tries)).is_some()
+        };
+        if seen {
+            self.write();
+            self.host.on_change();
+        }
+        // not waited for: a group the bot may not write to never holds up the user's own link
+        let (this, bot_id) = (self.clone(), bot_id.to_owned());
+        spawn_local(async move {
+            let body = json!({ "chat_id": chat, "text": st().messengers.private_only });
+            if let Err(error) = this.api(&bot_id, "sendMessage", &body).await {
+                this.host.log("messengers: cannot send", Some(&error.description));
+            }
+        });
+    }
+
     /// Its agent's model from its next message on (set_model): a turn under way keeps its conversation.
     pub fn set_model(&self, bot_id: &str, model: &str) {
         {
@@ -581,7 +609,7 @@ impl Messengers {
             }
             let mut offset = 0;
             loop {
-                let asked = json!({ "offset": offset, "timeout": telegram::POLL_SECONDS, "allowed_updates": ["message", "callback_query"] });
+                let asked = json!({ "offset": offset, "timeout": telegram::POLL_SECONDS, "allowed_updates": ["message", "channel_post", "callback_query"] });
                 let answered = tokio::select! {
                     biased;
                     _ = &mut stopped => return,
@@ -630,7 +658,7 @@ impl Messengers {
         };
         if let Some(button) = update.callback_query {
             self.on_button(bot_id, button).await;
-        } else if let Some(message) = update.message {
+        } else if let Some(message) = update.message.or(update.channel_post) {
             let turn = take_turn(&mut self.state.borrow_mut().inbox, bot_id);
             let (this, bot_id) = (self.clone(), bot_id.to_owned());
             spawn_local(async move {
@@ -643,10 +671,14 @@ impl Messengers {
     async fn handle(self: &Rc<Self>, bot_id: &str, message: TelegramMessage) {
         let command = parse_command(message.text.as_deref().unwrap_or_default());
         let chat = self.chat_of(bot_id);
-        // a chat is linked by the code shown in Atrium; any other chat is ignored
+        // a private chat is linked by the code shown in Atrium; any other chat is ignored
         if chat.is_none() {
             if let Some((_, code)) = command.filter(|(name, _)| name == "start") {
-                self.try_link(bot_id, &code, message.chat.id).await;
+                if message.chat.kind == "private" {
+                    self.try_link(bot_id, &code, message.chat.id).await;
+                } else {
+                    self.refuse_link(bot_id, &code, message.chat.id);
+                }
             }
             return;
         }

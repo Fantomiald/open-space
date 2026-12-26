@@ -89,8 +89,7 @@ impl Messengers {
     /// bot was removed, linked to another chat, or the bots stopped.
     async fn due(&self, series: &Series) -> Result<(Secret, i64), Failed> {
         let chat = series.chat.ok_or(Failed::Ended)?;
-        // a group takes 20 messages a minute
-        let gap = Duration::from_millis(telegram::GAP_MS * if chat < 0 { 3 } else { 1 });
+        let gap = Duration::from_millis(telegram::GAP_MS);
         let last = self.state.borrow().last_sent.get(&format!("{}|{chat}", series.bot_id)).copied();
         if let Some(last) = last {
             sleep_until(last + gap).await;

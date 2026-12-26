@@ -642,6 +642,22 @@ async fn sends_the_message_that_mentions_the_user() {
     .await;
 }
 
+/// a private chat linked before needs no new link: it gets the buttons and its answer counts
+#[tokio::test(start_paused = true)]
+async fn keeps_a_private_chat_linked_before() {
+    local(async {
+        let kept = json!([{ "id": "abcdef0123456789", "kind": "telegram", "name": "A", "token": TOKEN, "chatId": 42, "allSessions": true, "model": "" }]);
+        let rig = rig_on(Some(&kept.to_string()));
+        *rig.host.sessions.borrow_mut() = vec![jd(json!({ "state": "perm", "permissions": [command("r1", "git push")] }))];
+        rig.bots.start();
+        until(|| !buttoned(&rig.fake).is_empty()).await;
+        let asked = buttoned(&rig.fake).pop().unwrap();
+        press(&rig, &decision(&rig, "allow"), asked.id).await;
+        assert_eq!(rig.done(), ["answer s1 r1 allow"]);
+    })
+    .await;
+}
+
 /// keeps telling the other bots when one chat refuses its messages, and says so in Settings
 #[tokio::test(start_paused = true)]
 async fn keeps_telling_the_other_bots_when_one_chat_refuses() {
@@ -1035,7 +1051,7 @@ async fn says_nothing_of_an_old_request_to_a_chat_linked_since() {
         let rig = waiting(&input(4096)).await;
         tick(&rig).await;
         rig.bots.relink(&rig.id());
-        rig.fake.message(&format!("/start {}", rig.code()), json!({ "chat": { "id": 43 } }));
+        rig.fake.message(&format!("/start {}", rig.code()), json!({ "chat": { "id": 43, "type": "private" } }));
         until(|| rig.linked() && rig.fake.got().len() == 2).await;
         set_waits(&rig, Vec::new());
         tick(&rig).await;

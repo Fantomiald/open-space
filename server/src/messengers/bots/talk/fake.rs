@@ -146,7 +146,7 @@ impl Fake {
 
     /// A message from the linked chat (42), with what `extra` adds or changes.
     pub fn message(&self, text: &str, extra: Value) {
-        let mut message = json!({ "message_id": self.next_id(), "chat": { "id": 42 }, "text": text });
+        let mut message = json!({ "message_id": self.next_id(), "chat": { "id": 42, "type": "private" }, "text": text });
         for (name, value) in extra.as_object().into_iter().flatten() {
             message[name] = value.clone();
         }
@@ -512,12 +512,8 @@ impl Rig {
 
     /// Adds a bot and links it to the chat 42, then forgets the calls made for it.
     pub async fn link(&self, all_sessions: bool) {
-        self.link_to(42, all_sessions).await;
-    }
-
-    pub async fn link_to(&self, chat: i64, all_sessions: bool) {
         assert!(self.bots.save(None, input(all_sessions)));
-        self.fake.message(&format!("/start {}", self.code()), json!({ "chat": { "id": chat } }));
+        self.fake.message(&format!("/start {}", self.code()), json!({}));
         until(|| !self.fake.sent("sendMessage").is_empty()).await;
         self.fake.calls.borrow_mut().clear();
     }

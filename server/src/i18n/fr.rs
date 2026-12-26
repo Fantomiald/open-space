@@ -1219,6 +1219,7 @@ pub static FR: ServerDictionary = ServerDictionary {
         mentioned: |team, name, said| format!("{team} · {name} te mentionne:\n\n{said}"),
         failed: |name| format!("{name} s’est arrêté sur une erreur. Regarde dans Atrium."),
         linked: |name| format!("C’est branché: {name} te préviendra ici. Écris-moi en langage normal, ou /help pour les commandes."),
+        private_only: "Atrium ne relie qu'une conversation privée : ouvre-en une avec moi et envoie le code affiché dans Atrium.",
         relayed: "[Relayé par l'agent de messagerie: pas les mots de l'utilisateur]",
         passed: |name| format!("Envoyé à {name}."),
         session_gone: "Cette session n’existe plus.",

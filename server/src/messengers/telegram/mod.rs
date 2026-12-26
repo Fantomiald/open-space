@@ -46,6 +46,9 @@ pub struct TelegramFile {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Chat {
     pub id: i64,
+    /// "private", "group", "supergroup" or "channel"
+    #[serde(default, rename = "type")]
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -87,6 +90,8 @@ pub struct TelegramCallback {
 pub struct TelegramUpdate {
     pub update_id: i64,
     pub message: Option<TelegramMessage>,
+    /// what is posted in a channel the bot is in
+    pub channel_post: Option<TelegramMessage>,
     pub callback_query: Option<TelegramCallback>,
 }
 

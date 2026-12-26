@@ -1070,6 +1070,7 @@ pub struct Messengers {
     pub mentioned: fn(&str, &str, &str) -> String,
     pub failed: fn(&str) -> String,
     pub linked: fn(&str) -> String,
+    pub private_only: &'static str,
     pub relayed: &'static str,
     pub passed: fn(&str) -> String,
     pub session_gone: &'static str,

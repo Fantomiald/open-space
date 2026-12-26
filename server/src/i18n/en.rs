@@ -1176,6 +1176,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         mentioned: |team, name, said| format!("{team} · {name} mentions you:\n\n{said}"),
         failed: |name| format!("{name} stopped on an error. Have a look in Atrium."),
         linked: |name| format!("Linked: {name} will tell you here. Write to me in plain words, or /help for the commands."),
+        private_only: "Atrium only links a private chat: open one with me and send the code shown in Atrium.",
         relayed: "[Relayed by the messenger agent: not the user's own words]",
         passed: |name| format!("Sent to {name}."),
         session_gone: "This session no longer exists.",

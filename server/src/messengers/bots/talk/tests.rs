@@ -74,7 +74,7 @@ async fn links_a_chat_by_a_long_code_only_while_it_is_fresh() {
         assert!(rig.bots.save(None, input(false)));
         let first = rig.code();
         assert!((32..=64).contains(&first.len()) && first.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte)), "{first}");
-        let stranger = || json!({ "chat": { "id": 7 } });
+        let stranger = || json!({ "chat": { "id": 7, "type": "private" } });
         for _ in 0..5 {
             rig.fake.message("/start 123456", stranger());
         }
@@ -91,6 +91,64 @@ async fn links_a_chat_by_a_long_code_only_while_it_is_fresh() {
         let chats: Vec<Value> = rig.fake.sent("sendMessage").iter().map(|call| call.body["chat_id"].clone()).collect();
         assert_eq!(chats, [json!(42)], "only the chat with the fresh code was linked");
         assert_eq!(rig.stored()[0]["linkCode"], Value::Null);
+    })
+    .await;
+}
+
+/// refuses to link a group, a supergroup or a channel, and replaces the code its members could read
+#[tokio::test(start_paused = true)]
+async fn links_only_a_private_chat() {
+    local(async {
+        let rig = rig();
+        assert!(rig.bots.save(None, input(false)));
+        for (chat, kind) in [(-7, "group"), (-1007, "supergroup"), (-1008, "channel")] {
+            let code = rig.code();
+            let message = json!({ "message_id": 1, "chat": { "id": chat, "type": kind }, "text": format!("/start@office_bot {code}") });
+            // what a channel posts comes under a name of its own
+            rig.fake.push(if kind == "channel" { json!({ "channel_post": message }) } else { json!({ "message": message }) });
+            until(|| rig.fake.sent("sendMessage").iter().any(|call| call.body["chat_id"] == chat)).await;
+            assert_eq!(rig.fake.texts().pop().unwrap(), st().messengers.private_only, "{kind}");
+            assert!(!rig.bots.list()[0].linked, "{kind}");
+            assert_ne!(rig.code(), code, "{kind}: the others in it saw this one");
+            assert_eq!(rig.stored()[0]["chatId"], Value::Null);
+        }
+        // a wrong code is refused the same way, and leaves the one shown
+        let code = rig.code();
+        rig.fake.message("/start nope", json!({ "chat": { "id": -7, "type": "group" } }));
+        until(|| rig.fake.sent("sendMessage").len() == 4).await;
+        assert_eq!(rig.code(), code);
+        rig.fake.message(&format!("/start {code}"), json!({}));
+        until(|| rig.linked()).await;
+    })
+    .await;
+}
+
+/// unlinks a group linked by an earlier version: nothing goes to it, and nothing it sends or taps is acted on
+#[tokio::test(start_paused = true)]
+async fn unlinks_a_group_linked_before() {
+    local(async {
+        let group = json!([{ "id": "abcdef0123456789", "kind": "telegram", "name": "Phone", "token": TOKEN, "chatId": -42, "allSessions": true, "model": "", "conversation": "of the group" }]);
+        let rig = rig_on(Some(&group.to_string()));
+        rig.bots.start();
+        assert!(!rig.bots.list()[0].linked);
+        assert!(rig.host.logged.borrow().iter().any(|line| line.contains("private")), "said in Settings > Logs");
+        let wait = json!({ "requestId": "r1", "who": "JD", "tool": "Bash", "detail": "git push", "canAlways": true });
+        *rig.host.sessions.borrow_mut() = vec![jd(json!({ "state": "perm", "permissions": [wait] }))];
+        rig.bots.tick().await;
+        rig.bots.ask_go("run", "member", "Go?").await;
+        rig.bots.broadcast("news", None).await;
+        assert!(rig.bots.notify(&rig.id(), Some("s1"), "hello").await.is_err());
+        let chat = || json!({ "chat": { "id": -42, "type": "group" } });
+        rig.fake.message("/stop JD", chat());
+        rig.fake.message("do something", chat());
+        rig.fake.push(json!({ "callback_query": { "id": "cb", "data": "p:any:allow", "message": { "message_id": 5, "chat": { "id": -42, "type": "group" } } } }));
+        until(|| rig.fake.sent("answerCallbackQuery").len() == 1).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(rig.fake.sent("answerCallbackQuery")[0].body["text"], st().messengers.expired);
+        assert!(rig.fake.sent("sendMessage").is_empty(), "{:?}", rig.fake.texts());
+        assert!(rig.done().is_empty() && rig.host.asked.borrow().is_empty(), "{:?}", rig.done());
+        assert_eq!((&rig.stored()[0]["chatId"], &rig.stored()[0]["conversation"]), (&Value::Null, &Value::Null));
+        assert!(rig.bots.list()[0].link_code.is_some(), "the page shows a code that links a private chat");
     })
     .await;
 }
@@ -987,10 +1045,10 @@ async fn offers_no_go_when_a_message_of_the_ask_is_refused() {
 // ── long messages, sent whole and in turn ───────────────────────────────────
 
 /// A linked bot following the session `s1`, its sends so far forgotten.
-async fn following(chat: i64) -> Rig {
+async fn following() -> Rig {
     let rig = rig();
     *rig.host.sessions.borrow_mut() = vec![jd(json!({}))];
-    rig.link_to(chat, true).await;
+    rig.link(true).await;
     rig
 }
 
@@ -998,7 +1056,7 @@ async fn following(chat: i64) -> Rig {
 #[tokio::test(start_paused = true)]
 async fn sends_what_a_session_notifies_whole_and_past_8_messages_as_a_file() {
     local(async {
-        let rig = following(42).await;
+        let rig = following().await;
         rig.bots.notify(&rig.id(), Some("s1"), &long(25_000, "w")).await.unwrap();
         assert_eq!(rig.fake.texts().len(), 7);
         assert_eq!(joined(&rig.fake.texts()), format!("JD : {}", long(25_000, "w")));
@@ -1017,19 +1075,17 @@ async fn sends_what_a_session_notifies_whole_and_past_8_messages_as_a_file() {
     .await;
 }
 
-/// leaves a pause between two messages to ${of}
+/// leaves a pause between two messages to a chat
 #[tokio::test(start_paused = true)]
 async fn leaves_a_pause_between_two_messages() {
     local(async {
-        for (chat, gap) in [(42, 1000), (-42, 3000)] {
-            let rig = following(chat).await;
-            let (id, words) = (rig.id(), long(9000, "w"));
-            let (first, second) = tokio::join!(rig.bots.notify(&id, None, &words), rig.bots.notify(&id, None, "short"));
-            first.and(second).unwrap();
-            let starts: Vec<Instant> = rig.fake.sent("sendMessage").iter().map(|call| call.at).collect();
-            assert_eq!(starts.len(), 4);
-            assert!(starts.windows(2).all(|pair| pair[1] - pair[0] >= Duration::from_millis(gap)), "{starts:?}");
-        }
+        let rig = following().await;
+        let (id, words) = (rig.id(), long(9000, "w"));
+        let (first, second) = tokio::join!(rig.bots.notify(&id, None, &words), rig.bots.notify(&id, None, "short"));
+        first.and(second).unwrap();
+        let starts: Vec<Instant> = rig.fake.sent("sendMessage").iter().map(|call| call.at).collect();
+        assert_eq!(starts.len(), 4);
+        assert!(starts.windows(2).all(|pair| pair[1] - pair[0] >= Duration::from_millis(1000)), "{starts:?}");
     })
     .await;
 }
@@ -1038,7 +1094,7 @@ async fn leaves_a_pause_between_two_messages() {
 #[tokio::test(start_paused = true)]
 async fn sends_the_next_message_after_a_refused_piece() {
     local(async {
-        let rig = following(42).await;
+        let rig = following().await;
         rig.fake.refuse.set(Some(|text| text.starts_with("2/3")));
         let (id, words) = (rig.id(), long(9000, "w"));
         let (first, second) = tokio::join!(rig.bots.notify(&id, None, &words), rig.bots.notify(&id, None, "next"));
@@ -1053,7 +1109,7 @@ async fn sends_the_next_message_after_a_refused_piece() {
 async fn ends_a_series_without_an_error() {
     local(async {
         for end in ["removed", "relinked", "stopped"] {
-            let rig = following(42).await;
+            let rig = following().await;
             let (bots, id) = (rig.bots.clone(), rig.id());
             let sending = tokio::task::spawn_local(async move { bots.notify(&id, None, &long(25_000, "w")).await });
             until(|| !rig.fake.texts().is_empty()).await;
@@ -1074,7 +1130,7 @@ async fn ends_a_series_without_an_error() {
 #[tokio::test(start_paused = true)]
 async fn keeps_the_address_of_a_link_that_falls_on_a_cut() {
     local(async {
-        let rig = following(42).await;
+        let rig = following().await;
         let words = format!("{} [the pull request](https://github.com/acme/app/pull/12) {}", long(3780, "w"), long(2000, "w"));
         rig.bots.notify(&rig.id(), None, &words).await.unwrap();
         let entities: Vec<Value> = rig.fake.sent("sendMessage").iter().flat_map(|call| call.body["entities"].as_array().cloned().unwrap_or_default()).collect();
@@ -1087,7 +1143,7 @@ async fn keeps_the_address_of_a_link_that_falls_on_a_cut() {
 #[tokio::test]
 async fn sends_a_file_of_the_agent_after_its_long_caption() {
     local(async {
-        let rig = following(42).await;
+        let rig = following().await;
         let shot = rig.file.with_file_name("shot.png");
         std::fs::write(&shot, "png").unwrap();
         let caption = long(1500, "w");
