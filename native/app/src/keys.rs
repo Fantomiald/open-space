@@ -278,7 +278,8 @@ pub fn stop(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
         });
         return true;
     }
-    let in_files = tx.focused_path().is_some_and(|path| path.contains("files"));
+    // the Files view, by its own key: a row of another panel may hold a path that says "files"
+    let in_files = tx.focus_within(&format!("files-{id}"));
     if app.state.desk.ui().panel(&id) != PanelView::Thread && !in_files {
         app.act(tx, |desk| desk.set_panel(&id, PanelView::Thread));
         return true;
@@ -624,6 +625,37 @@ mod tests {
         press(&mut window, Key::Escape, Mods::NONE);
         assert!(messages(&sent).iter().any(|message| message["t"] == "interrupt" && message["sessionId"] == "a"));
         assert_eq!(window.rt.state.state.opened(), Some("a"));
+    }
+
+    #[test]
+    fn escape_stays_with_the_files_view_that_has_the_keyboard() {
+        let (mut window, sent) = sent_window(vec![session("a", "work")], json!({}));
+        window.rt.update(|app, tx| app.act(tx, |desk| desk.set_panel("a", PanelView::Files)));
+        window.frame();
+        raw_hears(&mut window, json!({ "t": "folder", "sessionId": "a", "folder": "", "entries": [{ "name": "main.rs", "folder": false }] }));
+        window.rt.update(|_, tx| tx.focus_in("files-a", "files-a-tree", true));
+        window.frame();
+        assert_eq!(window.rt.presented_focus_key(), Some("files-a-tree"));
+        while sent.try_recv().is_ok() {}
+        press(&mut window, Key::Escape, Mods::NONE);
+        assert_eq!(window.rt.state.state.desk.ui().panel("a"), PanelView::Files);
+    }
+
+    /// The keys of the Git panel hold the paths of its files: one named "files" is not the Files view.
+    #[test]
+    fn escape_closes_the_git_panel_from_a_row_whose_path_says_files() {
+        let (mut window, sent) = sent_window(vec![session("a", "work")], json!({}));
+        window.rt.update(|app, tx| app.act(tx, |desk| desk.set_panel("a", PanelView::Changes)));
+        let file = json!({ "path": "src/files/a.ts", "status": "modified", "added": 3, "removed": 1, "patch": "", "mine": true });
+        let repo = json!({ "root": "/work/a", "name": "a", "branch": "export", "base": "main", "onBase": false, "behind": 0, "unpushed": 0, "published": true,
+            "remote": null, "files": [file], "more": 0, "commits": [] });
+        raw_hears(&mut window, json!({ "t": "git", "sessionId": "a", "state": { "repos": [repo] } }));
+        window.rt.click("git-tick-src/files/a.ts");
+        window.frame();
+        while sent.try_recv().is_ok() {}
+        press(&mut window, Key::Escape, Mods::NONE);
+        assert_eq!(window.rt.state.state.desk.ui().panel("a"), PanelView::Thread);
+        assert!(!messages(&sent).iter().any(|message| message["t"] == "interrupt"), "the agent goes on");
     }
 
     #[test]
