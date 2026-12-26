@@ -339,6 +339,7 @@ pub(super) fn player(app: &Atrium, id: &str) -> Option<El> {
             }
         })
     };
+    crate::keys::modal_drawn();
     let body = col().key(format!("simulator-player-{id}")).absolute(0.0, 0.0).w_full().h_full().padding(8.0).gap(8.0).fill(c.canvas).role("dialog").label(words.title);
     let body = body
         .on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {

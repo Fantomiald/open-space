@@ -434,6 +434,11 @@ fn out_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 
 /// What every window has around what it shows: the paste no field took, and what is drawn over it.
 fn frame(view: fn(&Atrium, &mut Cx<Atrium>) -> El, app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    let window = cx.window_key().unwrap_or(MAIN).to_owned();
+    keys::noting_modals(app, &window, || drawn(view, app, cx))
+}
+
+fn drawn(view: fn(&Atrium, &mut Cx<Atrium>) -> El, app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     // first: the view reads its size and its motion
     theme::dress(app, cx);
     let body = view(app, cx);

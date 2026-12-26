@@ -129,6 +129,7 @@ impl Place for Server {
         if app.server.broken {
             let (title, details) = if french { ("Atrium n’a pas pu démarrer", "Le détail est dans") } else { ("Atrium could not start", "The details are in") };
             let details = format!("{details} {}", watch.log.display());
+            crate::keys::modal_drawn();
             return Some(
                 col()
                     .key("server-broken")

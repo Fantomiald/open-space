@@ -436,6 +436,7 @@ fn dialog(app: &Atrium, body: El, (width, height): (f32, f32)) -> El {
         .child(body);
     let place = if width <= NARROW { col().items_center().pt(sizes::GAP) } else { col().center() };
     let mut layer = vec![];
+    crate::keys::modal_drawn();
     // one that opens while the last one still fades is another: the same key twice breaks Rune's order of painting
     headless::Dialog::new(format!("palette-open-{}", app.palette.times))
         .open(true)

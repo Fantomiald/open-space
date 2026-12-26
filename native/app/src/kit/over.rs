@@ -317,6 +317,7 @@ impl Dialog {
 
     /// `window` is its size: `cx.window_size()`.
     pub fn build(self, theme: &Theme, window: (f32, f32)) -> El {
+        crate::keys::modal_drawn();
         let c = &theme.colors;
         let mut panel = col().radius(sizes::RADIUS_LG).fill(c.work).border(1.0, c.line).clip_rounded(sizes::RADIUS_LG);
         panel = panel.box_shadow(Shadow { x: 0.0, y: 24.0, blur: 64.0, spread: 0.0, color: c.shade_3, inset: false });

@@ -58,6 +58,7 @@ fn skips(key: &Key) -> bool {
 
 /// Over the whole window, which neither the keyboard nor the pointer reaches any more.
 fn cover(key: &str, name: &str) -> El {
+    crate::keys::modal_drawn();
     el().key(key.to_owned()).absolute(0.0, 0.0).w_full().h_full().role("dialog").label(name.to_owned()).no_focus_ring().modal_trap()
 }
 

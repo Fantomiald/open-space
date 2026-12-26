@@ -395,6 +395,7 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let figure = col().key("viewer-figure").items_center().gap(sizes::SPACE_2).child(line).child(bar);
     let mut layer = vec![];
     let name = if viewed.caption.is_empty() { &viewed.name } else { &viewed.caption };
+    crate::keys::modal_drawn();
     headless::Dialog::new("viewer")
         .open(true)
         .label(name.clone())

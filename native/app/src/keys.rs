@@ -1,5 +1,8 @@
 //! The keys of the whole window. Its `Place` hooks come before every screen's.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+
 use atrium_core::help::platform;
 use atrium_core::protocol::{ClientMessage, SessionExtras, SessionOptions, SessionState};
 use atrium_core::rules::folders::default_folder;
@@ -17,12 +20,37 @@ use crate::screens::composer::dictation;
 use crate::screens::conversation::thread::Thread;
 use crate::screens::sessions::card;
 use crate::screens::window::{out, tabs};
-use crate::{Atrium, Place};
+use crate::{Atrium, MAIN, Place};
 
 #[derive(Default)]
 pub struct Shortcuts {
     /// The session whose tag editor is open, drawn by the rail.
     pub tag: Option<String>,
+    /// the windows that last drew a modal dialog
+    modals: RefCell<HashSet<String>>,
+}
+
+thread_local! {
+    /// a modal dialog was drawn in the frame under way
+    static MODAL: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Called where a modal dialog is built (`kit::Dialog`, and the few built by hand): plain shortcuts stay out of it.
+pub fn modal_drawn() {
+    MODAL.set(true);
+}
+
+/// Around the drawing of a window: [`dialog`] then knows what that window shows.
+pub(crate) fn noting_modals(app: &Atrium, window: &str, draw: impl FnOnce() -> El) -> El {
+    MODAL.set(false);
+    let drawn = draw();
+    let mut modals = app.shortcuts.modals.borrow_mut();
+    if MODAL.take() {
+        modals.insert(window.to_owned());
+    } else {
+        modals.remove(window);
+    }
+    drawn
 }
 
 /// The usual physical code of a character, for a headless key that has no physical one.
@@ -57,7 +85,8 @@ pub(crate) fn combo(event: &KeyEvent, tx: &Tx) -> Option<String> {
 /// A real dialog, not the launcher or a page that replaces the sessions.
 pub fn dialog(app: &Atrium) -> bool {
     let ui = app.state.desk.ui();
-    ui.palette.is_some()
+    app.shortcuts.modals.borrow().contains(MAIN)
+        || ui.palette.is_some()
         || ui.usage_open
         || ui.whats_new_open
         || ui.settings_open
@@ -76,7 +105,8 @@ pub fn dialog_in(app: &Atrium, window: Option<&str>) -> bool {
         return dialog(app);
     }
     let ui = app.state.desk.ui();
-    ui.trust.is_some() || ui.branches_for.is_some() || ui.mod_connecting.is_some() || ui.secrets.is_some()
+    let drawn = window.is_some_and(|window| app.shortcuts.modals.borrow().contains(window));
+    drawn || ui.trust.is_some() || ui.branches_for.is_some() || ui.mod_connecting.is_some() || ui.secrets.is_some()
 }
 
 /// The keys of a shortcut as the user set them, empty when it has none.
@@ -682,6 +712,33 @@ mod tests {
         assert!(!window.rt.state.state.desk.ui().launcher_open);
         press(&mut window, Key::Command('k'), Mods::CMD);
         assert!(window.rt.state.state.desk.ui().palette.is_some(), "other Mod shortcuts still work");
+    }
+
+    /// Not only the dialogs the state knows of: whatever is drawn over the window as one.
+    #[test]
+    fn plain_keys_do_nothing_behind_any_dialog() {
+        use crate::screens::shared::media::{self, Kind, Original, Source, Viewed};
+        type Opens = fn(&mut Atrium, &mut rune::Tx);
+        let dialogs: [(&str, Opens); 2] = [
+            ("switching a session off", |app, _| crate::screens::notices::ask_switch_off(app, "a")),
+            ("a picture", |app, tx| {
+                let source = Source::Server("/attachments/made-up.png".into());
+                media::open(app, Viewed { source, name: "made up".into(), kind: Kind::Picture, caption: String::new(), original: Original::Itself, back: String::new() }, tx);
+            }),
+        ];
+        for (what, open) in dialogs {
+            let mut own = session("a", "wait");
+            own["worktree"] = json!({ "branch": "a-tree", "base": "main", "status": { "ahead": 2, "dirty": 1 }, "borrowed": false });
+            let (mut window, sent) = sent_window(vec![own], json!({ "roots": ["/work"] }));
+            window.rt.update(open);
+            window.frame();
+            while sent.try_recv().is_ok() {}
+            press(&mut window, Key::Text("N".into()), Mods::SHIFT);
+            assert!(!messages(&sent).iter().any(|message| message["t"] == "create"), "behind {what}");
+            press(&mut window, Key::Escape, Mods::NONE);
+            press(&mut window, Key::Text("N".into()), Mods::SHIFT);
+            assert!(messages(&sent).iter().any(|message| message["t"] == "create"), "once {what} is closed");
+        }
     }
 
     #[test]
