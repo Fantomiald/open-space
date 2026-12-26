@@ -77,6 +77,8 @@ export function buildProgram(system: string, root = ROOT): string {
   // a new file: macOS keeps what it knew of a signed program written over
   rmSync(path.join(folder, name), { force: true });
   copyFileSync(path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'server', 'target'), target, 'release', name), path.join(folder, name));
+  // the installer does not carry the Visual C++ runtime: .cargo/config.toml links it into the program
+  if (windows && readFileSync(path.join(folder, name)).includes('VCRUNTIME140')) throw new Error(`${name} of ${system} asks for VCRUNTIME140.dll: build from the repository, whose .cargo/config.toml links it in.`);
   return path.join(folder, name);
 }
 

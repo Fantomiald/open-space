@@ -106,6 +106,14 @@ test('a system nothing is built for is refused, and so is a cargo that fails', u
   assert.throws(() => buildProgram('linux-x64', root), /cargo/);
 });
 
+// a PC without the Visual C++ runtime would not start it, and the installer does not carry that runtime
+test('a Windows program that asks for the Visual C++ runtime is refused', unix, (t) => {
+  const { root } = building(t);
+  const cargo = process.env.CARGO!;
+  writeFileSync(cargo, readFileSync(cargo, 'utf8').replace('built for $2', 'imports VCRUNTIME140.dll'));
+  assert.throws(() => buildProgram('win32-arm64', root), /VCRUNTIME140/);
+});
+
 test('packaging builds the program of each system it packages', unix, async (t) => {
   const { root, said } = building(t);
   // 1 and 3 are x64 and arm64 to electron-builder
