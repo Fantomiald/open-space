@@ -181,6 +181,8 @@ struct Config {
     stall: u64,
     /// the user's settings, where an app that has a server writes them
     settings: Option<PathBuf>,
+    /// this system's version, as it prints it; "" when it cannot be had
+    system: String,
 }
 
 impl Config {
@@ -202,7 +204,7 @@ impl Config {
             return None;
         };
         let feed = feed(std::env::var("ATRIUM_UPDATE_FEED").ok().as_deref());
-        Some(Self { version, feed, cache: cache.join("atrium-updater"), app, stall: STALL, settings: None })
+        Some(Self { version, feed, cache: cache.join("atrium-updater"), app, stall: STALL, settings: None, system: system_version() })
     }
 }
 
@@ -251,7 +253,7 @@ fn look(config: &Config, asked: bool, news: &Shared, wake: &dyn Fn()) -> Option<
         wake();
     };
     let release = match latest(config) {
-        Ok(release) if newer(&release.version, &config.version) => release,
+        Ok(release) if newer(&release.version, &config.version) && runs_on(&release, &config.system) => release,
         Ok(_) => {
             clear(&config.cache, "");
             if asked {
@@ -306,6 +308,35 @@ struct Release {
     name: String,
     sha512: String,
     size: u64,
+    /// `minimumSystemVersion`; "" when the release asks for none
+    minimum: String,
+}
+
+/// The first three numbers of what a system or a release says its version is.
+fn system_numbers(said: &str) -> [u64; 3] {
+    let start = said.find(|c: char| c.is_ascii_digit()).unwrap_or(said.len());
+    let mut parts = said[start..].split('.').map(|part| part.split(|c: char| !c.is_ascii_digit()).next().and_then(|part| part.parse().ok()).unwrap_or(0));
+    [(); 3].map(|()| parts.next().unwrap_or(0))
+}
+
+/// Whether this system is new enough for it. A version that cannot be read holds nothing back: an app that never updates
+/// again is worse.
+fn runs_on(release: &Release, system: &str) -> bool {
+    let ours = system_numbers(system);
+    ours == [0; 3] || ours >= system_numbers(&release.minimum)
+}
+
+/// This system's version, as `os.release()` gave it to the Electron app: Darwin's on a Mac.
+fn system_version() -> String {
+    let said = if cfg!(target_os = "macos") {
+        said("/usr/sbin/sysctl", &["-n", "kern.osrelease"])
+    } else {
+        let root = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+        let mut command = Command::new(root.join("System32/cmd.exe"));
+        no_console(&mut command);
+        command.args(["/d", "/c", "ver"]).output().map(|done| String::from_utf8_lossy(&done.stdout).into_owned()).map_err(|why| why.to_string())
+    };
+    said.unwrap_or_default()
 }
 
 fn latest(config: &Config) -> Result<Release, String> {
@@ -325,7 +356,7 @@ fn arm() -> bool {
 
 /// What `latest-mac.yml` or `latest.yml` offers this computer. Its version and file name become paths: only plain ones.
 fn release(yml: &str, system: System, arm: bool) -> Result<Release, String> {
-    let mut version = "";
+    let (mut version, mut minimum) = ("", "");
     let mut files: Vec<(&str, &str, u64)> = Vec::new();
     let mut listing = false;
     for line in yml.lines() {
@@ -335,8 +366,10 @@ fn release(yml: &str, system: System, arm: bool) -> Result<Release, String> {
         let value = value.trim().trim_matches(['\'', '"']);
         if !indented {
             listing = key == "files";
-            if key == "version" {
-                version = value;
+            match key {
+                "version" => version = value,
+                "minimumSystemVersion" => minimum = value,
+                _ => {}
             }
         } else if listing {
             match (key, files.last_mut()) {
@@ -357,7 +390,7 @@ fn release(yml: &str, system: System, arm: bool) -> Result<Release, String> {
     if numbers(version).is_none() || !plain || sha512.is_empty() || size == 0 {
         return Err("the release file cannot be read".into());
     }
-    Ok(Release { version: version.to_owned(), name: name.to_owned(), sha512: sha512.to_owned(), size })
+    Ok(Release { version: version.to_owned(), name: name.to_owned(), sha512: sha512.to_owned(), size, minimum: minimum.to_owned() })
 }
 
 /// `2.13.0` or `2.13.0-beta.1`: its three numbers, and whether it comes before them.

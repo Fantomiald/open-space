@@ -107,7 +107,7 @@ fn scratch(name: &str) -> PathBuf {
 
 /// A Windows install of version 1.0.0.
 fn config(releases: &Releases, name: &str) -> Config {
-    Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: scratch(name), app: None, stall: 1, settings: None }
+    Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: scratch(name), app: None, stall: 1, settings: None, system: "10.0.19045".into() }
 }
 
 /// One round, and every state it went through.
@@ -139,7 +139,7 @@ const BODY: &[u8] = &[7; 300_000];
 fn reads_the_release_files_published_today() {
     let mac = "version: 2.13.0\nfiles:\n  - url: Atrium-2.13.0-mac.zip\n    sha512: aaaa==\n    size: 141020761\n  - url: Atrium-2.13.0-arm64-mac.zip\n    sha512: bbbb==\n    size: 134059294\n  - url: Atrium-2.13.0-x64.dmg\n    sha512: cccc==\n    size: 141973141\n  - url: Atrium-2.13.0-arm64.dmg\n    sha512: dddd==\n    size: 135054813\npath: Atrium-2.13.0-mac.zip\nsha512: aaaa==\nreleaseDate: '2026-12-23T15:59:25.822Z'\n";
     let found = |arm| release(mac, System::Mac, arm).unwrap();
-    assert_eq!(found(true), Release { version: "2.13.0".into(), name: "Atrium-2.13.0-arm64-mac.zip".into(), sha512: "bbbb==".into(), size: 134_059_294 });
+    assert_eq!(found(true), Release { version: "2.13.0".into(), name: "Atrium-2.13.0-arm64-mac.zip".into(), sha512: "bbbb==".into(), size: 134_059_294, minimum: String::new() });
     assert_eq!(found(false).name, "Atrium-2.13.0-mac.zip");
     let windows = "version: 2.13.0\r\nfiles:\r\n  - url: Atrium-Setup-2.13.0-x64.exe\r\n    sha512: eeee==\r\n    size: 129036622\r\npath: Atrium-Setup-2.13.0-x64.exe\r\n";
     // one installer for every chip
@@ -205,6 +205,30 @@ fn the_same_version_is_said_only_when_asked_and_nothing_is_fetched() {
     assert_eq!(round(&config, true), (None, vec![Some(News::UpToDate)]));
     assert_eq!(*releases.asked.lock().unwrap(), ["/latest/download/latest.yml"; 2]);
     assert_eq!(files(&config.cache), [""; 0]);
+}
+
+/// `minimumSystemVersion`, as the packager writes it: the system's own number (Darwin's on a Mac).
+#[test]
+fn a_release_that_needs_a_newer_system_is_not_taken() {
+    let releases = Releases::start();
+    releases.windows("9.0.0", BODY, Reply::Body(BODY.to_vec()));
+    let name = "Atrium-Setup-9.0.0-x64.exe";
+    let asks = yml("9.0.0", &[(name, BODY)]) + "minimumSystemVersion: 22.6.0\n";
+    releases.put("/latest/download/latest.yml", Reply::Body(asks.into_bytes()));
+    let older = |system: &str, name: &str| Config { system: system.into(), ..config(&releases, name) };
+    assert_eq!(round(&older("21.6.0", "older"), false), (None, vec![]));
+    assert_eq!(round(&older("22.5.9", "older-asked"), true), (None, vec![Some(News::UpToDate)]));
+    assert_eq!(*releases.asked.lock().unwrap(), ["/latest/download/latest.yml"; 2], "nothing is downloaded");
+    for (system, name) in [("22.6.0", "same"), ("23.0", "newer"), ("", "unknown")] {
+        assert!(round(&older(system, name), false).0.is_some(), "{system}");
+    }
+}
+
+#[test]
+fn the_version_of_the_system_is_read_from_what_it_prints() {
+    assert_eq!(system_numbers("23.1.0\n"), [23, 1, 0]);
+    assert_eq!(system_numbers("\r\nMicrosoft Windows [version 10.0.19045.3803]\r\n"), [10, 0, 19045]);
+    assert_eq!(system_numbers("Microsoft Windows"), [0, 0, 0]);
 }
 
 #[test]
@@ -446,7 +470,7 @@ mod mac {
         let folder = scratch(name);
         let app = bundle(&folder.join("Applications"), "1.0.0", ID);
         releases.mac("9.0.0", &zip(&update(&folder.join("published"))));
-        (Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: folder.join("cache"), app: Some(app.clone()), stall: 5, settings: None }, app)
+        (Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: folder.join("cache"), app: Some(app.clone()), stall: 5, settings: None, system: "23.1.0".into() }, app)
     }
 
     #[test]
