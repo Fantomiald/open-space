@@ -513,12 +513,12 @@ fn unpack(app: &Path, zip: &Path, version: &str) -> Result<Staged, String> {
 }
 
 /// The new app is whole and meets what macOS holds this one to: its identifier and its signing team.
-fn signed_alike(app: &Path, new: &Path) -> Result<(), String> {
+pub(super) fn signed_alike(app: &Path, new: &Path) -> Result<(), String> {
     let requirements = said("/usr/bin/codesign", &["--display".as_ref(), "--requirements".as_ref(), "-".as_ref(), app.as_os_str()]);
     let requirement = requirements
         .ok()
         .and_then(|text| text.lines().find_map(|line| line.trim_start_matches("# ").strip_prefix("designated => ").map(str::to_owned)))
-        .ok_or("this Atrium has no signature to check an update against: install the new one by hand")?;
+        .ok_or("this Atrium has no signature to check against: install it again by hand")?;
     let test = format!("--test-requirement=={requirement}");
     said("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), test.as_ref(), new.as_os_str()])
         .map(drop)

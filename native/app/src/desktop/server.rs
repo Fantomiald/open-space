@@ -220,6 +220,9 @@ struct Plan {
     /// how long a joined server is watched: one that goes meanwhile was closing
     closing: Duration,
     cipher: Cipher,
+    /// the program and its macOS bundle: the Keychain gives the key to the signed program whatever files are beside it,
+    /// so the bundle is checked before each server is started. None where any program can open the vault anyway
+    sealed: Option<(PathBuf, PathBuf)>,
     /// what holds the computer awake: the system's own, a stand-in in the tests
     take: awake::Take,
     /// an app opened from the Dock gets a bare PATH: the login shell is asked for its own
@@ -257,6 +260,8 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
         cipher: if own { Cipher { seal: keys::seal, open: keys::open, storage: keys::storage } } else { NO_KEYS },
         take: awake::system,
         login_path: own && cfg!(target_os = "macos"),
+        // a debug build is run from the sources and signs no bundle
+        sealed: exe.ancestors().nth(3).filter(|_| own && cfg!(target_os = "macos") && !cfg!(debug_assertions)).map(|bundle| (exe.to_owned(), bundle.to_owned())),
     };
     // a server of the repository, to try the app's way of running it: never on the everyday data
     if let Some(entry) = var("ATRIUM_SERVER") {
@@ -317,6 +322,21 @@ fn login_path() -> Option<String> {
 }
 
 impl Plan {
+    /// This plan, with no keys where the bundle is no longer what was signed.
+    fn vetted(&self, note: impl FnOnce(&str)) -> Plan {
+        let mut plan = self.clone();
+        #[cfg(target_os = "macos")]
+        if let Some((program, bundle)) = &self.sealed
+            && let Err(why) = update::signed_alike(program, bundle)
+        {
+            note(&format!("the saved keys stay closed, this Atrium is not as it was signed: {why}"));
+            plan.cipher = NO_KEYS;
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = note;
+        plan
+    }
+
     fn command(&self, path: Option<&str>) -> Command {
         let mut command = Command::new(&self.node);
         // a signal would open Node's debugger on the program that holds the keys
@@ -435,7 +455,9 @@ impl Watch {
         let mut awake = awake::Awake::new(plan.take);
         while !self.stopping.load(Ordering::SeqCst) {
             let started = Instant::now();
-            let mut child = plan.command(path.as_deref()).spawn().map_err(|why| format!("the server could not be started: {why}"))?;
+            // checked at each start: files can be changed while the app runs
+            let plan_now = plan.vetted(|why| self.note(why));
+            let mut child = plan_now.command(path.as_deref()).spawn().map_err(|why| format!("the server could not be started: {why}"))?;
             let pid = child.id();
             *lock(&self.stdin) = child.stdin.take().map(|stdin| (pid, stdin));
             // asked to stop while it was being started
@@ -445,7 +467,7 @@ impl Watch {
             self.change(|said| said.pid = Some(pid));
             let ready = Arc::new(AtomicBool::new(false));
             if let Some(stdout) = child.stdout.take() {
-                let (watch, give, ready, cipher) = (self.clone(), give.clone(), ready.clone(), plan.cipher);
+                let (watch, give, ready, cipher) = (self.clone(), give.clone(), ready.clone(), plan_now.cipher);
                 std::thread::spawn(move || {
                     for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
                         watch.hear(pid, &line, cipher, &give, &ready);
@@ -722,6 +744,7 @@ mod tests {
             cipher: CIPHER,
             take: || None,
             login_path: false,
+            sealed: None,
         }
     }
 
@@ -1138,6 +1161,32 @@ mod tests {
         // as the Electron app, which lets nothing into the program that holds the keys
         let command = plan.command(None);
         assert!(command.get_envs().any(|(name, value)| name == "NODE_OPTIONS" && value.is_none()));
+    }
+
+    /// The signed program must not open the keys for files put beside it: a copy of the app with another server, another
+    /// `node`, or the program alone inside another bundle.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_bundle_that_is_not_the_one_signed_gets_no_keys() {
+        let folder = Folder::new("sealed");
+        let app = folder.0.join("Atrium.app");
+        let server = app.join("Contents/Resources/app/server/index.js");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::create_dir_all(server.parent().unwrap()).unwrap();
+        std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/Atrium")).unwrap();
+        std::fs::write(&server, "one").unwrap();
+        let info = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>io.example.sealed</string><key>CFBundleExecutable</key><string>Atrium</string></dict></plist>\n";
+        std::fs::write(app.join("Contents/Info.plist"), info).unwrap();
+        let signed = std::process::Command::new("/usr/bin/codesign").args(["--force", "--sign", "-"]).arg(&app).status().unwrap();
+        assert!(signed.success());
+        let held = Plan { sealed: Some((app.join("Contents/MacOS/Atrium"), app.clone())), ..plan(&folder) };
+        assert!((held.vetted(|_| {}).cipher.storage)().is_some(), "as it was signed");
+        std::fs::write(&server, "another").unwrap();
+        let mut said = vec![];
+        let tampered = held.vetted(|why| said.push(why.to_owned()));
+        assert_eq!((tampered.cipher.storage)(), None);
+        assert!((tampered.cipher.open)(b"x").is_none());
+        assert_eq!(said.len(), 1, "it is written in the log: {said:?}");
     }
 
     #[test]
