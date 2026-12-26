@@ -477,6 +477,45 @@ fn a_new_pipeline_has_its_canvas_and_creates_what_it_shows() {
     assert_eq!(said[0]["team"]["members"][0]["name"].as_str(), Some("Dev"));
 }
 
+/// A step added with the keys of the canvas, then the pipeline renamed in the settings: one draft, nothing undone.
+#[test]
+fn the_canvas_and_the_settings_of_a_saved_pipeline_keep_what_the_other_changed() {
+    let mut page = Page::open();
+    let card = node_el_key(&format!("flow-{ONE}"), &"dev".into());
+    page.click(&card);
+    page.rt.key(KeyEvent { key: Key::Text("d".into()), mods: Mods { cmd: true, ..Mods::default() } });
+    page.draw();
+    page.wait(0.6);
+    let said = page.said();
+    assert_eq!((said.len(), said[0]["team"]["members"].as_array().map(Vec::len)), (1, Some(2)), "one save for one change: {said:?}");
+    let mut saved = team(ONE, "Release");
+    saved["members"] = said[0]["team"]["members"].clone();
+    page.teams(&[saved, team(TWO, "Weekly news")], &[]);
+    page.key(Key::Escape, false);
+    page.click("pipe-name");
+    page.types("X");
+    page.wait(0.6);
+    let said = page.said();
+    assert_eq!((said.len(), said[0]["team"]["name"].as_str(), said[0]["team"]["members"].as_array().map(Vec::len)), (1, Some("ReleaseX"), Some(2)), "{said:?}");
+    assert_eq!(crate::screens::pipelines::graph::draft(&page.rt.state, ONE).map(|one| one.name.as_str()), Some("ReleaseX"), "the canvas has the new name");
+}
+
+/// The other way round, and launched before anything was saved: what starts is what is shown.
+#[test]
+fn what_was_just_changed_on_one_side_is_in_what_the_other_sends() {
+    let mut page = Page::open();
+    page.click("pipe-name");
+    page.types("X");
+    page.click(&node_el_key(&format!("flow-{ONE}"), &"dev".into()));
+    page.rt.key(KeyEvent { key: Key::Text("d".into()), mods: Mods { cmd: true, ..Mods::default() } });
+    page.draw();
+    page.click("pipe-launch-button");
+    page.key(Key::Enter, false);
+    let said = page.said();
+    assert_eq!((said[0]["t"].as_str(), said[0]["team"]["name"].as_str(), said[0]["team"]["members"].as_array().map(Vec::len)), (Some("saveTeam"), Some("ReleaseX"), Some(2)), "{said:?}");
+    assert_eq!(said[1]["t"], "launchTeam", "{said:?}");
+}
+
 /// What is opened on the canvas takes the place of the settings, not a third column beside them.
 #[test]
 fn what_the_canvas_opens_takes_the_place_of_the_settings() {

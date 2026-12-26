@@ -217,14 +217,20 @@ fn save(app: &mut Atrium, id: &str, read_at: u32, draft: &TeamInput) -> (Saving,
 /// Runs the saving of a pipeline's draft: at once, or only when its time has come.
 fn autosave(app: &mut Atrium, id: &str, now: bool, tx: &mut Tx) -> bool {
     let Some(mut detail) = app.pipelines.details.remove(id) else { return false };
-    let (read_at, mut told) = (detail.read_at, Effects::default());
+    let (read_at, mut told, mut sent) = (detail.read_at, Effects::default(), None);
     let give = |draft: &TeamInput| {
         let (saving, effects) = save(app, id, read_at, draft);
         told = effects;
+        if matches!(saving, Saving::Sent) {
+            sent = Some(draft.clone());
+        }
         saving
     };
     let answer = if now { detail.autosave.flush(&detail.draft, tx, give) } else { detail.autosave.poll(&detail.draft, tx, give) };
     app.pipelines.details.insert(id.to_owned(), detail);
+    if let Some(sent) = sent {
+        graph::sent_by_page(app, id, &sent, tx);
+    }
     app.apply(told, tx);
     answer
 }
@@ -387,23 +393,33 @@ pub fn change(app: &mut Atrium, id: &str, next: TeamInput, field: Option<&str>, 
     on_canvas(app, id, field, tx);
 }
 
-/// The canvas of the pipeline being made holds no draft of its own: it is told what changed here.
+/// The id of the canvas of the pipeline `id`, and back: only the one being made is not called the same.
+fn on_the_canvas(id: &str) -> &str {
+    if id == NEW { graph::NEW } else { id }
+}
+
+/// The canvas and the settings show one pipeline: what changed here is told there.
 fn on_canvas(app: &mut Atrium, id: &str, field: Option<&str>, tx: &mut Tx) {
-    if id != NEW {
-        return;
-    }
-    let Some(next) = app.pipelines.details.get(NEW).map(|detail| detail.draft.clone()) else { return };
-    if graph::draft(app, graph::NEW).is_some_and(|there| *there != next) {
-        graph::change(app, graph::NEW, next, field, tx);
+    let Some(next) = app.pipelines.details.get(id).map(|detail| detail.draft.clone()) else { return };
+    if graph::draft(app, on_the_canvas(id)).is_some_and(|there| *there != next) {
+        graph::change(app, on_the_canvas(id), next, field, tx);
     }
 }
 
 /// And it tells what was changed on it.
-pub(super) fn from_canvas(app: &mut Atrium, next: &TeamInput) {
-    if let Some(detail) = app.pipelines.details.get_mut(NEW).filter(|detail| detail.draft != *next) {
-        detail.draft = next.clone();
-        detail.write();
-        detail.problem = None;
+pub(super) fn from_canvas(app: &mut Atrium, canvas: &str, next: &TeamInput, field: Option<&str>, tx: &mut Tx) {
+    let id = if canvas == graph::NEW { NEW } else { canvas };
+    let Some(detail) = app.pipelines.details.get_mut(id).filter(|detail| detail.draft != *next) else { return };
+    detail.history.change(&mut detail.draft, next.clone(), field, tx.clock());
+    detail.write();
+    detail.settle(tx);
+}
+
+/// The canvas gave this draft to the server: the settings, which hold the same, have nothing left to send.
+pub(super) fn sent_by_canvas(app: &mut Atrium, id: &str, sent: &TeamInput, tx: &mut Tx) {
+    if let Some(detail) = app.pipelines.details.get_mut(id).filter(|detail| detail.draft == *sent) {
+        // already given: nothing goes, and the note says it is saved
+        let _ = detail.autosave.flush(&detail.draft, tx, |_| Saving::Sent);
     }
 }
 

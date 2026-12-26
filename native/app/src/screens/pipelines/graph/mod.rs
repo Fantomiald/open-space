@@ -30,7 +30,7 @@ use atrium_core::words::t;
 use rune::{Cx, DragHandler, El, Key, KeyEvent, LineCap, PointerButton, Shape, Tx, canvas, col, el, row, text};
 use rune_kit::headless::node_graph::{GridStyle, NodeGraph, NodeGraphLook, PortStyle, eval_cubic};
 
-use crate::kit::autosave::Status;
+use crate::kit::autosave::{Saving, Status};
 use crate::kit::{Button, icon_button, over};
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::pipelines::page;
@@ -143,15 +143,21 @@ pub fn change(app: &mut Atrium, team: &str, next: TeamInput, field: Option<&str>
             sync(board, app);
         }
     });
-    tell_page(app, team);
+    tell_page(app, team, field, tx);
 }
 
-/// The pipeline being made is created by its page: what the canvas has of it goes there.
-fn tell_page(app: &mut Atrium, team: &str) {
-    if team == NEW
-        && let Some(next) = draft(app, NEW).cloned()
-    {
-        page::from_canvas(app, &next);
+/// The canvas and the settings of its page show one pipeline: what changed here is told there.
+fn tell_page(app: &mut Atrium, team: &str, field: Option<&str>, tx: &mut Tx) {
+    if let Some(next) = draft(app, team).cloned() {
+        page::from_canvas(app, team, &next, field, tx);
+    }
+}
+
+/// The settings gave this draft to the server: the canvas, which holds the same, has nothing left to send.
+pub(super) fn sent_by_page(app: &mut Atrium, team: &str, sent: &TeamInput, tx: &mut Tx) {
+    if let Some(draft) = app.graph.boards.get_mut(team).and_then(|board| board.draft.as_mut()).filter(|draft| draft.input == *sent) {
+        // already given: nothing goes, and the note says it is saved
+        let _ = draft.save.flush(&draft.input, tx, |_| Saving::Sent);
     }
 }
 
@@ -230,7 +236,7 @@ fn step_back(app: &mut Atrium, id: &str, back: bool, tx: &mut Tx) {
             sync(board, app);
         }
     });
-    tell_page(app, id);
+    tell_page(app, id, None, tx);
 }
 
 /// Another step like this one, open.
@@ -405,10 +411,10 @@ impl Place for Graph {
     fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
         let ids: Vec<String> = app.graph.boards.keys().cloned().collect();
-        let mut effects = Effects::default();
+        let (mut effects, mut sent) = (Effects::default(), Vec::new());
         for id in ids {
             changed |= on(app, &id, |board, app| {
-                let mut changed = board.draft.as_mut().is_some_and(|draft| draft.send(&mut app.state, app.graph.heard, false, &mut effects, tx));
+                let mut changed = board.draft.as_mut().is_some_and(|draft| send(draft, app, false, &mut effects, &mut sent, tx));
                 if !board.mounted || board.window.as_deref() != tx.window_key() {
                     return changed;
                 }
@@ -420,6 +426,9 @@ impl Place for Graph {
                 changed
             })
             .unwrap_or_default();
+        }
+        for (id, input) in sent {
+            page::sent_by_canvas(app, &id, &input, tx);
         }
         app.apply(effects, tx);
         // the times of a run go on
@@ -496,14 +505,27 @@ fn close(app: &mut Atrium, id: &str, tx: &mut Tx) {
         app.graph.boards.remove(id);
         return;
     }
-    let mut effects = Effects::default();
+    let (mut effects, mut sent) = (Effects::default(), Vec::new());
     on(app, id, |board, app| {
         board.mounted = false;
         if let Some(draft) = &mut board.draft {
-            draft.send(&mut app.state, app.graph.heard, true, &mut effects, tx);
+            send(draft, app, true, &mut effects, &mut sent, tx);
         }
     });
+    for (id, input) in sent {
+        page::sent_by_canvas(app, &id, &input, tx);
+    }
     app.apply(effects, tx);
+}
+
+/// [`Draft::send`], with what left added to `sent`: the settings of its page hold the same.
+fn send(draft: &mut Draft, app: &mut Atrium, now: bool, effects: &mut Effects, sent: &mut Vec<(String, TeamInput)>, tx: &mut Tx) -> bool {
+    let waited = *draft.save.status() != Status::Saved;
+    let shown = draft.send(&mut app.state, app.graph.heard, now, effects, tx);
+    if waited && *draft.save.status() == Status::Saved && let Some(id) = &draft.id {
+        sent.push((id.clone(), draft.input.clone()));
+    }
+    shown
 }
 
 /// The pane is drawn, this large: its board is made, or taken up again.
@@ -520,7 +542,14 @@ fn mounted(app: &mut Atrium, id: &str, pane: Pane, tx: &mut Tx) {
                 }
                 Some(Board::editor(draft))
             }
-            None => Draft::of(&app.state.teams, id).map(Board::editor),
+            None => Draft::of(&app.state.teams, id).map(|mut draft| {
+                // changed in the settings before the canvas was ever shown, and not saved yet
+                if let Some(input) = page::draft(app, id) {
+                    draft.input = input.clone();
+                    draft.save.changed(&draft.input, tx);
+                }
+                Board::editor(draft)
+            }),
         };
         let Some(made) = made else {
             app.graph.waiting.insert(id.to_owned(), pane);
