@@ -6,7 +6,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 
 | Difference | Reason |
 | --- | --- |
-| No `ErrorBoundary` screen | that is React's screen for a component that threw |
+| A screen that panics is replaced by a card with why and a button to load it again, as the page's `ErrorBoundary`; a window taken out shows the toolkit's own card, in English | the toolkit gives only the main window a card of the app's own |
 | Notifications of the system come from the app, not from a browser subscription | the page keeps its own for phones |
 | Zoom, menus and the title bar are the system's | a native window, not a web page |
 
@@ -113,7 +113,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Trust a folder | TrustDialog.tsx | screens/notices/mod.rs | same |
 | Update rows and restart | AppUpdateAction.tsx | screens/notices/mod.rs, desktop/update.rs | same |
 | Switch off a session with a branch | SwitchOffDialog.tsx | screens/notices/mod.rs | same |
-| Crash screen | ErrorBoundary.tsx | none | page only: React's screen for a component that threw |
+| Crash screen | ErrorBoundary.tsx | lib.rs (`broken`) | same words and button; a panic in any handler shows it too |
 
 ## Pipelines and tools
 
