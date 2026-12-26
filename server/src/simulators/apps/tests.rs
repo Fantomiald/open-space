@@ -257,9 +257,8 @@ impl World {
         }
         if let Some(at) = args.iter().position(|each| each == "--port").filter(|_| self.serves.get()) {
             let (port, root) = (args[at + 1].parse().unwrap(), self.root.clone().unwrap());
-            let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
-            listener.set_nonblocking(true).unwrap();
-            self.servers.borrow_mut().push(serve(TcpListener::from_std(listener).unwrap(), root));
+            let listening = listen(port);
+            self.servers.borrow_mut().push(spawn_local(async move { answer(listening.await, root).await }).abort_handle());
         }
         if what == "app" || what == "log" {
             let (world, own) = (self.clone(), fake.clone());
@@ -278,22 +277,40 @@ impl World {
     }
 }
 
-/// A Metro that says it serves `root`: its status, and the socket that asks the apps to reload.
-fn serve(listener: TcpListener, root: PathBuf) -> tokio::task::AbortHandle {
-    spawn_local(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let root = root.to_string_lossy().replace(' ', "%20");
-            spawn_local(async move {
-                let mut asked = [0; 1024];
-                let read = stream.read(&mut asked).await.unwrap_or(0);
-                if String::from_utf8_lossy(&asked[..read]).starts_with("GET /status") {
-                    let answer = format!("HTTP/1.1 200 OK\r\nX-React-Native-Project-Root: {root}\r\nContent-Length: 23\r\nConnection: close\r\n\r\npackager-status:running");
-                    let _ = stream.write_all(answer.as_bytes()).await;
-                }
-            });
+/// The port the engine found free, taken at once when it is. Another of this program can hold it a moment (a probe, a
+/// child starting that still has a socket): asked again for 2 s.
+fn listen(port: u16) -> impl Future<Output = TcpListener> {
+    let bind = move || std::net::TcpListener::bind(("127.0.0.1", port));
+    let mut bound = bind();
+    async move {
+        let until = tokio::time::Instant::now() + Duration::from_secs(2);
+        while bound.as_ref().is_err_and(|error| error.kind() == std::io::ErrorKind::AddrInUse) && tokio::time::Instant::now() < until {
+            sleep(Duration::from_millis(10)).await;
+            bound = bind();
         }
-    })
-    .abort_handle()
+        let listener = bound.unwrap_or_else(|error| panic!("the fake Metro cannot listen on port {port}: {error}"));
+        listener.set_nonblocking(true).unwrap();
+        TcpListener::from_std(listener).unwrap()
+    }
+}
+
+/// A Metro that says it serves `root`: its status, and the socket that asks the apps to reload.
+async fn answer(listener: TcpListener, root: PathBuf) {
+    while let Ok((mut stream, _)) = listener.accept().await {
+        let root = root.to_string_lossy().replace(' ', "%20");
+        spawn_local(async move {
+            let mut asked = [0; 1024];
+            let read = stream.read(&mut asked).await.unwrap_or(0);
+            if String::from_utf8_lossy(&asked[..read]).starts_with("GET /status") {
+                let answer = format!("HTTP/1.1 200 OK\r\nX-React-Native-Project-Root: {root}\r\nContent-Length: 23\r\nConnection: close\r\n\r\npackager-status:running");
+                let _ = stream.write_all(answer.as_bytes()).await;
+            }
+        });
+    }
+}
+
+fn serve(listener: TcpListener, root: PathBuf) -> tokio::task::AbortHandle {
+    spawn_local(answer(listener, root)).abort_handle()
 }
 
 /// A port range of its own for each test that starts or finds a Metro.
@@ -323,6 +340,23 @@ fn state(apps: &SimulatorApps) -> SimulatorApp {
 
 fn choose(app: Option<String>, configuration: Option<AppConfiguration>, relaunch: Option<bool>) -> Action {
     Action::Choose { app, configuration, relaunch }
+}
+
+/// The engine tries a port then lets it go, and another of this program can hold it a moment before the Metro takes it.
+#[tokio::test(flavor = "local")]
+async fn a_metro_of_ours_waits_for_a_port_held_a_moment() {
+    let root = xcode_app();
+    let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = holder.local_addr().unwrap().port();
+    let world = Rc::new(World::new(Some(root.path())));
+    world.serves.set(true);
+    let args = vec!["start".to_owned(), "--port".to_owned(), port.to_string()];
+    let _metro = world.start(Program { program: "expo".to_owned(), args, cwd: None, node: None, on_line: Box::new(|_| {}) });
+    sleep(Duration::from_millis(100)).await;
+    drop(holder);
+    sleep(Duration::from_millis(100)).await;
+    let served = metro::metro_at(port).await.expect("the fake Metro serves");
+    assert_eq!(Path::new(&served), root.path());
 }
 
 #[tokio::test(flavor = "local")]
