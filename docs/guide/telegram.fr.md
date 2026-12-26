@@ -14,7 +14,11 @@ Le token reste sur cet ordinateur, dans `messengers.json` sous `OFFICE_DIR`, lis
 
 ## Relier ton téléphone
 
-Un nouveau bot n'est relié à aucune conversation. Scanne le code QR avec ton téléphone et appuie sur **Démarrer**. Sans le code QR, envoie au bot le message affiché dans Atrium : `/start <code>`, avec un code à usage unique de 6 chiffres. Seule la conversation qui envoie ce code pilote le bot. Toutes les autres sont ignorées.
+Atrium ne relie un bot qu'à une conversation : ta conversation privée avec lui. Les groupes et les canaux ne peuvent pas être reliés, car n'importe lequel de leurs membres pourrait lire tes sessions et répondre à leurs permissions.
+
+Un nouveau bot n'est relié à aucune conversation. Scanne le code QR avec ton téléphone et appuie sur **Démarrer**. Sans le code QR, envoie au bot le message affiché dans Atrium : `/start <code>`, avec un code à usage unique de 6 chiffres. Seule la conversation qui envoie ce code pilote le bot. Toutes les autres sont ignorées. Un groupe ou un canal qui essaie de se relier reçoit un court refus, et le code qu'il a montré est remplacé.
+
+Si tu avais relié un groupe avec une version précédente, Atrium le délie : il ne reçoit plus ni message ni bouton, rien de ce qui y est envoyé ou touché n'est pris en compte, et le bot apparaît comme non relié dans Atrium. Relie ta conversation privée avec le nouveau code. Une conversation privée déjà reliée continue de marcher.
 
 **Relier un autre téléphone** crée un nouveau code. **Envoyer un test** vérifie que le bot t'écrit.
 

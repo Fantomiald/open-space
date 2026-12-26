@@ -14,7 +14,11 @@ The token stays on this computer, in `messengers.json` under `OFFICE_DIR`, reada
 
 ## Linking your phone
 
-A new bot is linked to no chat. Scan the QR code with your phone and tap **Start**. Without the QR code, send the bot the message shown in Atrium: `/start <code>`, with a 6-digit one-time code. Only the chat that sends this code drives the bot. Every other chat is ignored.
+Atrium links a bot to one chat only: your private chat with it. Groups and channels cannot be linked, as anyone in them could read your sessions and answer their permissions.
+
+A new bot is linked to no chat. Scan the QR code with your phone and tap **Start**. Without the QR code, send the bot the message shown in Atrium: `/start <code>`, with a 6-digit one-time code. Only the chat that sends this code drives the bot. Every other chat is ignored. A group or a channel that tries to link gets a short refusal, and the code it showed is replaced.
+
+If you had linked a group with an earlier version, Atrium unlinks it: it gets no more messages or buttons, nothing sent or tapped there is acted on, and the bot shows as not linked in Atrium. Link your private chat with the new code. A private chat linked before keeps working.
 
 **Link another phone** makes a new code. **Send a test** checks the bot writes to you.
 
