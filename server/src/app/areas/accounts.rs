@@ -38,6 +38,7 @@ use crate::app::hub::{Hub, Page};
 use crate::base::environment::{Environment, build_claude_environment, without_claude_only};
 use crate::base::now_ms;
 use crate::claude::process::{ClaudeBinary, find_claude, read_account, read_claude_defaults, read_version, run_auth, run_update};
+use crate::devices::push::notifier::notify_text;
 use crate::files::guard::attachments::{attachments_folder, save_attachment};
 use crate::files::guard::hidden::key_paths;
 use crate::files::guard::paths::resolve_allowed_directory;
@@ -1518,8 +1519,10 @@ impl Area for Accounts {
                 self.hub.send(&from.page, OwnMessage::Setup { git: version, agents: Some(agents) });
             }
             M::TestNotification => {
+                // to the system whatever the page and the setting: this is what makes it ask to allow them
                 let words = &crate::i18n::st().notifier;
-                self.hub.tell_screen(words.test_title, words.test_body, "");
+                let log = log(&self.hub);
+                notify_text(self.hub.app_port.as_deref(), &self.hub.env, words.test_title, words.test_body, "", move |message| log(message));
             }
             M::UpdateClaude => self.update_claude().await,
             M::UpdateAgent { cli } => self.update_agent(cli).await,
@@ -2146,6 +2149,26 @@ mod tests {
                 }
                 assert_eq!(app.accounts.center.state_of("").busy, None);
                 assert_eq!(app.accounts.center.state_of(&added).busy, None);
+            })
+            .await;
+    }
+
+    /// "Allow notifications" sends one to the system, which is what makes it ask: a page in front shows no toast in its
+    /// place, and the setting that is not yet on does not keep it
+    #[tokio::test]
+    async fn a_test_notification_reaches_the_system() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let env = Environment::from([("OFFICE_DIR".to_owned(), folder.path().to_string_lossy().into_owned())]);
+                let (written, writer) = std::io::pipe().unwrap();
+                let app = crate::app::tests::app_from(folder.path(), env, Some(AppPort::new(std::io::empty(), writer).0), Vec::new());
+                assert!(!app.hub.settings.borrow().notifications());
+                let (from, _screen) = asker(&app).await;
+                app.accounts.handle(ClientMessage::TestNotification, &from).await.unwrap();
+                let read = tokio::task::spawn_blocking(move || std::io::BufRead::lines(std::io::BufReader::new(written)).map_while(Result::ok).find(|line| line.contains("\"notify\"")));
+                let line = tokio::time::timeout(Duration::from_secs(5), read).await.expect("a notification").unwrap().unwrap();
+                assert!(line.contains(crate::i18n::st().notifier.test_title), "{line}");
             })
             .await;
     }
