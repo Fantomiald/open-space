@@ -18,6 +18,11 @@ const AT_ONCE: usize = 6;
 const KEPT: usize = 100;
 /// How long what was drawn is never dropped, however much there is of it.
 const REST: Duration = Duration::from_secs(60);
+/// What the decoded pictures may weigh in all: some twenty screenshots of a Retina screen. Past it, the oldest out of
+/// sight go, rested or not.
+const BUDGET: usize = 384 << 20;
+/// How long what was drawn may still be on a screen, whatever it weighs.
+const SHOWN: Duration = Duration::from_secs(2);
 
 /// Files by address, less those out of sight when there are many.
 ///
@@ -56,6 +61,28 @@ impl<T> Shelved<T> {
             self.all.iter().filter(|(_, (drawn, one))| now.saturating_duration_since(*drawn) > REST && !busy(one)).map(|(path, (drawn, _))| (*drawn, path.clone())).collect();
         rested.sort_unstable();
         for (_, path) in rested.into_iter().take(self.all.len() - most) {
+            self.all.remove(&path);
+        }
+    }
+
+    /// Drops those drawn longest ago until the rest weighs `budget` at most, leaving what was just drawn.
+    pub fn keep_within(&mut self, budget: usize, now: Instant, weight: impl Fn(&T) -> usize) {
+        let mut over = self.all.values().map(|(_, one)| weight(one)).sum::<usize>().saturating_sub(budget);
+        if over == 0 {
+            return;
+        }
+        let mut out: Vec<(Instant, String, usize)> = self
+            .all
+            .iter()
+            .filter(|(_, (drawn, _))| now.saturating_duration_since(*drawn) > SHOWN)
+            .map(|(path, (drawn, one))| (*drawn, path.clone(), weight(one)))
+            .collect();
+        out.sort_unstable();
+        for (_, path, weighs) in out {
+            if over == 0 {
+                break;
+            }
+            over = over.saturating_sub(weighs);
             self.all.remove(&path);
         }
     }
@@ -181,6 +208,15 @@ struct Kept {
     image: Option<Decoding>,
 }
 
+impl Kept {
+    /// What it takes in memory: the file, and its pixels once decoded.
+    fn bytes(&self) -> usize {
+        let file = if let Fetch::Here(file) = &self.fetch { file.len() } else { 0 };
+        let size = self.image.as_ref().and_then(|picture| picture.image.size());
+        file + size.map_or(0, |[width, height]| width as usize * height as usize * 4)
+    }
+}
+
 /// The pictures of the conversations, by address.
 #[derive(Default)]
 pub(super) struct Pictures {
@@ -217,7 +253,12 @@ impl Pictures {
     pub fn poll(&mut self, link: Option<&Link>, tx: &mut Tx) -> bool {
         self.kept.make_room(KEPT, Instant::now(), |_| false);
         self.kept.fetch(link, tx, |kept| &mut kept.fetch);
-        self.kept.iter_mut().fold(false, |changed, (_, kept)| kept.fetch.poll(tx) | kept.image.as_mut().is_some_and(|image| image.poll(tx)) | changed)
+        let came = self.kept.iter_mut().fold(false, |changed, (_, kept)| kept.fetch.poll(tx) | kept.image.as_mut().is_some_and(|image| image.poll(tx)) | changed);
+        // only what comes in adds weight
+        if came {
+            self.kept.keep_within(BUDGET, Instant::now(), Kept::bytes);
+        }
+        came
     }
 
     pub fn forget_failures(&mut self) {
@@ -240,7 +281,11 @@ impl Pictures {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::{REST, Shelved};
+    use std::sync::Arc;
+
+    use rune::ImageCache;
+
+    use super::{Decoding, Fetch, Kept, REST, SHOWN, Shelved};
 
     fn shelved(paths: &[&str]) -> Shelved<u8> {
         let mut shelved = Shelved::default();
@@ -267,5 +312,26 @@ mod tests {
         // a view at rest keeps what it shows: only something new asks for room
         all.make_room(0, later(), |_| false);
         assert_eq!(all.paths(), ["a", "d"]);
+    }
+
+    #[test]
+    fn past_the_budget_in_bytes_the_oldest_out_of_sight_go_however_few_there_are() {
+        let mut all = shelved(&["a", "b", "c", "d"]);
+        all.keep_within(250, Instant::now(), |_| 100);
+        assert_eq!(all.paths(), ["a", "b", "c", "d"], "all on screen a moment ago");
+        all.keep_within(250, Instant::now() + SHOWN + Duration::from_secs(1), |_| 100);
+        assert_eq!(all.paths(), ["c", "d"]);
+    }
+
+    #[test]
+    fn a_picture_weighs_what_it_takes_decoded() {
+        let image = ImageCache::new(Arc::new(|| {})).rgba(300, 200, vec![0; 300 * 200 * 4]);
+        let until = Instant::now() + Duration::from_secs(10);
+        while !image.is_ready() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let kept = Kept { fetch: Fetch::Here(vec![0; 10].into()), image: Some(Decoding::new(image)) };
+        assert_eq!(kept.bytes(), 300 * 200 * 4 + 10);
+        assert_eq!(Kept { fetch: Fetch::Failed, image: None }.bytes(), 0);
     }
 }
