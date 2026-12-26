@@ -309,6 +309,7 @@ async fn answer(listener: TcpListener, root: PathBuf) {
     }
 }
 
+#[cfg(unix)]
 fn serve(listener: TcpListener, root: PathBuf) -> tokio::task::AbortHandle {
     spawn_local(answer(listener, root)).abort_handle()
 }
