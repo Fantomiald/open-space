@@ -358,7 +358,7 @@ fn describe(app: &mut Atrium, tx: &mut Tx) {
     let cwd = if detail.draft.cwd.is_empty() { fallback } else { detail.draft.cwd.clone() };
     let prompt = (t().teams.describe.prompt)(&text, (id != NEW).then_some(&id));
     let extras = SessionExtras { text: Some(prompt), permission_mode: Some(mode), model: (!model.is_empty()).then_some(model), ..SessionExtras::default() };
-    let (asked, effects) = app.state.edit(|state, effects| state.teams.describe_team(&state.store, &id, &text, SessionOptions { cwd, extras }, effects));
+    let (asked, effects) = app.state.describe_team(&id, &text, SessionOptions { cwd, extras });
     if let Some(detail) = app.pipelines.details.get_mut(&id) {
         if asked {
             detail.describe.replace_text("");

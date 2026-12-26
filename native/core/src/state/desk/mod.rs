@@ -31,7 +31,7 @@ pub use super::teams::NoticeKind as ToastKind;
 use super::workspace::{self, Notice};
 use super::{Effects, State};
 use super::{list, teams};
-use crate::protocol::{Absence, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, Secret, Session, SessionOptions, Trust};
+use crate::protocol::{Background, Absence, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, Secret, Session, SessionOptions, Trust};
 use crate::words::t;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -622,6 +622,18 @@ impl State {
                 Click { desk: &mut state.desk, store: &mut state.store, effects }.open_teams(false, None);
             }
             sent
+        })
+    }
+
+    /// Asks Claude to write or change a pipeline. What was asked is kept: a folder not trusted yet asks, then it goes again.
+    pub fn describe_team(&mut self, team: &str, request: &str, mut options: SessionOptions) -> (bool, Effects) {
+        options.extras.background = Some(Background::Pipeline);
+        self.edit(|state, effects| {
+            let asked = state.teams.describe_team(&state.store, team, request, options.clone(), effects);
+            if asked {
+                state.desk.last_create = Some(options);
+            }
+            asked
         })
     }
 

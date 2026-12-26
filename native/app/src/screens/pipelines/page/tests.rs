@@ -333,6 +333,30 @@ fn claude_is_asked_to_change_the_pipeline_shown() {
     assert!(page.tree().contains(t().teams.describe.busy));
 }
 
+/// The folder was never trusted: the question comes, and "Trust" asks again for this, not for an earlier session.
+#[test]
+fn a_pipeline_described_in_a_folder_not_trusted_yet_is_asked_again_as_it_was() {
+    let mut page = Page::open();
+    let earlier = protocol::SessionOptions { cwd: "/work/earlier".into(), extras: protocol::SessionExtras { text: Some("an earlier prompt".into()), ..Default::default() } };
+    page.rt.update(|app, tx| assert!(app.act(tx, |desk| desk.create(earlier, None))));
+    page.draw();
+    page.said();
+    page.click("pipe-describe");
+    page.types("faster");
+    page.key(Key::Enter, false);
+    let asked = page.said();
+    page.hears(&json!({ "t": "trustNeeded", "cwd": "/work", "code": { "hooks": ["a"] } }));
+    assert_eq!(page.rt.state.state.desk.ui().trust.as_ref().map(|trust| trust.cwd.as_str()), Some("/work"), "the question shows");
+    page.rt.update(|app, tx| {
+        let effects = app.state.answer_trust(Some(protocol::Trust::Folder));
+        app.apply(effects, tx);
+    });
+    page.draw();
+    let mut again = asked[0].clone();
+    again["options"]["trust"] = "folder".into();
+    assert_eq!(page.said(), [again]);
+}
+
 #[test]
 fn of_two_hundred_runs_the_last_five_are_shown_with_where_they_stand() {
     let mut page = Page::open();
