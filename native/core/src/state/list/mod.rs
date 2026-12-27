@@ -85,13 +85,6 @@ pub struct Row {
     pub tone: Tone,
 }
 
-impl Row {
-    /// What a screen reader says of it.
-    pub fn label(&self) -> String {
-        [self.name.as_str(), &self.other, self.state].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ")
-    }
-}
-
 /// A rank and a row: the lower the rank, the higher in the list.
 type Ranked = (bool, u8, Reverse<u64>, u64, Row);
 

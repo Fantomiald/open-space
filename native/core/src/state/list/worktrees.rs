@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use super::queue::is_working;
 use crate::protocol::SessionState::{Perm, Wait};
 use crate::protocol::{BranchRow, BranchStatus, FolderRepo, Isolate, MergeStep, Session};
-use crate::rules::worktrees::{BRANCH_PREFIX, is_inside, worktree_names};
+use crate::rules::worktrees::is_inside;
 
 /// The sessions that work in a repository's main checkout (resting ones too: their folder is the same), the latest first.
 pub fn occupants<'a>(sessions: impl IntoIterator<Item = &'a Session>, root: &str, except: Option<&str>) -> Vec<&'a Session> {
@@ -36,11 +36,6 @@ pub fn isolation_offer(mode: &Isolate, repo: Option<&FolderRepo>, taken: usize) 
         Isolate::Busy => Isolation { shown: taken > 0, checked: taken > 0 },
         _ => Isolation { shown: taken > 0, checked: false },
     }
-}
-
-/// The branch a new session would get, as the server will name it (before a suffix if it is taken).
-pub fn branch_preview(name: &str, about: &str) -> String {
-    worktree_names(name, about, 1, BRANCH_PREFIX).branch
 }
 
 /// What an isolated session's branch has to show: commits or changes.

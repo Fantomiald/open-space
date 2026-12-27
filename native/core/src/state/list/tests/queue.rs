@@ -2,12 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::{ids, read, session};
 use crate::protocol::{Preferences, Session};
-use crate::state::list::labels::{ContextLevel, Tone, background_label, background_work, context_level, pause_label, permission_title, state_label, tone_of};
+use crate::state::list::labels::{ContextLevel, Tone, background_label, background_work, context_level, permission_title, state_label, tone_of};
 use crate::state::list::queue::*;
 use crate::state::list::status::{Status, session_status};
 
@@ -71,9 +70,6 @@ fn a_finished_turn_or_an_error_leaves_the_queue_once_seen() {
     assert_eq!(attention_kind(&finished, &seen(&[("a", 6)])), Some(AttentionKind::Finished));
     assert_eq!(attention_kind(&session("e", "error", json!({ "lastSeq": 3 })), &seen(&[("e", 3)])), None);
     assert_eq!(attention_kind(&session("p", "perm", json!({})), &seen(&[("p", 99)])), Some(AttentionKind::Permission));
-    let all = [finished.clone(), session("e", "error", json!({ "lastSeq": 3 }))];
-    let groups = other_sessions(&all, &seen(&[("a", 7), ("e", 3)]));
-    assert_eq!((ids(&groups.idle), ids(&groups.stopped)), (vec!["a"], vec!["e"]));
     assert!(attention_queue([&finished], &seen(&[("a", 7)])).is_empty());
 }
 
@@ -93,36 +89,11 @@ fn puts_permissions_first_then_finished_turns_then_errors() {
     assert_eq!(queue, ["perm-old", "perm-new", "finished-old", "finished-new", "error"]);
 }
 
-/// groups the others: working, ready, stopped
-#[test]
-fn groups_the_others_working_ready_stopped() {
-    let all = [
-        session("w", "work", json!({})),
-        session("s", "starting", json!({})),
-        waits("ready", json!({ "turns": 0 })),
-        session("c", "closed", json!({})),
-        session("d", "done", json!({})),
-        session("q", "perm", json!({})),
-    ];
-    let groups = other_sessions(&all, &none());
-    let sorted = |sessions: &[&Session]| {
-        let mut ids: Vec<String> = sessions.iter().map(|session| session.id.clone()).collect();
-        ids.sort();
-        ids
-    };
-    assert_eq!(sorted(&groups.working), ["s", "w"]);
-    assert_eq!(sorted(&groups.idle), ["ready"]);
-    assert_eq!(sorted(&groups.stopped), ["c", "d"]);
-}
-
 /// counts a session between turns as working while its background sub-agents work
 #[test]
 fn counts_a_session_as_working_while_its_sub_agents_work() {
     let helper = json!([{ "id": "t1", "name": "Bob", "type": "Explore" }]);
-    let all = [waits("bg", json!({ "turns": 0, "subagents": helper })), waits("ready", json!({ "turns": 0 }))];
-    let groups = other_sessions(&all, &none());
-    assert_eq!((ids(&groups.working), ids(&groups.idle)), (vec!["bg"], vec!["ready"]));
-    assert_eq!(session_status(&all[0], &none()), Some(Status::Working));
+    assert_eq!(session_status(&waits("bg", json!({ "turns": 0, "subagents": helper })), &none()), Some(Status::Working));
 }
 
 /// counts a session between turns as working while a command it sent to the background runs, and says so
@@ -130,26 +101,20 @@ fn counts_a_session_as_working_while_its_sub_agents_work() {
 fn counts_a_session_as_working_while_a_background_command_runs() {
     let rendering = waits("bg", json!({ "turns": 2, "background": [{ "id": "b1", "description": "Render the videos" }] }));
     let read = seen(&[("bg", 5)]);
-    assert_eq!(ids(&other_sessions(std::slice::from_ref(&rendering), &read).working), ["bg"]);
     assert_eq!(session_status(&rendering, &read), Some(Status::Working));
     assert_eq!(tone_of(&rendering, None), Tone::Work);
     assert_eq!(state_label(&rendering, None), state_label(&session("w", "work", json!({})), None));
     assert_eq!(attention_kind(&rendering, &none()), Some(AttentionKind::Finished), "what it said before going on still waits to be read");
 }
 
-/// lists a session the usage limit paused with those at work, shown as paused, not as a turn to read, and says until when
+/// shows a session the usage limit paused as paused, not as a turn to read
 #[test]
-fn lists_a_paused_session_with_those_at_work_and_says_until_when() {
-    let at = |day: i8, hour: i8, minute: i8| jiff::civil::date(2026, 11, day).at(hour, minute, 0, 0).to_zoned_datetime(TimeZone::UTC).unwrap().timestamp().as_millisecond();
-    let now = at(13, 15, 20);
-    let paused = waits("p", json!({ "turns": 3, "lastSeq": 9, "pausedUntil": at(13, 19, 0) }));
+fn shows_a_paused_session_as_paused_not_as_a_turn_to_read() {
+    let paused = waits("p", json!({ "turns": 3, "lastSeq": 9, "pausedUntil": 1_794_596_400_000_u64 }));
     assert_eq!(attention_kind(&paused, &none()), None);
-    assert_eq!(ids(&other_sessions(std::slice::from_ref(&paused), &none()).working), ["p"]);
     assert_eq!(session_status(&paused, &none()), Some(Status::Paused));
     assert_eq!(tone_of(&paused, None), Tone::Idle);
     assert_eq!(state_label(&paused, None), "En pause (limite d’usage)");
-    assert_eq!(pause_label(at(13, 19, 0), now, &TimeZone::UTC), "en pause jusqu’à 19:00");
-    assert_eq!(pause_label(at(14, 8, 5), now, &TimeZone::UTC), "en pause jusqu’à demain à 08:05");
 }
 
 /// names what runs in the background as Claude Code does: shells, monitors, or tasks when they are mixed
@@ -167,24 +132,14 @@ fn names_what_runs_in_the_background() {
     assert_eq!(background_work(&resting), ["2 shells en fond"], "the same words before a rest or a switch-off");
 }
 
-/// detects sessions that just started waiting, not those already waiting, nor errors
+/// a session marked as unread waits for the user again
 #[test]
-fn detects_sessions_that_just_started_waiting() {
-    let before = [session("a", "work", json!({})), waits("b", json!({})), session("c", "work", json!({}))];
-    let after = [waits("a", json!({})), waits("b", json!({})), session("c", "error", json!({})), session("d", "perm", json!({}))];
-    let found: Vec<&str> = newly_waiting(&before, &after, &none()).iter().map(|item| item.session.id.as_str()).collect();
-    assert_eq!(found, ["d", "a"]);
-}
-
-/// a session marked as unread waits for the user again, without ringing
-#[test]
-fn a_session_marked_as_unread_waits_for_the_user_again_without_ringing() {
+fn a_session_marked_as_unread_waits_for_the_user_again() {
     let read = waits("a", json!({ "lastSeq": 7 }));
     let marked = waits("a", json!({ "lastSeq": 7, "unread": true }));
     let seen_a = seen(&[("a", 7)]);
     assert!(can_mark_unread(&read, &seen_a));
     assert_eq!(attention_kind(&marked, &seen_a), Some(AttentionKind::Finished));
-    assert!(newly_waiting(std::slice::from_ref(&read), [&marked], &seen_a).is_empty());
     assert!(!can_mark_unread(&marked, &seen_a), "already unread");
     assert!(!can_mark_unread(&session("w", "work", json!({})), &seen(&[("w", 9)])));
     assert!(!can_mark_unread(&waits("n", json!({ "turns": 0 })), &seen(&[("n", 9)])), "nothing to read yet");

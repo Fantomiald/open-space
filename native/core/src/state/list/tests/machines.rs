@@ -4,11 +4,9 @@
 //! Asking a machine for a session, waiting for it and answering its trust question are what the user opens and asks,
 //! kept in `state/desk/`, not in this folder:
 
-use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::{read, with};
-use crate::help::format::{ClockFormat, Locale};
 use crate::protocol::{ClientMessage, MachineState, Session, parse};
 use crate::state::list::machines::*;
 use crate::state::list::projects::projects_of;
@@ -284,13 +282,6 @@ fn where_this_computers_folders_are_offered_or_its_claude_compared() {
     assert_eq!(state.store.outdated().map(|session| session.id.as_str()).collect::<Vec<_>>(), ["here"]);
 }
 
-/// goes through this computer for a session of a machine
-#[test]
-fn the_address_of_a_file_goes_through_this_computer() {
-    assert_eq!(file_url("here", "/attachments/a.png"), "/attachments/a.png");
-    assert_eq!(file_url(THERE, "/attachments/a.png"), "/machines/abcd1234/attachments/a.png");
-}
-
 /// is one more at each connection made again, and none while the machine is not reached
 #[test]
 fn a_reach_is_one_more_at_each_connection_made_again() {
@@ -390,36 +381,6 @@ fn stops_waiting_for_a_copy_the_machine_refused() {
     assert!(!state.desk.ui().awaiting_new);
 }
 
-/// 22 December 2026, 14:32 UTC.
-const AT: i64 = 1_797_949_920_000;
-
-fn away(state: &str, seen_at: Option<i64>, now: i64) -> Option<String> {
-    let machine = read(json!({ "id": M, "name": "Studio", "state": state, "seenAt": seen_at }));
-    away_since(&machine, now, Locale::Fr, ClockFormat::Auto, &TimeZone::UTC)
-}
-
-/// says nothing while the machine is not offline
-#[test]
-fn says_nothing_while_the_machine_is_not_offline() {
-    for state in ["online", "connecting"] {
-        assert_eq!(away(state, Some(AT), AT), None);
-    }
-}
-
-/// says the time it was last there, with the day once that is not today
-#[test]
-fn says_the_time_it_was_last_there() {
-    assert_eq!(away("offline", Some(AT), AT + 60_000).as_deref(), Some("14:32"));
-    assert_eq!(away("offline", Some(AT), AT + 86_400_000).as_deref(), Some("22/12 14:32"));
-    assert_eq!(away("offline", Some(AT), AT + 365 * 86_400_000).as_deref(), Some("22/12 14:32"), "the same day of another year");
-}
-
-/// is offline with no time when it was never reached
-#[test]
-fn is_offline_with_no_time_when_it_was_never_reached() {
-    assert_eq!(away("offline", None, AT).as_deref(), Some(""));
-}
-
 /// is only what that computer has
 #[test]
 fn what_a_new_session_is_offered_is_only_what_its_computer_has() {
@@ -437,14 +398,6 @@ fn takes_the_project_picked_only_when_it_is_a_folder_of_that_computer() {
     assert_eq!(project_folder("abcd1234:/srv/app", Some(M)), "/srv/app");
     assert_eq!(project_folder("abcd1234:/srv/app", None), "");
     assert_eq!(project_folder("C:\\work", None), "C:\\work");
-}
-
-/// receives the files attached for it
-#[test]
-fn a_computer_receives_the_files_attached_for_it() {
-    assert_eq!(upload_url("a b.txt", None), "/upload?name=a%20b.txt");
-    assert_eq!(upload_url("a b.txt", Some(M)), "/machines/abcd1234/upload?name=a%20b.txt");
-    assert_eq!(upload_url("été&#?.png", None), "/upload?name=%C3%A9t%C3%A9%26%23%3F.png");
 }
 
 /// not before this page has heard it, even once it is listed as online

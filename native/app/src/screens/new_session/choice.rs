@@ -28,8 +28,7 @@ pub(super) fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// "14:05", with the day before it once that is not today: `state::list::machines::away_since` on the system's clock, whose
-/// time zone only the core's own library reads.
+/// "14:05" on the system's clock, with the day before it once that is not today.
 pub(super) fn last_there(at: LocalTime, now: LocalTime, locale: Locale, format: &TimeFormat) -> String {
     let twelve = *format == TimeFormat::H12 || *format != TimeFormat::H24 && locale == Locale::En;
     let (hour, half) = if twelve { ((at.hour + 11) % 12 + 1, if at.hour < 12 { " AM" } else { " PM" }) } else { (at.hour, "") };
