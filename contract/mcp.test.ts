@@ -292,7 +292,8 @@ test('the tools on sessions', LIMIT, async (t) => {
   await asks.refused(me, 'rename_session', { name: ' ' });
   await asks.good(me, 'tag_session', { tag: 'draft' });
   await asks.refused(me, 'tag_session', { tag: 'absent', remove: true });
-  await asks.refused(me, 'tag_session', { tag: 'draft', sessionId: gamma }, 'a session it did not start');
+  await asks.good(me, 'tag_session', { tag: 'draft', sessionId: gamma }, 'a session it did not start');
+  await asks.good(me, 'tag_session', { tag: 'draft', sessionId: gamma, remove: true }, 'taken off a session it did not start');
   await asks.good(me, 'rename_tag', { from: 'contract', to: 'pact' });
   await asks.refused(me, 'rename_tag', { from: 'pact', to: 'pact' });
 
@@ -301,7 +302,7 @@ test('the tools on sessions', LIMIT, async (t) => {
   await asks.refused(external, 'set_pending', { items: [] }, 'not for this caller');
 
   await asks.good(me, 'rest_session', { sessionId: beta });
-  await asks.refused(me, 'rest_session', { sessionId: gamma });
+  await asks.refused(me, 'rest_session', { sessionId: alpha });
 
   await asks.good(me, 'keep_signed_in', { site: 'https://www.example.com/app' });
   await asks.refused(me, 'keep_signed_in', { site: 'not a site' });
@@ -312,6 +313,7 @@ test('the tools on sessions', LIMIT, async (t) => {
   // what was asked is so: Beta rests, Gamma has its new name, the copy is there
   const after = stable((read<{ indented?: unknown }[]>(await call(server, external, 'list_sessions', { full: false })))) as { name: string }[];
   assert.deepEqual(after.map((session) => session.name).sort(), ['<copy name>', 'Alpha', 'Delta']);
+  await asks.good(me, 'rest_session', { sessionId: gamma }, 'a session it did not start');
   asks.done();
 });
 
@@ -330,7 +332,7 @@ test('the tools on sections, tag rules, settings, mods and dashboards', LIMIT, a
   await asks.good(me, 'pin_session', { pinned: true });
   await asks.refused(me, 'pin_session', {});
 
-  const rule = { when: [{ kind: 'text', text: 'PROJ-', fields: ['title'] }], actions: [{ kind: 'add', value: 'project' }] };
+  const rule = { when: [{ kind: 'text', text: 'PROJ-', fields: ['title'] }], actions: [{ kind: 'add', value: 'project' }, { kind: 'section', value: 'Soon' }] };
   const saved = await asks.good(me, 'save_tag_rule', rule, '', (result) => ({ [read(result).id as string]: '<rule>' }));
   await asks.refused(me, 'save_tag_rule', { when: [], actions: [] });
   await asks.good(me, 'set_status_rules', { on: true }, '', (result) => Object.fromEntries(read<{ rows: { id: string }[] }>(result).rows.map((row, index) => [row.id, `<status ${index}>`])));
@@ -338,6 +340,9 @@ test('the tools on sections, tag rules, settings, mods and dashboards', LIMIT, a
   await asks.good(me, 'move_tag_rule', { id: read(saved).id, position: 0 });
   await asks.refused(me, 'move_tag_rule', { id: 'none', position: 0 });
   await asks.good(me, 'list_tag_rules');
+  await asks.good(me, 'manage_section', { section: 'Soon', rename: 'Much later' }, 'one a rule files in');
+  await asks.good(me, 'rename_tag', { from: 'project', to: 'plan' }, 'one a rule adds');
+  await asks.good(me, 'list_tag_rules', {}, 'once its tag and its section are renamed');
   await asks.refused(messenger, 'list_tag_rules');
   await asks.good(me, 'delete_tag_rule', { id: read(saved).id });
   await asks.refused(me, 'delete_tag_rule', { id: 'none' });
@@ -732,7 +737,8 @@ test('the tools on going back, linked computers, result cards, mods\' services a
   const messages = read<{ seq: number }[]>(await call(server, me, 'session_messages', { sessionId: beta }));
   const before = messages.at(-1)!.seq;
   await asks.good(me, 'session_messages', { sessionId: beta });
-  await asks.refused(me, 'session_messages', { sessionId: gamma });
+  await asks.good(me, 'session_messages', { sessionId: gamma }, 'a session it did not start');
+  await asks.refused(me, 'session_messages', { sessionId: 'nobody' });
   // the stand-in keeps no message of Claude Code to go back to: rewind and retry are only refused here
   await asks.refused(me, 'rewind_session', { sessionId: beta, before }, 'nothing kept');
   await asks.refused(me, 'rewind_session', { sessionId: gamma, before });

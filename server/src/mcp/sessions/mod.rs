@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use shared::automation::triggers::{CONNECT_TOOL, KEEP_SIGNED_IN, SWITCH_BROWSER, USE_MAC_APPS};
 use shared::types::{ListSection, ListSections, SessionInfo};
 
+use crate::automation::watch::session_agent::from_automation;
 use crate::base::json::{Json, as_string};
 use crate::base::text::trim;
 use crate::i18n::st;
@@ -135,6 +136,11 @@ impl<'a> ToolCall<'a> {
     }
 
     /// Whether a session calls about a session that is neither itself nor one it started.
+    /// Whether the caller is a session that works without the user: an automaton's run or a pipeline's agent.
+    fn runs_alone(&self) -> bool {
+        self.own_id().is_some() && self.calling().is_none_or(|calling| from_automation(Some(&calling)))
+    }
+
     fn of_another(&self, target: &SessionInfo) -> bool {
         self.own_id().is_some_and(|own| target.id != own && target.spawned_by.as_deref() != Some(own))
     }

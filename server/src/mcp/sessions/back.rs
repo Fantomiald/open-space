@@ -13,15 +13,25 @@ use crate::mcp::server::{ToolCall, ToolResult, failure, json_text, mode_rank, sp
 /// how much of a message session_messages gives
 const MAX_SHOWN_MESSAGE: i64 = 300;
 
-/// The session a tool reads or copies: the caller's own when none is named, or one it started; any for the external program.
-fn own_or_started(call: &ToolCall<'_>) -> Result<SessionInfo, String> {
+/// The session a tool reads: the caller's own when none is named; one that runs without the user reads only it and those
+/// it started.
+fn readable(call: &ToolCall<'_>) -> Result<SessionInfo, String> {
     let mcp = &st().triggers.mcp;
     let asked = call.string("sessionId");
     let Some(target) = call.session_of(call.target_id()) else {
         return Err(if asked.is_empty() { mcp.no_target.to_owned() } else { (mcp.no_session)(asked) });
     };
-    if call.of_another(&target) {
+    if call.runs_alone() && call.of_another(&target) {
         return Err(mcp.only_own.to_owned());
+    }
+    Ok(target)
+}
+
+/// The session a tool copies: one the caller may read, that is its own or that it started; any for the external program.
+fn own_or_started(call: &ToolCall<'_>) -> Result<SessionInfo, String> {
+    let target = readable(call)?;
+    if call.of_another(&target) {
+        return Err(st().triggers.mcp.only_own.to_owned());
     }
     Ok(target)
 }
@@ -36,7 +46,7 @@ fn before_of(value: &Value) -> Option<f64> {
 }
 
 pub(super) async fn messages(call: ToolCall<'_>) -> ToolResult {
-    let target = own_or_started(&call)?;
+    let target = readable(&call)?;
     let messages = call.api.messages(&target.id).await?;
     let shown: Vec<Value> = messages
         .into_iter()

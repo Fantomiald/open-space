@@ -56,20 +56,41 @@ async fn follows_and_answers_from_outside() {
     assert_eq!(done(&api), ["answer s5 r1 allow", r#"reply s5 r2 {"Which?":"A"}"#, "send s5 Go", "stop s5", "rest s5"]);
 }
 
-/// gives rest_session to those who follow the sessions, and to a session for those it started itself only
+/// lists a session under the title the user sees, and still finds it by its number
 #[tokio::test]
-async fn rests_only_the_sessions_a_session_started() {
+async fn lists_a_session_under_its_title() {
+    let (_, server) = among(vec![json!({ "id": "s7", "name": "Session 10", "title": "Checkout bug", "state": "wait" })]);
+    for asked in ["Checkout bug", "session 10", "s7"] {
+        let found = answer(&server, &EXTERNAL, "list_sessions", json!({ "ids": [asked] })).await;
+        assert_eq!(found[0]["name"], "Checkout bug", "{asked}");
+    }
+    for part in ["checkout", "session 1"] {
+        let found = answer(&server, &EXTERNAL, "list_sessions", json!({ "name": part })).await;
+        assert_eq!(found[0]["id"], "s7", "{part}");
+    }
+    let unsorted = answer(&server, &EXTERNAL, "list_section", json!({ "section": "" })).await;
+    assert_eq!(unsorted["entries"][0]["name"], "Checkout bug");
+}
+
+/// gives rest_session to those who follow the sessions; a session rests any that is not at work, a run only its own
+#[tokio::test]
+async fn rests_a_session_that_is_not_at_work() {
     for caller in [EXTERNAL, bot(), s1()] {
         assert!(names(&caller).contains(&"rest_session".to_owned()));
     }
-    let (api, server) = among(vec![resting("s1", None), resting("child", Some("s1")), resting("stranger", Some("s7"))]);
+    let mut run = resting("run", None);
+    run["trigger"] = json!({ "id": "abcdef1234", "name": "Jira" });
+    let mut busy = resting("busy", None);
+    busy["state"] = json!("work");
+    let (api, server) = among(vec![resting("s1", None), resting("child", Some("s1")), resting("stranger", Some("s7")), run, busy]);
     ok(&server, &s1(), "rest_session", json!({ "sessionId": "child" })).await;
-    let other = refused(&server, &s1(), "rest_session", json!({ "sessionId": "stranger" })).await;
-    assert!(other.contains("create_session"), "{other}");
+    ok(&server, &s1(), "rest_session", json!({ "sessionId": "stranger" })).await;
+    assert_eq!(refused(&server, &s1(), "rest_session", json!({ "sessionId": "busy" })).await, said().rest_busy);
+    assert_eq!(refused(&server, &session_of("run"), "rest_session", json!({ "sessionId": "stranger" })).await, said().not_your_session);
     refused(&server, &s1(), "rest_session", json!({ "sessionId": "s1" })).await;
     assert_eq!(refused(&server, &s1(), "rest_session", json!({ "sessionId": "nope" })).await, (said().no_session)("nope"));
     ok(&server, &EXTERNAL, "rest_session", json!({ "sessionId": "stranger" })).await;
-    assert_eq!(done(&api), ["rest child", "rest stranger"]);
+    assert_eq!(done(&api), ["rest child", "rest stranger", "rest stranger"]);
 }
 
 /// lets a messenger's agent follow, write to and stop the sessions, send files, but never answer them; a session send files too
@@ -213,9 +234,9 @@ async fn hides_the_hidden_that_ask_nothing() {
     }
 }
 
-/// tags, tunes and duplicates the sessions a session started, and any from outside
+/// tags any session, tunes and duplicates those a session started, and any from outside
 #[tokio::test]
-async fn tags_tunes_and_duplicates_its_own() {
+async fn tags_any_and_tunes_and_duplicates_its_own() {
     let (api, server) = among(vec![
         json!({ "id": "s1", "name": "Ada", "permissionMode": "auto" }),
         json!({ "id": "child", "name": "Bob", "spawnedBy": "s1", "permissionMode": "acceptEdits" }),
@@ -223,10 +244,10 @@ async fn tags_tunes_and_duplicates_its_own() {
     ]);
     let call = async |caller: Caller, name: &str, args: Value| tool(&server, &caller, name, args).await;
     assert_eq!(answer(&server, &s1(), "tag_session", json!({ "sessionId": "child", "tag": "qa" })).await, json!({ "tags": ["qa"] }));
-    assert_eq!(refused(&server, &s1(), "tag_session", json!({ "sessionId": "stranger", "tag": "qa" })).await, said().not_yours);
+    assert_eq!(answer(&server, &s1(), "tag_session", json!({ "sessionId": "stranger", "tag": "design" })).await, json!({ "tags": ["design"] }));
     assert!(!call(EXTERNAL, "tag_session", json!({ "sessionId": "stranger", "tag": "qa" })).await.1);
     assert!(!call(s1(), "tag_session", json!({ "sessionId": "child", "dismissSuggested": true })).await.1);
-    assert!(call(s1(), "tag_session", json!({ "sessionId": "stranger", "dismissSuggested": true })).await.1);
+    assert!(!call(s1(), "tag_session", json!({ "sessionId": "stranger", "dismissSuggested": true })).await.1);
     assert!(call(EXTERNAL, "tag_session", json!({ "sessionId": "nope", "tag": "qa" })).await.1);
     ok(&server, &s1(), "tune_session", json!({ "sessionId": "child", "model": "opus", "effort": "high", "permissionMode": "plan" })).await;
     assert_eq!(refused(&server, &s1(), "tune_session", json!({ "sessionId": "child", "permissionMode": "auto" })).await, said().session_mode_up);
@@ -243,8 +264,10 @@ async fn tags_tunes_and_duplicates_its_own() {
         done(&api),
         [
             "tags child qa",
-            "tags stranger qa",
+            "tags stranger design",
+            "tags stranger design|qa",
             "dismiss child",
+            "dismiss stranger",
             r#"tune child {"model":"opus","effort":"high","permissionMode":"plan"}"#,
             r#"tune stranger {"permissionMode":"auto"}"#,
             "duplicate child",

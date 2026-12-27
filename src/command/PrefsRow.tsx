@@ -3,8 +3,8 @@ import { typedNumber } from '../state/settings-index.ts';
 import { Halo } from './Halo.tsx';
 
 /** One setting: its icon, title and what it does, and its control on the right (below it for a wide one). */
-export function Row({ id, icon, title, badge, hint, extra, wide, flash, children }: {
-  id: string; icon: ReactNode; title: string; badge?: string; hint?: ReactNode; extra?: ReactNode; wide?: boolean; flash?: boolean; children: ReactNode;
+export function Row({ id, icon, title, badge, hint, extra, wide, flash, below, children }: {
+  id: string; icon: ReactNode; title: string; badge?: string; hint?: ReactNode; extra?: ReactNode; wide?: boolean; flash?: boolean; below?: ReactNode; children: ReactNode;
 }) {
   return (
     <div className="cp-prefs__row" id={`setting-${id}`} data-wide={wide} data-flash={flash}>
@@ -15,6 +15,7 @@ export function Row({ id, icon, title, badge, hint, extra, wide, flash, children
         {extra}
       </div>
       <div className="cp-prefs__row-control">{children}</div>
+      {below && <div className="cp-prefs__row-below">{below}</div>}
     </div>
   );
 }

@@ -10,6 +10,8 @@
 | `npm run app:release` | signed and notarised: both chips on macOS, else this system |
 | `npm run app:publish` | macOS (both chips) and Windows, then uploaded to a draft of the GitHub release |
 
+After `--`, `--from-github` (not for `app:dev`) compiles nothing here: the programs of macOS and Windows x64 come from the `Release programs` workflow, for the commit checked out, which must be pushed. A push that changes `package.json` starts it; the command starts it otherwise, and waits for it. This computer then packs, signs and notarises, so that no certificate leaves it.
+
 After `--`: `--mac`, `--win`, `--linux`, `--x64`, `--arm64` (not for `app:publish`: its update files name every chip, nor for `app:dev`), and for `app` and `app:dev` `--headless-tools`, which keeps Rune's `--shot` and `--tree` in the program to look at the packaged app without a window.
 
 `npm ci` first, and Rust with the target built for (`rustup target add x86_64-apple-darwin`). macOS is built on macOS, Linux on Linux (with the headers of [the window](../README.md#build-and-test)). Windows is built on Windows, or elsewhere with [cargo-xwin](https://github.com/rust-cross/cargo-xwin), which downloads Microsoft's libraries under Microsoft's licence.

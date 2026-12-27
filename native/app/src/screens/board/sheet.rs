@@ -320,7 +320,7 @@ impl Sheet<'_> {
         line = match open {
             Some(file) => {
                 let pencil = icon_button("board-rename", words.rename, icons::pencil()).small().on_press(start_renaming).build(self.theme);
-                line.child(name.on_double_press(start_renaming)).children(self.star("board-star", &file.name)).child(pencil.group_opacity(0.0, 1.0))
+                line.child(name.cursor(Cursor::Default).on_double_press(start_renaming)).children(self.star("board-star", &file.name)).child(pencil.group_opacity(0.0, 1.0))
             }
             None => line.child(name),
         };

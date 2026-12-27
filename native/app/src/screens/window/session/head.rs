@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use rune::time::LocalTime;
-use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, el, row, text};
 use snowkite_core::help::format::Locale;
 use snowkite_core::help::platform;
 use snowkite_core::protocol::{Machine, MachineState, TimeFormat};
@@ -133,7 +133,7 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
         head = head.window_drag();
     } else if shown.several {
         let zoomed = id.to_owned();
-        head = head.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| zoom(app, &zoomed, tx));
+        head = head.cursor(Cursor::Default).on_double_press(move |app: &mut Snowkite, tx: &mut Tx| zoom(app, &zoomed, tx));
     }
     let head = session_context_menu(format!("head-{id}"), head, id, actions(shown));
     col().w_full().child(head).child(el().w_full().h(1.0).fill(c.tint_2))
@@ -191,6 +191,7 @@ fn title(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
                 window.pointed = on;
             }
         })
+        .cursor(Cursor::Default)
         .on_double_press(move |app: &mut Snowkite, tx: &mut Tx| write_name(app, &renamed, tx))
         .child(session_title(&format!("title-{id}"), session, NAME, ink, shown.window.pointed, cx).help(words.rename_hint));
     let mut title = row()

@@ -9,8 +9,9 @@ import { TERMINAL_MODES, type TerminalKind, type TerminalMode } from '../../shar
 import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
+import { BannerPicker } from './BannerPicker.tsx';
 import { StylePicker } from './StylePicker.tsx';
-import { CLEAN_WORKTREES_DAYS, GIT_MODELS, isBranchPrefix, isWorktreesFolder, MAX_BRANCH_PREFIX, SEND_KEYS, THREAD_SIZES, THREAD_WIDTHS } from '../../shared/app-preferences.ts';
+import { BANNER_PLACES, CLEAN_WORKTREES_DAYS, GIT_MODELS, isBranchPrefix, isWorktreesFolder, MAX_BRANCH_PREFIX, SEND_KEYS, THREAD_SIZES, THREAD_WIDTHS } from '../../shared/app-preferences.ts';
 import { worktreeNames } from '../../shared/worktrees.ts';
 import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, SESSION_LAYOUTS, QUIET_TABS_DAYS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, GIT_STYLES, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
 import { matchesAll } from '../../shared/search.ts';
@@ -87,7 +88,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   ],
   office: [
     ['theme', ['windowStyle']], ['text', ['threadFont', 'threadSize', 'threadWidth', 'terminalThread', 'timestamps', 'turnDuration', 'detailedActions']],
-    ['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs']], ['motion', ['reduceMotion', 'aquarium']],
+    ['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs']], ['banner', ['aquarium', 'bannerPlace']], ['motion', ['reduceMotion']],
   ],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'agentNote']], ['running', ['maxLive', 'keepCheckpoints', 'pipelineNews']]],
   claude: [
@@ -99,7 +100,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   snippets: [['snippets', ['snippets']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule', 'sectionsByTag']]],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
-  worktrees: [['creation', ['isolate', 'branchPrefix', 'worktreesFolder']], ['scripts', ['projectScripts']], ['cleanup', ['cleanWorktreesDays']]],
+  worktrees: [['creation', ['isolate', 'branchPrefix', 'worktreesFolder']], ['scripts', ['projectScripts']], ['cleanup', ['cleanCaches', 'cleanWorktreesDays']]],
   git: [['commits', ['gitSuggest', 'gitModel', 'gitStyle', 'gitRule']], ['pullRequests', ['gitDraft', 'gitReview', 'gitMerge', 'gitPullRule']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Snowkite (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']]],
@@ -330,7 +331,7 @@ function SettingsEditor() {
 
   const row = (id: SettingRow): ReactNode => {
     if (!rowShown(scope, id)) return null;
-    const rows = words.rows;
+    const rows = words.rows, freed = Math.round((preferences.cachesFreed ?? 0) / 1e9);
     const flash = flashRow === id;
     const hidden = !matches && !flash && ((CACHE_ROWS.has(id) && !draft.cacheTimer) || (WORKFLOW_ROWS.has(id) && !(draft.claude.enableWorkflows ?? claudeDefaults.enableWorkflows ?? true)) || (id === 'lidAwake' && !draft.keepAwake));
     if (hidden) return null;
@@ -433,6 +434,11 @@ function SettingsEditor() {
           <input aria-labelledby={`setting-${id}-title`} value={draft.worktreesFolder} placeholder={rows.worktreesFolder.placeholder} spellCheck={false} autoCapitalize="none" onChange={(e) => change({ worktreesFolder: e.target.value })} />
         </Row>
       );
+      case 'cleanCaches': return (
+        <Row key={id} id={id} flash={flash} icon={<FolderIcon />} title={rows.cleanCaches.title} hint={freed ? `${rows.cleanCaches.hint} ${rows.cleanCaches.freed(freed)}` : rows.cleanCaches.hint}>
+          <Switch checked={draft.cleanCaches} onChange={(cleanCaches) => change({ cleanCaches })} label={rows.cleanCaches.title} />
+        </Row>
+      );
       case 'cleanWorktreesDays': return (
         <Row key={id} id={id} flash={flash} icon={<ClockIcon />} title={rows.cleanWorktreesDays.title} hint={rows.cleanWorktreesDays.hint}>
           <Choice labelledBy={`setting-${id}-title`} value={String(draft.cleanWorktreesDays)} onChange={(days) => change({ cleanWorktreesDays: Number(days) })} options={CLEAN_WORKTREES_DAYS.map((days) => [String(days), days ? rows.cleanWorktreesDays.after(days) : rows.cleanWorktreesDays.never] as const)} />
@@ -477,8 +483,13 @@ function SettingsEditor() {
         </Row>
       );
       case 'aquarium': return (
-        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.aquarium.title} hint={rows.aquarium.hint}>
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.aquarium.title} hint={rows.aquarium.hint} below={draft.aquarium && <BannerPicker chosen={draft.banner} onChange={(banner) => change({ banner })} />}>
           <Switch checked={draft.aquarium} onChange={(aquarium) => change({ aquarium })} label={rows.aquarium.title} />
+        </Row>
+      );
+      case 'bannerPlace': return draft.aquarium && (
+        <Row key={id} id={id} flash={flash} icon={<ColumnsIcon />} title={rows.bannerPlace.title} hint={rows.bannerPlace.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.bannerPlace} onChange={(bannerPlace) => change({ bannerPlace })} options={BANNER_PLACES.map((option) => [option, rows.bannerPlace.options[option]] as const)} />
         </Row>
       );
       case 'timestamps': return (

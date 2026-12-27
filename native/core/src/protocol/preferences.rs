@@ -36,6 +36,8 @@ words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "com
 words!(SendKey { Enter = "enter", Mod = "mod" });
 words!(ThreadSize { Small = "small", Medium = "medium", Large = "large", Larger = "larger" });
 words!(ThreadWidth { Narrow = "narrow", Medium = "medium", Full = "full" });
+words!(Banner { Aquarium = "aquarium", Train = "train", Kite = "kite" });
+words!(BannerPlace { Bottom = "bottom", Top = "top" });
 words!(GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" });
 words!(WorkflowSize { Small = "small", Medium = "medium", Large = "large", Unrestricted = "unrestricted" });
 words!(InboundPolicy { Accept = "accept", Hold = "hold", Refuse = "refuse" });
@@ -309,6 +311,8 @@ partial!(Preferences {
     tool_logos: BTreeMap<String, String>,
     /// the accounts and agents that never take over, nor are offered at a limit
     relays_off: Vec<String>,
+    /// what the last cleaning of the caches freed, in bytes
+    caches_freed: f64,
     // the settings of the app (shared/app-preferences.ts), read through rules::app_preferences
     notify_asks: bool,
     notify_done: bool,
@@ -320,11 +324,14 @@ partial!(Preferences {
     send_key: SendKey,
     thread_size: ThreadSize,
     thread_width: ThreadWidth,
+    banner: Banner,
+    banner_place: BannerPlace,
     git_model: GitModel,
     git_draft: bool,
     branch_prefix: String,
     worktrees_folder: String,
     clean_worktrees_days: u64,
+    clean_caches: bool,
     project_scripts: BTreeMap<String, ProjectScripts>,
     snippets: Vec<Snippet>,
 });

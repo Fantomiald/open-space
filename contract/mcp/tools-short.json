@@ -29,7 +29,7 @@
   },
   {
    "name": "tag_session",
-   "description": "Puts a tag on your own session in Snowkite, as the user does by hand: one or two words naming what it is about, e.g. \"lyrics\" for a ticket on a lyrics option. Added to its tags (5 at most, 24 characters each), or taken off with remove: true; the answer lists them. sessionId tags another session instead: from a session only one it started with create_session, always given from outside a session. dismissSuggested: true drops the tag Snowkite suggests for the session, without adding one.",
+   "description": "Puts a tag on your own session in Snowkite, as the user does by hand: one or two words naming what it is about, e.g. \"lyrics\" for a ticket on a lyrics option. Added to its tags (5 at most, 24 characters each), or taken off with remove: true; the answer lists them. sessionId tags another session instead: from a session, any one the user asks you to tag; always given from outside a session. dismissSuggested: true drops the tag Snowkite suggests for the session, without adding one.",
    "inputSchema": {
     "type": "object",
     "properties": {

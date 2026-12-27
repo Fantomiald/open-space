@@ -67,7 +67,8 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
             ("theme", &["windowStyle"]),
             ("text", &["threadFont", "threadSize", "threadWidth", "terminalThread", "timestamps", "turnDuration", "detailedActions"]),
             ("openSessions", &["sessionLayout", "tabsBySection", "quietTabs", "restoreTabs"]),
-            ("motion", &["reduceMotion", "aquarium"]),
+            ("banner", &["aquarium", "bannerPlace"]),
+            ("motion", &["reduceMotion"]),
         ],
         S::Sessions => &[("defaults", &["model", "effort", "permissions", "agentNote"]), ("running", &["maxLive", "keepCheckpoints", "pipelineNews"])],
         S::Claude => &[
@@ -81,7 +82,7 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
         S::Snippets => &[("snippets", &["snippets"])],
         S::Tags => &[("rules", &["tagRules"]), ("yourTags", &["savedTags"]), ("autoTag", &["autoTag", "autoTagFallback", "autoTagRule", "sectionsByTag"])],
         S::Folders => &[("places", &["roots", "defaultFolder"]), ("files", &["journalFolder"])],
-        S::Worktrees => &[("creation", &["isolate", "branchPrefix", "worktreesFolder"]), ("scripts", &["projectScripts"]), ("cleanup", &["cleanWorktreesDays"])],
+        S::Worktrees => &[("creation", &["isolate", "branchPrefix", "worktreesFolder"]), ("scripts", &["projectScripts"]), ("cleanup", &["cleanCaches", "cleanWorktreesDays"])],
         S::Git => &[("commits", &["gitSuggest", "gitModel", "gitStyle", "gitRule"]), ("pullRequests", &["gitDraft", "gitReview", "gitMerge", "gitPullRule"])],
         // what starts sessions without the user at the keyboard, between the chat bots and the programs that reach Snowkite
         S::Connections => &[("automata", &["automata", "automataPaused", "runPermissionMinutes", "hooksAddress", "automataFolder"])],

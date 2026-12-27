@@ -12,7 +12,7 @@ mod tests;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use rune::{Anim, Cursor, Curve, Cx, Drag, Easing, El, Phase, PointerButton, PointerEvent, Shadow, Tx, col, el, row};
+use rune::{Anim, Cursor, Cx, Drag, El, Phase, PointerButton, PointerEvent, Shadow, Tx, col, el, row};
 use serde_json::{Value, json};
 use snowkite_core::state::desk::{self, PanelView};
 use snowkite_core::state::layout::docking::{mod_of_slot, mod_slot, within};
@@ -330,11 +330,6 @@ fn press_ends(app: &mut Snowkite, _: PointerButton, at: PointerEvent, tx: &mut T
     });
 }
 
-/// A window at rest glides to its next place; one held is there at once.
-fn glide(held: bool) -> Anim {
-    if held { Anim::INSTANT } else { Curve::tween(0.2, Easing::cubic(0.2, 0.8, 0.2, 1.0)).into() }
-}
-
 impl Stack {
     /// The window of a session, or the launcher, at its place. `alone`: over the whole stack.
     fn slot(app: &Snowkite, scene: &Scene, id: &str, alone: bool, cx: &mut Cx<Snowkite>) -> El {
@@ -377,7 +372,7 @@ impl Stack {
             .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: c.tint_1, inset: true })
             .child(inside);
         let slot = if alone { el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)) } else { placed(el(), rect) };
-        let mut slot = slot.key(format!("slot-{id}")).paint_order(order).frame_motion(glide(carried.is_some() || pulled.is_some()));
+        let mut slot = slot.key(format!("slot-{id}")).paint_order(order).frame_motion(Anim::INSTANT);
         if let Some(carry) = carried {
             window = theme.overlay.iter().fold(window, |window, shadow| window.box_shadow(*shadow)).scale(1.02).scale_motion(Anim::INSTANT);
             if let (None, Some(pointer)) = (afloat, carry.pointer) {

@@ -567,8 +567,19 @@ impl ManagerDeps for Deps {
             prefix: preferences.branch_prefix.clone(),
             folder: preferences.worktrees_folder.clone(),
             clean_days: preferences.clean_worktrees_days.0,
+            clean_caches: preferences.clean_caches,
             scripts: preferences.project_scripts.clone(),
         }
+    }
+
+    #[cfg(unix)]
+    fn agents_folder(&self) -> Option<PathBuf> {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: getuid takes nothing and cannot fail
+        let user = unsafe { libc::getuid() };
+        let folder = std::fs::canonicalize("/tmp").ok()?.join(format!("claude-{user}"));
+        // anyone may write in /tmp: only a folder of the user's own is theirs to clean
+        std::fs::symlink_metadata(&folder).is_ok_and(|found| found.is_dir() && found.uid() == user).then_some(folder)
     }
 
     fn relays_off(&self) -> Vec<Relay> {

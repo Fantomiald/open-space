@@ -890,7 +890,8 @@ pub static EN: ServerDictionary = ServerDictionary {
                 .join(" ")
             },
             no_session: |id| format!("No session {id}."),
-            not_your_session: "A session only puts to sleep those it started itself with create_session.",
+            not_your_session: "A session does not put itself to sleep, and one that runs without the user only those it started with create_session.",
+            rest_busy: "This session still has something to do: wait until it is done, or the user puts it to sleep.",
             no_text: "The message is empty.",
             no_enabled: "enabled must be true or false.",
             no_mode: "mode must be follow, unfollow or mute.",
@@ -1002,7 +1003,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             send_from_run: "An automaton's run, a pipeline's agent or a session they started only writes to the sessions it started itself.",
             send_freer: |name| format!("\"{name}\" has a freer permission mode than yours: ask the user to write to it."),
             send_to_lead: "That is a pipeline's agent: write to its lead's session.",
-            only_own: "A session only reads and copies its own conversation and those of the sessions it started with create_session.",
+            only_own: "A session only copies its own conversation and those of the sessions it started with create_session; one that runs without the user reads no other either.",
             not_from_automation: "Not from an automaton's run, a pipeline's agent or a session they started.",
             planning: "In plan mode, nothing changes.",
             no_before: "before is the `seq` of a message (session_messages).",

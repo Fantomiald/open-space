@@ -22,7 +22,7 @@ import { Launcher } from './command/Launcher.tsx';
 import { AttentionAnnouncer, Notices } from './command/Notices.tsx';
 import { activeProject, projectsOf } from './state/projects.ts';
 import { SessionList } from './command/SessionList.tsx';
-import { Aquarium } from './command/Aquarium.tsx';
+import { Banner } from './command/Banner.tsx';
 import { usePageStyle } from './command/usePageStyle.ts';
 import { usePresence } from './command/usePresence.ts';
 import { useCacheAlerts } from './command/useCacheAlerts.ts';
@@ -69,7 +69,8 @@ export function App() {
   }, [view, noDashboards]);
   const attention = useSessions(selectAttentionCount);
   const selectedId = useSessions((s) => s.selectedId);
-  const aquarium = useSessions((s) => s.preferences.aquarium);
+  const banner = useSessions((s) => (s.preferences.aquarium ? s.preferences.banner : null));
+  const bannerPlace = useSessions((s) => s.preferences.bannerPlace);
   const openIds = useSessions((s) => s.openIds);
   const docked = useSessions((s) => s.columns.length > 0);
   const known = useSessions((s) => s.claude !== null);
@@ -264,7 +265,7 @@ export function App() {
   if (known && !onboarded) return <div className="cp-app"><Notices /><Onboarding /></div>;
 
   return (
-    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={aquarium || undefined} data-tabs={inTabs || undefined} data-computer={computerBar ? true : undefined}>
+    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={banner ? bannerPlace : undefined} data-tabs={inTabs || undefined} data-computer={computerBar ? true : undefined}>
       <Header />
       <Notices />
       {computerBar && <ComputerBar sessionId={computerBar} />}
@@ -277,7 +278,7 @@ export function App() {
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
         {openIds.length || docked ? <Activity mode={covered ? 'hidden' : 'visible'}><Stack /></Activity> : covered ? null : <><Launcher /><ClosedTabs /></>}
       </main>
-      {aquarium && <Aquarium />}
+      {banner && <Banner kind={banner} />}
       {view !== 'dashboards' && <ModWindows />}
       <BrowserPip />
       <SearchPalette />

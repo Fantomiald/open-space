@@ -14,7 +14,8 @@ use shared::accounts::claude_settings::changed_settings;
 use shared::accounts::machines::machine_of;
 use shared::accounts::providers::{account_relay, added_agent, is_built_in};
 use shared::lists::list_sections::{keep_open_sessions, rename_tag_sections};
-use shared::lists::tags::renamed_saved_tags;
+use shared::lists::tag_rules::renamed_rules;
+use shared::lists::tags::{fold_tag, renamed_saved_tags};
 use shared::types::{
     AccountInfo, AgentProgram, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, MachineKnown, MachineState, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret,
     SecretEntry, WorkerCli, WorkerDetails, WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
@@ -912,6 +913,7 @@ impl Accounts {
             PartialPreferences {
                 saved_tags: Some(renamed_saved_tags(&preferences.saved_tags, old, to)),
                 list_sections: preferences.list_sections.as_ref().filter(|_| preferences.sections_by_tag).map(|sections| rename_tag_sections(sections, old, to)),
+                tag_rules: preferences.tag_rules.as_ref().map(|rules| renamed_rules(rules, false, &|name| (fold_tag(name) == fold_tag(old)).then(|| to.to_owned()))),
                 ..PartialPreferences::default()
             }
         };
@@ -951,6 +953,22 @@ impl Accounts {
                 merged.insert(forge.to_owned(), *enabled);
             }
             changes.forges = Some(merged);
+        }
+        // the rules that file in a section renamed go on filing in it
+        if let Some(next) = &changes.list_sections {
+            let settings = self.hub.settings.borrow();
+            let before = &settings.preferences;
+            let sections = before.list_sections.as_ref().map(|before| before.sections.as_slice()).unwrap_or_default();
+            let new_name = |name: &str| {
+                let was = sections.iter().find(|section| fold_tag(&section.name) == fold_tag(name))?;
+                next.sections.iter().find(|section| section.id == was.id && section.name != was.name).map(|section| section.name.clone())
+            };
+            if let Some(rules) = changes.tag_rules.as_ref().or(before.tag_rules.as_ref()) {
+                let followed = renamed_rules(rules, true, &new_name);
+                if followed != *rules {
+                    changes.tag_rules = Some(followed);
+                }
+            }
         }
         // the lid's setting waits for the user's password; turning it off removes what it installed
         let lid_before = self.hub.settings.borrow().preferences.lid_awake;
