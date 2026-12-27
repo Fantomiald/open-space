@@ -734,6 +734,16 @@ mod node {
         assert_eq!(find_node(&path_of(&old), &home.path, &[]).await, None);
     }
 
+    /// the simulator asks for a later one than the rest
+    #[tokio::test]
+    async fn asks_for_a_later_one_when_told_to() {
+        let home = scratch();
+        let old = nvm(&home.path, "18.19.0");
+        assert_eq!(find_node_at_least(&path_of(&old), &home.path, &[], 20).await, None);
+        let later = nvm(&home.path, "20.19.4");
+        assert_eq!(find_node_at_least(&path_of(&old), &home.path, &[], 20).await, Some(later));
+    }
+
     #[tokio::test]
     async fn without_node_codex_is_not_offered_and_the_others_are() {
         let folder = scratch();

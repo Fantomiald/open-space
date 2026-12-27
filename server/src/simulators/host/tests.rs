@@ -153,6 +153,17 @@ async fn under_node_it_stopped_before_it_listens_tells_who_waits_and_leaves_no_p
             }
             assert_eq!(gone.get(), 1);
 
+            // one that asks for more than this computer's Node has
+            let bin = folder.path().join("old/bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            std::fs::write(bin.join("node"), "#!/bin/sh\necho v18.19.0\n").unwrap();
+            std::fs::set_permissions(bin.join("node"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            let old = Environment::from([("PATH".to_owned(), bin.to_string_lossy().into_owned())]);
+            let mut later = NodeHost::new(script.clone(), old, folder.path().to_owned(), Vec::new(), Vec::new(), || "needs Node".to_owned());
+            assert_eq!(later.lacks().await, None);
+            later.min = 20;
+            assert_eq!(later.lacks().await, Some("needs Node".to_owned()));
+
             let without = NodeHost::new(script, Environment::default(), folder.path().to_owned(), Vec::new(), Vec::new(), || "needs Node".to_owned());
             assert_eq!(without.start(Box::new(|| {})).await, Err("needs Node".to_owned()));
         })

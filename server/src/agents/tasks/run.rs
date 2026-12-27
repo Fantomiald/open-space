@@ -78,12 +78,15 @@ async fn answers_version(file: &Path) -> bool {
     file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("cmd")) || version_of(file).await.is_some_and(|said| !said.is_empty())
 }
 
-const NODE_MIN: u32 = 18;
+pub const NODE_MIN: u32 = 18;
+/// Where Homebrew and the installers put programs, searched after the PATH. None in the unit tests, which would find the
+/// Node of whoever runs them.
+const USUAL_FOLDERS: &[&str] = if cfg!(test) { &[] } else { &["/opt/homebrew/bin", "/usr/local/bin"] };
 const NODE_NAME: &str = if cfg!(windows) { "node.exe" } else { "node" };
 
-async fn recent_node(file: &Path) -> bool {
+async fn recent_node(file: &Path, min: u32) -> bool {
     let major = |said: String| said.strip_prefix('v').and_then(|rest| rest.split_once('.')).and_then(|(major, _)| major.parse::<u32>().ok());
-    version_of(file).await.and_then(major).is_some_and(|major| major >= NODE_MIN)
+    version_of(file).await.and_then(major).is_some_and(|major| major >= min)
 }
 
 /// Where a version manager installs its versions, and where `node` is inside one.
@@ -113,10 +116,16 @@ fn path_folders(env: &Environment) -> impl Iterator<Item = PathBuf> {
     std::env::split_paths(search).collect::<Vec<_>>().into_iter()
 }
 
-/// A recent Node of this computer: the one of the PATH (or of `system`'s folders), else the newest a version manager
-/// installed. None is shipped nor fetched.
+/// A recent Node of this computer: the one of the PATH (or of the usual folders, or `system`'s), else the newest a version
+/// manager installed. None is shipped nor fetched.
 pub async fn find_node(env: &Environment, home: &Path, system: &[PathBuf]) -> Option<PathBuf> {
-    let on_path = path_folders(env).chain(system.iter().cloned()).filter(|folder| folder.has_root()).map(|folder| folder.join(NODE_NAME));
+    find_node_at_least(env, home, system, NODE_MIN).await
+}
+
+/// [`find_node`] for what needs a later major than the rest.
+pub async fn find_node_at_least(env: &Environment, home: &Path, system: &[PathBuf], min: u32) -> Option<PathBuf> {
+    let usual = USUAL_FOLDERS.iter().map(PathBuf::from);
+    let on_path = path_folders(env).chain(system.iter().cloned()).chain(usual).filter(|folder| folder.has_root()).map(|folder| folder.join(NODE_NAME));
     let mut installed: Vec<([u64; 3], PathBuf)> = version_folders(home)
         .into_iter()
         .flat_map(|(folder, bin)| {
@@ -130,7 +139,7 @@ pub async fn find_node(env: &Environment, home: &Path, system: &[PathBuf]) -> Op
     installed.sort_by_key(|(numbers, _)| Reverse(*numbers));
     let mut tried = HashSet::new();
     for file in on_path.chain(installed.into_iter().map(|(_, file)| file)) {
-        if tried.insert(file.clone()) && file.exists() && recent_node(&file).await {
+        if tried.insert(file.clone()) && file.exists() && recent_node(&file, min).await {
             return Some(file);
         }
     }
@@ -141,7 +150,7 @@ pub async fn find_node(env: &Environment, home: &Path, system: &[PathBuf]) -> Op
 pub async fn find_cli(binary: Binary, env: &Environment, verify: bool) -> Option<PathBuf> {
     let names: &[&str] = if cfg!(windows) { binary.windows } else { &[binary.name] };
     let home = std::env::home_dir().unwrap_or_default();
-    let usual = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from);
+    let usual = USUAL_FOLDERS.iter().map(PathBuf::from);
     let folders = path_folders(env).chain(binary.home_folders.iter().map(|folder| home.join(folder))).chain(usual);
     let mut tried = HashSet::new();
     for candidate in folders.filter(|folder| folder.has_root()).flat_map(|folder| names.iter().map(move |name| folder.join(name))) {
