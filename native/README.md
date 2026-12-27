@@ -39,6 +39,8 @@ npm ci && npm run build
 node native/tools/serve.ts        # prints a pair link; Ctrl+C removes everything (--every-change: every kind of file)
 ```
 
+`npm run app:try` does both and opens the window on it, beside the installed app: closing it removes everything.
+
 In another terminal, to get a picture and the accessibility tree without any window (macOS):
 
 ```sh
