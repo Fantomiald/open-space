@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use serde_json::json;
 use shared::automation::triggers::{DEFAULT_HOOK_RUNS, changed_fields};
+use shared::lists::session_names::display_name;
 use shared::types::{Num, SessionInfo, Team, Trigger, TriggerInput, TriggerKind};
 
 use super::{failure, text as answer_text};
@@ -25,6 +26,10 @@ pub enum Filter {
 pub trait Listed {
     fn id(&self) -> &str;
     fn name(&self) -> &str;
+    /// another name it is found by
+    fn other_name(&self) -> Option<&str> {
+        None
+    }
     fn cwd(&self) -> &str;
     /// its value of the field filtered by, as the answer writes it
     fn field(&self, filter: Filter) -> Value;
@@ -39,11 +44,15 @@ pub struct Listing<'a, T> {
     pub whole: &'a dyn Fn(&T) -> Value,
 }
 
+fn names<T: Listed>(item: &T) -> impl Iterator<Item = &str> {
+    std::iter::once(item.name()).chain(item.other_name())
+}
+
 /// The answer of a list tool: `items` are those the caller may see, `args` what it asked of them.
 pub fn list_answer<T: Listed>(items: &[T], args: &Json, external: bool, list: &Listing<T>) -> Value {
     let arg = |key: &str| args.get(key).unwrap_or(&Value::Null);
     let ids: Vec<&str> = as_array(arg("ids")).iter().filter_map(Value::as_str).filter(|id| !id.is_empty()).collect();
-    let is_named = |item: &T, asked: &str| item.id() == asked || item.name().to_lowercase() == asked.to_lowercase();
+    let is_named = |item: &T, asked: &str| item.id() == asked || names(item).any(|name| name.to_lowercase() == asked.to_lowercase());
     let unknown: Vec<&str> = ids.iter().copied().filter(|asked| !items.iter().any(|item| is_named(item, asked))).collect();
     if !ids.is_empty() && unknown.len() == ids.len() {
         return failure(format!("Not found: {}. Call {} without ids to see them all.", unknown.join(", "), list.tool));
@@ -89,7 +98,7 @@ fn passing<T: Listed>(args: &Json, filter: Option<Filter>) -> impl Fn(&T) -> boo
         wanted.map(|wanted| (filter, wanted))
     });
     move |item| {
-        (name.is_empty() || item.name().to_lowercase().contains(&name))
+        (name.is_empty() || names(item).any(|each| each.to_lowercase().contains(&name)))
             && folder.as_ref().is_none_or(|folder| !item.cwd().is_empty() && is_within(folder, &real(item.cwd())))
             && wanted.as_ref().is_none_or(|(filter, wanted)| item.field(*filter) == *wanted)
     }
@@ -133,7 +142,10 @@ impl Listed for SessionInfo {
         &self.id
     }
     fn name(&self) -> &str {
-        &self.name
+        name_on_screen(self)
+    }
+    fn other_name(&self) -> Option<&str> {
+        Some(&self.name)
     }
     fn cwd(&self) -> &str {
         &self.cwd
@@ -174,9 +186,20 @@ pub fn short_pipeline(team: &Team, needs_approval: bool) -> Value {
     row
 }
 
+/// The name the user sees in the list: its title, but the role of a pipeline's agent.
+pub fn name_on_screen(session: &SessionInfo) -> &str {
+    if session.team.is_some() { &session.name } else { display_name(&session.name, session.title.as_deref()) }
+}
+
+/// What SendMessage reaches a session by, when it is not the name shown.
+pub fn address_beside<'a>(session: &'a SessionInfo, address: Option<&'a str>) -> Option<&'a str> {
+    let reached = address.filter(|address| !address.is_empty()).unwrap_or(&session.name);
+    (reached != name_on_screen(session)).then_some(reached)
+}
+
 pub fn short_session(session: &SessionInfo, address: Option<&str>, waits: &[&str]) -> Value {
-    let mut row = json!({ "id": session.id, "name": session.name, "state": session.state, "cwd": session.cwd });
-    if let Some(address) = address.filter(|address| !address.is_empty()) {
+    let mut row = json!({ "id": session.id, "name": name_on_screen(session), "state": session.state, "cwd": session.cwd });
+    if let Some(address) = address_beside(session, address) {
         row["address"] = json!(address);
     }
     let mut kinds: Vec<&str> = Vec::new();

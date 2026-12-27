@@ -920,7 +920,8 @@ pub static FR: ServerDictionary = ServerDictionary {
                 .join(" ")
             },
             no_session: |id| format!("Pas de session {id}."),
-            not_your_session: "Une session ne met en veille que celles qu’elle a lancées elle-même avec create_session.",
+            not_your_session: "Une session ne se met pas elle-même en veille, et une session qui tourne sans l’utilisateur ne met en veille que celles qu’elle a lancées avec create_session.",
+            rest_busy: "Cette session a encore quelque chose à faire: attends qu’elle ait fini, ou l’utilisateur la met en veille.",
             no_text: "Le message est vide.",
             no_enabled: "enabled doit valoir true ou false.",
             no_mode: "mode doit valoir follow, unfollow ou mute.",
@@ -1039,7 +1040,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             send_from_run: "Un run d’automate, un agent de pipeline ou une session qu’ils ont lancée n’écrit qu’aux sessions qu’il a lancées lui-même.",
             send_freer: |name| format!("« {name} » a un mode de permission plus libre que le tien: demande à l’utilisateur de lui écrire."),
             send_to_lead: "C’est un agent de pipeline: écris à la session de son chef.",
-            only_own: "Une session ne lit et ne copie que sa conversation et celles des sessions qu’elle a lancées avec create_session.",
+            only_own: "Une session ne copie que sa conversation et celles des sessions qu’elle a lancées avec create_session ; une session qui tourne sans l’utilisateur n’en lit pas d’autre non plus.",
             not_from_automation: "Pas depuis un run d’automate, un agent de pipeline ni une session qu’ils ont lancée.",
             planning: "En mode plan, rien ne change.",
             no_before: "before est le `seq` d’un message (session_messages).",

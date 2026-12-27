@@ -81,7 +81,7 @@ async fn keeps_what_runs_without_the_user_to_the_sessions_it_started() {
 }
 
 #[tokio::test]
-async fn reads_and_forks_its_own_conversation_or_one_it_started_from_a_message() {
+async fn reads_any_conversation_and_forks_its_own_or_one_it_started_from_a_message() {
     let (api, server) = people(json!({}));
     let messages: Value = serde_json::from_str(&ok(&server, &s1(), "session_messages", json!({})).await).expect("JSON");
     let sizes: Vec<(i64, usize)> =
@@ -90,7 +90,8 @@ async fn reads_and_forks_its_own_conversation_or_one_it_started_from_a_message()
     assert!(ok(&server, &s1(), "fork_session", json!({ "before": 4, "prompt": "Other way" })).await.contains("s11"));
     ok(&server, &s1(), "fork_session", json!({ "sessionId": "child" })).await;
     assert_eq!(done(&api), ["fork s1 Some(4.0)", "send s11 Other way", "fork child None"]);
-    refused(&server, &s1(), "session_messages", json!({ "sessionId": "peer" })).await;
+    ok(&server, &s1(), "session_messages", json!({ "sessionId": "peer" })).await;
+    refused(&server, &session_of("zoe"), "session_messages", json!({ "sessionId": "peer" })).await;
     refused(&server, &s1(), "fork_session", json!({ "sessionId": "peer" })).await;
     refused(&server, &s1(), "fork_session", json!({ "before": "x" })).await;
     ok(&server, &EXTERNAL, "session_messages", json!({ "sessionId": "peer" })).await;
