@@ -18,7 +18,7 @@ use crate::lists::js;
 use crate::lists::mentions::Names;
 use crate::types::{
     Effort, Finish, KoPolicy, LateAction, MemberStep, Num, OrEmpty, PermissionMode, PostKind, PullRequestEvent, SpawnedPolicy, TeamError, TeamInput, TeamLead, TeamLimit,
-    TeamMember, TeamRun, TeamRunMember, TeamSpot, TeamWait, TeamsState, Verdict, WaitKind,
+    TeamMember, TeamRun, TeamRunMember, TeamSpot, TeamWait, Verdict,
 };
 
 pub const MAX_TEAMS: usize = 30;
@@ -46,10 +46,8 @@ pub const KO_POLICIES: [KoPolicy; 3] = [KoPolicy::Halt, KoPolicy::Lead, KoPolicy
 pub const DEFAULT_KO: KoPolicy = KoPolicy::Halt;
 pub const MAX_VERDICT: usize = 300;
 
-pub const WAIT_KINDS: [WaitKind; 4] = [WaitKind::You, WaitKind::PullRequest, WaitKind::Delay, WaitKind::Lead];
 pub const PULL_REQUEST_EVENTS: [PullRequestEvent; 4] = [PullRequestEvent::Opened, PullRequestEvent::ChecksPassed, PullRequestEvent::Approved, PullRequestEvent::Merged];
 pub const MAX_WAIT_MINUTES: f64 = 7.0 * 24.0 * 60.0;
-pub const FINISHES: [Finish; 2] = [Finish::Turn, Finish::Verdict];
 pub const LATE_ACTIONS: [LateAction; 2] = [LateAction::Notify, LateAction::Halt];
 
 pub const MEMBER_STEPS: [MemberStep; 7] =
@@ -87,10 +85,6 @@ pub const MAX_CHATTER: u32 = 30;
 /// How many times one member can be sent back to work in a run, apart from the room's chatter: a loop between two stops
 /// there.
 pub const MAX_SEND_BACKS: f64 = 10.0;
-
-pub fn no_teams() -> TeamsState {
-    TeamsState { teams: Vec::new(), runs: Vec::new() }
-}
 
 pub fn default_lead() -> TeamLead {
     TeamLead { name: String::new(), prompt: String::new(), model: String::new(), effort: OrEmpty(None), account: None, spot: None, upright_spot: None }
@@ -578,31 +572,6 @@ pub fn scripts_to_pass(team: &[TeamMember], members: &[TeamRunMember], id: &str,
     team.iter().filter(holds).map(|member| member.id.clone()).collect()
 }
 
-/// Who takes this member's KO, to redo the work.
-pub fn ko_takers(team: &[TeamMember], members: &[TeamRunMember], id: &str) -> Vec<String> {
-    // redone already, and on its way back through the scripts between them
-    if let Some(redone) = members.iter().find(|each| each.member_id == id).and_then(|each| each.takes_back.as_ref()) {
-        return redone.clone();
-    }
-    let started_by = |taker: &str| team.iter().find(|own| own.id == taker).is_some_and(|own| own.after_ko.iter().flatten().any(|other| other == id));
-    members
-        .iter()
-        .filter(|each| each.member_id != id && matches!(each.step, MemberStep::Started | MemberStep::Blocked | MemberStep::Interrupted))
-        .filter(|each| each.return_to.as_deref() == Some(id) || started_by(&each.member_id))
-        .map(|each| each.member_id.clone())
-        .collect()
-}
-
-/// The KOs that hold something back and that nobody takes.
-pub fn ko_pending(team: &[TeamMember], members: &[TeamRunMember]) -> Vec<String> {
-    let holding = once(members.iter().flat_map(|member| held_by_ko(team, members, &member.member_id)));
-    holding.into_iter().filter(|id| ko_takers(team, members, id).is_empty()).collect()
-}
-
-pub fn run_is_live(run: &TeamRun) -> bool {
-    run.ended != Some(true)
-}
-
 pub const MEMBER_ENDS: [MemberStep; 2] = [MemberStep::Done, MemberStep::Failed];
 
 pub fn can_send_back(member: &TeamRunMember) -> bool {
@@ -643,18 +612,6 @@ pub fn unknown_tags(text: &str, names: &[String]) -> Vec<String> {
         counted = found.start();
         (!known.contains(&units)).then(|| found.as_str().to_owned())
     }))
-}
-
-/// The last run of each pipeline, by pipeline id.
-pub fn last_team_runs(runs: &[TeamRun]) -> HashMap<&str, &TeamRun> {
-    let mut last: HashMap<&str, &TeamRun> = HashMap::new();
-    for run in runs {
-        let held = last.entry(&run.team_id).or_insert(run);
-        if held.at < run.at {
-            *held = run;
-        }
-    }
-    last
 }
 
 #[cfg(test)]
@@ -908,17 +865,13 @@ mod tests {
         let team = flow();
         // QA sent the work back to Dev
         let members = with(run(&[("dev", Started), ("test", Done), ("qa", Done)]), "dev", |dev| dev.return_to = Some("qa".into()));
-        assert_eq!(ko_takers(&team, &members, "qa"), words(&["dev"]));
         assert_eq!(scripts_to_pass(&team, &members, "qa", &words(&["dev"])), Vec::<String>::new(), "its script passed");
         let failed = with(members.clone(), "test", |test| test.step = Failed);
         assert_eq!(scripts_to_pass(&team, &failed, "qa", &words(&["dev"])), words(&["test"]));
         let ko = with(members.clone(), "qa", |qa| qa.verdict = Some(Verdict::Ko));
         assert_eq!(held_by_ko(&team, &ko, "ship"), words(&["qa"]));
-        assert_eq!(ko_pending(&team, &ko), Vec::<String>::new(), "Dev takes it");
         let stuck = with(run(&[("dev", Done), ("test", Done), ("qa", Done), ("fix", Done)]), "qa", |qa| qa.verdict = Some(Verdict::Ko));
-        assert_eq!(ko_pending(&team, &stuck), words(&["qa"]));
         let back = with(stuck, "qa", |qa| qa.takes_back = Some(words(&["dev"])));
-        assert_eq!(ko_takers(&team, &back, "qa"), words(&["dev"]));
         assert_eq!(held_by_ko(&team, &back, "qa"), Vec::<String>::new());
     }
 
@@ -946,15 +899,8 @@ mod tests {
         assert!(asks_user(&run_of(None), &live("ship", MemberStep::Ready), None));
         assert!(!asks_user(&run_of(None), &live("ship", MemberStep::Waiting), Some(&team)));
         assert!(waits_for_user(&team[4]) && !waits_for_user(&team[0]));
-        assert!(run_is_live(&run_of(None)) && !run_is_live(&TeamRun { ended: Some(true), ..run_of(None) }));
         assert!(can_send_back(&live("dev", MemberStep::Done)) && !can_send_back(&live("dev", MemberStep::Started)));
         assert!(!can_send_back(&TeamRunMember { sent_back: Some(Num(MAX_SEND_BACKS)), ..live("dev", MemberStep::Failed) }));
-        let runs = [
-            TeamRun { id: "1".into(), at: Num(2.0), ..run_of(None) },
-            TeamRun { id: "2".into(), at: Num(2.0), ..run_of(None) },
-            TeamRun { id: "3".into(), at: Num(1.0), ..run_of(None) },
-        ];
-        assert_eq!(last_team_runs(&runs)["t"].id, "1");
     }
 
     #[test]

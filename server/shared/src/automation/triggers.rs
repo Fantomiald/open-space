@@ -1,7 +1,5 @@
 //! shared/triggers.ts: what starts a session on its own, at a time (cron) or when another program calls (webhook).
 
-use std::collections::HashMap;
-
 use serde_json::{Map, Value};
 
 use super::cron::is_cron;
@@ -13,8 +11,8 @@ use crate::accounts::messengers::parse_messenger_ids;
 use crate::accounts::providers::is_worker_cli;
 use crate::lists::js;
 use crate::types::{
-    AccountsBrowser, AllowPreset, Effort, Num, OrEmpty, PermissionMode, RunEnd, RunTune, Secret, SpawnedPolicy, TriggerAuthor, TriggerError, TriggerInput, TriggerKind,
-    TriggerRestrict, TriggerRun, TriggerRunOutcome, TriggerRunSource, TriggerScript, TriggersState, WorkerCli,
+    AccountsBrowser, Effort, Num, OrEmpty, PermissionMode, RunEnd, RunTune, SpawnedPolicy, TriggerAuthor, TriggerError, TriggerInput, TriggerKind, TriggerRestrict,
+    TriggerRunOutcome, TriggerRunSource, TriggerScript, WorkerCli,
 };
 
 pub const TRIGGER_KINDS: [TriggerKind; 2] = [TriggerKind::Cron, TriggerKind::Webhook];
@@ -114,23 +112,6 @@ pub fn parse_author(raw: &Value) -> Option<TriggerAuthor> {
     }
 }
 
-/// What the page is told before the server said anything.
-pub fn no_triggers() -> TriggersState {
-    TriggersState {
-        triggers: Vec::new(),
-        runs: Vec::new(),
-        messengers: Vec::new(),
-        keys: Default::default(),
-        links: Some(Default::default()),
-        projects: Some(Default::default()),
-        hook_base: String::new(),
-        hooks_port: None,
-        external_mcp: None,
-        history: Default::default(),
-        deleted: Vec::new(),
-    }
-}
-
 pub const MAX_TRIGGERS: usize = 50;
 pub const MAX_TRIGGER_NAME: usize = 60;
 pub const MAX_TRIGGER_PROMPT: usize = 20_000;
@@ -161,19 +142,6 @@ pub const MAX_ALLOW_RULES: usize = 40;
 /// The highest caps a trigger takes: a run's dollars and minutes.
 pub const MAX_RUN_COST: f64 = 1000.0;
 pub const MAX_RUN_MINUTES: f64 = 24.0 * 60.0;
-
-/// Ready-made sets of rules the page offers; the rules stay editable one by one.
-pub fn allow_preset(preset: &AllowPreset) -> &'static [&'static str] {
-    match preset {
-        AllowPreset::Read => &["Read", "Grep", "Glob"],
-        AllowPreset::Edit => &["Edit", "Write"],
-        AllowPreset::Test => &["Bash(npm test *)", "Bash(npm run *)"],
-        AllowPreset::Commit => &["Bash(git add *)", "Bash(git commit *)"],
-        AllowPreset::Push => &["Bash(git push *)"],
-        AllowPreset::PullRequest => &["Bash(gh pr create *)"],
-        AllowPreset::Other(_) => &[],
-    }
-}
 
 /// `text.split(/\n|,(?![^(]*\))/)`: at each new line, and at each comma that is not between brackets.
 fn split_rules(text: &str) -> impl Iterator<Item = &str> {
@@ -538,23 +506,6 @@ pub fn hooks_address_of(value: &str) -> Option<String> {
     (!extra).then(|| format!("{}{}", url.origin().ascii_serialization(), url.path().trim_end_matches('/')))
 }
 
-/// The webhook address of a trigger: it holds its token.
-pub fn hook_url(base: &str, id: &str, token: &Secret) -> Secret {
-    Secret::from(format!("{base}/{id}/{}", token.expose()))
-}
-
-/// The last firing of each trigger, by trigger id.
-pub fn last_runs(runs: &[TriggerRun]) -> HashMap<&str, &TriggerRun> {
-    let mut last: HashMap<&str, &TriggerRun> = HashMap::new();
-    for run in runs {
-        let held = last.entry(&run.trigger_id).or_insert(run);
-        if held.at < run.at {
-            *held = run;
-        }
-    }
-    last
-}
-
 /// The name of Snowkite's own MCP server in a configuration: its tools are mcp__open-space__<tool>.
 pub const MCP_SERVER_NAME: &str = "open-space";
 /// The open-space tool a session switches its browser with: Claude Code always asks the user before it runs.
@@ -828,28 +779,10 @@ mod tests {
         for bad in ["host.com", "ftp://host", "https://host?q=1", "https://host#x", "https://me@host", "https://:pw@host", "https://", &format!("https://{}", "h".repeat(300))] {
             assert_eq!(hooks_address_of(bad), None, "{bad}");
         }
-        assert_eq!(hook_url("https://x/hooks", "abcd1234", &Secret::from("t0k".to_owned())).expose(), "https://x/hooks/abcd1234/t0k");
     }
 
     #[test]
     fn finds_the_last_firing_of_each_trigger() {
-        let run = |id: &str, trigger: &str, at: f64| TriggerRun {
-            id: id.into(),
-            trigger_id: trigger.into(),
-            at: Num(at),
-            source: TriggerRunSource::Cron,
-            outcome: TriggerRunOutcome::Started,
-            session_id: None,
-            error: None,
-            end: None,
-            told: None,
-            places: None,
-            script: None,
-            times: None,
-        };
-        let runs = [run("1", "a", 2.0), run("2", "b", 1.0), run("3", "a", 3.0), run("4", "a", 3.0)];
-        let last = last_runs(&runs);
-        assert_eq!((last.len(), last["a"].id.as_str(), last["b"].id.as_str()), (2, "3", "2"));
         assert!(is_bad_end(&RunEnd::Capped) && !is_bad_end(&RunEnd::Succeeded));
     }
 
