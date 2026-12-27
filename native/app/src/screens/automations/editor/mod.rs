@@ -360,10 +360,3 @@ impl Place for Editor {
         changed
     }
 }
-
-/// What the script of a run's step printed, and how it ended. Nothing when it did not end.
-pub fn script_result(app: &Snowkite, run: &str, step: &str, _: &mut Cx<Snowkite>) -> El {
-    let run = app.state.teams.pipelines().runs.iter().find(|each| each.id == run);
-    let outcome = run.and_then(|run| run.members.iter().find(|member| member.member_id == step)?.script.as_ref());
-    outcome.map_or_else(el, |outcome| script::result(app, &format!("script-{step}"), outcome))
-}

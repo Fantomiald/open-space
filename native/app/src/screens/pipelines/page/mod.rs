@@ -20,7 +20,6 @@ use snowkite_core::state::{Change, Effects, desk};
 use snowkite_core::words::t;
 
 use crate::kit::autosave::{Autosave, Saving};
-use crate::kit::undo::Undo;
 use crate::screens::pipelines::graph;
 use crate::screens::shared::marks::can;
 use crate::{MAIN, Place, Snowkite};
@@ -55,7 +54,6 @@ struct Detail {
     /// what `save_team` must be told the draft was read at
     read_at: u32,
     draft: TeamInput,
-    history: Undo<TeamInput>,
     autosave: Autosave<TeamInput>,
     name: TextEdit,
     note: TextEdit,
@@ -83,7 +81,6 @@ impl Detail {
         let mut detail = Self {
             id: id.to_owned(),
             read_at,
-            history: Undo::default(),
             autosave: Autosave::new(draft.clone()),
             draft,
             name: TextEdit::default(),
@@ -387,7 +384,7 @@ pub fn change(app: &mut Snowkite, id: &str, next: TeamInput, field: Option<&str>
         detail.problem = Some(t().teams.errors.too_many.to_owned());
         return;
     }
-    detail.history.change(&mut detail.draft, next, field, tx.clock());
+    detail.draft = next;
     detail.write();
     detail.settle(tx);
     on_canvas(app, id, field, tx);
@@ -407,10 +404,10 @@ fn on_canvas(app: &mut Snowkite, id: &str, field: Option<&str>, tx: &mut Tx) {
 }
 
 /// And it tells what was changed on it.
-pub(super) fn from_canvas(app: &mut Snowkite, canvas: &str, next: &TeamInput, field: Option<&str>, tx: &mut Tx) {
+pub(super) fn from_canvas(app: &mut Snowkite, canvas: &str, next: &TeamInput, tx: &mut Tx) {
     let id = if canvas == graph::NEW { NEW } else { canvas };
     let Some(detail) = app.pipelines.details.get_mut(id).filter(|detail| detail.draft != *next) else { return };
-    detail.history.change(&mut detail.draft, next.clone(), field, tx.clock());
+    detail.draft = next.clone();
     detail.write();
     detail.settle(tx);
 }
@@ -421,28 +418,6 @@ pub(super) fn sent_by_canvas(app: &mut Snowkite, id: &str, sent: &TeamInput, tx:
         // already given: nothing goes, and the note says it is saved
         let _ = detail.autosave.flush(&detail.draft, tx, |_| Saving::Sent);
     }
-}
-
-/// Whether there is something to undo, and to redo.
-pub fn history(app: &Snowkite, id: &str) -> (bool, bool) {
-    app.pipelines.details.get(id).map_or((false, false), |detail| (detail.history.can_undo(), detail.history.can_redo()))
-}
-
-pub fn undo(app: &mut Snowkite, id: &str, tx: &mut Tx) {
-    step(app, id, Undo::undo, tx);
-}
-
-pub fn redo(app: &mut Snowkite, id: &str, tx: &mut Tx) {
-    step(app, id, Undo::redo, tx);
-}
-
-fn step(app: &mut Snowkite, id: &str, by: fn(&mut Undo<TeamInput>, &mut TeamInput) -> bool, tx: &mut Tx) {
-    let Some(detail) = app.pipelines.details.get_mut(id) else { return };
-    if by(&mut detail.history, &mut detail.draft) {
-        detail.write();
-        detail.settle(tx);
-    }
-    on_canvas(app, id, None, tx);
 }
 
 /// The page opened, closed, or was asked for a launch.
@@ -508,14 +483,14 @@ fn told(app: &mut Snowkite, tx: &mut Tx) {
     ensure(app);
 }
 
-/// Saved elsewhere: what is there takes the place of the draft, which an undo gives back.
+/// Saved elsewhere: what is there takes the place of the draft.
 fn read_again(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(input) = pipelines(app).iter().find(|team| team.id == id).map(|team| team.input.clone()) else { return };
     let read_at = app.state.teams.revision(id);
     let Some(detail) = app.pipelines.details.get_mut(id) else { return };
     detail.read_at = read_at;
     detail.autosave.start(input.clone());
-    detail.history.change(&mut detail.draft, input, None, tx.clock());
+    detail.draft = input;
     detail.write();
     detail.settle(tx);
 }

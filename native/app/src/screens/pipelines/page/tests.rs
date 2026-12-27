@@ -11,7 +11,7 @@ use snowkite_core::protocol::{self, TeamInput};
 use snowkite_core::words::{self, t};
 
 use super::list::SIDE;
-use super::{PipelinesPage, change, draft, undo};
+use super::{PipelinesPage, change, draft};
 use crate::testing::inks;
 use crate::{Place, Snowkite};
 
@@ -257,7 +257,7 @@ fn a_right_click_launches_duplicates_and_deletes_the_row_it_is_on() {
 }
 
 #[test]
-fn a_new_name_is_saved_by_itself_and_an_undo_gives_the_old_one_back() {
+fn a_new_name_is_saved_by_itself() {
     let mut page = Page::open();
     page.click("pipe-name");
     page.types("X");
@@ -265,11 +265,6 @@ fn a_new_name_is_saved_by_itself_and_an_undo_gives_the_old_one_back() {
     page.wait(0.6);
     let said = page.said();
     assert_eq!((said.len(), said[0]["id"].as_str(), said[0]["team"]["name"].as_str()), (1, Some(ONE), Some("ReleaseX")));
-    page.rt.update(|app, tx| undo(app, ONE, tx));
-    page.draw();
-    assert_eq!(page.rt.state.pipelines.details[ONE].name.text, "Release");
-    page.wait(0.6);
-    assert_eq!(page.said()[0]["team"]["name"], "Release");
 }
 
 #[test]
