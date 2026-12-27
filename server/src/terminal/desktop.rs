@@ -30,7 +30,7 @@ impl Platform {
     };
 }
 
-// A detached cmd.exe with ignored stdio exits at once when started by Electron's console-less utility process. Only the
+// A detached cmd.exe with ignored stdio exits at once when started by a process that has no console, as the app's server. Only the
 // PowerShell launcher is hidden; Start-Process opens an independent, visible console window. Paths travel through the
 // environment, never through shell source; the Git Bash argument is quoted for Windows argv.
 const OPEN_WINDOWS_TERMINAL: &str = r#"$terminalArgs = switch ($env:OPEN_SPACE_TERMINAL_KIND) { 'cmd' { @('/d', '/k') } 'powershell' { @('-NoLogo', '-NoExit') } 'git-bash' { @('--cd="' + $env:OPEN_SPACE_TERMINAL_FOLDER.Replace([char]92, [char]47) + '"') } }; Start-Process -FilePath $env:OPEN_SPACE_TERMINAL_EXE -ArgumentList $terminalArgs -WorkingDirectory $env:OPEN_SPACE_TERMINAL_FOLDER -WindowStyle Normal"#;

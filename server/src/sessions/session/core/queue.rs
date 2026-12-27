@@ -18,9 +18,23 @@ impl Session {
     /// turn to send it at once with send_now); it leaves when the turn ends. Otherwise it leaves now, after anything still
     /// queued. `quiet`: an external agent's report, which the thread shows otherwise.
     pub fn send(&self, message: &str, images: Vec<ImageUpload>, files: Vec<String>, quiet: bool) -> Result<(), String> {
+        if self.queue(message, images, files, quiet)? { self.send_queued() } else { Ok(()) }
+    }
+
+    /// [`send`](Self::send) for a message the user typed. When no process can start for it (too many alive) it waits in
+    /// the queue, shown, and the thread says why: told as failed, it would be put back in their box and could go twice.
+    pub fn send_typed(&self, message: &str, images: Vec<ImageUpload>, files: Vec<String>) -> Result<(), String> {
+        if self.queue(message, images, files, false)? {
+            self.send_queued_or_say();
+        }
+        Ok(())
+    }
+
+    /// Puts a message in the queue; true when the queue is to leave now.
+    fn queue(&self, message: &str, images: Vec<ImageUpload>, files: Vec<String>, quiet: bool) -> Result<bool, String> {
         let clean = text::trim(message).to_owned();
         if clean.is_empty() && images.is_empty() && files.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         if self.get().stop_request.is_some() {
             return Err(st().sessions.closing.to_owned());
@@ -42,20 +56,20 @@ impl Session {
         }
         if self.busy() || self.get().preparing || self.paused() {
             self.publish();
-            return Ok(());
+            return Ok(false);
         }
         if let Some(pending) = self.live_switch() {
             if !self.can_hand_over() {
                 self.publish();
-                return Ok(());
+                return Ok(false);
             }
             let stopping = self.alive();
             self.hand_over(pending.to, pending.reason, stopping);
             if stopping {
-                return Ok(());
+                return Ok(false);
             }
         }
-        self.send_queued()
+        Ok(true)
     }
 
     /// Takes a message back from the queue.

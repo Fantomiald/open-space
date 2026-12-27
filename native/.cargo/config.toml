@@ -1,0 +1,4 @@
+# A test runs on a thread of its own, which gets 2 MiB of stack: a whole window drawn by a debug build needs more. This is
+# the 8 MiB its own thread has. Cargo reads this file when started in native/; scripts/native.ts names it, started elsewhere.
+[env]
+RUST_MIN_STACK = "8388608"

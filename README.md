@@ -10,6 +10,7 @@
 <a href="https://github.com/Fantomiald/open-space/releases/latest"><img src="https://img.shields.io/github/v/release/Fantomiald/open-space" alt="Latest release"></a>
 <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-lightgrey" alt="macOS">
 <img src="https://img.shields.io/badge/Windows-x64-blue" alt="Windows">
+<img src="https://img.shields.io/badge/Linux-build%20it-lightgrey" alt="Linux, built from source">
 <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence"></a>
 </p>
 
@@ -18,6 +19,8 @@
 ![Sessions sorted into sections on the left, a session at work in the middle, the changed files on the right](docs/images/sessions.png)
 
 Atrium is an agentic development environment. Agents run side by side, and the list shows at a glance which one is waiting for an answer. Tasks chain into pipelines, run on a schedule, and can be followed from a phone. Each session runs on the agent of your choice: Claude Code, Codex, Gemini, Kimi, OpenCode, some forty others that speak ACP, or a local model. Atrium uses the agents already installed on the machine, with their own sign-in and settings. Nothing to migrate.
+
+On a computer, Atrium is a native app, written in Rust. A phone or a plain browser gets the same Atrium as a web page.
 
 ## Sessions
 
@@ -111,7 +114,7 @@ The agent never sees a key's value, only its name. It uses keys through `os-secr
 
 ## On a phone
 
-A QR code links the phone through Tailscale. The same app fits in one column, with notifications, so a permission can be answered from the couch.
+A QR code links the phone through Tailscale. The phone opens Atrium as a web page that fits in one column, with notifications, so a permission can be answered from the couch.
 
 <p align="center"><img src="docs/images/mobile.png" width="720" alt="The session list and a thread with a question card, on a phone"></p>
 
@@ -127,13 +130,31 @@ Requires **at least one coding agent, installed and signed in**: [Claude Code](h
 
 **Windows**: the `Setup-<version>-x64.exe` installer from the [latest release](https://github.com/Fantomiald/open-space/releases/latest). It isn't signed yet: if SmartScreen shows a warning, **More info** then **Run anyway**.
 
+**Linux**: no package is published yet, so you [build it](#build-the-app): it makes a `.deb` and an AppImage. It does not update itself.
+
 **Server alone** (Linux, or a Mac without the app; no Node to install): the `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` of the [latest release](https://github.com/Fantomiald/open-space/releases/latest). Unpack it, run `./atrium-server`, and open the link it prints. [The server alone](docs/guide/server.md) covers the service, updates, going back, and moving an install made with npm. Codex, a session's browser, dictation and your own scripts that call `node` [run on your own Node](docs/guide/server.md#what-still-needs-nodejs). The Mac archive isn't signed: downloaded with a browser, allow it once in System Settings > Privacy & Security.
 
-Closing the window keeps sessions running. Quitting the app stops them, and they resume at the next launch.
+Closing the window keeps sessions running (on Windows and Linux, Atrium stays in the tray). Quitting the app stops them, and they resume at the next launch.
+
+The app carries its own server, and no Node.js: what needs it, Codex, a session's browser, the iOS simulator and dictation, [uses the one of your computer](docs/guide/server.md#what-still-needs-nodejs). If an Atrium already runs on the port (`npm start`), the window joins it and leaves it running when you quit.
+
+### What differs between systems
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Updates itself | yes | yes | no |
+| claude.ai pages (published artifacts, sign-in) | inside the app | inside the app, sign-in popups in your browser | in your browser |
+| [Mods](docs/guide/mods.md) | yes | built, not yet tried on a real PC | with WebKitGTK 4.1, on X11 or XWayland |
+| [Saved keys](docs/guide/secrets.md) | Keychain | your Windows account | your keyring; without one, memory only |
+| [Mac apps](docs/guide/sessions.md) | macOS 15 or later | no | no |
+
+**Linux, Wayland and mods**: a mod is a web page, and it cannot be drawn inside a Wayland window. On a Wayland desktop that has XWayland, Atrium draws its whole window through X11, so mods work. Without X11, the mods panel says so and the rest works. Linux has been tried in containers, not yet on a real desktop.
+
+**The window and the web page** show the same screens, with the same words. What differs, and why, is listed in [docs/native/parity.md](docs/native/parity.md).
 
 ### Run from source
 
-Requires Node.js 22.18 or later, Git, and Rust 1.91 or later ([rustup](https://rustup.rs)) to build the server. Node only builds the page and runs these commands: the server does not use it.
+Requires Node.js 22.18 or later, Git, and Rust 1.91 or later ([rustup](https://rustup.rs)) to build the server, 1.99 or later for the native window (`npm run app`, `app:dev`). Node only builds the page and runs these commands: the server does not use it.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git
@@ -144,6 +165,23 @@ npm start
 
 The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" link. The interface comes in English and French.
 
+### Build the app
+
+Each system builds its own app.
+
+- **macOS**: the Xcode command line tools (`xcode-select --install`).
+- **Windows**: the Visual Studio C++ build tools.
+- **Linux** (Debian, Ubuntu): `sudo apt-get install -y build-essential curl libgtk-3-dev libwebkit2gtk-4.1-dev`
+
+In the cloned folder:
+
+```bash
+npm ci
+npm run app
+```
+
+The packages are in `release/native/`: a `.dmg` and a `.zip` on macOS (signed ad hoc, so the first launch is a right click then **Open**), an installer on Windows, a `.deb` and an AppImage on Linux. To run the app without packing it, `npm run app:dev` (quit the installed Atrium first).
+
 ## Security
 
 - The server only listens on `127.0.0.1` and refuses any browser without its cookie. A phone gets in only once linked.
@@ -153,6 +191,7 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 ## Good to know
 
 - The [user guide](docs/guide/README.md) covers sessions, the server alone, another computer, automations, Telegram, secrets, the MCP server and mods.
+- Contributing: the server is in `server/`, the web page (phones and browsers) in `src/`, the window in `native/` ([how a screen is written](native/README.md#how-a-screen-is-written)). A change seen on both sides is written twice, in `src/` and `native/`, and its words come from `src/i18n` (then `node native/tools/convert-words.ts`).
 - A few helpers need Claude Code: automatic tags and titles, and the agent behind a Telegram bot. Without it they stay off, and the rest works.
 - Atrium drives Claude Code through `claude -p` in stream-json mode, partly undocumented, and the others over ACP. A newer version of an agent may break a feature: [issues](https://github.com/Fantomiald/open-space/issues) are the place to report it.
 - The changelog, code comments and internal docs ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [DESIGN.md](docs/DESIGN.md), [CLAUDE.md](CLAUDE.md)) are partly in French.
@@ -178,16 +217,16 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 | Command | |
 |---|---|
 | `npm run dev` | server + Vite with hot reload (http://localhost:5174) |
-| `npm run check` | types, and Clippy on the Rust server ([`server/`](server/README.md)) |
-| `npm run lint` | [Biome](https://biomejs.dev), and rustfmt |
-| `npm test` | tests (`node:test`, then `cargo test`). Without [Rust](https://rustup.rs) these three say so and check the rest |
+| `npm run check` | types, and Clippy on the Rust server ([`server/`](server/README.md)) and on `native/` |
+| `npm run lint` | [Biome](https://biomejs.dev), rustfmt and Clippy |
+| `npm test` | tests (`node:test`, `cargo test`, `contract/`). Without [Rust](https://rustup.rs) these three say so and check the rest |
 | `npm run speed` | the speed of the checkout against its base, as measured on every pull request ([how to read it](docs/DESIGN.md#9-vérifier), in French) |
-| `npm run app:dev` | the desktop app from the repo |
-| `npm run app` | a `.dmg` signed ad hoc, for this Mac's processor. The `app` commands build the server, so they need [Rust](https://rustup.rs) |
-| `npm run app:win` | a Windows installer in `release/` (`app:win:arm64` for ARM64) |
-| `npm run app:publish` | signed, notarized, uploaded to a draft GitHub release. From a Mac it builds the server for both Mac processors and Windows (`rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-xwin`; cargo-xwin also needs `brew install llvm` and `rustup component add llvm-tools`) |
+| `npm run app:dev` | the native app from the repo, a debug build |
+| `npm run app` | the app of this computer, packed in `release/native/`. The `app` commands build the server and the window, so they need [Rust](https://rustup.rs) |
+| `npm run app:win` | a Windows installer (`app:win:arm64` for ARM64), outside Windows with [cargo-xwin](https://github.com/rust-cross/cargo-xwin) |
+| `npm run app:publish` | signed, notarized, uploaded to a draft GitHub release. From a Mac it builds for both Mac processors and Windows (`rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-xwin`; cargo-xwin also needs `brew install llvm` and `rustup component add llvm-tools`) |
 
-How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Rules for changing the code: [CLAUDE.md](CLAUDE.md).
+Without Rust, `check`, `lint` and `test` say so and skip the Rust parts. How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Rules for changing the code: [CLAUDE.md](CLAUDE.md).
 
 </details>
 

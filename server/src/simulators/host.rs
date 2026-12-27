@@ -1,5 +1,5 @@
-//! The process that shows the devices (desktop/simulator-host.mjs, serve-sim inside). serve-sim is a Node package: in the
-//! desktop app Electron runs it and the server asks for it, the server alone runs it with the computer's own Node.
+//! The process that shows the devices (native/package/simulator-host.mjs, serve-sim inside). serve-sim is a Node package:
+//! the computer's own Node runs it, under the app as with the server alone.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -17,7 +17,6 @@ use tokio::task::{AbortHandle, spawn_local};
 
 use crate::agents::tasks::run::find_node;
 use crate::base::environment::Environment;
-use crate::keys::app_port::AppPort;
 
 const START: Duration = Duration::from_secs(20);
 /// how long it stays once nobody watches: a page that comes back does not wait for it again
@@ -61,72 +60,9 @@ pub fn host_environment(source: &Environment, light: bool) -> Vec<(String, Strin
     environment
 }
 
-/// Which process the desktop app is asked for: a simulator's picture (`light`: the capped one), or the one that hears
-/// what is dictated, with its model's folder.
-pub enum HostKind {
-    Simulator { light: bool },
-    Dictation { model: PathBuf },
-}
-
-/// Run by the app's main process.
-pub struct AppHost {
-    port: Rc<AppPort>,
-    kind: HostKind,
-    current: Cell<Option<u64>>,
-}
-
-impl AppHost {
-    pub fn new(port: Rc<AppPort>, light: bool) -> Self {
-        Self::of(port, HostKind::Simulator { light })
-    }
-
-    pub fn of(port: Rc<AppPort>, kind: HostKind) -> Self {
-        Self { port, kind, current: Cell::new(None) }
-    }
-}
-
-impl Host for AppHost {
-    fn start(&self, on_gone: Gone) -> LocalBoxFuture<'static, Result<String, String>> {
-        self.stop();
-        let (id, mut news) = match &self.kind {
-            HostKind::Simulator { light } => self.port.start_simulator_host(*light),
-            HostKind::Dictation { model } => self.port.start_dictation_host(model.to_string_lossy().into_owned()),
-        };
-        self.current.set(Some(id));
-        async move {
-            match news.recv().await {
-                Some(Some(address)) => {
-                    spawn_local(async move {
-                        // nothing more once it is stopped: a stop asked for is no crash
-                        if let Some(None) = news.recv().await {
-                            on_gone();
-                        }
-                    });
-                    Ok(address.expose().to_owned())
-                }
-                Some(None) => {
-                    on_gone();
-                    Err(STOPPED.to_owned())
-                }
-                None => Err(STOPPED.to_owned()),
-            }
-        }
-        .boxed_local()
-    }
-
-    fn stop(&self) {
-        if let Some(id) = self.current.take() {
-            match &self.kind {
-                HostKind::Simulator { light } => self.port.stop_simulator_host(id, *light),
-                HostKind::Dictation { model } => self.port.stop_dictation_host(id, model.to_string_lossy().into_owned()),
-            }
-        }
-    }
-}
-
 /// Run by the computer's own Node, told to end by the end of its standard input.
 pub struct NodeHost {
-    /// desktop/simulator-host.mjs or dictation-host.mjs, beside which (or above which) its Node package is installed
+    /// native/package/simulator-host.mjs or dictation-host.mjs, beside which (or above which) its Node package is installed
     pub script: PathBuf,
     pub env: Environment,
     pub home: PathBuf,

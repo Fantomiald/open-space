@@ -1,0 +1,281 @@
+//! What waits for the user in a run, over the message box: a go to give, an agent that asks, is blocked, gave a KO or
+//! was interrupted. One at a time, the others behind two arrows.
+
+use atrium_core::protocol::{ClientMessage, MemberStep, Session, TeamRun};
+use atrium_core::rules::js;
+use atrium_core::state::teams::runs::{handed_in, script_end};
+use atrium_core::words::t;
+use rune::{Color, Cursor, Cx, El, LiveRegion, ScrollSpec, Shadow, TextEdit, Tx, col, el, row, text};
+use rune_kit::headless::{self, TextField};
+
+use super::people::{Person, can_send_back};
+use super::thread::face;
+use super::{Shown, View, allowed, open_person, script};
+use crate::icons::marks::MarkSize;
+use crate::kit::{Button, Tone, digits, icon_button};
+use crate::screens::questions::Questions;
+use crate::screens::shared::marks::session_pin;
+use crate::screens::shared::media::Prose;
+use crate::theme::sizes;
+use crate::{Atrium, Panel, icons};
+
+/// The most of a word said with a go.
+const WORD: usize = 2000;
+/// How tall what was handed in, or what is to be done, may be before it scrolls.
+const HANDED: f32 = 160.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum What {
+    Ask,
+    Blocked,
+    Ko,
+    Go,
+    Interrupted,
+}
+
+struct Request<'a> {
+    what: What,
+    id: String,
+    person: &'a Person,
+    own: Option<&'a Session>,
+}
+
+/// Those that need an answer first come first. One for each session that asks: its card goes through its own questions.
+fn requests<'a>(app: &'a Atrium, run: &TeamRun, view: &'a View) -> Vec<Request<'a>> {
+    if run.ended == Some(true) {
+        return vec![];
+    }
+    let halted = run.halted == Some(true);
+    let relaunches = allowed(app, "relaunchTeamMember") && !halted;
+    let is = |what: What, person: &Person, own: Option<&Session>| match what {
+        What::Ask => own.is_some_and(|own| !own.permissions.is_empty()),
+        What::Blocked => person.is(MemberStep::Blocked),
+        What::Ko => !person.holds.is_empty(),
+        What::Go => !halted && person.asks_go,
+        What::Interrupted => relaunches && person.is(MemberStep::Interrupted) && (person.session.is_some() || person.script.is_some()),
+    };
+    let mut all = vec![];
+    for (what, name) in [(What::Ask, "ask"), (What::Blocked, "blocked"), (What::Ko, "ko"), (What::Go, "go"), (What::Interrupted, "stop")] {
+        for person in &view.people {
+            let own = person.own(app.state.sessions());
+            if is(what, person, own) {
+                all.push(Request { what, id: format!("{name}:{}", person.id), person, own });
+            }
+        }
+    }
+    all
+}
+
+pub(super) fn draw(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> Option<El> {
+    let (run, view) = (shown.run, shown.view);
+    let all = requests(app, run, view);
+    let at = all.iter().position(|one| Some(&one.id) == view.chosen.as_ref()).unwrap_or(0);
+    let one = all.get(at)?;
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let id = &run.id;
+    let words = &t().teams.salon;
+    let name = &one.person.name;
+    let title = match one.what {
+        What::Go => one.person.pause.clone().unwrap_or_else(|| (words.go_title)(name)),
+        What::Blocked => (words.blocked_title)(name),
+        What::Ko => (words.ko_title)(name),
+        What::Interrupted => (words.interrupted_title)(name),
+        What::Ask => {
+            let first = one.own.and_then(|own| own.permissions.first());
+            if first.is_some_and(|first| first.secrets.is_some()) { (words.asks_key)(name) } else { (words.asks)(name, first.is_some_and(|first| first.questions.is_some())) }
+        }
+    };
+
+    let mut whole = col().key(format!("requests-{id}")).role("region").label(words.requests).w_full().min_h(0.0).gap(4.0).px(12.0).pt(12.0).pb(10.0);
+    // the card of a go says its own title
+    if one.what != What::Go || all.len() > 1 {
+        let ink = if matches!(one.what, What::Interrupted | What::Ko) { c.error } else { c.permission };
+        let mark = match (one.what, one.own) {
+            (What::Ask, Some(own)) => session_pin(&format!("ask-pin-{id}"), own, app.state.store.seen(), false, None, false, theme),
+            _ => face(&format!("ask-mark-{id}"), one.person, MarkSize::Xs, theme),
+        };
+        let who = row().key(format!("ask-who-{id}")).gap(6.0).items_center().shrink().min_w(0.0).radius(sizes::RADIUS_XS).focus_ring(2.0, 2.0, c.focus).child(mark);
+        let who = who.child(text(title.clone()).font(sizes::LABEL).color(ink).truncate().shrink().min_w(0.0));
+        let reaches = one.person.script.is_some() || one.own.is_some();
+        let who = if reaches {
+            headless::Button::new(who.cursor(Cursor::Pointer).help(one.person.opens()))
+                .label(title)
+                .description(one.person.opens())
+                .on_press(open_person(id, &one.person.id))
+                .build()
+        } else {
+            who.role("heading").label(title)
+        };
+        let mut head = row().w_full().gap(8.0).items_center().justify_between().child(who);
+        if all.len() > 1 {
+            head = head.child(pager(app, id, &all, at));
+        }
+        whole = whole.child(head);
+    }
+    let body = match one.what {
+        What::Go => go_card(app, shown, one.person),
+        What::Ask => one.own.map(|own| Questions::of(app, &own.id, cx)).unwrap_or_else(el),
+        What::Blocked if one.person.blocked_again && !one.person.blocked.is_empty() => again(app, id, one, view.again.as_ref() == Some(&one.id)),
+        _ => stuck_card(app, id, one),
+    };
+    Some(whole.child(col().key(format!("request-{id}-{}", one.id)).w_full().min_h(0.0).shrink().scroll(ScrollSpec::default()).child(body)))
+}
+
+/// "1 of 2", and the arrows to the others.
+fn pager(app: &Atrium, id: &str, all: &[Request], at: usize) -> El {
+    let theme = &app.look.theme;
+    let words = &t().teams.salon;
+    let to = |key: &str, label: &str, icon: El, by: usize| {
+        let (id, next) = (id.to_owned(), all[(at + by) % all.len()].id.clone());
+        let icon = row().center().child(icons::sized(icon, sizes::ICON_SM).color(theme.colors.text_muted).group_color(theme.colors.text));
+        icon_button(format!("{key}-{id}"), label, icon).small().on_press(move |app: &mut Atrium, _: &mut Tx| {
+            if let Some(view) = app.room.views.get_mut(&id) {
+                view.chosen = Some(next.clone());
+            }
+        })
+    };
+    let said = (words.request_count)((at + 1) as f64, all.len() as f64);
+    let count = digits(text(said.clone()).font(sizes::SMALL).color(theme.colors.text_muted));
+    row()
+        .gap(2.0)
+        .items_center()
+        .child(to("ask-previous", words.previous_request, icons::chevron_left(), all.len() - 1).build(theme))
+        .child(el().role("status").label(said).live_region(LiveRegion::Polite).child(count.a11y_hidden()))
+        .child(to("ask-next", words.next_request, icons::chevron_right(), 1).build(theme))
+}
+
+/// A block the user was told before: one line, and its card once pressed.
+fn again(app: &Atrium, id: &str, one: &Request, open: bool) -> El {
+    let c = &app.look.theme.colors;
+    let said = one.person.blocked.join(" · ");
+    let chevron = icons::sized(if open { icons::chevron_down() } else { icons::chevron_right() }, sizes::ICON_XS).color(c.text_muted);
+    let line = row().key(format!("ask-again-{id}")).w_full().min_h(20.0).gap(4.0).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).focus_ring(2.0, 0.0, c.focus);
+    // open, the card says it
+    let line = line.child(chevron).children((!open).then(|| text(said.clone()).font(sizes::SMALL).color(c.text_muted).truncate().shrink().min_w(0.0)));
+    let (run, request) = (id.to_owned(), one.id.clone());
+    let line = headless::Button::new(line).label(said).on_press(move |app: &mut Atrium, _: &mut Tx| {
+        if let Some(view) = app.room.views.get_mut(&run) {
+            view.again = (!open).then(|| request.clone());
+        }
+    });
+    col().w_full().gap(sizes::SPACE_2).child(line.build().expanded(open)).children(open.then(|| stuck_card(app, id, one)))
+}
+
+/// Blocked, a KO or interrupted: why, and the one thing to do about it.
+fn stuck_card(app: &Atrium, id: &str, one: &Request) -> El {
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let words = &t().teams.salon;
+    let person = one.person;
+    let key = format!("ask-act-{id}");
+    let act = |label: String| Button::new(key.clone(), label).icon(icons::message()).tone(Tone::Primary).on_press(open_person(id, &person.id));
+    let (label, tone, act) = match one.what {
+        What::Blocked => ((words.blocked_title)(&person.name), c.permission, act((words.answer)(&person.name)).disabled(one.own.is_none())),
+        What::Ko => ((words.ko_title)(&person.name), c.error, act(person.opens()).disabled(one.own.is_none() && person.script.is_none())),
+        _ => ((words.interrupted_title)(&person.name), c.permission, script::relaunch(&key, id, &person.id, &person.name)),
+    };
+    let why = if one.what == What::Blocked { person.blocked.join("\n") } else { person.ko.clone().unwrap_or_default() };
+    let mut card = col().role("group").label(label).w_full().gap(8.0).px(14.0).pt(12.0).pb(8.0).radius(sizes::RADIUS_LG).fill(tone.alpha(0.05)).border(1.0, tone.alpha(0.45));
+    if !why.is_empty() {
+        let why = text(why).font(sizes::BODY).color(c.text).wrap_anywhere().w_full().selectable(true);
+        card = card.child(col().key("why").w_full().max_h(72.0).pb(8.0).scroll(ScrollSpec::default()).child(why));
+    }
+    if one.what == What::Ko {
+        card = card.child(text((words.ko_holds)(&person.holds.join(", "))).font(sizes::SMALL).color(c.text_muted).wrap());
+    }
+    col().w_full().px(14.0).pb(8.0).child(card.child(row().w_full().pt(10.0).child(act.build(theme))))
+}
+
+/// The user's go: what was handed in or what is to be done, a word to add, and the answer.
+fn go_card(app: &Atrium, shown: &Shown, person: &Person) -> El {
+    let (run, view) = (shown.run, shown.view);
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let words = &t().teams.salon;
+    let own = &t().teams.pipes;
+    let id = &run.id;
+    let name = &person.name;
+    let previous = person.after.iter().filter_map(|id| view.people.iter().find(|each| each.id == *id && each.is(MemberStep::Done))).next_back();
+    let back = previous.and_then(|previous| run.members.iter().find(|member| member.member_id == previous.id));
+
+    let part = |label: String, body: El| {
+        let label = text(label).font(sizes::LABEL).color(c.text_muted).wrap();
+        col().w_full().gap(4.0).child(label).child(body)
+    };
+    let scrolled = |key: &str, words: &str| {
+        col().key(key.to_owned()).w_full().max_h(HANDED).scroll(ScrollSpec::default()).child(Prose::new(&format!("{key}-{id}"), words).run_in(&shown.lead.id).build(app))
+    };
+    let handed = previous.and_then(|previous| {
+        if previous.script.is_none() {
+            let told = || previous.own(app.state.sessions()).map(|session| session.last_words.as_ref().unwrap_or(&session.last_message).as_str());
+            let said = handed_in(run, &previous.id).or_else(told).filter(|said| !said.is_empty())?;
+            return Some(scrolled("handed", said));
+        }
+        Some(script::result(&format!("handed-{id}"), script_end(back)?, vec![], false, theme))
+    });
+
+    let title = row().w_full().gap(8.0).items_center().child(face(&format!("go-mark-{id}"), person, MarkSize::Sm, theme));
+    let mut card = col().role("group").label((words.go_label)(name)).w_full().gap(8.0);
+    card = card.child(title.child(text((words.go_title)(name)).font(sizes::STRONG).color(c.text).truncate().shrink()));
+    card = match (handed, previous) {
+        (Some(handed), Some(previous)) => card.child(part((words.go_from)(&previous.name), handed)),
+        _ if !person.part.is_empty() => card.child(part((words.go_task)(name), scrolled("task", &person.part))),
+        _ => card,
+    };
+    if let Some(command) = person.script.as_ref().filter(|command| !command.is_empty()) {
+        card = card.child(part((words.go_task)(name), script::written("go-command", command, vec![], false, theme)));
+    }
+
+    let mut actions = row().w_full().flex_wrap().justify_end().gap(8.0);
+    if let (Some(previous), Some(_)) = (previous, back.filter(|back| can_send_back(back))) {
+        let (run, member, step) = (id.clone(), previous.id.clone(), person.id.clone());
+        let send = Button::new(format!("send-back-{id}"), (own.send_back_to)(&previous.name)).icon(icons::turn_left()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            let note = word(app, &run, &step);
+            answer(app, &run, &step, ClientMessage::SendBackTeamMember { run_id: run.clone(), member_id: member.clone(), note }, tx);
+        });
+        actions = actions.child(send.build(theme));
+    }
+    let go = |go: bool| {
+        let (run, step) = (id.clone(), person.id.clone());
+        move |app: &mut Atrium, tx: &mut Tx| {
+            let words = Some(word(app, &run, &step)).filter(|word| !word.is_empty());
+            answer(app, &run, &step, ClientMessage::ApproveTeamMember { run_id: run.clone(), member_id: step.clone(), go: (!go).then_some(false), words }, tx);
+        }
+    };
+    let no = Button::new(format!("no-go-{id}"), own.no_go).help(own.no_go_hint).on_press(go(false));
+    // as wide as a main button is there
+    let yes = Button::new(format!("go-{id}"), t().teams.flow.go).icon(icons::play()).tone(Tone::Primary).on_press(go(true)).build(theme).min_w(80.0);
+    actions = actions.child(no.build(theme)).child(yes);
+
+    let empty = TextEdit::default();
+    let (run, step) = (id.clone(), person.id.clone());
+    let label = (own.go_word)(name);
+    let field = TextField::input(view.words.get(&person.id).unwrap_or(&empty), sizes::SMALL)
+        .key(format!("go-word-{id}"))
+        .label(label.clone())
+        .placeholder(label, c.text_faint)
+        .on_edit(move |app: &mut Atrium| app.room.edit(&run, |view| Some(view.words.entry(step.clone()).or_default())))
+        .on_submit(go(true))
+        .build()
+        .max_len(WORD)
+        .color(c.text)
+        .no_focus_ring();
+    let edge = |color: Color| Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: true };
+    let field = row().w_full().h(32.0).px(10.0).items_center().radius(sizes::RADIUS_SM).fill(c.shade_1).box_shadow(edge(c.tint_2)).child(field.grow(1.0).min_w(0.0));
+    card.child(field.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6))).child(actions)
+}
+
+/// What was written beside the go of this step.
+fn word(app: &Atrium, run: &str, step: &str) -> String {
+    app.room.views.get(run).and_then(|view| view.words.get(step)).map(|word| js::trim(&word.text).to_owned()).unwrap_or_default()
+}
+
+/// Sends an answer. What was written goes with it, or stays when it cannot leave.
+fn answer(app: &mut Atrium, run: &str, step: &str, message: ClientMessage, tx: &mut Tx) {
+    if app.act(tx, |desk| desk.send(&message))
+        && let Some(word) = app.room.views.get_mut(run).and_then(|view| view.words.get_mut(step))
+    {
+        word.clear();
+    }
+}

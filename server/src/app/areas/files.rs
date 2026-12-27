@@ -94,7 +94,7 @@ impl Area for Files {
         match message {
             M::SuggestRoots => {
                 let home = PathBuf::from(&self.hub.home);
-                // the app says where they are (desktop/main.ts), which saves asking Windows
+                // whoever starts the server may say where they are, which saves asking Windows
                 let given = self.hub.env.get("OPEN_SPACE_KNOWN_FOLDERS").map(String::as_str);
                 let known = if cfg!(windows) { Some(windows_known_folders(&home, given).await) } else { None };
                 let suggestions = suggest_roots(&home, known.as_deref());

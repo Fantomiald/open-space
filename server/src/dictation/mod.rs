@@ -1,5 +1,5 @@
 //! What is dictated, heard on this computer: a model installed at the user's click (model.rs), and a process of its own
-//! that hears with it (desktop/dictation-host.mjs, sherpa-onnx inside), started when the microphone is opened and stopped
+//! that hears with it (native/package/dictation-host.mjs, sherpa-onnx inside), started when the microphone is opened and stopped
 //! once nobody talks.
 
 pub mod model;
@@ -25,14 +25,13 @@ use url::Url;
 use crate::base::json::{self, Value};
 use crate::base::{environment::Environment, net};
 use crate::i18n::st;
-use crate::keys::app_port::AppPort;
-use crate::simulators::host::{AppHost, Host, HostKind, NodeHost};
+use crate::simulators::host::{Host, NodeHost};
 use model::{Problem, Store};
 
 const START: Duration = Duration::from_secs(60);
 const HEAR: Duration = Duration::from_secs(120);
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
-/// what the model variable is named for the process (shared/app-port.ts `dictationEnvironment`)
+/// what the model variable is named for the process (native/package/dictation-host.mjs)
 pub const MODEL_VARIABLE: &str = "DICTATION_MODEL";
 
 /// Why a recording was not heard.
@@ -45,7 +44,8 @@ pub enum HearError {
 
 /// What the HTTP server asks of the dictation.
 pub trait Dictates {
-    fn status(&self, can_install: bool) -> DictationModel;
+    /// `runs_here`: as [`Self::runs_here`] just said. What cannot run is told as such, its model installed or not.
+    fn status(&self, can_install: bool, runs_here: bool) -> DictationModel;
     /// Whether this computer can run it at all: there is nothing to install on one that cannot.
     fn runs_here(&self) -> LocalBoxFuture<'static, bool>;
     fn install(&self);
@@ -65,20 +65,14 @@ pub fn host_environment(source: &Environment, model: &Path) -> Vec<(String, Stri
 /// The helper's script, as it lies beside the program; in the repository, where its sources are.
 const HOST_SCRIPT: &str = "dictation-host.mjs";
 
-/// The dictation of this computer: its model under `data`, its process run by the desktop app when there is one, else by
-/// the computer's own Node.
-pub fn of_this_computer(data: &Path, env: &Environment, home: &str, app_port: Option<Rc<AppPort>>, log: Box<dyn Fn(&str)>) -> Rc<Dictation> {
+/// The dictation of this computer: its model under `data`, its process run by the computer's own Node.
+pub fn of_this_computer(data: &Path, env: &Environment, home: &str, log: Box<dyn Fn(&str)>) -> Rc<Dictation> {
     let store = Rc::new(model::ModelStore::new(data.join("dictation").join("parakeet-ultra"), env));
-    let host: Rc<dyn Host> = match app_port {
-        Some(port) => Rc::new(AppHost::of(port, HostKind::Dictation { model: store.folder.clone() })),
-        None => {
-            let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join(HOST_SCRIPT))).filter(|script| script.is_file());
-            let script = beside.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../desktop").join(HOST_SCRIPT));
-            let system = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from).to_vec();
-            let needs_node = || st().dictation_needs_node.to_owned();
-            Rc::new(NodeHost::new(script, env.clone(), PathBuf::from(home), system, host_environment(env, &store.folder), needs_node))
-        }
-    };
+    let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join(HOST_SCRIPT))).filter(|script| script.is_file());
+    let script = beside.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/package").join(HOST_SCRIPT));
+    let system = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from).to_vec();
+    let needs_node = || st().dictation_needs_node.to_owned();
+    let host: Rc<dyn Host> = Rc::new(NodeHost::new(script, env.clone(), PathBuf::from(home), system, host_environment(env, &store.folder), needs_node));
     Dictation::new(store, host, log, IDLE)
 }
 
@@ -243,8 +237,12 @@ impl Dictation {
 }
 
 impl Dictates for Dictation {
-    fn status(&self, can_install: bool) -> DictationModel {
+    fn status(&self, can_install: bool, runs_here: bool) -> DictationModel {
         let total = Num(self.store.total() as f64);
+        // all it can lack is a Node: nothing is heard or installed until there is one
+        if !runs_here {
+            return DictationModel::Missing { total, can_install: false, problem: Some(DictationProblem::Node) };
+        }
         if let Some((received, _)) = self.installing.borrow().as_ref() {
             return DictationModel::Installing { total, can_install, received: Num(received.get() as f64) };
         }

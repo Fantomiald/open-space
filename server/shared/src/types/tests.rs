@@ -189,7 +189,7 @@ fn rust() -> String {
             all.push_str(&fs::read_to_string(path).unwrap());
         }
     }
-    // shared/app-port.ts and shared/config.ts: their Rust types are the server's alone
+    // the channel to the app has no TypeScript side; shared/config.ts has its Rust type in the server alone
     for file in ["keys/app_port.rs", "base/config.rs"] {
         all.push_str(&fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../src").join(file)).unwrap());
     }

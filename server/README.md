@@ -1,6 +1,6 @@
 # The server
 
-Atrium's server, in Rust. The desktop app runs it (`desktop/server.ts`), and so do `npm start` and `npm run dev`.
+Atrium's server, in Rust. The desktop app runs it (`native/app/src/desktop/server.rs`), and so do `npm start` and `npm run dev`.
 `contract/` tries it from outside: what it says to its clients (the messages of `shared/`, the HTTP addresses, the MCP
 tools, the command line, the port, the data folder, the signs of a paired device).
 

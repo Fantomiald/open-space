@@ -6,8 +6,8 @@
 //   node scripts/server.ts app [<system>]        the program the app ships, in out/native/<system>/
 //   node scripts/server.ts archive [<system>]    the server alone, in release/ (after npm run build)
 //
-// <system> is darwin, win32 or linux, then -x64 or -arm64: this computer's when left out. electron-builder also loads
-// this file (beforePack, electron-builder.yml), so that whatever it packages has its program built.
+// <system> is darwin, win32 or linux, then -x64 or -arm64: this computer's when left out. scripts/package-native.ts
+// builds and lays the app's program with the functions of this file.
 //
 // `develop` is `npm run dev`'s: the server, built and started again when its sources change.
 //
@@ -36,9 +36,7 @@ const TARGETS: Record<string, string> = {
   'linux-arm64': 'aarch64-unknown-linux-gnu',
   'linux-x64': 'x86_64-unknown-linux-gnu',
 };
-/** electron-builder's Arch, by its number */
-const ARCHS = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'];
-/** the oldest macOS the app runs on */
+/** the oldest macOS the server alone runs on */
 const MACOS_MIN = '12.0';
 const NO_RUST = 'Rust is not installed (https://rustup.rs)';
 
@@ -88,8 +86,8 @@ export function buildProgram(system: string, root = ROOT): string {
  * electron-builder.yml).
  */
 function addSimulators(root: string, folder: string) {
-  copyFileSync(path.join(root, 'desktop', 'simulator-host.mjs'), path.join(folder, 'simulator-host.mjs'));
-  copyFileSync(path.join(root, 'desktop', 'licenses', 'serve-sim.LICENSE'), path.join(folder, 'serve-sim.LICENSE'));
+  copyFileSync(path.join(root, 'native', 'package', 'simulator-host.mjs'), path.join(folder, 'simulator-host.mjs'));
+  copyFileSync(path.join(root, 'native', 'package', 'licenses', 'serve-sim.LICENSE'), path.join(folder, 'serve-sim.LICENSE'));
   for (const file of ['serve-sim/package.json', 'serve-sim/dist/middleware.js', 'serve-sim/dist/native', 'serve-sim/dist/simduo', 'ws/package.json', 'ws/index.js', 'ws/wrapper.mjs', 'ws/lib']) {
     cpSync(path.join(root, 'node_modules', file), path.join(folder, 'node_modules', file), { recursive: true });
   }
@@ -107,14 +105,33 @@ function addDictation(root: string, folder: string, system: string) {
     const fetched = spawnSync(process.execPath, [path.join(root, 'scripts', 'speech-engines.mjs'), platform], { stdio: 'inherit' });
     if (fetched.status !== 0) throw new Error(`the speech engine of ${system} could not be fetched`);
   }
-  copyFileSync(path.join(root, 'desktop', 'dictation-host.mjs'), path.join(folder, 'dictation-host.mjs'));
-  copyFileSync(path.join(root, 'desktop', 'licenses', 'sherpa-onnx.LICENSE'), path.join(folder, 'sherpa-onnx.LICENSE'));
+  copyFileSync(path.join(root, 'native', 'package', 'dictation-host.mjs'), path.join(folder, 'dictation-host.mjs'));
+  copyFileSync(path.join(root, 'native', 'package', 'licenses', 'sherpa-onnx.LICENSE'), path.join(folder, 'sherpa-onnx.LICENSE'));
   for (const each of [path.join('node_modules', 'sherpa-onnx-node'), engine]) cpSync(path.join(root, each), path.join(folder, each), { recursive: true });
 }
 
-/** The server alone, for a computer without the app: the program, the pages, the adapter of Codex and the licences. */
+/**
+ * Lays the server in `folder` with everything it looks for beside itself: the built pages, the adapter of Codex, the
+ * scripts the computer's own Node runs and their modules. The app and the server alone hold the same.
+ */
+export function layBeside(folder: string, program: string, pages: string, system: string, root = ROOT) {
+  if (!existsSync(path.join(pages, 'index.html'))) throw new Error(`no built pages in ${pages}: npm run build first.`);
+  mkdirSync(folder, { recursive: true });
+  const adapter = path.join(root, 'node_modules', '@agentclientprotocol', 'codex-acp');
+  const laid = path.join(folder, path.basename(program));
+  copyFileSync(program, laid);
+  chmodSync(laid, 0o755);
+  cpSync(pages, path.join(folder, 'dist'), { recursive: true });
+  copyFileSync(path.join(adapter, 'dist', 'index.js'), path.join(folder, 'codex-acp.mjs'));
+  copyFileSync(path.join(adapter, 'LICENSE'), path.join(folder, 'codex-acp.LICENSE'));
+  if (system === 'darwin-arm64') addSimulators(root, folder);
+  addDictation(root, folder, system);
+}
+
+/** The server alone, for a computer without the app: the program, what it looks for beside itself and the licences. */
 export function archive(system: string, root = ROOT): string {
   const pages = path.join(root, 'dist');
+  // said before the long build
   if (!existsSync(path.join(pages, 'index.html'))) throw new Error('no pages to put in the archive: npm run build first.');
   const { version } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string };
   const name = `atrium-server-${version}-${system.replace('darwin', 'macos')}`;
@@ -122,16 +139,8 @@ export function archive(system: string, root = ROOT): string {
   const staged = mkdtempSync(path.join(os.tmpdir(), 'atrium-server-'));
   try {
     const folder = path.join(staged, name);
-    mkdirSync(folder);
-    const adapter = path.join(root, 'node_modules', '@agentclientprotocol', 'codex-acp');
-    copyFileSync(program, path.join(folder, path.basename(program)));
-    chmodSync(path.join(folder, path.basename(program)), 0o755);
-    cpSync(pages, path.join(folder, 'dist'), { recursive: true });
-    copyFileSync(path.join(adapter, 'dist', 'index.js'), path.join(folder, 'codex-acp.mjs'));
-    copyFileSync(path.join(adapter, 'LICENSE'), path.join(folder, 'codex-acp.LICENSE'));
+    layBeside(folder, program, pages, system, root);
     copyFileSync(path.join(root, 'LICENSE'), path.join(folder, 'LICENSE'));
-    if (system === 'darwin-arm64') addSimulators(root, folder);
-    addDictation(root, folder, system);
     mkdirSync(path.join(root, 'release'), { recursive: true });
     const file = path.join(root, 'release', `${name}.tar.gz`);
     // COPYFILE_DISABLE: macOS's tar would add a ._ file beside each one that carries attributes
@@ -141,11 +150,6 @@ export function archive(system: string, root = ROOT): string {
   } finally {
     rmSync(staged, { recursive: true, force: true });
   }
-}
-
-/** electron-builder calls this before it packages each system. */
-export default async function beforePack(context: { electronPlatformName: string; arch: number; packager: { projectDir: string } }): Promise<void> {
-  buildProgram(`${context.electronPlatformName}-${ARCHS[context.arch]}`, context.packager.projectDir);
 }
 
 const PROGRAM = process.platform === 'win32' ? 'atrium-server.exe' : 'atrium-server';
@@ -292,5 +296,5 @@ async function run(step: string, rest: string[]): Promise<number> {
   }
 }
 
-// run as a command, not loaded by electron-builder or a test
+// run as a command, not loaded by the packaging script or a test
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await run(process.argv[2] ?? '', process.argv.slice(3));

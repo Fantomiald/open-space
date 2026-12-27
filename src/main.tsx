@@ -28,10 +28,8 @@ import './design/session-list.css';
 import { App } from './App.tsx';
 import { ErrorBoundary } from './command/ErrorBoundary.tsx';
 import { OutApp } from './command/OutApp.tsx';
-import { TitleBar } from './command/TitleBar.tsx';
 import { outTarget } from './state/out.ts';
 import { unlockChime } from './lib/chime.ts';
-import { insetTitleBar } from './lib/title-bar.ts';
 import { trackViewport } from './lib/viewport.ts';
 import { connect } from './net/connection.ts';
 import { useSessions } from './state/sessions.ts';
@@ -44,7 +42,7 @@ for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, unl
 function Root() {
   const language = useSessions((s) => s.language);
   if (outTarget) return <OutApp key={language} target={outTarget} />;
-  return <>{insetTitleBar && <TitleBar />}<App key={language} /></>;
+  return <App key={language} />;
 }
 
 createRoot(document.getElementById('root')!).render(<ErrorBoundary><Root /></ErrorBoundary>);

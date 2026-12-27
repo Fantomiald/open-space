@@ -1,3 +1,5 @@
+# LF on every system: the tests and the build read files as text, and compare what they read
+* text=auto eol=lf
 # compared byte for byte by contract/samples.test.ts: no CRLF on a Windows checkout
 contract/samples/** text eol=lf
 # made-up samples and recorded outputs, big: a pull request shows them folded (contract/README.md says what they are)
@@ -6,3 +8,11 @@ contract/mcp/*.json linguist-generated
 server/fixtures/*.json linguist-generated
 server/fixtures/*.jsonl linguist-generated
 server/shared/src/automation/cron-runs.json linguist-generated
+# the same for the window (native/README.md says what they are)
+native/core/src/words/compare.rs linguist-generated
+native/core/src/words/en.rs linguist-generated
+native/core/src/words/fr.rs linguist-generated
+native/core/src/words/words.rs linguist-generated
+native/core/src/help/intl-values.json linguist-generated
+native/core/src/protocol/samples/*.jsonl linguist-generated
+native/app/src/desktop/old_data/fixtures/*.json linguist-generated

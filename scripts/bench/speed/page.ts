@@ -42,6 +42,7 @@ export async function openPage(here: Throwaway, pair: string, sessionId: string)
     return browser;
   };
   const layout = JSON.stringify({ columns: [[sessionId]], selectedId: sessionId });
+  const launched = Date.now();
   const chrome = await openChrome({ ...here, run }, `${RECORDERS}
     if (!localStorage.getItem('poste:layout')) {
       localStorage.setItem('poste:layout', ${JSON.stringify(layout)});
@@ -54,6 +55,7 @@ export async function openPage(here: Throwaway, pair: string, sessionId: string)
   // still for 2 s: what is drawn late (the colours of the code) counts in the start
   await until('the conversation to be drawn', 90, () => chrome.evaluate<boolean>(`!!document.querySelector('.cp-feed .cp-prose') && performance.now() - window.__drawn > 2000`).catch(() => false));
   const startedMs = await chrome.evaluate<number>('window.__drawn');
+  const fromLaunchMs = await chrome.evaluate<number>('performance.timeOrigin + window.__drawn') - launched;
   const field = `document.getElementById('composer-field-${sessionId}')`;
   // a dialog over the page would leave the keys going nowhere
   if (!await chrome.evaluate(`${field}?.focus(); !!${field} && document.activeElement === ${field}`)) throw new Error('the message field does not take the focus: something covers the page');
@@ -61,6 +63,7 @@ export async function openPage(here: Throwaway, pair: string, sessionId: string)
   return {
     pid: browser!.pid!,
     startedMs,
+    fromLaunchMs,
     async press(key: string) {
       await chrome.page('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key, unmodifiedText: key });
       await chrome.page('Input.dispatchKeyEvent', { type: 'keyUp', key });

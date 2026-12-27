@@ -2,7 +2,7 @@
 //! (shared/simulator.ts).
 //!
 //! `xcrun simctl` lists, boots and shuts down the devices; the pictures and the touches go through a process apart
-//! (desktop/simulator-host.mjs, serve-sim inside, see host.rs), started with the first device and stopped with the last
+//! (native/package/simulator-host.mjs, serve-sim inside, see host.rs), started with the first device and stopped with the last
 //! one. A device belongs to one session at a time. Atrium shuts down only the devices it booted: one that was already on
 //! is left on.
 

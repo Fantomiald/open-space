@@ -236,6 +236,7 @@ fn announce(app: &App) -> String {
     let port = if hub.dev { u32::from(DEV_PORT) } else { config.port };
     let address = format!("http://{HOST}:{port}");
     let link = format!("{address}/pair?secret={}", hub.policy.borrow().secret.expose());
+    let shown = format!("{address}/pair?secret=…");
     let roots = std::env::join_paths(&config.roots).map(|roots| roots.to_string_lossy().into_owned()).unwrap_or_default();
     let claude = match hub.claude() {
         Some(claude) => format!("  Claude Code {} ({})", claude.binary.version, claude.binary.path),
@@ -251,7 +252,8 @@ fn announce(app: &App) -> String {
         String::new(),
         "  Atrium".to_owned(),
         format!("  ->  {address}{}", if hub.dev { console.dev_bridge } else { console.bookmark }),
-        (console.pair)(&link),
+        // under the app the link goes to it on their channel: what is printed ends in server.log, which holds no secret
+        (console.pair)(if hub.app_port.is_some() { &shown } else { &link }),
         (console.folders)(&roots),
         (console.data)(&config.data_dir.to_string_lossy()),
         claude,

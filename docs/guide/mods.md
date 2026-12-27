@@ -4,6 +4,8 @@
 
 A mod is a small floating window in Atrium, written by one of your agents: your Claude costs this week, a pomodoro timer, the sessions waiting for you. A dashboard lays several mods out on a grid.
 
+In the app, a mod is drawn by the web view of your system. On Linux that needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`) and X11: on a Wayland desktop with XWayland, Atrium draws its window through X11 to show mods. Where one is missing, the mod's panel says which, and the rest of the app works. On Windows it needs the WebView2 runtime.
+
 ## Making a mod
 
 1. Click the **Mods** button.

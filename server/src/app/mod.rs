@@ -157,7 +157,7 @@ impl App {
                 tools: Tools::new(&hub),
                 dictation: {
                     let (data, logs) = (hub.config().data_dir.clone(), hub.clone());
-                    crate::dictation::of_this_computer(&data, &hub.env, &hub.home, hub.app_port.clone(), Box::new(move |said| logs.log(said, None)))
+                    crate::dictation::of_this_computer(&data, &hub.env, &hub.home, Box::new(move |said| logs.log(said, None)))
                 },
                 once: Once::default(),
                 ready: Cell::default(),

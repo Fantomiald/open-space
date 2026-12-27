@@ -206,16 +206,16 @@ To only try the code, `npm start` builds and runs it ([README](../../README.md#r
 
 ## What still needs Node.js
 
-The server does not. These do, and use the Node.js of the computer. Atrium ships none and downloads none.
+The server does not. These do, and use the Node.js of the computer, with the Atrium app as with the server alone. Atrium ships none and downloads none.
 
 | What | Why | Without Node.js |
 |---|---|---|
 | Codex | Its adapter is a script for Node.js 18 or newer. The `codex` command is needed too. | Codex is not offered. |
 | The browser of a session | It runs through [Playwright's MCP server](https://github.com/microsoft/playwright-mcp), started with `npx`. Chrome or Chromium is needed too. | The session has no browser, and the server's log says why. |
-| The iOS simulator (Mac with Apple Silicon and Xcode) | [serve-sim](https://github.com/EvanBacon/serve-sim), which shows a device and touches it, is a package for Node.js 20 or newer. The archive for these Macs holds it. The Atrium app needs no Node.js for it. | The device does not show, and Atrium says why. The rest works. |
-| Dictation, the microphone of a message field | Its speech engine, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), is a package for Node.js 18 or newer. The archive holds it. The model is downloaded when you choose **Install**. The Atrium app needs no Node.js for it. | The model is not offered for download, what you dictate is not written, and the server's log says why. The rest works. |
+| The iOS simulator (Mac with Apple Silicon and Xcode) | [serve-sim](https://github.com/EvanBacon/serve-sim), which shows a device and touches it, is a package for Node.js 20 or newer. The app and the archive for these Macs hold it. | The device does not show, and Atrium says why. The rest works. |
+| Dictation, the microphone of a message field | Its speech engine, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), is a package for Node.js 18 or newer. The app and the archive hold it. The model is downloaded when you choose **Install**. | The model is not offered for download, what you dictate is not written, and the server's log says why. The rest works. |
 | A script of yours (of a trigger or of a pipeline step) that calls `node` or `npm` | It is your command. | It fails, with the shell's message. |
 
 The same goes for an MCP server or an agent of your own that is started with `node` or `npx`. Claude Code, installed with its own installer, needs none.
 
-`npx` and `node` are looked for in the `PATH` Atrium was started with: that of the service, if you use one. Node.js in Debian and Ubuntu's own packages can be too old for the browser; [NodeSource](https://github.com/nodesource/distributions) has recent ones.
+`npx` and `node` are looked for in the `PATH` Atrium was started with: that of the service, if you use one. The Atrium app on a Mac takes the `PATH` of your login shell. Node.js in Debian and Ubuntu's own packages can be too old for the browser; [NodeSource](https://github.com/nodesource/distributions) has recent ones.

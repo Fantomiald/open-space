@@ -425,6 +425,15 @@ impl SessionManager {
     }
 
     pub fn send(&self, id: &str, message: &str, images: Vec<ImageUpload>, files: Vec<String>, quiet: bool) -> Result<(), String> {
+        self.send_by(id, message, quiet, |session| session.send(message, images, files, quiet))
+    }
+
+    /// [`send`](Self::send) for what a page's user typed (`Session::send_typed`).
+    pub fn send_typed(&self, id: &str, message: &str, images: Vec<ImageUpload>, files: Vec<String>) -> Result<(), String> {
+        self.send_by(id, message, false, |session| session.send_typed(message, images, files))
+    }
+
+    fn send_by(&self, id: &str, message: &str, quiet: bool, send: impl FnOnce(&Session) -> Result<(), String>) -> Result<(), String> {
         let session = self.session(id)?;
         // writing to the session again moves on from a failed merge: its card would stay over the new work
         let failed = session.snapshot().worktree.is_some_and(|worktree| matches!(worktree.merge, Some(MergeState::Failed { .. })));
@@ -434,7 +443,7 @@ impl SessionManager {
             }
             session.publish();
         }
-        session.send(message, images, files, quiet)?;
+        send(&session)?;
         if !quiet {
             self.tag_from_first_message(&session, message);
         }

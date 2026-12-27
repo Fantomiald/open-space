@@ -1,0 +1,77 @@
+//! The browsers of a session: in its window (`pane`), floating over the windows or in a window of their own (`pip`), and
+//! the page itself with the user's hands on it (`screen`). `src/command/BrowserView.tsx` and `BrowserPip.tsx`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use atrium_core::rules::simulator::SIMULATOR_LANE;
+use atrium_core::state::Change;
+use atrium_core::state::layout::out::{OutTarget, parse_out};
+use rune::{Cx, El, Ime, Tx, col};
+
+use crate::{Atrium, Panel, Place};
+
+mod pane;
+mod pip;
+mod screen;
+#[cfg(test)]
+mod tests;
+
+pub(super) use screen::{RING, agent_cursor, kept_by_app, named};
+
+/// What is on screen of the browsers. A place that leaves it keeps nothing.
+#[derive(Default)]
+pub struct Browser {
+    views: BTreeMap<screen::Spot, screen::View>,
+    addresses: BTreeMap<(String, u64), pane::Address>,
+    /// the sessions whose view of the user's Chrome shows, and the last screenshot of each
+    chrome: BTreeSet<String>,
+    shots: BTreeMap<String, pane::Shot>,
+    pip: pip::Pip,
+}
+
+/// A session's browser in a window of its own, whose key is the one of `OutTarget::Browser`.
+pub fn alone(app: &Atrium, session: &str, lane: u64, cx: &mut Cx<Atrium>) -> El {
+    pip::alone(app, session, lane, cx)
+}
+
+impl Place for Browser {
+    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+        pip::overlay(app, cx)
+    }
+
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        if !matches!(change, Change::Store(_) | Change::Desk(_) | Change::Workspace(_)) {
+            return;
+        }
+        pip::follow(app, tx);
+        screen::follow(app);
+        pane::follow_address(app);
+        pane::fetch_shots(app);
+    }
+
+    fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
+        let seen = app.browser.views.values_mut().fold(false, |changed, view| view.poll() | changed);
+        app.browser.addresses.values_mut().fold(seen, |changed, address| address.poll() | changed)
+    }
+
+    /// What a dead key or an input method composed (`App::on_ime`).
+    fn ime(app: &mut Atrium, ime: &Ime, tx: &mut Tx) -> bool {
+        screen::typed(app, if let Ime::Commit(words) = ime { words } else { "" }, tx)
+    }
+
+    /// The clipboard, pasted while the page has the keyboard (the window's root hears it).
+    fn paste(app: &mut Atrium, words: &str, tx: &mut Tx) -> bool {
+        screen::typed(app, words, tx)
+    }
+}
+
+impl Panel for Browser {
+    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+        // the window of its own a simulator is in, which a browser's lane names
+        if matches!(cx.window_key().and_then(parse_out), Some(OutTarget::Browser { lane, .. }) if u64::from(lane) == SIMULATOR_LANE) {
+            return pip::alone(app, id, SIMULATOR_LANE, cx);
+        }
+        let view = screen::session_of(app, id).map(|session| pane::view(app, session, cx));
+        col().key("picture").w_full().h_full().grow(1.0).min_h(0.0).children(view)
+    }
+}

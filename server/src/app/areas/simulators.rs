@@ -32,7 +32,7 @@ use crate::simulators::apps::projects::{IosProjects, SessionPlaces, is_ios_proje
 use crate::simulators::apps::{Deps as AppsDeps, OnLine, Program, SimulatorApps, Start, Started, mark, metro, starter};
 use crate::simulators::devices::{place_of_simulator, session_of_simulator};
 use crate::simulators::film::film_screen;
-use crate::simulators::host::{AppHost, Host, NodeHost, host_environment};
+use crate::simulators::host::{Host, NodeHost, host_environment};
 use crate::simulators::manager::{Picture, Quality};
 use crate::simulators::phones::Phones;
 use crate::simulators::settings::{SettingsControl, SettingsDeps};
@@ -98,21 +98,15 @@ fn code_environment(hub: &Hub) -> Environment {
     environment
 }
 
-/// The process of the sharp picture and that of the light one: the app's when it runs the server, else this computer's
-/// Node.
+/// The process of the sharp picture and that of the light one, both run by this computer's Node.
 fn hosts(hub: &Hub) -> (Rc<dyn Host>, Rc<dyn Host>) {
     let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join(HOST_SCRIPT))).filter(|script| script.is_file());
-    let script = beside.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../desktop").join(HOST_SCRIPT));
+    let script = beside.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/package").join(HOST_SCRIPT));
     let host = |light| -> Rc<dyn Host> {
-        match &hub.app_port {
-            Some(port) => Rc::new(AppHost::new(port.clone(), light)),
-            None => {
-                let system = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from).to_vec();
-                let needs_node = || st().simulator.needs_node.to_owned();
-                let given = host_environment(&hub.env, light);
-                Rc::new(NodeHost::new(script.clone(), hub.env.clone(), PathBuf::from(&hub.home), system, given, needs_node))
-            }
-        }
+        let system = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from).to_vec();
+        let needs_node = || st().simulator.needs_node.to_owned();
+        let given = host_environment(&hub.env, light);
+        Rc::new(NodeHost::new(script.clone(), hub.env.clone(), PathBuf::from(&hub.home), system, given, needs_node))
     };
     (host(false), host(true))
 }
@@ -737,6 +731,33 @@ mod tests {
     use crate::web::security::Principal;
 
     const PRO: &str = "AAAAAAAA-0000-0000-0000-000000000001";
+
+    /// The app holds no Node: what shows the devices runs on this computer's, as with a server alone.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn under_the_app_the_devices_are_shown_by_the_node_of_this_computer() {
+        use crate::base::environment::Environment;
+        use crate::keys::app_port::AppPort;
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::Duration;
+        let folder = tempfile::tempdir().unwrap();
+        let node = folder.path().join("node");
+        // `node --version` for the one who looks for it, then the host script, which says where it listens
+        std::fs::write(&node, "#!/bin/sh\n[ \"$1\" = --version ] && { echo v22.0.0; exit 0; }\necho '{\"address\":\"http://127.0.0.1:1/made-up\"}'\nread -r _\n").unwrap();
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let env =
+            Environment::from([("OFFICE_DIR".to_owned(), folder.path().to_string_lossy().into_owned()), ("PATH".to_owned(), format!("{}:/usr/bin:/bin", folder.path().display()))]);
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let (app_port, _events) = AppPort::new(std::io::empty(), std::io::sink());
+                let app = crate::app::tests::app_from(folder.path(), env, Some(app_port), Vec::new());
+                let (host, _) = super::hosts(&app.hub);
+                let address = tokio::time::timeout(Duration::from_secs(20), host.start(Box::new(|| {}))).await.expect("an address");
+                assert_eq!(address, Ok("http://127.0.0.1:1/made-up".to_owned()));
+                host.stop();
+            })
+            .await;
+    }
 
     /// No serve-sim: a device boots, and its picture does not come.
     struct NoHost;

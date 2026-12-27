@@ -451,10 +451,10 @@ async fn hears_what_is_dictated_and_installs_its_model() {
         // what was asked of it, and nothing refused above
         assert_eq!(DICTATED.with_borrow(Vec::clone), ["install", "cancel", "warm"]);
         assert_eq!(site.get_with("/dictation/other", &own).await.status, 404);
-        // a computer that cannot run it is not offered the download
+        // a computer that cannot run it is not offered the download, and is told what it lacks
         CANNOT_RUN.set(true);
         let status = site.get_with("/dictation/model", &[COOKIE]).await;
-        assert_eq!(status.json(), serde_json::json!({ "state": "missing", "total": 5, "canInstall": false }));
+        assert_eq!(status.json(), serde_json::json!({ "state": "missing", "total": 5, "canInstall": false, "problem": "node" }));
         assert_eq!(send(site.port, "POST", "/dictation/model", &own, b"").await.status, 403);
     })
     .await;
@@ -473,8 +473,9 @@ impl Dictates for Heard {
         let cannot = CANNOT_RUN.get();
         Box::pin(async move { !cannot })
     }
-    fn status(&self, can_install: bool) -> DictationModel {
-        DictationModel::Missing { total: shared::types::Num(5.0), can_install, problem: None }
+    fn status(&self, can_install: bool, runs_here: bool) -> DictationModel {
+        let problem = (!runs_here).then_some(shared::types::DictationProblem::Node);
+        DictationModel::Missing { total: shared::types::Num(5.0), can_install, problem }
     }
     fn install(&self) {
         DICTATED.with_borrow_mut(|told| told.push("install"));

@@ -1,0 +1,101 @@
+//! A name written in its line: a session's, or a section's.
+
+use atrium_core::protocol::ClientMessage;
+use atrium_core::rules::js;
+use atrium_core::rules::list_sections::rename_section;
+use atrium_core::rules::session_names::display_name;
+use atrium_core::words::t;
+use rune::{El, InputBudget, Key, KeyEvent, TextEdit, Tx, row};
+use rune_kit::headless::text_field::TextField;
+
+use super::{lines, send_sections, session};
+use crate::Atrium;
+use crate::theme::sizes;
+
+const LONGEST: usize = 40;
+const FIELD: &str = "list-name";
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Named {
+    Session(String),
+    Section(String),
+}
+
+/// What is typed is here and nowhere else: what the server says meanwhile does not touch it.
+#[derive(Default)]
+pub struct Naming {
+    pub of: Option<Named>,
+    edit: TextEdit,
+}
+
+pub fn start(app: &mut Atrium, of: Named, tx: &mut Tx) {
+    let name = match &of {
+        Named::Session(id) => session(app, id).map(|session| display_name(&session.name, session.title.as_deref()).to_owned()),
+        Named::Section(id) => lines::sections(app).sections.into_iter().find(|section| &section.id == id).map(|section| section.name),
+    };
+    let Some(name) = name else { return };
+    app.sessions.naming = Naming { of: Some(of), edit: TextEdit::new(js::head(&name, LONGEST)) };
+    tx.focus_when_shown(FIELD, true);
+}
+
+fn end(app: &mut Atrium, tx: &mut Tx) {
+    if let Some(Named::Section(_)) = app.sessions.naming.of.take() {
+        app.act(tx, |desk| desk.name_section(None));
+    }
+}
+
+/// Keeps the name. When the server is away it says so and the field stays, with its text.
+fn save(app: &mut Atrium, tx: &mut Tx) -> bool {
+    let typed = js::trim(&app.sessions.naming.edit.text).to_owned();
+    let sent = match app.sessions.naming.of.clone() {
+        None => return false,
+        Some(Named::Session(id)) => match session(app, &id) {
+            Some(session) if !typed.is_empty() && typed != display_name(&session.name, session.title.as_deref()) => {
+                app.act(tx, |desk| desk.send(&ClientMessage::Rename { session_id: id, name: typed }))
+            }
+            _ => true,
+        },
+        Some(Named::Section(id)) => {
+            let current = lines::sections(app);
+            send_sections(app, &current, rename_section(&current, &id, &typed), tx)
+        }
+    };
+    if sent {
+        end(app, tx);
+    }
+    sent
+}
+
+pub fn field(app: &Atrium, label: &str) -> El {
+    let c = &app.look.theme.colors;
+    let field = TextField::input(&app.sessions.naming.edit, sizes::SMALL)
+        .key(FIELD)
+        .label(label)
+        .on_edit(|app: &mut Atrium| &mut app.sessions.naming.edit)
+        .on_submit(|app: &mut Atrium, tx: &mut Tx| {
+            if save(app, tx) {
+                tx.focus("list", true);
+            }
+        })
+        .on_blur(|app: &mut Atrium, tx: &mut Tx| {
+            save(app, tx);
+        })
+        .on_key(|app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+            if event.key != Key::Escape {
+                return false;
+            }
+            end(app, tx);
+            tx.focus("list", true);
+            true
+        });
+    let input = field.build().color(c.text).no_focus_ring().select_all_on_focus(true).input_budget(InputBudget::utf16_user(LONGEST)).spellcheck(false);
+    row().w_full().h(sizes::HEIGHT).px(12.0).items_center().radius(sizes::RADIUS_SM).fill(c.field).border(1.0, c.line).child(input.grow(1.0).min_w(0.0))
+}
+
+pub fn session_field(app: &Atrium) -> El {
+    field(app, t().session.detail.new_name)
+}
+
+pub fn section_field(app: &Atrium) -> El {
+    field(app, t().session.list.section_name)
+}

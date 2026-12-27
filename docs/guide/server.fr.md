@@ -206,16 +206,16 @@ Pour seulement essayer le code, `npm start` le compile et le lance ([README](../
 
 ## Ce qui demande encore Node.js
 
-Pas le serveur. Ceci, oui, et se sert du Node.js de l'ordinateur. Atrium n'en livre aucun et n'en télécharge aucun.
+Pas le serveur. Ceci, oui, et se sert du Node.js de l'ordinateur, avec l'app Atrium comme avec le serveur seul. Atrium n'en livre aucun et n'en télécharge aucun.
 
 | Quoi | Pourquoi | Sans Node.js |
 |---|---|---|
 | Codex | Son adaptateur est un script pour Node.js 18 ou plus récent. La commande `codex` est nécessaire aussi. | Codex n'est pas proposé. |
 | Le navigateur d'une session | Il passe par le [serveur MCP de Playwright](https://github.com/microsoft/playwright-mcp), lancé avec `npx`. Chrome ou Chromium est nécessaire aussi. | La session n'a pas de navigateur, et le journal du serveur dit pourquoi. |
-| Le simulateur iOS (Mac avec puce Apple et Xcode) | [serve-sim](https://github.com/EvanBacon/serve-sim), qui montre un appareil et le touche, est un paquet pour Node.js 20 ou plus récent. L'archive de ces Mac le contient. L'app Atrium n'a pas besoin de Node.js pour ça. | L'appareil ne s'affiche pas, et Atrium dit pourquoi. Le reste marche. |
-| La dictée, le micro d’un champ de message | Son moteur, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), est un paquet pour Node.js 18 ou plus récent. L'archive le contient. Le modèle est téléchargé au clic sur **Installer**. L'app Atrium n'a pas besoin de Node.js pour ça. | Le téléchargement du modèle n'est pas proposé, ce que tu dictes n'est pas écrit, et le journal du serveur dit pourquoi. Le reste marche. |
+| Le simulateur iOS (Mac avec puce Apple et Xcode) | [serve-sim](https://github.com/EvanBacon/serve-sim), qui montre un appareil et le touche, est un paquet pour Node.js 20 ou plus récent. L'app et l'archive de ces Mac le contiennent. | L'appareil ne s'affiche pas, et Atrium dit pourquoi. Le reste marche. |
+| La dictée, le micro d’un champ de message | Son moteur, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), est un paquet pour Node.js 18 ou plus récent. L'app et l'archive le contiennent. Le modèle est téléchargé au clic sur **Installer**. | Le téléchargement du modèle n'est pas proposé, ce que tu dictes n'est pas écrit, et le journal du serveur dit pourquoi. Le reste marche. |
 | Un script à toi (d'un déclencheur ou d'une étape de pipeline) qui appelle `node` ou `npm` | C'est ta commande. | Il échoue, avec le message du shell. |
 
 De même pour un serveur MCP ou un agent à toi lancé avec `node` ou `npx`. Claude Code, installé avec son propre installeur, n'en demande pas.
 
-`npx` et `node` sont cherchés dans le `PATH` avec lequel Atrium a été lancé : celui du service, si tu en as un. Le Node.js des paquets de Debian et d'Ubuntu peut être trop vieux pour le navigateur ; [NodeSource](https://github.com/nodesource/distributions) en a des récents.
+`npx` et `node` sont cherchés dans le `PATH` avec lequel Atrium a été lancé : celui du service, si tu en as un. L'app Atrium sur Mac prend le `PATH` de ton shell de connexion. Le Node.js des paquets de Debian et d'Ubuntu peut être trop vieux pour le navigateur ; [NodeSource](https://github.com/nodesource/distributions) en a des récents.

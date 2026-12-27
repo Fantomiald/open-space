@@ -1,0 +1,39 @@
+//! The shared controls: buttons, fields, dialogs and the rest, each once, as `docs/DESIGN.md` says.
+//!
+//! The roles, the keys and the focus are those of Rune's kit (`rune_kit::headless`), which has no look of its own; the
+//! look is the page's. A control takes the `Theme` it is drawn in and keeps nothing: what it needs from one frame to the
+//! next (a text being typed, a menu open) is a field of the screen that draws it.
+
+pub mod autosave;
+pub mod buttons;
+pub mod chart;
+pub mod choices;
+pub mod fields;
+pub mod frames;
+pub mod over;
+pub mod qr;
+pub mod shown;
+pub mod undo;
+
+#[cfg(test)]
+mod tests;
+
+pub use buttons::{Button, Tone, icon_button};
+pub use choices::{Choice, Slider, segmented, switch};
+pub use fields::{Field, NumberField, Typed, typed_number};
+pub use over::{Dialog, Opt, Popover, dress, over, select};
+pub use shown::Copied;
+
+use rune::El;
+
+use crate::theme::Theme;
+
+/// The ring of what has the keyboard: 2 points, 2 outside.
+pub(crate) fn ring(el: El, theme: &Theme) -> El {
+    el.focus_ring(2.0, 2.0, theme.colors.focus)
+}
+
+/// Figures that keep their width while they change.
+pub(crate) fn digits(text: El) -> El {
+    text.font_features([(*b"tnum", 1)])
+}

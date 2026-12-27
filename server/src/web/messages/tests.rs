@@ -1051,3 +1051,46 @@ fn says_what_was_typed() {
     assert_eq!(typed(json!({ "t": "send", "sessionId": "s1", "text": "" })), None);
     assert_eq!(typed(json!({ "t": "interrupt", "sessionId": "s1" })), None);
 }
+
+/// What `said` holds that `read` lacks or changed.
+fn lost(said: &Value, read: &Value, at: &str, found: &mut Vec<String>) {
+    match (said, read) {
+        (Value::Object(said), Value::Object(read)) => said.iter().for_each(|(key, value)| lost(value, read.get(key).unwrap_or(&Value::Null), &format!("{at}.{key}"), found)),
+        (Value::Array(said), Value::Array(read)) if said.len() == read.len() => {
+            said.iter().zip(read).enumerate().for_each(|(index, (said, read))| lost(said, read, &format!("{at}.{index}"), found))
+        }
+        _ if said != read => found.push(at.to_owned()),
+        _ => {}
+    }
+}
+
+/// A repository's root is written as this system writes paths, the server takes no other: the samples write theirs as
+/// Unix does, which is no full path on Windows.
+fn roots_of_this_system(value: &mut Value) {
+    match value {
+        Value::Object(fields) => fields.iter_mut().for_each(|(key, value)| match value.as_str() {
+            Some(root) if key == "root" => *value = json!(std::path::absolute(root).expect("a path")),
+            _ => roots_of_this_system(value),
+        }),
+        Value::Array(each) => each.iter_mut().for_each(roots_of_this_system),
+        _ => {}
+    }
+}
+
+/// What the native window says (its samples, which its Rust types read and write back as they are): no message is refused
+/// and none of its fields dropped.
+#[test]
+fn every_message_the_native_window_says_is_taken_whole() {
+    let samples = include_str!("../../../../native/core/src/protocol/samples/client.jsonl");
+    let mut wrong = vec![];
+    for line in samples.lines().filter(|line| !line.is_empty()) {
+        let mut said = parse(line).expect("a line of JSON");
+        roots_of_this_system(&mut said);
+        match read(said.clone()) {
+            Value::Null => wrong.push(format!("refused: {line}")),
+            read => lost(&said, &read, said["t"].as_str().unwrap_or_default(), &mut wrong),
+        }
+    }
+    assert!(samples.lines().count() > 200);
+    assert_eq!(wrong, Vec::<String>::new());
+}

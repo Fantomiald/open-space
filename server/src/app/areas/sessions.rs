@@ -219,7 +219,7 @@ impl Area for Sessions {
             M::Create { options, .. } => self.create(*options, from).await?,
             M::Send { session_id, text, images, files, .. } => {
                 manager.take_over(&session_id);
-                manager.send(&session_id, &text, images.unwrap_or_default(), files.unwrap_or_default(), false)?;
+                manager.send_typed(&session_id, &text, images.unwrap_or_default(), files.unwrap_or_default())?;
             }
             M::Answer { session_id, request_id, decision } => {
                 // the yes to the Mac's apps counts only when clicked at this computer

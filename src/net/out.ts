@@ -1,5 +1,5 @@
 // How Open Space's page and the windows taken out of it (src/state/out.ts) keep track of each other: a BroadcastChannel
-// between the pages of this browser or of the Mac app. A window says it is out when it opens and when asked, and that it
+// between the pages of this browser. A window says it is out when it opens and when asked, and that it
 // is gone when it closes; Open Space's page then shows it nowhere else.
 import { outKey, outPath, type OutTarget } from '../state/out.ts';
 
@@ -16,10 +16,10 @@ const open = () => {
   return opened;
 };
 const post = (message: OutMessage) => open()?.postMessage(message);
-/** the popups this page opened (in a browser; the Mac app opens its own windows): focused again, not loaded again */
+/** the popups this page opened: focused again, not loaded again */
 const popups = new Map<string, Window>();
 
-/** Opens that window, or brings it forward when it is open already (the Mac app finds it by its address). */
+/** Opens that window, or brings it forward when it is open already. */
 export function openOut(target: OutTarget, size: { width: number; height: number }) {
   const key = outKey(target);
   const popup = popups.get(key);
@@ -63,10 +63,8 @@ export function announceOut(target: OutTarget) {
 /** What the user saw in a window out is seen in Open Space's page too (the seen marks are kept by it). */
 export const tellSeen = (sessionId: string) => post({ t: 'seen', sessionId });
 
-/** Back into Open Space's window: the Mac app reopens it if it was closed; a browser tells its open page. */
+/** Back into Open Space's page: the window tells the open page, and closes. */
 export function putBack(target: OutTarget) {
-  const desktop = window.openSpaceDesktop;
-  if (desktop) { void desktop.putBack(); return; }
   post({ t: 'back', key: outKey(target) });
   window.close();
 }
