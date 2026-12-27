@@ -3,11 +3,12 @@
 import { Fragment, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type CustomCommandError, parseCustomCommand } from '../../shared/custom-command.ts';
+import type { WorkerSignIn } from '../../shared/protocol.ts';
 import { isBuiltIn, type WorkerCli } from '../../shared/providers.ts';
 import { t } from '../i18n/index.ts';
 import { IS_WINDOWS } from '../lib/platform.ts';
 import { agentDefault } from '../state/agent-accounts.ts';
-import { agentOffers, catalogAgent, fewOffers, lacksNode, offerState, ownAgentId, withAgent } from '../state/agent-catalog.ts';
+import { agentOffers, catalogAgent, fewOffers, lacksNode, type OfferState, offerState, ownAgentId, withAgent } from '../state/agent-catalog.ts';
 import { agentName } from '../state/agent-name.ts';
 import { useSessions } from '../state/sessions.ts';
 import { signInLine, installCommand } from '../state/setup-agents.ts';
@@ -54,6 +55,14 @@ export function AgentGrid({ query, onPick, onOwn }: { query: string; onPick: (cl
   );
 }
 
+function offerText(state: OfferState, status: WorkerSignIn | undefined): string {
+  const words = t.common.accounts.agents;
+  if (state === 'missing') return words.missingText;
+  if (state === 'here') return words.hereText;
+  if (status === 'ready') return words.readyText;
+  return status === 'signedOut' ? words.signedOut : words.notFound;
+}
+
 /** One agent of the grid: how to install it, the button that adds it, or how it stands once it is in the list. */
 export function AgentOfferPage({ cli, onBack, onDone }: { cli: WorkerCli; onBack: () => void; onDone: () => void }) {
   const known = useKnown();
@@ -67,7 +76,7 @@ export function AgentOfferPage({ cli, onBack, onDone }: { cli: WorkerCli; onBack
   const store = useSessions.getState;
   const add = () => { if (entry && !isBuiltIn(cli)) store().setPreferences(withAgent(known.preferences, { id: cli, name: entry.name, command: entry.command })); };
   const needsNode = lacksNode(cli, known);
-  const text = needsNode ? words.needsNode(name) : state === 'missing' ? words.missingText : state === 'here' ? words.hereText : status === 'ready' ? words.readyText : status === 'signedOut' ? words.signedOut : words.notFound;
+  const text = needsNode ? words.needsNode(name) : offerText(state, status);
   return (
     <div className="cp-agent-sheet">
       <div className="cp-agent-offer">

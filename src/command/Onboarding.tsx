@@ -209,8 +209,7 @@ export function Onboarding() {
                 </div>
               )}
               <div className="cp-onb__detail" aria-live="polite">
-                {checked && (shownAgent && wantsNode(shownAgent.cli) ? <NodeHelp key={shownAgent.cli} name={nameOf(shownAgent.cli)} onCheck={blocked ? undefined : checkAgain} />
-                  : shownAgent && shownAgent.state !== 'ready' ? <AgentHelp key={shownAgent.cli} agent={shownAgent} name={nameOf(shownAgent.cli)} busy={!!account?.busy} onSignIn={() => send({ t: 'claudeLogin' })} />
+                {checked && (shownAgent && shownAgent.state !== 'ready' ? <AgentHelp key={shownAgent.cli} agent={shownAgent} needsNode={wantsNode(shownAgent.cli)} onCheck={blocked ? undefined : checkAgain} name={nameOf(shownAgent.cli)} busy={!!account?.busy} onSignIn={() => send({ t: 'claudeLogin' })} />
                   : git === null ? <Help title={words.check.gitMissing} text={words.check.gitWhy}><Command text={IS_WINDOWS ? 'winget install Git.Git' : 'xcode-select --install'} /></Help>
                     : chosenAgent && chosenAgent !== 'claude' && <p key={chosenAgent} className="cp-onb__only">{words.check.claudeOnly(nameOf(chosenAgent))}</p>)}
               </div>
@@ -323,16 +322,12 @@ function Help({ title, text, children }: { title: string; text: ReactNode; child
   return <div className="cp-onb__how"><div><b>{title}</b><small>{text}</small></div>{children}</div>;
 }
 
-/** Installed, without the Node it runs on. `onCheck`: only while the foot of the page does not already offer to check again. */
-function NodeHelp({ name, onCheck }: { name: string; onCheck?: () => void }) {
-  const words = t.onboarding.check;
-  return <Help title={words.needsNode} text={<NodeText text={t.common.accounts.agents.needsNode(name)} />}>{onCheck && <button type="button" className="cp-onb__allow" onClick={onCheck}>{words.again}</button>}</Help>;
-}
-
 const isSetup = (cli: SetupCli): cli is BuiltInCli | 'claude' => cli === 'claude' || isBuiltIn(cli);
 
-function AgentHelp({ agent: { cli, state }, name, busy, onSignIn }: { agent: SetupAgent; name: string; busy: boolean; onSignIn: () => void }) {
+/** `onCheck`: only while the foot of the page does not already offer to check again. */
+function AgentHelp({ agent: { cli, state }, needsNode, name, busy, onCheck, onSignIn }: { agent: SetupAgent; needsNode: boolean; name: string; busy: boolean; onCheck?: () => void; onSignIn: () => void }) {
   const words = t.onboarding.check;
+  if (needsNode) return <Help title={words.needsNode} text={<NodeText text={t.common.accounts.agents.needsNode(name)} />}>{onCheck && <button type="button" className="cp-onb__allow" onClick={onCheck}>{words.again}</button>}</Help>;
   if (state === 'missing') return <Help title={isSetup(cli) ? words.needs[cli] : name} text={isSetup(cli) ? words.after[cli] : ''}><Command text={installCommand(cli, IS_WINDOWS)} /></Help>;
   if (cli === 'claude') return <Help title={words.connect(name)} text={words.browser}><button type="button" className="cp-onb__allow" disabled={busy} onClick={onSignIn}>{words.signIn}</button></Help>;
   if (!isBuiltIn(cli)) return <Help title={words.connect(name)} text={words.customSignIn}>{null}</Help>;
