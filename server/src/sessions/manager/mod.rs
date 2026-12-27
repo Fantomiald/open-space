@@ -111,13 +111,15 @@ pub struct WorktreeChoices {
     pub folder: String,
     /// days without activity after which a finished worktree goes; 0: never
     pub clean_days: f64,
+    /// whether the caches closed sessions left are emptied
+    pub clean_caches: bool,
     /// by the path of each repository's main checkout
     pub scripts: Record<ProjectScripts>,
 }
 
 impl Default for WorktreeChoices {
     fn default() -> Self {
-        Self { prefix: DEFAULT_BRANCH_PREFIX.to_owned(), folder: String::new(), clean_days: 0.0, scripts: Record::default() }
+        Self { prefix: DEFAULT_BRANCH_PREFIX.to_owned(), folder: String::new(), clean_days: 0.0, clean_caches: false, scripts: Record::default() }
     }
 }
 
@@ -159,6 +161,10 @@ pub trait ManagerDeps {
     fn on_turn_end(&self, _session_id: &str, _how: TurnEnd) {}
     fn worktree_choices(&self) -> WorktreeChoices {
         WorktreeChoices::default()
+    }
+    /// where Claude Code gives each conversation a folder of its own for its working files
+    fn agents_folder(&self) -> Option<PathBuf> {
+        None
     }
     /// the accounts and agents that never take over (Preferences.relaysOff)
     fn relays_off(&self) -> Vec<Relay> {

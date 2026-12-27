@@ -4,6 +4,7 @@
 mod cases;
 mod chosen;
 mod desktop;
+mod leftovers;
 mod safety;
 mod session;
 
@@ -38,6 +39,7 @@ pub(super) struct Deps {
     messages: RefCell<Vec<ServerMessage>>,
     pub before_removal: RefCell<Option<Removal>>,
     pub choices: RefCell<WorktreeChoices>,
+    pub agents: RefCell<Option<PathBuf>>,
 }
 
 impl ManagerDeps for Deps {
@@ -63,6 +65,9 @@ impl ManagerDeps for Deps {
     }
     fn worktree_choices(&self) -> WorktreeChoices {
         self.choices.borrow().clone()
+    }
+    fn agents_folder(&self) -> Option<PathBuf> {
+        self.agents.borrow().clone()
     }
     fn run_shell(&self) -> Option<Rc<dyn ShellRunner>> {
         let env = [("PATH", "/usr/bin:/bin"), ("SHELL", "/bin/sh")].map(|(name, value)| (name.to_owned(), value.to_owned()));
@@ -160,6 +165,7 @@ impl World {
             messages: RefCell::default(),
             before_removal: RefCell::default(),
             choices: RefCell::default(),
+            agents: RefCell::default(),
         });
         let manager = SessionManager::new(deps.clone());
         manager.init().await.expect("the list is read");

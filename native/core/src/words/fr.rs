@@ -2411,6 +2411,7 @@ pub static FR: Dictionary = Dictionary {
                 creation: "Création",
                 running: "En cours",
                 motion: "Animations",
+                banner: "Bannière",
                 theme: "Thème",
                 news: "Quand te prévenir",
                 input: "Saisie",
@@ -2527,6 +2528,11 @@ pub static FR: Dictionary = Dictionary {
                     hint: "Sans activité depuis ce délai, et tout est déjà fusionné.",
                     never: "Jamais",
                     after: |days| format!("{days} jours"),
+                },
+                clean_caches: SettingsPrefsRowsCleanCaches {
+                    title: "Vider les caches des sessions fermées",
+                    hint: "node_modules et fichiers de compilation inutilisés depuis un jour. Ton code n’est pas touché.",
+                    freed: |gigabytes| format!("Dernier ménage: environ {gigabytes} Go."),
                 },
                 project_scripts: SettingsPrefsRowsProjectScripts {
                     title: "Scripts",
@@ -2671,7 +2677,16 @@ pub static FR: Dictionary = Dictionary {
                     copy_of: |name| format!("{name} (copie)"),
                 },
                 terminal_thread: SettingsPrefsRowsTerminalThread { title: "Fil style terminal", hint: "❯ devant tes messages et ● devant les réponses." },
-                aquarium: SettingsPrefsRowsAquarium { title: "Afficher l’aquarium", hint: "Une scène animée en bas de la page." },
+                aquarium: SettingsPrefsRowsAquarium {
+                    title: "Afficher une bannière",
+                    hint: "Une bande animée qui suit l’heure et la saison.",
+                    options: SettingsPrefsRowsAquariumOptions { aquarium: "Aquarium", train: "Train", kite: "Snowkite" },
+                },
+                banner_place: SettingsPrefsRowsBannerPlace {
+                    title: "Place",
+                    hint: "En haut ou en bas de l’app.",
+                    options: SettingsPrefsRowsBannerPlaceOptions { bottom: "En bas", top: "En haut" },
+                },
                 timestamps: SettingsPrefsRowsTimestamps { title: "Heure des messages", hint: "L’heure à côté de chaque message." },
                 turn_duration: SettingsPrefsRowsTurnDuration { title: "Durée des tours", hint: "À la fin de chaque tour, combien de temps il a pris." },
                 detailed_actions: SettingsPrefsRowsDetailedActions {

@@ -20,6 +20,7 @@ const OPEN_MS = 180;
 const PREVIEW_MS = 380;
 const CLOSE_MS = 160;
 const EDGE = 12;
+const GAP = 8;
 
 export function useRowCard() {
   const [card, setCard] = useState<{ id: string; row: DOMRect } | null>(null);
@@ -62,7 +63,7 @@ export function RowCard({ card, hold, leave, keep, drop, onOpen }: { card: { id:
     if (!element) return;
     if (!element.matches(':popover-open')) element.showPopover();
     const place = () => {
-      element.style.left = `${Math.min(card.row.right + 2, innerWidth - element.offsetWidth - EDGE)}px`;
+      element.style.left = `${Math.min(card.row.right + GAP, innerWidth - element.offsetWidth - EDGE)}px`;
       element.style.top = `${Math.max(EDGE, Math.min(card.row.top, innerHeight - element.offsetHeight - EDGE))}px`;
     };
     place();
@@ -85,7 +86,7 @@ export function RowCard({ card, hold, leave, keep, drop, onOpen }: { card: { id:
 
   if (!shown) return null;
   return createPortal(
-    <div ref={box} popover="manual" className="cp-ask" onPointerEnter={hold} onPointerLeave={leave} onPointerDown={keep} onFocus={hold} onContextMenu={(event) => event.stopPropagation()}>
+    <div ref={box} popover="manual" className="cp-ask" data-reads={!prompt || undefined} onPointerEnter={hold} onPointerLeave={leave} onPointerDown={keep} onFocus={hold} onContextMenu={(event) => event.stopPropagation()}>
       {prompt && session.team && <p className="cp-ask__who">{displayName(session)}</p>}
       {prompt?.questions && <QuestionPrompt key={prompt.requestId} inCard sessionId={session.id} prompt={prompt} />}
       {prompt && !prompt.questions && <PermissionPrompt key={prompt.requestId} sessionId={session.id} prompt={prompt} />}

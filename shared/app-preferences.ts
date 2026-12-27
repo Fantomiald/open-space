@@ -6,6 +6,10 @@ export const THREAD_SIZES = ['small', 'medium', 'large', 'larger'] as const;
 export type ThreadSize = (typeof THREAD_SIZES)[number];
 export const THREAD_WIDTHS = ['narrow', 'medium', 'full'] as const;
 export type ThreadWidth = (typeof THREAD_WIDTHS)[number];
+export const BANNERS = ['aquarium', 'train', 'kite'] as const;
+export type Banner = (typeof BANNERS)[number];
+export const BANNER_PLACES = ['bottom', 'top'] as const;
+export type BannerPlace = (typeof BANNER_PLACES)[number];
 export const GIT_MODELS = ['haiku', 'sonnet', 'opus'] as const;
 export type GitModel = (typeof GIT_MODELS)[number];
 /** Days without activity after which a finished worktree goes (0: never). */
@@ -30,6 +34,8 @@ export interface AppPreferences {
   sendKey: SendKey;
   threadSize: ThreadSize;
   threadWidth: ThreadWidth;
+  banner: Banner;
+  bannerPlace: BannerPlace;
   /** the Claude model that writes commit messages and pull requests */
   gitModel: GitModel;
   gitDraft: boolean;
@@ -38,6 +44,8 @@ export interface AppPreferences {
   /** the folder that holds the worktrees, one subfolder per repository ('' : <repo>/.claude/worktrees) */
   worktreesFolder: string;
   cleanWorktreesDays: number;
+  /** the caches closed sessions leave (node_modules, build output) are emptied after a day without use */
+  cleanCaches: boolean;
   /** the user's commands for each repository, by the path of its main checkout; never a device's nor a session's to change */
   projectScripts: Record<string, ProjectScripts>;
   /** prompts and terminal commands ("!…") kept under a name */
@@ -47,11 +55,11 @@ export interface AppPreferences {
 export const DEFAULT_BRANCH_PREFIX = 'os/';
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   notifyAsks: true, notifyDone: true, notifyErrors: true, keepAwake: true, lidAwake: false, confirmQuit: true, autoUpdate: true,
-  sendKey: 'enter', threadSize: 'medium', threadWidth: 'full',
-  gitModel: 'haiku', gitDraft: false, branchPrefix: DEFAULT_BRANCH_PREFIX, worktreesFolder: '', cleanWorktreesDays: 0, projectScripts: {}, snippets: [],
+  sendKey: 'enter', threadSize: 'medium', threadWidth: 'full', banner: 'aquarium', bannerPlace: 'bottom',
+  gitModel: 'haiku', gitDraft: false, branchPrefix: DEFAULT_BRANCH_PREFIX, worktreesFolder: '', cleanWorktreesDays: 7, cleanCaches: true, projectScripts: {}, snippets: [],
 };
 
-const SWITCHES = ['notifyAsks', 'notifyDone', 'notifyErrors', 'keepAwake', 'lidAwake', 'confirmQuit', 'autoUpdate', 'gitDraft'] as const;
+const SWITCHES = ['notifyAsks', 'notifyDone', 'notifyErrors', 'keepAwake', 'lidAwake', 'confirmQuit', 'autoUpdate', 'gitDraft', 'cleanCaches'] as const;
 
 export const MAX_BRANCH_PREFIX = 40;
 /** A prefix git takes in a branch name: words joined by "/", "-", "_" or ".", never "..", ".lock" nor a leading "-". */
@@ -104,10 +112,13 @@ export function parseAppPreferences(raw: Record<string, unknown>): Partial<AppPr
   for (const key of SWITCHES) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   const pick = <T,>(options: readonly T[], value: unknown) => options.find((option) => option === value);
   const sendKey = pick(SEND_KEYS, raw.sendKey), threadSize = pick(THREAD_SIZES, raw.threadSize), threadWidth = pick(THREAD_WIDTHS, raw.threadWidth);
+  const banner = pick(BANNERS, raw.banner), bannerPlace = pick(BANNER_PLACES, raw.bannerPlace);
   const gitModel = pick(GIT_MODELS, raw.gitModel), days = pick<number>(CLEAN_WORKTREES_DAYS, raw.cleanWorktreesDays);
   if (sendKey) found.sendKey = sendKey;
   if (threadSize) found.threadSize = threadSize;
   if (threadWidth) found.threadWidth = threadWidth;
+  if (banner) found.banner = banner;
+  if (bannerPlace) found.bannerPlace = bannerPlace;
   if (gitModel) found.gitModel = gitModel;
   if (days !== undefined) found.cleanWorktreesDays = days;
   if (typeof raw.branchPrefix === 'string' && isBranchPrefix(raw.branchPrefix)) found.branchPrefix = raw.branchPrefix;

@@ -57,7 +57,7 @@ pub fn parse_device_permissions(raw: &Value) -> Option<DevicePermissions> {
 
 /// Settings no device changes, a full one included: its own permissions, the lines that launch a program (the added
 /// agents', the projects' scripts), the folder sessions may then work in, and the Mac's password.
-pub const MASTER_ONLY_PREFERENCES: [&str; 5] = ["devicePermissions", "agents", "projectScripts", "worktreesFolder", "lidAwake"];
+pub const MASTER_ONLY_PREFERENCES: [&str; 6] = ["devicePermissions", "agents", "projectScripts", "worktreesFolder", "lidAwake", "cachesFreed"];
 
 /// The device's name as typed: control characters out, spaces folded, bounded; none when nothing is left.
 pub fn device_name(raw: &Value) -> Option<String> {

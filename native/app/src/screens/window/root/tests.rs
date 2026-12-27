@@ -602,3 +602,49 @@ fn the_dashboards_left_open_are_there_at_the_next_start() {
     bench.hears(&hello(json!({})));
     assert_eq!((bench.rt.state.state.desk.ui().view, bench.opened()), (View::Dashboards, Some("b")));
 }
+
+/// What can be pressed, and is in sight, but shows no hand.
+fn without_a_hand(bench: &mut Bench, place: &str) -> Vec<String> {
+    const PRESSED: [&str; 11] = ["button", "link", "tab", "option", "switch", "checkbox", "radio", "combobox", "menuitem", "menuitemradio", "menuitemcheckbox"];
+    let mut bare = vec![];
+    let elements = bench.rt.elements();
+    let clips: Vec<_> = elements.iter().filter(|one| one.clips).collect();
+    for one in &elements {
+        let (x, y) = (one.rect[0] + one.rect[2] / 2.0, one.rect[1] + one.rect[3] / 2.0);
+        let holds = |[left, top, w, h]: [f32; 4]| (left..left + w).contains(&x) && (top..top + h).contains(&y);
+        let scrolled_away = clips.iter().any(|clip| one.path.starts_with(&format!("{}/", clip.path)) && !holds(clip.rect));
+        let seen = one.opacity > 0.0 && holds(one.rect) && holds([0.0, 0.0, 1440.0, 700.0]) && !scrolled_away;
+        if !seen || one.exiting || one.disabled || one.inert || !PRESSED.contains(&one.role) {
+            continue;
+        }
+        bench.rt.pointer_move(x, y);
+        bench.rt.frame(0.0);
+        if bench.rt.cursor() != rune::Cursor::Pointer {
+            bare.push(format!("{place}: {} {} ({:?})", one.role, one.path, bench.rt.cursor()));
+        }
+    }
+    bare
+}
+
+#[test]
+fn what_is_pressed_shows_a_hand() {
+    let mut bare = vec![];
+    let mut look = |place: &str, open: &dyn Fn(&mut snowkite_core::state::desk::Click)| {
+        let mut bench = Bench::started(1440.0);
+        bench.act(open);
+        bare.extend(without_a_hand(&mut bench, place));
+    };
+    look("sessions", &|_| {});
+    look("new session", &|desk| desk.open_new_session(None));
+    look("pipelines", &|desk| desk.open_teams(true, None));
+    look("automations", &|desk| desk.open_automata(true, None, None, false));
+    look("dashboard", &|desk| desk.open_board(true));
+    look("tools", &|desk| desk.open_addons(Some(AddonsPage::Tools)));
+    look("mods", &|desk| desk.open_addons(Some(AddonsPage::Mods)));
+    look("search", &|desk| desk.open_palette(None));
+    look("recap", &|desk| desk.open_recap(true));
+    for section in SettingsSection::ALL {
+        look(&format!("settings {section:?}"), &|desk| desk.open_settings(true, Some(section), None));
+    }
+    assert!(bare.is_empty(), "{}", bare.join("\n"));
+}

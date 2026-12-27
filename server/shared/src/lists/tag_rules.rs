@@ -111,6 +111,19 @@ pub fn parse_tag_rules(raw: &Value) -> Option<TagRules> {
     Some(TagRules { rules, status: (!rows.is_empty()).then(|| StatusGroup { on: group["on"].as_bool() != Some(false), repos, rows }) })
 }
 
+/// The rules once tags or sections are renamed: `renamed` gives the new name of one, None when it keeps its own.
+pub fn renamed_rules(rules: &TagRules, sections: bool, renamed: &dyn Fn(&str) -> Option<String>) -> TagRules {
+    let mut next = rules.clone();
+    let rows = next.status.iter_mut().flat_map(|group| &mut group.rows);
+    let actions = next.rules.iter_mut().chain(rows).flat_map(|rule| &mut rule.actions);
+    for action in actions.filter(|action| (action.kind == RuleActionKind::Section) == sections) {
+        if let Some(name) = renamed(&action.value) {
+            action.value = name;
+        }
+    }
+    next
+}
+
 pub fn status_rows(with_sections: bool) -> Vec<TagRule> {
     let row = |state: RulePrState, target: RulePrTarget, name: &str| {
         let mut actions = vec![RuleAction { kind: RuleActionKind::Add, value: name.to_owned() }];
@@ -303,6 +316,23 @@ mod tests {
     use super::*;
 
     const HOME: &str = "/Users/me";
+
+    /// follow a tag or a section that is renamed, each on its own, in the PR status rows too
+    #[test]
+    fn follow_a_tag_or_a_section_renamed() {
+        let rule = |id: &str, tag: &str, section: &str| {
+            json!({ "id": id, "on": true, "when": [{ "kind": "run", "state": "idle" }],
+                "actions": [{ "kind": "add", "value": tag }, { "kind": "remove", "value": tag }, { "kind": "section", "value": section }] })
+        };
+        let rules = |tag: &str, section: &str| {
+            let raw = json!({ "rules": [rule("a", tag, section)], "status": { "on": true, "repos": [], "rows": [rule("b", tag, section)] } });
+            parse_tag_rules(&raw).expect("rules")
+        };
+        let to_new = |name: &str| (fold_tag(name) == "old").then(|| "New".to_owned());
+        assert_eq!(renamed_rules(&rules("Old", "Old"), true, &to_new), rules("Old", "New"));
+        assert_eq!(renamed_rules(&rules("Old", "Old"), false, &to_new), rules("New", "Old"));
+        assert_eq!(renamed_rules(&rules("Other", "Other"), true, &to_new), rules("Other", "Other"));
+    }
 
     fn acme() -> CodeRepo {
         CodeRepo { root: format!("{HOME}/work/acme-api"), main: format!("{HOME}/work/acme-api"), branch: Some("PROJ-1371-export".into()) }

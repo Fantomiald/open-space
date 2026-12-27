@@ -581,7 +581,7 @@ mod web {
             #[cfg(target_os = "macos")]
             let builder = {
                 use wry::WebViewBuilderExtDarwin;
-                let builder = builder.with_on_web_content_process_terminate_handler(move || say(Heard::Stopped));
+                let builder = builder.with_transparent(true).with_on_web_content_process_terminate_handler(move || say(Heard::Stopped));
                 if kept { builder.with_data_store_identifier(STORE) } else { builder }
             };
             let view = builder.build_as_child(slot)?;

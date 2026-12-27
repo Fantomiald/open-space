@@ -169,7 +169,14 @@ impl Switch {
     pub fn build(self, theme: &Theme) -> El {
         let c = &theme.colors;
         let (track, thumb) = if self.on { (c.accent, c.accent_text) } else { (c.tint_3, c.knob_off) };
-        let thumb = el().absolute(2.0, 2.0).offset(if self.on { 10.0 } else { 0.0 }, 0.0).size(12.0, 12.0).radius(6.0).fill(thumb).offset_motion(sizes::ease(sizes::DURATION));
+        let thumb = el()
+            .absolute(2.0, 2.0)
+            .offset(if self.on { 10.0 } else { 0.0 }, 0.0)
+            .size(12.0, 12.0)
+            .radius(6.0)
+            .fill(thumb)
+            .offset_motion(sizes::ease(sizes::DURATION))
+            .animated_changes();
         let mut body = el().size(26.0, 16.0).radius(sizes::RADIUS_MD).fill(track).child(thumb);
         body = if self.disabled { body.opacity(0.4) } else { body.cursor(Cursor::Pointer) };
         let mut control = headless::Switch::new(self.on, ring(body, theme).key(self.key)).label(self.name).disabled(self.disabled);

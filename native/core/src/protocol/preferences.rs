@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use super::{AccountsBrowser, AddedAgent, Dashboard, DevicePermissions, Effort, MergeMethod, ModSort, PermissionMode, TerminalKind, TerminalMode};
 
 pub use shared::types::{
-    CacheCostStyle, CacheTtlChoice, GitModel, GitStyle, InboundPolicy, Language, PushDetail, RuleActionKind, RulePrState, RulePrTarget, RuleRunState, RuleTextField, SendKey,
-    SessionLayout, TagFallback, ThreadFont, ThreadSize, ThreadWidth, TimeFormat, WindowStyle, WorkflowSize,
+    Banner, BannerPlace, CacheCostStyle, CacheTtlChoice, GitModel, GitStyle, InboundPolicy, Language, PushDetail, RuleActionKind, RulePrState, RulePrTarget, RuleRunState,
+    RuleTextField, SendKey, SessionLayout, TagFallback, ThreadFont, ThreadSize, ThreadWidth, TimeFormat, WindowStyle, WorkflowSize,
 };
 words!(Isolate { Busy = "busy", Always = "always", Never = "never" });
 words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Snippet = "snippet", Session = "session" });
@@ -273,6 +273,8 @@ partial!(Preferences {
     tool_logos: BTreeMap<String, String>,
     /// the accounts and agents that never take over, nor are offered at a limit
     relays_off: Vec<String>,
+    /// what the last cleaning of the caches freed, in bytes
+    caches_freed: f64,
     // the settings of the app (shared/app-preferences.ts), read through rules::app_preferences
     notify_asks: bool,
     notify_done: bool,
@@ -284,11 +286,14 @@ partial!(Preferences {
     send_key: SendKey,
     thread_size: ThreadSize,
     thread_width: ThreadWidth,
+    banner: Banner,
+    banner_place: BannerPlace,
     git_model: GitModel,
     git_draft: bool,
     branch_prefix: String,
     worktrees_folder: String,
     clean_worktrees_days: u64,
+    clean_caches: bool,
     project_scripts: BTreeMap<String, ProjectScripts>,
     snippets: Vec<Snippet>,
 });

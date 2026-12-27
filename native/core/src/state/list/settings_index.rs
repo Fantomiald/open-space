@@ -148,6 +148,7 @@ static ROWS: &[Row] = rows! {
     restore_tabs "restoreTabs" Office Set("restoreTabs"), hinted;
     reduce_motion "reduceMotion" Office Set("reduceMotion"), hinted;
     aquarium "aquarium" Office Set("aquarium"), hinted;
+    banner_place "bannerPlace" Office Set("bannerPlace"), hinted;
     model "model" Sessions Set("model"), hinted;
     effort "effort" Sessions Set("effort"), hinted;
     permissions "permissions" Sessions Set("permissionMode"), hinted;
@@ -172,6 +173,7 @@ static ROWS: &[Row] = rows! {
     worktrees_folder "worktreesFolder" Worktrees Set("worktreesFolder"), hinted;
     project_scripts "projectScripts" Worktrees Set("projectScripts"), hinted;
     clean_worktrees_days "cleanWorktreesDays" Worktrees Set("cleanWorktreesDays"), hinted;
+    clean_caches "cleanCaches" Worktrees Set("cleanCaches"), hinted;
     git_suggest "gitSuggest" Git Set("gitSuggest"), hinted;
     git_model "gitModel" Git Set("gitModel"), hinted;
     git_style "gitStyle" Git Set("gitStyle");

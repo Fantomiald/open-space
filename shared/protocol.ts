@@ -933,6 +933,8 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   providerFallbackOrder: Relay[];
   /** the accounts and agents that never take over, nor are offered at a limit; absent: none */
   relaysOff?: Relay[];
+  /** what the last cleaning of the caches freed, in bytes, written by the server alone; absent: nothing yet */
+  cachesFreed?: number;
   /** the agent that draws the pictures Claude is asked for (the generate_image tool), or 'auto': the first that draws in providerFallbackOrder */
   imageAgent: ImageAgentChoice;
   /** with a chosen imageAgent: when it makes no picture, the next agent that draws tries (always so in automatic) */

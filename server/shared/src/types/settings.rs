@@ -475,6 +475,8 @@ pub type ToolLogos = Record<String>;
 words! { enum SendKey { Enter = "enter", Mod = "mod" } }
 words! { enum ThreadSize { Small = "small", Medium = "medium", Large = "large", Larger = "larger" } }
 words! { enum ThreadWidth { Narrow = "narrow", Medium = "medium", Full = "full" } }
+words! { enum Banner { Aquarium = "aquarium", Train = "train", Kite = "kite" } }
+words! { enum BannerPlace { Bottom = "bottom", Top = "top" } }
 words! { enum GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" } }
 
 /// The user's commands for a repository: one as its worktree is made, one before it goes.
@@ -594,11 +596,14 @@ preferences! {
         send_key: SendKey,
         thread_size: ThreadSize,
         thread_width: ThreadWidth,
+        banner: Banner,
+        banner_place: BannerPlace,
         git_model: GitModel,
         git_draft: bool,
         branch_prefix: String,
         worktrees_folder: String,
         clean_worktrees_days: Num,
+        clean_caches: bool,
         // by the path of each repository's main checkout
         project_scripts: Record<ProjectScripts>,
         snippets: Vec<Snippet>,
@@ -642,5 +647,7 @@ preferences! {
         tool_uses: ToolUses,
         tool_logos: ToolLogos,
         relays_off: Vec<Relay>,
+        // bytes, written by the server alone
+        caches_freed: Num,
     }
 }

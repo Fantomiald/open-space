@@ -187,6 +187,7 @@ places! {
     palette: screens::palette::Palette,
     onboarding: screens::onboarding::Onboarding,
     aquarium: screens::decoration::aquarium::Aquarium,
+    banner: screens::decoration::banner::Banner,
     ground: screens::decoration::ground::Ground,
     main_window: desktop::window::MainWindow,
     background: desktop::background::Background,
@@ -445,7 +446,7 @@ fn drawn(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, app: &Snowkite, cx: &mut 
     theme::dress(app, cx);
     let body = view(app, cx);
     // a paste with no text field focused is heard by the root only
-    let mut window = col().w_full().h_full().fill(app.look.theme.colors.floor).on_paste(pasted).on_drop_hover_within(files_over).child(body);
+    let mut window = col().w_full().h_full().instant_changes().fill(app.look.theme.colors.floor).on_paste(pasted).on_drop_hover_within(files_over).child(body);
     for place in PLACES {
         if let Some(over) = (place.overlay)(app, cx) {
             window = window.child(over);

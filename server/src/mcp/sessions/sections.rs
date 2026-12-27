@@ -14,7 +14,7 @@ use super::{find_section, known, no_such_section};
 use crate::base::json::as_boolean;
 use crate::base::text::{slice, trim};
 use crate::i18n::st;
-use crate::mcp::server::{ToolCall, ToolResult, failure, json_text, text};
+use crate::mcp::server::{ToolCall, ToolResult, failure, json_text, name_on_screen, text};
 
 /// What a section is told of a session.
 fn listed(session: &SessionInfo) -> Listed<'_> {
@@ -183,7 +183,7 @@ pub(super) async fn list(call: ToolCall<'_>) -> ToolResult {
             continue;
         }
         entries.push(known(json!({
-            "id": session.id, "kind": "session", "name": session.name, "state": session.state,
+            "id": session.id, "kind": "session", "name": name_on_screen(session), "state": session.state,
             "tags": session.tags.as_ref().filter(|tags| !tags.is_empty()),
             "branch": session.worktree.as_ref().map(|worktree| &worktree.branch),
         })));

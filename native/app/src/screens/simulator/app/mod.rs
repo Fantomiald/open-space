@@ -328,7 +328,7 @@ fn progress(app: &Snowkite, session: &str, launched: &Launched, width: f32, cx: 
     // the whole of it slides in, so that it goes on evenly from one second to the next
     let hidden = if width == f32::MAX { 0.0 } else { width * (share - 1.0) };
     let done = el().w_full().h(2.0).fill(c.working).children(light).offset(hidden, 0.0);
-    let done = if reduced { done } else { done.offset_motion(Curve::tween(1.0, Easing::LINEAR)) };
+    let done = if reduced { done } else { done.offset_motion(Curve::tween(1.0, Easing::LINEAR)).animated_changes() };
     let line = el().key(format!("simulator-app-progress-{session}")).h(2.0).clip_x().fill(c.tint_2).child(done);
     along(line.role("progressbar").label(t().session.simulator.app.progress).range_value(f64::from((share * 100.0).round()), 0.0, 100.0))
 }

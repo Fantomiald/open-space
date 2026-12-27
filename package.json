@@ -1,6 +1,6 @@
 {
   "name": "open-space",
-  "version": "3.0.0",
+  "version": "3.0.2",
   "private": true,
   "description": "The ADE to run a whole team of coding agents: sessions, pipelines, automations and dashboards in one app.",
   "author": "Fantomiald",
@@ -36,6 +36,7 @@
     "speed": "node scripts/bench/speed/compare.ts",
     "app:build": "node scripts/clean-app.mjs && vite build --outDir out/dist --emptyOutDir --logLevel warn && node scripts/server.ts app",
     "app:dev": "node scripts/package-native.ts dev",
+    "app:try": "vite build --logLevel warn && node native/tools/serve.ts --window",
     "app": "node scripts/package-native.ts app",
     "app:release": "node scripts/package-native.ts release",
     "app:publish": "node scripts/package-native.ts publish",

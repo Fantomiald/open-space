@@ -294,17 +294,13 @@ mod tests {
     #[test]
     fn the_opening_plays_the_notes_of_the_page_and_fades_out() {
         let samples = opening(None);
-        // closed by the page 6.3 s in, with a fade of 1.6 s
-        assert!((seconds(&samples, 2) - 7.9).abs() < 0.001);
+        assert!((seconds(&samples, 2) - 6.8).abs() < 0.001);
         assert!(peak(&samples) > 0.05 && peak(&samples) < 1.0);
-        // the thud of the mark, falling from 97.9 Hz, at 1.48 s
-        assert!(level(&samples, 2, 1.5, 1.6, 85.0) > 4.0 * level(&samples, 2, 1.3, 1.4, 85.0));
-        // the chord, from 2.35 s: its root and its fifth
+        assert!(level(&samples, 2, 1.52, 1.62, 85.0) > 4.0 * level(&samples, 2, 1.32, 1.42, 85.0));
         for hz in [146.83, 220.245] {
             assert!(level(&samples, 2, 3.0, 4.0, hz) > 4.0 * level(&samples, 2, 3.0, 4.0, hz * 1.19));
         }
-        // the tagline, from 3.25 s
-        assert!(level(&samples, 2, 3.27, 3.47, 880.98) > 0.001);
+        assert!(level(&samples, 2, 2.82, 3.02, 880.98) > 0.001);
         assert!(peak(&samples[samples.len() - 200..]) < 0.001);
     }
 

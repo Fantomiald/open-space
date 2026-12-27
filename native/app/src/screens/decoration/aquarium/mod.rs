@@ -101,6 +101,11 @@ impl Tank {
     }
 }
 
+pub fn thumb(width: i32) -> (Pixels, f32, f32) {
+    let tank = Tank::new(width, false, daylight(13.0, false));
+    (tank.pixels.clone(), width as f32 * PIXEL, ROWS as f32 * PIXEL)
+}
+
 fn light_at(unix_ms: i64, light_style: bool) -> Daylight {
     daylight(hour_of(LocalTime::at(unix_ms)), light_style)
 }
@@ -144,11 +149,10 @@ impl Place for Aquarium {
             }
         });
         // seen by `poll` as someone doing something, as a key, a click, the wheel and what lights up under the pointer are
-        let strip = strip.on_pointer_move_local(|_: &mut Snowkite, _: PointerEvent, tx: &mut Tx| {
+        strip.on_pointer_move_local(|_: &mut Snowkite, _: PointerEvent, tx: &mut Tx| {
             tx.live_only();
             tx.request_poll();
-        });
-        el().w_full().px(sizes::GAP).pb(sizes::GAP).child(strip)
+        })
     }
 
     fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {

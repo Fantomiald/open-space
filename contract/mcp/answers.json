@@ -202,8 +202,21 @@
   "tag_session: refused": [
    "Your session has no such tag. Its tags: draft."
   ],
-  "tag_session: refused, a session it did not start": [
-   "A session only changes those it started itself with create_session."
+  "tag_session: good, a session it did not start": [
+   {
+    "indented": {
+     "tags": [
+      "draft"
+     ]
+    }
+   }
+  ],
+  "tag_session: good, taken off a session it did not start": [
+   {
+    "indented": {
+     "tags": []
+    }
+   }
   ],
   "rename_tag: good": [
    {
@@ -231,7 +244,7 @@
    "resting"
   ],
   "rest_session: refused": [
-   "A session only puts to sleep those it started itself with create_session."
+   "A session does not put itself to sleep, and one that runs without the user only those it started with create_session."
   ],
   "keep_signed_in: good": [
    "Done: the shared browser keeps the sign-ins to example.com and its subdomains."
@@ -247,6 +260,9 @@
   ],
   "switch_browser: good, to Chrome when none is named": [
    "Done. End your turn now, without doing anything else: Snowkite relaunches your session with that browser and sends you a message to go on."
+  ],
+  "rest_session: good, a session it did not start": [
+   "resting"
   ]
  },
  "settings": {
@@ -317,6 +333,10 @@
       {
        "kind": "add",
        "value": "project"
+      },
+      {
+       "kind": "section",
+       "value": "Soon"
       }
      ]
     }
@@ -452,6 +472,10 @@
         {
          "kind": "add",
          "value": "project"
+        },
+        {
+         "kind": "section",
+         "value": "Soon"
         }
        ]
       }
@@ -560,6 +584,157 @@
     }
    }
   ],
+  "manage_section: good, one a rule files in": [
+   {
+    "indented": {
+     "sections": [
+      "Much later"
+     ]
+    }
+   }
+  ],
+  "rename_tag: good, one a rule adds": [
+   {
+    "indented": {
+     "renamed": {
+      "from": "project",
+      "to": "plan"
+     }
+    }
+   }
+  ],
+  "list_tag_rules: good, once its tag and its section are renamed": [
+   {
+    "indented": {
+     "rules": [
+      {
+       "id": "<rule>",
+       "on": true,
+       "when": [
+        {
+         "kind": "text",
+         "text": "PROJ-",
+         "fields": [
+          "title"
+         ]
+        }
+       ],
+       "actions": [
+        {
+         "kind": "add",
+         "value": "plan"
+        },
+        {
+         "kind": "section",
+         "value": "Much later"
+        }
+       ]
+      }
+     ],
+     "status": {
+      "on": true,
+      "repos": [],
+      "rows": [
+       {
+        "id": "<status 0>",
+        "on": true,
+        "when": [
+         {
+          "kind": "pr",
+          "state": "open",
+          "target": "main"
+         }
+        ],
+        "actions": [
+         {
+          "kind": "add",
+          "value": "To MEP"
+         },
+         {
+          "kind": "section",
+          "value": "To MEP"
+         }
+        ]
+       },
+       {
+        "id": "<status 1>",
+        "on": true,
+        "when": [
+         {
+          "kind": "pr",
+          "state": "open",
+          "target": "staging"
+         }
+        ],
+        "actions": [
+         {
+          "kind": "add",
+          "value": "To staging"
+         },
+         {
+          "kind": "section",
+          "value": "To staging"
+         }
+        ]
+       },
+       {
+        "id": "<status 2>",
+        "on": true,
+        "when": [
+         {
+          "kind": "pr",
+          "state": "merged",
+          "target": "any"
+         }
+        ],
+        "actions": [
+         {
+          "kind": "add",
+          "value": "Done"
+         },
+         {
+          "kind": "section",
+          "value": "Done"
+         }
+        ]
+       },
+       {
+        "id": "<status 3>",
+        "on": true,
+        "when": [
+         {
+          "kind": "pr",
+          "state": "none",
+          "target": "any"
+         }
+        ],
+        "actions": [
+         {
+          "kind": "add",
+          "value": "In progress"
+         },
+         {
+          "kind": "section",
+          "value": "In progress"
+         }
+        ]
+       }
+      ]
+     },
+     "repos": [],
+     "tags": [
+      "plan",
+      "To MEP",
+      "To staging",
+      "Done",
+      "In progress"
+     ],
+     "sections": [
+      "Much later"
+     ]
+    }
+   }
+  ],
   "list_tag_rules: refused": [
    "Unknown tool: list_tag_rules"
   ],
@@ -584,7 +759,7 @@
      "gitMerge": "",
      "savedTags": [
       {
-       "name": "project",
+       "name": "plan",
        "hint": ""
       },
       {
@@ -735,10 +910,13 @@
      "sendKey": "enter",
      "threadSize": "medium",
      "threadWidth": "full",
+     "banner": "aquarium",
+     "bannerPlace": "bottom",
      "gitModel": "haiku",
      "gitDraft": false,
      "branchPrefix": "os/",
-     "cleanWorktreesDays": 0,
+     "cleanWorktreesDays": 7,
+     "cleanCaches": true,
      "places": {
       "max": 20,
       "forRuns": 18,
@@ -1830,8 +2008,11 @@
     ]
    }
   ],
+  "session_messages: good, a session it did not start": [
+   []
+  ],
   "session_messages: refused": [
-   "A session only reads and copies its own conversation and those of the sessions it started with create_session."
+   "No session nobody."
   ],
   "rewind_session: refused, nothing kept": [
    "Claude Code did not keep this message: there is no going back to it."
