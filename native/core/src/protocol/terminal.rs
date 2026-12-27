@@ -2,11 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-words!(TerminalKind { Cmd = "cmd", Powershell = "powershell", GitBash = "git-bash" });
-words!(TerminalMode { External = "external", Internal = "internal" });
-words!(EditorKind { Vscode = "vscode", Cursor = "cursor", Zed = "zed" });
-words!(OpenTarget { Folder = "folder", Vscode = "vscode", Cursor = "cursor", Zed = "zed" });
-words!(ShellFamily { Cmd = "cmd", Powershell = "powershell", Posix = "posix" });
+pub use shared::types::{EditorKind, OpenTarget, ShellFamily, TerminalKind, TerminalMode};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

@@ -6,9 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Secret, is_false};
 
-words!(DeviceKind { Mobile = "mobile", Computer = "computer" });
-words!(DeviceVia { Tailscale = "tailscale" });
-words!(AccessWait { NoTailscale = "noTailscale", SignedOut = "signedOut", HttpsOff = "httpsOff", Taken = "taken", Failed = "failed", Starting = "starting" });
+pub use shared::types::{AccessWait, DeviceKind, DeviceVia};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

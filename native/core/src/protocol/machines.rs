@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{BrowserState, ClaudeInfo, DeviceScope, ModelChoice, Preferences, Quota, Secret, Session, SlashCommand, WorkerDetails, WorkerSignIn};
 
-words!(MachineState { Connecting = "connecting", Online = "online", Offline = "offline", Older = "older", Newer = "newer", Revoked = "revoked" });
+pub use shared::types::MachineState;
 
 /// A machine, with the last sessions known of it when `hello` tells it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

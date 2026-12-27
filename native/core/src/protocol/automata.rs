@@ -4,8 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-words!(RunStatus { Running = "running", Done = "done", Failed = "failed", Interrupted = "interrupted" });
-words!(AutomataFolder { Off = "off", Missing = "missing", Ok = "ok" });
+pub use shared::types::{AutomataFolder, RunStatus};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

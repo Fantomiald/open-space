@@ -7,14 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{LoginStep, Secret};
 
-words!(
-    /// What `claude mcp get` says of a server on one account.
-    ToolStatus { Checking = "checking", Connected = "connected", SignedOut = "signedOut", Failed = "failed" }
-);
-words!(ToolProblem { TimedOut = "timedOut", Refused = "refused", NoSignIn = "noSignIn", NoTerminal = "noTerminal" });
+/// What `claude mcp get` says of a server on one account.
+pub use shared::types::ToolStatus;
+pub use shared::types::{ConnectionDo, ConnectionProblem, ToolProblem};
 words!(ToolKind { Remote = "remote", Local = "local" });
-words!(ConnectionProblem { TimedOut = "timedOut", Refused = "refused", Elsewhere = "elsewhere", UnknownApp = "unknownApp", KeyNeeded = "keyNeeded", Unreachable = "unreachable" });
-words!(ConnectionDo { Login = "login", Cancel = "cancel", Remove = "remove" });
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

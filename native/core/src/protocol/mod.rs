@@ -2,6 +2,8 @@
 //! Read loosely: a field not known here is left out, a word or a kind not known is kept apart (`Other`), and a field
 //! that is not there takes its default. Written as the page writes: what is not set is left out, a null the page says
 //! is a null. What holds a key, or words that may hold one, is a [`Secret`], which prints nothing.
+//! A list of words the server writes the same is the server's own (`shared::types`), taken by `pub use`; `words!` here is
+//! for the others. Messages stay written on each side: the two read them differently.
 
 use std::fmt;
 use std::ops::{Deref, DerefMut};

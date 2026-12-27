@@ -4,8 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Effort, Secret, WorkerCli};
 
-words!(WorkerSignIn { Ready = "ready", SignedOut = "signedOut" });
-words!(LimitDirection { Away = "away", Back = "back" });
+pub use shared::types::{LimitDirection, WorkerSignIn};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

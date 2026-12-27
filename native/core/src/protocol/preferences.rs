@@ -7,44 +7,14 @@ use serde::{Deserialize, Serialize};
 
 use super::{AccountsBrowser, AddedAgent, Dashboard, DevicePermissions, Effort, MergeMethod, ModSort, PermissionMode, TerminalKind, TerminalMode};
 
-words!(Language { Fr = "fr", En = "en" });
-words!(TimeFormat { Auto = "auto", H24 = "24h", H12 = "12h" });
-words!(ThreadFont { Ui = "ui", System = "system", Inter = "inter", Jakarta = "jakarta", Mono = "mono" });
-words!(WindowStyle {
-    Classic = "classic",
-    Light = "light",
-    Terminal = "terminal",
-    Catppuccin = "catppuccin",
-    Dracula = "dracula",
-    Tokyonight = "tokyonight",
-    Nord = "nord",
-    Gruvbox = "gruvbox",
-    Rosepine = "rosepine",
-    Nightowl = "nightowl",
-    Onedark = "onedark",
-    Github = "github",
-    Monokai = "monokai",
-    Hacker = "hacker",
-    Custom = "custom",
-});
+pub use shared::types::{
+    CacheCostStyle, CacheTtlChoice, GitModel, GitStyle, InboundPolicy, Language, PushDetail, RuleActionKind, RulePrState, RulePrTarget, RuleRunState, RuleTextField, SendKey,
+    SessionLayout, TagFallback, ThreadFont, ThreadSize, ThreadWidth, TimeFormat, WindowStyle, WorkflowSize,
+};
 words!(Isolate { Busy = "busy", Always = "always", Never = "never" });
-words!(TagFallback { Suggest = "suggest", None = "none" });
-words!(PushDetail { Discreet = "discreet", Name = "name", Full = "full" });
-words!(CacheTtlChoice { Auto = "auto", FiveMinutes = "5m", OneHour = "1h" });
-words!(CacheCostStyle { Usd = "usd", Times = "times" });
 words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Snippet = "snippet", Session = "session" });
-words!(SendKey { Enter = "enter", Mod = "mod" });
-words!(ThreadSize { Small = "small", Medium = "medium", Large = "large", Larger = "larger" });
-words!(ThreadWidth { Narrow = "narrow", Medium = "medium", Full = "full" });
-words!(GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" });
-words!(WorkflowSize { Small = "small", Medium = "medium", Large = "large", Unrestricted = "unrestricted" });
-words!(InboundPolicy { Accept = "accept", Hold = "hold", Refuse = "refuse" });
-words!(GitStyle { Repo = "repo", Conventional = "conventional", Short = "short" });
-words!(SessionLayout { Windows = "windows", Tabs = "tabs" });
-words!(
-    /// The pages of the rail that can be hidden.
-    RailPage { Pipelines = "pipelines", Automata = "automata", Tools = "tools", Mods = "mods", Dashboards = "dashboards" }
-);
+/// The pages of the rail that can be hidden.
+pub use shared::types::RailPage;
 
 /// The six colours of a style of one's own, and some more.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -134,12 +104,6 @@ pub struct ListSections {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<Vec<String>>,
 }
-
-words!(RulePrState { Open = "open", Draft = "draft", Approved = "approved", Changes = "changes", Merged = "merged", Closed = "closed", None = "none" });
-words!(RulePrTarget { Any = "any", Main = "main", Staging = "staging" });
-words!(RuleRunState { Working = "working", Waiting = "waiting", Idle = "idle" });
-words!(RuleTextField { Title = "title", Branch = "branch", Message = "message" });
-words!(RuleActionKind { Add = "add", Remove = "remove", Section = "section" });
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]

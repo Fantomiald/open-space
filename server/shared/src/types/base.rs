@@ -24,6 +24,12 @@ macro_rules! words {
                 }
             }
         }
+        /// The empty word: a field a client was not told.
+        impl Default for $name {
+            fn default() -> Self {
+                Self::Other(String::new())
+            }
+        }
         impl From<&str> for $name {
             fn from(word: &str) -> Self {
                 match word {

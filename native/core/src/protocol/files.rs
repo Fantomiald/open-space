@@ -12,7 +12,7 @@ pub struct UploadedFile {
     pub size: u64,
 }
 
-words!(ImageType { Png = "image/png", Jpeg = "image/jpeg", Gif = "image/gif", Webp = "image/webp" });
+pub use shared::types::{FileOutcome, FileStatus, ImageType, Unreadable};
 
 /// A picture sent with a message, in base64.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -21,8 +21,6 @@ pub struct ImageUpload {
     pub media_type: ImageType,
     pub data: String,
 }
-
-words!(FileStatus { Modified = "modified", Added = "added", Deleted = "deleted", Outside = "outside" });
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -84,10 +82,8 @@ pub struct TestCount {
     pub failed: u64,
 }
 
-words!(
-    /// Read from the session's own commands, never from what the agent says.
-    CheckStatus { Passed = "passed", Failed = "failed", Stale = "stale", Unseen = "unseen" }
-);
+/// Read from the session's own commands, never from what the agent says.
+pub use shared::types::CheckStatus;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -137,9 +133,6 @@ pub struct FileEntry {
     pub name: String,
     pub folder: bool,
 }
-
-words!(Unreadable { Binary = "binary", TooBig = "tooBig", Missing = "missing" });
-words!(FileOutcome { Read = "read", Saved = "saved", Conflict = "conflict" });
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

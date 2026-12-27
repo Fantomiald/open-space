@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-words!(CacheTtl { FiveMinutes = "5m", OneHour = "1h" });
+pub use shared::types::{CacheTtl, ContextKind, InspectView, McpAction, McpState};
 words!(CacheRebuild { Idle = "idle", Compact = "compact", Model = "model", Prefix = "prefix" });
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -137,12 +137,8 @@ pub struct CostReport {
     pub agents: Option<Vec<AgentBucket>>,
 }
 
-words!(McpState { Connected = "connected", Pending = "pending", Failed = "failed", NeedsAuth = "needs-auth", Disabled = "disabled" });
 words!(McpSource { User = "user", Project = "project", Local = "local", Plugin = "plugin", Claudeai = "claudeai", Elsewhere = "other" });
-words!(McpAction { Reconnect = "reconnect", Enable = "enable", Disable = "disable", Authenticate = "authenticate" });
-words!(ContextKind { Used = "used", Deferred = "deferred", Buffer = "buffer", Free = "free" });
 words!(LimitKind { Session = "session", Weekly = "weekly", WeeklyModel = "weeklyModel", Another = "other" });
-words!(InspectView { Mcp = "mcp", Context = "context", Usage = "usage" });
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

@@ -6,14 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{Secret, is_false};
 
-words!(PasteScope { Session = "session", Project = "project", All = "all" });
-words!(OfferScope { Project = "project", All = "all", Account = "account" });
+pub use shared::types::{KeysStorage, OfferScope, PasteScope};
 words!(KeyScope { Project = "project", All = "all", Trigger = "trigger", Mod = "mod", Account = "account", Tool = "tool" });
-words!(
-    /// Why a linked key cannot be given.
-    KeyLinkProblem { Gone = "gone", Unreadable = "unreadable", OtherProject = "otherProject" }
-);
-words!(KeysStorage { Keychain = "keychain", Windows = "windows", Linux = "linux", Memory = "memory" });
+/// Why a linked key cannot be given.
+pub use shared::types::KeyLinkProblem;
 
 /// A key as typed in the box.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

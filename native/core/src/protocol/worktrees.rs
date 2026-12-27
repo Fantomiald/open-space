@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-words!(BranchAction { Merge = "merge", Pr = "pr", Discard = "discard", Refresh = "refresh", Dismiss = "dismiss" });
+pub use shared::types::{BranchAction, ChecksState, Forge, PullRequestState, ReviewState};
 words!(SwitchOff { Merge = "merge", Keep = "keep", Discard = "discard" });
 words!(MergeStep { Asked = "asked", Failed = "failed" });
 
@@ -120,11 +120,6 @@ pub struct GitPending {
     pub no_upstream: bool,
     pub branch: String,
 }
-
-words!(Forge { Github = "github", Gitea = "gitea" });
-words!(PullRequestState { Open = "open", Draft = "draft", Merged = "merged", Closed = "closed" });
-words!(ChecksState { None = "none", Pending = "pending", Success = "success", Failure = "failure" });
-words!(ReviewState { Approved = "approved", ChangesRequested = "changes_requested", Commented = "commented", None = "none" });
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
