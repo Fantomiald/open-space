@@ -1,5 +1,15 @@
 # Versions
 
+## 3.0.1
+
+- Correction: les mentions « @ » sont de nouveau proposées dans le champ de message. Elles disparaissaient après une réponse écrite dans la fiche d'une session.
+- Correction: une vidéo ou une image ouverte depuis la fiche d'une session passe devant elle, et se ferme normalement.
+- La fiche d'une session, au survol de la liste, est moins haute: son texte défile dedans. Elle s'ouvre aussi quand la souris est sur le titre.
+- Plus de fondu quand tu changes de page, qu'une fenêtre change de taille ou qu'un menu s'ouvre.
+- Mods sur Mac: leur page reprend la couleur de sa fenêtre, sans fond gris ni coins en double.
+- Le curseur est une main sur tout ce qui se clique.
+- Nouvelle ouverture: des points se rassemblent pour former le logo, en une seconde de moins.
+
 ## 3.0.0
 
 - Atrium s'appelle maintenant Snowkite, avec un nouveau logo. Tes sessions, tes réglages, tes automates et tes clés enregistrées te suivent.
