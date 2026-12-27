@@ -50,7 +50,7 @@ impl SessionManager {
         outdated.count()
     }
 
-    /// Tells the running sessions about Claude Code settings changed in Atrium; one that refuses keeps its own.
+    /// Tells the running sessions about Claude Code settings changed in Snowkite; one that refuses keeps its own.
     pub async fn apply_settings(&self, changes: &Json) {
         if changes.is_empty() {
             return;

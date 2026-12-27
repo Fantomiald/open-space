@@ -48,7 +48,7 @@ pub trait AcpDeps {
     /// How this agent is started on this computer; None when it is not installed.
     fn launch(&self, provider: &str) -> Option<AgentLaunch>;
     fn client(&self) -> ClientInfo;
-    /// Atrium's key files: a session on an agent is kept from these alone, whatever else its launch names.
+    /// Snowkite's key files: a session on an agent is kept from these alone, whatever else its launch names.
     fn key_files(&self) -> Option<Vec<String>> {
         None
     }
@@ -70,7 +70,7 @@ pub struct AgentSessionLaunch {
     /// which agent, its own conversation to go on with, and what keeps the next one
     pub acp: AcpLaunch,
     pub system_prompt: String,
-    /// Atrium's MCP server over HTTP
+    /// Snowkite's MCP server over HTTP
     pub open_space_url: Option<String>,
     /// what was chosen for the agent's own options (effort, speed…), by option id; the launch's effort and fast mode go to
     /// the options of those categories

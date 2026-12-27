@@ -1,27 +1,27 @@
-use atrium_core::net::link::{Link, News, Outbox};
-use atrium_core::protocol;
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{Link, News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::words::{self, t};
 
 use super::Pages;
 use super::web::stand_in::{Claude, claude};
 use crate::screens::shared::media::testing::Server;
 use crate::theme::sizes;
-use crate::{Atrium, Panel, frame};
+use crate::{Panel, Snowkite, frame};
 
 const A: &str = "https://claude.ai/artifact/aaaaaaaa1111";
 const B: &str = "https://claude.ai/artifact/bbbbbbbb2222";
 const ME: &str = "persist:claude-me_example_com";
 const WORK: &str = "persist:claude-work_example_com";
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     frame(|app, cx| Pages::of(app, "s", cx), app, cx)
 }
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
 }
 
 impl Bench {
@@ -35,12 +35,12 @@ impl Bench {
         words::follow(Some("en"));
         let (outbox, _, _sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Pages", (900.0, 700.0), view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Pages", (900.0, 700.0), view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = sizes::FONTS;
         spec.families = sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, news, link, None)).headless_runtime((900.0, 700.0), Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, news, link, None)).headless_runtime((900.0, 700.0), Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt };
@@ -287,7 +287,7 @@ fn a_page_that_never_says_is_shown_as_it_is() {
     let mut bench = Bench::on(Some(server.link()), &[json!({ "k": "artifact", "who": "chef", "title": "First", "url": A, "stored": "copy.html" })]);
     answers(ME, "loading", "", "");
     bench.wait(3.0);
-    assert!(bench.aside(ME) && bench.rt.find("pages-s-copy").is_some(), "Atrium's copy shows while it loads");
+    assert!(bench.aside(ME) && bench.rt.find("pages-s-copy").is_some(), "Snowkite's copy shows while it loads");
     bench.wait(9.0);
     assert!(bench.seen(ME) && bench.rt.find("pages-s-copy").is_none());
 }

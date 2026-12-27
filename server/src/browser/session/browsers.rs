@@ -37,7 +37,7 @@ pub const IDLE: Duration = Duration::from_secs(10 * 60);
 const MAX_PENDING_BYTES: usize = 2_000_000;
 /// The largest picture asked for, either side: a computer's screen, or a phone's at its scale, whatever the agent resized it to.
 const PICTURE_MAX: u32 = 1920;
-/// The address a tab Atrium opens for itself starts on (an `os-secret auth` sign-in): no view shows it, and its closing does
+/// The address a tab Snowkite opens for itself starts on (an `os-secret auth` sign-in): no view shows it, and its closing does
 /// not stop a session's browser left with blank tabs only. In the shared browser it has no owner, like any tab without one.
 pub const HELPER_TAB: &str = "about:blank#open-space-helper";
 
@@ -69,7 +69,7 @@ pub trait SharedHalf {
     fn release(&self, owner: &str) -> LocalBoxFuture<'static, ()>;
     /// Each minute: its Chrome goes once nobody has watched it nor been connected to it for [`IDLE`].
     fn close_idle(&self);
-    /// Atrium stops.
+    /// Snowkite stops.
     fn shutdown(&self) -> LocalBoxFuture<'static, ()>;
 }
 
@@ -102,7 +102,7 @@ impl Watcher {
 struct Shown {
     tabs: Vec<BrowserTab>,
     active: Option<String>,
-    /// Atrium's own CDP session on the shown tab, for its pictures and the user's input: the tab, the session
+    /// Snowkite's own CDP session on the shown tab, for its pictures and the user's input: the tab, the session
     attached: Option<(String, String)>,
     casting: bool,
     frame: Option<Frame>,
@@ -139,7 +139,7 @@ impl View {
         !self.shown.borrow().watchers.is_empty()
     }
 
-    /// Atrium's CDP session on the shown tab.
+    /// Snowkite's CDP session on the shown tab.
     pub fn session(&self) -> Option<String> {
         self.shown.borrow().attached.as_ref().map(|(_, session)| session.clone())
     }
@@ -186,8 +186,8 @@ impl View {
         }
     }
 
-    /// The shown tab laid out for the browser's format, as on that screen. Set on Atrium's own CDP session: it lasts while
-    /// Atrium follows the tab (a headless window's own size does not reach the page's layout reliably).
+    /// The shown tab laid out for the browser's format, as on that screen. Set on Snowkite's own CDP session: it lasts while
+    /// Snowkite follows the tab (a headless window's own size does not reach the page's layout reliably).
     async fn fit(&self) -> Result<(), String> {
         let Some(page) = self.session() else {
             return Ok(());
@@ -305,7 +305,7 @@ pub struct Browsers {
     user_agent: tokio::sync::OnceCell<Option<String>>,
     sweeping: RefCell<Option<JoinHandle<()>>>,
     watchers: Cell<u64>,
-    /// Atrium stops: nothing is launched any more
+    /// Snowkite stops: nothing is launched any more
     closed: Cell<bool>,
 }
 
@@ -634,7 +634,7 @@ impl Browsers {
             self.on_frame(id, view, text(params, "data"), object("metadata"));
             return;
         }
-        // Atrium's session on the tab was cut (the tab moved to another process, or another client detached it): followed again
+        // Snowkite's session on the tab was cut (the tab moved to another process, or another client detached it): followed again
         if method == "Target.detachedFromTarget" && followed.is_some() && params.get("sessionId").and_then(Value::as_str) == followed.as_deref() {
             let again = {
                 let mut shown = view.shown.borrow_mut();
@@ -651,7 +651,7 @@ impl Browsers {
         let target = text(info, "targetId");
         let known = view.shown.borrow().tabs.iter().position(|tab| tab.id == target);
         let told = method == "Target.targetCreated" || method == "Target.targetInfoChanged";
-        // Atrium's own tab, known by its first address (Chrome may tell it only once the tab exists): out of the view
+        // Snowkite's own tab, known by its first address (Chrome may tell it only once the tab exists): out of the view
         if told && text(info, "url") == HELPER_TAB {
             if known.is_some() {
                 self.close_tab(id, view, target);
@@ -732,7 +732,7 @@ impl Browsers {
         }
     }
 
-    /// Shows `tab`: Atrium's CDP session moves to it, and its pictures go on if a page watches.
+    /// Shows `tab`: Snowkite's CDP session moves to it, and its pictures go on if a page watches.
     fn show(self: &Rc<Self>, id: &str, view: &Rc<View>, tab: Option<String>) {
         view.shown.borrow_mut().active = tab;
         self.emit(id);
@@ -993,7 +993,7 @@ impl Browsers {
         })
     }
 
-    /// The profiles of sessions that no longer exist (forgotten while Atrium was not running), and the testers' left behind.
+    /// The profiles of sessions that no longer exist (forgotten while Snowkite was not running), and the testers' left behind.
     pub async fn sweep_profiles(&self, known: &HashSet<String>) {
         // a list of sessions set aside as damaged named sessions that are not in `known`: their profiles stay
         if crate::files::guard::was_set_aside(&self.options.folder.with_file_name("sessions.json")) {

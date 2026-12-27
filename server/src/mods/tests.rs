@@ -71,7 +71,7 @@ impl Base {
         })
     }
 
-    /// A mod of the catalogue, as Atrium ships one.
+    /// A mod of the catalogue, as Snowkite ships one.
     fn ship(&self, id: &str, version: u32, page: &str) {
         let folder = self.path("catalog").join(id);
         fs::create_dir_all(folder.join("icons")).unwrap();

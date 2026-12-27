@@ -5,12 +5,12 @@ use std::net::TcpListener;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use atrium_core::net::link::{Link, Outbox};
-use atrium_core::state::rewind::OwnMessage;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use rune::{Key, Mods};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{Link, Outbox};
+use snowkite_core::state::rewind::OwnMessage;
 
 use super::{Window, at_end, bounds, draw, drawn, live, log, long, partial, press, say, server, start, tap, tree, wheel, window_on};
 

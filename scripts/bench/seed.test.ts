@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { seed } from './seed.ts';
 
-const root = mkdtempSync(path.join(os.tmpdir(), 'atrium-bench-test-'));
+const root = mkdtempSync(path.join(os.tmpdir(), 'snowkite-bench-test-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 
 test('writes the sessions asked for, and the ones the bench drives are among them, with their threads', () => {

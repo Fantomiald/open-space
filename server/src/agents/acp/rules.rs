@@ -7,7 +7,7 @@ use fancy_regex::Regex;
 
 use crate::base::text;
 
-/// A request as Atrium names it: Claude's tool name (Bash, Edit, Read, mcp__server__tool…), the agent's kind, its command
+/// A request as Snowkite names it: Claude's tool name (Bash, Edit, Read, mcp__server__tool…), the agent's kind, its command
 /// unwrapped.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AskedCall<'a> {

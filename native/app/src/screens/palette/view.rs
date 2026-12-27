@@ -1,18 +1,18 @@
 //! How the palette looks.
 
-use atrium_core::help::format::{Locale, folder_name, without_marks};
-use atrium_core::help::media::is_small;
-use atrium_core::protocol::{Machine, MachineState, SearchAuthor, SearchHit, Session, TimeFormat};
-use atrium_core::rules::js;
-use atrium_core::rules::plain_formats::without_formats;
-use atrium_core::state::list::labels::locale;
-use atrium_core::state::list::search::{Filter, Found, GroupId, is_command_query};
-use atrium_core::state::list::worktrees::shown_folder;
-use atrium_core::state::thread::commands::typed_name;
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{Cx, El, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless::{self, text_field::TextField};
+use snowkite_core::help::format::{Locale, folder_name, without_marks};
+use snowkite_core::help::media::is_small;
+use snowkite_core::protocol::{Machine, MachineState, SearchAuthor, SearchHit, Session, TimeFormat};
+use snowkite_core::rules::js;
+use snowkite_core::rules::plain_formats::without_formats;
+use snowkite_core::state::list::labels::locale;
+use snowkite_core::state::list::search::{Filter, Found, GroupId, is_command_query};
+use snowkite_core::state::list::worktrees::shown_folder;
+use snowkite_core::state::thread::commands::typed_name;
+use snowkite_core::words::t;
 
 use super::find::{Findings, MOD_ACTION, RAIL_ACTION, SNIPPET_ACTION, searching, selected, with};
 use super::keys::cap;
@@ -23,7 +23,7 @@ use crate::screens::rail::mod_mark;
 use crate::screens::rail::saved_tags;
 use crate::screens::shared::marks::{machine_badge, session_pin, session_title, snippet, tag_chips};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 pub const FIELD: &str = "palette-query";
 pub const LIST: &str = "palette-list";
@@ -106,8 +106,8 @@ struct Line {
 }
 
 struct Page<'a, 'c> {
-    app: &'a Atrium,
-    cx: &'c Cx<Atrium>,
+    app: &'a Snowkite,
+    cx: &'c Cx<Snowkite>,
     now: i64,
     format: TimeFormat,
 }
@@ -247,8 +247,8 @@ impl Page<'_, '_> {
         }
         line.children(before.map(El::a11y_hidden))
             .child(words.a11y_hidden())
-            .on_pointer_move(move |app: &mut Atrium, _| app.palette.active = at)
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| act::pick(app, at, false, tx))
+            .on_pointer_move(move |app: &mut Snowkite, _| app.palette.active = at)
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| act::pick(app, at, false, tx))
             .role("option")
             .label(said)
             .a11y_selected(active)
@@ -314,7 +314,7 @@ fn bar(page: &Page, found: &Findings, commands: bool, asking: bool) -> Option<El
         choices.push(Choice::new("new", words.new_session));
         let chosen = if app.palette.for_new { choices.len() - 1 } else { 0 };
         let last = choices.len() - 1;
-        let choose = move |app: &mut Atrium, at: usize, tx: &mut Tx| {
+        let choose = move |app: &mut Snowkite, at: usize, tx: &mut Tx| {
             app.palette.for_new = at == last;
             from_the_top(app, tx);
             tx.focus(FIELD, false);
@@ -328,7 +328,7 @@ fn bar(page: &Page, found: &Findings, commands: bool, asking: bool) -> Option<El
     let chosen = chips.iter().position(|(filter, _)| *filter == app.palette.filter);
     let choices = chips.iter().map(|(filter, count)| Choice::new(filter_id(*filter), words.filters.get(filter_id(*filter)).unwrap_or_default()).count(count.to_string(), false));
     let kinds: Vec<Filter> = chips.iter().map(|(filter, _)| *filter).collect();
-    let choose = move |app: &mut Atrium, at: usize, tx: &mut Tx| {
+    let choose = move |app: &mut Snowkite, at: usize, tx: &mut Tx| {
         choose_filter(app, kinds[at], tx);
         tx.focus(FIELD, false);
     };
@@ -378,7 +378,7 @@ fn foot(page: &Page, commands: bool) -> El {
     foot.child(hint(vec![key("esc")], words.close))
 }
 
-pub fn palette(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn palette(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().search);
     let c = &theme.colors;
     let commands = is_command_query(&app.palette.query.text);
@@ -395,7 +395,7 @@ pub fn palette(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
             .key(FIELD)
             .label(words.field)
             .placeholder(if commands { words.command_placeholder } else { words.placeholder }, c.text_muted)
-            .on_edit(|app: &mut Atrium| &mut app.palette.query)
+            .on_edit(|app: &mut Snowkite| &mut app.palette.query)
             .on_change(typed)
             .on_key(key)
             .build()
@@ -422,7 +422,7 @@ pub fn palette(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// As the kit's bare dialog, but at the top of a narrow window, where a list as tall as this one stays in sight.
-fn dialog(app: &Atrium, body: El, (width, height): (f32, f32)) -> El {
+fn dialog(app: &Snowkite, body: El, (width, height): (f32, f32)) -> El {
     let c = &app.look.theme.colors;
     let side = if is_small(width) { sizes::GAP } else { sizes::GUTTER };
     let panel = col()

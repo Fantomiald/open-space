@@ -1,13 +1,13 @@
-# What Atrium takes from Electron, and what Rune and GPUI give instead
+# What Snowkite takes from Electron, and what Rune and GPUI give instead
 
-State of 22 December 2026. Versions looked at: Atrium 2.7.1 (Electron 44.5.1, electron-updater 6.8.9), Rune at
+State of 22 December 2026. Versions looked at: Snowkite 2.7.1 (Electron 44.5.1, electron-updater 6.8.9), Rune at
 `24276e4` on `dev`, GPUI 0.3.0 with GPUI Kit 1.1.0 (the versions of the GPUI window), wry 0.57.4.
 
 **How to read a cell.** **exists**: the toolkit does it, our code only calls it. **partial**: part of it, or with a
 limit that is written there. **to build**: nothing in the toolkit, to be written or taken from another library.
 **not needed**: a native app has no such problem. **impossible**: no way found at all (no cell is in this case).
 
-**Since then** the window, the tray, the notifications and the packages have been built (`native/`): this page is the reading made before, and its cells and its links into `desktop/` are about Atrium 2.7.1, whose Electron code is gone.
+**Since then** the window, the tray, the notifications and the packages have been built (`native/`): this page is the reading made before, and its cells and its links into `desktop/` are about Snowkite 2.7.1, whose Electron code is gone.
 
 **How it was checked.** Every cell was **read** in source or documentation; its link goes to the place. No window,
 tray, notification or package was made or shown then, so no cell is **tried**. "To build" means nothing was found in the
@@ -31,7 +31,7 @@ No Linux package is released: the Linux column is what was read before an AppIma
 
 ### 1. Main window: size, smallest size, title, colour behind the page, place and maximized state kept, place dropped when off screen
 
-Electron: `BrowserWindow`, `screen`. Atrium: main.ts:167.
+Electron: `BrowserWindow`, `screen`. Snowkite: main.ts:167.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -42,18 +42,18 @@ Writing the file and checking the screens is our code in all cases.
 
 ### 2. Title bar hidden, traffic lights moved, page head drags the window, taken-out windows have no buttons
 
-Electron: `BrowserWindow` (`titleBarStyle`, `setWindowButtonVisibility`). Atrium: main.ts:343.
+Electron: `BrowserWindow` (`titleBarStyle`, `setWindowButtonVisibility`). Snowkite: main.ts:343.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Rune | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-host/src/window/chrome.rs#L47) | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-el/src/el/layout/pointer.rs#L44) | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-el/src/el/layout/pointer.rs#L44) |
 | GPUI | **exists** [source](https://docs.rs/crate/gpui/0.3.0/source/src/window.rs#3750) hides the three buttons | **exists** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#3062) transparent bar, drawn by the app | **exists** [source](https://docs.rs/crate/gpui/0.3.0/source/src/window.rs#3696) move started by the app |
 
-Atrium keeps the system title bar on Windows and Linux.
+Snowkite keeps the system title bar on Windows and Linux.
 
 ### 3. Windows taken out: kept on top (switchable while open), on every desktop and over a full screen app
 
-Electron: `setAlwaysOnTop`, `setVisibleOnAllWorkspaces`, `isAlwaysOnTop`. Atrium: main.ts:325.
+Electron: `setAlwaysOnTop`, `setVisibleOnAllWorkspaces`, `isAlwaysOnTop`. Snowkite: main.ts:325.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -63,7 +63,7 @@ Electron: `setAlwaysOnTop`, `setVisibleOnAllWorkspaces`, `isAlwaysOnTop`. Atrium
 
 ### 4. Closing keeps sessions going (hidden to the tray on Windows), Dock click brings it back, clean quit
 
-Electron: `app` (`window-all-closed`, `activate`, `before-quit`, `quit`), `event.preventDefault`. Atrium: main.ts:544.
+Electron: `app` (`window-all-closed`, `activate`, `before-quit`, `quit`), `event.preventDefault`. Snowkite: main.ts:544.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -74,7 +74,7 @@ Quit request hook: [Rune](https://github.com/anomalyco/rune/blob/24276e44debab3d
 
 ### 5. Tray icon with tooltip, click and menu (Windows only today)
 
-Electron: `Tray`, `nativeImage`, `Menu`. Atrium: main.ts:411.
+Electron: `Tray`, `nativeImage`, `Menu`. Snowkite: main.ts:411.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -85,17 +85,17 @@ For GPUI the [tray-icon](https://crates.io/crates/tray-icon) crate is the candid
 
 ### 6. Application menu: app, edit, view, window (none on Windows)
 
-Electron: `Menu` (`role`). Atrium: main.ts:505.
+Electron: `Menu` (`role`). Snowkite: main.ts:505.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Rune | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-host/src/app/options/window_policy.rs#L193) | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/ELECTRON.md#L56) not wanted: Atrium removes it | **to build** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/ELECTRON.md#L56) no native menu bar; keys only |
-| GPUI | **exists** [source](https://docs.rs/crate/gpui_platform_macos/0.3.0/source/src/platform.rs#1180) | **exists** [source](https://docs.rs/crate/gpui_platform_windows/0.3.0/source/src/platform.rs#971) not wanted: Atrium removes it | **partial** [source](https://docs.rs/crate/gpui-component/1.1.0/source/src/menu/app_menu_bar.rs#28) menu bar drawn in the window |
+| Rune | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-host/src/app/options/window_policy.rs#L193) | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/ELECTRON.md#L56) not wanted: Snowkite removes it | **to build** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/ELECTRON.md#L56) no native menu bar; keys only |
+| GPUI | **exists** [source](https://docs.rs/crate/gpui_platform_macos/0.3.0/source/src/platform.rs#1180) | **exists** [source](https://docs.rs/crate/gpui_platform_windows/0.3.0/source/src/platform.rs#971) not wanted: Snowkite removes it | **partial** [source](https://docs.rs/crate/gpui-component/1.1.0/source/src/menu/app_menu_bar.rs#28) menu bar drawn in the window |
 
 
 ### 7. Right click on a picture: save it, copy it
 
-Electron: `Menu.popup`, `copyImageAt`, `downloadURL`. Atrium: main.ts:364.
+Electron: `Menu.popup`, `copyImageAt`, `downloadURL`. Snowkite: main.ts:364.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -106,7 +106,7 @@ Copying the picture: [Rune](https://github.com/anomalyco/rune/blob/24276e44debab
 
 ### 8. Notification for a session, click opens it
 
-Electron: `Notification`, `app.setAppUserModelId`. Atrium: main.ts:380.
+Electron: `Notification`, `app.setAppUserModelId`. Snowkite: main.ts:380.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -116,7 +116,7 @@ Electron: `Notification`, `app.setAppUserModelId`. Atrium: main.ts:380.
 
 ### 9. Count of sessions waiting, on the Dock or taskbar icon
 
-Electron: `app.dock.setBadge`, `setOverlayIcon`, `nativeImage`. Atrium: main.ts:197.
+Electron: `app.dock.setBadge`, `setOverlayIcon`, `nativeImage`. Snowkite: main.ts:197.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -127,7 +127,7 @@ Electron drew the Windows digits by hand (badge.ts, gone).
 
 ### 10. Keys sealed by the system (refused when Linux has no keyring)
 
-Electron: `safeStorage`. Atrium: main.ts:92.
+Electron: `safeStorage`. Snowkite: main.ts:92.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -138,7 +138,7 @@ Both store a secret, neither "seals a string" as `safeStorage` does. On Windows 
 
 ### 11. Moving the keys Electron already sealed
 
-Electron: `safeStorage.decryptStringAsync`. Atrium: main.ts:99.
+Electron: `safeStorage.decryptStringAsync`. Snowkite: main.ts:99.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -149,18 +149,18 @@ The work is the same for both toolkits, see below.
 
 ### 12. Updates from the GitHub release: look at launch and hourly, download with progress, install on restart or quit
 
-Electron: `electronUpdater.autoUpdater` (`checkForUpdates`, `quitAndInstall`). Atrium: main.ts:448.
+Electron: `electronUpdater.autoUpdater` (`checkForUpdates`, `quitAndInstall`). Snowkite: main.ts:448.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Rune | **partial** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-update/src/feed/electron_yaml.rs#L49) reads `latest-mac.yml`; swapping our zip in not tried | **partial** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-update/src/feed/mod.rs#L566) reads `latest.yml`; an `.exe` is classed as an installer, running ours not tried | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-update/src/lib.rs#L10) Atrium publishes no Linux build |
+| Rune | **partial** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-update/src/feed/electron_yaml.rs#L49) reads `latest-mac.yml`; swapping our zip in not tried | **partial** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-update/src/feed/mod.rs#L566) reads `latest.yml`; an `.exe` is classed as an installer, running ours not tried | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-update/src/lib.rs#L10) Snowkite publishes no Linux build |
 | GPUI | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) no updater | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) |
 
 Candidates for GPUI, none tried: [cargo-packager-updater](https://crates.io/crates/cargo-packager-updater), [velopack](https://crates.io/crates/velopack), Sparkle on macOS. None of them is part of GPUI.
 
 ### 13. Packages: `.dmg` and `.zip`, one click per user NSIS installer with our script, usage strings
 
-Electron: `electron-builder` (`electron-builder.yml`). Atrium: [electron-builder.yml:64](../../electron-builder.yml).
+Electron: `electron-builder` (`electron-builder.yml`). Snowkite: [electron-builder.yml:64](../../electron-builder.yml).
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -171,7 +171,7 @@ Existing Windows installs are NSIS ones updated by running the next installer: t
 
 ### 14. Signing, hardened runtime, entitlements, notarising
 
-Electron: `electron-builder` (`hardenedRuntime`, `entitlements`). Atrium: [electron-builder.yml:44](../../electron-builder.yml).
+Electron: `electron-builder` (`hardenedRuntime`, `entitlements`). Snowkite: [electron-builder.yml:44](../../electron-builder.yml).
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -181,7 +181,7 @@ Electron: `electron-builder` (`hardenedRuntime`, `entitlements`). Atrium: [elect
 
 ### 15. Only the signed app may ask for the keys (fuses, asar integrity)
 
-Electron: `electronFuses`. Atrium: [electron-builder.yml:31](../../electron-builder.yml).
+Electron: `electronFuses`. Snowkite: [electron-builder.yml:31](../../electron-builder.yml).
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -192,7 +192,7 @@ The signature still has to stay the same, or the Keychain asks again.
 
 ### 16. Folder picker (the page uses it on Windows)
 
-Electron: `dialog.showOpenDialog`. Atrium: main.ts:475.
+Electron: `dialog.showOpenDialog`. Snowkite: main.ts:475.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -202,7 +202,7 @@ Electron: `dialog.showOpenDialog`. Atrium: main.ts:475.
 
 ### 17. claude.ai pages beside a session: one kept sign-in per account, sign out, Google and Apple popups, navigation kept on those sites, Chrome user agent
 
-Electron: `<webview>`, `session.fromPartition`, `clearStorageData`, `setUserAgent`, `will-attach-webview`, `BrowserWindow.fromWebContents`, `setWindowOpenHandler`, `will-navigate`, `will-redirect`. Atrium: main.ts:248.
+Electron: `<webview>`, `session.fromPartition`, `clearStorageData`, `setUserAgent`, `will-attach-webview`, `BrowserWindow.fromWebContents`, `setWindowOpenHandler`, `will-navigate`, `will-redirect`. Snowkite: main.ts:248.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -216,24 +216,24 @@ wry has the handlers for [navigation](https://docs.rs/crate/wry/0.57.4/source/sr
 On macOS 14 or later, from the repository root, this runs the real web view against made-up loopback pages in windows that are never shown:
 
 ```sh
-cargo run --manifest-path native/Cargo.toml -p atrium-rune --example claude_pages -- --self-test
+cargo run --manifest-path native/Cargo.toml -p snowkite-rune --example claude_pages -- --self-test
 ```
 
-It checks kept and isolated cookies, sign-out with the panel closed, links and redirects that leave for the browser, frames of other hosts that load inside the page, the Chrome user agent, and that no local file, IPC bridge or Atrium script is reachable. External popups are denied. An approved sign-in popup is left to the visible check below, since WebKit can show that window; `ATRIUM_CLAUDE_POPUP_PROOF=1` adds it to the self-test, closed by its page and by hand.
+It checks kept and isolated cookies, sign-out with the panel closed, links and redirects that leave for the browser, frames of other hosts that load inside the page, the Chrome user agent, and that no local file, IPC bridge or Snowkite script is reachable. External popups are denied. An approved sign-in popup is left to the visible check below, since WebKit can show that window; `SNOWKITE_CLAUDE_POPUP_PROOF=1` adds it to the self-test, closed by its page and by hand.
 
 This command opens a visible window for a person to try a real sign-in:
 
 ```sh
-ATRIUM_CLAUDE_ACCOUNT='a-label' ATRIUM_CLAUDE_URL='https://claude.ai/' cargo run --manifest-path native/Cargo.toml -p atrium-rune --example claude_pages
+SNOWKITE_CLAUDE_ACCOUNT='a-label' SNOWKITE_CLAUDE_URL='https://claude.ai/' cargo run --manifest-path native/Cargo.toml -p snowkite-rune --example claude_pages
 ```
 
-Try Google and Apple sign-in, then close and reopen the command to check that the sign-in was kept. The account label keeps different sign-ins apart; it does not need to be an email address. `ATRIUM_CLAUDE_URL` can name a published page instead. External links open in the browser, and closing the window quits the proof. If Google or Apple refuses the web view, open the same address in the browser. The loopback test cannot answer that platform question.
+Try Google and Apple sign-in, then close and reopen the command to check that the sign-in was kept. The account label keeps different sign-ins apart; it does not need to be an email address. `SNOWKITE_CLAUDE_URL` can name a published page instead. External links open in the browser, and closing the window quits the proof. If Google or Apple refuses the web view, open the same address in the browser. The loopback test cannot answer that platform question.
 
 macOS keeps one persistent website data store per account, verifies it before loading a page, and clears only that store on sign-out. Sign-in popups use the opener's configuration and store, with their own navigation guards, and close when their page asks for it. Only the page itself is held to claude.ai and the sign-in pages: the frames inside it (a published page's content, a sign-in challenge) load whatever their host, as in the Electron app. In the app, a page that cannot be shown, stops, or does not finish loading within 15 seconds falls back to the browser; the visible command above has no such time limit. A sign-out that fails or gets no answer in that time is reported as unfinished. Windows keeps one WebView2 data directory per account and sends sign-in popups to the browser so that they keep their guards. Other systems open Claude pages in the browser, keep no sign-in of their own, and say to sign out there. The Windows path still needs a build and sign-in check on Windows.
 
 ### 18. One instance; a second launch shows the window
 
-Electron: `app.requestSingleInstanceLock`, `second-instance`. Atrium: main.ts:537.
+Electron: `app.requestSingleInstanceLock`, `second-instance`. Snowkite: main.ts:537.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -244,18 +244,18 @@ A bundled macOS app is opened once by the system, and the app also refuses a sec
 
 ### 19. The server as a child: environment, log, messages both ways, restarted if it dies, told to stop
 
-Electron: `utilityProcess.fork`, `UtilityProcess` (`postMessage`, `kill`). Atrium: main.ts:110.
+Electron: `utilityProcess.fork`, `UtilityProcess` (`postMessage`, `kill`). Snowkite: main.ts:110.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Rune | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) |
 | GPUI | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) |
 
-No toolkit part. Built since: the app starts `atrium-server` beside it and they speak one message a line ([app_port.rs](../../server/src/keys/app_port.rs), `native/app/src/desktop/server.rs`).
+No toolkit part. Built since: the app starts `snowkite-server` beside it and they speak one message a line ([app_port.rs](../../server/src/keys/app_port.rs), `native/app/src/desktop/server.rs`).
 
 ### 20. Links open in the browser
 
-Electron: `shell.openExternal`. Atrium: main.ts:376.
+Electron: `shell.openExternal`. Snowkite: main.ts:376.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -265,7 +265,7 @@ Electron: `shell.openExternal`. Atrium: main.ts:376.
 
 ### 21. A sent file opened in a window of the app (PDF included)
 
-Electron: `setWindowOpenHandler`, `did-create-window`, `plugins` (PDF viewer). Atrium: main.ts:210.
+Electron: `setWindowOpenHandler`, `did-create-window`, `plugins` (PDF viewer). Snowkite: main.ts:210.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -275,7 +275,7 @@ Electron: `setWindowOpenHandler`, `did-create-window`, `plugins` (PDF viewer). A
 
 ### 22. Title bar and menus dark whatever the system says
 
-Electron: `nativeTheme.themeSource`. Atrium: main.ts:504.
+Electron: `nativeTheme.themeSource`. Snowkite: main.ts:504.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -285,7 +285,7 @@ Electron: `nativeTheme.themeSource`. Atrium: main.ts:504.
 
 ### 23. Spell checking in the message box
 
-Electron: `spellcheck` (web preference). Atrium: main.ts:176.
+Electron: `spellcheck` (web preference). Snowkite: main.ts:176.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -295,7 +295,7 @@ Electron: `spellcheck` (web preference). Atrium: main.ts:176.
 
 ### 24. Microphone for dictation
 
-Electron: `NSMicrophoneUsageDescription`, renderer `getUserMedia`. Atrium: [electron-builder.yml:50](../../electron-builder.yml).
+Electron: `NSMicrophoneUsageDescription`, renderer `getUserMedia`. Snowkite: [electron-builder.yml:50](../../electron-builder.yml).
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -305,7 +305,7 @@ Electron: `NSMicrophoneUsageDescription`, renderer `getUserMedia`. Atrium: [elec
 
 ### 25. Messages between page and app
 
-Electron: `ipcMain.handle`, `ipcRenderer.invoke`, `contextBridge`, preload. Atrium: preload.cjs:5.
+Electron: `ipcMain.handle`, `ipcRenderer.invoke`, `contextBridge`, preload. Snowkite: preload.cjs:5.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -317,7 +317,7 @@ Electron: `ipcMain.handle`, `ipcRenderer.invoke`, `contextBridge`, preload. Atri
 
 `server/src/keys/vault.rs` keeps each value as base64 of what `safeStorage` returned. Electron uses Chromium's format, so a
 native app can open it, but it has to do what Chromium does: `native/app/src/desktop/keys.rs`. Every name below is
-the one of `package.json` (`open-space`), which Electron took over the product's (`Atrium`).
+the one of `package.json` (`open-space`), which Electron took over the product's (`Snowkite`).
 
 | System | Where the key is | Format |
 | --- | --- | --- |
@@ -347,11 +347,11 @@ certificate, has the hardened runtime, and carries a stapled notarisation ticket
 and `latest.yml`, the two files an updater reads.
 
 ```sh
-gh release download v2.7.1 -R Fantomiald/open-space -p 'Atrium-2.7.1-arm64-mac.zip' -p 'latest*.yml'
-ditto -x -k Atrium-2.7.1-arm64-mac.zip x
-codesign -dvv x/Atrium.app
-spctl -a -vv x/Atrium.app
-xcrun stapler validate x/Atrium.app
+gh release download v2.7.1 -R Fantomiald/snowkite -p 'Snowkite-2.7.1-arm64-mac.zip' -p 'latest*.yml'
+ditto -x -k Snowkite-2.7.1-arm64-mac.zip x
+codesign -dvv x/Snowkite.app
+spctl -a -vv x/Snowkite.app
+xcrun stapler validate x/Snowkite.app
 ```
 
 A native app that replaces this one through the update feed should keep the identifier

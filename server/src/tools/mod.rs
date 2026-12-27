@@ -1,5 +1,5 @@
 //! The Tools page (server/tools.ts, connections.ts and their neighbours): the MCP servers of the user's Claude Code, and
-//! the tools Atrium signs in to itself for every agent.
+//! the tools Snowkite signs in to itself for every agent.
 
 pub mod answers;
 pub mod area;

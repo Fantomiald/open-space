@@ -1,4 +1,4 @@
-// The mods' windows over the office (ModWindows.tsx): where each one sits, how it is resized, and what Open Space
+// The mods' windows over the office (ModWindows.tsx): where each one sits, how it is resized, and what Snowkite
 // tells a mod's page when it asks (the kit's OpenSpace.watch). Pure functions.
 import { MOD_SIZE, type ModInfo } from '../../shared/mods.ts';
 import type { Quota, SessionInfo } from '../../shared/protocol.ts';
@@ -101,7 +101,7 @@ export function heardModStore(id: string, name: string, value: unknown) {
   for (const heard of storeHeard.get(id) ?? []) heard(name, value);
 }
 
-/** What a mod may ask Open Space for (OpenSpace.watch in the kit). */
+/** What a mod may ask Snowkite for (OpenSpace.watch in the kit). */
 export const MOD_DATA = ['sessions', 'quota', 'costs', 'pipeline', 'connection'] as const;
 export type ModData = (typeof MOD_DATA)[number];
 export const isModData = (name: unknown): name is ModData => MOD_DATA.some((each) => each === name);
@@ -167,7 +167,7 @@ export function costsForMods(report: CostReport | null, now: number, days = 30) 
   return { scanning: report.scanning, days: daily, today: daily[daily.length - 1]?.usd ?? 0, total: round(daily.reduce((sum, day) => sum + day.usd, 0)), models: ranked(perModel), projects: ranked(perProject) };
 }
 
-/** The design tokens a mod's page is dressed with: the ones of the user's window style, read from Open Space's page. */
+/** The design tokens a mod's page is dressed with: the ones of the user's window style, read from Snowkite's page. */
 export const MOD_TOKENS = [
   '--font-ui', '--font-mono', '--radius-sm', '--radius-md', '--color-text', '--color-text-secondary', '--color-text-muted', '--color-accent', '--color-accent-text', '--color-accent-soft',
   '--color-focus', '--color-border', '--color-border-strong', '--glass-tint', '--glass-edge', '--menu-solid', '--track', '--chart-grid', '--shade-1', '--shade-2', '--shade-3',

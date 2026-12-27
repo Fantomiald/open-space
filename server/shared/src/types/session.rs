@@ -81,7 +81,7 @@ pub enum AppUpdate {
     Ready { version: String },
 }
 
-/// An agent's program: its version when it says it, and whether Atrium knows the command that updates it.
+/// An agent's program: its version when it says it, and whether Snowkite knows the command that updates it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentProgram {
     #[serde(skip_serializing_if = "Option::is_none")]

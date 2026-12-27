@@ -33,7 +33,7 @@ fn a_screen_plays_as_a_video_turns_with_the_device_and_goes_on_once_cut() {
     let mut desk = played();
     let mut socket = answered(&mut desk, &RECORDED[..UPRIGHT]);
     shown(&mut desk, [128, 256]);
-    let waits = atrium_core::words::t().session.simulator.steps.picture;
+    let waits = snowkite_core::words::t().session.simulator.steps.picture;
     assert!(!desk.reads(waits), "nothing is waited for");
     socket.send(Message::binary(RECORDED[UPRIGHT..].to_vec())).unwrap();
     shown(&mut desk, [256, 128]);

@@ -4,8 +4,8 @@ use crate::kit::Button;
 use crate::kit::autosave::Status;
 use crate::kit::shown::{THERE_AND_BACK, copy_button, count, meter, progress, save_note, scrolling_name, skeleton_rows};
 use crate::theme::sizes;
-use atrium_core::words::t;
 use rune::{CopyError, Cx, El, Key, col, row};
+use snowkite_core::words::t;
 
 fn copying(desk: &Desk, _: &mut Cx<Desk>) -> El {
     page([copy_button("copy", "https://exemple.fr/crochet", &desk.copied, |desk: &mut Desk| &mut desk.copied).build(&desk.theme)])

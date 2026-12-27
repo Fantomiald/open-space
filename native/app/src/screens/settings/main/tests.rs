@@ -5,15 +5,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::words::t;
 
 use super::Settings;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 /// Where the page says which rows there are, and what each one changes.
 const INDEX: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/state/settings-index.ts"));
@@ -21,17 +21,17 @@ const INDEX: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src
 /// Tall enough for a whole section: nothing has to be scrolled to be clicked.
 const TALL: (f32, f32) = (1440.0, 3200.0);
 
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let shown = app.state.desk.ui().settings_open;
     col().w_full().h_full().children(shown.then(|| Settings::view(app, cx)))
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
     up: Arc<AtomicBool>,
 }
@@ -73,7 +73,7 @@ impl Desk {
     fn new(size: (f32, f32), more: Value) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, inbox) = unbounded();
-        let mut rt = Runtime::new(Atrium::new(outbox, inbox, None, None), view, size, Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, inbox, None, None), view, size, Env::new(true, 1.0));
         rt.window_focus(true);
         rt.frame(0.0);
         let mut desk = Self { rt, sent, up };
@@ -199,7 +199,7 @@ fn table(name: &str) -> BTreeMap<String, String> {
             found.insert(row.trim().to_owned(), value.trim().to_owned());
         }
     }
-    // the rows of each agent Atrium comes with are made by a loop there
+    // the rows of each agent Snowkite comes with are made by a loop there
     if text.contains("BUILT_IN_CLIS") {
         for cli in ["codex", "gemini", "kimi", "opencode"] {
             for end in ["Worker", "Model"] {
@@ -237,7 +237,7 @@ fn every_row_of_the_page_is_shown_where_the_page_shows_it() {
         let at = super::Listed::ALL.into_iter().find(|one| one.key() == section).unwrap_or_else(|| panic!("no section {section}"));
         if section == "accounts" {
             // drawn by the accounts' own screen; a search finds them and leads there
-            let entries = atrium_core::state::list::settings_index::setting_entries(None, false, false);
+            let entries = snowkite_core::state::list::settings_index::setting_entries(None, false, false);
             let label = entries.iter().find(|entry| entry.row == row).unwrap_or_else(|| panic!("{row} is not searched")).label;
             desk.open(SettingsSection::General, None);
             desk.rt.update(|app, _| app.settings.fields.query.replace_text(label));
@@ -247,7 +247,7 @@ fn every_row_of_the_page_is_shown_where_the_page_shows_it() {
         }
         if section == "about" && row != "autoUpdate" {
             // the top of the section says it, and a search has its row
-            let entries = atrium_core::state::list::settings_index::setting_entries(None, false, false);
+            let entries = snowkite_core::state::list::settings_index::setting_entries(None, false, false);
             let label = entries.iter().find(|entry| entry.row == row).unwrap_or_else(|| panic!("{row} is not searched")).label;
             desk.rt.update(|app, _| app.settings.fields.query.replace_text(label));
             desk.frame();
@@ -700,7 +700,7 @@ fn node<'a>(tree: &'a Value, role: &str, name: &str) -> Option<&'a Value> {
 
 #[test]
 fn the_new_rows_show_their_setting_after_a_restart() {
-    atrium_core::words::follow(Some("en"));
+    snowkite_core::words::follow(Some("en"));
     let rows = &t().settings.prefs.rows;
     let on = |desk: &Desk, role: &str, name: &str| {
         let tree: Value = serde_json::from_str(&desk.heard()).expect("a tree");
@@ -777,7 +777,7 @@ fn the_menu_and_the_rows_are_in_the_order_of_the_page() {
     }
     let mut tried = 0;
     for rows in listed_by_the_page("LAYOUT") {
-        let section = atrium_core::state::list::settings_index::section_of(&rows[0]).expect("a section");
+        let section = snowkite_core::state::list::settings_index::section_of(&rows[0]).expect("a section");
         desk.hears(&hello(json!({})));
         desk.open(super::desked(section), None);
         let mut above = 0.0;
@@ -793,7 +793,7 @@ fn the_menu_and_the_rows_are_in_the_order_of_the_page() {
 
 #[test]
 fn a_wrong_prefix_or_folder_of_the_worktrees_is_said_and_not_sent() {
-    atrium_core::words::follow(Some("en"));
+    snowkite_core::words::follow(Some("en"));
     let rows = &t().settings.prefs.rows;
     for (field, wrong, title, why) in [
         ("branchPrefix-field", "..", rows.branch_prefix.title, rows.branch_prefix.invalid),
@@ -887,7 +887,7 @@ fn the_rows_that_depend_on_another_show_with_it_or_when_looked_for() {
 
 #[test]
 fn the_new_settings_are_kept_after_a_restart() {
-    atrium_core::words::follow(Some("en"));
+    snowkite_core::words::follow(Some("en"));
     let rows = &t().settings.prefs.rows;
     let changed = json!({
         "sendKey": "mod", "notifyAsks": true, "notifyErrors": true, "keepAwake": true, "confirmQuit": true, "autoUpdate": true, "threadSize": "larger", "threadWidth": "narrow",
@@ -948,7 +948,7 @@ fn the_devices_count_the_computers_too() {
 #[test]
 #[cfg(target_os = "macos")]
 fn the_apps_agreed_to_for_good_are_taken_back_one_by_one() {
-    atrium_core::words::follow(Some("en"));
+    snowkite_core::words::follow(Some("en"));
     let words = &t().settings.prefs.rows.computer_apps;
     let mut desk = Desk::at(SettingsSection::Browser);
     assert!(desk.shows("setting-computerApps") && desk.heard().contains(words.none));

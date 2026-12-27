@@ -1,16 +1,16 @@
-//! The Rune window on an Atrium server: how it is started.
+//! The Rune window on a Snowkite server: how it is started.
 
 use std::process::ExitCode;
 
-use atrium_core::Part;
-use atrium_rune::desktop::{background, old_data, server, update, webview, window};
-use atrium_rune::{Atrium, app, bench};
 use rune::Tx;
+use snowkite_core::Part;
+use snowkite_rune::desktop::{background, old_data, server, update, webview, window};
+use snowkite_rune::{Snowkite, app, bench};
 
-const USAGE: &str = "usage: ATRIUM_PAIR=<pair link> atrium-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>] [--size <W>x<H>] [--theme dark|light] [--script <file.json>]";
+const USAGE: &str = "usage: SNOWKITE_PAIR=<pair link> snowkite-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>] [--size <W>x<H>] [--theme dark|light] [--script <file.json>]";
 
-/// The name the windows give a Linux desktop (`WM_CLASS`, Wayland `app_id`): that of the package's `atrium.desktop`.
-const LINUX_APP_ID: &str = "atrium";
+/// The name the windows give a Linux desktop (`WM_CLASS`, Wayland `app_id`): that of the package's `snowkite.desktop`.
+const LINUX_APP_ID: &str = "snowkite";
 
 #[derive(Debug, Default, PartialEq)]
 struct Args {
@@ -63,8 +63,8 @@ fn headless_flags(args: &Args) -> Vec<String> {
 
 /// Every way of quitting. A hook rather than lines after `run`: macOS ends the process from inside it on Cmd+Q. A second
 /// `on_quit` would replace this one, so what else quitting has to do is added here.
-fn quit(atrium: &mut Atrium, _: &mut Tx) {
-    atrium.flush();
+fn quit(snowkite: &mut Snowkite, _: &mut Tx) {
+    snowkite.flush();
     server::stop();
     // the sessions are closed: a new version can take this one's place
     update::after_quit();
@@ -83,7 +83,7 @@ fn main() -> ExitCode {
         return bench::run();
     }
     let started = args(std::env::args().skip(1), tooling).and_then(|args| {
-        // before anything is read or started: a second Atrium leaves it all to the first one
+        // before anything is read or started: a second Snowkite leaves it all to the first one
         if background::already_running() {
             return Ok(None);
         }
@@ -99,21 +99,21 @@ fn main() -> ExitCode {
         }
     };
     // the system's language until the settings say another
-    atrium_core::words::follow(None);
-    let mut atrium = Atrium::new(connected.outbox, connected.news, connected.link, args.part);
-    atrium.server = connected.server;
+    snowkite_core::words::follow(None);
+    let mut snowkite = Snowkite::new(connected.outbox, connected.news, connected.link, args.part);
+    snowkite.server = connected.server;
     if let Some(folder) = old_data::own_folder() {
-        atrium.remember(&folder);
+        snowkite.remember(&folder);
     }
     // never the process's own arguments: the ones above are all it takes
-    window::setup(background::setup(app(atrium))).on_quit(quit).args(headless_flags(&args)).run();
+    window::setup(background::setup(app(snowkite))).on_quit(quit).args(headless_flags(&args)).run();
     ExitCode::SUCCESS
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Args, LINUX_APP_ID, USAGE, args, headless_flags};
-    use atrium_core::Part;
+    use snowkite_core::Part;
 
     fn read(given: &[&str], tooling: bool) -> Result<Args, String> {
         args(given.iter().map(|arg| (*arg).to_owned()), tooling)

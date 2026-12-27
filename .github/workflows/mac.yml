@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-latest
     env:
       # the native window has a job of its own
-      ATRIUM_NATIVE: skip
+      SNOWKITE_NATIVE: skip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

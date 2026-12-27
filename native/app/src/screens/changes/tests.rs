@@ -1,13 +1,13 @@
 //! The short diff, headless.
 
-use atrium_core::Part;
-use atrium_core::net::link::{Outbox, news};
-use atrium_core::protocol::{DiffHunk, FileDiff};
 use futures::channel::mpsc::unbounded;
 use rune::{Cx, El, Env, Runtime, col};
 use serde_json::json;
+use snowkite_core::Part;
+use snowkite_core::net::link::{Outbox, news};
+use snowkite_core::protocol::{DiffHunk, FileDiff};
 
-use crate::Atrium;
+use crate::Snowkite;
 
 fn edited(lines: usize) -> FileDiff {
     let lines = (0..lines).map(|i| format!("+const v{i} = 1;")).collect::<Vec<_>>();
@@ -16,17 +16,17 @@ fn edited(lines: usize) -> FileDiff {
 
 #[test]
 fn a_short_diff_shows_forty_lines_then_the_rest() {
-    fn shorts(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn shorts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         col().w_full().child(super::edit(app, "one", &edited(50))).child(super::short(app, "b.ts", "a\nb\n", "a\nc\n", cx))
     }
     let (outbox, _, _sent) = Outbox::kept();
     let (_, waiting) = unbounded();
-    let mut rt = Runtime::new(Atrium::new(outbox, waiting, None, Some(Part::Diff)), shorts, (800., 2400.), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Snowkite::new(outbox, waiting, None, Some(Part::Diff)), shorts, (800., 2400.), Env::new(true, 1.0));
     rt.frame(0.0);
     for one in news(&json!({ "t": "hello", "sessions": [], "preferences": { "language": "en" } }).to_string()) {
         rt.update(|app, tx| app.hear(one, tx));
     }
-    let draw = |rt: &mut Runtime<Atrium>| {
+    let draw = |rt: &mut Runtime<Snowkite>| {
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         rt.accessibility_json().to_string()

@@ -18,7 +18,7 @@ fn moved(worktree: &WorktreeInfo, behind: Option<Num>) -> OfficeEvent {
 
 impl SessionManager {
     /// Merges an isolated session's branch into its base: the session is asked to squash its work into one commit, catch
-    /// up with the base and settle the conflicts; at the end of that turn Atrium checks and fast-forwards the base
+    /// up with the base and settle the conflicts; at the end of that turn Snowkite checks and fast-forwards the base
     /// (`complete_merge`). `then_off`: switched off once merged.
     pub async fn merge_branch(&self, id: &str, then_off: bool) -> Result<(), String> {
         let (session, worktree) = self.isolated(id)?;

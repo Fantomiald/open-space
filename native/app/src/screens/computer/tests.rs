@@ -7,41 +7,41 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{Link, News, Outbox, news};
-use atrium_core::state::desk::PanelView;
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx, col};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{Link, News, Outbox, news};
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::words::t;
 
 use super::Computer;
 use crate::kit::Dialog;
-use crate::{Atrium, Panel};
+use crate::{Panel, Snowkite};
 
 /// As the window will draw them: the bar, then the session's view or its card, and a dialog over all of it.
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let ui = app.state.desk.ui();
     let session = if ui.panel("a") == PanelView::Computer { Computer::of(app, "a", cx) } else { super::card(app, "a", cx) };
     let dialog = ui.settings_open.then(|| {
-        let close = |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(false, None, None));
+        let close = |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(false, None, None));
         Dialog::new("over", "Over").on_close(close).build(&app.look.theme, cx.window_size())
     });
     col().w_full().h_full().child(super::bar(app, cx)).child(col().w_full().grow(1.0).min_h(0.0).child(session)).children(dialog)
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
 
 fn on(more: Value) -> Value {
     let mut state =
-        json!({ "on": true, "phase": "ready", "app": { "bundleId": "com.apple.TextEdit", "name": "TextEdit" }, "card": null, "holder": "a", "missing": [], "host": "Atrium" });
+        json!({ "on": true, "phase": "ready", "app": { "bundleId": "com.apple.TextEdit", "name": "TextEdit" }, "card": null, "holder": "a", "missing": [], "host": "Snowkite" });
     for (key, value) in more.as_object().expect("an object") {
         state[key] = value.clone();
     }
@@ -65,7 +65,7 @@ impl Bench {
     fn with(link: Option<Link>) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, waiting) = unbounded();
-        let mut rt = Runtime::new(Atrium::new(outbox, waiting, link, None), view, (1000., 700.), Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, waiting, link, None), view, (1000., 700.), Env::new(true, 1.0));
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt, up, sent };

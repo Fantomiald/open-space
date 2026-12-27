@@ -3,11 +3,11 @@
 
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use atrium_core::rules::simulator::SIMULATOR_LANE;
-use atrium_core::state::desk::PanelView;
-use atrium_core::words::t;
 use rune::Key;
 use serde_json::{Value, json};
+use snowkite_core::rules::simulator::SIMULATOR_LANE;
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::words::t;
 
 use crate::screens::shared::media::testing::Server;
 use crate::screens::simulator::eyes::tests::{Desk, device};

@@ -70,7 +70,7 @@ export function Header() {
         <div className="cp-header__where">
           {/* only when something is wrong: a live connection is the normal state */}
           {connection !== 'live' && <span className="cp-header__signal" data-connection={connection} title={words.disconnected} />}
-          <h1 className="cp-sr-only">Atrium</h1>
+          <h1 className="cp-sr-only">Snowkite</h1>
           <Tooltip text={words.recap}>
             <button type="button" className="cp-header__home" aria-label={words.recap} aria-pressed={recapOpen} onClick={() => openRecap(!recapOpen)}><BrandMark /></button>
           </Tooltip>

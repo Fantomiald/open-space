@@ -22,7 +22,7 @@ const RULES: readonly (readonly [RegExp, string | ((match: string, ...groups: st
   [/\b(Basic|Token)(\s+)([A-Za-z0-9._~+/-]{6,}=*)/g, (match, name, space, value) => (/[\d=+/]|.[A-Z]/.test(value) ? `${name}${space}${MASK}` : match)],
   // https://user:password@host
   [/\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi, `$1${MASK}@`],
-  // Open Space's own addresses with a key in them (server/src/web/http/)
+  // Snowkite's own addresses with a key in them (server/src/web/http/)
   [/(\/(?:mcp|secrets|hooks)\/[^/\s?#'"]+\/|\/browser\/[^/\s?#'"]+\/(?:cdp|shared)\/)[^/\s?#'"&)]+/g, `$1${MASK}`],
   // "token": "value", and secret=value in an address, a command line or an environment
   [new RegExp(String.raw`("${SECRET_NAME}"\s*:\s*")[^"]*`, 'gi'), `$1${MASK}`],

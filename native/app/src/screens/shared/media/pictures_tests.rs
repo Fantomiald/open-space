@@ -1,15 +1,15 @@
 use std::cell::RefCell;
 
-use atrium_core::net::files::attachment;
-use atrium_core::net::link::Outbox;
-use atrium_core::protocol::{GeneratedPicture, ImageFailure, ImageFailureCause, SentFile};
-use atrium_core::rules::js;
-use atrium_core::state::thread::feed::{DrawnPicture, ImageRun, Subagent, SubagentStatus};
-use atrium_core::words::t;
 use rune::{Cx, El, Runtime};
+use snowkite_core::net::files::attachment;
+use snowkite_core::net::link::Outbox;
+use snowkite_core::protocol::{GeneratedPicture, ImageFailure, ImageFailureCause, SentFile};
+use snowkite_core::rules::js;
+use snowkite_core::state::thread::feed::{DrawnPicture, ImageRun, Subagent, SubagentStatus};
+use snowkite_core::words::t;
 
 use super::{gallery, sent_pictures, shortened, user_pictures};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::shared::media::testing::{Server, click, draw, until, window};
 use crate::screens::shared::media::viewer::{Kind, Source};
 
@@ -21,7 +21,7 @@ std::thread_local! {
     static OPENED: RefCell<Vec<String>> = const { RefCell::new(vec![]) };
 }
 
-fn drawn(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn drawn(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     RUN.with_borrow(|run| gallery(app, cx, "g", "s", &[(3, run)], |_, agent, _| OPENED.with_borrow_mut(|opened| opened.push(agent.to_owned()))))
 }
 
@@ -46,16 +46,16 @@ fn picture(stored: Option<&str>) -> DrawnPicture {
     DrawnPicture { file, generated: GeneratedPicture { by: "codex".into(), prompt: "a boat".into(), width: Some(1600), height: Some(900), ..GeneratedPicture::default() } }
 }
 
-fn tree(rt: &Runtime<Atrium>) -> String {
+fn tree(rt: &Runtime<Snowkite>) -> String {
     rt.accessibility_json().to_string()
 }
 
 /// What the window sends, said by an outbox that keeps it.
-fn kept(rt: &mut Runtime<Atrium>) -> std::sync::mpsc::Receiver<String> {
+fn kept(rt: &mut Runtime<Snowkite>) -> std::sync::mpsc::Receiver<String> {
     let (outbox, _, sent) = Outbox::kept();
     rt.state.outbox = outbox;
-    let hello = atrium_core::protocol::parse(r#"{"t":"hello","sessions":[]}"#).expect("a message");
-    rt.update(|app, tx| app.hear(atrium_core::net::link::News::Message(Box::new(hello)), tx));
+    let hello = snowkite_core::protocol::parse(r#"{"t":"hello","sessions":[]}"#).expect("a message");
+    rt.update(|app, tx| app.hear(snowkite_core::net::link::News::Message(Box::new(hello)), tx));
     draw(rt);
     sent.try_iter().for_each(drop);
     sent

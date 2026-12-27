@@ -3,16 +3,16 @@
 
 use std::rc::Rc;
 
-use atrium_core::help::format::capitalized;
-use atrium_core::protocol::{AccountColor, AccountInfo, ClientMessage, LoginStep, Preferences};
-use atrium_core::rules::providers::account_relay;
-use atrium_core::state::accounts::agents::agent_name;
-use atrium_core::state::accounts::spend::spent_text;
-use atrium_core::state::accounts::windows::{live_limits, shortest_limit};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::words::t;
 use rune::{Align, Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Side, TextStyle, Transition, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::capitalized;
+use snowkite_core::protocol::{AccountColor, AccountInfo, ClientMessage, LoginStep, Preferences};
+use snowkite_core::rules::providers::account_relay;
+use snowkite_core::state::accounts::agents::agent_name;
+use snowkite_core::state::accounts::spend::spent_text;
+use snowkite_core::state::accounts::windows::{live_limits, shortest_limit};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::words::t;
 
 use super::usage::{self, UsageRow};
 use super::{AccountField, dialog, keep, panel, read, relay, tell};
@@ -21,12 +21,12 @@ use crate::screens::accounts::roster;
 use crate::screens::menus::Action;
 use crate::screens::shared::marks::{live_quota, quota_ring};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, MAIN, icons};
+use crate::{MAIN, Snowkite, icons};
 
 pub const SWITCHER: &str = "account-switcher";
 const USAGE_MENU: &str = "accounts-usage-menu";
 
-pub type Pick = Rc<dyn Fn(&mut Atrium, &str, &mut Tx)>;
+pub type Pick = Rc<dyn Fn(&mut Snowkite, &str, &mut Tx)>;
 
 #[derive(Clone)]
 pub enum Kind {
@@ -63,14 +63,14 @@ pub fn is_main(window: Option<&str>) -> bool {
     window.is_none_or(|key| key == MAIN)
 }
 
-pub fn is_open(app: &Atrium, trigger: &str, window: Option<&str>) -> bool {
+pub fn is_open(app: &Snowkite, trigger: &str, window: Option<&str>) -> bool {
     if trigger == SWITCHER {
         return app.state.desk.ui().usage_open && is_main(window);
     }
     app.claude.menu.as_ref().is_some_and(|open| open.trigger == trigger && open.window.as_deref() == window)
 }
 
-pub fn toggle(app: &mut Atrium, trigger: &str, kind: Kind, tx: &mut Tx) {
+pub fn toggle(app: &mut Snowkite, trigger: &str, kind: Kind, tx: &mut Tx) {
     if is_open(app, trigger, tx.window_key()) {
         return close(app, tx);
     }
@@ -86,7 +86,7 @@ pub fn toggle(app: &mut Atrium, trigger: &str, kind: Kind, tx: &mut Tx) {
     }
 }
 
-pub fn close(app: &mut Atrium, tx: &mut Tx) {
+pub fn close(app: &mut Snowkite, tx: &mut Tx) {
     app.claude.menu = None;
     app.claude.pointed = None;
     if app.state.desk.ui().usage_open {
@@ -95,21 +95,21 @@ pub fn close(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Closes it from the keyboard, or once something was picked.
-fn leave(app: &mut Atrium, ring: bool, tx: &mut Tx) {
+fn leave(app: &mut Snowkite, ring: bool, tx: &mut Tx) {
     let trigger = app.claude.menu.as_ref().map_or(SWITCHER, |open| &open.trigger).to_owned();
     close(app, tx);
     tx.return_focus(trigger, ring);
 }
 
 /// What it is about is gone: it does not open again with it.
-pub fn follow(app: &mut Atrium, tx: &mut Tx) {
+pub fn follow(app: &mut Snowkite, tx: &mut Tx) {
     let gone = app.claude.menu.as_ref().is_some_and(|open| matches!(&open.kind, Kind::Actions { id, .. } if read::find(app, id).is_none()));
     if gone {
         close(app, tx);
     }
 }
 
-fn sheet(app: &Atrium, window: Option<&str>) -> Option<(String, Sheet)> {
+fn sheet(app: &Snowkite, window: Option<&str>) -> Option<(String, Sheet)> {
     if let Some(open) = app.claude.menu.as_ref().filter(|open| open.window.as_deref() == window) {
         let sheet = match &open.kind {
             Kind::Usage => return None,
@@ -121,25 +121,25 @@ fn sheet(app: &Atrium, window: Option<&str>) -> Option<(String, Sheet)> {
     (is_open(app, SWITCHER, window) && super::several(app)).then(|| (SWITCHER.to_owned(), used(app)))
 }
 
-pub fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let (trigger, sheet) = sheet(app, cx.window_key())?;
     // its button went with the screen it was in
     cx.layout_size(&trigger)?;
     let theme = &app.look.theme;
     let header = trigger == SWITCHER;
     let stops = sheet.stops;
-    let close_from_keys = |app: &mut Atrium, tx: &mut Tx| leave(app, true, tx);
+    let close_from_keys = |app: &mut Snowkite, tx: &mut Tx| leave(app, true, tx);
     let mut panel = surface(theme).key(sheet.key.clone()).role("menu").label(sheet.name).w(sheet.width).max_w(cx.window_width() - 16.0);
     panel = if header { panel.anchored_fit(trigger.clone(), Side::Right, Align::End, 8.0) } else { panel.anchored_fit(trigger.clone(), Side::Bottom, Align::End, 4.0) };
     panel = panel.anchored_round().focus_return(trigger.clone()).chain_on_escape(close_from_keys).transition(Transition::opacity());
-    panel = panel.chain_on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| arrows(app, &stops, event, tx));
+    panel = panel.chain_on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| arrows(app, &stops, event, tx));
     panel = panel.child(sheet.body).child(outside(&trigger, &sheet.key));
     let mut layer = vec![panel];
     layer.extend(sheet.card);
     Some(over(el(), layer).absolute(0.0, 0.0).w_full().h_full())
 }
 
-fn arrows(app: &mut Atrium, stops: &[String], event: &KeyEvent, tx: &mut Tx) -> bool {
+fn arrows(app: &mut Snowkite, stops: &[String], event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.key == Key::Tab {
         leave(app, true, tx);
         return true;
@@ -160,9 +160,9 @@ fn arrows(app: &mut Atrium, stops: &[String], event: &KeyEvent, tx: &mut Tx) -> 
 /// A press anywhere else closes it, and goes to what it was made on.
 fn outside(trigger: &str, key: &str) -> El {
     let inside = [trigger.to_owned(), key.to_owned()];
-    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().on_any_press(move |_: &mut Atrium, _, point, tx: &mut Tx| {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().on_any_press(move |_: &mut Snowkite, _, point, tx: &mut Tx| {
         let inside = inside.clone();
-        tx.elements_at(point.window_x, point.window_y, move |app: &mut Atrium, stack, tx| {
+        tx.elements_at(point.window_x, point.window_y, move |app: &mut Snowkite, stack, tx| {
             if !stack.iter().any(|one| one.key().is_some_and(|key| inside.iter().any(|inside| inside == key))) {
                 close(app, tx);
             }
@@ -176,9 +176,9 @@ fn surface(theme: &Theme) -> El {
 }
 
 /// A row to press. `radio`: one of several, chosen or not.
-fn pressed(body: El, name: &str, radio: Option<bool>, disabled: bool, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+fn pressed(body: El, name: &str, radio: Option<bool>, disabled: bool, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let body = if disabled { body } else { body.cursor(Cursor::Pointer) };
-    let button = headless::Button::new(body).label(name).aria_disabled(disabled).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let button = headless::Button::new(body).label(name).aria_disabled(disabled).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if !disabled {
             press(app, tx);
         }
@@ -193,14 +193,14 @@ fn line(theme: &Theme) -> El {
     el().w_full().h(1.0).fill(theme.colors.border)
 }
 
-fn manage(app: &mut Atrium, section: SettingsSection, tx: &mut Tx) {
+fn manage(app: &mut Snowkite, section: SettingsSection, tx: &mut Tx) {
     close(app, tx);
     app.act(tx, |desk| desk.open_settings(true, Some(section), None));
 }
 
 // the header's
 
-fn used(app: &Atrium) -> Sheet {
+fn used(app: &Snowkite) -> Sheet {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts;
@@ -256,7 +256,7 @@ fn usage_row(used: &UsageRow, theme: &Theme) -> El {
         };
         keep(app, changed, tx);
     })
-    .on_hover_change(move |app: &mut Atrium, inside, _| {
+    .on_hover_change(move |app: &mut Snowkite, inside, _| {
         if inside {
             app.claude.pointed = Some(hovered.clone());
         } else if app.claude.pointed.as_ref() == Some(&hovered) {
@@ -267,7 +267,7 @@ fn usage_row(used: &UsageRow, theme: &Theme) -> El {
 
 // a choice of one
 
-fn choices(app: &Atrium, field: &AccountField, pick: &Pick) -> Sheet {
+fn choices(app: &Snowkite, field: &AccountField, pick: &Pick) -> Sheet {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts;
@@ -351,7 +351,7 @@ pub fn inherit_badge(size: f32, theme: &Theme) -> El {
 }
 
 /// The button of a choice, in a form or a setting.
-pub fn field_button(app: &Atrium, field: AccountField, pick: Pick, cx: &mut Cx<Atrium>) -> El {
+pub fn field_button(app: &Snowkite, field: AccountField, pick: Pick, cx: &mut Cx<Snowkite>) -> El {
     let accounts = app.state.accounts.accounts();
     if accounts.len() < 2 {
         return el();
@@ -373,7 +373,7 @@ pub fn field_button(app: &Atrium, field: AccountField, pick: Pick, cx: &mut Cx<A
     let body = body.border(1.0, if open { c.text_muted } else { c.line }).focus_ring(2.0, 2.0, c.focus).cursor(Cursor::Pointer).help(said.clone());
     let body = body.child(badge).child(shown).child(icons::sized(icons::chevron_down(), sizes::ICON_SM).color(c.text_muted));
     let kind = Kind::Field(Rc::new((field, pick)));
-    let button = headless::Button::new(body).label(said).on_press(move |app: &mut Atrium, tx: &mut Tx| toggle(app, &trigger, kind.clone(), tx));
+    let button = headless::Button::new(body).label(said).on_press(move |app: &mut Snowkite, tx: &mut Tx| toggle(app, &trigger, kind.clone(), tx));
     button.build().expanded(open)
 }
 
@@ -388,7 +388,7 @@ pub fn signed_in_mark(badge: El, signed_out: bool, theme: &Theme) -> El {
 
 pub const COLORS: [AccountColor; 6] = [AccountColor::Orange, AccountColor::Green, AccountColor::Violet, AccountColor::Pink, AccountColor::Teal, AccountColor::Sand];
 
-fn actions(app: &Atrium, account: &AccountInfo, removing: bool) -> Sheet {
+fn actions(app: &Snowkite, account: &AccountInfo, removing: bool) -> Sheet {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts;
@@ -541,7 +541,7 @@ fn color_dot(key: &str, id: &str, color: &AccountColor, on: bool, theme: &Theme)
 }
 
 /// The button of the rail: the account in use, in the ring of what it used.
-pub fn header_button(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn header_button(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts;
@@ -566,5 +566,5 @@ pub fn header_button(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let open = is_open(app, SWITCHER, cx.window_key());
     let body = row().key(SWITCHER).size(sizes::HEIGHT_LARGE, sizes::HEIGHT_LARGE).center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer);
     let body = body.fill(if open { c.panel_selected } else { Color::TRANSPARENT }).hover_fill(c.panel_selected).focus_ring(2.0, 2.0, c.focus).help(said.clone()).child(mark);
-    headless::Button::new(body).label(said).on_press(|app: &mut Atrium, tx: &mut Tx| toggle(app, SWITCHER, Kind::Usage, tx)).build().expanded(open)
+    headless::Button::new(body).label(said).on_press(|app: &mut Snowkite, tx: &mut Tx| toggle(app, SWITCHER, Kind::Usage, tx)).build().expanded(open)
 }

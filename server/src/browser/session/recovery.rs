@@ -124,7 +124,7 @@ const STOP: &str = r"
       $browser = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $env:OPEN_SPACE_BROWSER_PID)
       if ($browser -and $browser.ExecutablePath -eq $env:OPEN_SPACE_BROWSER_EXE -and $browser.CommandLine -ceq $env:OPEN_SPACE_BROWSER_COMMAND -and $browser.CreationDate.ToUniversalTime().Ticks.ToString() -eq $env:OPEN_SPACE_BROWSER_CREATED) {
         & $env:SystemRoot\System32\taskkill.exe /PID $browser.ProcessId /T /F | Out-Null
-        if ($LASTEXITCODE -ne 0 -and (Get-Process -Id $browser.ProcessId -ErrorAction SilentlyContinue)) { throw 'Cannot stop previous Atrium browser' }
+        if ($LASTEXITCODE -ne 0 -and (Get-Process -Id $browser.ProcessId -ErrorAction SilentlyContinue)) { throw 'Cannot stop previous Snowkite browser' }
       }";
 
 /// Only our headless browser on this exact profile; recheck identity immediately before stopping its tree.

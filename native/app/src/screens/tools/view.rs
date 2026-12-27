@@ -1,27 +1,27 @@
 //! The list of the tools (`src/command/ToolsTab.tsx`): what the page is for with its search and its map, then those
 //! installed, then those of the catalogue.
 
-use atrium_core::protocol::ConnectionDo;
-use atrium_core::rules::js;
-use atrium_core::rules::tools::{CatalogTool, TOOL_CATEGORIES, ToolCategory, ToolSummary};
-use atrium_core::state::tools::{ShownTool, in_language, is_github, matches_tool};
 use rune::{Color, Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless::{self, text_field::TextField};
+use snowkite_core::protocol::ConnectionDo;
+use snowkite_core::rules::js;
+use snowkite_core::rules::tools::{CatalogTool, TOOL_CATEGORIES, ToolCategory, ToolSummary};
+use snowkite_core::state::tools::{ShownTool, in_language, is_github, matches_tool};
 
 use super::read::Page;
 use super::{Room, add, connect, install, map, open_panel, panel, room, shell, sign_in, words};
 use crate::icons::tools::{Tile, tool_logo};
 use crate::kit::{Button, Tone, digits, frames, icon_button};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
-pub fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let page = Page::new(app);
     let theme = page.theme;
     let mut layer = vec![];
     let panel = panel::panel(&page, &mut layer);
     let room = room(panel.is_some(), cx);
-    let add = |app: &mut Atrium, tx: &mut Tx| add::open(app, tx);
+    let add = |app: &mut Snowkite, tx: &mut Tx| add::open(app, tx);
     // in a narrow page, the plus alone
     let action = if room.width <= 432.0 {
         icon_button("tools-add", words().add_server, icons::plus())
@@ -33,7 +33,7 @@ pub fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     crate::kit::over(shell(app, words().tools_title, Some(action), panel, content, cx), layer)
 }
 
-fn hero(page: &Page, room: Room, cx: &Cx<Atrium>) -> El {
+fn hero(page: &Page, room: Room, cx: &Cx<Snowkite>) -> El {
     let c = &page.theme.colors;
     let said = &words().tools;
     let (size, narrow) = (if room.narrow() { sizes::TEXT_XL } else { 26.0 }, room.narrow());
@@ -57,7 +57,7 @@ fn search(page: &Page) -> El {
         .key("tools-search")
         .label(said)
         .placeholder(said, c.text_muted)
-        .on_edit(|app: &mut Atrium| &mut app.tools_page.query);
+        .on_edit(|app: &mut Snowkite| &mut app.tools_page.query);
     let input = input.build().role("searchbox").color(c.text).no_focus_ring().spellcheck(false).grow(1.0).min_w(0.0);
     let ground = row().key("tools-search-box").w_full().h(sizes::HEIGHT_LARGE).px(12.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
     let ground = ground.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).child(icons::sized(icons::search(), icons::SIZE).color(c.text_muted)).child(input);
@@ -104,7 +104,7 @@ fn groups(page: &Page, room: Room) -> Vec<El> {
         }
     }
     if groups.is_empty() {
-        let add = Button::new("tools-none-add", words().server.title).icon(icons::plus()).on_press(|app: &mut Atrium, tx: &mut Tx| add::open(app, tx)).build(page.theme);
+        let add = Button::new("tools-none-add", words().server.title).icon(icons::plus()).on_press(|app: &mut Snowkite, tx: &mut Tx| add::open(app, tx)).build(page.theme);
         groups.push(col().w_full().py(32.0).items_center().child(frames::empty(icons::mcp(), &(said.none)(js::trim(query)), Some(said.none_text), page.theme)).child(add));
         return groups;
     }
@@ -135,7 +135,7 @@ fn tile(page: &Page, key: &str, name: &str, line: &str, logo: El, state: El) -> 
     let id = key.to_owned();
     let cover = el().key(format!("tool-{key}")).absolute(0.0, 0.0).w_full().h_full().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus);
     let cover = if open { cover.fill(c.tint_2) } else { cover.group_fill(c.tint_1) };
-    let cover = headless::Button::new(cover).label(name.to_owned()).on_press(move |app: &mut Atrium, _: &mut Tx| open_panel(app, &id)).build().expanded(open);
+    let cover = headless::Button::new(cover).label(name.to_owned()).on_press(move |app: &mut Snowkite, _: &mut Tx| open_panel(app, &id)).build().expanded(open);
     let said = |words: &str, font: TextStyle, color: Color| text(words.to_owned()).font(font).color(color).truncate().w_full();
     let both = col().grow(1.0).min_w(0.0).gap(2.0);
     let both = both.child(said(name, TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM), c.text).a11y_hidden()).child(said(line, sizes::SMALL, c.text_muted));
@@ -144,7 +144,7 @@ fn tile(page: &Page, key: &str, name: &str, line: &str, logo: El, state: El) -> 
 
 fn installed(page: &Page, one: &ShownTool) -> El {
     let said = &words().tools;
-    let local = one.server.is_some_and(|server| server.kind == atrium_core::protocol::ToolKind::Local);
+    let local = one.server.is_some_and(|server| server.kind == snowkite_core::protocol::ToolKind::Local);
     let line = one.tool.map_or(if local { said.own_local } else { said.own_remote }, |tool| in_language(&tool.line));
     let summary = page.summary(one);
     let state = if summary == ToolSummary::SignedOut {
@@ -153,7 +153,7 @@ fn installed(page: &Page, one: &ShownTool) -> El {
         // with one account or one connection there is nothing to choose: the sign-in starts at once
         let only = one.connected.and_then(|tool| <&[_; 1]>::try_from(&tool.connections[..]).ok()).map(|[only]| only.id.clone());
         let server = one.server.filter(|_| page.accounts.len() < 2).map(|server| (server.name.clone(), page.accounts.first().map(|one| one.id.clone()).unwrap_or_default()));
-        let act = move |app: &mut Atrium, tx: &mut Tx| {
+        let act = move |app: &mut Snowkite, tx: &mut Tx| {
             if let Some(id) = &only {
                 connect(app, id, ConnectionDo::Login, tx);
             } else if let Some((name, account)) = &server {
@@ -175,7 +175,7 @@ fn offered(page: &Page, tool: &'static CatalogTool) -> El {
         waiting(said.states.installing, page.theme)
     } else {
         let add = icon_button(format!("tool-{}-add", tool.id), format!("{} {name}", said.install), icons::plus()).tone(Tone::Secondary).disabled(!page.claude && tool.claude_only);
-        let add = add.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let add = add.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             install(app, tool, tx);
             open_panel(app, tool.id);
         });

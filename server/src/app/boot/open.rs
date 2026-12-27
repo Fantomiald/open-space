@@ -23,7 +23,7 @@ pub(super) async fn open_if_alone(hub: Rc<Hub>, open: impl FnOnce()) {
     }
 }
 
-/// With Arc installed, in its front window, reusing Atrium's tab (scripts/open-in-arc.applescript; macOS asks once to let
+/// With Arc installed, in its front window, reusing Snowkite's tab (scripts/open-in-arc.applescript; macOS asks once to let
 /// the server control Arc); otherwise, or if that fails, in the default browser.
 pub(super) fn open_page(link: &str, port: u32) {
     let link = link.to_owned();

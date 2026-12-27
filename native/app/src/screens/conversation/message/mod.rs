@@ -8,15 +8,15 @@ mod rewind;
 #[cfg(test)]
 mod tests;
 
-use atrium_core::protocol::{PostKind, TeamPost};
-use atrium_core::state::rewind::goes_back;
-use atrium_core::state::thread::feed::{Item, author_name};
-use atrium_core::state::{Change, Kind, store};
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, Tx};
+use snowkite_core::protocol::{PostKind, TeamPost};
+use snowkite_core::state::rewind::goes_back;
+use snowkite_core::state::thread::feed::{Item, author_name};
+use snowkite_core::state::{Change, Kind, store};
+use snowkite_core::words::t;
 
 use crate::kit::Copied;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 pub use bubble::{into as into_bubble, pick, unpick};
 pub use menu::{buttons, layer, leaving, turn_buttons};
@@ -25,7 +25,7 @@ pub use quotes::quotes;
 /// The menu, the bubble or the dialog that is open.
 #[derive(Default)]
 pub struct Messages {
-    // boxed: the whole of `Atrium` is moved on the stack when a window starts
+    // boxed: the whole of `Snowkite` is moved on the stack when a window starts
     picked: Option<Box<bubble::Picked>>,
     rewinding: Option<Box<rewind::Rewinding>>,
     /// the message whose "go back" has the choice in its menu, by the conversation and its id: what leaves with it fades
@@ -109,12 +109,12 @@ fn link(title: &str, url: &str) -> String {
 }
 
 /// The session of this id, when it can go back.
-fn that_goes_back<'a>(app: &'a Atrium, id: &str) -> Option<&'a atrium_core::protocol::Session> {
+fn that_goes_back<'a>(app: &'a Snowkite, id: &str) -> Option<&'a snowkite_core::protocol::Session> {
     app.state.sessions().iter().find(|session| session.id == id && goes_back(session))
 }
 
 /// Another key than Escape: the next one is a first one again.
-pub fn typing(app: &mut Atrium) {
+pub fn typing(app: &mut Snowkite) {
     app.messages.escaped = None;
 }
 
@@ -124,11 +124,11 @@ fn to_field(field: &str, tx: &mut Tx) {
 }
 
 impl Place for Messages {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         rewind::dialog(app, cx).or_else(|| bubble::bubble(app, cx))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Store(store::Change::Server) if !app.state.gone() => rewind::ask(app, tx),
             Change::Store(store::Change::Sessions) => rewind::forget(app),
@@ -136,14 +136,14 @@ impl Place for Messages {
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         let lit = tx.focused().filter(|_| app.menus.is_open()).and_then(|key| key.strip_prefix(menu::GO_BACK)).map(str::to_owned);
         let faded = std::mem::replace(&mut app.messages.lit, lit) != app.messages.lit;
         faded | bubble::left(app, tx) | app.messages.copied.1.poll(now)
     }
 
     /// Escape twice in the empty field of a session at rest offers to go back before the last message.
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         event.key == Key::Escape && rewind::escaped(app, tx)
     }
 }

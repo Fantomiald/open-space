@@ -1,16 +1,16 @@
-//! The window styles (`src/command/StylePicker.tsx`): those Atrium comes with, their colours changed or not, and the
+//! The window styles (`src/command/StylePicker.tsx`): those Snowkite comes with, their colours changed or not, and the
 //! user's own. What is chosen shows at once, before it is saved.
 
 use std::collections::BTreeMap;
 
-use atrium_core::protocol::{CustomStyle, Preferences, SavedStyle, WindowStyle};
-use atrium_core::rules::custom_style::{CUSTOM_STYLE_KEYS, MAX_SAVED_STYLES, MAX_STYLE_NAME, style_name};
-use atrium_core::rules::js;
-use atrium_core::words::{language, t};
 use rune::theme::srgb_encode;
 use rune::{Color, Cursor, Cx, El, Key, Tx, col, el, row, text};
 use rune_kit::headless::{ColorPickerLabel, Hsv};
 use rune_kit::{ColorPicker, Kit, headless};
+use snowkite_core::protocol::{CustomStyle, Preferences, SavedStyle, WindowStyle};
+use snowkite_core::rules::custom_style::{CUSTOM_STYLE_KEYS, MAX_SAVED_STYLES, MAX_STYLE_NAME, style_name};
+use snowkite_core::rules::js;
+use snowkite_core::words::{language, t};
 
 use super::look::{NARROW, PHONE, heavier};
 use super::{Page, change};
@@ -18,11 +18,11 @@ use crate::kit::shown::badge;
 use crate::kit::{Button, Field, Popover, Tone, icon_button, ring};
 use crate::theme::style::{Style, built_in, built_ins};
 use crate::theme::{Choice, Colors, Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const CLASSIC: &str = "classic";
 const CUSTOM: &str = "custom";
-/// Before the id of a style of the user's own: it may bear the name of one Atrium comes with.
+/// Before the id of a style of the user's own: it may bear the name of one Snowkite comes with.
 const OWN: &str = "own-";
 
 const GROUPS: [(&str, &[&str]); 3] = [
@@ -55,13 +55,13 @@ fn is_custom(now: &Preferences) -> bool {
     now.window_style.as_ref().is_some_and(|style| style.as_str() == CUSTOM)
 }
 
-/// The user's own style shown, none for one Atrium comes with.
+/// The user's own style shown, none for one Snowkite comes with.
 fn saved(now: &Preferences) -> Option<&SavedStyle> {
     let id = now.custom_style_id.as_deref().filter(|_| is_custom(now))?;
     now.custom_styles.iter().flatten().find(|style| style.id == id)
 }
 
-/// The style shown that Atrium comes with, none for one of the user's.
+/// The style shown that Snowkite comes with, none for one of the user's.
 fn shipped(now: &Preferences) -> Option<&str> {
     let name = now.window_style.as_ref().map(WindowStyle::as_str).filter(|name| !name.is_empty()).unwrap_or(CLASSIC);
     (name != CUSTOM).then_some(name)
@@ -91,7 +91,7 @@ fn theme_of(name: &str, colors: Option<&CustomStyle>) -> Theme {
 }
 
 /// Changes the draft, and shows the style it now has.
-fn restyle(app: &mut Atrium, tx: &mut Tx, edit: impl FnOnce(&mut Preferences)) {
+fn restyle(app: &mut Snowkite, tx: &mut Tx, edit: impl FnOnce(&mut Preferences)) {
     change(app, tx, edit);
     if let Some(chosen) = super::draft(app).and_then(|now| serde_json::to_value(now).ok()) {
         app.look.choose(Choice::read(&chosen), tx);
@@ -103,7 +103,7 @@ fn restyle(app: &mut Atrium, tx: &mut Tx, edit: impl FnOnce(&mut Preferences)) {
 }
 
 /// A new style of the user's, from the colours shown.
-fn create(app: &mut Atrium, tx: &mut Tx, base: &str) {
+fn create(app: &mut Snowkite, tx: &mut Tx, base: &str) {
     let id = format!("style-{}", js::random_id(12));
     restyle(app, tx, |now| {
         let colors = colors_of(now);
@@ -118,7 +118,7 @@ fn create(app: &mut Atrium, tx: &mut Tx, base: &str) {
     });
 }
 
-fn remove(app: &mut Atrium, tx: &mut Tx) {
+fn remove(app: &mut Snowkite, tx: &mut Tx) {
     restyle(app, tx, |now| {
         let id = saved(now).map(|own| own.id.clone());
         now.custom_styles.iter_mut().for_each(|styles| styles.retain(|style| Some(&style.id) != id.as_ref()));
@@ -126,14 +126,14 @@ fn remove(app: &mut Atrium, tx: &mut Tx) {
     });
 }
 
-fn reset(app: &mut Atrium, tx: &mut Tx) {
+fn reset(app: &mut Snowkite, tx: &mut Tx) {
     restyle(app, tx, |now| {
         let name = shipped(now).unwrap_or(CLASSIC).to_owned();
         now.style_overrides.iter_mut().for_each(|all| drop(all.remove(&name)));
     });
 }
 
-fn recolor(app: &mut Atrium, tx: &mut Tx, key: &str, value: String) {
+fn recolor(app: &mut Snowkite, tx: &mut Tx, key: &str, value: String) {
     restyle(app, tx, |now| {
         let mut colors = colors_of(now);
         match key {
@@ -157,7 +157,7 @@ fn recolor(app: &mut Atrium, tx: &mut Tx, key: &str, value: String) {
     });
 }
 
-fn rename(app: &mut Atrium, tx: &mut Tx) {
+fn rename(app: &mut Snowkite, tx: &mut Tx) {
     let typed = app.settings.fields.style_name.text.clone();
     let cut = js::head(&typed, MAX_STYLE_NAME);
     if cut != typed {
@@ -223,7 +223,7 @@ fn swatch(page: &mut Page, key: &'static str, label: &str, value: &str, small: b
         body.h(36.0).pl(6.0).pr(10.0).radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2).hover_border(c.tint_3)
     };
     let (from, id) = (value.to_owned(), format!("color-{key}"));
-    let toggle = move |app: &mut Atrium, _: &mut Tx| {
+    let toggle = move |app: &mut Snowkite, _: &mut Tx| {
         let fields = &mut app.settings.fields;
         if fields.open.as_deref() == Some(&id) {
             fields.open = None;
@@ -239,7 +239,7 @@ fn swatch(page: &mut Page, key: &'static str, label: &str, value: &str, small: b
     let (fields, light, named) = (&page.app.settings.fields, theme.light, label.to_owned());
     let content = move || picker(key, named, fields.hsv, &fields.hex, light);
     let popover = Popover::new(&format!("color-{key}-picker"), label, button, open).from_left().padding(12.0).content(content);
-    popover.on_close(|app: &mut Atrium, _: &mut Tx| app.settings.fields.open = None).build(theme, &mut page.layer)
+    popover.on_close(|app: &mut Snowkite, _: &mut Tx| app.settings.fields.open = None).build(theme, &mut page.layer)
 }
 
 fn picker(key: &'static str, name: String, hsv: Hsv, edit: &rune::TextEdit, light: bool) -> El {
@@ -252,11 +252,11 @@ fn picker(key: &'static str, name: String, hsv: Hsv, edit: &rune::TextEdit, ligh
             _ => return None,
         })
     };
-    let set = move |app: &mut Atrium, hsv: Hsv, tx: &mut Tx| {
+    let set = move |app: &mut Snowkite, hsv: Hsv, tx: &mut Tx| {
         app.settings.fields.hsv = hsv;
         recolor(app, tx, key, hsv.hex());
     };
-    ColorPicker::new(hsv).label(name).labels(said).size(216.0, 136.0).on_change(set).hex_field(edit, |app: &mut Atrium| &mut app.settings.fields.hex).build(&Kit::neutral(!light))
+    ColorPicker::new(hsv).label(name).labels(said).size(216.0, 136.0).on_change(set).hex_field(edit, |app: &mut Snowkite| &mut app.settings.fields.hex).build(&Kit::neutral(!light))
 }
 
 /// `cells` in as many columns, each as wide as the others.
@@ -270,7 +270,7 @@ fn grid(cells: Vec<El>, columns: usize, row_gap: f32, gap: f32) -> El {
     lines
 }
 
-pub fn view(page: &mut Page, cx: &Cx<Atrium>) -> El {
+pub fn view(page: &mut Page, cx: &Cx<Snowkite>) -> El {
     let room = cx.layout_size("styles").map_or(page.room, |[width, _]| width);
     let choices = choices(page, room);
     col().key("styles").w_full().gap(20.0).child(choices).child(editor(page))
@@ -296,7 +296,7 @@ fn choices(page: &Page, room: f32) -> El {
         items.push((on, offered(Offered { id: format!("{OWN}{}", style.id), name: &style.name, on, edited: false, picture }, width, theme)));
     }
     let on = items.iter().position(|(on, _)| *on);
-    let choose = |app: &mut Atrium, _: usize, id: &str, tx: &mut Tx| {
+    let choose = |app: &mut Snowkite, _: usize, id: &str, tx: &mut Tx| {
         let (style, own) = match id.strip_prefix(OWN) {
             Some(own) => (WindowStyle::Custom, Some(own.to_owned())),
             None => (WindowStyle::from(id), None),
@@ -317,7 +317,7 @@ fn choices(page: &Page, room: f32) -> El {
     let body = body.child(text(words.new).font(sizes::LABEL).color(c.text_muted).group_color(c.text).truncate().a11y_hidden()).help(if full { words.full } else { words.new_hint });
     let body = if full { body.opacity(0.5) } else { body.cursor(Cursor::Pointer) };
     let new = headless::Button::new(ring(body, theme)).label(words.new).disabled(full);
-    group.child(new.on_press(|app: &mut Atrium, tx: &mut Tx| create(app, tx, t().settings.prefs.rows.window_style.new_name)).build())
+    group.child(new.on_press(|app: &mut Snowkite, tx: &mut Tx| create(app, tx, t().settings.prefs.rows.window_style.new_name)).build())
 }
 
 fn editor(page: &mut Page) -> El {
@@ -330,12 +330,12 @@ fn editor(page: &mut Page) -> El {
     let name = own.map_or_else(|| words.options.get(shipped(now).unwrap_or(CLASSIC)).unwrap_or_default().to_owned(), |own| own.name.clone());
 
     let title = if own.is_some() {
-        let field = Field::new("style-name", words.name, &page.app.settings.fields.style_name).on_edit(|app: &mut Atrium| &mut app.settings.fields.style_name);
-        let field = field.on_change(rename).on_blur(|app: &mut Atrium, _: &mut Tx| {
+        let field = Field::new("style-name", words.name, &page.app.settings.fields.style_name).on_edit(|app: &mut Snowkite| &mut app.settings.fields.style_name);
+        let field = field.on_change(rename).on_blur(|app: &mut Snowkite, _: &mut Tx| {
             let name = super::draft(app).and_then(saved).map(|own| own.name.clone()).unwrap_or_default();
             app.settings.fields.style_name.replace_text(&name);
         });
-        let field = field.on_key(|_: &mut Atrium, event, tx| {
+        let field = field.on_key(|_: &mut Snowkite, event, tx| {
             let leaves = event.key == Key::Escape;
             if leaves {
                 tx.blur();
@@ -349,7 +349,7 @@ fn editor(page: &mut Page) -> El {
     };
     let full = now.custom_styles.as_ref().is_some_and(|own| own.len() >= MAX_SAVED_STYLES);
     let copy = (words.copy_of)(&name);
-    let duplicate = icon_button("style-duplicate", words.duplicate, icons::duplicate()).disabled(full).on_press(move |app: &mut Atrium, tx: &mut Tx| create(app, tx, &copy));
+    let duplicate = icon_button("style-duplicate", words.duplicate, icons::duplicate()).disabled(full).on_press(move |app: &mut Snowkite, tx: &mut Tx| create(app, tx, &copy));
     let mut head = row().w_full().min_h(28.0).gap(4.0).items_center().child(title);
     if changed {
         head = head.child(Button::new("style-reset", words.reset).small().icon(icons::reset()).on_press(reset).build(theme));
@@ -410,6 +410,6 @@ fn editor(page: &mut Page) -> El {
     }
     let chevron = if more { icons::chevron_up() } else { icons::chevron_down() };
     let fold = Button::new("style-more", if more { words.less } else { words.more }).small().tone(Tone::Quiet).icon(chevron);
-    let fold = fold.on_press(|app: &mut Atrium, _: &mut Tx| app.settings.fields.more_colors ^= true).build(theme).expanded(more);
+    let fold = fold.on_press(|app: &mut Snowkite, _: &mut Tx| app.settings.fields.more_colors ^= true).build(theme).expanded(more);
     body.child(row().child(fold.ml(-8.0)))
 }

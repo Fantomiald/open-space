@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 
 use rune::{Color, Cx, El, ElementShader, Live, LiveRev, Pixels, ShaderSpec, Tx, canvas_with_live};
 
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 use dots::{LEVELS, Moment};
 
 /// Seconds between two images, while waiting then while the picture comes.
@@ -117,7 +117,7 @@ impl State {
 }
 
 impl Place for Ground {
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         app.ground.clock = now;
         let fields = app.ground.fields.get_mut();
         fields.retain(|field| field.strong_count() > 0);
@@ -147,7 +147,7 @@ static PICTURE_ON_DOTS: LazyLock<ShaderSpec> = LazyLock::new(|| {
 /// Give the `picture` once it is there and decoded: it comes through the dots, then the answer is `None` and the frame
 /// shows it by itself. `None` at once when the picture was there first. What is under the dots must not show the
 /// picture before that. If it cannot be read, stop calling this.
-pub fn picture_field(app: &Atrium, key: &str, seed: u64, drawing: bool, picture: Option<&Pixels>, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn picture_field(app: &Snowkite, key: &str, seed: u64, drawing: bool, picture: Option<&Pixels>, cx: &mut Cx<Snowkite>) -> Option<El> {
     let colors = &app.look.theme.colors;
     let palette = dots::palette(colors.text, colors.working);
     field(app, key, Seed { offset: dots::offset(seed), around: None }, drawing, palette, picture, cx)
@@ -159,7 +159,7 @@ struct Seed {
     around: Option<f64>,
 }
 
-fn field(app: &Atrium, key: &str, seed: Seed, drawing: bool, palette: [Color; LEVELS], picture: Option<&Pixels>, cx: &mut Cx<Atrium>) -> Option<El> {
+fn field(app: &Snowkite, key: &str, seed: Seed, drawing: bool, palette: [Color; LEVELS], picture: Option<&Pixels>, cx: &mut Cx<Snowkite>) -> Option<El> {
     let (still, awake) = (cx.is_reduced_motion(), cx.window_focused());
     let mut fields = app.ground.fields.borrow_mut();
     let known = fields.iter().filter_map(Weak::upgrade).find(|field| field.key == key && field.window.as_deref() == cx.window_key());

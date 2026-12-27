@@ -1,7 +1,7 @@
 # The program that hears what is dictated: a small one of its own beside the server, so that the engine's libraries are
 # loaded by it alone, its memory goes when nobody talks and a crash of it stops no session.
 [package]
-name = "atrium-dictation"
+name = "snowkite-dictation"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

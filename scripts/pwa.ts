@@ -1,4 +1,4 @@
-// Open Space installable on a linked phone (vite.config.ts): the manifest, the tags of both pages that point to it
+// Snowkite installable on a linked phone (vite.config.ts): the manifest, the tags of both pages that point to it
 // (crossorigin="use-credentials": without its cookie, the server refuses the manifest), and the service worker
 // (src/pwa/sw.ts), built on its own into one classic script at the root, sw.js, once the pages are written: it is told
 // which compiled files they load, to keep them from the start, and this build's cache name (shared/pwa.ts).
@@ -9,7 +9,7 @@ import { build, type HtmlTagDescriptor, type Plugin, type ResolvedConfig } from 
 import { PWA_COLORS } from '../src/design/pwa.ts';
 import { APPLE_TOUCH_ICON, cacheName, ICONS, MANIFEST, SERVICE_WORKER, SHELL } from '../shared/pwa.ts';
 
-const NAME = 'Atrium';
+const NAME = 'Snowkite';
 
 const manifest = {
   id: SHELL, name: NAME, short_name: NAME, description: 'Un bureau en pixel art pour piloter plusieurs sessions Claude Code en même temps.',

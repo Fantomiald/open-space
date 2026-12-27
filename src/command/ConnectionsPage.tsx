@@ -8,7 +8,7 @@ import { KeyIcon, LinkIcon, PowerIcon, PullRequestIcon, RefreshIcon } from './Ic
 import { Choice, Row } from './PrefsRow.tsx';
 import { Switch } from './Switch.tsx';
 
-/** Whether other programs reach Open Space's MCP server, at which address, and how to add it to them. */
+/** Whether other programs reach Snowkite's MCP server, at which address, and how to add it to them. */
 export function AccessGroup() {
   const url = useSessions((s) => s.triggers.externalMcp);
   const setExternalMcp = useSessions((s) => s.setExternalMcp);
@@ -38,7 +38,7 @@ export function AccessGroup() {
   );
 }
 
-/** The forges Open Space may call the CLI of to read and watch pull requests: whether each is installed and signed in, and its switch. */
+/** The forges Snowkite may call the CLI of to read and watch pull requests: whether each is installed and signed in, and its switch. */
 export function ForgesGroup() {
   const forges = useSessions((s) => s.forges);
   const enabled = useSessions((s) => s.preferences.forges);

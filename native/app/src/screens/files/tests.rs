@@ -5,14 +5,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{Link, News, Outbox, news};
 use futures::channel::mpsc::unbounded;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{Link, News, Outbox, news};
 
 use super::Files;
 use crate::screens::shared::media::testing::Server;
-use crate::{Atrium, Panel};
+use crate::{Panel, Snowkite};
 
 const NONE: Mods = Mods::NONE;
 /// The key of the shortcuts as the window gives it: Ctrl off macOS, which is both.
@@ -20,16 +20,16 @@ const CMD: Mods = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::NO
 const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
 const ALT: Mods = Mods { alt: true, ..Mods::NONE };
 
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     col().w_full().h_full().child(Files::of(app, "a", cx))
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -51,7 +51,7 @@ impl Bench {
     fn linked(width: f32, more: Value, link: Option<Link>) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, waiting) = unbounded();
-        let mut rt = Runtime::new(Atrium::new(outbox, waiting, link, None), view, (width, 700.), Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, waiting, link, None), view, (width, 700.), Env::new(true, 1.0));
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt, up, sent };

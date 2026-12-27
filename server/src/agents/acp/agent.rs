@@ -460,7 +460,7 @@ impl Inner {
     }
 
     /// Claude's name for the call's tool: an MCP tool's of a server the session was given, else by its kind, else what the
-    /// agent calls it; an MCP tool of a server Atrium did not give (codex's own) by its title, never as a command.
+    /// agent calls it; an MCP tool of a server Snowkite did not give (codex's own) by its title, never as a command.
     fn tool_name(&self, call: &ToolCallUpdateFields) -> String {
         if let Some(named) = mcp_tool_name(call, &self.state.borrow().servers) {
             return named;

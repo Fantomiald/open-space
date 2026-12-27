@@ -1013,7 +1013,7 @@ impl Normalizer {
     }
 }
 
-/// A page published through the MCP server: its address and title; Open Space keeps a copy only of a page published from a
+/// A page published through the MCP server: its address and title; Snowkite keeps a copy only of a page published from a
 /// file.
 fn published_mcp(line: &mut Line, who: &str, input: &Value, result: &str) {
     let Some(result) = json::parse(result) else { return };

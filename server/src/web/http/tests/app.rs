@@ -297,7 +297,7 @@ async fn downloads_what_is_no_picture() {
     .await;
 }
 
-/// shows a published page asked without a name in a sandbox of its own origin, framed by Atrium only
+/// shows a published page asked without a name in a sandbox of its own origin, framed by Snowkite only
 #[tokio::test]
 async fn shows_a_published_page_in_a_sandbox() {
     local(async {
@@ -308,7 +308,7 @@ async fn shows_a_published_page_in_a_sandbox() {
         assert!(csp.starts_with("sandbox allow-scripts ") && !csp.contains("allow-same-origin") && csp.contains("frame-ancestors 'self'"), "{csp}");
         let body = answer.text();
         assert!(body.starts_with("<!doctype html>") && body.contains("<script>alert(1)</script><script>addEventListener('keydown'"), "{body}");
-        assert!(body.contains("'open-space:escape'") && body.ends_with("</script>"), "wrapped like claude.ai does, Escape passed on to Atrium: {body}");
+        assert!(body.contains("'open-space:escape'") && body.ends_with("</script>"), "wrapped like claude.ai does, Escape passed on to Snowkite: {body}");
     })
     .await;
 }
@@ -326,7 +326,7 @@ async fn serves_a_bundle_without_the_cookie() {
         assert!(csp.starts_with("sandbox allow-scripts "), "{csp}");
         assert!(
             csp.contains(&format!("default-src {files} https:")) && csp.contains(&format!("connect-src {files} https:")),
-            "it may load its own files, nothing else of Atrium: {csp}"
+            "it may load its own files, nothing else of Snowkite: {csp}"
         );
         let body = page.text();
         assert!(body.contains(&format!("<img src=\"/pages/{hash}/_blob/0a1b\"><img src=\"img/cover.png\"><script>")), "an asset is found under the bundle: {body}");
@@ -400,7 +400,7 @@ async fn shows_a_text_file_as_text() {
     .await;
 }
 
-/// keeps a file sent from Atrium’s own page with the cookie, under its name, and refuses it from anywhere else
+/// keeps a file sent from Snowkite’s own page with the cookie, under its name, and refuses it from anywhere else
 #[tokio::test]
 async fn keeps_a_file_sent_from_the_page() {
     local(async {
@@ -428,7 +428,7 @@ async fn keeps_a_file_sent_from_the_page() {
     .await;
 }
 
-/// hears what is dictated and installs its model, only from Atrium's own page
+/// hears what is dictated and installs its model, only from Snowkite's own page
 #[tokio::test]
 async fn hears_what_is_dictated_and_installs_its_model() {
     local(async {
@@ -485,7 +485,7 @@ impl Dictates for Heard {
     }
 }
 
-/// makes a recording from Atrium’s own page into text, and says which tool is missing
+/// makes a recording from Snowkite’s own page into text, and says which tool is missing
 #[tokio::test]
 async fn makes_a_recording_into_text() {
     local(async {
@@ -561,7 +561,7 @@ async fn does_not_follow_a_link_out_of_dist() {
     .await;
 }
 
-/// serves a mod’s page under its own name to the key in its address only, sandboxed in that origin, framed by Atrium only
+/// serves a mod’s page under its own name to the key in its address only, sandboxed in that origin, framed by Snowkite only
 #[tokio::test]
 async fn serves_a_mods_page() {
     local(async {
@@ -615,7 +615,7 @@ async fn serves_a_mod_under_its_name_only() {
     .await;
 }
 
-/// serves the kit to every mod, and lets Atrium’s page frame the mods
+/// serves the kit to every mod, and lets Snowkite’s page frame the mods
 #[tokio::test]
 async fn serves_the_kit() {
     local(async {

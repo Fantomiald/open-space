@@ -95,7 +95,7 @@ export function contextLevel(context: SessionInfo['context']): 'calm' | 'rising'
 /** True when the session can still receive a message that makes it work (all of them can: a stopped one is resumed). */
 export const isRunning = (session: SessionInfo) => session.state === 'starting' || session.state === 'work' || session.state === 'perm';
 
-/** A permission's title: the tool's name, in words for Open Space's own (switch_browser, keep_signed_in). */
+/** A permission's title: the tool's name, in words for Snowkite's own (switch_browser, keep_signed_in). */
 export function permissionTitle(tool: string): string {
   const words = t.composer.permission;
   switch (tool) {

@@ -1,4 +1,4 @@
-//! How Atrium runs each agent of shared/providers.ts. Modes are lists of the agent's own mode
+//! How Snowkite runs each agent of shared/providers.ts. Modes are lists of the agent's own mode
 //! ids, the first one it offers wins: never one without the folder's sandbox or its permission prompts (codex-acp
 //! "agent-full-access", Kimi "yolo").
 
@@ -89,7 +89,7 @@ struct SessionModes {
     plan: &'static [&'static str],
 }
 
-/// How Atrium runs one agent.
+/// How Snowkite runs one agent.
 #[derive(Debug, Clone)]
 pub struct AgentSpec {
     pub cli: WorkerCli,
@@ -103,7 +103,7 @@ pub struct AgentSpec {
     modes_by_permission: SessionModes,
     /// its modes that leave the folder's sandbox or skip the permission prompts: never asked for
     pub never: &'static [&'static str],
-    /// an agent Atrium knows nothing about: when it offers none of the wanted modes, it keeps its own default (plan excepted)
+    /// an agent Snowkite knows nothing about: when it offers none of the wanted modes, it keeps its own default (plan excepted)
     pub lenient_modes: bool,
     pub images: Option<Images>,
     /// It sends every MCP tool's schema to its model and reads tools/list again on list_changed: its sessions get a short
@@ -116,7 +116,7 @@ pub struct AgentSpec {
 /// As relevé on 2026-12-16 (OpenCode 1.19.6 on 2026-12-18: modes build and plan, no auth status so always ready):
 /// codex-acp 2.16.1 (read-only, workspace-write, agent, agent-full-access), agy 1.5.30 (default, accept-edits, auto, plan),
 /// kimi 2.10.1 (default: manual approvals; plan: no tool runs; auto: unattended, sensitive operations included; yolo:
-/// routine operations approved). Kimi has no folder sandbox: its default, whose requests Atrium puts to the user, serves
+/// routine operations approved). Kimi has no folder sandbox: its default, whose requests Snowkite puts to the user, serves
 /// every mode but plan.
 pub fn spec_of(cli: &str) -> AgentSpec {
     let base = |login: String, name, windows, home_folders| AgentSpec {
@@ -278,9 +278,9 @@ fn open_code_config(mode: &PermissionMode) -> serde_json::Value {
 
 /// OpenCode (1.19.6) runs its build agent with every tool allowed (`* allow`). Its inline config (OPENCODE_CONFIG_CONTENT,
 /// merged over the user's and the project's) adds rules after it, and the last matching rule wins (seen with `opencode
-/// debug agent build`): "*" ask first, so every tool, MCP tools included, reaches the permission prompt and Atrium's
+/// debug agent build`): "*" ask first, so every tool, MCP tools included, reaches the permission prompt and Snowkite's
 /// allowed rules, then what only reads (its .env files still asked, as its own defaults do), its todo list, loading a skill
-/// and asking the user a question. Auto asks like the other agents in auto: its edits allowed, the rest put to Atrium.
+/// and asking the user a question. Auto asks like the other agents in auto: its edits allowed, the rest put to Snowkite.
 pub fn open_code_mode_env(mode: &PermissionMode) -> Environment {
     Environment::from([(OPENCODE_CONFIG.to_owned(), json::stringify(&open_code_config(mode)))])
 }
@@ -291,7 +291,7 @@ static NEVER_ASKS: LazyLock<Regex> = LazyLock::new(|| {
         .expect("a fixed pattern")
 });
 
-/// Whether Atrium must never run an agent in this mode: one its spec lists in `never`, or one that says it does not ask.
+/// Whether Snowkite must never run an agent in this mode: one its spec lists in `never`, or one that says it does not ask.
 pub fn forbidden_mode(spec: &AgentSpec, id: &str, name: &str, description: &str) -> bool {
     spec.never.contains(&id) || [id, name, description].iter().any(|said| NEVER_ASKS.is_match(said).unwrap_or(true))
 }

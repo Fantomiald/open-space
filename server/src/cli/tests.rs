@@ -164,7 +164,7 @@ async fn serve(here: Rc<Here>, stream: TcpStream) {
     }
 }
 
-async fn atrium(options: Options) -> Rc<Here> {
+async fn snowkite(options: Options) -> Rc<Here> {
     let secret = create_secret();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let serve_outcome = ServeOutcome { name: NAME.to_owned(), ok: options.serve_error.is_none(), error: options.serve_error.map(str::to_owned) };
@@ -195,7 +195,7 @@ fn random(bytes: usize) -> String {
     B64.encode(drawn)
 }
 
-/// A P-256 public key, as another computer's Atrium sends it.
+/// A P-256 public key, as another computer's Snowkite sends it.
 fn public_key() -> Value {
     let random = SystemRandom::new();
     let document = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &random).unwrap();
@@ -350,7 +350,7 @@ async fn command(env: Environment, args: &[&str]) -> (u8, String) {
 }
 
 async fn linking() -> (Rc<Here>, Command, String) {
-    let here = atrium(Options { phone_access: true, ..Options::default() }).await;
+    let here = snowkite(Options { phone_access: true, ..Options::default() }).await;
     let command = Command::start(here.env(), &["link"]);
     let url = command.url().await;
     (here, command, url)
@@ -558,7 +558,7 @@ async fn a_server_that_never_answers_is_given_up_on() {
         for command in [one, two] {
             let (code, said) = command.ended().await;
             assert_eq!(code, 1, "{said}");
-            assert_eq!(said.trim(), "Atrium did not answer in time.");
+            assert_eq!(said.trim(), "Snowkite did not answer in time.");
         }
     })
     .await;
@@ -582,10 +582,10 @@ async fn ctrl_c_during_link_puts_the_address_away() {
 #[tokio::test]
 async fn link_says_to_turn_the_access_on_first() {
     local(async {
-        let here = atrium(Options::default()).await;
+        let here = snowkite(Options::default()).await;
         let (code, said) = command(here.env(), &["link"]).await;
         assert_eq!(code, 1, "{said}");
-        assert!(said.contains("atrium-server machine on"), "{said}");
+        assert!(said.contains("snowkite-server machine on"), "{said}");
         assert!(here.devices.pairing().is_none());
     })
     .await;
@@ -599,7 +599,7 @@ fn link_one(here: &Rc<Here>, name: &str) {
 }
 
 async fn with_laptop() -> Rc<Here> {
-    let here = atrium(Options { phone_access: true, ..Options::default() }).await;
+    let here = snowkite(Options { phone_access: true, ..Options::default() }).await;
     link_one(&here, "Work laptop");
     here
 }
@@ -608,7 +608,7 @@ async fn with_laptop() -> Rc<Here> {
 #[tokio::test]
 async fn link_says_there_is_no_room() {
     local(async {
-        let here = atrium(Options { phone_access: true, ..Options::default() }).await;
+        let here = snowkite(Options { phone_access: true, ..Options::default() }).await;
         (0..MAX_DEVICES).for_each(|n| link_one(&here, &format!("Laptop {n}")));
         let (code, said) = command(here.env(), &["link"]).await;
         assert_eq!(code, 1, "{said}");
@@ -663,7 +663,7 @@ async fn revoke_of_an_unknown_name_changes_nothing() {
 #[tokio::test]
 async fn on_waits_until_ready_and_takes_the_language() {
     local(async {
-        let here = atrium(Options::default()).await;
+        let here = snowkite(Options::default()).await;
         let mut env = here.env();
         env.insert("LANG".to_owned(), "fr_FR.UTF-8".to_owned());
         let (code, said) = command(env, &["on"]).await;
@@ -678,7 +678,7 @@ async fn on_waits_until_ready_and_takes_the_language() {
 #[tokio::test]
 async fn on_leaves_a_language_already_chosen() {
     local(async {
-        let here = atrium(Options { language: Some("fr"), ..Options::default() }).await;
+        let here = snowkite(Options { language: Some("fr"), ..Options::default() }).await;
         let (code, said) = command(here.env(), &["on"]).await;
         assert_eq!(code, 0, "{said}");
         assert_eq!(here.preferences.borrow().1.as_deref(), Some("fr"));
@@ -690,7 +690,7 @@ async fn on_leaves_a_language_already_chosen() {
 #[tokio::test]
 async fn on_prints_the_missing_step() {
     local(async {
-        let here = atrium(Options { serve_error: Some("Access denied: serve config denied"), ..Options::default() }).await;
+        let here = snowkite(Options { serve_error: Some("Access denied: serve config denied"), ..Options::default() }).await;
         let (code, said) = command(here.env(), &["on"]).await;
         assert_eq!(code, 1, "{said}");
         assert!(said.contains("--operator") && said.contains("Access denied: serve config denied"), "{said}");
@@ -699,27 +699,27 @@ async fn on_prints_the_missing_step() {
     .await;
 }
 
-/// Atrium stopping half way is said, never an old state
+/// Snowkite stopping half way is said, never an old state
 #[tokio::test]
-async fn atrium_stopping_half_way_is_said() {
+async fn snowkite_stopping_half_way_is_said() {
     local(async {
-        let here = atrium(Options { stops_on: Some("preferences"), ..Options::default() }).await;
+        let here = snowkite(Options { stops_on: Some("preferences"), ..Options::default() }).await;
         let (code, said) = command(here.env(), &["on"]).await;
         assert_eq!(code, 1, "{said}");
-        assert_eq!(said.trim(), "Atrium stopped answering.");
+        assert_eq!(said.trim(), "Snowkite stopped answering.");
     })
     .await;
 }
 
-/// Atrium stopping at the question is said, and nothing is answered
+/// Snowkite stopping at the question is said, and nothing is answered
 #[tokio::test]
-async fn atrium_stopping_at_the_question_is_said() {
+async fn snowkite_stopping_at_the_question_is_said() {
     local(async {
         let (here, command, _laptop) = asked().await;
         here.clients.borrow_mut().clear();
         let (code, said) = command.ended().await;
         assert_eq!(code, 1, "{said}");
-        assert!(said.ends_with("Atrium stopped answering.\n"), "{said}");
+        assert!(said.ends_with("Snowkite stopped answering.\n"), "{said}");
     })
     .await;
 }
@@ -728,7 +728,7 @@ async fn atrium_stopping_at_the_question_is_said() {
 #[tokio::test]
 async fn off_turns_the_access_off() {
     local(async {
-        let here = atrium(Options { phone_access: true, ..Options::default() }).await;
+        let here = snowkite(Options { phone_access: true, ..Options::default() }).await;
         let (code, said) = command(here.env(), &["off"]).await;
         assert_eq!(code, 0, "{said}");
         assert!(!here.preferences.borrow().0);
@@ -769,7 +769,7 @@ async fn no_server_running_is_one_line() {
 #[tokio::test]
 async fn the_secret_of_another_data_folder_is_refused() {
     local(async {
-        let here = atrium(Options::default()).await;
+        let here = snowkite(Options::default()).await;
         let wrong = create_secret();
         let dir = data_dir(wrong.expose());
         let (code, said) = command(env(here.port, dir.path()), &["status"]).await;

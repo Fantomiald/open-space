@@ -7,26 +7,26 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-use atrium_core::help::format::folder_name;
-use atrium_core::help::platform::{modifier, option};
-use atrium_core::protocol::{ClientMessage, SlashCommand, Snippet, ToolKind, ToolStatus};
-use atrium_core::rules::file_mentions::{find_path_mentions, folder_of_path, path_mention, rank_paths};
-use atrium_core::rules::js;
-use atrium_core::rules::mentions::{Named, Names, mention_at, mention_names};
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::rules::search::{fold, fold_query};
-use atrium_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
-use atrium_core::rules::tools::{TOOLS, agent_runner, connection_for, named_tools, servers_of, tools_not_sessions};
-use atrium_core::state::list::machines::on_computer;
-use atrium_core::state::store::Connection;
-use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
-use atrium_core::state::teams::agents::agent_name;
-use atrium_core::state::thread::commands::{command_at, command_suggestions, session_commands, typed_name, with_own_commands};
-use atrium_core::state::thread::path_mentions::{PathScope, scope_key};
-use atrium_core::state::thread::snippets::{first_line, snippets_for};
-use atrium_core::state::tools::in_language;
-use atrium_core::words::t;
 use rune::{Align, Cursor, Cx, El, ScrollSpec, Shadow, Side, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format::folder_name;
+use snowkite_core::help::platform::{modifier, option};
+use snowkite_core::protocol::{ClientMessage, SlashCommand, Snippet, ToolKind, ToolStatus};
+use snowkite_core::rules::file_mentions::{find_path_mentions, folder_of_path, path_mention, rank_paths};
+use snowkite_core::rules::js;
+use snowkite_core::rules::mentions::{Named, Names, mention_at, mention_names};
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::rules::search::{fold, fold_query};
+use snowkite_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
+use snowkite_core::rules::tools::{TOOLS, agent_runner, connection_for, named_tools, servers_of, tools_not_sessions};
+use snowkite_core::state::list::machines::on_computer;
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
+use snowkite_core::state::teams::agents::agent_name;
+use snowkite_core::state::thread::commands::{command_at, command_suggestions, session_commands, typed_name, with_own_commands};
+use snowkite_core::state::thread::path_mentions::{PathScope, scope_key};
+use snowkite_core::state::thread::snippets::{first_line, snippets_for};
+use snowkite_core::state::tools::in_language;
+use snowkite_core::words::t;
 
 use super::{edit_of, field, keep, run_of, send, session};
 use crate::icons::tools;
@@ -34,7 +34,7 @@ use crate::screens::new_session;
 use crate::screens::pipelines::room;
 use crate::screens::shared::marks::{can, session_pin};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const MOST: usize = 8;
 /// How many sessions, then tools, an "@" alone shows before the others.
@@ -97,7 +97,7 @@ struct Runner {
     agent: Option<String>,
 }
 
-fn runner(app: &Atrium, id: &str) -> Runner {
+fn runner(app: &Snowkite, id: &str) -> Runner {
     if id == LAUNCHER_DRAFT {
         let (_, _, provider) = new_session::offering(app);
         return Runner { account: new_session::account(app), agent: Some(provider).filter(|provider| provider != "claude") };
@@ -108,7 +108,7 @@ fn runner(app: &Atrium, id: &str) -> Runner {
 }
 
 /// The tools a session of this computer can be told of, but those `people` have the name of.
-fn tools_of(app: &Atrium, runner: &Runner, people: &[Person]) -> Vec<Tool> {
+fn tools_of(app: &Snowkite, runner: &Runner, people: &[Person]) -> Vec<Tool> {
     let preferences = app.state.store.preferences();
     let (uses, hidden) = (preferences.and_then(|all| all.tool_uses.as_ref()), preferences.and_then(|all| all.hidden_servers.as_ref()));
     let github = preferences.and_then(|all| all.forges.as_ref()).and_then(|forges| forges.get("github")) == Some(&true);
@@ -142,7 +142,7 @@ fn tools_of(app: &Atrium, runner: &Runner, people: &[Person]) -> Vec<Tool> {
 }
 
 /// Asks which tools there are, once for a connection, until the server told them: when a box or the launcher is there.
-pub(super) fn ask_tools(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn ask_tools(app: &mut Snowkite, tx: &mut Tx) {
     let live = app.state.store.connection() == Connection::Live;
     let asks = live && !app.state.desk.ui().sessions_covered() && app.state.tools.state().is_none() && can(&app.state.store, "tools", None);
     let asked = app.message_box.tools_asked;
@@ -171,12 +171,12 @@ struct Field {
     provider: Option<String>,
     /// the commands of the agent a session runs on
     theirs: Vec<SlashCommand>,
-    /// a session's box: Atrium's own commands too
+    /// a session's box: Snowkite's own commands too
     own: bool,
     paths: Option<PathScope>,
 }
 
-fn field_of(app: &Atrium, id: &str) -> Option<Field> {
+fn field_of(app: &Snowkite, id: &str) -> Option<Field> {
     if id == LAUNCHER_DRAFT {
         let (cwd, machine, provider) = new_session::offering(app);
         let paths = (!cwd.is_empty()).then(|| PathScope::Folder { cwd: cwd.clone(), machine: machine.clone() });
@@ -199,7 +199,7 @@ fn field_of(app: &Atrium, id: &str) -> Option<Field> {
 
 /// The pipelines at work and the sessions of the same computer, but this one; in a group's box, its agents. With them the
 /// tools, but on a machine: this computer does not know its own.
-fn people(app: &Atrium, id: &str) -> Rc<People> {
+fn people(app: &Snowkite, id: &str) -> Rc<People> {
     let here = session(app, id);
     let machine = match id {
         LAUNCHER_DRAFT => new_session::computer(app),
@@ -248,7 +248,7 @@ pub(super) struct Mark {
 }
 
 /// The sessions, the tools and the files named in the text, in the order they are written.
-pub(super) fn marks(app: &Atrium, id: &str, words: &str) -> Vec<Mark> {
+pub(super) fn marks(app: &Snowkite, id: &str, words: &str) -> Vec<Mark> {
     if !words.contains('@') || field_of(app, id).is_none() {
         return vec![];
     }
@@ -307,7 +307,7 @@ struct Typing {
     typed: String,
 }
 
-fn typing(app: &Atrium, id: &str) -> Option<Typing> {
+fn typing(app: &Snowkite, id: &str) -> Option<Typing> {
     let edit = edit_of(app, id)?;
     let dismissed = app.message_box.drafts.get(id).is_some_and(|draft| draft.offers.dismissed);
     let shell = session(app, id).is_some_and(|session| send::shell(app, session, &edit.text).is_some());
@@ -328,7 +328,7 @@ fn path_typed(typed: &str) -> Option<&str> {
     path.strip_prefix('"').or_else(|| (!path.contains(js::is_space)).then_some(path))
 }
 
-fn offer(app: &Atrium, id: &str) -> Option<Offer> {
+fn offer(app: &Snowkite, id: &str) -> Option<Offer> {
     let field = field_of(app, id)?;
     let Typing { start, end, typed } = typing(app, id)?;
     let lines = if let Some(name) = typed.strip_prefix('@') {
@@ -398,7 +398,7 @@ fn named(people: &People, typed: &str) -> Vec<Line> {
     starting.into_iter().chain(first_tools).chain(holding).chain(tools(&|at| at > 0)).collect()
 }
 
-fn paths(app: &Atrium, field: &Field, typed: &str, room: usize) -> Vec<Line> {
+fn paths(app: &Snowkite, field: &Field, typed: &str, room: usize) -> Vec<Line> {
     let Some(scope) = &field.paths else { return vec![] };
     // ranked again for what is typed now, while the server is asked
     let Some(latest) = app.state.thread.paths().latest().filter(|latest| latest.scope == scope_key(scope)) else { return vec![] };
@@ -422,7 +422,7 @@ fn paths(app: &Atrium, field: &Field, typed: &str, room: usize) -> Vec<Line> {
         .collect()
 }
 
-fn search_keys(app: &Atrium) -> String {
+fn search_keys(app: &Snowkite) -> String {
     let mac = cfg!(target_os = "macos");
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
     let names = KeyNames { r#mod: modifier(mac).into(), alt: option(mac).into(), shift: "⇧".into(), mac };
@@ -430,7 +430,7 @@ fn search_keys(app: &Atrium) -> String {
 }
 
 /// The saved prompts, a terminal command only in the box of a session that runs one.
-fn saved(app: &Atrium, id: &str, start: usize, typed: &str) -> Vec<Line> {
+fn saved(app: &Snowkite, id: &str, start: usize, typed: &str) -> Vec<Line> {
     let kept = app.state.store.preferences().and_then(|preferences| preferences.snippets.as_deref()).unwrap_or_default();
     let shell = session(app, id).is_some_and(|session| can(&app.state.store, "shell", session.machine.as_deref()));
     let line = |snippet: &Snippet| Line {
@@ -446,7 +446,7 @@ fn saved(app: &Atrium, id: &str, start: usize, typed: &str) -> Vec<Line> {
     snippets_for(kept, typed, start == 0, shell).into_iter().map(line).collect()
 }
 
-fn commands(app: &Atrium, field: &Field, typed: &str, room: usize) -> Vec<Line> {
+fn commands(app: &Snowkite, field: &Field, typed: &str, room: usize) -> Vec<Line> {
     let (machine, provider) = (field.machine.as_deref(), field.provider.as_deref());
     let theirs: &[SlashCommand] = &field.theirs;
     // the launcher's are those of the computer, not of a folder
@@ -481,13 +481,13 @@ fn commands(app: &Atrium, field: &Field, typed: &str, room: usize) -> Vec<Line> 
 }
 
 /// Something was typed: the list is offered again, from its first line.
-pub fn typed(app: &mut Atrium, id: &str) {
+pub fn typed(app: &mut Snowkite, id: &str) {
     let state = &mut app.message_box.draft(id).offers;
     (state.active, state.dismissed) = (0, false);
 }
 
 /// Puts a line in place of what is typed, and the caret after it.
-fn complete(app: &mut Atrium, id: &str, at: usize, tx: &mut Tx) {
+fn complete(app: &mut Snowkite, id: &str, at: usize, tx: &mut Tx) {
     let Some(Offer { start, end, lines, .. }) = offer(app, id) else { return };
     let Some(line) = lines.get(at) else { return };
     let edit = match id {
@@ -509,7 +509,7 @@ fn complete(app: &mut Atrium, id: &str, at: usize, tx: &mut Tx) {
 }
 
 /// The keys of the list, and Tab for what Claude expects next. True when it was for them.
-pub(super) fn key(app: &mut Atrium, id: &str, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+pub(super) fn key(app: &mut Snowkite, id: &str, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     use rune::Key;
     let mods = event.mods;
     if !matches!(event.key, Key::Tab | Key::Down | Key::Up | Key::Escape | Key::Enter) || mods.cmd || mods.ctrl || mods.alt {
@@ -540,7 +540,7 @@ pub(super) fn key(app: &mut Atrium, id: &str, event: &rune::KeyEvent, tx: &mut T
 }
 
 /// Asks for the paths once the user pauses.
-pub(super) fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let Some(id) = focused(app) else { return false };
     let scope = field_of(app, &id).filter(|field| can(&app.state.store, "findPaths", field.machine.as_deref())).and_then(|field| field.paths);
     let query = scope.as_ref().and_then(|_| typing(app, &id)).and_then(|typing| path_typed(&typing.typed).map(str::to_owned));
@@ -576,13 +576,13 @@ pub(super) fn list_key(id: &str) -> String {
 }
 
 /// Which line has the choice, while there is a list.
-pub fn chosen(app: &Atrium, id: &str) -> Option<String> {
+pub fn chosen(app: &Snowkite, id: &str) -> Option<String> {
     let offer = offer(app, id)?;
     Some(line_key(id, app.message_box.drafts.get(id).map_or(0, |draft| draft.offers.active).min(offer.lines.len() - 1)))
 }
 
 /// Whose field has the keyboard.
-fn focused(app: &Atrium) -> Option<String> {
+fn focused(app: &Snowkite) -> Option<String> {
     if new_session::field(app).focused {
         return Some(LAUNCHER_DRAFT.to_owned());
     }
@@ -599,7 +599,7 @@ fn tool_tile(logo: &str, theme: &Theme) -> El {
 }
 
 /// The list over the field that has the keyboard in this window, as wide as it.
-pub(super) fn list(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn list(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let id = &focused(app)?;
     let anchor = field::place_key(id);
     let [width, _] = cx.layout_size(&anchor)?;
@@ -642,7 +642,7 @@ pub(super) fn list(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             .a11y_selected(chosen)
             .focusable(false)
             .preserve_focus_on_press(true)
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| complete(app, &chooser, at, tx))
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| complete(app, &chooser, at, tx))
     });
     let body = col().w_full().min_h(0.0).shrink().padding(4.0).scroll(ScrollSpec::default()).children(lines);
     let ground = col().key(list_key(id)).role("listbox").label(t().common.command_field.commands).w(width).max_h(cx.window_height() * 0.4);

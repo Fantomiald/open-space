@@ -1,4 +1,4 @@
-//! The compaction Atrium asks for on its own, and what the session spends.
+//! The compaction Snowkite asks for on its own, and what the session spends.
 
 use shared::accounts::usage::is_claude_model;
 use shared::types::{Compacting, Num, SessionState};
@@ -53,7 +53,7 @@ impl Session {
         self.get().auto_compaction.is_some()
     }
 
-    /// The compaction Atrium asked for is over: the session goes back to how it was, or takes what was sent meanwhile.
+    /// The compaction Snowkite asked for is over: the session goes back to how it was, or takes what was sent meanwhile.
     pub(crate) fn end_auto_compaction(&self) {
         let before = self.set().auto_compaction.take();
         {
@@ -107,7 +107,7 @@ impl Session {
         }
     }
 
-    /// What the session spent so far at list prices, since its process started in this Atrium (a pipeline run's cost cap).
+    /// What the session spent so far at list prices, since its process started in this Snowkite (a pipeline run's cost cap).
     pub fn spent_so_far(&self) -> f64 {
         self.get().spent
     }

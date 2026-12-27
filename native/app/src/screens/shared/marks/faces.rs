@@ -1,14 +1,14 @@
 //! Faces, titles, state marks, tags and search snippets.
 
-use atrium_core::protocol::{LibraryAgent, SavedTag, Session, TeamMember};
-use atrium_core::rules::js;
-use atrium_core::rules::tags::room_tags;
-use atrium_core::state::list::labels::state_label;
-use atrium_core::state::list::queue::{Seen, attention_kind, display_name};
-use atrium_core::state::list::status::{Status, session_status};
-use atrium_core::state::teams::agents::mark_kind;
-use atrium_core::words::t;
 use rune::{Color, Cx, El, LoopSpec, Shadow, Span, TextStyle, el, rich, row, text};
+use snowkite_core::protocol::{LibraryAgent, SavedTag, Session, TeamMember};
+use snowkite_core::rules::js;
+use snowkite_core::rules::tags::room_tags;
+use snowkite_core::state::list::labels::state_label;
+use snowkite_core::state::list::queue::{Seen, attention_kind, display_name};
+use snowkite_core::state::list::status::{Status, session_status};
+use snowkite_core::state::teams::agents::mark_kind;
+use snowkite_core::words::t;
 
 use crate::icons;
 use crate::icons::marks::{MarkSize, agent_mark};

@@ -4,39 +4,39 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{Link, News, Outbox};
-use atrium_core::protocol;
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{Cx, El, Env, Runtime, Tx, col};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{Link, News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::words::t;
 
 use super::tests::device;
 use super::{Draft, Sheet, SimulatorEyes, film, leave, list};
 use crate::screens::shared::media::testing::Server;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 thread_local!(static HANDED: RefCell<Vec<(String, String)>> = const { RefCell::new(vec![]) });
 
-fn attach(_: &mut Atrium, draft: &str, file: PathBuf, _: &mut Tx) {
+fn attach(_: &mut Snowkite, draft: &str, file: PathBuf, _: &mut Tx) {
     let about = format!("{} {}", file.file_name().unwrap().to_string_lossy(), String::from_utf8(std::fs::read(&file).unwrap()).unwrap());
     HANDED.with_borrow_mut(|handed| handed.push((draft.to_owned(), about)));
     std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
 
-fn fill(_: &mut Atrium, draft: &str, words: &str, _: &mut Tx) {
+fn fill(_: &mut Snowkite, draft: &str, words: &str, _: &mut Tx) {
     HANDED.with_borrow_mut(|handed| handed.push((draft.to_owned(), words.to_owned())));
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let draft = Draft { id: "room", attach, fill };
     col().w_full().h_full().children(film(app, "a", Some(draft), cx)).children(list(app, "a", Some(draft), cx))
 }
 
-fn window(link: Option<Link>, device: &Value) -> Runtime<Atrium> {
+fn window(link: Option<Link>, device: &Value) -> Runtime<Snowkite> {
     let (outbox, _, _) = Outbox::kept();
     let (_, news) = unbounded();
-    let mut rt = Runtime::new(Atrium::new(outbox, news, link, None), view, (600.0, 800.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Snowkite::new(outbox, news, link, None), view, (600.0, 800.0), Env::new(true, 1.0));
     hears(
         &mut rt,
         &json!({
@@ -47,7 +47,7 @@ fn window(link: Option<Link>, device: &Value) -> Runtime<Atrium> {
     rt
 }
 
-fn draw(rt: &mut Runtime<Atrium>) {
+fn draw(rt: &mut Runtime<Snowkite>) {
     for _ in 0..3 {
         rt.update(|app, tx| {
             let now = tx.clock();
@@ -57,20 +57,20 @@ fn draw(rt: &mut Runtime<Atrium>) {
     }
 }
 
-fn hears(rt: &mut Runtime<Atrium>, message: &Value) {
+fn hears(rt: &mut Runtime<Snowkite>, message: &Value) {
     let message = protocol::parse(&message.to_string()).expect("a message");
     rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
     draw(rt);
 }
 
-fn tap(rt: &mut Runtime<Atrium>, key: &str) {
+fn tap(rt: &mut Runtime<Snowkite>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}: {}", rt.accessibility_json()));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     draw(rt);
 }
 
-fn until(rt: &mut Runtime<Atrium>, what: &str, done: impl Fn(&Runtime<Atrium>) -> bool) {
+fn until(rt: &mut Runtime<Snowkite>, what: &str, done: impl Fn(&Runtime<Snowkite>) -> bool) {
     let end = Instant::now() + Duration::from_secs(20);
     while !done(rt) {
         assert!(Instant::now() < end, "never {what}: {}", rt.accessibility_json());

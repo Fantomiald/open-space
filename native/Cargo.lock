@@ -107,62 +107,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
-name = "atrium-core"
-version = "0.0.0"
-dependencies = [
- "alacritty_terminal",
- "fancy-regex",
- "futures",
- "jiff",
- "serde",
- "serde_json",
- "tungstenite",
- "unicode-normalization",
- "unicode-segmentation",
- "ureq",
- "zune-jpeg",
- "zune-png",
-]
-
-[[package]]
-name = "atrium-rune"
-version = "0.0.0"
-dependencies = [
- "aes",
- "aes-gcm",
- "atrium-core",
- "base64 0.22.1",
- "block2",
- "cbc",
- "fancy-regex",
- "futures",
- "gtk",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation",
- "objc2-video-toolbox",
- "objc2-web-kit",
- "pbkdf2",
- "qrcode",
- "rune",
- "rune-dbus",
- "rune-kit",
- "rune-notify",
- "rusty-leveldb",
- "serde_json",
- "sha1 0.10.7",
- "sha2",
- "tungstenite",
- "ureq",
- "webkit2gtk",
- "webview2-com",
- "wry",
-]
-
-[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3327,6 +3271,62 @@ name = "snap"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
+
+[[package]]
+name = "snowkite-core"
+version = "0.0.0"
+dependencies = [
+ "alacritty_terminal",
+ "fancy-regex",
+ "futures",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tungstenite",
+ "unicode-normalization",
+ "unicode-segmentation",
+ "ureq",
+ "zune-jpeg",
+ "zune-png",
+]
+
+[[package]]
+name = "snowkite-rune"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "aes-gcm",
+ "base64 0.22.1",
+ "block2",
+ "cbc",
+ "fancy-regex",
+ "futures",
+ "gtk",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation",
+ "objc2-video-toolbox",
+ "objc2-web-kit",
+ "pbkdf2",
+ "qrcode",
+ "rune",
+ "rune-dbus",
+ "rune-kit",
+ "rune-notify",
+ "rusty-leveldb",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2",
+ "snowkite-core",
+ "tungstenite",
+ "ureq",
+ "webkit2gtk",
+ "webview2-com",
+ "wry",
+]
 
 [[package]]
 name = "soup3"

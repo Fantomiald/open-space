@@ -20,7 +20,7 @@ const LIBRARIES: Record<string, string> = {
 };
 /** Where the speech libraries of a system are kept under cargo's folder. */
 const speech = (target: string, system: string) => path.join(target, 'speech', `sherpa-onnx-v2.0.4-${LIBRARIES[system]}`, 'lib');
-/** The libraries atrium-dictation is linked with, as each system names them. */
+/** The libraries snowkite-dictation is linked with, as each system names them. */
 function speechFiles(system: string) {
   if (system.startsWith('win32')) return ['onnxruntime.dll', 'sherpa-onnx-c-api.dll', 'onnxruntime_providers_shared.dll'];
   const end = system.startsWith('darwin') ? 'dylib' : 'so';
@@ -36,7 +36,7 @@ function fetched(target: string): string {
   return target;
 }
 const HERE = `${process.platform}-${process.arch}`;
-const TARGET = fetched(mkdtempSync(path.join(os.tmpdir(), 'atrium-server-test-target-')));
+const TARGET = fetched(mkdtempSync(path.join(os.tmpdir(), 'snowkite-server-test-target-')));
 process.on('exit', () => rmSync(TARGET, { recursive: true, force: true }));
 /** first in a stand-in cargo: asked only whether it is there */
 const IS_THERE = '[ "$1" = --version ] && exit 0';
@@ -47,7 +47,7 @@ function run(step: string, folder: string, env: Record<string, string> = {}) {
 }
 
 function folderWith(t: import('node:test').TestContext, cargo?: string): string {
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'atrium-server-test-'));
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'snowkite-server-test-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   if (cargo !== undefined) {
     const file = path.join(folder, 'cargo');
@@ -116,7 +116,7 @@ function building(t: import('node:test').TestContext) {
     'while [ "$1" != "--target" ]; do shift; done',
     'mkdir -p "$CARGO_TARGET_DIR/$2/release"',
     'end=; case "$2" in *windows*) end=.exe;; esac',
-    'for name in atrium-server atrium-dictation; do echo "built for $2" > "$CARGO_TARGET_DIR/$2/release/$name$end"; done',
+    'for name in snowkite-server snowkite-dictation; do echo "built for $2" > "$CARGO_TARGET_DIR/$2/release/$name$end"; done',
   ].join('\n'));
   const set = { CARGO: path.join(root, 'cargo'), CARGO_TARGET_DIR: path.join(root, 'target'), SAID: path.join(root, 'said'), CI: '' };
   const before = Object.fromEntries(Object.keys(set).map((name) => [name, process.env[name]]));
@@ -135,7 +135,7 @@ function building(t: import('node:test').TestContext) {
 test('the program of a system is built in release and laid where the app is packaged from', unix, (t) => {
   const { root, said } = building(t);
   const built = buildProgram('darwin-x64', root);
-  assert.equal(built, path.join(root, 'out', 'native', 'darwin-x64', 'atrium-server'));
+  assert.equal(built, path.join(root, 'out', 'native', 'darwin-x64', 'snowkite-server'));
   assert.equal(readFileSync(built, 'utf8'), 'built for x86_64-apple-darwin\n');
   // Rust's own default is older than any Mac the app runs on
   assert.match(said()[0], /^12\.0 build --release --locked --manifest-path \S+Cargo\.toml --workspace --target x86_64-apple-darwin$/);
@@ -144,15 +144,15 @@ test('the program of a system is built in release and laid where the app is pack
 test('the program that hears is built with it, with the libraries of that system, and laid beside it', unix, (t) => {
   const { root, libraries, target } = building(t);
   buildProgram('linux-arm64', root);
-  assert.equal(readFileSync(path.join(root, 'out', 'native', 'linux-arm64', 'atrium-dictation'), 'utf8'), 'built for aarch64-unknown-linux-gnu\n');
+  assert.equal(readFileSync(path.join(root, 'out', 'native', 'linux-arm64', 'snowkite-dictation'), 'utf8'), 'built for aarch64-unknown-linux-gnu\n');
   buildProgram('win32-x64', root);
-  assert.ok(existsSync(path.join(root, 'out', 'native', 'win32-x64', 'atrium-dictation.exe')));
+  assert.ok(existsSync(path.join(root, 'out', 'native', 'win32-x64', 'snowkite-dictation.exe')));
   assert.deepEqual(libraries(), [speech(target, 'linux-arm64'), speech(target, 'win32-x64')]);
 });
 
 test('the Windows program is built through cargo-xwin away from Windows', unix, (t) => {
   const { root, said } = building(t);
-  assert.equal(path.basename(buildProgram('win32-x64', root)), 'atrium-server.exe');
+  assert.equal(path.basename(buildProgram('win32-x64', root)), 'snowkite-server.exe');
   assert.match(said()[0], /^ ?xwin build .*--target x86_64-pc-windows-msvc$/);
 });
 
@@ -170,9 +170,9 @@ test('a Windows program that asks for the Visual C++ runtime is refused', unix, 
   const { root } = building(t);
   const cargo = process.env.CARGO!;
   writeFileSync(cargo, readFileSync(cargo, 'utf8').replace('built for $2', 'imports VCRUNTIME140.dll'));
-  assert.throws(() => buildProgram('win32-arm64', root), /atrium-server\.exe.*VCRUNTIME140/);
+  assert.throws(() => buildProgram('win32-arm64', root), /snowkite-server\.exe.*VCRUNTIME140/);
   writeFileSync(cargo, readFileSync(cargo, 'utf8').replace('echo "imports VCRUNTIME140.dll"', 'case $name in *dictation) echo VCRUNTIME140.dll;; *) echo ok;; esac'));
-  assert.throws(() => buildProgram('win32-arm64', root), /atrium-dictation\.exe.*VCRUNTIME140/);
+  assert.throws(() => buildProgram('win32-arm64', root), /snowkite-dictation\.exe.*VCRUNTIME140/);
 });
 
 const LICENCES = ['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE'];
@@ -192,9 +192,9 @@ test('the archive of the server alone holds the program, the pages, the adapter,
   const { root } = building(t);
   published(root);
   const file = archive('linux-arm64', root);
-  assert.equal(file, path.join(root, 'release', 'atrium-server-9.8.7-linux-arm64.tar.gz'));
+  assert.equal(file, path.join(root, 'release', 'snowkite-server-9.8.7-linux-arm64.tar.gz'));
   // no Node module, and of the libraries fetched only the two the program is linked with
-  assert.deepEqual(listed(file), ['LICENSE', 'atrium-dictation', 'atrium-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dist', 'dist/index.html', 'dist/mod-kit', 'dist/mod-kit/GUIDE.md',
+  assert.deepEqual(listed(file), ['LICENSE', 'snowkite-dictation', 'snowkite-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dist', 'dist/index.html', 'dist/mod-kit', 'dist/mod-kit/GUIDE.md',
     'libonnxruntime.so', 'libsherpa-onnx-c-api.so', 'onnxruntime.ThirdPartyNotices.txt', ...LICENCES].sort());
 });
 
@@ -202,7 +202,7 @@ test('the archive for Windows holds the program that hears and its DLLs under th
   const { root } = building(t);
   published(root);
   const names = listed(archive('win32-x64', root));
-  for (const name of ['atrium-server.exe', 'atrium-dictation.exe', 'onnxruntime.dll', 'sherpa-onnx-c-api.dll']) assert.ok(names.includes(name), name);
+  for (const name of ['snowkite-server.exe', 'snowkite-dictation.exe', 'onnxruntime.dll', 'sherpa-onnx-c-api.dll']) assert.ok(names.includes(name), name);
 });
 
 test('the archive for a Mac with Apple Silicon also holds the simulators’ process and what it needs', unix, (t) => {
@@ -236,7 +236,7 @@ function serving(t: import('node:test').TestContext, then: string) {
     '[ -e "$FAIL" ] && exit 101',
     'profile=debug; case "$*" in *--release*) profile=release;; esac',
     'mkdir -p "$CARGO_TARGET_DIR/$profile"',
-    `cp '${path.join(root, 'server.sh')}' "$CARGO_TARGET_DIR/$profile/atrium-server"`,
+    `cp '${path.join(root, 'server.sh')}' "$CARGO_TARGET_DIR/$profile/snowkite-server"`,
   ].join('\n'));
   writeFileSync(path.join(root, 'server.sh'), `#!/bin/sh\nPATH=/usr/bin:/bin\necho "started $$ $*" >> "$SAID"\n${then}\n`);
   chmodSync(path.join(root, 'server.sh'), 0o755);

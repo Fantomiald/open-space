@@ -1,6 +1,6 @@
 //! Folders whose own settings run code. A folder's .claude/settings*.json hooks and its .mcp.json servers start with the
 //! session; in a terminal Claude Code first asks whether to trust the folder, but `claude -p` skips that question
-//! (checked: in an unknown folder, both ran without a word). So Atrium asks instead, once per folder, and a folder not
+//! (checked: in an unknown folder, both ran without a word). So Snowkite asks instead, once per folder, and a folder not
 //! trusted runs without its own settings (--setting-sources user: neither its hooks nor its servers, checked too). Its
 //! CLAUDE.md is still read: that flag does not cover it.
 //! Its other settings can run code too: an env with BASH_ENV runs a script before every Bash command, a statusLine or a
@@ -279,7 +279,7 @@ pub fn trusted_in_claude_code(cwd: &str, home: &Path) -> bool {
     config.get("projects").is_some_and(|projects| projects[cwd]["hasTrustDialogAccepted"] == Value::Bool(true))
 }
 
-/// The folders the user trusted in Atrium, in OFFICE_DIR/trusted-folders.json.
+/// The folders the user trusted in Snowkite, in OFFICE_DIR/trusted-folders.json.
 pub struct TrustedFolders {
     folders: BTreeSet<String>,
     /// the file as read, so that what this server does not know stays in it
@@ -294,7 +294,7 @@ impl TrustedFolders {
 
     /// Nothing is trusted when there is no file yet, or one that cannot be read: that one is moved aside.
     pub fn load(&mut self) {
-        let Some(Value::Object(saved)) = stored_file::read_stored_json(&self.file, Value::is_object, |message| eprintln!("Atrium: {message}")) else { return };
+        let Some(Value::Object(saved)) = stored_file::read_stored_json(&self.file, Value::is_object, |message| eprintln!("Snowkite: {message}")) else { return };
         self.folders =
             saved.get("folders").map(as_array).unwrap_or_default().iter().map(|folder| as_string(folder, "")).filter(|folder| !folder.is_empty()).map(str::to_owned).collect();
         self.saved = saved;

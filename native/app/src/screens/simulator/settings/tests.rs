@@ -2,9 +2,9 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use atrium_core::words::t;
 use rune::Key;
 use serde_json::{Value, json};
+use snowkite_core::words::t;
 
 use crate::screens::simulator::eyes::tests::{Desk, device};
 use crate::testing::takes_uploads;
@@ -282,7 +282,7 @@ fn android_has_neither_routes_nor_notifications() {
 }
 
 fn files(many: usize) -> Vec<PathBuf> {
-    let folder = std::env::temp_dir().join(format!("atrium-media-{}-{many}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-media-{}-{many}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     (0..many).map(|at| folder.join(format!("{at}.png"))).inspect(|file| std::fs::write(file, b"picture").unwrap()).collect()
 }

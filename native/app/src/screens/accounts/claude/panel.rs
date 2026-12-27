@@ -1,14 +1,14 @@
 //! The section of the settings: the row of each account in the list, what happens at a limit, and the account of the
 //! automations.
 
-use atrium_core::help::format::capitalized;
-use atrium_core::protocol::{AccountInfo, ClientMessage, LoginStep, Preferences};
-use atrium_core::rules::js;
-use atrium_core::rules::providers::agent_clis;
-use atrium_core::state::accounts::agents::agent_default;
-use atrium_core::state::accounts::spend::{amount_text, uncounted_text};
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, LiveRegion, Tx, col, row, text};
+use snowkite_core::help::format::capitalized;
+use snowkite_core::protocol::{AccountInfo, ClientMessage, LoginStep, Preferences};
+use snowkite_core::rules::js;
+use snowkite_core::rules::providers::agent_clis;
+use snowkite_core::state::accounts::agents::agent_default;
+use snowkite_core::state::accounts::spend::{amount_text, uncounted_text};
+use snowkite_core::words::t;
 
 use super::menu::{self, Kind};
 use super::{AccountField, account_field, keep, read, sign_in_button, tell, usage};
@@ -16,7 +16,7 @@ use crate::kit::{Button, Field, icon_button, switch};
 use crate::screens::accounts::roster::{self, Entry};
 use crate::screens::settings::main::look;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const MAX_NAME: usize = 40;
 
@@ -26,7 +26,7 @@ pub fn row_key(id: &str) -> String {
 }
 
 /// Whether new sessions start on it, and not on an agent.
-pub fn is_default(app: &Atrium, id: &str) -> bool {
+pub fn is_default(app: &Snowkite, id: &str) -> bool {
     agent_default(read::preferences(app), &app.state.store.home(None).worker_status).is_none() && id == read::default_account(app)
 }
 
@@ -38,12 +38,12 @@ pub fn tag(words: &str, warns: bool, theme: &Theme) -> El {
 }
 
 /// The accounts and the agents, and what happens at a limit.
-pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     col().w_full().child(roster::list(app, cx)).children(at_limit(app, cx.window_width() <= look::PHONE))
 }
 
 /// An account, as a row of the list.
-pub fn entry(app: &Atrium, account: &AccountInfo, cx: &mut Cx<Atrium>) -> Entry {
+pub fn entry(app: &Snowkite, account: &AccountInfo, cx: &mut Cx<Snowkite>) -> Entry {
     let theme = &app.look.theme;
     let words = &t().common.accounts;
     let key = row_key(&account.id);
@@ -93,7 +93,7 @@ pub fn entry(app: &Atrium, account: &AccountInfo, cx: &mut Cx<Atrium>) -> Entry 
     let trigger = format!("{key}-more");
     let open = menu::is_open(app, &trigger, cx.window_key());
     let kind = Kind::Actions { id: account.id.clone(), removing: false };
-    let more = icon_button(trigger.clone(), (words.more)(name), icons::more()).on_press(move |app: &mut Atrium, tx: &mut Tx| menu::toggle(app, &trigger, kind.clone(), tx));
+    let more = icon_button(trigger.clone(), (words.more)(name), icons::more()).on_press(move |app: &mut Snowkite, tx: &mut Tx| menu::toggle(app, &trigger, kind.clone(), tx));
     Entry {
         badge: read::account_badge(account, 36.0, theme),
         name: name.to_owned(),
@@ -113,14 +113,14 @@ fn moved(account: &AccountInfo, key: &str, theme: &Theme) -> El {
     let words = &t().common.accounts;
     let why = (words.moved)(account.pinned_email.as_deref().unwrap_or_default(), account.claude.email.as_deref().unwrap_or_default());
     let message = ClientMessage::ConfirmAccount { id: account.id.clone() };
-    let yes = Button::new(format!("{key}-confirm"), words.confirm_moved).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let yes = Button::new(format!("{key}-confirm"), words.confirm_moved).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         tell(app, &message, tx);
     });
     let note = row().w_full().px(12.0).py(8.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).fill(c.error.alpha(0.12)).role("alert");
     note.child(text(why).font(sizes::SMALL).color(c.error).wrap_anywhere().grow(1.0).min_w(0.0)).child(yes.build(theme))
 }
 
-pub fn rename(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub fn rename(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(account) = read::find(app, id) else { return };
     let name = account.name.clone();
     app.claude.rename.replace_text(&name);
@@ -128,11 +128,12 @@ pub fn rename(app: &mut Atrium, id: &str, tx: &mut Tx) {
     tx.focus_when_shown("account-rename", true);
 }
 
-fn rename_field(app: &Atrium, id: &str) -> El {
+fn rename_field(app: &Snowkite, id: &str) -> El {
     let words = &t().common.accounts;
     let field = Field::new("account-rename", words.name, &app.claude.rename).placeholder(if id.is_empty() { words.main } else { words.name_placeholder });
-    let field = field.on_edit(|app: &mut Atrium| &mut app.claude.rename).on_change(|app: &mut Atrium, _| cut(&mut app.claude.rename, MAX_NAME)).on_submit(renamed).on_blur(renamed);
-    let field = field.on_key(|app: &mut Atrium, event: &KeyEvent, _| {
+    let field =
+        field.on_edit(|app: &mut Snowkite| &mut app.claude.rename).on_change(|app: &mut Snowkite, _| cut(&mut app.claude.rename, MAX_NAME)).on_submit(renamed).on_blur(renamed);
+    let field = field.on_key(|app: &mut Snowkite, event: &KeyEvent, _| {
         let gives_up = event.key == Key::Escape && app.claude.rename.preedit().is_none();
         if gives_up {
             app.claude.renaming = None;
@@ -151,7 +152,7 @@ pub fn cut(edit: &mut rune::TextEdit, most: usize) {
 
 /// Keeps the name typed; an empty one only for the account of this computer, which then has its own words. What cannot
 /// leave stays in its field.
-fn renamed(app: &mut Atrium, tx: &mut Tx) {
+fn renamed(app: &mut Snowkite, tx: &mut Tx) {
     let Some(id) = app.claude.renaming.clone() else { return };
     let name = js::trim(&app.claude.rename.text).to_owned();
     let changes = (!name.is_empty() || id.is_empty()) && read::find(app, &id).is_some_and(|account| account.name != name);
@@ -160,7 +161,7 @@ fn renamed(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn at_limit(app: &Atrium, phone: bool) -> Option<El> {
+fn at_limit(app: &Snowkite, phone: bool) -> Option<El> {
     let theme = &app.look.theme;
     let words = &t().common.accounts;
     let preferences = read::preferences(app);
@@ -170,7 +171,7 @@ fn at_limit(app: &Atrium, phone: bool) -> Option<El> {
     let mut rows = vec![];
     if several {
         let on = preferences.account_fallback != Some(false);
-        let change = |app: &mut Atrium, on, tx: &mut Tx| {
+        let change = |app: &mut Snowkite, on, tx: &mut Tx| {
             keep(app, Preferences { account_fallback: Some(on), ..Preferences::default() }, tx);
         };
         rows.push(
@@ -182,7 +183,7 @@ fn at_limit(app: &Atrium, phone: bool) -> Option<El> {
     if ready {
         let words = &words.agents;
         let on = preferences.provider_fallback == Some(true);
-        let choice = switch("provider-fallback", words.at_limit, on).on_change(|app: &mut Atrium, on, tx| {
+        let choice = switch("provider-fallback", words.at_limit, on).on_change(|app: &mut Snowkite, on, tx| {
             keep(app, Preferences { provider_fallback: Some(on), ..Preferences::default() }, tx);
         });
         rows.push(setting("providerFallback", words.at_limit, words.at_limit_hint, choice.build(theme)).beside().build(theme, phone, false));
@@ -191,7 +192,7 @@ fn at_limit(app: &Atrium, phone: bool) -> Option<El> {
 }
 
 /// The account of the automations, with more than one to choose from.
-pub fn automations(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn automations(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     if app.state.accounts.accounts().len() < 2 {
         return None;
     }
@@ -199,7 +200,7 @@ pub fn automations(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let phone = cx.window_width() <= look::PHONE;
     let value = read::preferences(app).automata_account.clone().unwrap_or_default();
     let field = AccountField { key: "automata-account".into(), value, inherit: Some(words.automata_default.to_owned()), heading: words.automata.to_owned() };
-    let pick = |app: &mut Atrium, id: &str, tx: &mut Tx| {
+    let pick = |app: &mut Snowkite, id: &str, tx: &mut Tx| {
         keep(app, Preferences { automata_account: Some(id.to_owned()), ..Preferences::default() }, tx);
     };
     let field = account_field(app, field, pick, cx);

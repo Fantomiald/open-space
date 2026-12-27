@@ -4,16 +4,16 @@
 #[cfg(test)]
 mod tests;
 
-use atrium_core::help::format::{folder_name, home_relative, without_trailing_separator};
-use atrium_core::protocol::{Preferences, ProjectScripts, Snippet};
-use atrium_core::rules::app_preferences::{MAX_PROJECT_SCRIPTS, MAX_SCRIPT, MAX_SNIPPET_NAME, MAX_SNIPPET_TEXT, MAX_SNIPPETS};
-use atrium_core::rules::js;
-use atrium_core::rules::paths::is_full_path;
-use atrium_core::rules::tag_rules::seen_repos;
-use atrium_core::rules::tags::fold_tag;
-use atrium_core::state::{Change, desk, store};
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
+use snowkite_core::help::format::{folder_name, home_relative, without_trailing_separator};
+use snowkite_core::protocol::{Preferences, ProjectScripts, Snippet};
+use snowkite_core::rules::app_preferences::{MAX_PROJECT_SCRIPTS, MAX_SCRIPT, MAX_SNIPPET_NAME, MAX_SNIPPET_TEXT, MAX_SNIPPETS};
+use snowkite_core::rules::js;
+use snowkite_core::rules::paths::is_full_path;
+use snowkite_core::rules::tag_rules::seen_repos;
+use snowkite_core::rules::tags::fold_tag;
+use snowkite_core::state::{Change, desk, store};
+use snowkite_core::words::t;
 
 use crate::kit::{Button, Field, Opt, icon_button, over, select};
 use crate::screens::settings::main::{
@@ -21,7 +21,7 @@ use crate::screens::settings::main::{
     look::{HINT, PHONE, heavier},
 };
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Place, icons};
+use crate::{Place, Snowkite, icons};
 
 /// The choice of the list that leads to typing a path: no repository is named so.
 const OTHER: &str = "other";
@@ -75,7 +75,7 @@ fn follow(rows: &mut Rows, kept: &[(&str, [&str; 2])]) {
 }
 
 /// Reads the settings as they are being changed.
-fn told(app: &mut Atrium) {
+fn told(app: &mut Snowkite) {
     let mut saved = std::mem::take(&mut app.saved);
     if let Some(now) = settings::draft(app) {
         let prompts: Vec<_> = now.snippets.iter().flatten().map(|each| (each.id.as_str(), [each.name.as_str(), each.text.as_str()])).collect();
@@ -87,13 +87,13 @@ fn told(app: &mut Atrium) {
 }
 
 /// Changes the settings, and the rows with them.
-fn change(app: &mut Atrium, tx: &mut Tx, edit: impl FnOnce(&mut Preferences)) {
+fn change(app: &mut Snowkite, tx: &mut Tx, edit: impl FnOnce(&mut Preferences)) {
     settings::change(app, tx, edit);
     told(app);
 }
 
 impl Place for Saved {
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, _: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Dialogs) if !app.state.desk.ui().settings_open => app.saved = Self::default(),
             Change::Desk(desk::Change::Dialogs) | Change::Store(store::Change::Preferences) => told(app),
@@ -103,7 +103,7 @@ impl Place for Saved {
 }
 
 /// Escape leaves the field, not the settings.
-fn leaves(_: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn leaves(_: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let leaves = event.key == Key::Escape;
     if leaves {
         tx.blur();
@@ -114,11 +114,11 @@ fn leaves(_: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 /// The field of one side of the row `id`; `set` keeps what is typed.
 fn field(key: String, name: &str, id: &str, side: Side, typed: &[TextEdit; 2], set: fn(&mut Preferences, &str, String)) -> Field {
     let (read, id) = (id.to_owned(), id.to_owned());
-    let field = Field::new(key, name, &typed[side.at]).on_key(leaves).on_edit(move |app: &mut Atrium| {
+    let field = Field::new(key, name, &typed[side.at]).on_key(leaves).on_edit(move |app: &mut Snowkite| {
         let Some(at) = (side.rows)(&mut app.saved).iter().position(|(there, _)| *there == read) else { return &mut app.saved.spare };
         &mut (side.rows)(&mut app.saved)[at].1[side.at]
     });
-    field.on_change(move |app: &mut Atrium, tx| {
+    field.on_change(move |app: &mut Snowkite, tx| {
         let Some((_, typed)) = (side.rows)(&mut app.saved).iter().find(|(there, _)| *there == id) else { return };
         let kept = js::head(&typed[side.at].text, side.most);
         // what is over is taken off the field too
@@ -130,7 +130,7 @@ fn snippet<'a>(now: &'a mut Preferences, id: &str) -> Option<&'a mut Snippet> {
     now.snippets.iter_mut().flatten().find(|each| each.id == id)
 }
 
-fn prompt_row(app: &Atrium, id: &str, typed: &[TextEdit; 2], phone: bool) -> El {
+fn prompt_row(app: &Snowkite, id: &str, typed: &[TextEdit; 2], phone: bool) -> El {
     let theme = &app.look.theme;
     let words = &t().settings.prefs.rows.snippets;
     let named = field(format!("snippet-name-{id}"), words.name, id, NAME, typed, |now, id, name| {
@@ -147,7 +147,7 @@ fn prompt_row(app: &Atrium, id: &str, typed: &[TextEdit; 2], phone: bool) -> El 
     let written = written.placeholder(words.text_placeholder).rows(2, 10);
     let written = if typed[1].text.starts_with('!') { written.code() } else { written }.build(theme);
     let gone = id.to_owned();
-    let remove = icon_button(format!("snippet-remove-{id}"), (words.remove)(&typed[0].text), icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let remove = icon_button(format!("snippet-remove-{id}"), (words.remove)(&typed[0].text), icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         change(app, tx, |now| now.snippets.get_or_insert_default().retain(|each| each.id != gone));
     });
     let remove = remove.build(theme);
@@ -161,14 +161,14 @@ fn prompt_row(app: &Atrium, id: &str, typed: &[TextEdit; 2], phone: bool) -> El 
     col().key(format!("snippet-{id}")).w_full().gap(12.0).child(body).child(el().w_full().h(1.0).fill(theme.colors.tint_1))
 }
 
-fn add_prompt(app: &mut Atrium, tx: &mut Tx) {
+fn add_prompt(app: &mut Snowkite, tx: &mut Tx) {
     let id = js::random_id(16);
     tx.focus_when_shown(format!("snippet-name-{id}"), false);
     change(app, tx, |now| now.snippets.get_or_insert_default().push(Snippet { id, name: String::new(), text: String::new() }));
 }
 
 /// The saved prompts and commands.
-pub fn prompts(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn prompts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let words = &t().settings.prefs.rows.snippets;
     let phone = cx.window_width() <= PHONE;
     let full = app.saved.prompts.len() >= MAX_SNIPPETS;
@@ -179,13 +179,13 @@ pub fn prompts(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The repositories of the sessions that have no script yet.
-fn free(app: &Atrium) -> Vec<String> {
+fn free(app: &Snowkite) -> Vec<String> {
     let repos = app.state.sessions().iter().map(|session| session.repo.as_ref());
     let seen = seen_repos(repos, |a, b| fold_tag(a).cmp(&fold_tag(b)).then_with(|| b.cmp(a)));
     seen.into_iter().flat_map(|folder| folder.repos).map(|repo| repo.main).filter(|root| !app.saved.projects.iter().any(|(there, _)| there == root)).collect()
 }
 
-fn add_project(app: &mut Atrium, root: &str, tx: &mut Tx) {
+fn add_project(app: &mut Snowkite, root: &str, tx: &mut Tx) {
     change(app, tx, |now| {
         now.project_scripts.get_or_insert_default().insert(root.to_owned(), ProjectScripts::default());
     });
@@ -203,19 +203,19 @@ fn valid_root(saved: &Saved) -> Option<&str> {
     Some(typed_root(saved)).filter(|root| is_full_path(root) && !saved.projects.iter().any(|(there, _)| there == root))
 }
 
-fn add_typed(app: &mut Atrium, tx: &mut Tx) {
+fn add_typed(app: &mut Snowkite, tx: &mut Tx) {
     if let Some(root) = valid_root(&app.saved).map(str::to_owned) {
         add_project(app, &root, tx);
     }
 }
 
-fn project(app: &Atrium, root: &str, typed: &[TextEdit; 2], phone: bool) -> El {
+fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 2], phone: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().settings.prefs.rows.project_scripts;
     let name = folder_name(root);
     let gone = root.to_owned();
-    let remove = icon_button(format!("scripts-remove-{root}"), (words.remove)(name), icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let remove = icon_button(format!("scripts-remove-{root}"), (words.remove)(name), icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         change(app, tx, |now| {
             now.project_scripts.get_or_insert_default().remove(&gone);
         });
@@ -244,14 +244,14 @@ fn project(app: &Atrium, root: &str, typed: &[TextEdit; 2], phone: bool) -> El {
 }
 
 /// What adds a repository: the list of those seen, or the field of its path.
-fn adding(app: &Atrium, theme: &Theme, layer: &mut Vec<El>) -> El {
+fn adding(app: &Snowkite, theme: &Theme, layer: &mut Vec<El>) -> El {
     let words = &t().settings.prefs.rows.project_scripts;
     let saved = &app.saved;
     let free = free(app);
     if !saved.typing && !free.is_empty() {
         let options = free.iter().map(|root| Opt::new(root, home_relative(root))).chain([Opt::new(OTHER, words.other)]).collect();
         let list = select("scripts-add", words.add, options, None, saved.open).placeholder(words.pick).list_width(320.0);
-        let list = list.on_open(|app: &mut Atrium, open, _| app.saved.open = open).on_choose(|app: &mut Atrium, picked: &str, tx| {
+        let list = list.on_open(|app: &mut Snowkite, open, _| app.saved.open = open).on_choose(|app: &mut Snowkite, picked: &str, tx| {
             if picked == OTHER {
                 app.saved.typing = true;
                 tx.focus_when_shown("scripts-other", false);
@@ -262,7 +262,7 @@ fn adding(app: &Atrium, theme: &Theme, layer: &mut Vec<El>) -> El {
         return row().w(320.0).max_w_full().child(list.build(theme, layer));
     }
     let typed = typed_root(saved);
-    let field = Field::new("scripts-other", words.other, &saved.other).placeholder(words.other).on_edit(|app: &mut Atrium| &mut app.saved.other);
+    let field = Field::new("scripts-other", words.other, &saved.other).placeholder(words.other).on_edit(|app: &mut Snowkite| &mut app.saved.other);
     let field = field.on_submit(add_typed).on_key(leaves).build(theme);
     let add = Button::new("scripts-add-typed", words.add).icon(icons::plus()).disabled(valid_root(saved).is_none()).on_press(add_typed);
     let wrong = js::len(typed) > 2 && !is_full_path(typed);
@@ -272,7 +272,7 @@ fn adding(app: &Atrium, theme: &Theme, layer: &mut Vec<El>) -> El {
 }
 
 /// The scripts of each repository, picked among those seen or typed.
-pub fn scripts(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn scripts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let phone = cx.window_width() <= PHONE;
     let mut layer = vec![];
@@ -281,7 +281,7 @@ pub fn scripts(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         body = body.child(adding(app, theme, &mut layer));
     }
     // left, a path half typed is not found again, as on the page
-    let body = body.on_unmount(|app: &mut Atrium, _: &mut Tx| {
+    let body = body.on_unmount(|app: &mut Snowkite, _: &mut Tx| {
         (app.saved.typing, app.saved.open) = (false, false);
         app.saved.other.clear();
     });

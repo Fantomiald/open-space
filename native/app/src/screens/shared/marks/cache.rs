@@ -1,15 +1,15 @@
 //! The prompt cache's dot and expandable band.
 
-use atrium_core::help::format;
-use atrium_core::protocol::{CacheCostStyle, Preferences, Session, SessionCache};
-use atrium_core::rules::cache::hit_rate;
-use atrium_core::rules::js;
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::state::list::labels;
-use atrium_core::state::thread::cache::{CachePhase, CachePrefs, CacheView, cache_cost_text, cache_view};
-use atrium_core::words::t;
 use rune::{Color, Cursor, El, TextDecoration, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format;
+use snowkite_core::protocol::{CacheCostStyle, Preferences, Session, SessionCache};
+use snowkite_core::rules::cache::hit_rate;
+use snowkite_core::rules::js;
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::state::list::labels;
+use snowkite_core::state::thread::cache::{CachePhase, CachePrefs, CacheView, cache_cost_text, cache_view};
+use snowkite_core::words::t;
 
 use crate::icons;
 use crate::theme::{Theme, sizes};

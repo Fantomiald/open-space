@@ -139,7 +139,7 @@ impl SessionManager {
     }
 }
 
-/// How a session writes to another: through Claude Code's own tool, or through Atrium's when one of them runs on an agent.
-fn write_to(to: &Session, through_atrium: bool) -> String {
-    if through_atrium { format!("send_message (open-space), sessionId: \"{}\"", to.id()) } else { format!("SendMessage, to: \"{}\"", to.address_name()) }
+/// How a session writes to another: through Claude Code's own tool, or through Snowkite's when one of them runs on an agent.
+fn write_to(to: &Session, through_snowkite: bool) -> String {
+    if through_snowkite { format!("send_message (open-space), sessionId: \"{}\"", to.id()) } else { format!("SendMessage, to: \"{}\"", to.address_name()) }
 }

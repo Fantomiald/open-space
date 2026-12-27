@@ -7,15 +7,15 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use atrium_core::protocol::{ClientMessage, Note, NoteFile, NoteOutcome, Preferences};
-use atrium_core::rules::js;
-use atrium_core::rules::search::{fold, fold_query};
-use atrium_core::state::desk::ToastKind;
-use atrium_core::state::store::Connection;
-use atrium_core::words::t;
 use rune::{TextEdit, Tx};
+use snowkite_core::protocol::{ClientMessage, Note, NoteFile, NoteOutcome, Preferences};
+use snowkite_core::rules::js;
+use snowkite_core::rules::search::{fold, fold_query};
+use snowkite_core::state::desk::ToastKind;
+use snowkite_core::state::store::Connection;
+use snowkite_core::words::t;
 
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::Copied;
 use crate::kit::autosave::{Autosave, Saving, Status};
 use crate::screens::shared::marks::can;
@@ -148,20 +148,20 @@ pub fn find_in_note(text: &str, query: &str) -> Vec<Range<usize>> {
     folded.match_indices(&needle).map(|(at, _)| from[at].start..from[at + needle.len() - 1].end).collect()
 }
 
-pub fn favorites(app: &Atrium) -> &[String] {
+pub fn favorites(app: &Snowkite) -> &[String] {
     app.state.store.preferences().and_then(|preferences| preferences.favorite_notes.as_deref()).unwrap_or_default()
 }
 
-pub fn files(app: &Atrium) -> &[NoteFile] {
+pub fn files(app: &Snowkite) -> &[NoteFile] {
     app.state.desk.ui().notes.as_ref().map_or(&[], |(_, files)| files)
 }
 
-pub fn is_there(app: &Atrium, name: &str) -> bool {
+pub fn is_there(app: &Snowkite, name: &str) -> bool {
     files(app).iter().any(|file| file.name == name)
 }
 
 /// The starred ones first, each group the last changed first.
-pub fn in_list_order(app: &Atrium) -> Vec<&NoteFile> {
+pub fn in_list_order(app: &Snowkite) -> Vec<&NoteFile> {
     let favorites = favorites(app);
     let mut all: Vec<&NoteFile> = files(app).iter().collect();
     all.sort_by(|a, b| favorites.contains(&b.name).cmp(&favorites.contains(&a.name)).then(b.mtime.total_cmp(&a.mtime)));
@@ -169,7 +169,7 @@ pub fn in_list_order(app: &Atrium) -> Vec<&NoteFile> {
 }
 
 /// Where the note shown stands: saved, about to be, or why it is not.
-pub fn status(app: &Atrium) -> Status {
+pub fn status(app: &Snowkite) -> Status {
     let notes = &app.board.notes;
     if notes.conflict.is_some() {
         return Status::Blocked(t().session.explorer.unsaved.to_owned());
@@ -184,21 +184,21 @@ pub fn status(app: &Atrium) -> Status {
     }
 }
 
-fn live(app: &Atrium) -> bool {
+fn live(app: &Snowkite) -> bool {
     app.state.store.connection() == Connection::Live
 }
 
 /// Sends without a word when the server is not there: what waits is told beside the note.
-fn quietly(app: &Atrium, message: ClientMessage) -> bool {
+fn quietly(app: &Snowkite, message: ClientMessage) -> bool {
     live(app) && serde_json::to_value(message).is_ok_and(|message| app.outbox.send(&message))
 }
 
-fn read(app: &Atrium, name: &str) {
+fn read(app: &Snowkite, name: &str) {
     quietly(app, ClientMessage::ReadNote { name: name.to_owned() });
 }
 
 /// The board opened or closed, or this device may not read the notes any more.
-pub fn turned(app: &mut Atrium, tx: &mut Tx) {
+pub fn turned(app: &mut Snowkite, tx: &mut Tx) {
     let open = app.state.desk.ui().board_open && can(&app.state.store, "notes", None);
     if open == app.board.notes.open {
         return;
@@ -217,7 +217,7 @@ pub fn turned(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The connection was lost, or is back.
-pub fn connection(app: &mut Atrium, tx: &mut Tx) {
+pub fn connection(app: &mut Snowkite, tx: &mut Tx) {
     let is_live = live(app);
     let notes = &mut app.board.notes;
     notes.creating = None;
@@ -238,7 +238,7 @@ pub fn connection(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Sends what is left of a note.
-fn push(app: &mut Atrium, name: &str) -> bool {
+fn push(app: &mut Snowkite, name: &str) -> bool {
     let Some(left) = app.board.notes.left.get(name) else { return true };
     let (text, version) = (left.text.clone(), left.version.clone());
     let gone = quietly(app, ClientMessage::WriteNote { name: name.to_owned(), text: text.clone(), version: Some(version) });
@@ -249,7 +249,7 @@ fn push(app: &mut Atrium, name: &str) -> bool {
 }
 
 /// Saves the text of a note. One save at a time: the next one starts from the version of the one before.
-fn write(app: &mut Atrium, name: &str, text: &str, version: &str) -> bool {
+fn write(app: &mut Snowkite, name: &str, text: &str, version: &str) -> bool {
     match app.board.notes.left.get_mut(name) {
         Some(left) if left.sent.is_some() => {
             text.clone_into(&mut left.text);
@@ -263,7 +263,7 @@ fn write(app: &mut Atrium, name: &str, text: &str, version: &str) -> bool {
     push(app, name)
 }
 
-fn saving(app: &mut Atrium, text: &str) -> Saving {
+fn saving(app: &mut Snowkite, text: &str) -> Saving {
     let notes = &app.board.notes;
     let Some(loaded) = notes.loaded.as_ref().filter(|loaded| notes.shown.as_ref() == Some(&loaded.name)) else { return Saving::Sent };
     let (name, version) = (loaded.name.clone(), loaded.version.clone());
@@ -274,7 +274,7 @@ fn saving(app: &mut Atrium, text: &str) -> Saving {
 }
 
 /// Saves now what waits. False when it could not leave, or waits for the user.
-fn flush(app: &mut Atrium, tx: &mut Tx) -> bool {
+fn flush(app: &mut Snowkite, tx: &mut Tx) -> bool {
     if app.board.notes.conflict.is_some() {
         return false;
     }
@@ -286,7 +286,7 @@ fn flush(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// The note shown gives its place: it is saved, or what was typed is kept for later, with a word.
-fn leave(app: &mut Atrium, tx: &mut Tx) {
+fn leave(app: &mut Snowkite, tx: &mut Tx) {
     if !flush(app, tx) || app.board.notes.failed() {
         // without the server it goes by itself once it is back
         let held = live(app) || app.board.notes.conflict.is_some();
@@ -305,13 +305,13 @@ fn leave(app: &mut Atrium, tx: &mut Tx) {
     app.board.notes.conflict = None;
 }
 
-fn say(app: &mut Atrium, name: &str, why: &str, tx: &mut Tx) {
+fn say(app: &mut Snowkite, name: &str, why: &str, tx: &mut Tx) {
     let words = format!("{}: {why}", note_title(name));
     app.act(tx, |desk| desk.toast(ToastKind::Error, &words));
 }
 
 /// Shows a note as it is on the disk, or as it was left when the disk does not have that yet.
-fn show(app: &mut Atrium, note: Note) {
+fn show(app: &mut Snowkite, note: Note) {
     let notes = &mut app.board.notes;
     let waits = notes.left.get(&note.name).filter(|left| left.text != note.text);
     let (text, asks) = waits.map_or((note.text.clone(), false), |left| (left.text.clone(), left.held));
@@ -326,7 +326,7 @@ fn show(app: &mut Atrium, note: Note) {
     notes.conflict = asks.then_some(note);
 }
 
-pub fn choose(app: &mut Atrium, name: &str, tx: &mut Tx) {
+pub fn choose(app: &mut Snowkite, name: &str, tx: &mut Tx) {
     leave(app, tx);
     let notes = &mut app.board.notes;
     // left once: nothing more is saved to it until a note is read
@@ -341,7 +341,7 @@ pub fn choose(app: &mut Atrium, name: &str, tx: &mut Tx) {
 }
 
 /// Reads the note or writes in it, whichever is not done now.
-pub fn toggle_editing(app: &mut Atrium, tx: &mut Tx) {
+pub fn toggle_editing(app: &mut Snowkite, tx: &mut Tx) {
     if app.board.notes.shown.is_none() || app.board.notes.shown != app.board.notes.selected {
         return;
     }
@@ -353,7 +353,7 @@ pub fn toggle_editing(app: &mut Atrium, tx: &mut Tx) {
     tx.focus_when_shown(if editing { "board-editor" } else { "board-edit" }, false);
 }
 
-pub fn typed(app: &mut Atrium, tx: &mut Tx) {
+pub fn typed(app: &mut Snowkite, tx: &mut Tx) {
     let notes = &mut app.board.notes;
     if notes.conflict.is_none()
         && let Some(save) = &mut notes.save
@@ -363,14 +363,14 @@ pub fn typed(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The keyboard left the text.
-pub fn left_text(app: &mut Atrium, tx: &mut Tx) {
+pub fn left_text(app: &mut Snowkite, tx: &mut Tx) {
     if app.board.notes.open {
         flush(app, tx);
     }
 }
 
 /// A session changed the note: what is typed goes over its version.
-pub fn keep_mine(app: &mut Atrium, tx: &mut Tx) {
+pub fn keep_mine(app: &mut Snowkite, tx: &mut Tx) {
     let notes = &mut app.board.notes;
     let Some(disk) = notes.conflict.take() else { return };
     notes.left.remove(&disk.name);
@@ -381,14 +381,14 @@ pub fn keep_mine(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// A session changed the note: its version takes the place of what is typed.
-pub fn take_disk(app: &mut Atrium) {
+pub fn take_disk(app: &mut Snowkite) {
     if let Some(disk) = app.board.notes.conflict.take() {
         app.board.notes.left.remove(&disk.name);
         show(app, disk);
     }
 }
 
-pub fn create(app: &mut Atrium, tx: &mut Tx) {
+pub fn create(app: &mut Snowkite, tx: &mut Tx) {
     let Some(name) = note_file_name(&app.board.notes.name.text) else { return };
     let there = is_there(app, &name);
     let text = format!("# {}\n\n", note_title(&name));
@@ -411,7 +411,7 @@ pub fn create(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The new name of the note, or why it cannot be that.
-pub fn renamed(app: &Atrium) -> Result<Option<String>, String> {
+pub fn renamed(app: &Snowkite) -> Result<Option<String>, String> {
     let notes = &app.board.notes;
     if js::trim(&notes.new_name.text).is_empty() {
         return Ok(None);
@@ -421,7 +421,7 @@ pub fn renamed(app: &Atrium) -> Result<Option<String>, String> {
     if notes.selected.as_ref() != Some(&name) && is_there(app, &name) { Err((words.taken)(note_title(&name))) } else { Ok(Some(name)) }
 }
 
-pub fn rename(app: &mut Atrium, tx: &mut Tx) {
+pub fn rename(app: &mut Snowkite, tx: &mut Tx) {
     let Ok(Some(name)) = renamed(app) else { return };
     if app.board.notes.selected.as_ref() == Some(&name) {
         app.board.notes.renaming = false;
@@ -431,7 +431,7 @@ pub fn rename(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Renames the note, or deletes it. What waited is saved first, then nothing more is saved to it.
-pub fn change(app: &mut Atrium, to: Option<String>, tx: &mut Tx) {
+pub fn change(app: &mut Snowkite, to: Option<String>, tx: &mut Tx) {
     let Some(from) = app.board.notes.selected.clone() else { return };
     let message = match &to {
         Some(to) => ClientMessage::RenameNote { name: from.clone(), new_name: to.clone() },
@@ -452,7 +452,7 @@ pub fn change(app: &mut Atrium, to: Option<String>, tx: &mut Tx) {
 
 /// The folder was listed: the first note opens by itself, also in the place of one that is gone; one that changed is
 /// read again; a renamed one opens under its new name.
-pub fn listed(app: &mut Atrium, tx: &mut Tx) {
+pub fn listed(app: &mut Snowkite, tx: &mut Tx) {
     let now = tx.clock();
     for left in app.board.notes.left.values_mut().filter(|left| left.sent.is_some()) {
         left.listed += 1;
@@ -518,7 +518,7 @@ pub fn listed(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The server sent a note: read, saved, or not saved since it changed meanwhile.
-pub fn answered(app: &mut Atrium, note: Note, outcome: &NoteOutcome, tx: &mut Tx) {
+pub fn answered(app: &mut Snowkite, note: Note, outcome: &NoteOutcome, tx: &mut Tx) {
     let notes = &mut app.board.notes;
     let chosen = notes.open && notes.selected.as_ref() == Some(&note.name);
     if notes.creating.take_if(|(name, _)| *name == note.name).is_some() {
@@ -546,7 +546,7 @@ pub fn answered(app: &mut Atrium, note: Note, outcome: &NoteOutcome, tx: &mut Tx
 }
 
 /// The disk holds `note`, which this window wrote.
-fn saved(app: &mut Atrium, note: &Note) {
+fn saved(app: &mut Snowkite, note: &Note) {
     let notes = &mut app.board.notes;
     if let Some(loaded) = notes.loaded.as_mut().filter(|loaded| loaded.name == note.name) {
         note.version.clone_into(&mut loaded.version);
@@ -562,7 +562,7 @@ fn saved(app: &mut Atrium, note: &Note) {
     push(app, &note.name);
 }
 
-fn refused(app: &mut Atrium, note: Note, tx: &mut Tx) {
+fn refused(app: &mut Snowkite, note: Note, tx: &mut Tx) {
     let notes = &mut app.board.notes;
     let Some(left) = notes.left.get_mut(&note.name) else { return };
     // written by this window before the connection was lost
@@ -579,7 +579,7 @@ fn refused(app: &mut Atrium, note: Note, tx: &mut Tx) {
     }
 }
 
-pub fn searched(app: &mut Atrium, tx: &mut Tx) {
+pub fn searched(app: &mut Snowkite, tx: &mut Tx) {
     let notes = &mut app.board.notes;
     notes.search_at = (!js::trim(&notes.query.text).is_empty()).then(|| tx.clock() + SEARCH_DELAY);
     if let Some(at) = notes.search_at {
@@ -587,7 +587,7 @@ pub fn searched(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-pub fn star(app: &mut Atrium, name: &str, tx: &mut Tx) {
+pub fn star(app: &mut Snowkite, name: &str, tx: &mut Tx) {
     let mut all = favorites(app).to_vec();
     if all.iter().any(|each| each == name) {
         all.retain(|each| each != name);
@@ -598,7 +598,7 @@ pub fn star(app: &mut Atrium, name: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences }));
 }
 
-pub fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+pub fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     if !app.board.notes.open {
         return false;
     }

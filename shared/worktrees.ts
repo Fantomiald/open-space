@@ -1,5 +1,5 @@
 
-/** Where Open Space and Claude Code (claude --worktree) keep worktrees, from the root of the repository. */
+/** Where Snowkite and Claude Code (claude --worktree) keep worktrees, from the root of the repository. */
 export const WORKTREES_FOLDER = '.claude/worktrees';
 export const BRANCH_PREFIX = 'os/';
 const MAX_SLUG = 24;

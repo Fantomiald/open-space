@@ -453,7 +453,7 @@ fn a_script_changed_stops_the_run_that_waited() {
     assert_eq!(run_refusal(Some(&changed), &fired, &no_tune(), false), Some(st().triggers.changed_while_waiting.to_owned()));
 }
 
-/// reads a script that was running when Atrium stopped as failed
+/// reads a script that was running when Snowkite stopped as failed
 #[test]
 fn a_script_cut_by_a_stop_is_read_as_failed() {
     let test = setup();

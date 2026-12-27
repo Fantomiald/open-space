@@ -1,14 +1,14 @@
 //! A server of the user's own, by its address (`src/command/ServerDialog.tsx`).
 
-use atrium_core::protocol::{ClientMessage, Secret};
-use atrium_core::rules::js;
-use atrium_core::rules::tools::{is_server_name, server_url};
-use atrium_core::rules::triggers::is_own_server;
 use rune::{Cx, El, TextEdit, TextStyle, Tx, col, text};
+use snowkite_core::protocol::{ClientMessage, Secret};
+use snowkite_core::rules::js;
+use snowkite_core::rules::tools::{is_server_name, server_url};
+use snowkite_core::rules::triggers::is_own_server;
 
 use super::connections::note;
 use super::{open_panel, tell, words};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::{Button, Dialog, Field, Tone};
 use crate::theme::sizes;
 
@@ -35,18 +35,18 @@ fn name_of(query: &str) -> String {
     name.trim_matches('-').to_owned()
 }
 
-pub fn open(app: &mut Atrium, tx: &mut Tx) {
+pub fn open(app: &mut Snowkite, tx: &mut Tx) {
     let name = name_of(js::trim(&app.tools_page.query.text));
     app.tools_page.adding = Some(Adding { name: TextEdit::new(name), ..Adding::default() });
     tx.focus_when_shown("server-name", true);
 }
 
-fn close(app: &mut Atrium, _: &mut Tx) {
+fn close(app: &mut Snowkite, _: &mut Tx) {
     app.tools_page.adding = None;
 }
 
 /// What is wrong with a name.
-fn bad_name(app: &Atrium, name: &str) -> Option<&'static str> {
+fn bad_name(app: &Snowkite, name: &str) -> Option<&'static str> {
     let said = &words().server;
     let taken = |name: &str| app.state.tools.state().is_some_and(|state| state.servers.iter().any(|one| one.name == name) || state.connected.iter().any(|one| one.name == name));
     if !is_server_name(name) {
@@ -58,7 +58,7 @@ fn bad_name(app: &Atrium, name: &str) -> Option<&'static str> {
     }
 }
 
-fn submit(app: &mut Atrium, tx: &mut Tx) {
+fn submit(app: &mut Snowkite, tx: &mut Tx) {
     let Some(adding) = &mut app.tools_page.adding else { return };
     adding.tried = true;
     let (name, url) = (js::trim(&adding.name.text).to_owned(), server_url(&adding.url.text));
@@ -73,7 +73,7 @@ fn submit(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// A space becomes a dash, and what is too long is cut.
-fn named(app: &mut Atrium, _: &mut Tx) {
+fn named(app: &mut Snowkite, _: &mut Tx) {
     let Some(name) = app.tools_page.adding.as_mut().map(|adding| &mut adding.name).filter(|name| name.preedit().is_none()) else { return };
     if name.text.contains(js::is_space) || js::len(&name.text) > MAX_NAME {
         let clean = js::head(&name.text.replace(js::is_space, "-"), MAX_NAME);
@@ -83,7 +83,7 @@ fn named(app: &mut Atrium, _: &mut Tx) {
     }
 }
 
-pub fn dialog(app: &Atrium, adding: &Adding, cx: &Cx<Atrium>) -> El {
+pub fn dialog(app: &Snowkite, adding: &Adding, cx: &Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &words().server;
@@ -93,9 +93,9 @@ pub fn dialog(app: &Atrium, adding: &Adding, cx: &Cx<Atrium>) -> El {
         col().w_full().gap(6.0).child(name).child(field)
     };
     let name = Field::new("server-name", said.name, &adding.name).tall().placeholder(said.name_example).error(why(bad_name(app, js::trim(&adding.name.text))));
-    let name = name.on_edit(|app: &mut Atrium| &mut app.tools_page.adding.get_or_insert_default().name).on_change(named).on_submit(submit).build(theme);
+    let name = name.on_edit(|app: &mut Snowkite| &mut app.tools_page.adding.get_or_insert_default().name).on_change(named).on_submit(submit).build(theme);
     let url = Field::new("server-url", said.url, &adding.url).tall().placeholder(said.url_example).error(why(server_url(&adding.url.text).is_none().then_some(said.bad_url)));
-    let url = url.on_edit(|app: &mut Atrium| &mut app.tools_page.adding.get_or_insert_default().url).on_submit(submit).build(theme);
+    let url = url.on_edit(|app: &mut Snowkite| &mut app.tools_page.adding.get_or_insert_default().url).on_submit(submit).build(theme);
     let cancel = Button::new("server-cancel", said.cancel).tone(Tone::Quiet).on_press(close).build(theme);
     let add = Button::new("server-add", said.add).tone(Tone::Primary).on_press(submit).build(theme);
     let dialog = Dialog::new("server", said.title).child(note(None, said.intro, theme)).child(label(said.name, name)).child(label(said.url, url));

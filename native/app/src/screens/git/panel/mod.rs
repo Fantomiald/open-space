@@ -16,24 +16,24 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::{Rc, Weak};
 
-use atrium_core::help::format::home_relative;
-use atrium_core::protocol::{ClientMessage, Forge, GitAction, GitOutcome, GitState, PrAction, PullRequestState, Session, SessionState};
-use atrium_core::state::Change;
-use atrium_core::state::git::places::{Place as Where, counts_of, is_ticked, places_of, tone_of};
-use atrium_core::state::git::steps::{Flow, Status, Step, flow_of, live_link};
-use atrium_core::state::git::{self, PrEntry, Source, places};
-use atrium_core::state::list::pending::git_summary;
-use atrium_core::state::store::Connection;
-use atrium_core::state::workspace::reach_of;
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, KeyHandler, LiveRegion, ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, col, el, row, text};
+use snowkite_core::help::format::home_relative;
+use snowkite_core::protocol::{ClientMessage, Forge, GitAction, GitOutcome, GitState, PrAction, PullRequestState, Session, SessionState};
+use snowkite_core::state::Change;
+use snowkite_core::state::git::places::{Place as Where, counts_of, is_ticked, places_of, tone_of};
+use snowkite_core::state::git::steps::{Flow, Status, Step, flow_of, live_link};
+use snowkite_core::state::git::{self, PrEntry, Source, places};
+use snowkite_core::state::list::pending::git_summary;
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::workspace::reach_of;
+use snowkite_core::words::t;
 
 use crate::kit::{Button, Tone, icon_button, segmented};
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::git::{code, pull_request};
 use crate::screens::shared::marks::{away_note, can};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Panel, Place, icons, kit};
+use crate::{Panel, Place, Snowkite, icons, kit};
 
 pub use changes::file_list;
 use parts::{Choice, MainAction};
@@ -45,7 +45,7 @@ const SUGGEST_AFTER: f64 = 1.2;
 /// Seconds a first press waits for the second.
 const SURE_FOR: f64 = 4.0;
 
-type Then = Box<dyn FnOnce(&mut Atrium, GitOutcome, &mut Tx)>;
+type Then = Box<dyn FnOnce(&mut Snowkite, GitOutcome, &mut Tx)>;
 
 /// What the panel of each session keeps, by the session's id.
 #[derive(Default)]
@@ -137,7 +137,7 @@ struct On<'a> {
     state: &'a GitState,
     places: Vec<Where<'a>>,
     place: Where<'a>,
-    link: Option<&'a atrium_core::protocol::PullRequestLink>,
+    link: Option<&'a snowkite_core::protocol::PullRequestLink>,
     entry: Option<&'a PrEntry>,
     flow: Flow,
     can_act: bool,
@@ -158,12 +158,12 @@ pub fn panel(session: &str) -> String {
     format!("git-{session}")
 }
 
-fn find<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn find<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
 /// The place shown: the one picked, else the one shown before, else the first with work of this session.
-fn current<'a>(app: &Atrium, id: &str, places: &[Where<'a>]) -> Option<Where<'a>> {
+fn current<'a>(app: &Snowkite, id: &str, places: &[Where<'a>]) -> Option<Where<'a>> {
     let view = app.state.git.view(id);
     let key = view.root.as_ref().or(view.url.as_ref()).or(app.git_panel.first.get(id));
     let picked = key.and_then(|key| places.iter().find(|place| place.key == *key));
@@ -176,7 +176,7 @@ fn places<'a>(session: &'a Session, state: &'a GitState) -> Vec<Where<'a>> {
 }
 
 /// None until its repositories are known, and when it has none.
-fn on<'a>(app: &'a Atrium, id: &str) -> Option<On<'a>> {
+fn on<'a>(app: &'a Snowkite, id: &str) -> Option<On<'a>> {
     let session = find(app, id)?;
     let state = app.state.git.state(id)?;
     let places = places(session, state);
@@ -188,7 +188,7 @@ fn on<'a>(app: &'a Atrium, id: &str) -> Option<On<'a>> {
 }
 
 /// Asks for something as long as `el` is there: at once, and again when it may have changed.
-pub fn following(app: &Atrium, want: Want, el: El) -> El {
+pub fn following(app: &Snowkite, want: Want, el: El) -> El {
     // the clock is asked for by `poll`, which has run for this frame
     if !app.git_panel.asked.iter().any(|(asked, _)| *asked == want)
         && let Some(wake) = &app.waker
@@ -206,18 +206,18 @@ pub fn following(app: &Atrium, want: Want, el: El) -> El {
 
 /// Asks the server for an action on a session's repositories; `then` is told how it ended, once: at once when it could
 /// not leave, and as failed when the connection was lost meanwhile.
-pub fn act(app: &mut Atrium, session: &str, action: GitAction, tx: &mut Tx, then: impl FnOnce(&mut Atrium, GitOutcome, &mut Tx) + 'static) {
+pub fn act(app: &mut Snowkite, session: &str, action: GitAction, tx: &mut Tx, then: impl FnOnce(&mut Snowkite, GitOutcome, &mut Tx) + 'static) {
     let session_id = session.to_owned();
     ask(app, session, move |id| ClientMessage::GitAct { session_id, id, action }, tx, Box::new(then));
 }
 
 /// The same on a pull request.
-pub fn act_pr(app: &mut Atrium, session: &str, url: &str, action: PrAction, tx: &mut Tx, then: impl FnOnce(&mut Atrium, GitOutcome, &mut Tx) + 'static) {
+pub fn act_pr(app: &mut Snowkite, session: &str, url: &str, action: PrAction, tx: &mut Tx, then: impl FnOnce(&mut Snowkite, GitOutcome, &mut Tx) + 'static) {
     let (session_id, url) = (session.to_owned(), url.to_owned());
     ask(app, session, move |id| ClientMessage::PrAct { session_id, url, id, action }, tx, Box::new(then));
 }
 
-fn ask(app: &mut Atrium, session: &str, message: impl FnOnce(String) -> ClientMessage, tx: &mut Tx, then: Then) {
+fn ask(app: &mut Snowkite, session: &str, message: impl FnOnce(String) -> ClientMessage, tx: &mut Tx, then: Then) {
     let (id, _) = app.state.edit(|state, _| state.git.ask(session, &state.store));
     app.git_panel.then.insert(id.clone(), then);
     let message = message(id.clone());
@@ -230,7 +230,7 @@ fn ask(app: &mut Atrium, session: &str, message: impl FnOnce(String) -> ClientMe
 }
 
 /// Reads again all that the panel shows.
-fn refresh(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn refresh(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let url = on(app, id).and_then(|on| on.link).map(|link| link.url.clone());
     let session_id = id.to_owned();
     app.act(tx, |desk| {
@@ -272,7 +272,7 @@ impl Want {
 }
 
 /// Asks for what is shown and was not asked for, or may have changed since.
-fn ask_wanted(app: &mut Atrium, now: f64, tx: &mut Tx) {
+fn ask_wanted(app: &mut Snowkite, now: f64, tx: &mut Tx) {
     let mut wanted: Vec<Want> = vec![];
     let held = app.state.desk.held();
     let counted = app.git_panel.counted.get_mut();
@@ -337,7 +337,7 @@ fn ask_wanted(app: &mut Atrium, now: f64, tx: &mut Tx) {
 }
 
 impl Place for GitPanel {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let (session, _) = app.git_panel.pilot.as_ref().filter(|(_, window)| window.as_deref() == cx.window_key())?;
         let on = on(app, session).filter(has_autopilot)?;
         // the head draws the button, and what it opens is drawn here, over the whole window
@@ -346,7 +346,7 @@ impl Place for GitPanel {
         Some(el().absolute(0.0, 0.0).w_full().h_full().children(layer))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Git(git::Change::Done(id)) => {
                 if let Some(then) = app.git_panel.then.remove(id)
@@ -365,7 +365,7 @@ impl Place for GitPanel {
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         let sure = app.git_panel.sure.as_mut().map(|sure| *sure.until.get_or_insert(now + SURE_FOR));
         let forgotten = sure.is_some_and(|until| now >= until);
         match sure {
@@ -380,7 +380,7 @@ impl Place for GitPanel {
 
 impl Panel for GitPanel {
     /// The panel in the place of the conversation: the file open is read in it.
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         if app.state.git.opened(id).is_some() && app.state.git.state(id).is_some() {
             let shown = code::GitCode::of(app, id, cx);
             return following(app, Want::State(id.to_owned()), col().w_full().grow(1.0).min_h(0.0).child(shown));
@@ -390,7 +390,7 @@ impl Panel for GitPanel {
 }
 
 /// The panel beside the conversation, in whose place the file open is read.
-pub fn beside(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn beside(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().git;
     let all = col().key(panel(id)).w_full().grow(1.0).min_h(0.0).role("region").label(words.title);
@@ -428,7 +428,7 @@ pub fn beside(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
 
 /// How many files of this session's repositories are not committed, for its button and its tab; none until known. They
 /// are asked for while this is drawn.
-pub fn count(app: &Atrium, session: &str) -> Option<usize> {
+pub fn count(app: &Snowkite, session: &str) -> Option<usize> {
     if app.git_panel.counted.borrow_mut().insert(session.to_owned())
         && let Some(wake) = &app.waker
     {
@@ -456,7 +456,7 @@ fn has_autopilot(on: &On) -> bool {
 }
 
 /// The repository, its branch and where it goes, and the autopilot.
-fn head(app: &Atrium, on: &On) -> El {
+fn head(app: &Snowkite, on: &On) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git;
@@ -487,7 +487,7 @@ fn head(app: &Atrium, on: &On) -> El {
 }
 
 /// Which repository, when there are several: side by side up to three, else in a list.
-fn picker(app: &Atrium, on: &On) -> El {
+fn picker(app: &Snowkite, on: &On) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git;
@@ -506,7 +506,7 @@ fn picker(app: &Atrium, on: &On) -> El {
         let whose = id.clone();
         let chosen = on.places.iter().position(|place| place.key == on.place.key);
         segmented("git-places", words.places, choices.collect(), chosen)
-            .on_choose(move |app: &mut Atrium, at, _| {
+            .on_choose(move |app: &mut Snowkite, at, _| {
                 if let Some((key, alone)) = keys.get(at) {
                     app.state.git.show_place(&whose, key, *alone);
                 }
@@ -519,7 +519,7 @@ fn picker(app: &Atrium, on: &On) -> El {
         let look = look.child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted));
         let button = rune_kit::headless::Button::new(look).label(format!("{}, {}", words.places, on.place.name)).build();
         let id = id.clone();
-        let list = move |app: &Atrium| {
+        let list = move |app: &Snowkite| {
             let Some(on) = self::on(app, &id) else { return vec![] };
             let choices = on.places.iter().map(|place| {
                 let (whose, key, alone) = (id.clone(), place.key.to_owned(), place.repo.is_none());
@@ -534,7 +534,7 @@ fn picker(app: &Atrium, on: &On) -> El {
 }
 
 /// The steps, and what is at the foot.
-fn shown(app: &Atrium, on: &On, cx: &mut Cx<Atrium>) -> El {
+fn shown(app: &Snowkite, on: &On, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().git;
     let id = &on.session.id;
@@ -600,7 +600,7 @@ fn shown(app: &Atrium, on: &On, cx: &mut Cx<Atrium>) -> El {
     }
     let turns = |on: bool| {
         let id = id.clone();
-        move |app: &mut Atrium, tx: &mut Tx| steps::turn(app, &id, on, tx)
+        move |app: &mut Snowkite, tx: &mut Tx| steps::turn(app, &id, on, tx)
     };
     if flow.driving {
         // nothing is asked of the user, by the keyboard either
@@ -624,7 +624,7 @@ fn footer(children: Vec<El>, theme: &Theme) -> El {
 }
 
 /// What is said of the work, how much was written, and reading it all again.
-fn status(app: &Atrium, on: &On, title: &str, more: &str) -> El {
+fn status(app: &Snowkite, on: &On, title: &str, more: &str) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let ink = if on.flow.tone == places::Tone::Idle { c.text } else { parts::tone_color(on.flow.tone, theme).mix(c.text, 0.45) };
@@ -634,12 +634,12 @@ fn status(app: &Atrium, on: &On, title: &str, more: &str) -> El {
     let (added, removed) = counts_of(on.place.repo.iter().flat_map(|repo| &repo.files).filter(|file| file.mine));
     let counts = (on.flow.step == Step::Changes && added + removed > 0).then(|| parts::line_counts(added, removed, false, &theme.colors));
     let id = on.session.id.clone();
-    let again = icon_button("git-refresh", t().git.refresh, icons::refresh()).on_press(move |app: &mut Atrium, tx: &mut Tx| refresh(app, &id, tx)).build(theme);
+    let again = icon_button("git-refresh", t().git.refresh, icons::refresh()).on_press(move |app: &mut Snowkite, tx: &mut Tx| refresh(app, &id, tx)).build(theme);
     row().w_full().min_h(52.0).pt(sizes::SPACE_2).pl(32.0).gap(sizes::SPACE_2).items_center().child(said).children(counts).child(again)
 }
 
 /// What the session leaves to do: its lines, and what git says of its folder.
-fn to_finish(app: &Atrium, session: &Session) -> Option<El> {
+fn to_finish(app: &Snowkite, session: &Session) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let mut items: Vec<String> = session.pending.iter().flatten().map(|item| item.text.clone()).collect();
@@ -649,7 +649,7 @@ fn to_finish(app: &Atrium, session: &Session) -> Option<El> {
     items.extend(session.git.as_ref().and_then(git_summary));
     let words = &t().focus;
     let whose = session.id.clone();
-    let later = Button::new("git-later", words.to_finish_later).tone(Tone::Quiet).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let later = Button::new("git-later", words.to_finish_later).tone(Tone::Quiet).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         let Some(session) = find(app, &whose).cloned() else { return };
         let (_, effects) = app.state.edit(|state, effects| state.list.put_off(&session, effects));
         app.apply(effects, tx);

@@ -382,7 +382,7 @@ impl Driver for Cua {
 
     fn add_agent_screen(&self, size: Size) -> Said<'_, Bounds> {
         Box::pin(async move {
-            let arguments = json!({ "session": "agent", "action": "create", "name": "Atrium", "width": size.width, "height": size.height });
+            let arguments = json!({ "session": "agent", "action": "create", "name": "Snowkite", "width": size.width, "height": size.height });
             let Answer { data, said, .. } = self.shared.tool("agent_display", arguments, None).await?;
             let display = data.get("display_id").map(ToString::to_string).unwrap_or_default();
             // one that cannot be put aside is used where macOS put it
@@ -457,7 +457,7 @@ pub async fn start_driver(folder: &Path, options: &DriverOptions) -> Result<Rc<d
     spawn_local(follow(shared.clone(), child, stdout, stderr));
     // dropped, and so ended, if it does not answer or nobody waits for it any more
     let driver = Cua { shared, env: options.env.clone() };
-    driver.shared.request("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "atrium", "version": "1" } })).await?;
+    driver.shared.request("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "snowkite", "version": "1" } })).await?;
     driver.shared.send(json!({ "method": "notifications/initialized" }));
     Ok(Rc::new(driver))
 }

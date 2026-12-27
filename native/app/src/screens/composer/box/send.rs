@@ -7,22 +7,22 @@
 
 use std::time::{Duration, Instant};
 
-use atrium_core::help::images::MAX_IMAGES;
-use atrium_core::protocol::{ClientMessage, Secret, Session, SessionState};
-use atrium_core::rules::js;
-use atrium_core::rules::machines::machine_of;
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::state::Kind;
-use atrium_core::state::desk::{PanelView, ToastKind};
-use atrium_core::state::thread::commands::{OwnCommand, Tuning, aside_question, native_view, own_command, tuning};
-use atrium_core::state::thread::quotes::with_quotes;
-use atrium_core::words::t;
 use rune::Tx;
 use serde_json::{Value, json};
+use snowkite_core::help::images::MAX_IMAGES;
+use snowkite_core::protocol::{ClientMessage, Secret, Session, SessionState};
+use snowkite_core::rules::js;
+use snowkite_core::rules::machines::machine_of;
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::state::Kind;
+use snowkite_core::state::desk::{PanelView, ToastKind};
+use snowkite_core::state::thread::commands::{OwnCommand, Tuning, aside_question, native_view, own_command, tuning};
+use snowkite_core::state::thread::quotes::with_quotes;
+use snowkite_core::words::t;
 
 use super::files::{File, MAX_FILES};
 use super::{commands, keep, open, say, say_removed, session, write};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::shared::marks::can;
 
 /// How long a message is held with the server there: more than the 45 s after which the link leaves one that is silent.
@@ -61,7 +61,7 @@ pub(super) enum Ask {
     Message,
 }
 
-pub(super) fn ask(app: &Atrium, session: &Session, text: &str) -> Ask {
+pub(super) fn ask(app: &Snowkite, session: &Session, text: &str) -> Ask {
     if let Some(command) = shell(app, session, text) {
         return Ask::Shell(command.to_owned());
     }
@@ -72,12 +72,12 @@ pub(super) fn ask(app: &Atrium, session: &Session, text: &str) -> Ask {
 }
 
 /// "!command": run in the session's folder at once, without Claude. A linked phone has no shell: "!" is only text there.
-pub(super) fn shell<'a>(app: &Atrium, session: &Session, text: &'a str) -> Option<&'a str> {
+pub(super) fn shell<'a>(app: &Snowkite, session: &Session, text: &'a str) -> Option<&'a str> {
     text.strip_prefix('!').filter(|_| can(&app.state.store, "shell", session.machine.as_deref())).map(js::trim)
 }
 
 /// Whether there is something to send, all of it there.
-pub(super) fn ready(app: &Atrium, session: &Session) -> bool {
+pub(super) fn ready(app: &Snowkite, session: &Session) -> bool {
     let Some(draft) = app.message_box.drafts.get(&session.id) else { return false };
     match shell(app, session, &draft.edit.text) {
         Some(command) => !command.is_empty(),
@@ -85,18 +85,18 @@ pub(super) fn ready(app: &Atrium, session: &Session) -> bool {
     }
 }
 
-/// One of Atrium's own commands, in a box without files.
-pub(super) fn own(app: &Atrium, session: &Session) -> Option<OwnCommand> {
+/// One of Snowkite's own commands, in a box without files.
+pub(super) fn own(app: &Snowkite, session: &Session) -> Option<OwnCommand> {
     let draft = app.message_box.drafts.get(&session.id).filter(|draft| draft.files.is_empty())?;
     own_command(&draft.edit.text, session.provider.as_deref())
 }
 
 /// Sends `message` as the user asks it; false, and the reason said, when it cannot leave.
-pub(super) fn tell(app: &mut Atrium, message: &ClientMessage, tx: &mut Tx) -> bool {
+pub(super) fn tell(app: &mut Snowkite, message: &ClientMessage, tx: &mut Tx) -> bool {
     app.act(tx, |desk| desk.send(message))
 }
 
-pub(super) fn submit(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn submit(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(session) = session(app, id).filter(|session| ready(app, session)).cloned() else { return };
     let text = app.message_box.text(id).to_owned();
     let provider = session.provider.as_deref();
@@ -112,7 +112,7 @@ pub(super) fn submit(app: &mut Atrium, id: &str, tx: &mut Tx) {
         Ask::Aside(question) => !question.is_empty() && tell(app, &ClientMessage::Aside { session_id, question, follow: None }, tx),
         Ask::Message => {
             if let Some(view) = native_view(&text, provider).filter(|_| bare) {
-                // Atrium's own view of it, in place of Claude Code's line of text
+                // Snowkite's own view of it, in place of Claude Code's line of text
                 app.act(tx, |desk| desk.set_panel(id, PanelView::Inspect(view)));
                 true
             } else if let Some(own) = own(app, &session) {
@@ -148,7 +148,7 @@ fn tune(session_id: String, tuned: Tuning) -> ClientMessage {
 }
 
 /// A message, with the files of the box. They stay when it could not leave.
-fn send(app: &mut Atrium, session: &Session, text: &str, tx: &mut Tx) {
+fn send(app: &mut Snowkite, session: &Session, text: &str, tx: &mut Tx) {
     let id = &session.id;
     let (images, files) = app.message_box.draft(id).files.sent();
     // files that came back may be more than a message takes: the server would drop it without a word
@@ -178,7 +178,7 @@ fn send(app: &mut Atrium, session: &Session, text: &str, tx: &mut Tx) {
 
 /// Sends the words of the box of `id` from elsewhere than its window, as they are and alone: its files stay in it. False
 /// when they could not leave, and the reason is said.
-pub fn reply(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) -> bool {
+pub fn reply(app: &mut Snowkite, id: &str, words: &str, tx: &mut Tx) -> bool {
     let alike = alike(app, id, words);
     let message = ClientMessage::Send { session_id: id.to_owned(), text: words.to_owned(), images: None, files: None };
     let sent = tell(app, &message, tx);
@@ -190,7 +190,7 @@ pub fn reply(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) -> bool {
     sent
 }
 
-fn hold(app: &mut Atrium, id: &str, text: String, files: Vec<File>, alike: usize, tx: &mut Tx) {
+fn hold(app: &mut Snowkite, id: &str, text: String, files: Vec<File>, alike: usize, tx: &mut Tx) {
     // what had come back to this box left with it: only the new one is still to show
     app.message_box.sent.retain(|one| one.session != id || one.back.is_none());
     app.message_box.sent.push(Sent { session: id.to_owned(), text, files, alike, at: Instant::now(), back: None });
@@ -199,12 +199,12 @@ fn hold(app: &mut Atrium, id: &str, text: String, files: Vec<File>, alike: usize
 }
 
 /// The same words of the user that this session shows, or is still to show: those back in the box are not on their way.
-fn alike(app: &Atrium, id: &str, text: &str) -> usize {
+fn alike(app: &Snowkite, id: &str, text: &str) -> usize {
     shown(app, id, text) + app.message_box.sent.iter().filter(|one| one.session == id && one.text == text && one.back.is_none()).count()
 }
 
 /// How often the user's words show in this session: in its queue, its conversation, or aside.
-fn shown(app: &Atrium, id: &str, text: &str) -> usize {
+fn shown(app: &Snowkite, id: &str, text: &str) -> usize {
     let command = text.strip_prefix('!').map(js::trim);
     let queued = session(app, id).and_then(|session| session.queued.as_ref()).into_iter().flatten().filter(|message| message.text == text).count();
     let said = app.state.items(id).iter().filter(|item| match &item.kind {
@@ -220,7 +220,7 @@ fn shown(app: &Atrium, id: &str, text: &str) -> usize {
 }
 
 /// What is remembered of a message.
-fn kept(app: &Atrium, one: &Sent) -> Value {
+fn kept(app: &Snowkite, one: &Sent) -> Value {
     let files: Vec<Value> = match &one.back {
         None => one.files.iter().map(File::kept).collect(),
         Some(numbers) => app.message_box.drafts.get(&one.session).map(|draft| draft.files.kept(numbers)).unwrap_or_default(),
@@ -230,7 +230,7 @@ fn kept(app: &Atrium, one: &Sent) -> Value {
 }
 
 /// Writes what is held, for a window that quits before it is known to have arrived.
-fn remember(app: &mut Atrium, tx: &mut Tx) {
+fn remember(app: &mut Snowkite, tx: &mut Tx) {
     // what the last window left is not written over before it was read
     read(app);
     let held = app.message_box.sent.iter().map(|one| kept(app, one));
@@ -239,14 +239,14 @@ fn remember(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// What was held when the window last quit, read the first time it is needed.
-fn read(app: &mut Atrium) -> &mut Vec<Value> {
+fn read(app: &mut Snowkite) -> &mut Vec<Value> {
     let kept = &app.state.desk;
     app.message_box.waiting.get_or_insert_with(|| kept.kept(KEY).and_then(Value::as_array).cloned().unwrap_or_default())
 }
 
 /// The sessions changed: puts back what was held when the window quit, or when its machine went away, once its session
 /// is there. What was held for one that was removed is said.
-pub(super) fn restore(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn restore(app: &mut Snowkite, tx: &mut Tx) {
     let (sent, left): (Vec<_>, _) = std::mem::take(&mut app.message_box.sent).into_iter().partition(|one| session(app, &one.session).is_some());
     app.message_box.sent = sent;
     let mut waiting = std::mem::take(read(app));
@@ -302,7 +302,7 @@ fn after<'a>(typed: &'a str, words: &str) -> Option<&'a str> {
 }
 
 /// Puts words before those typed in a box, where the caret and a character being made stay as they are.
-pub(super) fn put_before(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
+pub(super) fn put_before(app: &mut Snowkite, id: &str, words: &str, tx: &mut Tx) {
     let edit = &mut app.message_box.draft(id).edit;
     if js::trim(&edit.text).is_empty() && !edit.is_composing() {
         write(app, id, words, tx);
@@ -317,12 +317,12 @@ pub(super) fn put_before(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
 }
 
 /// Puts what may be lost back in its box, before what was typed since: all that is held when the server is gone.
-pub(super) fn give_back(app: &mut Atrium, since: Option<Duration>, tx: &mut Tx) {
+pub(super) fn give_back(app: &mut Snowkite, since: Option<Duration>, tx: &mut Tx) {
     settle(app, tx);
     back(app, since, tx);
 }
 
-fn back(app: &mut Atrium, since: Option<Duration>, tx: &mut Tx) {
+fn back(app: &mut Snowkite, since: Option<Duration>, tx: &mut Tx) {
     let mut sent = std::mem::take(&mut app.message_box.sent);
     for one in sent.iter_mut().rev().filter(|one| since.is_none_or(|since| one.at.elapsed() < since)) {
         put_back(app, one, tx);
@@ -332,7 +332,7 @@ fn back(app: &mut Atrium, since: Option<Duration>, tx: &mut Tx) {
 }
 
 /// Puts what was sent in its box again, with its files, unless it is there already.
-fn put_back(app: &mut Atrium, one: &mut Sent, tx: &mut Tx) {
+fn put_back(app: &mut Snowkite, one: &mut Sent, tx: &mut Tx) {
     if one.back.is_some() {
         return;
     }
@@ -345,7 +345,7 @@ fn put_back(app: &mut Atrium, one: &mut Sent, tx: &mut Tx) {
 
 /// What a machine never got, as this computer's server says: in the box of its session once that one is there, before what
 /// was typed since. What this window sent and holds itself comes back with its files, and once.
-pub(super) fn take_back(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn take_back(app: &mut Snowkite, tx: &mut Tx) {
     let ids: Vec<String> = app.state.desk.ui().returned.keys().filter(|id| session(app, id).is_some()).cloned().collect();
     for id in ids {
         let Some(returned) = app.act(tx, |desk| desk.take_back(&id)) else { continue };
@@ -372,14 +372,14 @@ pub(super) fn take_back(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The server is back, and is about to tell what it has: what was sent is held anew.
-pub(super) fn again(app: &mut Atrium) {
+pub(super) fn again(app: &mut Snowkite) {
     for one in &mut app.message_box.sent {
         one.at = Instant::now();
     }
 }
 
 /// The server refuses what it cannot do with an error, which does not say of what.
-pub(super) fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
+pub(super) fn heard(app: &mut Snowkite, message: &str, tx: &mut Tx) {
     if app.message_box.sent.is_empty() || !message.starts_with(r#"{""#) || !message.contains(r#""toast""#) {
         return;
     }
@@ -390,7 +390,7 @@ pub(super) fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
 }
 
 /// Lets go of what arrived; true when a box changed.
-fn settle(app: &mut Atrium, tx: &mut Tx) -> bool {
+fn settle(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let (mut changed, mut lost) = (false, false);
     let before = app.message_box.sent.len();
     for one in std::mem::take(&mut app.message_box.sent) {
@@ -416,7 +416,7 @@ fn settle(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// Takes out of a box what was put back in it and had arrived, unless the user changed it.
-fn take_out(app: &mut Atrium, id: &str, words: &str, files: &[u64], tx: &mut Tx) -> bool {
+fn take_out(app: &mut Snowkite, id: &str, words: &str, files: &[u64], tx: &mut Tx) -> bool {
     let draft = app.message_box.draft(id);
     let Some(rest) = after(&draft.edit.text, words) else { return false };
     let cut = draft.edit.text.len() - rest.len();
@@ -429,7 +429,7 @@ fn take_out(app: &mut Atrium, id: &str, words: &str, files: &[u64], tx: &mut Tx)
     true
 }
 
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     if app.message_box.sent.is_empty() {
         return false;
     }

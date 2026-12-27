@@ -1,4 +1,4 @@
-//! The rules of computer use: what an agent may do on the user's Mac, checked by Atrium before each action against the app
+//! The rules of computer use: what an agent may do on the user's Mac, checked by Snowkite before each action against the app
 //! it opened and the screen as the watcher reads it, never only told to the agent. Pure: the reading of the screen and the
 //! time come in. In doubt (an old reading, no app, a password field that cannot be told) it asks or refuses.
 
@@ -48,8 +48,8 @@ const ASKED_EACH_TIME: &[(ComputerReason, &[&str])] = &[
         "com.apple.scripteditor", "com.apple.automator", "com.apple.shortcuts", "com.raycast.", "com.runningwithcrayons.alfred", "org.hammerspoon.",
         "com.stairways.keyboardmaestro", "com.hegenberg.bettertouchtool",
     ]),
-    // Atrium itself, installed or run from its code (Electron): an agent could approve its own requests there
-    (ComputerReason::Atrium, &["io.github.fantomiald.open-space", "com.github.electron"]),
+    // Snowkite itself, installed or run from its code (Electron): an agent could approve its own requests there
+    (ComputerReason::Snowkite, &["io.github.fantomiald.open-space", "com.github.electron"]),
 ];
 
 const FINDER: &str = "com.apple.finder";
@@ -128,9 +128,9 @@ pub enum ComputerAction {
 pub struct GateContext {
     pub now: f64,
     pub plan_mode: bool,
-    /// a page of Atrium is in the window the agent uses, or may be: one is open in a web browser of this computer and this
+    /// a page of Snowkite is in the window the agent uses, or may be: one is open in a web browser of this computer and this
     /// is a browser
-    pub shows_atrium: bool,
+    pub shows_snowkite: bool,
     /// a card waits, for this session or another
     pub card_waiting: bool,
     /// the app the user just allowed for this one action, on a card with `once`
@@ -187,8 +187,8 @@ fn card_for(app: &ComputerApp, agreed: &HashSet<String>, context: &GateContext, 
     if context.allowed_once.as_ref().is_some_and(|once| once.bundle_id == app.bundle_id) {
         return None;
     }
-    let protected_as = if context.shows_atrium && !opening {
-        Some(ComputerReason::Atrium)
+    let protected_as = if context.shows_snowkite && !opening {
+        Some(ComputerReason::Snowkite)
     } else {
         ASKED_EACH_TIME.iter().find(|(_, ids)| listed(&app.bundle_id, ids)).map(|(reason, _)| reason.clone())
     };

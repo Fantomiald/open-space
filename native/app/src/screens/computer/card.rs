@@ -4,13 +4,13 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use atrium_core::protocol::{ClickButton, ClientMessage, ComputerAnswer, ComputerAsked, ComputerCard, Session};
-use atrium_core::state::workspace::computer::{keys_of, lines_of};
-use atrium_core::words::t;
 use rune::{El, ScrollSpec, TextStyle, Tx, col, row, text};
+use snowkite_core::protocol::{ClickButton, ClientMessage, ComputerAnswer, ComputerAsked, ComputerCard, Session};
+use snowkite_core::state::workspace::computer::{keys_of, lines_of};
+use snowkite_core::words::t;
 
 use super::{IconSize, app_icon, in_front, on_device, send, state_of};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::{Button, Tone, digits, ring};
 use crate::theme::{Theme, sizes};
 
@@ -26,18 +26,18 @@ pub(super) struct Guard {
     shut: bool,
 }
 
-fn shut(app: &mut Atrium, card: &str, time: Duration, tx: &mut Tx) {
+fn shut(app: &mut Snowkite, card: &str, time: Duration, tx: &mut Tx) {
     app.computer.cards.insert(card.to_owned(), Guard { until: Instant::now() + time, shut: true });
     tx.wake_after(time);
 }
 
 /// The cards that are gone.
-pub(super) fn forget(app: &mut Atrium) {
+pub(super) fn forget(app: &mut Snowkite) {
     let there: BTreeSet<&str> = app.state.workspace.computers.all().values().filter_map(|state| Some(state.card.as_ref()?.id.as_str())).collect();
     app.computer.cards.retain(|id, _| there.contains(id.as_str()));
 }
 
-pub(super) fn poll(app: &mut Atrium) -> bool {
+pub(super) fn poll(app: &mut Snowkite) -> bool {
     let now = Instant::now();
     app.computer.cards.values_mut().filter(|guard| guard.shut && now >= guard.until).fold(false, |_, guard| {
         guard.shut = false;
@@ -45,7 +45,7 @@ pub(super) fn poll(app: &mut Atrium) -> bool {
     })
 }
 
-fn answer(app: &mut Atrium, session: &str, card: &str, answer: ComputerAnswer, tx: &mut Tx) {
+fn answer(app: &mut Snowkite, session: &str, card: &str, answer: ComputerAnswer, tx: &mut Tx) {
     if app.computer.cards.get(card).is_none_or(|guard| Instant::now() < guard.until) {
         return;
     }
@@ -124,7 +124,7 @@ pub(super) fn foot(body: El, theme: &Theme) -> El {
 }
 
 /// `joined`: on top of the message box, which goes on from it; else at the foot of the view of the Mac apps.
-pub(super) fn card(app: &Atrium, session: &Session, joined: bool) -> Option<El> {
+pub(super) fn card(app: &Snowkite, session: &Session, joined: bool) -> Option<El> {
     let card = state_of(app, &session.id)?.card.as_ref()?;
     let (theme, words) = (&app.look.theme, &t().computer.card);
     let c = &theme.colors;
@@ -137,7 +137,7 @@ pub(super) fn card(app: &Atrium, session: &Session, joined: bool) -> Option<El> 
         let shut = app.computer.cards.get(&card.id).is_none_or(|guard| guard.shut);
         let button = |key: &str, name: &str, given: ComputerAnswer| {
             let (session, card) = (session.id.clone(), card.id.clone());
-            Button::new(key, name).disabled(shut).on_press(move |app: &mut Atrium, tx: &mut Tx| answer(app, &session, &card, given.clone(), tx))
+            Button::new(key, name).disabled(shut).on_press(move |app: &mut Snowkite, tx: &mut Tx| answer(app, &session, &card, given.clone(), tx))
         };
         let allow = button("computer-allow", if card.once { words.allow_once } else { words.allow }, ComputerAnswer::Allow).tone(Tone::Primary);
         let always = card.always.then(|| button("computer-always", words.always, ComputerAnswer::Always).help(words.always_hint).build(theme));
@@ -151,7 +151,7 @@ pub(super) fn card(app: &Atrium, session: &Session, joined: bool) -> Option<El> 
         .label(title)
         .on_mount({
             let id = card.id.clone();
-            move |app: &mut Atrium, tx: &mut Tx| shut(app, &id, UNREAD, tx)
+            move |app: &mut Snowkite, tx: &mut Tx| shut(app, &id, UNREAD, tx)
         })
         .child(head)
         .children(card.asked.as_ref().filter(|_| card.once).and_then(|asked| sent(asked, theme)))

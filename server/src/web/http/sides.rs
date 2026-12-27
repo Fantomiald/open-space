@@ -1,4 +1,4 @@
-//! What answers behind the server's addresses: each part of Atrium hands the server one of these, and a test a fake.
+//! What answers behind the server's addresses: each part of Snowkite hands the server one of these, and a test a fake.
 
 use crate::devices::linked::answers;
 use std::path::PathBuf;
@@ -85,7 +85,7 @@ pub trait Devices {
     fn resubscribe(&self, device_id: &str, subscription: &Value) -> bool;
 }
 
-/// What who asks for a file of a machine may do here: read a session's files, send a file from Atrium's own page.
+/// What who asks for a file of a machine may do here: read a session's files, send a file from Snowkite's own page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MachineCaller {
     pub files: bool,
@@ -157,7 +157,7 @@ pub trait Mcp {
     fn handle(&self, caller: Caller, body: String) -> LocalBoxFuture<'static, McpReply>;
 }
 
-/// The tools Atrium is signed in to, for the sessions: /relay/<session>/<connection>/<key> and the sign-ins' way back.
+/// The tools Snowkite is signed in to, for the sessions: /relay/<session>/<connection>/<key> and the sign-ins' way back.
 pub trait Tools {
     fn key(&self, session_id: &str, connection: &str) -> Secret;
     /// whether the session may reach the connection now: its tool not turned off since for its account or agent
@@ -207,7 +207,7 @@ pub trait Browsers {
     fn shared(&self) -> Option<Rc<dyn SharedBrowser>>;
 }
 
-/// The shared Chrome, which each owner reaches through Atrium to see its own tabs only.
+/// The shared Chrome, which each owner reaches through Snowkite to see its own tabs only.
 pub trait SharedBrowser {
     /// a key of its own, given to the sessions that get the shared browser only (never to a restricted one)
     fn key(&self, session_id: &str) -> Secret;

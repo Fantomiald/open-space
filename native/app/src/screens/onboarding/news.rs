@@ -4,25 +4,25 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use atrium_core::state::accounts::whats_new::{MinorNotes, RELEASES, capture_of, parse_changelog, release_to_show};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::desk::{AddonsPage, Click};
-use atrium_core::state::{Change, store};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use serde_json::json;
+use snowkite_core::state::accounts::whats_new::{MinorNotes, RELEASES, capture_of, parse_changelog, release_to_show};
+use snowkite_core::state::desk::Click;
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::{Change, store};
+use snowkite_core::words::t;
 
 use super::version;
 use crate::desktop::files::open_link;
 use crate::kit::{Button, Dialog, Tone, icon_button, ring};
 use crate::screens::shared::media::picture;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The version the news were last closed on, under the page's key.
 pub const SEEN: &str = "whats-new";
-const RELEASES_PAGE: &str = "https://github.com/Fantomiald/open-space/releases";
+const RELEASES_PAGE: &str = "https://github.com/Fantomiald/snowkite/releases";
 const WIDTH: f32 = 704.0;
 const NARROW: f32 = 640.0;
 const PADDING: f32 = 24.0;
@@ -64,25 +64,23 @@ struct Release {
 /// A release of `RELEASES`: the last one only.
 fn told(release: &str) -> Option<Release> {
     let words = &t().showcase.whats_new;
-    let news = &words.releases._2_14;
+    let news = &words.releases._3_0;
     let items = &news.items;
-    let tabs = Action { name: words.actions.session_tabs, opens: |desk| desk.open_settings(true, Some(SettingsSection::Office), Some("sessionLayout")) };
     let shortcuts = Action { name: words.actions.shortcuts, opens: |desk| desk.open_settings(true, Some(SettingsSection::Shortcuts), None) };
-    let mods = Action { name: words.actions.mods, opens: |desk| desk.open_addons(Some(AddonsPage::Mods)) };
-    (release == "2.14").then(|| Release {
+    (release == "3.0").then(|| Release {
         title: news.title,
         items: vec![
-            Item { id: "tabs", icon: icons::columns(), title: items.tabs.title, text: items.tabs.text, action: Some(tabs) },
-            Item { id: "next", icon: icons::message(), title: items.next.title, text: items.next.text, action: Some(shortcuts) },
-            Item { id: "rail", icon: icons::rail(), title: items.rail.title, text: items.rail.text, action: None },
-            Item { id: "simulator", icon: icons::phone(), title: items.simulator.title, text: items.simulator.text, action: None },
-            Item { id: "icons", icon: icons::mods(), title: items.icons.title, text: items.icons.text, action: Some(mods) },
+            Item { id: "native", icon: icons::columns(), title: items.native.title, text: items.native.text, action: None },
+            Item { id: "dictation", icon: icons::mic(), title: items.dictation.title, text: items.dictation.text, action: Some(shortcuts) },
+            Item { id: "list", icon: icons::message(), title: items.list.title, text: items.list.text, action: None },
+            Item { id: "prompts", icon: icons::slash_command(), title: items.prompts.title, text: items.prompts.text, action: None },
+            Item { id: "settings", icon: icons::settings(), title: items.settings.title, text: items.settings.text, action: None },
         ],
     })
 }
 
 /// Opens them by themselves, once, where it can be remembered that they were read.
-pub fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+pub fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
     if app.onboarding.news.looked
         || app.onboarding.quiet()
         || app.memory.is_none()
@@ -102,7 +100,7 @@ pub fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
     }
 }
 
-fn close(app: &mut Atrium, tx: &mut Tx) {
+fn close(app: &mut Snowkite, tx: &mut Tx) {
     app.onboarding.news = News { looked: true, ..News::default() };
     app.act(tx, |desk| {
         desk.keep(SEEN, json!(version()));
@@ -110,7 +108,7 @@ fn close(app: &mut Atrium, tx: &mut Tx) {
     });
 }
 
-pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     if !app.state.desk.ui().whats_new_open {
         return None;
     }
@@ -125,7 +123,7 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
 
     let shut = icon_button("news-close", words.close, icons::close()).on_press(close).build(theme);
     let body = if history {
-        let back = icon_button("news-back", words.back, icons::back()).on_press(|app: &mut Atrium, _: &mut Tx| app.onboarding.news.history = false).build(theme);
+        let back = icon_button("news-back", words.back, icons::back()).on_press(|app: &mut Snowkite, _: &mut Tx| app.onboarding.news.history = false).build(theme);
         let title = text(words.history).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).role("heading");
         let bar = row().w_full().h(48.0).pl(8.0).pr(52.0).gap(8.0).items_center().fill(c.head).child(back).child(title);
         col().child(bar).child(el().w_full().h(1.0).fill(c.tint_2)).child(scrolled("news-versions", 4.0, narrow, versions(app, name, release.title, theme)))
@@ -133,7 +131,7 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         scrolled("news-release", 16.0, narrow, news(app, name, release, narrow, theme))
     };
     let left = if history {
-        let link = |_: &mut Atrium, tx: &mut Tx| {
+        let link = |_: &mut Snowkite, tx: &mut Tx| {
             open_link(RELEASES_PAGE, tx);
         };
         Button::new("news-github", words.on_git_hub)
@@ -143,7 +141,7 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             .build(theme)
             .role("link")
     } else {
-        Button::new("news-history", words.history).tone(Tone::Quiet).on_press(|app: &mut Atrium, _: &mut Tx| app.onboarding.news.history = true).build(theme)
+        Button::new("news-history", words.history).tone(Tone::Quiet).on_press(|app: &mut Snowkite, _: &mut Tx| app.onboarding.news.history = true).build(theme)
     };
     let done = Button::new("news-done", words.close).tone(Tone::Primary).on_press(close).build(theme).autofocus();
     let foot = row().w_full().px(if narrow { 16.0 } else { PADDING }).py(12.0).gap(8.0).items_center().justify_between().child(left).child(done);
@@ -162,15 +160,15 @@ fn scrolled(key: &str, top: f32, narrow: bool, body: El) -> El {
     col().key(key.to_owned()).w_full().min_h(0.0).shrink().scroll(ScrollSpec::default()).child(body.w_full().pt(top).px(side).pb(PADDING))
 }
 
-fn action(id: &str, action: &Action) -> (String, impl Fn(&mut Atrium, &mut Tx) + 'static) {
+fn action(id: &str, action: &Action) -> (String, impl Fn(&mut Snowkite, &mut Tx) + 'static) {
     let opens = action.opens;
-    (format!("news-action-{id}"), move |app: &mut Atrium, tx: &mut Tx| {
+    (format!("news-action-{id}"), move |app: &mut Snowkite, tx: &mut Tx| {
         close(app, tx);
         app.act(tx, opens);
     })
 }
 
-fn news(app: &Atrium, name: &str, release: Release, narrow: bool, theme: &Theme) -> El {
+fn news(app: &Snowkite, name: &str, release: Release, narrow: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let words = &t().showcase.whats_new;
     let mut items = release.items.into_iter();
@@ -215,7 +213,7 @@ fn news(app: &Atrium, name: &str, release: Release, narrow: bool, theme: &Theme)
 }
 
 /// The changelog, the versions of a minor together, the last one open.
-fn versions(app: &Atrium, release: &str, title: &'static str, theme: &Theme) -> El {
+fn versions(app: &Snowkite, release: &str, title: &'static str, theme: &Theme) -> El {
     static NOTES: LazyLock<Vec<MinorNotes>> = LazyLock::new(|| parse_changelog(include_str!("../../../../../CHANGELOG.md"), Some(version())));
     let c = &theme.colors;
     let versions = NOTES.iter().enumerate().map(|(at, notes)| {
@@ -229,7 +227,7 @@ fn versions(app: &Atrium, release: &str, title: &'static str, theme: &Theme) -> 
         let folded = minor.to_owned();
         let label = known.map_or_else(|| minor.to_owned(), |title| format!("{minor}, {title}"));
         let head = headless::Button::new(ring(head, theme).key(format!("news-version-{minor}"))).label(label).expanded(open);
-        let head = head.on_press(move |app: &mut Atrium, _: &mut Tx| {
+        let head = head.on_press(move |app: &mut Snowkite, _: &mut Tx| {
             app.onboarding.news.folds.insert(folded.clone(), !open);
         });
         let mut version = col().key(format!("version-{minor}")).w_full();

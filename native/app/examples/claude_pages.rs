@@ -2,7 +2,7 @@
 
 fn main() {
     #[cfg(all(target_os = "macos", debug_assertions))]
-    if let Err(error) = atrium_rune::desktop::claude_pages::proof_main() {
+    if let Err(error) = snowkite_rune::desktop::claude_pages::proof_main() {
         eprintln!("claude pages: {error}");
         std::process::exit(1);
     }

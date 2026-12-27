@@ -10,7 +10,7 @@ export interface EditorChoice { id: EditorKind; name: string }
 export const OPEN_TARGETS = ['folder', ...EDITORS] as const;
 export type OpenTarget = (typeof OPEN_TARGETS)[number];
 
-/** Where the room and the shortcut open a terminal: a window of the computer (the default), or tabs inside Open Space. */
+/** Where the room and the shortcut open a terminal: a window of the computer (the default), or tabs inside Snowkite. */
 export const TERMINAL_MODES = ['external', 'internal'] as const;
 export type TerminalMode = (typeof TERMINAL_MODES)[number];
 

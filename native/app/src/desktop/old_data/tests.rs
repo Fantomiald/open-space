@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::SystemTime;
 
-use atrium_core::help::preferences::Preferences;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
+use snowkite_core::help::preferences::Preferences;
 
 use super::{carry, places};
 
@@ -22,7 +22,7 @@ struct Folder(PathBuf);
 impl Folder {
     fn new() -> Self {
         static COUNT: AtomicU32 = AtomicU32::new(0);
-        let path = std::env::temp_dir().join(format!("atrium-old-data-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+        let path = std::env::temp_dir().join(format!("snowkite-old-data-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         Self(path)
@@ -33,7 +33,7 @@ impl Folder {
     }
 
     fn new_app(&self) -> PathBuf {
-        self.0.join("Atrium")
+        self.0.join("Snowkite")
     }
 
     /// A copy of the folder the installed app wrote.
@@ -250,7 +250,7 @@ fn a_new_folder_that_cannot_be_made_is_said() {
     let folder = Folder::installed();
     fs::write(folder.new_app(), "a file where the folder goes").unwrap();
     let line = folder.carry().expect("a line");
-    assert!(line.contains("Atrium") && !line.contains('\n'), "{line}");
+    assert!(line.contains("Snowkite") && !line.contains('\n'), "{line}");
 }
 
 #[test]
@@ -264,14 +264,14 @@ fn a_port_the_installed_app_never_used_is_said() {
 #[test]
 fn only_an_installed_app_reads_the_folders_of_this_computer() {
     let none = |_: &str| None;
-    let built = Path::new("/w/atrium/native/target/release/atrium-rune");
+    let built = Path::new("/w/snowkite/native/target/release/snowkite-rune");
     assert_eq!(places(built, &none), None);
     // one folder alone is not enough: a try never writes into the real app's folder
-    let old_only = |name: &str| (name == "ATRIUM_OLD_DATA").then(|| OsString::from("/tmp/old"));
+    let old_only = |name: &str| (name == "SNOWKITE_OLD_DATA").then(|| OsString::from("/tmp/old"));
     assert_eq!(places(built, &old_only), None);
     let both = |name: &str| match name {
-        "ATRIUM_OLD_DATA" => Some(OsString::from("/tmp/old")),
-        "ATRIUM_DATA" => Some(OsString::from("/tmp/new")),
+        "SNOWKITE_OLD_DATA" => Some(OsString::from("/tmp/old")),
+        "SNOWKITE_DATA" => Some(OsString::from("/tmp/new")),
         _ => None,
     };
     assert_eq!(places(built, &both), Some(("/tmp/old".into(), "/tmp/new".into())));
@@ -283,20 +283,20 @@ fn only_an_installed_app_reads_the_folders_of_this_computer() {
 fn the_packaged_linux_app_is_an_installed_one() {
     let folder = Folder::new();
     let home = |name: &str| (name == "HOME").then(|| OsString::from("/home/someone"));
-    let exe = folder.0.join("atrium");
+    let exe = folder.0.join("snowkite");
     assert_eq!(places(&exe, &home), None, "a program alone is a build");
-    let server = folder.0.join("resources/atrium-server");
+    let server = folder.0.join("resources/snowkite-server");
     fs::create_dir_all(server.parent().unwrap()).unwrap();
     fs::write(server, "").unwrap();
     let config = Path::new("/home/someone/.config");
-    assert_eq!(places(&exe, &home), Some((config.join("open-space"), config.join("Atrium"))));
+    assert_eq!(places(&exe, &home), Some((config.join("open-space"), config.join("Snowkite"))));
 }
 
 #[cfg(target_os = "macos")]
 #[test]
-fn the_installed_app_reads_open_space_and_writes_atrium() {
+fn the_installed_app_reads_open_space_and_writes_snowkite() {
     let home = |name: &str| (name == "HOME").then(|| OsString::from("/Users/someone"));
-    let inside = Path::new("/Applications/Atrium.app/Contents/MacOS/atrium-rune");
+    let inside = Path::new("/Applications/Snowkite.app/Contents/MacOS/snowkite-rune");
     let support = Path::new("/Users/someone/Library/Application Support");
-    assert_eq!(places(inside, &home), Some((support.join("open-space"), support.join("Atrium"))));
+    assert_eq!(places(inside, &home), Some((support.join("open-space"), support.join("Snowkite"))));
 }

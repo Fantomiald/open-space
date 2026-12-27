@@ -63,7 +63,7 @@ impl Server {
         }
     }
 
-    /// POST /simulator-app?upload=<id>&name=<path>: a file of an app (.app) dropped on a simulator, from Atrium's own page
+    /// POST /simulator-app?upload=<id>&name=<path>: a file of an app (.app) dropped on a simulator, from Snowkite's own page
     /// on this computer.
     pub(super) async fn simulator_app(&self, call: &mut Call) -> Handled {
         let mine = matches!(self.principal(call), Some(Principal::Master));

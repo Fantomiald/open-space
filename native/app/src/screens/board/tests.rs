@@ -4,20 +4,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::words::{self, t};
 
-use crate::{Atrium, app};
+use crate::{Snowkite, app};
 
 const V1: &str = "00000000000000a1";
 const V2: &str = "00000000000000a2";
 const V3: &str = "00000000000000a3";
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -33,7 +33,7 @@ impl Bench {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, none) = unbounded();
-        let mut rt = app(Atrium::new(outbox, none, None, None)).headless_runtime((1440., 900.), Env { system_dark: true, scale: 1.0 });
+        let mut rt = app(Snowkite::new(outbox, none, None, None)).headless_runtime((1440., 900.), Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         let mut bench = Self { rt, up, sent };
         bench.draw();

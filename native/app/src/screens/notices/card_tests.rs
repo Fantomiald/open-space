@@ -1,28 +1,28 @@
-use atrium_core::state::desk::SettingsSection;
 use rune::{Cx, El, Runtime, el};
 use serde_json::{Value, json};
+use snowkite_core::state::desk::SettingsSection;
 
 use super::test_help::{a11y, click, runtime, show_star};
-use crate::Atrium;
+use crate::Snowkite;
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     el().absolute(0.0, 0.0).w_full().h_full().child(super::cards_with_ready(app, Some("1.2.3".to_owned()), cx).unwrap_or_else(el))
 }
 
-fn view_without_update(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view_without_update(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     el().absolute(0.0, 0.0).w_full().h_full().child(super::cards_with_ready(app, None, cx).unwrap_or_else(el))
 }
 
-fn late_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn late_view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     if app.connected { view(app, cx) } else { el() }
 }
 
-fn reduced_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn reduced_view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     cx.reduced_motion(true);
     late_view(app, cx)
 }
 
-fn element(rt: &Runtime<Atrium>, key: &str) -> rune::ElementInfo {
+fn element(rt: &Runtime<Snowkite>, key: &str) -> rune::ElementInfo {
     rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key) && !one.exiting).unwrap_or_else(|| panic!("{key} is not drawn"))
 }
 
@@ -30,7 +30,7 @@ fn element(rt: &Runtime<Atrium>, key: &str) -> rune::ElementInfo {
 fn a_ready_update_comes_before_the_star_and_later_clears_the_armed_turn() {
     let mut rt = runtime(view, 1200.0, 900.0);
     show_star(&mut rt, "a");
-    let words = &atrium_core::words::t().common;
+    let words = &snowkite_core::words::t().common;
     let card = a11y(&rt, "update-card");
     assert_eq!(card["role"], "complementary");
     assert_eq!(card["name"], words.app_card.title);
@@ -98,20 +98,20 @@ fn the_card_rises_for_220ms_and_does_not_move_with_reduced_motion() {
 }
 
 /// The window as a server speaks to it: the messages as they come from the link.
-fn said(rt: &mut Runtime<Atrium>, message: Value) {
+fn said(rt: &mut Runtime<Snowkite>, message: Value) {
     let text = message.to_string();
-    rt.update(|app, tx| app.hear_all(atrium_core::net::link::news(&text), tx));
+    rt.update(|app, tx| app.hear_all(snowkite_core::net::link::news(&text), tx));
     rt.frame(1.0 / 60.0);
     rt.settle_all();
     rt.frame(1.0 / 60.0);
 }
 
-fn drawn(rt: &Runtime<Atrium>, key: &str) -> bool {
+fn drawn(rt: &Runtime<Snowkite>, key: &str) -> bool {
     rt.elements().iter().any(|one| one.key.as_deref() == Some(key) && !one.exiting)
 }
 
 /// The offer of a phone was never answered.
-fn offer_phone(rt: &mut Runtime<Atrium>) {
+fn offer_phone(rt: &mut Runtime<Snowkite>) {
     rt.update(|app, tx| app.act(tx, |desk| desk.keep("phone-card", json!(false))));
     rt.frame(1.0 / 60.0);
     rt.settle_all();
@@ -158,11 +158,11 @@ fn refused(id: &str, name: &str) -> Value {
     json!({ "id": id, "name": name, "loggedIn": true, "expired": true })
 }
 
-fn accounts(rt: &mut Runtime<Atrium>, accounts: &[Value]) {
+fn accounts(rt: &mut Runtime<Snowkite>, accounts: &[Value]) {
     said(rt, json!({ "t": "accounts", "accounts": accounts }));
 }
 
-fn reads(rt: &Runtime<Atrium>, words: &str) -> bool {
+fn reads(rt: &Runtime<Snowkite>, words: &str) -> bool {
     rt.accessibility_json().to_string().contains(words)
 }
 

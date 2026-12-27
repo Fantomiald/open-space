@@ -2,18 +2,18 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::help::format::{self, Locale, dollars, home_relative};
-use atrium_core::protocol::{ClientMessage, ContextCategory, ContextFill, ContextKind, ContextUsage, InspectView, Inspection};
-use atrium_core::rules::js;
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::state::accounts::windows::{limit_window_name, live_limits};
-use atrium_core::state::list::labels::{ContextLevel, context_level, locale};
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, HasPopup, OwnedIcon, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::{self, Locale, dollars, home_relative};
+use snowkite_core::protocol::{ClientMessage, ContextCategory, ContextFill, ContextKind, ContextUsage, InspectView, Inspection};
+use snowkite_core::rules::js;
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::state::accounts::windows::{limit_window_name, live_limits};
+use snowkite_core::state::list::labels::{ContextLevel, context_level, locale};
+use snowkite_core::words::t;
 
 use super::{MINUTE, Meter, clock, heading, leave, note, refresh, session, silent, too_long};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::{Button, Popover, Tone, digits};
 use crate::screens::accounts::claude::reset_label;
 use crate::theme::{Theme, sizes};
@@ -47,7 +47,7 @@ fn chart(at: usize, theme: &Theme) -> Color {
 }
 
 /// Sends a command that frees the context, and goes back to the conversation to see it work.
-fn run(app: &mut Atrium, id: &str, command: &str, tx: &mut Tx) {
+fn run(app: &mut Snowkite, id: &str, command: &str, tx: &mut Tx) {
     let message = ClientMessage::Send { session_id: id.to_owned(), text: command.to_owned(), images: None, files: None };
     if app.act(tx, |desk| desk.send(&message)) {
         leave(app, id, tx);
@@ -55,7 +55,7 @@ fn run(app: &mut Atrium, id: &str, command: &str, tx: &mut Tx) {
 }
 
 /// The line that sums the context up, and what fills it.
-pub(super) fn draw(app: &Atrium, id: &str, usage: &ContextUsage) -> (String, El) {
+pub(super) fn draw(app: &Snowkite, id: &str, usage: &ContextUsage) -> (String, El) {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.context;
@@ -68,7 +68,7 @@ pub(super) fn draw(app: &Atrium, id: &str, usage: &ContextUsage) -> (String, El)
     let advice = advice.map(|(advice, ground)| {
         let button = |end: &str, name: &str, command: &'static str| {
             let id = id.to_owned();
-            Button::new(format!("context-{id}-{end}"), name).small().on_press(move |app: &mut Atrium, tx: &mut Tx| run(app, &id, command, tx))
+            Button::new(format!("context-{id}-{end}"), name).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| run(app, &id, command, tx))
         };
         let compact = button("compact", words.compact, words.compact_command).build(theme);
         let clear = button("clear", words.clear, "/clear").tone(Tone::Quiet).build(theme);
@@ -154,11 +154,11 @@ fn body(key: &str, usage: &ContextUsage, small: bool, theme: &Theme) -> El {
 }
 
 /// How full the context of a session is, in its message box.
-pub fn meter(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn meter(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     with_panel(app, id, cx, &mut vec![])
 }
 
-fn toggle(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn toggle(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let window = tx.window_key().map(str::to_owned);
     if app.claude_views.open.take().is_some_and(|open| open.session == id && open.window == window) {
         return;
@@ -177,7 +177,7 @@ fn ring(percent: f64, size: f32) -> El {
 }
 
 /// The button, and its panel in `layer` while it is open.
-pub(super) fn with_panel(app: &Atrium, id: &str, cx: &Cx<Atrium>, layer: &mut Vec<El>) -> El {
+pub(super) fn with_panel(app: &Snowkite, id: &str, cx: &Cx<Snowkite>, layer: &mut Vec<El>) -> El {
     let Some(session) = session(app, id) else { return el() };
     let Some(context) = session.context.as_ref().filter(|context| context.max > 0) else { return el() };
     let theme = &app.look.theme;
@@ -203,7 +203,7 @@ pub(super) fn with_panel(app: &Atrium, id: &str, cx: &Cx<Atrium>, layer: &mut Ve
         .focus_ring(2.0, 2.0, c.focus);
     let face = face.help(label.clone()).child(ring(100.0, 26.0).color(c.text.alpha(0.14))).child(ring(percent.max(3.0), 26.0).color(ink)).child(value);
     let pressed = id.to_owned();
-    let button = headless::Button::new(face).label(label).on_press(move |app: &mut Atrium, tx: &mut Tx| toggle(app, &pressed, tx));
+    let button = headless::Button::new(face).label(label).on_press(move |app: &mut Snowkite, tx: &mut Tx| toggle(app, &pressed, tx));
     let button = button.build().expanded(open).has_popup(HasPopup::Dialog);
 
     let content = || {
@@ -214,11 +214,15 @@ pub(super) fn with_panel(app: &Atrium, id: &str, cx: &Cx<Atrium>, layer: &mut Ve
         let panel = panel.child(col().w_full().pt(14.0).px(16.0).pb(16.0).child(head).children(known(app, id, words.asking)));
         panel.key(format!("context-{id}-open"))
     };
-    Popover::new(&format!("context-{id}"), words.label, button, open).padding(0.0).on_close(|app: &mut Atrium, _| app.claude_views.open = None).content(content).build(theme, layer)
+    Popover::new(&format!("context-{id}"), words.label, button, open)
+        .padding(0.0)
+        .on_close(|app: &mut Snowkite, _| app.claude_views.open = None)
+        .content(content)
+        .build(theme, layer)
 }
 
-/// What the panel of the meter says: what Claude Code answered or, of an agent, what Atrium knows without asking.
-fn known(app: &Atrium, id: &str, asking: &str) -> Vec<El> {
+/// What the panel of the meter says: what Claude Code answered or, of an agent, what Snowkite knows without asking.
+fn known(app: &Snowkite, id: &str, asking: &str) -> Vec<El> {
     let theme = &app.look.theme;
     let words = &t().session.context;
     let said = |words: String| text(words).font(sizes::CAPTION).color(theme.colors.text_muted).wrap().w_full();

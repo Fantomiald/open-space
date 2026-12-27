@@ -633,7 +633,7 @@ fn strings(value: &Value) -> Vec<String> {
 fn load(cache_file: &Path) -> Ordered<String, Totals> {
     let mut files = Ordered::default();
     // one that does not read is moved aside: the totals of conversations since deleted are nowhere else
-    let Some(raw) = read_stored_json(cache_file, Value::is_object, |message| eprintln!("Atrium: {message}")) else {
+    let Some(raw) = read_stored_json(cache_file, Value::is_object, |message| eprintln!("Snowkite: {message}")) else {
         return files;
     };
     if raw["version"].as_f64() != Some(f64::from(CACHE_VERSION)) {

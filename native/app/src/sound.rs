@@ -425,8 +425,8 @@ mod tests {
         let mut window = crate::testing::Window::new(outbox);
         let session = |id: &str, state: &str| serde_json::json!({ "id": id, "name": id, "state": state, "turns": 1, "lastSeq": 1 });
         let mut hears = |message: serde_json::Value| {
-            let message = atrium_core::protocol::parse(&message.to_string()).expect("a message");
-            window.rt.update(|app, tx| app.hear(atrium_core::net::link::News::Message(Box::new(message)), tx));
+            let message = snowkite_core::protocol::parse(&message.to_string()).expect("a message");
+            window.rt.update(|app, tx| app.hear(snowkite_core::net::link::News::Message(Box::new(message)), tx));
             ASKED.with_borrow_mut(std::mem::take)
         };
         assert!(hears(serde_json::json!({ "t": "hello", "sessions": [session("a", "work"), session("b", "work")] })).is_empty());

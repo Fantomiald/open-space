@@ -8,12 +8,12 @@
 //! sessions it started or passed a reply or an answer to, or every session when `all_sessions`; not one of those it
 //! started or answered while Remote Control is on, since the Claude app already shows it, unless /follow asks for it,
 //! and never one /unfollow dropped): what they wait for, with buttons to answer (a permission, a question), when they
-//! finish or stop on an error, and the files they send. An answer given in Atrium removes the buttons. What a session of
+//! finish or stop on an error, and the files they send. An answer given in Snowkite removes the buttons. What a session of
 //! a pipeline waits for is told to every linked bot, followed or not, and nothing else of it.
 //! Keys are given by replying to their request with the values: the reply is deleted from the chat at once and its
-//! text only goes to the session's key store, like the box in Atrium (never to its conversation, the agent nor the
+//! text only goes to the session's key store, like the box in Snowkite (never to its conversation, the agent nor the
 //! log). Any other reply to one of these messages goes to its session, files included; commands start, stop and list
-//! sessions and triggers; plain words go to a small agent driving Atrium through its MCP server (`talk::agent`), which
+//! sessions and triggers; plain words go to a small agent driving Snowkite through its MCP server (`talk::agent`), which
 //! never answers a permission.
 //!
 //! `talk` holds what comes in and the sending of messages, `news` what is told and when and what the buttons do. The
@@ -86,7 +86,7 @@ pub trait BotsHost {
     /// answers plain words; `conversation`: to resume, None for a new one; gives back the answer and the conversation to
     /// resume next
     fn agent(&self, bot_id: String, model: String, text: String, conversation: Option<String>) -> LocalBoxFuture<'static, (String, Option<String>)>;
-    /// keeps the keys replied to a request for them (`request_id`, its wait), as the box in Atrium does: the names kept;
+    /// keeps the keys replied to a request for them (`request_id`, its wait), as the box in Snowkite does: the names kept;
     /// an error when none is
     fn give_secrets(&self, session_id: &str, request_id: &str, entries: &[SecretEntry]) -> Result<Vec<String>, String>;
     /// the user's go (or no) for a pipeline member that waits for it, with their words; false when it no longer waits

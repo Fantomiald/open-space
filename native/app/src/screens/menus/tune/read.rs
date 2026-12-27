@@ -4,18 +4,18 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{AccountApi, AccountInfo, ApiProvider, Effort, ModelChoice, Preferences, WorkerDetails, WorkerOption, WorkerSignIn};
-use atrium_core::rules::js;
-use atrium_core::rules::providers::{Capability, agent_clis, provider_can};
-use atrium_core::state::accounts::agents::agent_name;
-use atrium_core::state::accounts::spend::amount_text;
-use atrium_core::state::accounts::windows::{limit_window_short, shortest_limit};
-use atrium_core::state::list::labels::models;
-use atrium_core::state::list::queue::agent_on;
-use atrium_core::words::t;
+use snowkite_core::protocol::{AccountApi, AccountInfo, ApiProvider, Effort, ModelChoice, Preferences, WorkerDetails, WorkerOption, WorkerSignIn};
+use snowkite_core::rules::js;
+use snowkite_core::rules::providers::{Capability, agent_clis, provider_can};
+use snowkite_core::state::accounts::agents::agent_name;
+use snowkite_core::state::accounts::spend::amount_text;
+use snowkite_core::state::accounts::windows::{limit_window_short, shortest_limit};
+use snowkite_core::state::list::labels::models;
+use snowkite_core::state::list::queue::agent_on;
+use snowkite_core::words::t;
 
 use super::Tuning;
-use crate::Atrium;
+use crate::Snowkite;
 
 /// The settings before the server spoke.
 static UNHEARD: LazyLock<Preferences> = LazyLock::new(Preferences::default);
@@ -116,7 +116,7 @@ fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_millis() as f64)
 }
 
-pub(super) fn read<'a>(app: &'a Atrium, tuning: &Tuning) -> Read<'a> {
+pub(super) fn read<'a>(app: &'a Snowkite, tuning: &Tuning) -> Read<'a> {
     let store = &app.state.store;
     let machine = tuning.machine.as_deref();
     let home = store.home(machine);

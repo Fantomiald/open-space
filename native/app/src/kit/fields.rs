@@ -9,7 +9,7 @@ use rune_kit::headless::text_field::TextField;
 use crate::icons;
 use crate::theme::{Theme, sizes};
 
-/// A text field: `Field::new("name", words.name, &self.name).on_edit(|app: &mut Atrium| &mut app.crew.name).build(&theme)`.
+/// A text field: `Field::new("name", words.name, &self.name).on_edit(|app: &mut Snowkite| &mut app.crew.name).build(&theme)`.
 ///
 /// The field has its key, for `tx.focus`; the box round it `<key>-box`.
 pub struct Field {

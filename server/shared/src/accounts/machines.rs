@@ -1,4 +1,4 @@
-//! shared/machines.ts: the other computers running Atrium that this one drives, and the only kind of address one is
+//! shared/machines.ts: the other computers running Snowkite that this one drives, and the only kind of address one is
 //! reached at, its Tailscale name over https.
 
 use std::sync::LazyLock;

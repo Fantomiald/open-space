@@ -15,7 +15,7 @@ export const git = {
   open: 'Ouvrir sur GitHub',
   refresh: 'Relire',
   reading: 'Lecture du dépôt…',
-  offline: 'Atrium ne répond plus. Vérifie avant de recommencer.',
+  offline: 'Snowkite ne répond plus. Vérifie avant de recommencer.',
   more: 'Autres choix',
   cancel: 'Annuler',
   close: 'Fermer',
@@ -168,7 +168,7 @@ export const git = {
 
   connect: {
     title: 'Connecte GitHub',
-    text: 'La PR, sa CI et ses commentaires s’afficheront ici. Atrium passe par gh, avec ton compte.',
+    text: 'La PR, sa CI et ses commentaires s’afficheront ici. Snowkite passe par gh, avec ton compte.',
     missing: 'Installe gh, l’outil de GitHub',
     signIn: 'Connecte-toi dans un terminal',
     on: 'Activer GitHub',

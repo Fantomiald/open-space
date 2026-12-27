@@ -380,7 +380,7 @@ test('handedIn gives an agent\'s last words whole, not the file or the page it s
   assert.equal(handedIn(run, 'c'), undefined);
 });
 
-test('roomPages lists the pages the agents published, the latest first, with Atrium\'s copy', () => {
+test('roomPages lists the pages the agents published, the latest first, with Snowkite\'s copy', () => {
   const page = (id: number, name: string): TeamPost => ({ id, at: id, kind: 'message', from: 'a', page: { title: name, url: `https://claude.ai/artifact/${name}`, stored: `${name}.html`, bundle: null } });
   assert.deepEqual(roomPages([page(1, 'one'), { id: 2, at: 2, kind: 'say', from: 'a', text: 'x' }, page(3, 'two')]), [
     { url: 'https://claude.ai/artifact/two', title: 'two', copy: '/attachments/two.html' }, { url: 'https://claude.ai/artifact/one', title: 'one', copy: '/attachments/one.html' },

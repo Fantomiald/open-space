@@ -1,5 +1,5 @@
 //! Telegram, voice and media helpers: as much of Telegram's Bot API as the bots need, one of the two outgoing connections
-//! of Atrium, to api.telegram.org only and only once the user added a bot. Long polling (getUpdates) brings the messages,
+//! of Snowkite, to api.telegram.org only and only once the user added a bot. Long polling (getUpdates) brings the messages,
 //! so no public address nor tunnel is needed.
 
 mod text;
@@ -242,7 +242,7 @@ impl Telegram {
     ) -> Result<TelegramMessage, TelegramError> {
         let mut random = [0; 16];
         SystemRandom::new().fill(&mut random).map_err(|_| TelegramError::new(0, "no random bytes"))?;
-        let boundary = format!("----atrium-{:032x}", u128::from_le_bytes(random));
+        let boundary = format!("----snowkite-{:032x}", u128::from_le_bytes(random));
         let mut form = Vec::with_capacity(bytes.len() + 1024);
         let mut part = |disposition: &str, content: &[u8]| {
             form.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; {disposition}\r\n\r\n").as_bytes());

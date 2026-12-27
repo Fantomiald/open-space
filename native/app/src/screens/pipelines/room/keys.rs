@@ -1,18 +1,18 @@
 //! The keys of a run: their names, those to forget, and those to give to every session of it (`SecretsDialog` of
 //! `src/command/SecretPrompt.tsx` for a group). A value is typed hidden and leaves only for the server.
 
-use atrium_core::protocol::{ClientMessage, KeysStorage, Secret, SecretEntry, Session, TeamRun};
-use atrium_core::rules::js;
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::teams::runs::run_sessions;
-use atrium_core::words::t;
 use rune::{ClipboardContent, Cx, El, InputPasteHandler, TextEdit, Tx, col, row, text};
 use rune_kit::headless::TextField;
+use snowkite_core::protocol::{ClientMessage, KeysStorage, Secret, SecretEntry, Session, TeamRun};
+use snowkite_core::rules::js;
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::teams::runs::run_sessions;
+use snowkite_core::words::t;
 
 use super::find_run;
 use crate::kit::{Button, Dialog, Tone, icon_button};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 #[derive(Default)]
 struct Row {
@@ -94,14 +94,14 @@ impl Form {
     }
 }
 
-fn form(app: &mut Atrium) -> Option<&mut Form> {
+fn form(app: &mut Snowkite) -> Option<&mut Form> {
     match app.room.asked.as_mut().map(|open| &mut open.what) {
         Some(super::Asked::Keys(form)) => Some(form),
         _ => None,
     }
 }
 
-fn give(app: &mut Atrium, run: &str, tx: &mut Tx) {
+fn give(app: &mut Snowkite, run: &str, tx: &mut Tx) {
     let Some(entries) = form(app).filter(|form| form.ready()).map(|form| form.entries()) else { return };
     let message = ClientMessage::TeamSecrets { run_id: run.to_owned(), entries };
     // not sent, and said: what was typed stays
@@ -113,9 +113,9 @@ fn give(app: &mut Atrium, run: &str, tx: &mut Tx) {
 }
 
 /// Has every session of the run forget these keys, or all of them.
-fn forget(run: &str, names: Option<Vec<String>>) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+fn forget(run: &str, names: Option<Vec<String>>) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     let run = run.to_owned();
-    move |app: &mut Atrium, tx: &mut Tx| {
+    move |app: &mut Snowkite, tx: &mut Tx| {
         let Some(run) = find_run(app, &run) else { return };
         let sessions: Vec<String> = run_sessions(run, app.state.sessions()).iter().map(|session| session.id.clone()).collect();
         app.act(tx, |desk| {
@@ -125,7 +125,7 @@ fn forget(run: &str, names: Option<Vec<String>>) -> impl Fn(&mut Atrium, &mut Tx
     }
 }
 
-pub(super) fn dialog(app: &Atrium, run: &TeamRun, lead: &Session, form: &Form, name: &str, cx: &Cx<Atrium>) -> El {
+pub(super) fn dialog(app: &Snowkite, run: &TeamRun, lead: &Session, form: &Form, name: &str, cx: &Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.secrets;
@@ -142,7 +142,7 @@ pub(super) fn dialog(app: &Atrium, run: &TeamRun, lead: &Session, form: &Form, n
         col().w_full().gap(4.0).child(text(label.to_owned()).font(sizes::LABEL).color(c.text_muted)).child(list)
     };
 
-    let mut dialog = Dialog::new(&format!("keys-{id}"), &(words.title)(name)).on_close(|app: &mut Atrium, _| app.room.asked = None);
+    let mut dialog = Dialog::new(&format!("keys-{id}"), &(words.title)(name)).on_close(|app: &mut Snowkite, _| app.room.asked = None);
     if !given.is_empty() {
         dialog = dialog.child(held(&given, words.given));
     }
@@ -150,14 +150,14 @@ pub(super) fn dialog(app: &Atrium, run: &TeamRun, lead: &Session, form: &Form, n
         dialog = dialog.child(held(&inherited, words.inherited));
     }
     if app.state.accounts.keys().is_none_or(|keys| keys.storage != KeysStorage::Memory) {
-        let manage = Button::new(format!("keys-manage-{id}"), words.manage).tone(Tone::Quiet).on_press(|app: &mut Atrium, tx: &mut Tx| {
+        let manage = Button::new(format!("keys-manage-{id}"), words.manage).tone(Tone::Quiet).on_press(|app: &mut Snowkite, tx: &mut Tx| {
             app.room.asked = None;
             app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Keys), None));
         });
         dialog = dialog.child(row().child(manage.build(theme)));
     }
     let rows = form.rows.iter().enumerate().map(|(at, one)| draw_row(app, at, one, form.rows.len() > 1));
-    let more = Button::new(format!("keys-more-{id}"), words.add_row).tone(Tone::Quiet).icon(icons::plus()).on_press(|app: &mut Atrium, _: &mut Tx| {
+    let more = Button::new(format!("keys-more-{id}"), words.add_row).tone(Tone::Quiet).icon(icons::plus()).on_press(|app: &mut Snowkite, _: &mut Tx| {
         if let Some(form) = self::form(app) {
             form.rows.push(Row::default());
         }
@@ -169,14 +169,14 @@ pub(super) fn dialog(app: &Atrium, run: &TeamRun, lead: &Session, form: &Form, n
     if given.len() + inherited.len() > 1 {
         actions.push(Button::new(format!("keys-forget-{id}"), words.forget_all).tone(Tone::Danger).on_press(forget(id, None)).build(theme));
     }
-    actions.push(Button::new(format!("keys-close-{id}"), words.close).on_press(|app: &mut Atrium, _: &mut Tx| app.room.asked = None).build(theme));
+    actions.push(Button::new(format!("keys-close-{id}"), words.close).on_press(|app: &mut Snowkite, _: &mut Tx| app.room.asked = None).build(theme));
     let gives = id.clone();
     let add = Button::new(format!("keys-give-{id}"), words.add).tone(Tone::Primary).disabled(!form.ready());
-    actions.push(add.on_press(move |app: &mut Atrium, tx: &mut Tx| give(app, &gives, tx)).build(theme));
+    actions.push(add.on_press(move |app: &mut Snowkite, tx: &mut Tx| give(app, &gives, tx)).build(theme));
     dialog.actions(actions).build(theme, cx.window_size())
 }
 
-fn draw_row(app: &Atrium, at: usize, one: &Row, several: bool) -> El {
+fn draw_row(app: &Snowkite, at: usize, one: &Row, several: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.secrets;
@@ -185,7 +185,7 @@ fn draw_row(app: &Atrium, at: usize, one: &Row, several: bool) -> El {
     let label = (words.value_of)(if typed.is_empty() { words.name } else { typed });
     let value = match &one.lines {
         Some(lines) => {
-            let clear = icon_button(format!("secret-clear-{at}"), words.clear_value, icons::close()).small().on_press(move |app: &mut Atrium, _: &mut Tx| {
+            let clear = icon_button(format!("secret-clear-{at}"), words.clear_value, icons::close()).small().on_press(move |app: &mut Snowkite, _: &mut Tx| {
                 if let Some(row) = form(app).and_then(|form| form.rows.get_mut(at)) {
                     row.lines = None;
                 }
@@ -207,7 +207,7 @@ fn draw_row(app: &Atrium, at: usize, one: &Row, several: bool) -> El {
         None => input(app, at, true, label, words.value_placeholder, one),
     };
     let remove = several.then(|| {
-        let remove = icon_button(format!("secret-remove-{at}"), words.remove_row, icons::remove()).small().on_press(move |app: &mut Atrium, _: &mut Tx| {
+        let remove = icon_button(format!("secret-remove-{at}"), words.remove_row, icons::remove()).small().on_press(move |app: &mut Snowkite, _: &mut Tx| {
             if let Some(form) = form(app).filter(|form| form.rows.len() > 1) {
                 form.rows.remove(at);
             }
@@ -219,7 +219,7 @@ fn draw_row(app: &Atrium, at: usize, one: &Row, several: bool) -> El {
 }
 
 /// The name or the value of a row: a field of the kit, but for what a paste does in it.
-fn input(app: &Atrium, at: usize, value: bool, label: String, placeholder: &str, one: &Row) -> El {
+fn input(app: &Snowkite, at: usize, value: bool, label: String, placeholder: &str, one: &Row) -> El {
     let c = &app.look.theme.colors;
     let edit = if value { &one.value } else { &one.name };
     let typed = js::trim(&edit.text);
@@ -230,11 +230,11 @@ fn input(app: &Atrium, at: usize, value: bool, label: String, placeholder: &str,
         .placeholder(placeholder, c.text_faint)
         .secure(value)
         .invalid(wrong)
-        .on_edit(move |app: &mut Atrium| field(app, at, if value { |row| &mut row.value } else { |row| &mut row.name }))
-        .on_paste_handler(InputPasteHandler::new(move |app: &mut Atrium, content: &ClipboardContent, _: &mut Tx| {
+        .on_edit(move |app: &mut Snowkite| field(app, at, if value { |row| &mut row.value } else { |row| &mut row.name }))
+        .on_paste_handler(InputPasteHandler::new(move |app: &mut Snowkite, content: &ClipboardContent, _: &mut Tx| {
             form(app).is_some_and(|form| form.paste(at, value, content.text()))
         }))
-        .on_submit(|app: &mut Atrium, tx: &mut Tx| {
+        .on_submit(|app: &mut Snowkite, tx: &mut Tx| {
             if let Some(run) = app.room.asked.as_ref().map(|asked| asked.run.clone()) {
                 give(app, &run, tx);
             }
@@ -248,7 +248,7 @@ fn input(app: &Atrium, at: usize, value: bool, label: String, placeholder: &str,
 }
 
 /// The text of a field of a row.
-fn field(app: &mut Atrium, at: usize, of: fn(&mut Row) -> &mut TextEdit) -> &mut TextEdit {
+fn field(app: &mut Snowkite, at: usize, of: fn(&mut Row) -> &mut TextEdit) -> &mut TextEdit {
     match app.room.asked.as_mut().map(|open| &mut open.what) {
         Some(super::Asked::Keys(form)) => {
             let Form { rows, blank } = &mut **form;

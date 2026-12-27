@@ -28,9 +28,9 @@ async fn resumed(server: &Server, repo: &Path) {
     server.create(json!({ "cwd": repo, "resumeId": C, "text": "On continue" })).await;
 }
 
-/// goes on in its worktree, put away like one of Atrium's: thrown away, it goes from Desktop too
+/// goes on in its worktree, put away like one of Snowkite's: thrown away, it goes from Desktop too
 #[tokio::test]
-async fn goes_on_in_its_worktree_and_is_put_away_like_one_of_atriums() {
+async fn goes_on_in_its_worktree_and_is_put_away_like_one_of_snowkites() {
     local(async {
         let world = World::new();
         let repo = world.repository("garden");
@@ -70,7 +70,7 @@ async fn goes_on_in_its_worktree_and_is_put_away_like_one_of_atriums() {
     .await;
 }
 
-/// switched off with work, Desktop's branch is kept as Atrium keeps its own (wip), its folder removed
+/// switched off with work, Desktop's branch is kept as Snowkite keeps its own (wip), its folder removed
 #[tokio::test]
 async fn switched_off_with_work_desktops_branch_is_kept() {
     local(async {

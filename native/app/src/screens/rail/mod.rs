@@ -2,13 +2,13 @@
 
 use std::cell::Cell;
 
-use atrium_core::protocol::{ClientMessage, Preferences};
-use atrium_core::state::{Change, store};
 use rune::{Cx, El, Tx, el};
+use snowkite_core::protocol::{ClientMessage, Preferences};
+use snowkite_core::state::{Change, store};
 
 use crate::kit::over::over;
 use crate::theme::sizes;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 mod mods;
 mod order;
@@ -46,21 +46,21 @@ pub struct Rail {
 }
 
 impl Place for Rail {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         if cx.window_key().is_none() {
             app.rail.width.set(f64::from(cx.window_width()));
         }
         pick::overlay(app, cx).or_else(|| tags::pile_overlay(app, cx))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, _: &mut Tx) {
         // what was asked before the connection went may be lost: the server's own order shows
         if matches!(change, Change::Store(store::Change::Server)) {
             app.rail.asked = None;
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, _: &mut Tx) -> bool {
         order::poll(app) | tags::poll(app)
     }
 }
@@ -71,6 +71,6 @@ fn whole(layer: Vec<El>) -> El {
 }
 
 /// Asks the server to keep changed settings; false, said to the user, when it is not there.
-fn keep(app: &mut Atrium, preferences: Preferences, tx: &mut Tx) -> bool {
+fn keep(app: &mut Snowkite, preferences: Preferences, tx: &mut Tx) -> bool {
     app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences: Box::new(preferences) }))
 }

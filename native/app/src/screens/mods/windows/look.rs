@@ -1,10 +1,10 @@
 //! The look a mod's page is told (`currentTheme` of `src/command/useModPage.tsx`): the tokens of `MOD_TOKENS`
 //! (`src/state/mods.ts`) as the window wears them, the name of its style, the language and the wish for less motion.
 
-use atrium_core::state::workspace::modview::theme_for;
 use serde_json::{Map, Value};
+use snowkite_core::state::workspace::modview::theme_for;
 
-use crate::Atrium;
+use crate::Snowkite;
 use crate::theme::sizes;
 
 const COLORS: [&str; 22] = [
@@ -34,7 +34,7 @@ const COLORS: [&str; 22] = [
 const CHARTS: [&str; 8] = ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--chart-6", "--chart-7", "--chart-8"];
 
 /// `reduced`: what the system says of motion.
-pub(super) fn told(app: &Atrium, reduced: bool) -> Value {
+pub(super) fn told(app: &Snowkite, reduced: bool) -> Value {
     let theme = &app.look.theme;
     let mut told = theme_for(!theme.light, app.state.store.preferences(), reduced);
     let named = theme.colors.named().into_iter().filter(|(name, _)| COLORS.contains(name) || CHARTS.contains(name));

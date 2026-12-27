@@ -135,7 +135,7 @@ impl AcpHost for Host {
     }
 }
 
-const CLIENT: (&str, &str) = ("Atrium", "test");
+const CLIENT: (&str, &str) = ("Snowkite", "test");
 
 fn agent(transport: Transport, cwd: &str, host: &Rc<Host>) -> AcpAgent {
     drawing(transport, cwd, host, None)
@@ -181,7 +181,7 @@ async fn a_task_maps_tool_calls_to_act_and_act_done_messages_to_say() {
         let initialize = played.params("initialize");
         assert_eq!(
             initialize,
-            json!({ "protocolVersion": 1, "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false }, "clientInfo": { "name": "Atrium", "version": "test" } })
+            json!({ "protocolVersion": 1, "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false }, "clientInfo": { "name": "Snowkite", "version": "test" } })
         );
         let id = "exec-2701a01b-6296-4ea5-b35f-09960ed45990".to_owned();
         let events = host.events.borrow().clone();
@@ -685,7 +685,7 @@ fn folder() -> (tempfile::TempDir, PathBuf) {
     (folder, path)
 }
 
-/// A tiny stand-in for Atrium's MCP server: a POST per JSON-RPC message, what it was asked kept.
+/// A tiny stand-in for Snowkite's MCP server: a POST per JSON-RPC message, what it was asked kept.
 async fn mcp_server() -> (String, Rc<RefCell<Vec<Value>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/mcp/s1/key", listener.local_addr().unwrap());
@@ -880,7 +880,7 @@ async fn a_real_agent_says_whether_it_takes_pictures_and_writes_nothing_in_plan_
 // not carried: an agent that never answers is stopped once its time is up
 // because: the time a run has is the run driver's; the connection's part is that close() ends what waits
 
-// not carried: a call that names one of Atrium's key files ends the run, and nothing it read is reported
+// not carried: a call that names one of Snowkite's key files ends the run, and nothing it read is reported
 // because: the run driver watches the calls for key files
 
 // not carried: stop() ends the run at once
@@ -895,7 +895,7 @@ async fn a_real_agent_says_whether_it_takes_pictures_and_writes_nothing_in_plan_
 // not carried: a task runs on an agent with no modes at all
 // because: which mode a run takes is the run driver's and the agent's spec
 
-// not carried: a task on an agent Open Space knows never runs in its default mode when it lacks the one wanted
+// not carried: a task on an agent Snowkite knows never runs in its default mode when it lacks the one wanted
 // because: which mode a run takes is the run driver's and the agent's spec
 
 // not carried: a review does not run when it cannot be read only

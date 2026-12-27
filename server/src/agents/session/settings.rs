@@ -34,7 +34,7 @@ impl Bridge {
     }
 
     /// The agent's mode for a permission mode: the first of AgentSpec::session_modes it offers that asks before acting
-    /// (forbidden_mode), set when `always` or when it is in another. One it does not offer fails, but an agent Atrium knows
+    /// (forbidden_mode), set when `always` or when it is in another. One it does not offer fails, but an agent Snowkite knows
     /// nothing about (lenient_modes) keeps its own default then, unless that one never asks, and except for plan, which
     /// must never write.
     pub async fn apply_mode(&self, mode: PermissionMode, always: bool) -> Result<(), String> {
@@ -182,7 +182,7 @@ impl Bridge {
     }
 
     /// A mode whose variables differ (AgentSpec::mode_env) needs the agent started again: the turn under way is cancelled
-    /// and the change refused, so the session relaunches it; Atrium's own gate (allowed_by_rules) reads it at once, so what
+    /// and the change refused, so the session relaunches it; Snowkite's own gate (allowed_by_rules) reads it at once, so what
     /// is left of the turn already keeps plan's limits.
     pub fn set_permission_mode(self: Rc<Self>, mode: PermissionMode) -> Controlled {
         self.launch.borrow_mut().session.permission_mode = mode.clone();

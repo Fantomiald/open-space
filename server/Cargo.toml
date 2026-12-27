@@ -33,7 +33,7 @@ await_holding_refcell_ref = "deny"
 unused_dependencies = "allow"
 
 [package]
-name = "atrium-server"
+name = "snowkite-server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

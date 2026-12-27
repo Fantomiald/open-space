@@ -2,7 +2,7 @@
 //!
 //! An emulator runs with no window of its own. Its picture is what its `screenrecord` films (video.rs), its touches go by
 //! its gRPC service (control.rs), or by `adb` when it was started elsewhere and keeps that service to itself. A device
-//! belongs to one session at a time; Atrium shuts down only those it started.
+//! belongs to one session at a time; Snowkite shuts down only those it started.
 //!
 //! As the iOS engine (simulators::manager): all runs on the server's one thread, and after each await the device is looked
 //! for again, since a stop or another start may have taken its place.
@@ -80,7 +80,7 @@ const MAX_FILM_BYTES: u64 = 180 * 1024 * 1024;
 const FILM_START: Duration = Duration::from_secs(10);
 const FILM_STEP: Duration = Duration::from_millis(200);
 const PULL: Duration = Duration::from_secs(120);
-const FILM_ON_DEVICE: &str = "/data/local/tmp/atrium-film.mp4";
+const FILM_ON_DEVICE: &str = "/data/local/tmp/snowkite-film.mp4";
 /// Closes the video of a page that falls behind, which then asks for the light one.
 const TOO_LATE_CODE: u16 = 4001;
 /// the longest side of the picture given to the agent, where it can be made smaller
@@ -218,7 +218,7 @@ pub struct Deps {
     /// the server's own environment, of which the tools get a part only
     pub env: Environment,
     pub home: PathBuf,
-    /// where the devices Atrium started are written down, to shut them down after a crash
+    /// where the devices Snowkite started are written down, to shut them down after a crash
     pub file: PathBuf,
     /// how programs run with this environment and no other
     pub programs: Box<dyn Fn(Environment) -> (Run, Shot)>,
@@ -419,7 +419,7 @@ impl Emulators {
         self.live.borrow().get(id).is_some_and(|own| Rc::ptr_eq(own, live))
     }
 
-    /// Looks for the SDK, then shuts down what an Atrium that crashed left on. `adb` is only asked when there was one: it
+    /// Looks for the SDK, then shuts down what a Snowkite that crashed left on. `adb` is only asked when there was one: it
     /// would start its own server.
     pub async fn init(&self) {
         self.check();
@@ -851,7 +851,7 @@ impl Emulators {
         going_off.unwrap_or_else(|| futures_util::future::ready(()).boxed_local().shared())
     }
 
-    /// The device made blank, then started again; only one Atrium started.
+    /// The device made blank, then started again; only one Snowkite started.
     pub async fn erase(&self, id: &str) -> Result<(), Error> {
         let live = self.shown(id)?;
         if !live.state.borrow().owned {
@@ -928,10 +928,10 @@ impl Emulators {
         Ok(())
     }
 
-    /// Atrium stops: the devices it started go down on their own, without making it wait.
+    /// Snowkite stops: the devices it started go down on their own, without making it wait.
     pub fn shutdown(&self) {
         self.stop_watching();
-        // one still starting may outlive its process: the next Atrium looks for it
+        // one still starting may outlive its process: the next Snowkite looks for it
         let starting: Vec<String> =
             self.entries().into_iter().filter(|(_, live)| live.state.borrow().owned && live.serial().is_empty()).map(|(_, live)| live.avd.clone()).collect();
         self.save(|saved| saved.owned = starting);
@@ -1154,7 +1154,7 @@ impl Emulators {
         if self.deps.os != "macos" {
             return Ok(Picture { data: STANDARD.encode(whole), media_type: "image/png", width, height });
         }
-        let folder = tempfile::Builder::new().prefix("atrium-emulator-").tempdir().map_err(|error| error.to_string())?;
+        let folder = tempfile::Builder::new().prefix("snowkite-emulator-").tempdir().map_err(|error| error.to_string())?;
         let shot = folder.path().join("screen.png");
         let made = folder.path().join("shown.jpg");
         fs::write(&shot, &whole).map_err(|error| error.to_string())?;
@@ -1266,7 +1266,7 @@ impl Emulators {
         let since = Num(self.now() as f64);
         self.change(id, &live, |state| state.film = Some(SimulatorFilm { phase: FilmPhase::Starting, since }));
         // its number first, to end this film and none of those the pages watch
-        let written = format!("/data/local/tmp/atrium-film-{}.pid", film.id);
+        let written = format!("/data/local/tmp/snowkite-film-{}.pid", film.id);
         let limit = if live.api >= LIMITLESS_API { MAX_FILM_MS / 1000 } else { u64::from(OLD_LIMIT) };
         let script = format!("screenrecord --time-limit {limit} --bit-rate {SHARP_BITS} {FILM_ON_DEVICE} & echo $! > {written}; wait");
         let (emulators, session, device, kept) = (self.rc(), id.to_owned(), live.clone(), film.clone());

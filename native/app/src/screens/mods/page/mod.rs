@@ -11,14 +11,14 @@ mod tests;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{ClientMessage, Mod};
-use atrium_core::rules::js;
-use atrium_core::state::desk::{AddonsPage, View};
-use atrium_core::state::store::Connection;
-use atrium_core::state::workspace::making::{Made, making_of};
-use atrium_core::state::{Change, desk};
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, el, text};
+use snowkite_core::protocol::{ClientMessage, Mod};
+use snowkite_core::rules::js;
+use snowkite_core::state::desk::{AddonsPage, View};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::workspace::making::{Made, making_of};
+use snowkite_core::state::{Change, desk};
+use snowkite_core::words::t;
 
 pub use self::describe::{DescribeWords, describe};
 pub use self::picker::{Picker, picker};
@@ -27,7 +27,7 @@ use crate::screens::mods::windows;
 use crate::screens::shared::marks::can;
 use crate::screens::tools::{room, shell};
 use crate::theme::sizes;
-use crate::{Atrium, MAIN, Place, icons, keys};
+use crate::{MAIN, Place, Snowkite, icons, keys};
 
 /// `MAX_MOD_REQUEST`, shared/mods.ts.
 const MAX_REQUEST: usize = 2000;
@@ -59,19 +59,19 @@ fn clock() -> f64 {
 }
 
 /// Whether the page is what the main window shows.
-fn shows(app: &Atrium) -> bool {
+fn shows(app: &Snowkite) -> bool {
     let ui = app.state.desk.ui();
     ui.addons == Some(AddonsPage::Mods) && !ui.settings_open && ui.mod_page.is_none() && ui.view == View::Focus
 }
 
 /// The mods being made, the last one asked for first.
-fn being_made(app: &Atrium, now: f64) -> Vec<Making<'_>> {
+fn being_made(app: &Snowkite, now: f64) -> Vec<Making<'_>> {
     let mut being: Vec<Making> = app.state.mods().iter().filter_map(|of| Some((of, making_of(of, app.state.sessions(), now)?))).collect();
     being.sort_by(|(a, _), (b, _)| b.added_at.total_cmp(&a.added_at));
     being
 }
 
-fn request(app: &mut Atrium, tx: &mut Tx) {
+fn request(app: &mut Snowkite, tx: &mut Tx) {
     let words = js::trim(&app.mods_page.request.text).to_owned();
     // not sent, the reason is said and the words stay
     if !words.is_empty() && app.act(tx, |desk| desk.describe_mod(&words)) {
@@ -80,19 +80,19 @@ fn request(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Asks before the mod `id` goes: the button pressed gives its place, and the keyboard, to the one keyed `sure`.
-fn ask(app: &mut Atrium, id: &str, sure: &str, tx: &mut Tx) {
+fn ask(app: &mut Snowkite, id: &str, sure: &str, tx: &mut Tx) {
     app.mods_page.sure = Some(id.to_owned());
     tx.focus_when_shown(sure.to_owned(), tx.focus_visible());
 }
 
-fn asked(app: &Atrium, id: &str) -> bool {
+fn asked(app: &Snowkite, id: &str) -> bool {
     app.mods_page.sure.as_deref() == Some(id)
 }
 
 /// The card of a mod: its controls come with the pointer, and what was asked is not any more once it goes elsewhere.
 fn looks_elsewhere(card: El, id: &str) -> El {
     let id = id.to_owned();
-    card.on_hover_change(move |app: &mut Atrium, over, _: &mut Tx| {
+    card.on_hover_change(move |app: &mut Snowkite, over, _: &mut Tx| {
         let page = &mut app.mods_page;
         if over {
             page.pointed = Some(id.clone());
@@ -107,7 +107,7 @@ fn looks_elsewhere(card: El, id: &str) -> El {
 }
 
 /// Escape closes the settings beside the page, unless something over it or in it has one of its own.
-fn escapes(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn escapes(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let set = event.key == Key::Escape && tx.window_key().is_none_or(|key| key == MAIN) && shows(app) && app.state.desk.ui().mod_settings.is_some();
     let closes = set && !app.mods_page.sorting && !windows::takes_escape(app) && !app.menus.is_open() && !keys::dialog(app);
     if closes {
@@ -118,7 +118,7 @@ fn escapes(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 impl Place for ModsPage {
     /// The whole page, in the place of the sessions (`AddonsPage::Mods`).
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let (theme, words, now) = (&app.look.theme, &t().addons.mods, clock());
         let c = &theme.colors;
         let set = app.state.desk.ui().mod_settings.as_deref().filter(|id| app.state.mods().iter().any(|each| each.id == *id));
@@ -154,7 +154,7 @@ impl Place for ModsPage {
         over(shell(app, t().addons.mods_title, None, panel, content, cx), layer)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         if matches!(change, Change::Desk(desk::Change::Pages)) && app.state.desk.ui().addons != Some(AddonsPage::Mods) {
             app.mods_page = Self::default();
             return;
@@ -166,7 +166,7 @@ impl Place for ModsPage {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let now = clock();
         if tx.window_key().is_some_and(|key| key != MAIN) || !shows(app) || being_made(app, now).is_empty() {
             return false;
@@ -176,7 +176,7 @@ impl Place for ModsPage {
         std::mem::replace(&mut app.mods_page.drawn, second) != second
     }
 
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         escapes(app, event, tx)
     }
 }

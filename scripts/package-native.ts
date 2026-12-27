@@ -31,7 +31,7 @@ const OUT = path.join(ROOT, 'release', 'native');
 const PACKAGE = path.join(ROOT, 'native', 'package');
 /** appId of electron-builder.yml: the update checks the signature against it, the system keeps what was allowed */
 const APP_ID = 'io.github.fantomiald.open-space';
-const REPOSITORY = 'Fantomiald/open-space';
+const REPOSITORY = 'Fantomiald/snowkite';
 /** the oldest macOS the app runs on (Darwin 22.6): latest-mac.yml says so, and an older Mac keeps the app it has */
 const MACOS = '13.5';
 const DARWIN = '22.6.0';
@@ -122,21 +122,21 @@ export function mergeUpdates(ymls: string[]): string {
 export function infoPlist(version: string): string {
   const strings = {
     CFBundleDevelopmentRegion: 'en',
-    CFBundleExecutable: 'Atrium',
+    CFBundleExecutable: 'Snowkite',
     CFBundleIconFile: 'icon',
     CFBundleIdentifier: APP_ID,
     CFBundleInfoDictionaryVersion: '6.0',
-    CFBundleName: 'Atrium',
-    CFBundleDisplayName: 'Atrium',
+    CFBundleName: 'Snowkite',
+    CFBundleDisplayName: 'Snowkite',
     CFBundlePackageType: 'APPL',
     CFBundleShortVersionString: version,
     CFBundleVersion: version,
     LSApplicationCategoryType: 'public.app-category.developer-tools',
     LSMinimumSystemVersion: MACOS,
     NSHumanReadableCopyright: 'Fantomiald',
-    // asked once by the system, the first time Atrium opens a terminal or hears a message
-    NSAppleEventsUsageDescription: 'Atrium ouvre ton terminal.',
-    NSMicrophoneUsageDescription: 'Atrium écoute ta voix quand tu dictes un message, et la transcrit sur ton Mac.',
+    // asked once by the system, the first time Snowkite opens a terminal or hears a message
+    NSAppleEventsUsageDescription: 'Snowkite ouvre ton terminal.',
+    NSMicrophoneUsageDescription: 'Snowkite écoute ta voix quand tu dictes un message, et la transcrit sur ton Mac.',
   };
   const entries = Object.entries(strings).map(([key, value]) => `  <key>${key}</key>\n  <string>${value}</string>`);
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -205,8 +205,8 @@ export function publish(version: string, files: string[], gh: Gh): void {
  *  (desktop/server.rs). A folder of its own, so that no other build of the window finds those files. */
 export function devLayout(target: string, platform: string): { program: string; resources: string } {
   const app = path.join(target, 'dev-app');
-  if (platform === 'darwin') return { program: path.join(app, 'MacOS', 'atrium-rune'), resources: path.join(app, 'Resources') };
-  const program = platform === 'win32' ? 'atrium-rune.exe' : 'atrium-rune';
+  if (platform === 'darwin') return { program: path.join(app, 'MacOS', 'snowkite-rune'), resources: path.join(app, 'Resources') };
+  const program = platform === 'win32' ? 'snowkite-rune.exe' : 'snowkite-rune';
   return { program: path.join(app, program), resources: path.join(app, 'resources') };
 }
 
@@ -222,7 +222,7 @@ function run(program: string, args: string[], extra: SpawnSyncOptions = {}): str
 const said = (program: string, args: string[]) => run(program, args, { stdio: ['ignore', 'pipe', 'inherit'] });
 
 export function buildEnv(system: System, version: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const built: NodeJS.ProcessEnv = { ...env, ATRIUM_VERSION: version };
+  const built: NodeJS.ProcessEnv = { ...env, SNOWKITE_VERSION: version };
   // Rust's own minimum, 10.12, has the Intel program look for Swift libraries with no path to them: it does not start
   if (system === 'mac') built.MACOSX_DEPLOYMENT_TARGET = MACOS;
   // nothing to install first: the C runtime is inside the program
@@ -236,9 +236,9 @@ function compile(system: System, arch: Arch, version: string, headlessTools: boo
   const cross = system === 'win' && process.platform !== 'win32';
   const env = buildEnv(system, version, process.env);
   const features = headlessTools ? ['--features', 'tooling'] : [];
-  const what = ['--release', '--locked', '--manifest-path', path.join(ROOT, 'native', 'Cargo.toml'), '-p', 'atrium-rune', '--target', triple, ...features];
+  const what = ['--release', '--locked', '--manifest-path', path.join(ROOT, 'native', 'Cargo.toml'), '-p', 'snowkite-rune', '--target', triple, ...features];
   // no console behind the window. `rustc`, so that only the program is linked so: one of the libraries also links a DLL
-  const windows = ['rustc', ...what, '--bin', 'atrium-rune', '--', '-C', 'link-arg=/SUBSYSTEM:WINDOWS', '-C', 'link-arg=/ENTRY:mainCRTStartup'];
+  const windows = ['rustc', ...what, '--bin', 'snowkite-rune', '--', '-C', 'link-arg=/SUBSYSTEM:WINDOWS', '-C', 'link-arg=/ENTRY:mainCRTStartup'];
   run(process.env.CARGO || 'cargo', [...(cross ? ['xwin'] : []), ...(system === 'win' ? windows : ['build', ...what])], { env });
   return path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'native', 'target'), triple, 'release');
 }
@@ -255,7 +255,7 @@ function notices(resources: string) {
     runeRoot = path.dirname(runeRoot);
   }
   const files: Record<string, string> = {
-    'Atrium.txt': path.join(ROOT, 'LICENSE'),
+    'Snowkite.txt': path.join(ROOT, 'LICENSE'),
     'native-libraries.md': path.join(ROOT, 'native', 'NOTICES.md'),
     'fonts-OFL.txt': path.join(ROOT, 'native', 'app', 'assets', 'fonts', 'OFL.txt'),
     'icons-Lucide.txt': path.join(ROOT, 'native', 'app', 'assets', 'icons', 'LICENSE'),
@@ -267,7 +267,7 @@ function notices(resources: string) {
 
 /** macOS: the icon, in the form the system wants. */
 function icns(file: string) {
-  const temporary = mkdtempSync(path.join(os.tmpdir(), 'atrium-icon-'));
+  const temporary = mkdtempSync(path.join(os.tmpdir(), 'snowkite-icon-'));
   const set = path.join(temporary, 'icon.iconset');
   mkdirSync(set);
   for (const size of [16, 32, 128, 256, 512]) {
@@ -290,13 +290,13 @@ export function identity(mode: Mode): string {
 }
 
 /** What macOS wants signed among the files laid in the app: the programs and the libraries. */
-export const isCode = (file: string) => /(^atrium-server|^atrium-dictation|\.node|\.dylib|serve-sim-duo-(hid|render))$/.test(file);
+export const isCode = (file: string) => /(^snowkite-server|^snowkite-dictation|\.node|\.dylib|serve-sim-duo-(hid|render))$/.test(file);
 
 /** codesign's arguments for `file`, signed as `by`. */
 export function signing(file: string, by: string): string[] {
   const adHoc = by === '-';
-  // signed ad hoc, the hardened runtime refuses the libraries beside atrium-dictation: no team vouches for them
-  const hardened = adHoc && file === 'atrium-dictation' ? [] : ['--options', 'runtime'];
+  // signed ad hoc, the hardened runtime refuses the libraries beside snowkite-dictation: no team vouches for them
+  const hardened = adHoc && file === 'snowkite-dictation' ? [] : ['--options', 'runtime'];
   return ['--force', '--sign', by, ...hardened, adHoc ? '--timestamp=none' : '--timestamp'];
 }
 
@@ -306,20 +306,20 @@ function sign(bundle: string, by: string) {
   const inside = readdirSync(resources, { recursive: true, encoding: 'utf8' }).filter(isCode);
   for (const file of inside) {
     // the server asks the system for what the app does, and the app checks who signed it before it hands it a key
-    const own = file === 'atrium-server' ? ['--identifier', `${APP_ID}.server`, '--entitlements', path.join(PACKAGE, 'entitlements.mac.plist')] : [];
+    const own = file === 'snowkite-server' ? ['--identifier', `${APP_ID}.server`, '--entitlements', path.join(PACKAGE, 'entitlements.mac.plist')] : [];
     run('/usr/bin/codesign', [...signing(file, by), ...own, path.join(resources, file)]);
   }
   run('/usr/bin/codesign', [...signing(path.basename(bundle), by), '--entitlements', path.join(PACKAGE, 'entitlements.mac.plist'), bundle]);
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle]);
   // a release builds a chip that is not tried here: a library with no path to it would stop the app at its launch
-  const lost = said('/usr/bin/otool', ['-L', path.join(bundle, 'Contents', 'MacOS', 'Atrium')]).split('\n').filter((line) => line.includes('@rpath'));
+  const lost = said('/usr/bin/otool', ['-L', path.join(bundle, 'Contents', 'MacOS', 'Snowkite')]).split('\n').filter((line) => line.includes('@rpath'));
   if (lost.length) throw new Error(`The program would not start, these libraries are not found:\n${lost.join('\n')}`);
 }
 
 /** Apple checks the app and its ticket is stapled to it, so that it opens with no network. */
 function notarise(bundle: string) {
-  const temporary = mkdtempSync(path.join(os.tmpdir(), 'atrium-notary-'));
-  const zip = path.join(temporary, 'Atrium.zip');
+  const temporary = mkdtempSync(path.join(os.tmpdir(), 'snowkite-notary-'));
+  const zip = path.join(temporary, 'Snowkite.zip');
   run('/usr/bin/ditto', ['-c', '-k', '--keepParent', bundle, zip]);
   const credentials = Object.entries(notaryOf(process.env)).flatMap(([name, flag]) => [flag, process.env[name] ?? '']);
   console.log('Waiting for Apple to notarise the app (some minutes)…');
@@ -351,7 +351,7 @@ async function dress(exe: string, version: string, release: boolean) {
   info.setFileVersion(major, minor, patch, 0, 1033);
   info.setProductVersion(major, minor, patch, 0, 1033);
   info.setStringValues({ lang: 1033, codepage: 1200 }, {
-    ProductName: 'Atrium', FileDescription: 'Atrium', CompanyName: 'Fantomiald', LegalCopyright: 'Fantomiald', OriginalFilename: 'Atrium.exe', ProductVersion: version,
+    ProductName: 'Snowkite', FileDescription: 'Snowkite', CompanyName: 'Fantomiald', LegalCopyright: 'Fantomiald', OriginalFilename: 'Snowkite.exe', ProductVersion: version,
   });
   info.outputToResourceEntries(resources.entries);
   resources.outputResource(file);
@@ -361,7 +361,7 @@ async function dress(exe: string, version: string, release: boolean) {
 
 /** With the certificate of WIN_CSC_LINK (a file, or its content in base64): the installer is signed by electron-builder. */
 function signWindows(exe: string) {
-  const temporary = mkdtempSync(path.join(os.tmpdir(), 'atrium-sign-'));
+  const temporary = mkdtempSync(path.join(os.tmpdir(), 'snowkite-sign-'));
   try {
     const link = process.env.WIN_CSC_LINK ?? '';
     let certificate = link;
@@ -395,7 +395,7 @@ function osslsigncode(temporary: string, certificate: string, password: string, 
 }
 
 /** The app run from the sources, until it is quit: a debug build of the window and of the server, the page as packed,
- *  nothing signed. It joins the Atrium already on the port, else starts its own, as the installed app does. */
+ *  nothing signed. It joins the Snowkite already on the port, else starts its own, as the installed app does. */
 function dev({ system, arch }: { system: System; arch: Arch }, headlessTools: boolean) {
   const server = buildHere();
   if (typeof server !== 'string') throw new Error('the server could not be built');
@@ -403,14 +403,14 @@ function dev({ system, arch }: { system: System; arch: Arch }, headlessTools: bo
   const env = system === 'mac' ? { ...process.env, MACOSX_DEPLOYMENT_TARGET: MACOS } : process.env;
   const features = headlessTools ? ['--features', 'tooling'] : [];
   // `build`, not `run`: on Linux it also makes the program that draws the mods' pages
-  run(process.env.CARGO || 'cargo', ['build', '--locked', '--manifest-path', path.join(ROOT, 'native', 'Cargo.toml'), '-p', 'atrium-rune', ...features], { env: { ...env, CARGO_TARGET_DIR: target } });
+  run(process.env.CARGO || 'cargo', ['build', '--locked', '--manifest-path', path.join(ROOT, 'native', 'Cargo.toml'), '-p', 'snowkite-rune', ...features], { env: { ...env, CARGO_TARGET_DIR: target } });
   const { program, resources } = devLayout(target, PLATFORMS[system]);
   // removed, not written over: macOS kills a program whose file changed under its signature
   rmSync(path.join(target, 'dev-app'), { recursive: true, force: true });
   layOut(ROOT, resources, server, PLATFORMS[system], arch);
   mkdirSync(path.dirname(program), { recursive: true });
   cpSync(path.join(target, 'debug', path.basename(program)), program);
-  if (system === 'linux') cpSync(path.join(target, 'debug', 'atrium-webview'), path.join(path.dirname(program), 'atrium-webview'));
+  if (system === 'linux') cpSync(path.join(target, 'debug', 'snowkite-webview'), path.join(path.dirname(program), 'snowkite-webview'));
   run(program, []);
 }
 
@@ -418,27 +418,27 @@ function dev({ system, arch }: { system: System; arch: Arch }, headlessTools: bo
 async function assemble(system: System, arch: Arch, options: Options, version: string, work: string): Promise<string> {
   const server = buildProgram(`${PLATFORMS[system]}-${arch}`);
   const built = compile(system, arch, version, options.headlessTools ?? false);
-  const folder = path.join(work, system === 'mac' ? 'Atrium.app' : `${system}-unpacked`);
+  const folder = path.join(work, system === 'mac' ? 'Snowkite.app' : `${system}-unpacked`);
   const resources = system === 'mac' ? path.join(folder, 'Contents', 'Resources') : path.join(folder, 'resources');
   layOut(ROOT, resources, server, PLATFORMS[system], arch);
   notices(resources);
   if (system === 'mac') {
     const contents = path.join(folder, 'Contents');
-    cpSync(path.join(built, 'atrium-rune'), path.join(contents, 'MacOS', 'Atrium'));
+    cpSync(path.join(built, 'snowkite-rune'), path.join(contents, 'MacOS', 'Snowkite'));
     writeFileSync(path.join(contents, 'Info.plist'), infoPlist(version));
     writeFileSync(path.join(contents, 'PkgInfo'), 'APPL????');
     icns(path.join(resources, 'icon.icns'));
     sign(folder, identity(options.mode));
     if (options.mode !== 'app') notarise(folder);
   } else if (system === 'win') {
-    const exe = path.join(folder, 'Atrium.exe');
-    cpSync(path.join(built, 'atrium-rune.exe'), exe);
+    const exe = path.join(folder, 'Snowkite.exe');
+    cpSync(path.join(built, 'snowkite-rune.exe'), exe);
     await dress(exe, version, options.mode !== 'app');
-    if (options.mode !== 'app' && process.env.WIN_CSC_LINK) signWindows(path.join(resources, 'atrium-server.exe'));
+    if (options.mode !== 'app' && process.env.WIN_CSC_LINK) signWindows(path.join(resources, 'snowkite-server.exe'));
   } else {
-    cpSync(path.join(built, 'atrium-rune'), path.join(folder, 'atrium'));
+    cpSync(path.join(built, 'snowkite-rune'), path.join(folder, 'snowkite'));
     // the mods' pages are drawn by a program of its own, looked for beside the first
-    cpSync(path.join(built, 'atrium-webview'), path.join(folder, 'atrium-webview'));
+    cpSync(path.join(built, 'snowkite-webview'), path.join(folder, 'snowkite-webview'));
   }
   return folder;
 }

@@ -1,15 +1,15 @@
 //! Who takes part in a run and what its conversation tells, before any drawing (`peopleOf`, `eventText` and what
 //! `Thread` leaves out in `src/command/TeamSalon.tsx`).
 
-use atrium_core::help::format::without_marks;
-use atrium_core::protocol::{KoPolicy, LibraryAgent, MemberStep, PostKind, Session, Team, TeamMember, TeamPost, TeamRun, TeamRunMember, TeamWait, Verdict};
-use atrium_core::rules::plain_formats::without_formats;
-use atrium_core::state::list::labels::{is_running, state_label};
-use atrium_core::state::list::queue::{AttentionKind, Seen, attention_kind};
-use atrium_core::state::teams::agents::agent_of;
-use atrium_core::state::teams::graph::LEAD;
-use atrium_core::state::teams::runs::ko_taken_by;
-use atrium_core::words::t;
+use snowkite_core::help::format::without_marks;
+use snowkite_core::protocol::{KoPolicy, LibraryAgent, MemberStep, PostKind, Session, Team, TeamMember, TeamPost, TeamRun, TeamRunMember, TeamWait, Verdict};
+use snowkite_core::rules::plain_formats::without_formats;
+use snowkite_core::state::list::labels::{is_running, state_label};
+use snowkite_core::state::list::queue::{AttentionKind, Seen, attention_kind};
+use snowkite_core::state::teams::agents::agent_of;
+use snowkite_core::state::teams::graph::LEAD;
+use snowkite_core::state::teams::runs::ko_taken_by;
+use snowkite_core::words::t;
 
 use crate::screens::pipelines::graph::wait_name;
 
@@ -207,7 +207,7 @@ pub fn standing_words(person: &Person, own: Option<&Session>, seen: &Seen) -> St
 
 /// Whether an agent writes now: told under the conversation.
 pub fn types(own: &Session) -> bool {
-    use atrium_core::protocol::SessionState::{Starting, Work};
+    use snowkite_core::protocol::SessionState::{Starting, Work};
     matches!(own.state, Work | Starting) && own.permissions.is_empty()
 }
 

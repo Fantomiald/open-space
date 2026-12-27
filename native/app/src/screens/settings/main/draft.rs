@@ -2,14 +2,14 @@
 
 use std::collections::HashSet;
 
-use atrium_core::help::format::home_relative;
-use atrium_core::protocol::{DeviceScope, Preferences};
-use atrium_core::rules::app_preferences::{is_branch_prefix, is_worktrees_folder};
-use atrium_core::rules::paths::is_full_path;
-use atrium_core::state::store::Store;
-use atrium_core::state::store::scope::changed_settings;
-use atrium_core::words::t;
 use serde_json::{Map, Value};
+use snowkite_core::help::format::home_relative;
+use snowkite_core::protocol::{DeviceScope, Preferences};
+use snowkite_core::rules::app_preferences::{is_branch_prefix, is_worktrees_folder};
+use snowkite_core::rules::paths::is_full_path;
+use snowkite_core::state::store::Store;
+use snowkite_core::state::store::scope::changed_settings;
+use snowkite_core::words::t;
 
 use crate::kit::autosave::Autosave;
 
@@ -183,9 +183,9 @@ mod tests {
     }
 
     fn store(preferences: Value) -> Store {
-        let mut state = atrium_core::state::State::default();
+        let mut state = snowkite_core::state::State::default();
         let hello = json!({ "t": "hello", "sessions": [], "preferences": preferences, "roots": ["/w"] });
-        state.hear(&atrium_core::protocol::parse(&hello.to_string()).expect("a message"));
+        state.hear(&snowkite_core::protocol::parse(&hello.to_string()).expect("a message"));
         state.store
     }
 

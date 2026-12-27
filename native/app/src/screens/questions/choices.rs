@@ -6,18 +6,18 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use atrium_core::protocol::{PermissionDecision, PermissionPrompt, Question, Session};
-use atrium_core::rules::js;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::thread::questions::question_answers;
-use atrium_core::words::t;
 use rune::{Cursor, El, Key, KeyEvent, LiveRegion, Mods, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::protocol::{PermissionDecision, PermissionPrompt, Question, Session};
+use snowkite_core::rules::js;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::thread::questions::question_answers;
+use snowkite_core::words::t;
 
 use super::permission::padded;
 use super::{Asked, asked, asked_mut, decide, give, held, key, lens_of, now, on, words};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::shown::kbd;
 use crate::kit::{Button, Tone, ring};
 use crate::screens::composer::dictation;
@@ -47,18 +47,18 @@ fn last(questions: &[Question]) -> usize {
     if questions.len() > 1 { questions.len() } else { 0 }
 }
 
-fn go(app: &mut Atrium, id: &str, request: &str, to: impl FnOnce(usize) -> usize) {
+fn go(app: &mut Snowkite, id: &str, request: &str, to: impl FnOnce(usize) -> usize) {
     let Some(last) = super::prompt(app, id, request).map(|prompt| last(questions(prompt))) else { return };
     if let Some(asked) = asked_mut(app, id, request) {
         (asked.next, asked.step) = (None, to(asked.step).min(last));
     }
 }
 
-fn current(app: &Atrium, id: &str, request: &str) -> Option<Question> {
+fn current(app: &Snowkite, id: &str, request: &str) -> Option<Question> {
     questions(super::prompt(app, id, request)?).get(asked(app, id, request)?.step).cloned()
 }
 
-fn pick(app: &mut Atrium, id: &str, request: &str, label: &str, direct: bool, tx: &mut Tx) {
+fn pick(app: &mut Snowkite, id: &str, request: &str, label: &str, direct: bool, tx: &mut Tx) {
     let Some(question) = current(app, id, request) else { return };
     if direct {
         let given = BTreeMap::from([(question.question, label.to_owned())]);
@@ -96,13 +96,13 @@ fn answer_id(id: &str, request: &str, step: usize) -> String {
 }
 
 /// What dictation writes the answer of the question shown into. Its request gone, the words are for the message box.
-pub(super) fn answer(app: &Atrium, id: &str, request: &str) -> Option<dictation::Field> {
+pub(super) fn answer(app: &Snowkite, id: &str, request: &str) -> Option<dictation::Field> {
     let (asks, step) = (current(app, id, request)?, asked(app, id, request)?.step);
     let question = asks.question;
     let (of, by, name) = (id.to_owned(), request.to_owned(), question.clone());
     let several = asks.multi_select;
     let (whose, what) = (id.to_owned(), request.to_owned());
-    let write = move |app: &mut Atrium, words: &str, caret: usize, _: &mut Tx| {
+    let write = move |app: &mut Snowkite, words: &str, caret: usize, _: &mut Tx| {
         let Some(asked) = asked_mut(app, &whose, &what) else { return };
         let edit = asked.other.entry(question.clone()).or_default();
         // an undo away
@@ -126,7 +126,7 @@ pub(super) fn answer(app: &Atrium, id: &str, request: &str) -> Option<dictation:
 }
 
 /// An answer of one's own takes the place of the one choice.
-fn written(app: &mut Atrium, id: &str, request: &str) {
+fn written(app: &mut Snowkite, id: &str, request: &str) {
     let Some(question) = current(app, id, request) else { return };
     let Some(asked) = asked_mut(app, id, request) else { return };
     // words typed right after a choice belong to this question: it stays
@@ -137,7 +137,7 @@ fn written(app: &mut Atrium, id: &str, request: &str) {
 }
 
 /// Next, or the answers sent once there is one to each question.
-fn submit(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
+fn submit(app: &mut Snowkite, id: &str, request: &str, tx: &mut Tx) {
     if asked(app, id, request).map(|asked| answer_id(id, request, asked.step)).is_some_and(|answer| dictation::sends_later(app, &answer, tx)) {
         return;
     }
@@ -156,7 +156,7 @@ fn other_key(id: &str) -> String {
 }
 
 /// A digit picks a choice, the arrows move between the questions. What is typed in the field stays the field's.
-fn pressed(app: &mut Atrium, id: &str, request: &str, direct: bool, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn pressed(app: &mut Snowkite, id: &str, request: &str, direct: bool, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(question) = current(app, id, request) else { return moved(app, id, request, event) };
     // Shift is let through: the digits of the top row need it on some keyboards
     let Mods { cmd, ctrl, alt, logo, .. } = event.mods;
@@ -178,7 +178,7 @@ fn pressed(app: &mut Atrium, id: &str, request: &str, direct: bool, event: &KeyE
     moved(app, id, request, event)
 }
 
-fn moved(app: &mut Atrium, id: &str, request: &str, event: &KeyEvent) -> bool {
+fn moved(app: &mut Snowkite, id: &str, request: &str, event: &KeyEvent) -> bool {
     let many = super::prompt(app, id, request).is_some_and(|prompt| questions(prompt).len() > 1);
     match event.key {
         Key::Right if many && event.mods == Mods::default() => go(app, id, request, |step| step + 1),
@@ -189,7 +189,7 @@ fn moved(app: &mut Atrium, id: &str, request: &str, event: &KeyEvent) -> bool {
 }
 
 /// `in_card`: beside its row of the list, where one question with one choice is answered by the click.
-pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt, in_card: bool) -> El {
+pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPrompt, in_card: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.question;
@@ -217,7 +217,7 @@ pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt,
         .then(|| col().w_full().gap(sizes::SPACE_1).mb(sizes::SPACE_2).child(topic(&prompt.tool, theme)).child(words(prompt.detail.clone(), sizes::READING, c.text)));
     let keys = {
         let (id, request) = (id.to_owned(), request.to_owned());
-        move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| pressed(app, &id, &request, direct, event, tx)
+        move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| pressed(app, &id, &request, direct, event, tx)
     };
     let body = match list.get(step) {
         Some(question) => one(app, id, request, question, state, direct),
@@ -279,7 +279,7 @@ fn tabs(id: &str, request: &str, list: &[Question], answers: &BTreeMap<String, S
 }
 
 /// One question: its text, its choices (one, or several), and an answer of one's own at the end of the list.
-fn one(app: &Atrium, id: &str, request: &str, question: &Question, state: Option<&Asked>, direct: bool) -> El {
+fn one(app: &Snowkite, id: &str, request: &str, question: &Question, state: Option<&Asked>, direct: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.question;
@@ -398,7 +398,7 @@ fn summary(id: &str, request: &str, list: &[Question], answers: &BTreeMap<String
         .children(lines.collect::<Vec<_>>())
 }
 
-fn foot(app: &Atrium, id: &str, prompt: &PermissionPrompt, answers: &BTreeMap<String, String>, step: usize, theme: &Theme) -> El {
+fn foot(app: &Snowkite, id: &str, prompt: &PermissionPrompt, answers: &BTreeMap<String, String>, step: usize, theme: &Theme) -> El {
     let c = &theme.colors;
     let said = &t().composer.question;
     let request = prompt.request_id.as_str();

@@ -1,14 +1,14 @@
 //! The search over a conversation (`FeedSearch.tsx`, `useFeedSearch.ts`): its bar, what it found, and going from one
 //! match to the next.
 
-use atrium_core::state::thread::search::Search;
-use atrium_core::words::t;
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, text, text_input};
+use snowkite_core::state::thread::search::Search;
+use snowkite_core::words::t;
 
 use super::{Spot, list, rows};
 use crate::kit::{digits, icon_button};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 #[derive(Default)]
 pub(super) struct Find {
@@ -29,7 +29,7 @@ impl Find {
 
 /// Takes the search to the list shown now in place of another of the same session: its bar and its words are the
 /// session's, and it starts again at the latest match.
-pub(super) fn carry(app: &mut Atrium, from: &Spot, to: &Spot) {
+pub(super) fn carry(app: &mut Snowkite, from: &Spot, to: &Spot) {
     if from == to {
         return;
     }
@@ -44,7 +44,7 @@ pub(super) fn carry(app: &mut Atrium, from: &Spot, to: &Spot) {
 
 /// Follows what was drawn: another thread of the session, a row that unfolded or folded, a first match to show. True
 /// when the view changed.
-pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn follow(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let drawn = app.thread.drawn.borrow();
     let left: Vec<(Spot, Spot)> = app
         .thread
@@ -79,7 +79,7 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// Brings the search up to date: the rows from `from` on changed.
-pub(super) fn reread(app: &mut Atrium, spot: &Spot, from: usize) {
+pub(super) fn reread(app: &mut Snowkite, spot: &Spot, from: usize) {
     let Some(read) = app.thread.find(spot).map(|find| find.shown.len()) else { return };
     let plan = list::plan(app, spot);
     // the task of an agent, above its entries, never changes
@@ -93,7 +93,7 @@ pub(super) fn reread(app: &mut Atrium, spot: &Spot, from: usize) {
 }
 
 /// The bar was asked for, or closed, from elsewhere: the menu of the session, the search of everything.
-pub(super) fn asked(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn asked(app: &mut Snowkite, tx: &mut Tx) {
     let Some(id) = app.state.opened().map(str::to_owned) else { return };
     let spot = super::drawn(app, &id);
     let ui = app.state.desk.ui();
@@ -106,14 +106,14 @@ pub(super) fn asked(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// What the others know of the bar: whether that of the session that has the keyboard is open.
-fn tell(app: &mut Atrium, spot: &Spot, open: bool, tx: &mut Tx) {
+fn tell(app: &mut Snowkite, spot: &Spot, open: bool, tx: &mut Tx) {
     if app.state.opened() == Some(&spot.session) && app.state.desk.ui().search_open != open {
         app.act(tx, |desk| desk.open_search(open, ""));
     }
 }
 
 /// Opens the bar, or goes back to it: the words already there are selected, to be typed over.
-pub(super) fn open(app: &mut Atrium, spot: &Spot, seed: Option<String>, tx: &mut Tx) {
+pub(super) fn open(app: &mut Snowkite, spot: &Spot, seed: Option<String>, tx: &mut Tx) {
     if app.thread.find(spot).is_none() {
         app.thread.views.entry(spot.clone()).or_default().find = Some(Find::default());
         reread(app, spot, 0);
@@ -132,7 +132,7 @@ pub(super) fn open(app: &mut Atrium, spot: &Spot, seed: Option<String>, tx: &mut
     settle(app, spot, tx);
 }
 
-pub(super) fn close(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
+pub(super) fn close(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
     if let Some(view) = app.thread.views.get_mut(spot) {
         view.find = None;
     }
@@ -140,7 +140,7 @@ pub(super) fn close(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
 }
 
 /// Shows the match of the words the bar was opened on, once the conversation is there.
-pub(super) fn settle(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
+pub(super) fn settle(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
     let found = app.thread.find_mut(spot).is_some_and(|find| find.seeded && find.search.current().is_some());
     if found {
         if let Some(find) = app.thread.find_mut(spot) {
@@ -152,7 +152,7 @@ pub(super) fn settle(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
 
 /// Brings the match in view to the middle of the conversation, building its row if it is far away, and unfolding what
 /// hides it.
-fn reveal(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
+fn reveal(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
     let Some(found) = app.thread.find(spot).and_then(|find| find.search.current()).cloned() else { return };
     let plan = list::plan(app, spot);
     if let Some(item) = rows::folded_at(app, spot, &plan, &found) {
@@ -161,7 +161,7 @@ fn reveal(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
     tx.scroll_center_in(spot.list(), format!("{}/found", plan.key(app, spot, found.row)));
 }
 
-fn typed(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
+fn typed(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
     if let Some(find) = app.thread.find_mut(spot) {
         find.search.seek(&find.edit.text, &find.shown);
         find.seeded = false;
@@ -169,7 +169,7 @@ fn typed(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
     reveal(app, spot, tx);
 }
 
-fn step(app: &mut Atrium, spot: &Spot, forward: bool, tx: &mut Tx) {
+fn step(app: &mut Snowkite, spot: &Spot, forward: bool, tx: &mut Tx) {
     if let Some(find) = app.thread.find_mut(spot) {
         find.search.step(forward);
     }
@@ -177,7 +177,7 @@ fn step(app: &mut Atrium, spot: &Spot, forward: bool, tx: &mut Tx) {
 }
 
 /// Enter and Shift+Enter in the field go to the next match and the previous one, Escape closes the bar.
-fn field_key(app: &mut Atrium, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn field_key(app: &mut Snowkite, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
     // during a composition, Enter and Escape are its own
     if app.thread.find(spot).is_none_or(|find| find.edit.preedit().is_some()) {
         return false;
@@ -191,7 +191,7 @@ fn field_key(app: &mut Atrium, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bo
 }
 
 /// The bar over the conversation, when it is open.
-pub(super) fn bar(app: &Atrium, spot: &Spot) -> Option<El> {
+pub(super) fn bar(app: &Snowkite, spot: &Spot) -> Option<El> {
     let find = app.thread.find(spot)?;
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -211,7 +211,7 @@ pub(super) fn bar(app: &Atrium, spot: &Spot) -> Option<El> {
         .w_full()
         .color(c.text)
         .single_line()
-        .on_edit_opt(move |app: &mut Atrium| app.thread.find_mut(&edited).map(|find| &mut find.edit))
+        .on_edit_opt(move |app: &mut Snowkite| app.thread.find_mut(&edited).map(|find| &mut find.edit))
         .on_input_change(move |app, tx| typed(app, &changed, tx));
     let alone = find.search.matches().len() < 2;
     let button = |key: &str, name: &str, help: &str, icon: El| icon_button(key, name, icon).small().help(help);
@@ -243,15 +243,15 @@ pub(super) fn bar(app: &Atrium, spot: &Spot) -> Option<El> {
         .child(
             button("found-previous", words.previous, words.previous_title, icons::chevron_up())
                 .disabled(alone)
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| step(app, &previous, false, tx))
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| step(app, &previous, false, tx))
                 .build(theme),
         )
         .child(
             button("found-next", words.next, words.next_title, icons::chevron_down())
                 .disabled(alone)
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| step(app, &next, true, tx))
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| step(app, &next, true, tx))
                 .build(theme),
         )
-        .child(button("found-close", words.close, words.close_title, icons::close()).on_press(move |app: &mut Atrium, tx: &mut Tx| close(app, &closed, tx)).build(theme));
+        .child(button("found-close", words.close, words.close_title, icons::close()).on_press(move |app: &mut Snowkite, tx: &mut Tx| close(app, &closed, tx)).build(theme));
     Some(bar)
 }

@@ -1,7 +1,7 @@
 export const showcase = {
   whatsNew: {
     title: 'Quoi de neuf',
-    kicker: (version: string) => `Atrium ${version}`,
+    kicker: (version: string) => `Snowkite ${version}`,
     fresh: 'Nouveau',
     history: 'Versions précédentes',
     back: 'Retour aux nouveautés',
@@ -10,14 +10,14 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.14': {
-        title: 'Tes sessions en onglets',
+      '3.0': {
+        title: 'Snowkite, refait en Rust',
         items: {
-          tabs: { title: 'Les sessions ouvertes en onglets', text: 'Toutes tes sessions dans une seule barre, rangées par section. Tu choisis entre fenêtres et onglets dans les réglages.' },
-          next: { title: 'La prochaine qui t’attend', text: '⌘J, ou Ctrl+J, ouvre la prochaine session qui attend ta réponse. Un réglage peut aussi l’ouvrir dès que tu as répondu.' },
-          rail: { title: 'Un rail à ta façon', text: 'Glisse tes mods épinglés dans l’ordre que tu veux, et masque d’un clic droit les pages dont tu ne te sers pas.' },
-          simulator: { title: 'Le temps restant d’un lancement', text: 'Le simulateur dit combien de temps il reste, d’après les derniers lancements de la même app.' },
-          icons: { title: '84 icônes de plus pour les mods', text: 'Cherche un mot dans les réglages du mod: ticket, panier, café…' },
+          native: { title: 'L’app réécrite en Rust', text: 'Atrium devient Snowkite, et l’app est réécrite: elle prend deux à trois fois moins de mémoire et ne se fige plus. Tes sessions, tes réglages et tes clés te suivent.' },
+          dictation: { title: 'La dictée sur ton ordinateur', text: 'Parle dans un message, une nouvelle session ou une réponse: le texte s’écrit pendant que tu parles, et ta voix reste chez toi. ⌘D, ou Ctrl+D, la lance.' },
+          list: { title: 'Réponds depuis la liste', text: 'Survole une session pour lire sa dernière réponse et lui répondre, sans l’ouvrir. Chaque ligne dit où elle en est.' },
+          prompts: { title: 'Tes prompts enregistrés', text: 'Tape / puis leur nom dans un message. Ils marchent avec tous les agents.' },
+          settings: { title: 'Des réglages plus clairs', text: 'Chaque page est refaite, et À propos met à jour tous tes agents.' },
         },
       },
     },

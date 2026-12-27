@@ -4,17 +4,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::list::worktrees::branch_signature;
 use futures::channel::mpsc::unbounded;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::state::list::worktrees::branch_signature;
 
 use super::{Branches, name, news_item, written};
-use crate::{Atrium, Panel};
+use crate::{Panel, Snowkite};
 
 /// What the thread, the list and the launcher will draw, one under the other.
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let told: Vec<u64> = app.state.items("a").iter().map(|item| item.id).collect();
     let told: Vec<El> = told.into_iter().map(|item| news_item(app, "a", item, cx)).collect();
     col()
@@ -29,12 +29,12 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         .child(Branches::of(app, "a", cx))
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -70,7 +70,7 @@ impl Bench {
     fn new(sessions: Vec<Value>) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, waiting) = unbounded();
-        let mut rt = Runtime::new(Atrium::new(outbox, waiting, None, None), view, (1000., 800.), Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, waiting, None, None), view, (1000., 800.), Env::new(true, 1.0));
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt, up, sent };

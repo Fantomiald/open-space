@@ -2,25 +2,25 @@
 
 use std::sync::LazyLock;
 
-use atrium_core::protocol::{AccountColor, AccountInfo, ApiProvider, Preferences, ToolsState, WorkerSignIn};
-use atrium_core::rules::providers::agent_clis;
-use atrium_core::rules::tools::{CatalogTool, TOOLS, ToolSummary, agent_runner, connected_summary, summary_of};
-use atrium_core::state::accounts::agents::agent_name;
-use atrium_core::state::list::queue::agent_on;
-use atrium_core::state::tools::{Github, GithubProblem, ShownTool, accounts_with, github_state, is_github, opens_for, shown_tools};
-use atrium_core::words::t;
 use rune::{El, el};
+use snowkite_core::protocol::{AccountColor, AccountInfo, ApiProvider, Preferences, ToolsState, WorkerSignIn};
+use snowkite_core::rules::providers::agent_clis;
+use snowkite_core::rules::tools::{CatalogTool, TOOLS, ToolSummary, agent_runner, connected_summary, summary_of};
+use snowkite_core::state::accounts::agents::agent_name;
+use snowkite_core::state::list::queue::agent_on;
+use snowkite_core::state::tools::{Github, GithubProblem, ShownTool, accounts_with, github_state, is_github, opens_for, shown_tools};
+use snowkite_core::words::t;
 
 use crate::icons::marks::agent_logo;
 use crate::icons::tools::{Tile, logo_of, tool_logo};
 use crate::screens::shared::marks::is_limited;
 use crate::theme::Theme;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The settings before the server spoke.
 static UNHEARD: LazyLock<Preferences> = LazyLock::new(Preferences::default);
 
-pub fn preferences(app: &Atrium) -> &Preferences {
+pub fn preferences(app: &Snowkite) -> &Preferences {
     app.state.store.preferences().unwrap_or(&UNHEARD)
 }
 
@@ -89,7 +89,7 @@ impl Runner<'_> {
     }
 }
 
-fn runners(app: &Atrium) -> Vec<Runner<'_>> {
+fn runners(app: &Snowkite) -> Vec<Runner<'_>> {
     let (accounts, preferences) = (app.state.accounts.accounts(), preferences(app));
     let mut all: Vec<Runner> = vec![];
     all.extend(accounts.iter().map(|account| Runner {
@@ -108,7 +108,7 @@ fn runners(app: &Atrium) -> Vec<Runner<'_>> {
 
 /// The page, for a frame.
 pub struct Page<'a> {
-    pub app: &'a Atrium,
+    pub app: &'a Snowkite,
     pub theme: &'a Theme,
     pub state: Option<&'a ToolsState>,
     pub preferences: &'a Preferences,
@@ -122,7 +122,7 @@ pub struct Page<'a> {
 }
 
 impl<'a> Page<'a> {
-    pub fn new(app: &'a Atrium) -> Self {
+    pub fn new(app: &'a Snowkite) -> Self {
         let (state, preferences) = (app.state.tools.state(), preferences(app));
         let github = github_state(app.state.tools.forges(), preferences);
         let (installed, offered) = shown_tools(state, &github);
@@ -186,7 +186,7 @@ impl<'a> Page<'a> {
         self.runners.iter().any(|runner| self.serves(one, &runner.id))
     }
 
-    /// The logo of a tool Atrium knows, which no picture takes the place of.
+    /// The logo of a tool Snowkite knows, which no picture takes the place of.
     pub fn known<'b>(&self, one: &'b ShownTool) -> Option<&'b str> {
         let recognised = || one.connected.map_or_else(|| one.server.and_then(|server| server.logo.as_deref()), |tool| tool.logo.as_deref());
         one.tool.map(|tool| tool.id).or_else(recognised)
@@ -202,7 +202,7 @@ impl<'a> Page<'a> {
     }
 
     pub fn logo(&self, one: &ShownTool, size: Tile) -> El {
-        let local = one.server.is_some_and(|server| server.kind == atrium_core::protocol::ToolKind::Local);
+        let local = one.server.is_some_and(|server| server.kind == snowkite_core::protocol::ToolKind::Local);
         tool_logo(self.mark(one), local, size, self.theme)
     }
 }

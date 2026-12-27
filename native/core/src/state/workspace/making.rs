@@ -1,4 +1,4 @@
-//! The mods Atrium ships, to install (`modCatalog` of `src/state/sessions.ts`), and how far one is that an agent makes
+//! The mods Snowkite ships, to install (`modCatalog` of `src/state/sessions.ts`), and how far one is that an agent makes
 //! (`src/state/mod-making.ts`): it is a mod of the list, with its `making`.
 
 use super::Change;

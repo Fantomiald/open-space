@@ -207,7 +207,7 @@ async fn the_bots_answer_once_they_hand_themselves_over() {
         assert!(bot.messenger("a1b2c3d4e5f60718").is_some());
         assert!(tool(&app, &caller, "notify", json!({ "text": "ready" })).await.contains("sent"));
         assert!(tool(&app, &caller, "send_file", json!({ "path": file })).await.contains("sent"));
-        // a file Atrium keeps to itself never leaves
+        // a file Snowkite keeps to itself never leaves
         let refused = tool(&app, &caller, "send_file", json!({ "path": office.join("secret") })).await;
         assert!(refused.contains("isError"), "{refused}");
         assert_eq!(*bots.0.borrow(), ["notify ready", "file report.txt"]);

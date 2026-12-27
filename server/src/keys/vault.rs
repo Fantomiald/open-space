@@ -694,7 +694,7 @@ pub fn prune_shelf(shelf: &dyn KeyShelf, kept: impl Fn(&str) -> bool) -> io::Res
 
 /// Moves the keys of a file shelf (trigger-keys.json, mods-env.json) into the vault, then removes the file, only once
 /// the vault holds and has written every one of them: a failure leaves it for the next start. A name the vault already
-/// holds keeps the vault's value: the file may be older (a start that failed, or keys typed while Atrium ran without its
+/// holds keeps the vault's value: the file may be older (a start that failed, or keys typed while Snowkite ran without its
 /// app).
 pub async fn migrate_shelf(file: &Path, from: &dyn KeyShelf, to: &dyn KeyShelf, vault: &Vault) -> Result<(), String> {
     if !file.exists() {
@@ -716,7 +716,7 @@ pub async fn migrate_shelf(file: &Path, from: &dyn KeyShelf, to: &dyn KeyShelf, 
     }
 }
 
-/// Writes the names of the triggers' and the mods' keys kept in the vault beside the other data (OFFICE_DIR): Atrium
+/// Writes the names of the triggers' and the mods' keys kept in the vault beside the other data (OFFICE_DIR): Snowkite
 /// started without its app cannot reach the vault, and says so rather than running without them.
 pub fn write_vault_owners(file: &Path, vault: &Vault) -> io::Result<()> {
     let mut triggers = vault.names_by(ShelfKind::Trigger);

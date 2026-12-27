@@ -1,6 +1,6 @@
-//! shared/messengers.ts: a chat app (Telegram for now) where the user follows and drives Atrium from the phone. A bot the
+//! shared/messengers.ts: a chat app (Telegram for now) where the user follows and drives Snowkite from the phone. A bot the
 //! user made sends what the sessions wait for, what they finished and the files they send; the user answers, writes to a
-//! session, or asks in plain words a small agent that drives Atrium.
+//! session, or asks in plain words a small agent that drives Snowkite.
 
 use serde_json::Value;
 
@@ -9,7 +9,7 @@ use super::providers::once;
 use crate::types::{FollowMode, MessengerError, MessengerInput, MessengerKind, Secret, SoonMessenger};
 
 pub const MESSENGER_KINDS: [MessengerKind; 1] = [MessengerKind::Telegram];
-/// The chat apps that can come next: they reach Atrium without a public address (an outgoing connection), like Telegram.
+/// The chat apps that can come next: they reach Snowkite without a public address (an outgoing connection), like Telegram.
 pub const SOON_MESSENGERS: [SoonMessenger; 2] = [SoonMessenger::Slack, SoonMessenger::Discord];
 
 /// How the chat hears of a session: everything, nothing, or only what it waits for.
@@ -17,7 +17,7 @@ pub const FOLLOW_MODES: [FollowMode; 3] = [FollowMode::Follow, FollowMode::Unfol
 
 pub const MAX_MESSENGERS: usize = 10;
 pub const MAX_MESSENGER_NAME: usize = 40;
-/// The agent's model by default: quick and cheap, enough to understand a request and call Atrium's tools.
+/// The agent's model by default: quick and cheap, enough to understand a request and call Snowkite's tools.
 pub const MESSENGER_MODEL: &str = "haiku";
 /// The models its agent switches to when asked (set_model).
 pub const MESSENGER_MODELS: [&str; 3] = ["haiku", "sonnet", "opus"];

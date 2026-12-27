@@ -1,12 +1,12 @@
 //! One pipeline: its head with the launch, its canvas, its settings and its runs, and what Claude is asked to change.
 
-use atrium_core::help::format::home_relative;
-use atrium_core::protocol::{AccountInfo, ClientMessage, PermissionMode, SpawnedPolicy, TeamInput};
-use atrium_core::rules::js;
-use atrium_core::state::list::labels::mode_label;
-use atrium_core::state::teams::triggers::folder_choices;
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, LiveRegion, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format::home_relative;
+use snowkite_core::protocol::{AccountInfo, ClientMessage, PermissionMode, SpawnedPolicy, TeamInput};
+use snowkite_core::rules::js;
+use snowkite_core::state::list::labels::mode_label;
+use snowkite_core::state::teams::triggers::folder_choices;
+use snowkite_core::words::t;
 
 use super::list::{SIDE, tabs};
 use super::{Detail, MAX_NAME, MAX_NOTE, NEW, View, allowed, cancel, change, create, describe, duplicate, launch, open_launch, pick, runs};
@@ -16,7 +16,7 @@ use crate::screens::menus::{FolderPickerProps, Item, MenuItems, folder_picker, m
 use crate::screens::mods::page::{self as mods, DescribeWords};
 use crate::screens::pipelines::graph;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const MODES: [PermissionMode; 4] = [PermissionMode::Auto, PermissionMode::AcceptEdits, PermissionMode::Manual, PermissionMode::Plan];
 const SPAWNED: [SpawnedPolicy; 3] = [SpawnedPolicy::Close, SpawnedPolicy::Hide, SpawnedPolicy::Keep];
@@ -27,7 +27,7 @@ fn title(detail: &Detail) -> String {
 }
 
 /// Changes one thing of the draft shown.
-fn set(app: &mut Atrium, id: &str, field: Option<&str>, tx: &mut Tx, with: impl FnOnce(&mut TeamInput)) {
+fn set(app: &mut Snowkite, id: &str, field: Option<&str>, tx: &mut Tx, with: impl FnOnce(&mut TeamInput)) {
     let Some(mut next) = super::draft(app, id).cloned() else { return };
     with(&mut next);
     if super::draft(app, id) != Some(&next) {
@@ -35,7 +35,7 @@ fn set(app: &mut Atrium, id: &str, field: Option<&str>, tx: &mut Tx, with: impl 
     }
 }
 
-pub(super) fn draw(app: &Atrium, detail: &Detail, small: bool, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn draw(app: &Snowkite, detail: &Detail, small: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let manages = allowed(app, "saveTeam");
@@ -86,12 +86,12 @@ pub(super) fn draw(app: &Atrium, detail: &Detail, small: bool, cx: &mut Cx<Atriu
 }
 
 /// Beside the canvas: the settings, or the runs.
-fn panel(app: &Atrium, detail: &Detail, manages: bool, cx: &mut Cx<Atrium>, layer: &mut Vec<El>) -> El {
+fn panel(app: &Snowkite, detail: &Detail, manages: bool, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let words = &t().teams;
     let views = [("settings", words.pipes.views.settings, None), ("runs", words.pipes.views.runs, None)];
     let views = (detail.id != NEW).then(|| {
-        let views = tabs("pipe-side", words.title, views, Some(usize::from(detail.runs)), true, theme, |app: &mut Atrium, at, _| {
+        let views = tabs("pipe-side", words.title, views, Some(usize::from(detail.runs)), true, theme, |app: &mut Snowkite, at, _| {
             if let Some(detail) = super::detail(app) {
                 detail.runs = at == 1;
             }
@@ -103,7 +103,7 @@ fn panel(app: &Atrium, detail: &Detail, manages: bool, cx: &mut Cx<Atrium>, laye
     col().key("pipe-panel").w_full().h_full().min_h(0.0).role("region").label(title(detail)).children(views).child(body)
 }
 
-fn head(app: &Atrium, detail: &Detail, small: bool, layer: &mut Vec<El>) -> El {
+fn head(app: &Snowkite, detail: &Detail, small: bool, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams;
@@ -114,7 +114,7 @@ fn head(app: &Atrium, detail: &Detail, small: bool, layer: &mut Vec<El>) -> El {
     let heading = text(name.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).truncate().shrink().role("heading").label(name);
     let mut head = row().key("pipe-head").w_full().h(48.0).pl(18.0).pr(8.0).gap(12.0).items_center().fill(c.head);
     if small {
-        let back = |app: &mut Atrium, tx: &mut Tx| pick(app, None, tx);
+        let back = |app: &mut Snowkite, tx: &mut Tx| pick(app, None, tx);
         head = head.child(icon_button("pipe-back", t().settings.close, icons::chevron_left()).on_press(back).build(theme));
     }
     head = head.child(heading);
@@ -152,7 +152,7 @@ fn views(detail: &Detail, theme: &Theme) -> El {
     tabs("pipe-view", words.title, [flow, runs, settings], kinds.iter().position(|kind| *kind == detail.view), true, theme, show(kinds))
 }
 
-fn show<const N: usize>(kinds: [View; N]) -> impl Fn(&mut Atrium, usize, &mut Tx) {
+fn show<const N: usize>(kinds: [View; N]) -> impl Fn(&mut Snowkite, usize, &mut Tx) {
     move |app, at, _| {
         if let Some(detail) = super::detail(app) {
             detail.view = kinds[at];
@@ -160,35 +160,35 @@ fn show<const N: usize>(kinds: [View; N]) -> impl Fn(&mut Atrium, usize, &mut Tx
     }
 }
 
-fn more_menu(app: &Atrium) -> MenuItems {
+fn more_menu(app: &Snowkite) -> MenuItems {
     let words = &t().teams;
     let menu = MenuItems::new(t().session.detail.more);
     let Some(input) = super::current(app).and_then(|id| super::draft(app, &id).cloned()) else { return menu };
-    let remove = |app: &mut Atrium, _: &mut Tx| {
+    let remove = |app: &mut Snowkite, _: &mut Tx| {
         if let Some(detail) = super::detail(app) {
             detail.removing = true;
         }
     };
-    menu.item(Item::new(words.pipes.duplicate).key("duplicate").icon(icons::duplicate()).on_select(move |app: &mut Atrium, tx| duplicate(app, &input, tx)))
+    menu.item(Item::new(words.pipes.duplicate).key("duplicate").icon(icons::duplicate()).on_select(move |app: &mut Snowkite, tx| duplicate(app, &input, tx)))
         .item(Item::new(words.remove).key("remove").icon(icons::remove()).danger(true).apart(false).on_select(remove))
 }
 
 /// The button that launches, and what is asked first: a task, and the account of this launch.
-fn launcher(app: &Atrium, detail: &Detail, layer: &mut Vec<El>) -> El {
+fn launcher(app: &Snowkite, detail: &Detail, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let words = &t().teams;
     let open = detail.launching;
-    let toggle = move |app: &mut Atrium, tx: &mut Tx| open_launch(app, !open, tx);
+    let toggle = move |app: &mut Snowkite, tx: &mut Tx| open_launch(app, !open, tx);
     let button = Button::new("pipe-launch-button", words.pipes.launch).icon(icons::play()).tone(Tone::Primary).on_press(toggle).build(theme).expanded(open);
     let content = || {
         let task = Field::new("pipe-task", words.launch_title, &detail.task)
             .placeholder(words.task_placeholder)
             .rows(3, 12)
             .error(detail.problem.clone())
-            .on_edit(|app: &mut Atrium| super::detail(app).map(|detail| &mut detail.task).expect("the launch of the pipeline shown"))
+            .on_edit(|app: &mut Snowkite| super::detail(app).map(|detail| &mut detail.task).expect("the launch of the pipeline shown"))
             .on_key(launch_key);
         let picked = detail.account.as_deref().or(detail.draft.account.as_deref()).unwrap_or_default();
-        let choose = |app: &mut Atrium, account: &str, _: &mut Tx| {
+        let choose = |app: &mut Snowkite, account: &str, _: &mut Tx| {
             if let Some(detail) = super::detail(app) {
                 detail.account = Some(account.to_owned());
             }
@@ -198,7 +198,7 @@ fn launcher(app: &Atrium, detail: &Detail, layer: &mut Vec<El>) -> El {
         col().w(328.0).gap(8.0).child(task.build(theme)).children(account).child(row().w_full().justify_end().child(go))
     };
     // a press in the list of accounts, over it, is not a press elsewhere
-    let close = |app: &mut Atrium, tx: &mut Tx| {
+    let close = |app: &mut Snowkite, tx: &mut Tx| {
         if !app.menus.is_open() {
             open_launch(app, false, tx);
         }
@@ -207,7 +207,7 @@ fn launcher(app: &Atrium, detail: &Detail, layer: &mut Vec<El>) -> El {
 }
 
 /// Enter launches, Shift+Enter goes to the next line.
-fn launch_key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn launch_key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let composing = super::detail(app).is_none_or(|detail| detail.task.is_composing());
     if event.key != Key::Enter || event.mods.shift || composing {
         return false;
@@ -217,7 +217,7 @@ fn launch_key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// Before a pipeline is deleted.
-pub(super) fn question(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn question(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     if !app.pipelines.open || app.pipelines.agents || cx.window_key().is_some_and(|key| key != crate::MAIN) {
         return None;
     }
@@ -226,14 +226,14 @@ pub(super) fn question(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let words = &t().teams;
     let launchers = app.state.teams.automations().triggers.iter().filter(|trigger| trigger.input.team == detail.id && trigger.input.enabled).count();
     let said = if launchers > 0 { (words.remove_pauses)(launchers as f64) } else { words.remove_text.to_owned() };
-    let close = |app: &mut Atrium, _: &mut Tx| {
+    let close = |app: &mut Snowkite, _: &mut Tx| {
         if let Some(detail) = super::detail(app) {
             detail.removing = false;
         }
     };
     let id = detail.id.clone();
     // it closes when the server says that the pipeline is gone
-    let remove = move |app: &mut Atrium, tx: &mut Tx| {
+    let remove = move |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.send(&ClientMessage::DeleteTeam { id: id.clone() }));
     };
     let no = Button::new("pipe-remove-no", words.cancel).on_press(close).build(theme);
@@ -243,10 +243,10 @@ pub(super) fn question(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
 }
 
 /// Asks Claude to set the pipeline up, and follows it: the field of the Mods page.
-fn describer(app: &Atrium, detail: &Detail) -> El {
+fn describer(app: &Snowkite, detail: &Detail) -> El {
     let words = &t().teams.describe;
     let words = DescribeWords { title: words.title, label: None, send: words.send, busy: words.busy, follow: words.follow, asking: words.asking, see: words.see };
-    fn edit(app: &mut Atrium) -> &mut TextEdit {
+    fn edit(app: &mut Snowkite) -> &mut TextEdit {
         super::detail(app).map(|detail| &mut detail.describe).expect("the field of the pipeline shown")
     }
     mods::describe(app, "pipe-describe", words, app.state.teams.writer(&detail.id), &detail.describe, edit, describe)
@@ -260,25 +260,26 @@ fn setting(theme: &Theme, name: &str, hint: String, control: El) -> El {
     col().w_full().px(2.0).py(12.0).gap(6.0).child(words).child(row().w_full().child(control))
 }
 
-fn settings(app: &Atrium, detail: &Detail, cx: &mut Cx<Atrium>, layer: &mut Vec<El>) -> El {
+fn settings(app: &Snowkite, detail: &Detail, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams;
     let id = &detail.id;
     let line = |key: &'static str, name: &str, hint: &str, edit: &rune::TextEdit, max: usize, part: fn(&mut Detail) -> &mut rune::TextEdit, put: fn(&mut TeamInput, String)| {
         let id = id.clone();
-        let field =
-            Field::new(key, name, edit).placeholder(hint).tall().on_edit(move |app: &mut Atrium| super::detail(app).map(part).expect("the field of the pipeline shown")).on_change(
-                move |app: &mut Atrium, tx: &mut Tx| {
-                    let Some(edit) = super::detail(app).map(part) else { return };
-                    if js::len(&edit.text) > max {
-                        let cut = js::slice(&edit.text, 0, max);
-                        edit.replace_text(cut);
-                    }
-                    let typed = edit.text.clone();
-                    set(app, &id, Some(key), tx, |draft| put(draft, typed));
-                },
-            );
+        let field = Field::new(key, name, edit)
+            .placeholder(hint)
+            .tall()
+            .on_edit(move |app: &mut Snowkite| super::detail(app).map(part).expect("the field of the pipeline shown"))
+            .on_change(move |app: &mut Snowkite, tx: &mut Tx| {
+                let Some(edit) = super::detail(app).map(part) else { return };
+                if js::len(&edit.text) > max {
+                    let cut = js::slice(&edit.text, 0, max);
+                    edit.replace_text(cut);
+                }
+                let typed = edit.text.clone();
+                set(app, &id, Some(key), tx, |draft| put(draft, typed));
+            });
         field.build(theme)
     };
     let name = line("pipe-name", words.name, words.name_placeholder, &detail.name, MAX_NAME, |detail| &mut detail.name, |draft, typed| draft.name = typed);
@@ -287,22 +288,22 @@ fn settings(app: &Atrium, detail: &Detail, cx: &mut Cx<Atrium>, layer: &mut Vec<
     let mode = detail.draft.permission_mode.as_str().to_owned();
     let modes = MODES.iter().map(|mode| Opt::new(mode.as_str(), mode_label(mode.clone(), true))).collect();
     let mode = select("pipe-mode", words.mode, modes, Some(&mode), detail.mode_open).tall().list_width(236.0);
-    let mode = mode.on_open(|app: &mut Atrium, open, _| {
+    let mode = mode.on_open(|app: &mut Snowkite, open, _| {
         if let Some(detail) = super::detail(app) {
             detail.mode_open = open;
         }
     });
     let of = id.clone();
-    let mode = mode.on_choose(move |app: &mut Atrium, mode, tx| set(app, &of, None, tx, |draft| draft.permission_mode = PermissionMode::from(mode))).build(theme, layer);
+    let mode = mode.on_choose(move |app: &mut Snowkite, mode, tx| set(app, &of, None, tx, |draft| draft.permission_mode = PermissionMode::from(mode))).build(theme, layer);
 
     let of = id.clone();
-    let choose = move |app: &mut Atrium, account: &str, tx: &mut Tx| set(app, &of, None, tx, |draft| draft.account = Some(account.to_owned()));
+    let choose = move |app: &mut Snowkite, account: &str, tx: &mut Tx| set(app, &of, None, tx, |draft| draft.account = Some(account.to_owned()));
     let account = account_menu(app, "setting", detail.draft.account.as_deref().unwrap_or_default(), words.account, choose);
 
     let spawned = detail.draft.spawned.clone().unwrap_or(SpawnedPolicy::Keep);
     let policies = &t().automata.spawned;
     let of = id.clone();
-    let put = move |app: &mut Atrium, at: usize, tx: &mut Tx| set(app, &of, None, tx, |draft| draft.spawned = SPAWNED.get(at).cloned());
+    let put = move |app: &mut Snowkite, at: usize, tx: &mut Tx| set(app, &of, None, tx, |draft| draft.spawned = SPAWNED.get(at).cloned());
     let choices = SPAWNED.each_ref().map(|policy| (policy.as_str(), policies.options.get(policy.as_str()).unwrap_or_default(), None));
     let spawns = tabs("pipe-spawned", policies.title, choices, SPAWNED.iter().position(|policy| *policy == spawned), false, theme, put);
     let hint = if spawned == SpawnedPolicy::Hide { format!("{} {}", policies.hint, policies.hide_hint) } else { policies.hint.to_owned() };
@@ -320,21 +321,21 @@ fn settings(app: &Atrium, detail: &Detail, cx: &mut Cx<Atrium>, layer: &mut Vec<
     group.children(rows.into_iter().flatten().flat_map(|row| [row, frames::line(theme)]))
 }
 
-fn folder_edit(app: &mut Atrium) -> &mut rune::TextEdit {
+fn folder_edit(app: &mut Snowkite) -> &mut rune::TextEdit {
     super::detail(app).map(|detail| &mut detail.folder).expect("the field of the pipeline shown")
 }
 
-fn folder(app: &Atrium, detail: &Detail, cx: &mut Cx<Atrium>) -> El {
+fn folder(app: &Snowkite, detail: &Detail, cx: &mut Cx<Snowkite>) -> El {
     let id = detail.id.clone();
     let of = id.clone();
-    let props = move |app: &Atrium| {
+    let props = move |app: &Snowkite| {
         let home = app.state.store.home(None);
         let mut directories = folder_choices(app.state.sessions(), &home.roots, |a, b| a.to_lowercase().cmp(&b.to_lowercase()));
         directories.extend(home.directories.iter().filter(|folder| !directories.contains(folder)).cloned().collect::<Vec<_>>());
         let value = super::draft(app, &of).map(|draft| draft.cwd.clone()).unwrap_or_default();
         FolderPickerProps { directories, value, placeholder: home_relative(home.roots.first().map_or("", String::as_str)), field: true }
     };
-    let chosen = move |app: &mut Atrium, cwd: &str, tx: &mut Tx| set(app, &id, Some("pipe-folder"), tx, |draft| draft.cwd = cwd.to_owned());
+    let chosen = move |app: &mut Snowkite, cwd: &str, tx: &mut Tx| set(app, &id, Some("pipe-folder"), tx, |draft| draft.cwd = cwd.to_owned());
     // the shared field has no edge
     let c = &app.look.theme.colors;
     let field = folder_picker(app, "pipe-folder", &detail.folder, props, folder_edit, chosen, cx);
@@ -351,7 +352,7 @@ fn account_name(account: &AccountInfo) -> &str {
 }
 
 /// Which account the pipeline runs on, when there are several.
-fn account_chip(app: &Atrium, draft: &TeamInput) -> Option<String> {
+fn account_chip(app: &Snowkite, draft: &TeamInput) -> Option<String> {
     let accounts = app.state.accounts.accounts();
     let words = &t().teams.pipes;
     if accounts.len() < 2 {
@@ -366,7 +367,7 @@ fn account_chip(app: &Atrium, draft: &TeamInput) -> Option<String> {
 }
 
 /// The accounts, after the one chosen in the settings; none with a single account.
-fn account_menu(app: &Atrium, key: &str, picked: &str, heading: &'static str, choose: impl Fn(&mut Atrium, &str, &mut Tx) + Clone + 'static) -> Option<El> {
+fn account_menu(app: &Snowkite, key: &str, picked: &str, heading: &'static str, choose: impl Fn(&mut Snowkite, &str, &mut Tx) + Clone + 'static) -> Option<El> {
     let accounts = app.state.accounts.accounts();
     if accounts.len() < 2 {
         return None;
@@ -377,13 +378,13 @@ fn account_menu(app: &Atrium, key: &str, picked: &str, heading: &'static str, ch
     // one that is gone is no choice: the default is what applies
     let picked = current.map(|account| kept(account).to_owned()).unwrap_or_default();
     let button = Button::new("account", shown.clone()).icon(icons::its_me()).after(icons::sized(icons::chevron_down(), sizes::ICON_XS)).build(&app.look.theme);
-    let items = move |app: &Atrium| {
+    let items = move |app: &Snowkite| {
         let words = &t().common.accounts;
         let tick = |on: bool| if on { icons::check() } else { el() };
         let row = |id: &str, name: &str| {
             let (id, choose, on) = (id.to_owned(), choose.clone(), id == picked);
             let key = if id.is_empty() { "account-default".to_owned() } else { format!("account-{id}") };
-            Item::new(name).key(key).icon(tick(on)).radio(on).on_select(move |app: &mut Atrium, tx| choose(app, &id, tx))
+            Item::new(name).key(key).icon(tick(on)).radio(on).on_select(move |app: &mut Snowkite, tx| choose(app, &id, tx))
         };
         let chosen = app.state.store.preferences().and_then(|preferences| preferences.default_account.clone()).unwrap_or_default();
         let mut accounts: Vec<&AccountInfo> = app.state.accounts.accounts().iter().collect();
@@ -401,7 +402,7 @@ fn account_menu(app: &Atrium, key: &str, picked: &str, heading: &'static str, ch
             let row = row(kept(account), account_name(account)).disabled(account.needs_sign_in());
             menu.item(if said.is_empty() { row } else { row.description(said) })
         });
-        let manage = |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(atrium_core::state::desk::SettingsSection::Accounts), None));
+        let manage = |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(snowkite_core::state::desk::SettingsSection::Accounts), None));
         menu.separator().item(Item::new(words.manage).key("manage").on_select(manage))
     };
     Some(menu_under(format!("pipe-account-{key}"), button.label(format!("{heading}: {shown}")), items))

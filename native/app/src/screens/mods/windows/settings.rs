@@ -3,13 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use atrium_core::protocol::{ClientMessage, Mod, ModEnvValue, ModIcon, ModSettings};
-use atrium_core::rules::js;
-use atrium_core::rules::mods::tool_of_mod;
-use atrium_core::words::t;
 use rune::tok::TextStyle;
 use rune::{Color, Cursor, Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{ClientMessage, Mod, ModEnvValue, ModIcon, ModSettings};
+use snowkite_core::rules::js;
+use snowkite_core::rules::mods::tool_of_mod;
+use snowkite_core::words::t;
 
 use super::listed;
 use crate::icons::tools::{has_logo, mod_mark};
@@ -20,7 +20,7 @@ use crate::screens::mods::connect::{self, account_name};
 use crate::screens::mods::page::{Picker, picker as pick_icon};
 use crate::screens::questions::{KeyRows, secret_rows};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Where the rows of the variables are kept.
 pub(super) const ROWS: &str = "mod-settings-keys";
@@ -50,12 +50,12 @@ pub(super) fn cut(edit: &mut TextEdit, most: usize) {
     }
 }
 
-fn triggers(app: &Atrium) -> &[atrium_core::protocol::Trigger] {
+fn triggers(app: &Snowkite) -> &[snowkite_core::protocol::Trigger] {
     &app.state.teams.automations().triggers
 }
 
 /// The dialogs changed: the settings of another mod start from what it has, and those left are dropped.
-pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn follow(app: &mut Snowkite, tx: &mut Tx) {
     let wanted = app.state.desk.ui().mod_settings.clone();
     if app.mod_windows.form.id == wanted {
         return;
@@ -98,14 +98,14 @@ fn is_name(name: &str) -> bool {
 }
 
 /// The variables as typed; none when a name is not one, or appears twice.
-fn env(app: &Atrium) -> Option<Vec<ModEnvValue>> {
+fn env(app: &Snowkite) -> Option<Vec<ModEnvValue>> {
     let entries = KeyRows::get(app, ROWS).map(KeyRows::entries).unwrap_or_default();
     let named: Vec<ModEnvValue> = entries.into_iter().filter(|entry| !entry.name.is_empty()).map(|entry| ModEnvValue { name: entry.name, value: entry.value }).collect();
     let fits = named.iter().enumerate().all(|(at, one)| is_name(&one.name) && !named[..at].iter().any(|other| other.name == one.name));
     fits.then_some(named)
 }
 
-fn save(app: &mut Atrium, tx: &mut Tx) {
+fn save(app: &mut Snowkite, tx: &mut Tx) {
     let form = &app.mod_windows.form;
     let (Some(id), Some(env)) = (form.id.clone(), env(app)) else { return };
     let name = js::trim(&form.name.text).to_owned();
@@ -135,7 +135,7 @@ fn save(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn leave(app: &mut Atrium, tx: &mut Tx) {
+fn leave(app: &mut Snowkite, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_mod_settings(None));
 }
 
@@ -150,12 +150,12 @@ fn sunken(theme: &Theme) -> Color {
 }
 
 /// The choice of what the mod wears.
-pub fn picker(app: &mut Atrium) -> &mut Picker {
+pub fn picker(app: &mut Snowkite) -> &mut Picker {
     &mut app.mod_windows.form.picker
 }
 
 /// A list or a search of the settings has an Escape of its own.
-pub fn takes_escape(app: &Atrium) -> bool {
+pub fn takes_escape(app: &Snowkite) -> bool {
     app.mod_windows.form.picking || app.mod_windows.form.picker.searching()
 }
 
@@ -167,7 +167,7 @@ impl Form {
 }
 
 /// The service it works with: its account, to change or let go of.
-fn service(app: &Atrium, of: &Mod) -> Option<El> {
+fn service(app: &Snowkite, of: &Mod) -> Option<El> {
     let service = of.connection.as_ref()?;
     let (theme, words) = (&app.look.theme, &t().mods.connect);
     let c = &theme.colors;
@@ -177,13 +177,13 @@ fn service(app: &Atrium, of: &Mod) -> Option<El> {
         (true, None) => Some(words.keyed.to_owned()),
     };
     let id = of.id.clone();
-    let connect = move |app: &mut Atrium, tx: &mut Tx| {
+    let connect = move |app: &mut Snowkite, tx: &mut Tx| {
         let window = tx.window_key().map(str::to_owned);
         connect::open(app, &id, window.as_deref(), tx);
     };
     let acts = if of.connected {
         let id = of.id.clone();
-        let away = Button::new("mod-set-disconnect", words.disconnect).tone(Tone::Quiet).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let away = Button::new("mod-set-disconnect", words.disconnect).tone(Tone::Quiet).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             app.act(tx, |desk| desk.send(&ClientMessage::DisconnectMod { id: id.clone() }));
         });
         let change = tool_of_mod(service).map(|_| Button::new("mod-set-change", words.change).small().on_press(connect).build(theme));
@@ -200,7 +200,7 @@ fn service(app: &Atrium, of: &Mod) -> Option<El> {
 
 /// The settings of one mod, beside the page of the mods or in the drawer of the dashboards: those
 /// `desk.open_mod_settings` opened.
-pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn settings(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let form = &app.mod_windows.form;
     let Some(of) = listed(app, id).filter(|_| form.id.as_deref() == Some(id)) else { return el() };
     let (words, theme) = (&t().mods.settings_view, &app.look.theme);
@@ -221,13 +221,13 @@ pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     let head = head.child(icon_button("mod-set-close", words.close, icons::close()).on_press(leave).build(theme));
 
     // its fields
-    let name = Field::new("mod-set-name", words.name, &form.name).on_change(|app: &mut Atrium, _| cut(&mut app.mod_windows.form.name, MAX_NAME)).on_submit(save);
+    let name = Field::new("mod-set-name", words.name, &form.name).on_change(|app: &mut Snowkite, _| cut(&mut app.mod_windows.form.name, MAX_NAME)).on_submit(save);
     let description = Field::new("mod-set-description", words.description, &form.description).placeholder(words.description_placeholder);
-    let description = description.on_change(|app: &mut Atrium, _| cut(&mut app.mod_windows.form.description, MAX_DESCRIPTION)).on_submit(save);
+    let description = description.on_change(|app: &mut Snowkite, _| cut(&mut app.mod_windows.form.description, MAX_DESCRIPTION)).on_submit(save);
     let mut content = col().key("mod-set-content").w_full().min_h(0.0).shrink().padding(sizes::SPACE_4).gap(sizes::SPACE_4).scroll(ScrollSpec::default());
     content = content.children(service(app, of));
-    content = content.child(field(words.name, name.tall().on_edit(|app: &mut Atrium| &mut app.mod_windows.form.name).build(theme)));
-    content = content.child(field(words.description, description.tall().on_edit(|app: &mut Atrium| &mut app.mod_windows.form.description).build(theme)));
+    content = content.child(field(words.name, name.tall().on_edit(|app: &mut Snowkite| &mut app.mod_windows.form.name).build(theme)));
+    content = content.child(field(words.description, description.tall().on_edit(|app: &mut Snowkite| &mut app.mod_windows.form.description).build(theme)));
 
     let choice = |key: String, said: &str, on: bool| {
         let ink = if on { c.accent } else { c.text };
@@ -247,7 +247,7 @@ pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
         headless::RadioItem::new(pace.to_string(), said).visual(body)
     });
     let group = headless::RadioGroup::new("mod-set-paces").label(words.refresh_label).selected_opt(PACES.iter().position(|pace| *pace == form.refresh)).items(paces);
-    let group = group.on_select_tx(|app: &mut Atrium, at: usize, _: &str, _: &mut Tx| app.mod_windows.form.refresh = PACES[at]);
+    let group = group.on_select_tx(|app: &mut Snowkite, at: usize, _: &str, _: &mut Tx| app.mod_windows.form.refresh = PACES[at]);
     let hint = if form.refresh == 0 { words.refresh_never.to_owned() } else { (words.refresh_hint)(form.refresh as f64) };
     content = content.child(field(words.refresh_label, group.container(row().w_full().flex_wrap().gap(sizes::SPACE_1)).build()).child(small(hint)));
 
@@ -266,13 +266,13 @@ pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
         ];
         let picked = linked.id.clone();
         let group = headless::RadioGroup::new("mod-set-button").label(words.button).selected_opt(Some(usize::from(runs))).items(items);
-        let group = group.on_select_tx(move |app: &mut Atrium, at: usize, _: &str, _: &mut Tx| app.mod_windows.form.trigger = (at == 1).then(|| picked.clone()));
+        let group = group.on_select_tx(move |app: &mut Snowkite, at: usize, _: &str, _: &mut Tx| app.mod_windows.form.trigger = (at == 1).then(|| picked.clone()));
         let mut button = field(words.button, group.container(row().w_full().gap(sizes::SPACE_1)).build());
         if runs && triggers.len() > 1 {
             let options = triggers.iter().map(|each| Opt::new(&each.id, &each.input.name)).collect();
             let pick = select("mod-set-trigger", words.button_pick, options, form.trigger.as_deref(), form.picking).tall().list_width(360.0);
-            let pick = pick.on_open(|app: &mut Atrium, open, _| app.mod_windows.form.picking = open);
-            let pick = pick.on_choose(|app: &mut Atrium, id, _| app.mod_windows.form.trigger = Some(id.to_owned()));
+            let pick = pick.on_open(|app: &mut Snowkite, open, _| app.mod_windows.form.picking = open);
+            let pick = pick.on_choose(|app: &mut Snowkite, id, _| app.mod_windows.form.trigger = Some(id.to_owned()));
             button = button.child(pick.build(theme, &mut layer));
         }
         content = content.child(button.child(small(if runs { words.button_run_hint } else { words.button_reload_hint }.to_owned())));
@@ -303,7 +303,7 @@ pub fn settings(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     // its foot
     let edited = id.to_owned();
     let agent =
-        Button::new("mod-set-agent", words.edit_with_agent).icon(icons::sparkles()).on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.edit_mod(&edited)));
+        Button::new("mod-set-agent", words.edit_with_agent).icon(icons::sparkles()).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.edit_mod(&edited)));
     let foot = row().w_full().px(sizes::SPACE_4).py(sizes::SPACE_3).gap(sizes::SPACE_2).items_center().child(agent.build(theme)).child(el().grow(1.0));
     let foot = foot.child(Button::new("mod-set-cancel", words.cancel).on_press(leave).build(theme));
     let foot = foot.child(Button::new("mod-set-save", words.save).tone(Tone::Primary).disabled(typed.is_empty() || env.is_none()).on_press(save).build(theme));

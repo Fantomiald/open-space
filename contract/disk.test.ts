@@ -196,7 +196,7 @@ test('the sessions, their threads and the question of the usage limit', OFFLINE,
   const added = text(log).slice(given.get(log)!.length).trim().split('\n').map((line) => JSON.parse(line) as { seq: number; ev: { k: string; state?: string; text?: string } });
   assert.deepEqual(added.map(({ seq }) => seq), added.map((_, index) => index + 2));
   assert.equal(added[0].ev.state, 'closed');
-  // Claude Code was resumed, and given the message (after what Atrium tells it first)
+  // Claude Code was resumed, and given the message (after what Snowkite tells it first)
   assert.ok(added.some(({ ev }) => ev.k === 'say' && ev.text?.startsWith('resumed conversation, you said: ') && ev.text.endsWith('go on')));
   assert.equal(text(`logs/${S1}.jsonl`), given.get(`logs/${S1}.jsonl`));
 });

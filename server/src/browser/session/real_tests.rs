@@ -180,7 +180,7 @@ fn real_chrome_is_driven_by_playwright_watched_and_clicked() {
         assert!(again.contains("Try"), "{again}");
         assert!(browsers.state("s1").is_some());
 
-        // an Atrium started again while the old one's Chrome still holds the profile (a stop that was not clean)
+        // a Snowkite started again while the old one's Chrome still holds the profile (a stop that was not clean)
         let next = Browsers::new(Options {
             chrome: find_chrome(&environment::current()),
             folder: profiles.clone(),

@@ -3,7 +3,7 @@
 use rune::{Color, Cx, El, LiveRegion, el};
 
 use super::{Seed, dots, field};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::frames::{EMPTY_MARK, empty_mark, empty_under};
 
 /// How wide a halo is, and how much of its top and its bottom goes over what is above and below.
@@ -38,7 +38,7 @@ impl<'a> Halo<'a> {
         self
     }
 
-    pub fn build(self, app: &Atrium, icon: El, cx: &mut Cx<Atrium>) -> El {
+    pub fn build(self, app: &Snowkite, icon: El, cx: &mut Cx<Snowkite>) -> El {
         let Self { key, around, side, over: (top, bottom), .. } = self;
         let c = &app.look.theme.colors;
         let glow = if self.busy { self.tone.unwrap_or(c.working) } else { c.text };
@@ -52,7 +52,7 @@ impl<'a> Halo<'a> {
 
 /// A view that is empty as a whole, or `busy` (it starts, it waits), with its icon in a halo: never a row, a box or a
 /// search without a match, which are `kit::frames::empty`.
-pub fn empty_in_halo(app: &Atrium, key: &str, icon: El, title: &str, words: Option<&str>, busy: bool, cx: &mut Cx<Atrium>) -> El {
+pub fn empty_in_halo(app: &Snowkite, key: &str, icon: El, title: &str, words: Option<&str>, busy: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let mark = Halo::new(key, EMPTY_MARK, busy).build(app, empty_mark(icon, theme), cx).a11y_hidden();
     let view = empty_under(mark, title, words, theme);

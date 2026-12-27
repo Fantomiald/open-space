@@ -24,19 +24,19 @@ export const mods = {
   confirmRemove: 'Confirmer',
   newHeading: 'Nouveau mod',
   create: 'Créer',
-  /** the mods Atrium ships (ModsTab.tsx) */
+  /** the mods Snowkite ships (ModsTab.tsx) */
   catalog: {
     another: 'Ajouter pour un autre compte',
     anotherTitle: (service: string) => `Un deuxième mod, sur un autre compte ${service}`,
     install: 'Installer',
     installTitle: (name: string) => `Ajouter ${name} à tes mods`,
     installNamed: (name: string) => `Installer ${name}`,
-    officialTitle: 'Vient du catalogue d’Atrium',
+    officialTitle: 'Vient du catalogue de Snowkite',
     update: 'Mettre à jour',
-    updateTitle: 'Remplace ta version modifiée par celle d’Atrium. Ses données et ses réglages restent.',
+    updateTitle: 'Remplace ta version modifiée par celle de Snowkite. Ses données et ses réglages restent.',
   },
   /** a mod's window (ModWindows.tsx) */
-  callRefused: 'Atrium n’a pas pu faire cette demande.',
+  callRefused: 'Snowkite n’a pas pu faire cette demande.',
   /** the dialog that connects a mod to its service (ModConnect.tsx) */
   connect: {
     change: 'Changer',
@@ -114,7 +114,7 @@ export const mods = {
     buttonReloadHint: 'Recharge ce que le mod affiche déjà.',
     buttonRunHint: 'Lance l’automate, attend la fin du run, puis recharge la page. Le rafraîchissement automatique ne fait que recharger.',
     env: 'Variables d’environnement',
-    envHint: 'Clés ou réglages lus par la page du mod avec OpenSpace.env(). Stockés par Atrium hors du dossier du mod: son agent n’en voit jamais la valeur.',
+    envHint: 'Clés ou réglages lus par la page du mod avec OpenSpace.env(). Stockés par Snowkite hors du dossier du mod: son agent n’en voit jamais la valeur.',
     addVariable: 'Ajouter une variable',
     envInvalid: 'Un nom de variable n’est pas valable ou revient deux fois: lettres, chiffres et _ seulement.',
     editWithAgent: 'Modifier avec un agent',

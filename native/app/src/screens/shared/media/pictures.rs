@@ -3,24 +3,24 @@
 
 use std::rc::Rc;
 
-use atrium_core::help::format;
-use atrium_core::net::files::{attachment, download as download_path};
-use atrium_core::protocol::{ClientMessage, GeneratedPicture, ImageFailure, ImageFailureCause, Preferences, SentFile};
-use atrium_core::rules::js;
-use atrium_core::rules::machines::machine_of;
-use atrium_core::rules::providers::sign_in_command;
-use atrium_core::state::accounts::agents::agent_name;
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::layout::picture_ratio::{asked_ratio, picture_ratio};
-use atrium_core::state::store::scope;
-use atrium_core::state::thread::feed::{Subagent, SubagentStatus};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, ImageMenu, SurfaceFit, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format;
+use snowkite_core::net::files::{attachment, download as download_path};
+use snowkite_core::protocol::{ClientMessage, GeneratedPicture, ImageFailure, ImageFailureCause, Preferences, SentFile};
+use snowkite_core::rules::js;
+use snowkite_core::rules::machines::machine_of;
+use snowkite_core::rules::providers::sign_in_command;
+use snowkite_core::state::accounts::agents::agent_name;
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::layout::picture_ratio::{asked_ratio, picture_ratio};
+use snowkite_core::state::store::scope;
+use snowkite_core::state::thread::feed::{Subagent, SubagentStatus};
+use snowkite_core::words::t;
 
 use super::load::Shown;
 use super::locale;
 use super::viewer::{Kind, Original, Source, Viewed, open};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::desktop::files::save_as;
 use crate::icons;
 use crate::kit::{Button, Tone, digits};
@@ -34,9 +34,9 @@ const PROMPT_SHOWN: usize = 160;
 /// Under this width, the buttons of a picture are their icons.
 const NARROW: f32 = 368.0;
 
-/// The picture at `path` (an address of `atrium_core::net::files`), or None until it is here; that it cannot be shown is
+/// The picture at `path` (an address of `snowkite_core::net::files`), or None until it is here; that it cannot be shown is
 /// said in its place. It takes the size its parent gives, and has the menu of a picture.
-pub fn picture(app: &Atrium, path: &str, name: &str, fit: SurfaceFit) -> Option<El> {
+pub fn picture(app: &Snowkite, path: &str, name: &str, fit: SurfaceFit) -> Option<El> {
     match app.media.pictures.borrow_mut().get(app, path) {
         Shown::Waiting => None,
         Shown::Failed => Some(lost(app)),
@@ -53,14 +53,14 @@ pub fn size_of(shown: &El) -> Option<(f32, f32)> {
     (wide > 0 && tall > 0).then_some((wide as f32, tall as f32))
 }
 
-fn lost(app: &Atrium) -> El {
+fn lost(app: &Snowkite) -> El {
     let words = text(t().session.feed.image.lost).font(sizes::SMALL).color(app.look.theme.colors.text_muted).wrap();
     row().role("note").label(t().session.feed.image.lost).w_full().h_full().items_center().justify_center().padding(sizes::SPACE_3).child(words.a11y_hidden())
 }
 
 /// The pictures the user sent with a message, on their side: a thumbnail each, opened large. `images` are the names the
 /// server keeps them under.
-pub fn user_pictures(app: &Atrium, key: &str, session: &str, images: &[String]) -> El {
+pub fn user_pictures(app: &Snowkite, key: &str, session: &str, images: &[String]) -> El {
     let c = &app.look.theme.colors;
     let words = &t().session.feed;
     row().key(key.to_owned()).w_full().flex_wrap().justify_end().gap(sizes::SPACE_1).children(images.iter().enumerate().map(|(index, name)| {
@@ -86,13 +86,13 @@ pub fn user_pictures(app: &Atrium, key: &str, session: &str, images: &[String]) 
             .border(1.0, c.line)
             .hover_border(c.accent)
             .focus_ring(2.0, 1.0, c.focus)
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, viewed.clone(), tx))
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, viewed.clone(), tx))
             .children(picture(app, &path, words.image_alt, SurfaceFit::Fill))
     }))
 }
 
 /// Pictures an agent made, sent by a session.
-pub fn sent_pictures(app: &Atrium, cx: &mut Cx<Atrium>, key: &str, session: &str, files: &[SentFile], generated: &GeneratedPicture) -> El {
+pub fn sent_pictures(app: &Snowkite, cx: &mut Cx<Snowkite>, key: &str, session: &str, files: &[SentFile], generated: &GeneratedPicture) -> El {
     let many = files.len() > 1;
     let cards = files
         .iter()
@@ -104,7 +104,7 @@ pub fn sent_pictures(app: &Atrium, cx: &mut Cx<Atrium>, key: &str, session: &str
 
 /// The pictures being drawn or drawn by the agents of a session, side by side: each with the number of its row in the
 /// conversation. `details` opens the thread of an agent.
-pub fn gallery(app: &Atrium, cx: &mut Cx<Atrium>, key: &str, session: &str, runs: &[(u64, &Subagent)], details: impl Fn(&mut Atrium, &str, &mut Tx) + 'static) -> El {
+pub fn gallery(app: &Snowkite, cx: &mut Cx<Snowkite>, key: &str, session: &str, runs: &[(u64, &Subagent)], details: impl Fn(&mut Snowkite, &str, &mut Tx) + 'static) -> El {
     let details: Details = Rc::new(details);
     let many = runs.iter().map(|(_, run)| run.image.as_ref().map_or(1, |image| image.pictures.len().max(1))).sum::<usize>() > 1;
     let mut cards = vec![];
@@ -130,7 +130,7 @@ pub fn gallery(app: &Atrium, cx: &mut Cx<Atrium>, key: &str, session: &str, runs
     shelf(key, many, cards)
 }
 
-type Details = Rc<dyn Fn(&mut Atrium, &str, &mut Tx)>;
+type Details = Rc<dyn Fn(&mut Snowkite, &str, &mut Tx)>;
 
 fn shelf(key: &str, many: bool, cards: Vec<El>) -> El {
     let all = if many { row().flex_wrap().items_start().gap(sizes::SPACE_4) } else { col() };
@@ -141,7 +141,7 @@ fn ratio_of(generated: &GeneratedPicture) -> Option<f32> {
     picture_ratio(generated.width.map(|side| side as f64), generated.height.map(|side| side as f64)).map(|ratio| ratio as f32)
 }
 
-fn name_of(app: &Atrium, agent: &str) -> String {
+fn name_of(app: &Snowkite, agent: &str) -> String {
     agent_name(agent, app.state.store.preferences().unwrap_or(&Preferences::default()))
 }
 
@@ -152,21 +152,21 @@ fn shortened(prompt: &str) -> String {
     format!("{}…", prompt[..js::byte_at(prompt, PROMPT_SHOWN)].trim_end())
 }
 
-fn say(app: &mut Atrium, session: &str, text: String, tx: &mut Tx) {
+fn say(app: &mut Snowkite, session: &str, text: String, tx: &mut Tx) {
     let message = ClientMessage::Send { session_id: session.to_owned(), text, images: None, files: None };
     // refused when the server is away, and said
     app.act(tx, |desk| desk.send(&message));
 }
 
 /// Whether this window may send this message about the session.
-fn can(app: &Atrium, kind: &str, session: &str) -> bool {
+fn can(app: &Snowkite, kind: &str, session: &str) -> bool {
     let machine = machine_of(session).and_then(|id| app.state.store.machine(id)).and_then(|machine| machine.scope.as_ref());
     scope::can(app.state.store.scope(), kind, machine)
 }
 
 /// One picture: its caption, its frame, its buttons.
 struct Card<'a> {
-    app: &'a Atrium,
+    app: &'a Snowkite,
     session: &'a str,
     key: String,
     many: bool,
@@ -203,7 +203,7 @@ impl Card<'_> {
     }
 
     /// `run`: the number and the state of the drawing it comes from, which gives way to it.
-    fn drawn(&self, cx: &mut Cx<Atrium>, file: &SentFile, generated: &GeneratedPicture, run: Option<(u64, bool)>) -> El {
+    fn drawn(&self, cx: &mut Cx<Snowkite>, file: &SentFile, generated: &GeneratedPicture, run: Option<(u64, bool)>) -> El {
         let (app, words) = (self.app, &t().session.feed.image);
         let c = &app.look.theme.colors;
         let by = (words.by)(&name_of(app, &generated.by));
@@ -246,7 +246,7 @@ impl Card<'_> {
                 .h_full()
                 .radius(sizes::RADIUS_MD)
                 .focus_ring(2.0, -3.0, c.focus)
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, large.clone(), tx))
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, large.clone(), tx))
                 .children(picture(app, &path, &name, SurfaceFit::Fit)),
         };
         let narrow = self.width() < NARROW;
@@ -259,21 +259,21 @@ impl Card<'_> {
             button.small()
         };
         let title = file.title.clone();
-        let expand = button("expand", words.expand, icons::maximize()).on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, viewed.clone(), tx));
-        let keep = button("download", words.download, icons::download()).on_press(move |_: &mut Atrium, tx: &mut Tx| save_as(from.clone(), &title, tx));
+        let expand = button("expand", words.expand, icons::maximize()).on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, viewed.clone(), tx));
+        let keep = button("download", words.download, icons::download()).on_press(move |_: &mut Snowkite, tx: &mut Tx| save_as(from.clone(), &title, tx));
         let again = (!generated.prompt.is_empty()).then(|| {
             let (session, ask) = (self.session.to_owned(), (words.again_text)(&file.title));
             crate::kit::icon_button(format!("{}-again", self.key), words.again, icons::refresh())
                 .tone(Tone::Secondary)
                 .small()
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| say(app, &session, ask.clone(), tx))
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| say(app, &session, ask.clone(), tx))
                 .build(&app.look.theme)
         });
         let actions = row().w_full().min_h(24.0).items_center().gap(sizes::SPACE_2).child(expand.build(&app.look.theme)).child(keep.build(&app.look.theme)).children(again);
         self.whole(caption, self.frame().child(body), actions)
     }
 
-    fn waiting(&self, cx: &mut Cx<Atrium>, id: u64, run: &Subagent, details: &Details) -> El {
+    fn waiting(&self, cx: &mut Cx<Snowkite>, id: u64, run: &Subagent, details: &Details) -> El {
         let (app, words) = (self.app, &t().session.feed.image);
         let c = &app.look.theme.colors;
         let Some(image) = &run.image else { return el() };
@@ -288,7 +288,7 @@ impl Card<'_> {
                 .small()
                 .icon(icons::stop())
                 .help(words.stop_title)
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                     app.act(tx, |desk| desk.send(&message));
                 })
                 .build(&app.look.theme)
@@ -309,7 +309,7 @@ impl Card<'_> {
 }
 
 /// The state of a drawing, said as it changes, which opens what the agent does.
-fn details_link(key: &str, words: &str, run: &Subagent, details: &Details, app: &Atrium) -> El {
+fn details_link(key: &str, words: &str, run: &Subagent, details: &Details, app: &Snowkite) -> El {
     let c = &app.look.theme.colors;
     let (agent, details) = (run.agent_id.clone(), details.clone());
     row()
@@ -321,7 +321,7 @@ fn details_link(key: &str, words: &str, run: &Subagent, details: &Details, app: 
         .cursor(Cursor::Pointer)
         .radius(sizes::RADIUS_XS)
         .focus_ring(2.0, 1.0, c.focus)
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| details(app, &agent, tx))
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| details(app, &agent, tx))
         .child(
             row()
                 .key(format!("{key}-said"))
@@ -343,7 +343,7 @@ fn advice(failure: Option<&ImageFailure>, name: &str) -> String {
 }
 
 /// No picture came: why, and what can be done.
-fn missing(app: &Atrium, key: &str, session: &str, run: &Subagent, details: &Details) -> El {
+fn missing(app: &Snowkite, key: &str, session: &str, run: &Subagent, details: &Details) -> El {
     let words = &t().session.feed.image;
     let c = &app.look.theme.colors;
     let failures = run.image.as_ref().filter(|_| !run.report.is_empty()).map_or(&[][..], |image| &image.failures);
@@ -370,7 +370,7 @@ fn missing(app: &Atrium, key: &str, session: &str, run: &Subagent, details: &Det
         Button::new(format!("{key}-retry"), words.retry)
             .small()
             .icon(icons::refresh())
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| say(app, &asked, retry.clone(), tx))
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| say(app, &asked, retry.clone(), tx))
             .build(&app.look.theme),
     );
     // the setting that picks who draws is this computer's: nothing to choose for a session of a machine
@@ -378,14 +378,14 @@ fn missing(app: &Atrium, key: &str, session: &str, run: &Subagent, details: &Det
         let choose = Button::new(format!("{key}-choose"), words.choose).small().icon(icons::settings());
         actions = actions.child(
             choose
-                .on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Accounts), Some("imageAgent"))))
+                .on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Accounts), Some("imageAgent"))))
                 .build(&app.look.theme),
         );
     }
     if last.is_some() {
         let (agent, details) = (run.agent_id.clone(), details.clone());
         let more = Button::new(format!("{key}-details"), words.details).small().tone(Tone::Quiet);
-        actions = actions.child(more.on_press(move |app: &mut Atrium, tx: &mut Tx| details(app, &agent, tx)).build(&app.look.theme));
+        actions = actions.child(more.on_press(move |app: &mut Snowkite, tx: &mut Tx| details(app, &agent, tx)).build(&app.look.theme));
     }
     let (icon, tone) = match last {
         None => (icons::stop(), c.text_muted),

@@ -1,4 +1,4 @@
-//! A computer with three devices (`simctl` as Atrium calls it, and what it was asked), and a stand-in of the process
+//! A computer with three devices (`simctl` as Snowkite calls it, and what it was asked), and a stand-in of the process
 //! that shows them: a real server on this computer, answering as serve-sim does.
 
 use std::cell::{Cell, RefCell};
@@ -495,7 +495,7 @@ async fn keeps_a_device_to_one_session_and_makes_a_copy_of_its_model_for_another
 }
 
 #[tokio::test]
-async fn shuts_down_what_it_booted_when_atrium_stops_and_nothing_else_and_leaves_it_alone_at_the_next_launch() {
+async fn shuts_down_what_it_booted_when_snowkite_stops_and_nothing_else_and_leaves_it_alone_at_the_next_launch() {
     local(async {
         let s = setup_with(Options { on: &[PLUS], ..Options::default() }).await;
         s.start("s1", PRO).await;

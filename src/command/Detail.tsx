@@ -118,7 +118,7 @@ const NO_DRAFTS: Readonly<Record<string, string>> = {};
  */
 /**
  * Kept from being drawn again while a window is carried or resized: only its own session changes it. `detached`: alone
- * in a window taken out of Open Space (OutApp), which closing it closes.
+ * in a window taken out of Snowkite (OutApp), which closing it closes.
  */
 export const Detail = memo(function Detail({ sessionId, detached = false }: { sessionId: string; detached?: boolean }) {
   const runId = useSessions((s) => s.sessions[sessionId]?.team?.runId);

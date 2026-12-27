@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use rune::{Cx, El, KeyEvent, Tx};
 use rune_kit::CopyButtonState;
 
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 mod audio;
 mod load;
@@ -19,7 +19,7 @@ mod shelf;
 mod viewer;
 mod web;
 
-// for Atrium's copy of a published page (`screens::pages`)
+// for Snowkite's copy of a published page (`screens::pages`)
 pub(in crate::screens) use load::Fetch;
 pub(in crate::screens) use shelf::{Holds, Shelf, What};
 pub(in crate::screens) use web::Web;
@@ -53,15 +53,15 @@ pub struct Media {
 }
 
 impl Place for Media {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         viewer::overlay(app, cx)
     }
 
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         viewer::key(app, event, tx)
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
         app.media.copies.retain(|_, copied| {
             changed |= copied.poll(now);
@@ -79,9 +79,9 @@ impl Place for Media {
     }
 }
 
-fn locale() -> atrium_core::help::format::Locale {
-    use atrium_core::help::format::Locale;
-    if atrium_core::words::locale() == "fr" { Locale::Fr } else { Locale::En }
+fn locale() -> snowkite_core::help::format::Locale {
+    use snowkite_core::help::format::Locale;
+    if snowkite_core::words::locale() == "fr" { Locale::Fr } else { Locale::En }
 }
 
 #[cfg(test)]

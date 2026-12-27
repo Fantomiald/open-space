@@ -60,7 +60,7 @@ fn each_tool_is_there_once() {
     assert_eq!(offered.len(), TOOLS.len() - 1);
 }
 
-/// shows a tool Open Space is signed in to instead of Claude Code’s own, and every connection of the user’s
+/// shows a tool Snowkite is signed in to instead of Claude Code’s own, and every connection of the user’s
 #[test]
 fn a_tool_signed_in_to_takes_the_place_of_claude_codes_own() {
     let state = ToolsState {

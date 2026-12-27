@@ -3,21 +3,21 @@
 
 use std::collections::BTreeMap;
 
-use atrium_core::protocol::{Appearance, ClientMessage, Permission, PermissionAnswer, SimulatorSettingsAction, SimulatorState};
-use atrium_core::rules::simulator::session_of_simulator;
-use atrium_core::rules::simulator_settings::{ANDROID_PERMISSIONS, PERMISSIONS};
-use atrium_core::state::simulator::pick::chosen_app;
-use atrium_core::state::store::Connection;
-use atrium_core::state::{Change, simulator::Change as Told};
-use atrium_core::words::t;
 use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, row, text};
+use snowkite_core::protocol::{Appearance, ClientMessage, Permission, PermissionAnswer, SimulatorSettingsAction, SimulatorState};
+use snowkite_core::rules::simulator::session_of_simulator;
+use snowkite_core::rules::simulator_settings::{ANDROID_PERMISSIONS, PERMISSIONS};
+use snowkite_core::state::simulator::pick::chosen_app;
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::{Change, simulator::Change as Told};
+use snowkite_core::words::t;
 
 use crate::kit::frames::view_bar;
 use crate::kit::shown::skeleton_rows;
 use crate::kit::{Button, Choice, icon_button, segmented, switch};
 use crate::screens::simulator::view;
 use crate::theme::sizes;
-use crate::{Atrium, Place, icons};
+use crate::{Place, Snowkite, icons};
 
 mod notification;
 mod rows;
@@ -48,19 +48,19 @@ pub struct SimulatorSettings {
     adding: BTreeMap<String, Vec<rows::Added>>,
 }
 
-fn act(app: &mut Atrium, id: &str, action: SimulatorSettingsAction, tx: &mut Tx) -> bool {
+fn act(app: &mut Snowkite, id: &str, action: SimulatorSettingsAction, tx: &mut Tx) -> bool {
     let message = ClientMessage::SimulatorSettings { session_id: id.to_owned(), action };
     app.act(tx, |desk| desk.send(&message))
 }
 
 /// The app the permissions and the notifications are for: the one chosen in the bar, once built.
-fn target<'a>(app: &'a Atrium, id: &str) -> (&'a str, Option<&'a str>) {
+fn target<'a>(app: &'a Snowkite, id: &str) -> (&'a str, Option<&'a str>) {
     let here = app.state.simulators.apps.of(session_of_simulator(id));
     (chosen_app(here).map_or("", |(_, name)| name), here.and_then(|here| here.bundle_id.as_deref()))
 }
 
 impl Place for SimulatorSettings {
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, _: &mut Tx) {
         if let Change::Simulator(Told::Settings(id)) = change
             && let Some(open) = app.simulator_settings.panels.get_mut(id)
         {
@@ -68,7 +68,7 @@ impl Place for SimulatorSettings {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let window = tx.window_key().map(str::to_owned);
         let live = app.state.store.connection() == Connection::Live;
         let shown: Vec<String> = app.simulator_settings.panels.iter().filter(|(_, open)| open.window == window).map(|(id, _)| id.clone()).collect();
@@ -88,7 +88,7 @@ impl Place for SimulatorSettings {
     }
 }
 
-fn head(app: &Atrium, key: &str, title: &str, back: &str, more: Option<El>, leave: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+fn head(app: &Snowkite, key: &str, title: &str, back: &str, more: Option<El>, leave: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let theme = &app.look.theme;
     let back = icon_button(key, back, icons::back()).small().on_press(leave).build(theme);
     let title = text(title.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(theme.colors.text).truncate().grow(1.0).min_w(0.0).role("heading");
@@ -104,21 +104,21 @@ fn body(rows: Vec<El>) -> El {
 }
 
 /// A group of settings under its name.
-fn group(app: &Atrium, name: &str, rows: Vec<El>) -> El {
+fn group(app: &Snowkite, name: &str, rows: Vec<El>) -> El {
     let title = text(name.to_owned()).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(app.look.theme.colors.text_muted).role("heading");
     col().w_full().role("group").label(name.to_owned()).child(row().w_full().px(10.0).pt(14.0).pb(4.0).child(title)).children(rows)
 }
 
 /// The settings of the device `id`, applied at once, in the place of its picture: its display, what it is made to
 /// believe, the app's permissions, its contents.
-pub fn panel(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
+pub fn panel(app: &Snowkite, id: &str, _: &mut Cx<Snowkite>) -> El {
     let (on, off) = (id.to_owned(), id.to_owned());
-    let place = col().key(format!("simulator-settings-of-{id}")).w_full().h_full().on_mount(move |app: &mut Atrium, tx: &mut Tx| {
+    let place = col().key(format!("simulator-settings-of-{id}")).w_full().h_full().on_mount(move |app: &mut Snowkite, tx: &mut Tx| {
         app.simulator_settings.panels.insert(on.clone(), Open { window: tx.window_key().map(str::to_owned), ..Open::default() });
         tx.focus_when_shown(BACK, tx.by_keys());
         tx.wake_at(tx.clock());
     });
-    let place = place.on_unmount(move |app: &mut Atrium, tx: &mut Tx| {
+    let place = place.on_unmount(move |app: &mut Snowkite, tx: &mut Tx| {
         // the size that did not rest yet is not lost
         rows::send_size(app, &off, tx);
         app.simulator_settings.panels.remove(&off);
@@ -127,7 +127,7 @@ pub fn panel(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
     place.children(inside(app, id, device, open))
 }
 
-fn inside(app: &Atrium, id: &str, device: &SimulatorState, open: &Open) -> [El; 2] {
+fn inside(app: &Snowkite, id: &str, device: &SimulatorState, open: &Open) -> [El; 2] {
     let (theme, words) = (&app.look.theme, &t().session.simulator.settings);
     let c = &theme.colors;
     let of = id.to_owned();
@@ -146,12 +146,12 @@ fn inside(app: &Atrium, id: &str, device: &SimulatorState, open: &Open) -> [El; 
     let look = segmented("simulator-appearance", words.appearance, vec![Choice::new("light", words.light), Choice::new("dark", words.dark)], {
         looks.iter().position(|look| Some(look) == settings.appearance.as_ref())
     });
-    let look = look.disabled(settings.appearance.is_none()).on_choose(move |app: &mut Atrium, at, tx: &mut Tx| {
+    let look = look.disabled(settings.appearance.is_none()).on_choose(move |app: &mut Snowkite, at, tx: &mut Tx| {
         act(app, &of, SimulatorSettingsAction::Appearance { value: looks[at].clone() }, tx);
     });
     let of = id.to_owned();
     let contrast = switch("simulator-contrast", words.contrast, settings.contrast.unwrap_or(false)).disabled(settings.contrast.is_none());
-    let contrast = contrast.on_change(move |app: &mut Atrium, on, tx: &mut Tx| {
+    let contrast = contrast.on_change(move |app: &mut Snowkite, on, tx: &mut Tx| {
         act(app, &of, SimulatorSettingsAction::Contrast { on }, tx);
     });
     let display = vec![
@@ -164,7 +164,7 @@ fn inside(app: &Atrium, id: &str, device: &SimulatorState, open: &Open) -> [El; 
     if ios {
         let of = id.to_owned();
         let compose = Button::new("simulator-compose", words.compose).small().disabled(bundle.is_none());
-        let compose = compose.on_press(move |app: &mut Atrium, tx: &mut Tx| notification::write(app, &of, tx)).build(theme);
+        let compose = compose.on_press(move |app: &mut Snowkite, tx: &mut Tx| notification::write(app, &of, tx)).build(theme);
         let hint = if bundle.is_some() { (words.sent_to)(name) } else { words.no_app.to_owned() };
         simulate.push(rows::setting(c, Some(icons::bell(false)), words.notification, Some(hint), Some(compose), None));
     }
@@ -180,7 +180,7 @@ fn inside(app: &Atrium, id: &str, device: &SimulatorState, open: &Open) -> [El; 
         _ => (words.permissions_summary)(count(PermissionAnswer::Granted), count(PermissionAnswer::Denied)),
     };
     let of = id.to_owned();
-    let set = Button::new("simulator-permissions", words.set).small().disabled(permissions.is_none() || none_asked).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let set = Button::new("simulator-permissions", words.set).small().disabled(permissions.is_none() || none_asked).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if let Some(open) = app.simulator_settings.panels.get_mut(&of) {
             open.permissions = true;
             tx.focus_when_shown(PERMISSIONS_BACK, tx.by_keys());
@@ -193,11 +193,11 @@ fn inside(app: &Atrium, id: &str, device: &SimulatorState, open: &Open) -> [El; 
 
 const ANSWERS: [PermissionAnswer; 3] = [PermissionAnswer::Ask, PermissionAnswer::Granted, PermissionAnswer::Denied];
 
-fn permissions_of(app: &Atrium, id: &str, device: &SimulatorState, name: &str, bundle: &str, answers: &BTreeMap<String, PermissionAnswer>) -> [El; 2] {
+fn permissions_of(app: &Snowkite, id: &str, device: &SimulatorState, name: &str, bundle: &str, answers: &BTreeMap<String, PermissionAnswer>) -> [El; 2] {
     let (theme, words) = (&app.look.theme, &t().session.simulator.settings);
     let c = &theme.colors;
     let (of, app_id) = (id.to_owned(), bundle.to_owned());
-    let again = Button::new("simulator-permissions-ask", words.ask_all).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let again = Button::new("simulator-permissions-ask", words.ask_all).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         act(app, &of, SimulatorSettingsAction::AskAgain { bundle_id: app_id.clone() }, tx);
     });
     let of = id.to_owned();
@@ -215,7 +215,7 @@ fn permissions_of(app: &Atrium, id: &str, device: &SimulatorState, name: &str, b
         let choices = ANSWERS.iter().map(|answer| Choice::new(answer.as_str(), words.answers.get(answer.as_str()).unwrap_or_default())).collect();
         let (of, bundle_id) = (id.to_owned(), bundle.to_owned());
         let choice = segmented(&format!("simulator-permission-{permission}"), name, choices, ANSWERS.iter().position(|each| each == answer));
-        let choice = choice.on_choose(move |app: &mut Atrium, at, tx: &mut Tx| {
+        let choice = choice.on_choose(move |app: &mut Snowkite, at, tx: &mut Tx| {
             let action = SimulatorSettingsAction::Permission { bundle_id: bundle_id.clone(), permission: Permission::from(permission), answer: ANSWERS[at].clone() };
             act(app, &of, action, tx);
         });
@@ -225,6 +225,6 @@ fn permissions_of(app: &Atrium, id: &str, device: &SimulatorState, name: &str, b
 }
 
 /// The notification being written, under the picture; none while none is.
-pub fn notification(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> Option<El> {
+pub fn notification(app: &Snowkite, id: &str, _: &mut Cx<Snowkite>) -> Option<El> {
     notification::form(app, id)
 }

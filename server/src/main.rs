@@ -1,8 +1,8 @@
-//! The program, `atrium-server`: the server, and the commands beside it.
+//! The program, `snowkite-server`: the server, and the commands beside it.
 
 use std::process::ExitCode;
 
-use atrium_server::{app, browser, cli};
+use snowkite_server::{app, browser, cli};
 use tokio::task::LocalSet;
 
 /// Windows gives a main thread 1 MB, too little for the server: it runs on a thread with what macOS and Linux give.
@@ -36,7 +36,7 @@ fn main() -> ExitCode {
     let server = match std::thread::Builder::new().name("main".to_owned()).stack_size(STACK).spawn(run) {
         Ok(server) => server,
         Err(error) => {
-            eprintln!("atrium-server cannot start: {error}");
+            eprintln!("snowkite-server cannot start: {error}");
             return ExitCode::FAILURE;
         }
     };
@@ -47,14 +47,14 @@ fn main() -> ExitCode {
 fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--version"] {
-        println!("{}", atrium_server::version());
+        println!("{}", snowkite_server::version());
         return ExitCode::SUCCESS;
     }
     // one thread: the server's state is shared without locks
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("atrium-server cannot start: {error}");
+            eprintln!("snowkite-server cannot start: {error}");
             return ExitCode::FAILURE;
         }
     };

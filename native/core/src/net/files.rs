@@ -325,7 +325,7 @@ mod tests {
     }
 
     fn file(name: &str, size: u64) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("atrium-files-{}-{name}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("snowkite-files-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join(name);
         std::fs::File::create(&path).unwrap().set_len(size).unwrap();
@@ -360,7 +360,7 @@ mod tests {
     #[test]
     fn a_file_that_vanished_says_so_and_nothing_is_sent() {
         let (listener, link) = serving();
-        assert_eq!(wait(link.upload(std::env::temp_dir().join("atrium-no-such-file"), None)), Err(Failure::Vanished));
+        assert_eq!(wait(link.upload(std::env::temp_dir().join("snowkite-no-such-file"), None)), Err(Failure::Vanished));
         assert_eq!(wait(link.upload(std::env::temp_dir(), None)), Err(Failure::Vanished));
         listener.set_nonblocking(true).unwrap();
         assert!(listener.accept().is_err());
@@ -376,7 +376,7 @@ mod tests {
 
     /// An app with a file in a folder of its own.
     fn app(name: &str, program: u64) -> PathBuf {
-        let app = std::env::temp_dir().join(format!("atrium-app-{}-{name}", std::process::id())).join("Hikes.app");
+        let app = std::env::temp_dir().join(format!("snowkite-app-{}-{name}", std::process::id())).join("Hikes.app");
         let _ = std::fs::remove_dir_all(&app);
         std::fs::create_dir_all(app.join("fr.lproj")).unwrap();
         for file in ["Info.plist", "fr.lproj/a.strings"] {

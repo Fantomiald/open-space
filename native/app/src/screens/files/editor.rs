@@ -16,8 +16,8 @@ use super::code::{self, Change};
 use super::find::{self, Query};
 use super::{act, file, view};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
-use atrium_core::words::t;
+use crate::{Snowkite, icons};
+use snowkite_core::words::t;
 
 const LINE: f32 = sizes::TEXT_SM * 1.5;
 /// Around the text, and what a line of the search takes.
@@ -286,12 +286,12 @@ fn name_of(language: &str) -> &str {
     }
 }
 
-fn editor<'a>(app: &'a mut Atrium, id: &str) -> Option<&'a mut Editor> {
+fn editor<'a>(app: &'a mut Snowkite, id: &str) -> Option<&'a mut Editor> {
     view(app, id).editor.as_mut()
 }
 
 /// The text changed: it is a draft, and what is drawn round it is read again.
-fn changed(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn changed(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(editor) = editor(app, id) else { return };
     let typed = editor.typed.take();
     if typed.is_some_and(|letter| matches!(letter, '}' | ')' | ']')) && editor.on().0 == editor.on().1 && editor.language.is_some() {
@@ -308,7 +308,7 @@ fn changed(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// A change made by a command: kept when there was one.
-fn command(app: &mut Atrium, id: &str, tx: &mut Tx, act: impl FnOnce(&mut Editor) -> bool) -> bool {
+fn command(app: &mut Snowkite, id: &str, tx: &mut Tx, act: impl FnOnce(&mut Editor) -> bool) -> bool {
     let Some(editor) = editor(app, id) else { return false };
     editor.typed = None;
     if !editor.read_only && act(editor) {
@@ -320,7 +320,7 @@ fn command(app: &mut Atrium, id: &str, tx: &mut Tx, act: impl FnOnce(&mut Editor
     true
 }
 
-fn close_bar(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
+fn close_bar(app: &mut Snowkite, id: &str, tx: &mut Tx) -> bool {
     let Some(editor) = editor(app, id).filter(|editor| editor.bar.is_some()) else { return false };
     editor.bar = None;
     editor.look();
@@ -328,7 +328,7 @@ fn close_bar(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
     true
 }
 
-fn open_bar(app: &mut Atrium, id: &str, bar: Bar, tx: &mut Tx) -> bool {
+fn open_bar(app: &mut Snowkite, id: &str, bar: Bar, tx: &mut Tx) -> bool {
     let Some(editor) = editor(app, id) else { return false };
     editor.typed = None;
     match bar {
@@ -346,7 +346,7 @@ fn open_bar(app: &mut Atrium, id: &str, bar: Bar, tx: &mut Tx) -> bool {
 }
 
 /// The keys of the search, in the text and in its fields.
-fn search_key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn search_key(app: &mut Snowkite, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     let mods = event.mods;
     match &event.key {
         Key::Command('f') if !mods.shift && !mods.alt => open_bar(app, id, Bar::Find, tx),
@@ -364,7 +364,7 @@ fn search_key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool
     }
 }
 
-fn key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn key(app: &mut Snowkite, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     let mods = event.mods;
     let Some(editor) = editor(app, id) else { return false };
     editor.typed = match &event.key {
@@ -464,7 +464,7 @@ fn key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// Something that changes no text.
-fn editor_does(app: &mut Atrium, id: &str, act: impl FnOnce(&mut Editor) -> bool) -> bool {
+fn editor_does(app: &mut Snowkite, id: &str, act: impl FnOnce(&mut Editor) -> bool) -> bool {
     if let Some(editor) = editor(app, id) {
         act(editor);
         editor.unfold();
@@ -473,7 +473,7 @@ fn editor_does(app: &mut Atrium, id: &str, act: impl FnOnce(&mut Editor) -> bool
 }
 
 /// The block the caret is in, the smallest first.
-fn fold_here(app: &mut Atrium, id: &str, close: bool) -> bool {
+fn fold_here(app: &mut Snowkite, id: &str, close: bool) -> bool {
     editor_does(app, id, |editor| {
         let line = editor.edit.line_of_byte(editor.edit.focus);
         let around = editor.folds.iter_mut().filter(|fold| fold.collapsed != close && (fold.start_line == line || close && fold.contains_body_line(line)));
@@ -488,7 +488,7 @@ fn fold_here(app: &mut Atrium, id: &str, close: bool) -> bool {
     })
 }
 
-fn fold_all(app: &mut Atrium, id: &str, close: bool) -> bool {
+fn fold_all(app: &mut Snowkite, id: &str, close: bool) -> bool {
     let Some(editor) = editor(app, id) else { return false };
     editor.folds.iter_mut().for_each(|fold| fold.collapsed = close);
     editor_does(app, id, |editor| {
@@ -566,17 +566,17 @@ fn lit(editor: &Editor, theme: &Theme) -> Vec<TextHighlight> {
     all
 }
 
-pub(super) fn pane(app: &Atrium, id: &str, editor: &Editor, _: &mut Cx<Atrium>) -> El {
+pub(super) fn pane(app: &Snowkite, id: &str, editor: &Editor, _: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let name = editor.path.rsplit('/').next().unwrap_or_default();
     let (sized, pointed) = (id.to_owned(), id.to_owned());
     let mut body = col().key(format!("files-{id}-text")).w_full().grow(1.0).min_h(0.0).clip_rounded(0.0);
-    body = body.on_layout_tx(move |app: &mut Atrium, [_, _, width, height]: [f32; 4], _: &mut Tx| {
+    body = body.on_layout_tx(move |app: &mut Snowkite, [_, _, width, height]: [f32; 4], _: &mut Tx| {
         if let Some(editor) = self::editor(app, &sized) {
             editor.size = (width, height);
         }
     });
-    body = body.on_hover_change(move |app: &mut Atrium, on, _| {
+    body = body.on_hover_change(move |app: &mut Snowkite, on, _| {
         if let Some(editor) = self::editor(app, &pointed) {
             editor.pointed = on;
         }
@@ -619,16 +619,16 @@ pub(super) fn pane(app: &Atrium, id: &str, editor: &Editor, _: &mut Cx<Atrium>) 
         .selection_color(theme.colors.tint_4)
         .text_highlights(lit(editor, theme))
         .folds(&editor.folds)
-        .on_fold_toggle(move |app: &mut Atrium, line, _| {
+        .on_fold_toggle(move |app: &mut Snowkite, line, _| {
             if let Some(editor) = self::editor(app, &folded) {
                 rune_kit::code_editor::toggle_fold(&mut editor.folds, line);
             }
         })
         .layout_handle(&editor.layout)
-        .on_edit_opt(move |app: &mut Atrium| app.files.views.get_mut(&edited).and_then(|view| view.editor.as_mut()).map(|editor| &mut editor.edit))
-        .on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| key(app, &pressed, event, tx))
-        .on_change(move |app: &mut Atrium, tx: &mut Tx| changed(app, &wrote, tx))
-        .on_input_selection(move |app: &mut Atrium, _: &mut Tx| {
+        .on_edit_opt(move |app: &mut Snowkite| app.files.views.get_mut(&edited).and_then(|view| view.editor.as_mut()).map(|editor| &mut editor.edit))
+        .on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| key(app, &pressed, event, tx))
+        .on_change(move |app: &mut Snowkite, tx: &mut Tx| changed(app, &wrote, tx))
+        .on_input_selection(move |app: &mut Snowkite, _: &mut Tx| {
             if let Some(editor) = self::editor(app, &moved) {
                 editor.unfold();
                 let caret = editor.edit.focus;
@@ -654,7 +654,7 @@ fn proposals(id: &str, editor: &Editor, gutter: f32, theme: &Theme) -> Option<El
         let on = at == proposed.at;
         let line = row().w_full().h(PROPOSED_LINE).px(sizes::SPACE_2).items_center().role("option").label(word.clone()).a11y_selected(on).cursor(Cursor::Pointer);
         let line = if on { line.fill(c.accent_soft) } else { line };
-        line.child(text(word.clone()).font(sizes::SMALL.mono()).color(c.text).truncate().a11y_hidden()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        line.child(text(word.clone()).font(sizes::SMALL.mono()).color(c.text).truncate().a11y_hidden()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             command(app, &of, tx, |editor| {
                 if let Some(proposed) = &mut editor.proposed {
                     proposed.at = at;
@@ -675,25 +675,25 @@ fn proposals(id: &str, editor: &Editor, gutter: f32, theme: &Theme) -> Option<El
 }
 
 /// A field of the search, smaller than the others of the app.
-fn field(id: &str, key: &str, name: &str, edit: &TextEdit, theme: &Theme, of: fn(&mut Editor) -> &mut TextEdit, enter: fn(&mut Atrium, &str, bool, &mut Tx)) -> El {
+fn field(id: &str, key: &str, name: &str, edit: &TextEdit, theme: &Theme, of: fn(&mut Editor) -> &mut TextEdit, enter: fn(&mut Snowkite, &str, bool, &mut Tx)) -> El {
     let c = &theme.colors;
     let (edited, wrote, pressed) = (id.to_owned(), id.to_owned(), id.to_owned());
     let input = TextField::input(edit, sizes::SMALL)
         .key(format!("files-{id}-{key}"))
         .label(name.to_owned())
         .placeholder(name.to_owned(), c.text_faint)
-        .on_edit(move |app: &mut Atrium| match app.files.views.get_mut(&edited).and_then(|view| view.editor.as_mut()) {
+        .on_edit(move |app: &mut Snowkite| match app.files.views.get_mut(&edited).and_then(|view| view.editor.as_mut()) {
             Some(editor) => of(editor),
             None => &mut app.files.blank,
         })
-        .on_change(move |app: &mut Atrium, _: &mut Tx| {
+        .on_change(move |app: &mut Snowkite, _: &mut Tx| {
             if let Some(editor) = self::editor(app, &wrote) {
                 editor.query.search.clone_from(&editor.search.text);
                 editor.query.replace.clone_from(&editor.replace.text);
                 editor.look();
             }
         })
-        .on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        .on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             if event.key == Key::Enter {
                 enter(app, &pressed, event.mods.shift, tx);
                 return true;
@@ -707,12 +707,12 @@ fn field(id: &str, key: &str, name: &str, edit: &TextEdit, theme: &Theme, of: fn
     body.focus_within_ring(1.0, -1.0, c.accent).child(input.grow(1.0).min_w(0.0))
 }
 
-fn press(id: &str, key: &str, words: &str, theme: &Theme, act: impl Fn(&mut Atrium, &str, &mut Tx) + 'static) -> El {
+fn press(id: &str, key: &str, words: &str, theme: &Theme, act: impl Fn(&mut Snowkite, &str, &mut Tx) + 'static) -> El {
     let c = &theme.colors;
     let of = id.to_owned();
     let body = row().key(format!("files-{id}-{key}")).h(25.6).px(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).fill(c.work).hover_fill(c.field).border(1.0, c.border);
     let body = body.cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).child(text(words.to_owned()).font(sizes::SMALL).color(c.text).a11y_hidden());
-    headless::Button::new(body).label(words.to_owned()).on_press(move |app: &mut Atrium, tx: &mut Tx| act(app, &of, tx)).build()
+    headless::Button::new(body).label(words.to_owned()).on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &of, tx)).build()
 }
 
 fn check(id: &str, key: &str, words: &str, on: bool, theme: &Theme, of: fn(&mut Query) -> &mut bool) -> El {
@@ -723,7 +723,7 @@ fn check(id: &str, key: &str, words: &str, on: bool, theme: &Theme, of: fn(&mut 
     let mark = mark.children(on.then(|| icons::sized(icons::check(), 10.0).color(c.accent_text)));
     let body = row().key(format!("files-{id}-{key}")).gap(4.0).items_center().radius(sizes::RADIUS_XS).focus_ring(2.0, 2.0, c.focus).cursor(Cursor::Pointer);
     let body = body.child(mark).child(text(words.to_owned()).font(sizes::SMALL).color(c.text_muted).a11y_hidden());
-    let toggle = move |app: &mut Atrium| {
+    let toggle = move |app: &mut Snowkite| {
         if let Some(editor) = self::editor(app, &held) {
             let on = of(&mut editor.query);
             *on = !*on;
@@ -757,7 +757,7 @@ fn bar(id: &str, editor: &Editor, bar: Bar, theme: &Theme) -> El {
             if editor.read_only {
                 line
             } else {
-                let one = |app: &mut Atrium, id: &str, tx: &mut Tx| replace(app, id, false, tx);
+                let one = |app: &mut Snowkite, id: &str, tx: &mut Tx| replace(app, id, false, tx);
                 line.child(field(id, "replace", "Replace", &editor.replace, theme, |editor| &mut editor.replace, |app, id, _, tx| replace(app, id, false, tx)))
                     .child(press(id, "replace-one", "replace", theme, one))
                     .child(press(id, "replace-all", "replace all", theme, |app, id, tx| replace(app, id, true, tx)))
@@ -771,7 +771,7 @@ fn bar(id: &str, editor: &Editor, bar: Bar, theme: &Theme) -> El {
     let of = id.to_owned();
     let cross = crate::kit::icon_button(format!("files-{id}-bar-close"), "close", icons::close()).small();
     let cross = cross
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             close_bar(app, &of, tx);
         })
         .build(theme);
@@ -779,13 +779,13 @@ fn bar(id: &str, editor: &Editor, bar: Bar, theme: &Theme) -> El {
     col().key(format!("files-{id}-bar")).w_full().child(body).child(el().w_full().h(sizes::BORDER).fill(c.border))
 }
 
-fn step(app: &mut Atrium, id: &str, back: bool, tx: &mut Tx) {
+fn step(app: &mut Snowkite, id: &str, back: bool, tx: &mut Tx) {
     if let Some(editor) = editor(app, id) {
         editor.step(back, tx);
     }
 }
 
-fn replace(app: &mut Atrium, id: &str, all: bool, tx: &mut Tx) {
+fn replace(app: &mut Snowkite, id: &str, all: bool, tx: &mut Tx) {
     let Some(editor) = editor(app, id).filter(|editor| !editor.read_only) else { return };
     editor.typed = None;
     if if all { editor.replace_all(tx) } else { editor.replace_one(tx) } {
@@ -793,7 +793,7 @@ fn replace(app: &mut Atrium, id: &str, all: bool, tx: &mut Tx) {
     }
 }
 
-fn go(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn go(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(editor) = editor(app, id) else { return };
     if let Some(at) = find::go_to(&editor.edit.text, editor.edit.focus, &editor.line.text) {
         editor.select((at, at), tx);

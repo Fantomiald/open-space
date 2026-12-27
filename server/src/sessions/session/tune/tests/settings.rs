@@ -117,7 +117,7 @@ async fn turns_ultracode_on_and_changes_the_mode() {
     .await;
 }
 
-/// Claude Code settings changed in Atrium reach a running process at once, and start none.
+/// Claude Code settings changed in Snowkite reach a running process at once, and start none.
 #[tokio::test(start_paused = true)]
 async fn hands_changed_settings_to_a_running_process_only() {
     local(async {
@@ -155,7 +155,7 @@ async fn asks_a_sleeping_session_about_its_mcp_servers() {
     .await;
 }
 
-/// shows another provider's run at Atrium's own list price, as Claude Code prices every answer as Claude
+/// shows another provider's run at Snowkite's own list price, as Claude Code prices every answer as Claude
 #[tokio::test(start_paused = true)]
 async fn shows_another_providers_run_at_our_own_price() {
     local(async {

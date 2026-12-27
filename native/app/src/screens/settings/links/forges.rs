@@ -1,24 +1,24 @@
 //! The forges (`ForgesGroup`, `src/command/ConnectionsPage.tsx`), at the end of the Git section.
 
-use atrium_core::protocol::{ClientMessage, Forge, ForgeStatus};
-use atrium_core::words::t;
 use rune::{Cx, El, Tx, col};
+use snowkite_core::protocol::{ClientMessage, Forge, ForgeStatus};
+use snowkite_core::words::t;
 
 use super::look::Look;
 use super::send;
 use crate::kit::{Button, switch};
 use crate::screens::settings::main;
 use crate::screens::settings::main::look::Row;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const FORGES: [Forge; 2] = [Forge::Github, Forge::Gitea];
 
-/// The forges Atrium may call the command line of, to read and watch pull requests.
-pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+/// The forges Snowkite may call the command line of, to read and watch pull requests.
+pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let look = Look::new(app, "links-forges", cx);
     let words = &t().automata.forges;
     let on = main::draft(app).and_then(|all| all.forges.clone()).unwrap_or_default();
-    let ask = |app: &mut Atrium, tx: &mut Tx| {
+    let ask = |app: &mut Snowkite, tx: &mut Tx| {
         send(app, &ClientMessage::Forges, tx);
     };
     let refresh = Button::new("forges-refresh", words.refresh).small().icon(icons::refresh()).on_press(ask).build(look.theme);
@@ -26,7 +26,7 @@ pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         let id = forge.as_str();
         let name = words.names.get(id).unwrap_or(id);
         let enabled = on.get(id) == Some(&true);
-        let set = move |app: &mut Atrium, to: bool, tx: &mut Tx| {
+        let set = move |app: &mut Snowkite, to: bool, tx: &mut Tx| {
             main::change(app, tx, |all| {
                 all.forges.get_or_insert_default().insert(id.to_owned(), to);
             });

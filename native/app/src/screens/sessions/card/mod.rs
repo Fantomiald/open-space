@@ -7,18 +7,18 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use atrium_core::protocol::{ClientMessage, Event, PostKind, Session, TeamPost, TeamRun};
-use atrium_core::rules::js;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::list::ask_card::switch_delay;
-use atrium_core::state::list::last_said::last_said;
-use atrium_core::state::list::queue::attention_kind;
-use atrium_core::state::list::session_line::asker_of;
-use atrium_core::state::store::drafts::run_draft;
-use atrium_core::state::thread::results::ResultVersion;
-use atrium_core::words::t;
 use rune::{Align, Cursor, Cx, El, PointerButton, PointerEvent, ScrollSpec, Shadow, Side, TextEdit, TextStyle, Transition, Tx, auto_grow, col, el, row, text, text_input};
 use rune_kit::headless;
+use snowkite_core::protocol::{ClientMessage, Event, PostKind, Session, TeamPost, TeamRun};
+use snowkite_core::rules::js;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::list::ask_card::switch_delay;
+use snowkite_core::state::list::last_said::last_said;
+use snowkite_core::state::list::queue::attention_kind;
+use snowkite_core::state::list::session_line::asker_of;
+use snowkite_core::state::store::drafts::run_draft;
+use snowkite_core::state::thread::results::ResultVersion;
+use snowkite_core::words::t;
 
 use super::lines::Kind;
 use super::{runs, session};
@@ -26,7 +26,7 @@ use crate::screens::composer::{r#box as message_box, dictation};
 use crate::screens::shared::media::Prose;
 use crate::screens::{conversation::result, questions};
 use crate::theme::{Colors, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const CARD: &str = "row-card";
 const FIELD: &str = "card-reply";
@@ -78,17 +78,12 @@ impl Card {
         self.shown.as_ref().map(|shown| shown.session.as_str())
     }
 
-    /// It is beside this row.
-    pub fn beside(&self, row: &str) -> bool {
-        self.shown.as_ref().is_some_and(|shown| shown.row == row)
-    }
-
     fn held(&self) -> bool {
         self.clicked || self.keyboard
     }
 }
 
-fn is_open(app: &Atrium, id: &str) -> bool {
+fn is_open(app: &Snowkite, id: &str) -> bool {
     app.state.desk.shown().iter().any(|open| open == id)
 }
 
@@ -98,18 +93,18 @@ fn last_post(run: &TeamRun) -> Option<&TeamPost> {
 }
 
 /// The run a session is in, once it is known.
-fn run_of<'a>(app: &'a Atrium, session: &Session) -> Option<&'a TeamRun> {
+fn run_of<'a>(app: &'a Snowkite, session: &Session) -> Option<&'a TeamRun> {
     runs::run(app, &session.team.as_ref()?.run_id)
 }
 
 /// The draft its reply is written in: that of the session, or of its pipeline.
-fn draft_of(app: &Atrium, id: &str) -> Option<String> {
+fn draft_of(app: &Snowkite, id: &str) -> Option<String> {
     let session = session(app, id)?;
     Some(run_of(app, session).map_or_else(|| id.to_owned(), |run| run_draft(&run.id)))
 }
 
 /// The session a row has a card for, and whether it asks something: none for one already open, nor for keys.
-fn card_of(app: &Atrium, key: &str) -> Option<(String, bool)> {
+fn card_of(app: &Snowkite, key: &str) -> Option<(String, bool)> {
     let Kind::Row { session: front, .. } = &app.sessions.line(key)?.kind else { return None };
     let front = session(app, front).filter(|front| !is_open(app, &front.id))?;
     let own: Vec<&Session> = match &front.team {
@@ -127,13 +122,13 @@ fn card_of(app: &Atrium, key: &str) -> Option<(String, bool)> {
     (more && front.permissions.is_empty()).then(|| (front.id.clone(), false))
 }
 
-fn later(app: &mut Atrium, next: Option<Shown>, ms: u64, tx: &mut Tx) {
+fn later(app: &mut Snowkite, next: Option<Shown>, ms: u64, tx: &mut Tx) {
     let delay = Duration::from_millis(ms);
     app.sessions.card.next = Some((next, tx.clock() + delay.as_secs_f64()));
     tx.wake_after(delay);
 }
 
-fn show(app: &mut Atrium, shown: Shown, tx: &mut Tx) {
+fn show(app: &mut Snowkite, shown: Shown, tx: &mut Tx) {
     if let Some(draft) = draft_of(app, &shown.session) {
         message_box::open(app, &draft);
     }
@@ -143,7 +138,7 @@ fn show(app: &mut Atrium, shown: Shown, tx: &mut Tx) {
 }
 
 /// Closes it at once; false when there was none.
-pub fn close(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub fn close(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let card = &mut app.sessions.card;
     (card.next, card.clicked, card.keyboard) = (None, false, false);
     let was = card.shown.take().is_some();
@@ -154,13 +149,13 @@ pub fn close(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// Escape: a dictation in it is given up first, then it closes. False when there was no card.
-pub fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub fn escape(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let said = app.sessions.card.shown().and_then(|id| questions::answer(app, id));
     said.is_some_and(|field| dictation::cancel(app, &field.id, tx)) || close(app, tx)
 }
 
 /// The pointer or the arrows left its row, or the pointer left it: it closes soon, unless something holds it.
-fn leave(app: &mut Atrium, tx: &mut Tx) {
+fn leave(app: &mut Snowkite, tx: &mut Tx) {
     if !app.sessions.card.held() {
         later(app, None, CLOSE, tx);
     }
@@ -169,7 +164,7 @@ fn leave(app: &mut Atrium, tx: &mut Tx) {
 /// The row `key`, that the pointer opens the card of.
 pub fn opens(row: El, key: &str) -> El {
     let key = key.to_owned();
-    row.on_pointer_move_local(move |app: &mut Atrium, at: PointerEvent, tx: &mut Tx| {
+    row.on_pointer_move_local(move |app: &mut Snowkite, at: PointerEvent, tx: &mut Tx| {
         if app.sessions.card.over.as_deref() == Some(&key) {
             tx.live_only();
             return;
@@ -193,14 +188,14 @@ pub fn opens(row: El, key: &str) -> El {
 }
 
 /// The pointer left the row `key`.
-pub fn left(app: &mut Atrium, key: &str, tx: &mut Tx) {
+pub fn left(app: &mut Snowkite, key: &str, tx: &mut Tx) {
     if app.sessions.card.over.take_if(|over| over == key).is_some() {
         leave(app, tx);
     }
 }
 
 /// The arrows came on the row `key`.
-pub fn reached(app: &mut Atrium, key: &str, tx: &mut Tx) {
+pub fn reached(app: &mut Snowkite, key: &str, tx: &mut Tx) {
     app.sessions.card.scrolls = tx.clock() + SCROLLS;
     if app.sessions.card.held() {
         return;
@@ -212,21 +207,21 @@ pub fn reached(app: &mut Atrium, key: &str, tx: &mut Tx) {
 }
 
 /// The keyboard left the list: for the card, or for elsewhere.
-pub fn blurred(app: &mut Atrium, tx: &mut Tx) {
+pub fn blurred(app: &mut Snowkite, tx: &mut Tx) {
     if app.sessions.card.shown.as_ref().is_some_and(|shown| shown.by_keys) {
         leave(app, tx);
     }
 }
 
 /// The list was scrolled.
-pub fn scrolled(app: &mut Atrium, tx: &mut Tx) {
+pub fn scrolled(app: &mut Snowkite, tx: &mut Tx) {
     if app.sessions.card.shown.is_some() && tx.clock() >= app.sessions.card.scrolls {
         leave(app, tx);
     }
 }
 
 /// Tab goes from the row into its card; false when there is none.
-pub fn enter(app: &Atrium, tx: &mut Tx) -> bool {
+pub fn enter(app: &Snowkite, tx: &mut Tx) -> bool {
     let there = app.sessions.card.shown.is_some();
     if there {
         tx.focus_next_in(CARD, true);
@@ -235,14 +230,14 @@ pub fn enter(app: &Atrium, tx: &mut Tx) -> bool {
 }
 
 /// It still has a session to show, beside a list that is in sight.
-fn stands(app: &Atrium, id: &str) -> bool {
+fn stands(app: &Snowkite, id: &str) -> bool {
     let ui = app.state.desk.ui();
     let seen = app.sessions.card.wide.get() && !ui.list_hidden && !ui.settings_open && !ui.sessions_covered();
     let keys = |session: &Session| session.permissions.first().is_some_and(|prompt| prompt.secrets.is_some());
     seen && !is_open(app, id) && session(app, id).is_some_and(|session| !keys(session))
 }
 
-pub fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+pub fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let gone = app.sessions.card.shown().is_some_and(|id| !stands(app, id));
     let mut changed = gone && close(app, tx);
     if let Some((next, _)) = app.sessions.card.next.take_if(|(_, due)| *due <= now) {
@@ -258,7 +253,7 @@ pub fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
 }
 
 /// What is drawn over the window: the card beside its row.
-pub fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let (width, height) = cx.window_size();
     app.sessions.card.wide.set(width > WIDE);
     let shown = app.sessions.card.shown.as_ref().filter(|shown| stands(app, &shown.session))?;
@@ -284,21 +279,21 @@ pub fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         .box_shadow(shadow(2.0, 6.0, c.shade_2))
         .child(card(app, &shown.session, cx));
     let whole = whole
-        .on_hover_change(|app: &mut Atrium, on, tx: &mut Tx| {
+        .on_hover_change(|app: &mut Snowkite, on, tx: &mut Tx| {
             if on {
                 app.sessions.card.next = None;
             } else {
                 leave(app, tx);
             }
         })
-        .on_any_press(|app: &mut Atrium, _: PointerButton, at: PointerEvent, tx: &mut Tx| {
+        .on_any_press(|app: &mut Snowkite, _: PointerButton, at: PointerEvent, tx: &mut Tx| {
             if at.x >= 0.0 && at.y >= 0.0 && at.x < at.w && at.y < at.h {
                 (app.sessions.card.clicked, app.sessions.card.next) = (true, None);
             } else {
                 close(app, tx);
             }
         })
-        .on_focus_within_change(|app: &mut Atrium, within, tx: &mut Tx| {
+        .on_focus_within_change(|app: &mut Snowkite, within, tx: &mut Tx| {
             app.sessions.card.keyboard = within;
             if within {
                 app.sessions.card.next = None;
@@ -306,7 +301,7 @@ pub fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
                 leave(app, tx);
             }
         })
-        .on_escape(|app: &mut Atrium, tx: &mut Tx| {
+        .on_escape(|app: &mut Snowkite, tx: &mut Tx| {
             escape(app, tx);
         })
         .focus_return("list");
@@ -315,7 +310,7 @@ pub fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
 }
 
 /// What the card of the session with this id holds.
-pub fn card(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
+pub fn card(app: &Snowkite, id: &str, _: &mut Cx<Snowkite>) -> El {
     let Some(session) = session(app, id) else { return el() };
     let c = &app.look.theme.colors;
     let who = |name: String| text(name).font(sizes::LABEL).color(c.text_secondary).truncate().mb(sizes::SPACE_4);
@@ -343,7 +338,7 @@ pub fn card(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
 }
 
 /// One line to answer with: Enter sends it. The button says Seen while nothing is typed.
-fn reply(app: &Atrium, session: &Session, unread: bool, c: &Colors) -> El {
+fn reply(app: &Snowkite, session: &Session, unread: bool, c: &Colors) -> El {
     let words = &t().session.list;
     let id = session.id.clone();
     let draft = draft_of(app, &id).unwrap_or_else(|| id.clone());
@@ -359,9 +354,9 @@ fn reply(app: &Atrium, session: &Session, unread: bool, c: &Colors) -> El {
         .no_focus_ring()
         .w_full()
         .return_inserts_newline(false)
-        .on_edit(move |app: &mut Atrium| app.message_box.edit_mut(&edited))
-        .on_input_change(move |app: &mut Atrium, tx: &mut Tx| message_box::keep(app, &kept, tx))
-        .on_submit(move |app: &mut Atrium, tx: &mut Tx| submit(app, &entered, false, tx));
+        .on_edit(move |app: &mut Snowkite| app.message_box.edit_mut(&edited))
+        .on_input_change(move |app: &mut Snowkite, tx: &mut Tx| message_box::keep(app, &kept, tx))
+        .on_submit(move |app: &mut Snowkite, tx: &mut Tx| submit(app, &entered, false, tx));
     let input = col().grow(1.0).min_w(0.0).px(6.0).py(sizes::SPACE_1).child(auto_grow(input, 1, 4).max_h(88.0));
 
     let reads = unread && !typed;
@@ -383,12 +378,12 @@ fn reply(app: &Atrium, session: &Session, unread: bool, c: &Colors) -> El {
         _ => go.fill(c.tint_2).hover_fill(c.tint_3).cursor(Cursor::Pointer),
     };
     let go = headless::Button::new(go).label(if reads { words.mark_read } else { words.send_reply }).disabled(off);
-    let go = go.on_press(move |app: &mut Atrium, tx: &mut Tx| submit(app, &pressed, true, tx)).build().shrink_by(0.0);
+    let go = go.on_press(move |app: &mut Snowkite, tx: &mut Tx| submit(app, &pressed, true, tx)).build().shrink_by(0.0);
     row().w_full().shrink_by(0.0).items_end().gap(6.0).padding(sizes::SPACE_2).border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2).child(input).child(go)
 }
 
 /// Sends what is typed, or, by the button alone (`reads`), marks the session as read. What cannot leave stays, and it is said.
-fn submit(app: &mut Atrium, id: &str, reads: bool, tx: &mut Tx) {
+fn submit(app: &mut Snowkite, id: &str, reads: bool, tx: &mut Tx) {
     let Some(session) = session(app, id) else { return };
     let run = run_of(app, session).map(|run| run.id.clone());
     let Some(draft) = draft_of(app, id) else { return };

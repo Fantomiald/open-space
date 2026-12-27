@@ -1,5 +1,5 @@
-//! `atrium-server machine <command>`: what Settings > Devices does to link another computer, for a
-//! computer with no screen. It talks to the Atrium running here as a page of this computer does
+//! `snowkite-server machine <command>`: what Settings > Devices does to link another computer, for a
+//! computer with no screen. It talks to the Snowkite running here as a page of this computer does
 //! (ws://127.0.0.1:PORT, its Origin, the cookie of OFFICE_DIR/secret), so the server decides and checks everything. The
 //! secret is read and sent, never printed.
 
@@ -78,7 +78,7 @@ struct Desk {
     socket: WebSocketStream<TcpStream>,
     words: &'static Words,
     state: Option<DevicesState>,
-    /// the language chosen in Atrium here, if any
+    /// the language chosen in Snowkite here, if any
     chosen_language: Option<String>,
     /// what the server last said went wrong: the reason, when what was asked never happens
     complaint: Option<String>,

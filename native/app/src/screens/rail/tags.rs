@@ -1,19 +1,19 @@
 //! The tags of a session or of a pipeline's run: shown in its head, edited in place, and the picker that adds them.
 
-use atrium_core::protocol::{ClientMessage, Preferences, SavedTag, TeamRun};
-use atrium_core::rules::js;
-use atrium_core::rules::tags::{MAX_SAVED_TAGS, MAX_TAG, MAX_TAGS, fold_tag, has_tag, is_saved_tag, parse_tags, without_tag};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::protocol::{ClientMessage, Preferences, SavedTag, TeamRun};
+use snowkite_core::rules::js;
+use snowkite_core::rules::tags::{MAX_SAVED_TAGS, MAX_TAG, MAX_TAGS, fold_tag, has_tag, is_saved_tag, parse_tags, without_tag};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::words::t;
 
 use super::{keep, whole};
 use crate::kit::shown::kbd;
 use crate::kit::{Popover, digits, icon_button, ring};
 use crate::theme::{Theme, sizes, tags};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The width of a session's window under which its head shows the first tag, then only how many there are.
 const FEW: f32 = 832.0;
@@ -49,11 +49,11 @@ struct Tagged<'a> {
     run: bool,
 }
 
-fn run_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a TeamRun> {
+fn run_of<'a>(app: &'a Snowkite, id: &str) -> Option<&'a TeamRun> {
     app.state.teams.pipelines().runs.iter().find(|run| run.id == id)
 }
 
-fn tagged<'a>(app: &'a Atrium, id: &str) -> Option<Tagged<'a>> {
+fn tagged<'a>(app: &'a Snowkite, id: &str) -> Option<Tagged<'a>> {
     if let Some(session) = app.state.sessions().iter().find(|session| session.id == id) {
         let suggested = session.suggested_tag.as_deref().filter(|tag| !tag.is_empty());
         return Some(Tagged { tags: session.tags.as_deref().unwrap_or_default(), suggested, run: false });
@@ -62,27 +62,27 @@ fn tagged<'a>(app: &'a Atrium, id: &str) -> Option<Tagged<'a>> {
 }
 
 /// Asks for these tags; false, said to the user, when the server is not there.
-fn change(app: &mut Atrium, id: &str, tags: Vec<String>, tx: &mut Tx) -> bool {
+fn change(app: &mut Snowkite, id: &str, tags: Vec<String>, tx: &mut Tx) -> bool {
     let Some(run) = tagged(app, id).map(|tagged| tagged.run) else { return false };
     let id = id.to_owned();
     let message = if run { ClientMessage::TagTeamRun { run_id: id, tags } } else { ClientMessage::Tags { session_id: id, tags } };
     app.act(tx, |desk| desk.send(&message))
 }
 
-fn remove(app: &mut Atrium, id: &str, tag: &str, tx: &mut Tx) {
+fn remove(app: &mut Snowkite, id: &str, tag: &str, tx: &mut Tx) {
     if let Some(left) = tagged(app, id).map(|tagged| without_tag(tagged.tags, tag)) {
         change(app, id, left, tx);
     }
 }
 
-fn edit(app: &mut Atrium, id: &str, tag: &str, tx: &mut Tx) {
+fn edit(app: &mut Snowkite, id: &str, tag: &str, tx: &mut Tx) {
     app.rail.tags.pile = None;
     app.rail.tags.field = Some((id.to_owned(), tag.to_owned(), TextEdit::new(tag)));
     tx.focus_when_shown(format!("tags-{id}-field"), false);
 }
 
 /// What is typed takes the place of the tag it was: several, with commas, or none.
-fn write(app: &mut Atrium, tx: &mut Tx) {
+fn write(app: &mut Snowkite, tx: &mut Tx) {
     let Some((id, tag, typed)) = &app.rail.tags.field else { return };
     let (id, typed) = (id.clone(), typed.text.clone());
     let Some(tagged) = tagged(app, &id) else { return };
@@ -140,12 +140,12 @@ fn offers(tags: &[String], suggested: Option<&str>, saved: &[SavedTag], query: &
 }
 
 /// The tags the user saved, whose chosen colours win.
-pub fn saved(app: &Atrium) -> &[SavedTag] {
+pub fn saved(app: &Snowkite) -> &[SavedTag] {
     app.state.store.preferences().and_then(|preferences| preferences.saved_tags.as_deref()).unwrap_or_default()
 }
 
 /// Whose picker is open, and what it offers now.
-fn picking(app: &Atrium) -> Option<(String, Tagged<'_>, Vec<Offer>)> {
+fn picking(app: &Snowkite) -> Option<(String, Tagged<'_>, Vec<Offer>)> {
     let id = app.shortcuts.tag.clone()?;
     let tagged = tagged(app, &id)?;
     // opened by the key in this very frame: what was typed the last time is not for it
@@ -154,7 +154,7 @@ fn picking(app: &Atrium) -> Option<(String, Tagged<'_>, Vec<Offer>)> {
     Some((id, tagged, offers))
 }
 
-fn pick(app: &mut Atrium, offer: &Offer, tx: &mut Tx) {
+fn pick(app: &mut Snowkite, offer: &Offer, tx: &mut Tx) {
     let Some((id, tagged, _)) = picking(app) else { return };
     let next = if has_tag(tagged.tags, &offer.name) {
         without_tag(tagged.tags, &offer.name)
@@ -171,7 +171,7 @@ fn pick(app: &mut Atrium, offer: &Offer, tx: &mut Tx) {
 }
 
 /// Keeps a tag of the session among the user's own.
-fn keep_tag(app: &mut Atrium, name: &str, tx: &mut Tx) {
+fn keep_tag(app: &mut Snowkite, name: &str, tx: &mut Tx) {
     let saved = saved(app);
     if saved.len() < MAX_SAVED_TAGS && !is_saved_tag(saved, name) {
         let all = saved.iter().cloned().chain([SavedTag { name: name.to_owned(), hint: String::new(), hue: None }]).collect();
@@ -180,7 +180,7 @@ fn keep_tag(app: &mut Atrium, name: &str, tx: &mut Tx) {
     tx.focus("tag-pick-search", false);
 }
 
-fn typed_key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn typed_key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let query = &app.rail.tags.query;
     if query.preedit().is_some() {
         return false;
@@ -208,7 +208,7 @@ fn typed_key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-pub(super) fn poll(app: &mut Atrium) -> bool {
+pub(super) fn poll(app: &mut Snowkite) -> bool {
     let known = |id: &Option<String>| id.as_ref().is_none_or(|id| tagged(app, id).is_some());
     let (picker, pile) = (known(&app.shortcuts.tag), known(&app.rail.tags.pile));
     if !picker {
@@ -237,14 +237,14 @@ fn dot(hue: usize, theme: &Theme) -> El {
 }
 
 /// A tiny round button in a tag.
-fn tiny(key: String, name: &str, icon: El, ink: Color, size: f32, press: impl Fn(&mut Atrium, &mut Tx) + 'static, theme: &Theme) -> El {
+fn tiny(key: String, name: &str, icon: El, ink: Color, size: f32, press: impl Fn(&mut Snowkite, &mut Tx) + 'static, theme: &Theme) -> El {
     let body = row().key(key).size(size, size).center().radius(sizes::RADIUS_XS).hover_fill(theme.colors.tint_3).cursor(Cursor::Pointer);
     let body = body.child(icons::sized(icon, sizes::ICON_XS).color(ink)).help(name);
     headless::Button::new(ring(body, theme)).label(name).on_press(press).build()
 }
 
 /// A tag of the head: its name opens the field in its place, its cross, there once it is pointed at, takes it off.
-fn chip(app: &Atrium, id: &str, at: usize, tag: &str, hue: usize) -> El {
+fn chip(app: &Snowkite, id: &str, at: usize, tag: &str, hue: usize) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
@@ -256,12 +256,12 @@ fn chip(app: &Atrium, id: &str, at: usize, tag: &str, hue: usize) -> El {
     let name = text(tag.to_owned()).font(small(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_secondary).truncate().shrink().min_w(0.0);
     let name = row().key(key.clone()).gap(5.0).items_center().min_w(0.0).shrink().cursor(Cursor::Pointer).child(dot).child(name).help(words.change_tag);
     let name = headless::Button::new(ring(name, theme)).label(tag.to_owned()).description(words.change_tag);
-    let name = name.on_press(move |app: &mut Atrium, tx: &mut Tx| edit(app, &edits.0, &edits.1, tx)).build();
+    let name = name.on_press(move |app: &mut Snowkite, tx: &mut Tx| edit(app, &edits.0, &edits.1, tx)).build();
     let label = (words.remove_tag)(tag);
     let cross = tiny(format!("{key}-remove"), &label, icons::close(), c.text_secondary, 14.0, move |app, tx| remove(app, &removes.0, &removes.1, tx), theme);
     // without its cross until then, which the keyboard still reaches
     let cross = row().items_center().justify_end().clip_x().w(if lit { 18.0 } else { 0.0 }).opacity(if lit { 0.75 } else { 0.0 }).child(cross);
-    let light = move |app: &mut Atrium, on: bool, _: &mut Tx| {
+    let light = move |app: &mut Snowkite, on: bool, _: &mut Tx| {
         if on {
             app.rail.tags.lit = Some(key.clone());
         } else if app.rail.tags.lit.as_ref() == Some(&key) {
@@ -272,7 +272,7 @@ fn chip(app: &Atrium, id: &str, at: usize, tag: &str, hue: usize) -> El {
     chip.child(name).child(cross).on_hover_change(light.clone()).on_focus_within_change(light)
 }
 
-fn field(app: &Atrium, id: &str, tag: &str, typed: &TextEdit) -> El {
+fn field(app: &Snowkite, id: &str, tag: &str, typed: &TextEdit) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
@@ -280,13 +280,13 @@ fn field(app: &Atrium, id: &str, tag: &str, typed: &TextEdit) -> El {
         .key(format!("tags-{id}-field"))
         .label(words.tag)
         .placeholder(words.tag_placeholder, c.text_muted)
-        .on_edit(|app: &mut Atrium| match &mut app.rail.tags {
+        .on_edit(|app: &mut Snowkite| match &mut app.rail.tags {
             Editing { field: Some((.., typed)), .. } => typed,
             Editing { spare, .. } => spare,
         })
         .on_submit(write)
-        .on_blur(|app: &mut Atrium, _| app.rail.tags.field = None)
-        .on_key(|app: &mut Atrium, event, _| {
+        .on_blur(|app: &mut Snowkite, _| app.rail.tags.field = None)
+        .on_key(|app: &mut Snowkite, event, _| {
             let left = event.key == Key::Escape;
             if left {
                 app.rail.tags.field = None;
@@ -304,15 +304,15 @@ fn field(app: &Atrium, id: &str, tag: &str, typed: &TextEdit) -> El {
 }
 
 /// The tag the automatic tagging proposes, to take or to refuse.
-fn suggestion(app: &Atrium, id: &str, tag: &str) -> El {
+fn suggestion(app: &Snowkite, id: &str, tag: &str) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
     let (keeps, drops, name) = (id.to_owned(), id.to_owned(), tag.to_owned());
-    let take = move |app: &mut Atrium, tx: &mut Tx| {
+    let take = move |app: &mut Snowkite, tx: &mut Tx| {
         change(app, &keeps, vec![name.clone()], tx);
     };
-    let drop = move |app: &mut Atrium, tx: &mut Tx| {
+    let drop = move |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.send(&ClientMessage::DismissSuggestedTag { session_id: drops.clone() }));
     };
     let chip = row().h(sizes::HEIGHT_TAG).pl(6.0).pr(4.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).border(1.0, c.tint_4).help(words.suggested_title);
@@ -323,7 +323,7 @@ fn suggestion(app: &Atrium, id: &str, tag: &str) -> El {
 }
 
 /// How many tags there are, in a head too narrow for them: a click lists them.
-fn pile(app: &Atrium, id: &str, tags: &[String], hues: &[usize], first: bool) -> El {
+fn pile(app: &Snowkite, id: &str, tags: &[String], hues: &[usize], first: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let open = app.rail.tags.pile.as_deref() == Some(id);
@@ -341,13 +341,13 @@ fn pile(app: &Atrium, id: &str, tags: &[String], hues: &[usize], first: bool) ->
     }
     let toggles = id.to_owned();
     let button = headless::Button::new(ring(body, theme)).label(t().session.detail.tag_list).description(tags.join(", "));
-    let button = button.on_press(move |app: &mut Atrium, _: &mut Tx| app.rail.tags.pile = (!open).then(|| toggles.clone())).build();
+    let button = button.on_press(move |app: &mut Snowkite, _: &mut Tx| app.rail.tags.pile = (!open).then(|| toggles.clone())).build();
     row().key(format!("tag-pile-{id}-trigger")).child(button.expanded(open))
 }
 
 /// The tags in the head of a session, or of a pipeline's run, by its id: each edited in place or taken off, the one
 /// suggested, and what adds another. Its picker is [`tag_editor`].
-pub fn session_tags(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn session_tags(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let Some(Tagged { tags, suggested, .. }) = tagged(app, id) else { return el() };
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -389,7 +389,7 @@ pub fn session_tags(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
         }
         let of = id.to_owned();
         let add = headless::Button::new(ring(add, theme).help(format!("{} (T)", words.add_tag))).label(words.add_tag);
-        let add = add.on_press(move |app: &mut Atrium, _: &mut Tx| app.shortcuts.tag = (!open).then(|| of.clone())).build();
+        let add = add.on_press(move |app: &mut Snowkite, _: &mut Tx| app.shortcuts.tag = (!open).then(|| of.clone())).build();
         anchor = anchor.child(add.expanded(open).has_popup(rune::HasPopup::Dialog));
         // once there are tags, it waits for the pointer or the keyboard on the head
         if !open && !tags.is_empty() {
@@ -400,7 +400,7 @@ pub fn session_tags(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The list of the tags of a head too narrow for them.
-pub(super) fn pile_overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn pile_overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let id = app.rail.tags.pile.as_deref()?;
     let Tagged { tags, .. } = tagged(app, id)?;
     let key = format!("tag-pile-{id}");
@@ -420,14 +420,14 @@ pub(super) fn pile_overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         let pencil = icons::sized(icons::pencil(), sizes::ICON_SM).color(c.text_muted).group_opacity(0.0, 1.0);
         let body = body.cursor(Cursor::Pointer).child(row().px(3.0).child(dot(hues[at], theme))).child(name).child(pencil).help(words.change_tag);
         let change = headless::Button::new(ring(body, theme)).label(tag.clone()).description(words.change_tag);
-        let change = change.on_press(move |app: &mut Atrium, tx: &mut Tx| edit(app, &edits.0, &edits.1, tx)).build().role("menuitem");
+        let change = change.on_press(move |app: &mut Snowkite, tx: &mut Tx| edit(app, &edits.0, &edits.1, tx)).build().role("menuitem");
         let drop = icon_button(format!("tag-pile-{at}-remove"), (words.remove_tag)(tag), icons::close()).small();
-        let drop = drop.on_press(move |app: &mut Atrium, tx: &mut Tx| remove(app, &removes.0, &removes.1, tx)).build(theme);
+        let drop = drop.on_press(move |app: &mut Snowkite, tx: &mut Tx| remove(app, &removes.0, &removes.1, tx)).build(theme);
         row().w_full().gap(2.0).items_center().child(change).child(drop)
     };
     let list = col().w(192.0).children(tags.iter().enumerate().map(|(at, tag)| line(at, tag)));
     let mut layer = vec![];
-    Popover::new(&key, words.tag_list, el(), true).on_close(|app: &mut Atrium, _| app.rail.tags.pile = None).content(|| list).build(theme, &mut layer);
+    Popover::new(&key, words.tag_list, el(), true).on_close(|app: &mut Snowkite, _| app.rail.tags.pile = None).content(|| list).build(theme, &mut layer);
     Some(whole(layer))
 }
 
@@ -448,7 +448,7 @@ impl Line<'_> {
         let c = &theme.colors;
         let words = &t().session.detail;
         let Self { offer, index, active, ticked, digit, full } = self;
-        let point = move |app: &mut Atrium, _| app.rail.tags.active = index;
+        let point = move |app: &mut Snowkite, _| app.rail.tags.active = index;
         let create = offer.kind == Kind::Create;
         let key = if create { "tag-pick-create".to_owned() } else { format!("tag-pick-{}-{}", offer.kind.as_str(), offer.name) };
         let mut body = row().key(key).h(sizes::HEIGHT).w_full().min_w(0.0).shrink().px(8.0).gap(8.0).items_center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer);
@@ -466,7 +466,7 @@ impl Line<'_> {
             body = body.child(kbd("↵", false, theme));
         }
         let picked = offer.clone();
-        let mut line = body.on_pointer_move(point).on_press(move |app: &mut Atrium, tx: &mut Tx| pick(app, &picked, tx)).label(said);
+        let mut line = body.on_pointer_move(point).on_press(move |app: &mut Snowkite, tx: &mut Tx| pick(app, &picked, tx)).label(said);
         line = if create { line.role("menuitem") } else { line.role("menuitemcheckbox").checked(ticked) };
         line = ring(line, theme);
         if offer.kind != Kind::Session {
@@ -482,7 +482,7 @@ impl Line<'_> {
         let star = if full { star } else { star.hover_fill(c.tint_3).cursor(Cursor::Pointer) };
         let star = headless::Button::new(ring(star, theme)).label(words.keep_in_tags).aria_disabled(full);
         let star = star
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 if !full {
                     keep_tag(app, &name, tx)
                 }
@@ -496,7 +496,7 @@ impl Line<'_> {
 
 /// The picker that adds and removes the tags of a session, under its head's button: `Shortcuts` says whose is open.
 /// Nothing where that head is not drawn.
-pub fn tag_editor(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn tag_editor(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let key = format!("tag-pick-{id}");
     let Some((_, tagged, offers)) = picking(app).filter(|(of, ..)| of == id && cx.layout_size(&format!("{key}-trigger")).is_some()) else { return el() };
     let theme = &app.look.theme;
@@ -512,8 +512,8 @@ pub fn tag_editor(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
         .key("tag-pick-search")
         .label(words.tag_search)
         .placeholder(words.tag_search, c.text_faint)
-        .on_edit(|app: &mut Atrium| &mut app.rail.tags.query)
-        .on_change(|app: &mut Atrium, _| app.rail.tags.active = 0)
+        .on_edit(|app: &mut Snowkite| &mut app.rail.tags.query)
+        .on_change(|app: &mut Snowkite, _| app.rail.tags.active = 0)
         .on_key(typed_key)
         .build()
         .max_len(MAX_TAG)
@@ -546,7 +546,7 @@ pub fn tag_editor(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
 
     let manage = row().key("tag-pick-manage").h(sizes::HEIGHT).px(8.0).items_center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer);
     let manage = headless::Button::new(ring(manage.child(text(words.manage_tags).font(sizes::SMALL).color(c.text_muted)), theme)).label(words.manage_tags);
-    let manage = manage.on_press(|app: &mut Atrium, tx: &mut Tx| {
+    let manage = manage.on_press(|app: &mut Snowkite, tx: &mut Tx| {
         app.shortcuts.tag = None;
         app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Tags), Some("savedTags")));
     });
@@ -554,7 +554,7 @@ pub fn tag_editor(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
 
     let body = col().w(278.0).child(head).child(edge()).child(list).child(edge()).child(foot);
     let mut layer = vec![];
-    let picker = Popover::new(&key, words.add_tag, el(), true).from_left().padding(5.0).on_close(|app: &mut Atrium, _| app.shortcuts.tag = None);
+    let picker = Popover::new(&key, words.add_tag, el(), true).from_left().padding(5.0).on_close(|app: &mut Snowkite, _| app.shortcuts.tag = None);
     picker.content(|| body).build(theme, &mut layer);
     whole(layer)
 }

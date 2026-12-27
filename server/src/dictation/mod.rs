@@ -1,5 +1,5 @@
 //! What is dictated, heard on this computer: a model installed at the user's click (model.rs), and a process of its own
-//! that hears with it (atrium-dictation, server/dictation, sherpa-onnx inside), started when the microphone is opened and
+//! that hears with it (snowkite-dictation, server/dictation, sherpa-onnx inside), started when the microphone is opened and
 //! stopped once nobody talks.
 
 pub mod model;
@@ -61,9 +61,9 @@ pub fn host_environment(source: &Environment, model: &Path) -> Vec<(String, Stri
 /// The dictation of this computer: its model under `data`, heard by the program that lies beside this one.
 pub fn of_this_computer(data: &Path, env: &Environment, home: &str, log: Box<dyn Fn(&str)>) -> Rc<Dictation> {
     let store = Rc::new(model::ModelStore::new(data.join("dictation").join("parakeet-ultra"), env));
-    let name = format!("atrium-dictation{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("snowkite-dictation{}", std::env::consts::EXE_SUFFIX);
     // never the name alone, which would be looked for in the PATH
-    let program = std::env::current_exe().unwrap_or_else(|_| data.join("atrium-server")).with_file_name(name);
+    let program = std::env::current_exe().unwrap_or_else(|_| data.join("snowkite-server")).with_file_name(name);
     let host: Rc<dyn Host> = Rc::new(ProgramHost::new(program, PathBuf::from(home), host_environment(env, &store.folder)));
     Dictation::new(store, host, log, IDLE)
 }

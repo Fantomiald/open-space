@@ -7,23 +7,23 @@
 use std::collections::{BTreeMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{Agent, ClientMessage, PermissionMode, SessionExtras, SessionOptions, Team, TeamInput};
-use atrium_core::rules::js;
-use atrium_core::rules::teams::MAX_MEMBERS;
-use atrium_core::rules::worktrees::is_inside;
-use atrium_core::state::teams::agents::free_agent_name;
-use atrium_core::state::teams::edit::new_team_input;
-use atrium_core::state::teams::writer::Step;
-use atrium_core::state::teams::{self, NotSaved};
-use atrium_core::state::{Change, Effects, desk};
-use atrium_core::words::t;
 use rune::{Cx, El, TextEdit, Tx};
+use snowkite_core::protocol::{Agent, ClientMessage, PermissionMode, SessionExtras, SessionOptions, Team, TeamInput};
+use snowkite_core::rules::js;
+use snowkite_core::rules::teams::MAX_MEMBERS;
+use snowkite_core::rules::worktrees::is_inside;
+use snowkite_core::state::teams::agents::free_agent_name;
+use snowkite_core::state::teams::edit::new_team_input;
+use snowkite_core::state::teams::writer::Step;
+use snowkite_core::state::teams::{self, NotSaved};
+use snowkite_core::state::{Change, Effects, desk};
+use snowkite_core::words::t;
 
 use crate::kit::autosave::{Autosave, Saving};
 use crate::kit::undo::Undo;
 use crate::screens::pipelines::graph;
 use crate::screens::shared::marks::can;
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 mod detail;
 mod list;
@@ -153,45 +153,45 @@ fn clock() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_millis() as f64)
 }
 
-fn pipelines(app: &Atrium) -> &[Team] {
+fn pipelines(app: &Snowkite) -> &[Team] {
     &app.state.teams.pipelines().teams
 }
 
-fn allowed(app: &Atrium, kind: &str) -> bool {
+fn allowed(app: &Snowkite, kind: &str) -> bool {
     can(&app.state.store, kind, None)
 }
 
 /// The folder a pipeline works in when none is chosen (`defaultFolder`, shared/folders.ts).
-fn default_folder(app: &Atrium) -> String {
+fn default_folder(app: &Snowkite) -> String {
     let roots = &app.state.store.home(None).roots;
     let chosen = app.state.store.preferences().and_then(|preferences| preferences.default_folder.clone()).unwrap_or_default();
     if !chosen.is_empty() && roots.iter().any(|root| is_inside(&chosen, root)) { chosen } else { roots.first().cloned().unwrap_or_default() }
 }
 
-fn default_model(app: &Atrium) -> String {
+fn default_model(app: &Snowkite) -> String {
     app.state.store.preferences().and_then(|preferences| preferences.model.clone()).unwrap_or_default()
 }
 
-fn default_mode(app: &Atrium) -> PermissionMode {
+fn default_mode(app: &Snowkite) -> PermissionMode {
     app.state.store.preferences().and_then(|preferences| preferences.permission_mode.clone()).unwrap_or(PermissionMode::Auto)
 }
 
-fn blank(app: &Atrium) -> TeamInput {
+fn blank(app: &Snowkite) -> TeamInput {
     new_team_input(&default_folder(app), &default_model(app), default_mode(app))
 }
 
 /// The pipeline shown: the one picked, or the first one.
-fn current(app: &Atrium) -> Option<String> {
+fn current(app: &Snowkite) -> Option<String> {
     app.pipelines.shown.clone().or_else(|| pipelines(app).first().map(|team| team.id.clone()))
 }
 
-fn detail(app: &mut Atrium) -> Option<&mut Detail> {
+fn detail(app: &mut Snowkite) -> Option<&mut Detail> {
     let id = current(app)?;
     app.pipelines.details.get_mut(&id)
 }
 
 /// The pipeline shown has its draft.
-fn ensure(app: &mut Atrium) {
+fn ensure(app: &mut Snowkite) {
     let Some(id) = current(app).filter(|id| app.pipelines.open && !app.pipelines.details.contains_key(id)) else { return };
     let input = if id == NEW { Some(blank(app)) } else { pipelines(app).iter().find(|team| team.id == id).map(|team| team.input.clone()) };
     if let Some(input) = input {
@@ -201,7 +201,7 @@ fn ensure(app: &mut Atrium) {
 }
 
 /// Gives a draft to the server: what became of it, and what is left to tell the places.
-fn save(app: &mut Atrium, id: &str, read_at: u32, draft: &TeamInput) -> (Saving, Effects) {
+fn save(app: &mut Snowkite, id: &str, read_at: u32, draft: &TeamInput) -> (Saving, Effects) {
     let id = (id != NEW).then_some(id);
     let (saved, effects) = app.state.edit(|state, effects| state.teams.save_team(&state.store, id, read_at, draft, effects));
     let words = &t().teams;
@@ -215,7 +215,7 @@ fn save(app: &mut Atrium, id: &str, read_at: u32, draft: &TeamInput) -> (Saving,
 }
 
 /// Runs the saving of a pipeline's draft: at once, or only when its time has come.
-fn autosave(app: &mut Atrium, id: &str, now: bool, tx: &mut Tx) -> bool {
+fn autosave(app: &mut Snowkite, id: &str, now: bool, tx: &mut Tx) -> bool {
     let Some(mut detail) = app.pipelines.details.remove(id) else { return false };
     let (read_at, mut told, mut sent) = (detail.read_at, Effects::default(), None);
     let give = |draft: &TeamInput| {
@@ -236,7 +236,7 @@ fn autosave(app: &mut Atrium, id: &str, now: bool, tx: &mut Tx) -> bool {
 }
 
 /// Another pipeline is shown, or none: what was changed is saved, and what cannot be is kept.
-fn leave(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn leave(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let saved = if id == NEW { app.pipelines.details.get(NEW).is_none_or(|detail| detail.draft == blank(app)) } else { autosave(app, id, true, tx) };
     let Some(detail) = app.pipelines.details.get_mut(id) else { return };
     (detail.launching, detail.removing, detail.mode_open) = (false, false, false);
@@ -245,7 +245,7 @@ fn leave(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
-fn pick(app: &mut Atrium, id: Option<&str>, tx: &mut Tx) {
+fn pick(app: &mut Snowkite, id: Option<&str>, tx: &mut Tx) {
     let before = current(app);
     app.pipelines.shown = id.map(str::to_owned);
     app.pipelines.agents = false;
@@ -256,7 +256,7 @@ fn pick(app: &mut Atrium, id: Option<&str>, tx: &mut Tx) {
 }
 
 /// The pipelines, or the agents of the library.
-fn switch_to(app: &mut Atrium, agents: bool) {
+fn switch_to(app: &mut Snowkite, agents: bool) {
     app.pipelines.agents = agents;
     if agents && app.pipelines.agent.is_none() {
         app.pipelines.agent = app.state.teams.agents().first().map(|each| each.agent.id.clone());
@@ -264,7 +264,7 @@ fn switch_to(app: &mut Atrium, agents: bool) {
 }
 
 /// Makes an agent of one's own and shows it.
-fn add_agent(app: &mut Atrium, tx: &mut Tx) {
+fn add_agent(app: &mut Snowkite, tx: &mut Tx) {
     let name = free_agent_name(app.state.teams.agents().iter().map(|each| each.agent.name.as_str()), t().teams.agents.new_name);
     let agent = Agent { id: js::random_id(16), name, ..Agent::default() };
     let id = agent.id.clone();
@@ -274,11 +274,11 @@ fn add_agent(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Shows an agent of the library, or their list alone where there is room for one thing at a time.
-pub fn show_agent(app: &mut Atrium, id: Option<String>) {
+pub fn show_agent(app: &mut Snowkite, id: Option<String>) {
     (app.pipelines.agents, app.pipelines.agent) = (true, id);
 }
 
-fn ask(app: &mut Atrium, id: &str, what: Asked, tx: &mut Tx) {
+fn ask(app: &mut Snowkite, id: &str, what: Asked, tx: &mut Tx) {
     pick(app, Some(id), tx);
     match what {
         Asked::Launch => open_launch(app, true, tx),
@@ -290,7 +290,7 @@ fn ask(app: &mut Atrium, id: &str, what: Asked, tx: &mut Tx) {
     }
 }
 
-fn open_launch(app: &mut Atrium, open: bool, tx: &mut Tx) {
+fn open_launch(app: &mut Snowkite, open: bool, tx: &mut Tx) {
     if let Some(detail) = detail(app) {
         detail.launching = open;
         if open {
@@ -299,7 +299,7 @@ fn open_launch(app: &mut Atrium, open: bool, tx: &mut Tx) {
     }
 }
 
-fn launch(app: &mut Atrium, tx: &mut Tx) {
+fn launch(app: &mut Snowkite, tx: &mut Tx) {
     let Some(id) = current(app).filter(|id| id != NEW) else { return };
     // the steps just changed are those that start
     autosave(app, &id, true, tx);
@@ -319,7 +319,7 @@ fn launch(app: &mut Atrium, tx: &mut Tx) {
     app.apply(effects, tx);
 }
 
-fn duplicate(app: &mut Atrium, input: &TeamInput, tx: &mut Tx) {
+fn duplicate(app: &mut Snowkite, input: &TeamInput, tx: &mut Tx) {
     let copy = TeamInput { name: js::slice(&(t().teams.pipes.copy_name)(&input.name), 0, MAX_NAME), ..input.clone() };
     let (saving, effects) = save(app, NEW, 0, &copy);
     app.apply(effects, tx);
@@ -328,7 +328,7 @@ fn duplicate(app: &mut Atrium, input: &TeamInput, tx: &mut Tx) {
     }
 }
 
-fn create(app: &mut Atrium, tx: &mut Tx) {
+fn create(app: &mut Snowkite, tx: &mut Tx) {
     let Some(draft) = app.pipelines.details.get(NEW).filter(|detail| !detail.created).map(|detail| detail.draft.clone()) else { return };
     let (saving, effects) = save(app, NEW, 0, &draft);
     if let Some(detail) = app.pipelines.details.get_mut(NEW) {
@@ -342,13 +342,13 @@ fn create(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Gives up the pipeline being made.
-fn cancel(app: &mut Atrium, tx: &mut Tx) {
+fn cancel(app: &mut Snowkite, tx: &mut Tx) {
     app.pipelines.details.remove(NEW);
     pick(app, None, tx);
 }
 
 /// Asks Claude to set up what is described.
-fn describe(app: &mut Atrium, tx: &mut Tx) {
+fn describe(app: &mut Snowkite, tx: &mut Tx) {
     let (fallback, model, mode) = (default_folder(app), default_model(app), default_mode(app));
     let Some(detail) = detail(app) else { return };
     let (id, text) = (detail.id.clone(), js::trim(&detail.describe.text).to_owned());
@@ -370,18 +370,18 @@ fn describe(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Shows a session in place of the page.
-fn follow(app: &mut Atrium, session: &str, tx: &mut Tx) {
+fn follow(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_teams(false, None));
     app.show(session, tx);
 }
 
 /// The draft of the pipeline `id`, "" for the one being made.
-pub fn draft<'a>(app: &'a Atrium, id: &str) -> Option<&'a TeamInput> {
+pub fn draft<'a>(app: &'a Snowkite, id: &str) -> Option<&'a TeamInput> {
     app.pipelines.details.get(id).map(|detail| &detail.draft)
 }
 
 /// Changes a draft: it is saved by itself. `field`: the one it was typed in, none for a click.
-pub fn change(app: &mut Atrium, id: &str, next: TeamInput, field: Option<&str>, tx: &mut Tx) {
+pub fn change(app: &mut Snowkite, id: &str, next: TeamInput, field: Option<&str>, tx: &mut Tx) {
     let Some(detail) = app.pipelines.details.get_mut(id) else { return };
     if next.members.len() > MAX_MEMBERS.max(detail.draft.members.len()) {
         detail.problem = Some(t().teams.errors.too_many.to_owned());
@@ -399,7 +399,7 @@ fn on_the_canvas(id: &str) -> &str {
 }
 
 /// The canvas and the settings show one pipeline: what changed here is told there.
-fn on_canvas(app: &mut Atrium, id: &str, field: Option<&str>, tx: &mut Tx) {
+fn on_canvas(app: &mut Snowkite, id: &str, field: Option<&str>, tx: &mut Tx) {
     let Some(next) = app.pipelines.details.get(id).map(|detail| detail.draft.clone()) else { return };
     if graph::draft(app, on_the_canvas(id)).is_some_and(|there| *there != next) {
         graph::change(app, on_the_canvas(id), next, field, tx);
@@ -407,7 +407,7 @@ fn on_canvas(app: &mut Atrium, id: &str, field: Option<&str>, tx: &mut Tx) {
 }
 
 /// And it tells what was changed on it.
-pub(super) fn from_canvas(app: &mut Atrium, canvas: &str, next: &TeamInput, field: Option<&str>, tx: &mut Tx) {
+pub(super) fn from_canvas(app: &mut Snowkite, canvas: &str, next: &TeamInput, field: Option<&str>, tx: &mut Tx) {
     let id = if canvas == graph::NEW { NEW } else { canvas };
     let Some(detail) = app.pipelines.details.get_mut(id).filter(|detail| detail.draft != *next) else { return };
     detail.history.change(&mut detail.draft, next.clone(), field, tx.clock());
@@ -416,7 +416,7 @@ pub(super) fn from_canvas(app: &mut Atrium, canvas: &str, next: &TeamInput, fiel
 }
 
 /// The canvas gave this draft to the server: the settings, which hold the same, have nothing left to send.
-pub(super) fn sent_by_canvas(app: &mut Atrium, id: &str, sent: &TeamInput, tx: &mut Tx) {
+pub(super) fn sent_by_canvas(app: &mut Snowkite, id: &str, sent: &TeamInput, tx: &mut Tx) {
     if let Some(detail) = app.pipelines.details.get_mut(id).filter(|detail| detail.draft == *sent) {
         // already given: nothing goes, and the note says it is saved
         let _ = detail.autosave.flush(&detail.draft, tx, |_| Saving::Sent);
@@ -424,19 +424,19 @@ pub(super) fn sent_by_canvas(app: &mut Atrium, id: &str, sent: &TeamInput, tx: &
 }
 
 /// Whether there is something to undo, and to redo.
-pub fn history(app: &Atrium, id: &str) -> (bool, bool) {
+pub fn history(app: &Snowkite, id: &str) -> (bool, bool) {
     app.pipelines.details.get(id).map_or((false, false), |detail| (detail.history.can_undo(), detail.history.can_redo()))
 }
 
-pub fn undo(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub fn undo(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     step(app, id, Undo::undo, tx);
 }
 
-pub fn redo(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub fn redo(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     step(app, id, Undo::redo, tx);
 }
 
-fn step(app: &mut Atrium, id: &str, by: fn(&mut Undo<TeamInput>, &mut TeamInput) -> bool, tx: &mut Tx) {
+fn step(app: &mut Snowkite, id: &str, by: fn(&mut Undo<TeamInput>, &mut TeamInput) -> bool, tx: &mut Tx) {
     let Some(detail) = app.pipelines.details.get_mut(id) else { return };
     if by(&mut detail.history, &mut detail.draft) {
         detail.write();
@@ -446,7 +446,7 @@ fn step(app: &mut Atrium, id: &str, by: fn(&mut Undo<TeamInput>, &mut TeamInput)
 }
 
 /// The page opened, closed, or was asked for a launch.
-fn moved(app: &mut Atrium, tx: &mut Tx) {
+fn moved(app: &mut Snowkite, tx: &mut Tx) {
     let ui = app.state.desk.ui();
     let (open, team, asked) = (ui.teams_open, ui.team_id.clone(), ui.team_ask.clone());
     if open && !app.pipelines.open {
@@ -469,7 +469,7 @@ fn moved(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The server said what the pipelines are, or why it refused one.
-fn told(app: &mut Atrium, tx: &mut Tx) {
+fn told(app: &mut Snowkite, tx: &mut Tx) {
     let state = app.state.teams.pipelines();
     let ids: HashSet<String> = state.teams.iter().map(|team| team.id.clone()).collect();
     let refused = app.state.teams.team_error().is_some();
@@ -509,7 +509,7 @@ fn told(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Saved elsewhere: what is there takes the place of the draft, which an undo gives back.
-fn read_again(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn read_again(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(input) = pipelines(app).iter().find(|team| team.id == id).map(|team| team.input.clone()) else { return };
     let read_at = app.state.teams.revision(id);
     let Some(detail) = app.pipelines.details.get_mut(id) else { return };
@@ -521,15 +521,15 @@ fn read_again(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 impl Place for PipelinesPage {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         list::page(app, cx)
     }
 
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         detail::question(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Pages) => moved(app, tx),
             Change::Teams(teams::Change::Pipelines) => told(app, tx),
@@ -538,7 +538,7 @@ impl Place for PipelinesPage {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         if tx.window_key().unwrap_or(MAIN) != MAIN {
             return false;
         }

@@ -2,7 +2,7 @@
 //
 //   node scripts/native.ts check|lint|test
 //
-// ATRIUM_NATIVE=skip leaves native/ out. Without Rust it says so in one line and lets the other checks go on, but fails
+// SNOWKITE_NATIVE=skip leaves native/ out. Without Rust it says so in one line and lets the other checks go on, but fails
 // under CI, where nothing may pass unchecked.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -35,7 +35,7 @@ function run(step: string): number {
     console.error(`node scripts/native.ts ${Object.keys(STEPS).join('|')}`);
     return 2;
   }
-  if (process.env.ATRIUM_NATIVE === 'skip') return 0;
+  if (process.env.SNOWKITE_NATIVE === 'skip') return 0;
   for (const args of STEPS[step]) {
     // CARGO: the variable cargo itself sets, to name another one than the first of the PATH
     const cargo = process.env.CARGO || 'cargo';

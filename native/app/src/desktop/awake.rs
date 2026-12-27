@@ -33,7 +33,7 @@ pub fn system() -> Option<Box<dyn Any>> {
     match rune::KeepAwakeGuard::system("A session is working") {
         Ok(held) => Some(Box::new(held)),
         Err(why) => {
-            eprintln!("Atrium cannot keep the computer awake: {why}");
+            eprintln!("Snowkite cannot keep the computer awake: {why}");
             None
         }
     }

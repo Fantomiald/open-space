@@ -11,7 +11,7 @@ const NO_NETWORK = 'globalThis.fetch = () => { throw new Error("no network here"
 
 /** Runs the script for `system` with `target` as cargo's folder, and `fetch` replaced by `network`. */
 function run(t: import('node:test').TestContext, system: string, network = NO_NETWORK, before?: (target: string) => void) {
-  const target = mkdtempSync(path.join(os.tmpdir(), 'atrium-speech-test-'));
+  const target = mkdtempSync(path.join(os.tmpdir(), 'snowkite-speech-test-'));
   t.after(() => rmSync(target, { recursive: true, force: true }));
   before?.(target);
   const result = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(network)}`, SCRIPT, system], {

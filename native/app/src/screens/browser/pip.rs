@@ -1,20 +1,20 @@
 //! A session's browser, or its simulator, floating over the windows, picture in picture: carried by its title bar, resized by its edges and
 //! corners (the page keeps its proportions), folded to its title bar. The names above it switch to another browser, of
-//! any session with one running. `src/command/BrowserPip.tsx`; where it sits is `atrium_core::state::layout::pip`.
+//! any session with one running. `src/command/BrowserPip.tsx`; where it sits is `snowkite_core::state::layout::pip`.
 
 use std::cell::Cell;
 
-use atrium_core::Part;
-use atrium_core::protocol::{BrowserFormat, SimulatorOrientation};
-use atrium_core::rules::simulator::SIMULATOR_LANE;
-use atrium_core::state::desk::{PanelView, PipTarget};
-use atrium_core::state::layout::out::OutTarget;
-use atrium_core::state::layout::pip::{PIP_HEAD, Surface, fit_pip, place_pip, resize_pip, shows_page};
-use atrium_core::state::layout::windows::Edge;
-use atrium_core::state::layout::{DRAG_THRESHOLD, Rect};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, Drag, El, Phase, Tx, col, el, row, text};
 use serde_json::json;
+use snowkite_core::Part;
+use snowkite_core::protocol::{BrowserFormat, SimulatorOrientation};
+use snowkite_core::rules::simulator::SIMULATOR_LANE;
+use snowkite_core::state::desk::{PanelView, PipTarget};
+use snowkite_core::state::layout::out::OutTarget;
+use snowkite_core::state::layout::pip::{PIP_HEAD, Surface, fit_pip, place_pip, resize_pip, shows_page};
+use snowkite_core::state::layout::windows::Edge;
+use snowkite_core::state::layout::{DRAG_THRESHOLD, Rect};
+use snowkite_core::words::t;
 
 use super::pane::{Lane, format_switch, lane_button, lanes, shown_format};
 use super::screen::{Seat, Spot, browser_of, name_of, screen, session_of};
@@ -23,7 +23,7 @@ use crate::kit::icon_button;
 use crate::screens::simulator::view as simulator;
 use crate::screens::window::out;
 use crate::theme::sizes;
-use crate::{Atrium, MAIN};
+use crate::{MAIN, Snowkite};
 
 /// Under the page's name for it.
 const PLACEMENT: &str = "pip-placement";
@@ -52,14 +52,14 @@ pub(super) struct Pip {
 }
 
 /// Whether a session's window shows its browser, with the keyboard or not.
-fn shows_browser(app: &Atrium, session: &str) -> bool {
+fn shows_browser(app: &Snowkite, session: &str) -> bool {
     // shown alone (`--part picture`), it is the only thing there
     let alone = app.part == Some(Part::Picture) && app.state.opened() == Some(session);
     alone || (app.state.desk.shown().iter().any(|shown| shown == session) && app.state.desk.ui().panel(session) == PanelView::Browser)
 }
 
 /// The browser that floats, not the one its session's window shows already, or the simulator.
-fn floating(app: &Atrium) -> Option<&PipTarget> {
+fn floating(app: &Snowkite) -> Option<&PipTarget> {
     let pip = app.state.desk.ui().pip.as_ref()?;
     (session_of(app, &pip.session_id).is_some() && (is_simulator(pip) || !shows_browser(app, &pip.session_id))).then_some(pip)
 }
@@ -69,7 +69,7 @@ fn is_simulator(pip: &PipTarget) -> bool {
 }
 
 /// The proportions of what floats: a phone turned is as wide as a computer's page.
-fn format_of(app: &Atrium, pip: &PipTarget) -> BrowserFormat {
+fn format_of(app: &Snowkite, pip: &PipTarget) -> BrowserFormat {
     if is_simulator(pip) {
         let turned = app.state.simulators.all().get(&pip.session_id).is_some_and(|simulator| simulator.orientation == SimulatorOrientation::LandscapeLeft);
         return if turned { BrowserFormat::Desktop } else { BrowserFormat::Mobile };
@@ -77,7 +77,7 @@ fn format_of(app: &Atrium, pip: &PipTarget) -> BrowserFormat {
     browser_of(app, &pip.session_id, pip.lane).map_or(BrowserFormat::Desktop, shown_format)
 }
 
-fn placement(app: &Atrium) -> Placement {
+fn placement(app: &Snowkite) -> Placement {
     let kept = || {
         let kept = app.state.desk.kept(PLACEMENT)?;
         Some(Placement { rect: serde_json::from_value(kept["box"].clone()).ok(), folded: kept["folded"] == true })
@@ -85,19 +85,19 @@ fn placement(app: &Atrium) -> Placement {
     app.browser.pip.moving.clone().or_else(kept).unwrap_or_default()
 }
 
-fn keep(app: &mut Atrium, placement: &Placement, tx: &mut Tx) {
+fn keep(app: &mut Snowkite, placement: &Placement, tx: &mut Tx) {
     app.browser.pip.moving = None;
     let value = json!({ "box": placement.rect, "folded": placement.folded });
     app.act(tx, |desk| desk.keep(PLACEMENT, value));
 }
 
-fn surface(app: &Atrium) -> Surface {
+fn surface(app: &Snowkite) -> Surface {
     let (width, height) = app.browser.pip.window.get();
     Surface { width, height, top: None }
 }
 
 /// Its box, whole within the window whatever became of it.
-fn rect(app: &Atrium, placement: &Placement, format: &BrowserFormat) -> Rect {
+fn rect(app: &Snowkite, placement: &Placement, format: &BrowserFormat) -> Rect {
     let surface = surface(app);
     match placement.rect {
         Some(rect) => place_pip(resize_pip(rect, Edge::Se, 0.0, 0.0, format, surface), surface),
@@ -107,7 +107,7 @@ fn rect(app: &Atrium, placement: &Placement, format: &BrowserFormat) -> Rect {
 
 /// After a change: a page of another format changes its box, and the
 /// browser of a view just left floats on.
-pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn follow(app: &mut Snowkite, tx: &mut Tx) {
     let focused = app.state.desk.focused().map(str::to_owned);
     let shown = focused.filter(|id| shows_browser(app, id));
     let left = std::mem::replace(&mut app.browser.pip.left, shown);
@@ -134,7 +134,7 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Leaving a session's browser view (for its conversation, another view or another session), its browser floats on.
-fn float_on(app: &mut Atrium, left: &str, tx: &mut Tx) {
+fn float_on(app: &mut Snowkite, left: &str, tx: &mut Tx) {
     let floats = app.state.store.preferences().and_then(|preferences| preferences.auto_pip).unwrap_or(true);
     let already = app.state.desk.ui().pip.as_ref().is_some_and(|pip| pip.session_id == left);
     if !floats || already || app.state.desk.pip_dismissed(left) || shows_browser(app, left) || session_of(app, left).is_none() {
@@ -147,14 +147,14 @@ fn float_on(app: &mut Atrium, left: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_pip(left, if lanes.contains(&chosen) { chosen } else { first }));
 }
 
-fn fold(app: &mut Atrium, tx: &mut Tx) {
+fn fold(app: &mut Snowkite, tx: &mut Tx) {
     let mut placement = placement(app);
     placement.folded = !placement.folded;
     keep(app, &placement, tx);
 }
 
 /// Its title bar, or one of its edges, under the pointer.
-fn pull(app: &mut Atrium, edge: Option<Edge>, drag: &mut Drag, tx: &mut Tx) {
+fn pull(app: &mut Snowkite, edge: Option<Edge>, drag: &mut Drag, tx: &mut Tx) {
     let Some(format) = floating(app).map(|pip| format_of(app, pip)) else { return };
     match drag.phase {
         Phase::Down => app.browser.pip.from = Some((rect(app, &placement(app), &format), false)),
@@ -198,7 +198,7 @@ fn handles(width: f32, height: f32) -> Vec<El> {
         ("sw", Edge::Sw, Cursor::ResizeNesw, [-3.0, height - 11.0, 14.0, 14.0]),
     ];
     let handle = |(name, edge, cursor, [x, y, w, h]): (&str, Edge, Cursor, [f32; 4])| {
-        let pulled = move |app: &mut Atrium, drag: &mut Drag, tx: &mut Tx| pull(app, Some(edge), drag, tx);
+        let pulled = move |app: &mut Snowkite, drag: &mut Drag, tx: &mut Tx| pull(app, Some(edge), drag, tx);
         el().key(format!("pip-{name}")).absolute(x, y).size(w, h).cursor(cursor).on_drag(pulled).a11y_hidden()
     };
     edges.into_iter().map(handle).collect()
@@ -209,7 +209,7 @@ fn name_key(session: &str, lane: u64) -> String {
 }
 
 /// The names of the browsers there are to show, a session's after a line but for the first.
-fn names(app: &Atrium, pip: &PipTarget) -> El {
+fn names(app: &Snowkite, pip: &PipTarget) -> El {
     let c = &app.look.theme.colors;
     let mut names = row().key("pip-lanes").role("tablist").label(t().session.browser.pip_lanes).grow(1.0).min_w(0.0).gap(4.0).items_center().scroll_x();
     // those with a browser or a simulator running and the one shown, in the order of the sessions: the names stay in place
@@ -226,7 +226,7 @@ fn names(app: &Atrium, pip: &PipTarget) -> El {
             let shown = session.id == pip.session_id && lane.lane == pip.lane;
             let button = lane_button(app, name_key(&session.id, lane.lane), &lane, shown, move |app, tx| app.act(tx, |desk| desk.open_pip(&id, picked)));
             // a name is pressed, or carries the window once the pointer has gone a little way
-            names = names.child(button.on_drag(|app: &mut Atrium, drag: &mut Drag, tx: &mut Tx| pull(app, None, drag, tx)));
+            names = names.child(button.on_drag(|app: &mut Snowkite, drag: &mut Drag, tx: &mut Tx| pull(app, None, drag, tx)));
         }
     }
     names
@@ -236,7 +236,7 @@ fn title_bar() -> El {
     row().w_full().h(PIP_HEAD as f32).px(4.0).gap(4.0).items_center()
 }
 
-pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     if cx.window_key().is_some_and(|key| key != MAIN) {
         return None;
     }
@@ -256,7 +256,7 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let head = title_bar()
         .key("pip-head")
         .cursor(if app.browser.pip.moving.is_some() { Cursor::Grabbing } else { Cursor::Grab })
-        .on_drag(|app: &mut Atrium, drag: &mut Drag, tx: &mut Tx| {
+        .on_drag(|app: &mut Snowkite, drag: &mut Drag, tx: &mut Tx| {
             let still = drag.phase == Phase::Up && !drag.cancelled() && app.browser.pip.from.is_some_and(|(_, moved)| !moved);
             pull(app, None, drag, tx);
             if still && drag.clicks == 2 {
@@ -266,9 +266,9 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         .child(names(app, pip))
         .children((!folded && !is_simulator(pip)).then(|| format_switch(app, "pip", &pip.session_id, pip.lane)))
         .child(button("pip-fold", fold_name, fold_icon).on_press(fold).build(theme))
-        .child(button("pip-out", t().common.out.pop_out, icons::pop_out()).on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.pop_out(&target))).build(theme))
-        .child(button("pip-dock", words.dock, icons::put_back()).on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.dock_pip())).build(theme))
-        .child(button("pip-close", words.pip_close, icons::close()).on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.dismiss_pip())).build(theme));
+        .child(button("pip-out", t().common.out.pop_out, icons::pop_out()).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.pop_out(&target))).build(theme))
+        .child(button("pip-dock", words.dock, icons::put_back()).on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.dock_pip())).build(theme))
+        .child(button("pip-close", words.pip_close, icons::close()).on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.dismiss_pip())).build(theme));
     let radius = sizes::RADIUS_LG;
     let mut window = col().key("pip-window").w_full().h_full().radius(radius).clip_rounded(radius).fill(c.field).child(head);
     if !folded {
@@ -304,7 +304,7 @@ fn label_of(lane: u64) -> fn(&str) -> String {
 }
 
 /// A session's browser, or its simulator, alone in a window of its own, which the system carries and resizes.
-pub(super) fn alone(app: &Atrium, session: &str, lane: u64, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn alone(app: &Snowkite, session: &str, lane: u64, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let name = name_of(app, session).to_owned();
     let title = text(name.clone()).key("pip-name").font(sizes::STRONG).color(theme.colors.text).truncate().grow(1.0).min_w(0.0).pl(8.0);

@@ -6,7 +6,7 @@
 //   node scripts/server.ts app [<system>]        the program the app ships, in out/native/<system>/
 //   node scripts/server.ts archive [<system>]    the server alone, in release/ (after npm run build)
 //
-// The server's workspace holds atrium-dictation too, linked with libraries scripts/speech-engines.mjs fetches.
+// The server's workspace holds snowkite-dictation too, linked with libraries scripts/speech-engines.mjs fetches.
 //
 // <system> is darwin, win32 or linux, then -x64 or -arm64: this computer's when left out. scripts/package-native.ts
 // builds and lays the app's program with the functions of this file.
@@ -94,7 +94,7 @@ export function buildProgram(system: string, root = ROOT): string {
   if (result.status !== 0) throw new Error(`cargo could not build the server for ${system} (target ${target})`);
   const folder = path.join(root, 'out', 'native', system);
   mkdirSync(folder, { recursive: true });
-  const laid = ['atrium-server', 'atrium-dictation'].map((each) => {
+  const laid = ['snowkite-server', 'snowkite-dictation'].map((each) => {
     const name = windows ? `${each}.exe` : each;
     // a new file: macOS keeps what it knew of a signed program written over
     rmSync(path.join(folder, name), { force: true });
@@ -120,12 +120,12 @@ function addSimulators(root: string, folder: string) {
 }
 
 /**
- * What hears what is dictated: atrium-dictation as built beside `program`, the two libraries it is linked with and looks
+ * What hears what is dictated: snowkite-dictation as built beside `program`, the two libraries it is linked with and looks
  * for beside itself, and their licences.
  */
 function addDictation(root: string, folder: string, system: string, program: string) {
   const windows = system.startsWith('win32');
-  const name = windows ? 'atrium-dictation.exe' : 'atrium-dictation';
+  const name = windows ? 'snowkite-dictation.exe' : 'snowkite-dictation';
   copyFileSync(path.join(path.dirname(program), name), path.join(folder, name));
   chmodSync(path.join(folder, name), 0o755);
   const libraries = speechLibraries(system);
@@ -165,9 +165,9 @@ export function archive(system: string, root = ROOT): string {
   // said before the long build
   if (!existsSync(path.join(pages, 'index.html'))) throw new Error('no pages to put in the archive: npm run build first.');
   const { version } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string };
-  const name = `atrium-server-${version}-${system.replace('darwin', 'macos')}`;
+  const name = `snowkite-server-${version}-${system.replace('darwin', 'macos')}`;
   const program = buildProgram(system, root);
-  const staged = mkdtempSync(path.join(os.tmpdir(), 'atrium-server-'));
+  const staged = mkdtempSync(path.join(os.tmpdir(), 'snowkite-server-'));
   try {
     const folder = path.join(staged, name);
     layBeside(folder, program, pages, system, root);
@@ -183,7 +183,7 @@ export function archive(system: string, root = ROOT): string {
   }
 }
 
-const PROGRAM = process.platform === 'win32' ? 'atrium-server.exe' : 'atrium-server';
+const PROGRAM = process.platform === 'win32' ? 'snowkite-server.exe' : 'snowkite-server';
 
 /** Where `cargo build` leaves the program of this computer. */
 const builtHere = (profile: 'debug' | 'release', name = PROGRAM) => path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'server', 'target'), profile, name);
@@ -227,7 +227,7 @@ export function runsContract(node: string): boolean {
   return node.localeCompare('22.21.0', 'en', { numeric: true }) >= 0;
 }
 
-/** contract/ on the program built here, or on the one ATRIUM_SERVER_CMD names. */
+/** contract/ on the program built here, or on the one SNOWKITE_SERVER_CMD names. */
 function contract(): number {
   // the stand-ins are scripts Windows does not run as they are, and the tests expect the paths and file modes of Unix
   if (process.platform === 'win32') {
@@ -238,13 +238,13 @@ function contract(): number {
     console.error(`contract/ needs Node 22.21 or later (this is ${process.versions.node}): it was not run.`);
     return 0;
   }
-  const command = process.env.ATRIUM_SERVER_CMD || buildHere();
+  const command = process.env.SNOWKITE_SERVER_CMD || buildHere();
   if (command === null) {
     console.error(`${NO_RUST}: contract/ was not run.`);
     return process.env.CI ? 1 : 0;
   }
   if (typeof command !== 'string') return command;
-  const tests = spawnSync(process.execPath, ['--test', 'contract/**/*.test.ts'], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ATRIUM_SERVER_CMD: command } });
+  const tests = spawnSync(process.execPath, ['--test', 'contract/**/*.test.ts'], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, SNOWKITE_SERVER_CMD: command } });
   return tests.status ?? 1;
 }
 

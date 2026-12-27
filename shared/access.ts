@@ -96,7 +96,7 @@ export interface AccessWatch { known: 'ready' | 'down' | null; since: number }
  * The news of the access to tell the desktop (a notification), from what it was last told and the state just seen: it went
  * down (`lost`, with the state that says why) or came back (`back`), once each. 'starting' is only on the way to another
  * state: nothing is told of it. At the start, a state that is not ready is told only once ACCESS_GRACE_MS have gone by
- * (Tailscale launched after Open Space in the morning); switched off, nothing is told and the watch starts again.
+ * (Tailscale launched after Snowkite in the morning); switched off, nothing is told and the watch starts again.
  */
 export function accessNews(watch: AccessWatch, state: AccessState, now: number): { watch: AccessWatch; news: 'lost' | 'back' | null } {
   if (state.state === 'off') return { watch: { known: null, since: now }, news: null };

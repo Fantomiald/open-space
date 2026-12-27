@@ -284,7 +284,7 @@ fn what_an_agent_handed_in_is_its_last_words_whole() {
     assert_eq!(handed_in(&run, "c"), None);
 }
 
-/// roomPages lists the pages the agents published, the latest first, with Atrium's copy
+/// roomPages lists the pages the agents published, the latest first, with Snowkite's copy
 #[test]
 fn the_pages_of_a_room_are_listed_the_latest_first() {
     let page = |id: u64, name: &str| json!({ "id": id, "at": id, "kind": "message", "from": "a", "page": { "title": name, "url": format!("https://claude.ai/artifact/{name}"), "stored": format!("{name}.html"), "bundle": null } });

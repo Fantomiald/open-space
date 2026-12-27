@@ -3,16 +3,16 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Key, KeyEvent, SelectedText, TextMark, TextSelection, Tx, TxHandler, row, text};
 use rune_kit::headless;
+use snowkite_core::words::t;
 
 use super::menu::{destinations, hung};
 use super::{Origin, Source, to_field};
 use crate::kit::ring;
 use crate::screens::menus::{MenuItems, menu_under};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const KEY: &str = "selection-bubble";
 /// Its first button, which has the keyboard when it comes in it.
@@ -52,7 +52,7 @@ enum Held {
 const BETWEEN: f64 = 0.3;
 
 /// A passage of `list` was selected; nothing is offered for one that is empty.
-pub fn pick(app: &mut Atrium, source: Source, list: &str, selection: &TextSelection, text: &str, author: &str, tx: &Tx) {
+pub fn pick(app: &mut Snowkite, source: Source, list: &str, selection: &TextSelection, text: &str, author: &str, tx: &Tx) {
     let text = text.trim();
     app.messages.picked = (!text.is_empty()).then(|| {
         Box::new(Picked {
@@ -70,12 +70,12 @@ pub fn pick(app: &mut Atrium, source: Source, list: &str, selection: &TextSelect
 }
 
 /// Nothing is selected any more; true when something was. The bubble stays while the keyboard is in it.
-pub fn unpick(app: &mut Atrium) -> bool {
+pub fn unpick(app: &mut Snowkite) -> bool {
     app.messages.picked.take_if(|picked| picked.held == Held::No).is_some()
 }
 
 /// The bubble goes once the keyboard left it, and its menu.
-pub(super) fn left(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn left(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let (inside, now) = (app.menus.is_open() || tx.focus_within(KEY), tx.clock());
     let gone = |picked: &mut Box<Picked>| {
         let held = picked.held;
@@ -97,19 +97,19 @@ pub(super) fn left(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// Tab goes from the conversation to the bubble over it; false without one.
-pub fn into(app: &mut Atrium, list: &str, tx: &mut Tx) -> bool {
+pub fn into(app: &mut Snowkite, list: &str, tx: &mut Tx) -> bool {
     let Some(picked) = app.messages.picked.as_mut().filter(|picked| picked.list == list && picked.window.as_deref() == tx.window_key()) else { return false };
     picked.held = Held::Between(tx.clock());
     tx.focus(QUOTE, true);
     true
 }
 
-pub(super) fn done(app: &mut Atrium, tx: &mut Tx) -> Option<Picked> {
+pub(super) fn done(app: &mut Snowkite, tx: &mut Tx) -> Option<Picked> {
     tx.clear_text_selection();
     app.messages.picked.take().map(|picked| *picked)
 }
 
-fn quote(app: &mut Atrium, tx: &mut Tx) {
+fn quote(app: &mut Snowkite, tx: &mut Tx) {
     let Some(Picked { origin, text, author, .. }) = done(app, tx) else { return };
     let from = Some(author.as_str()).filter(|author| origin.named && !author.is_empty());
     let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.quote(&origin.field, &text, from, effects));
@@ -118,7 +118,7 @@ fn quote(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Over the first line of the passage, under its last one without the room; none while it is scrolled away.
-pub(super) fn bubble(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn bubble(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let picked = app.messages.picked.as_ref().filter(|picked| picked.window.as_deref() == cx.window_key())?;
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -151,22 +151,22 @@ pub(super) fn bubble(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         let body = ring(body.child(icons::sized(icon, sizes::ICON_SM).color(c.text_muted)).child(words), theme);
         headless::Button::new(body).label(name).on_press(press).build()
     };
-    let copy = |app: &mut Atrium, tx: &mut Tx| {
+    let copy = |app: &mut Snowkite, tx: &mut Tx| {
         if let Some(picked) = done(app, tx) {
             tx.copy(picked.text);
         }
     };
     let (text, origin, list) = (picked.text.clone(), picked.origin.clone(), picked.list.clone());
-    let hold = |app: &mut Atrium, _: &mut Tx| {
+    let hold = |app: &mut Snowkite, _: &mut Tx| {
         if let Some(picked) = &mut app.messages.picked {
             picked.held = Held::In;
         }
     };
-    let send = menu_under("selection-send", button("selection-send-trigger", words.send_to_short, icons::forward(), TxHandler::new(hold)), move |app: &Atrium| {
+    let send = menu_under("selection-send", button("selection-send-trigger", words.send_to_short, icons::forward(), TxHandler::new(hold)), move |app: &Snowkite| {
         hung(destinations(app, &text, &origin).into_iter().fold(MenuItems::new(t().session.message.more), MenuItems::item))
     });
     // Escape leaves the passage, and the keyboard where it was
-    let keys = move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+    let keys = move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
         let leaves = event.key == Key::Escape;
         if leaves {
             done(app, tx);
@@ -181,7 +181,7 @@ pub(super) fn bubble(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         .child(button(QUOTE, words.quote, icons::quote(), TxHandler::new(quote)))
         .child(button("selection-copy", words.copy, icons::copy(), TxHandler::new(copy)))
         .child(send);
-    let ground = ground.on_layout_tx(|app: &mut Atrium, [_, _, w, h], tx| match &mut app.messages.picked {
+    let ground = ground.on_layout_tx(|app: &mut Snowkite, [_, _, w, h], tx| match &mut app.messages.picked {
         Some(picked) if picked.size != Some((w, h)) => picked.size = Some((w, h)),
         _ => tx.live_only(),
     });

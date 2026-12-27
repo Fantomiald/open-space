@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::Tank;
 use super::scene::Scene;
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::decoration::ground::daylight::daylight;
 use crate::testing::{Window, nowhere};
 
@@ -128,18 +128,18 @@ fn tell(window: &mut Window, changed: &Value) {
     run(&mut window.rt, 1.0);
 }
 
-fn run(rt: &mut Runtime<Atrium>, seconds: f64) {
+fn run(rt: &mut Runtime<Snowkite>, seconds: f64) {
     (0..(seconds * 60.0).round() as usize).for_each(|_| {
         rt.frame(1.0 / 60.0);
     });
 }
 
-fn drawn(rt: &Runtime<Atrium>) -> u64 {
+fn drawn(rt: &Runtime<Snowkite>) -> u64 {
     rt.state.aquarium.tank.borrow().upgrade().expect("an aquarium").borrow().pixels.cache_signature().expect("an image").1
 }
 
 /// How many images are drawn over `seconds`.
-fn images(rt: &mut Runtime<Atrium>, seconds: f64) -> u64 {
+fn images(rt: &mut Runtime<Snowkite>, seconds: f64) -> u64 {
     let before = drawn(rt);
     run(rt, seconds);
     drawn(rt) - before
@@ -206,13 +206,13 @@ fn it_is_still_with_reduced_motion_even_when_clicked() {
     assert_eq!(bubbles(rt, 0.0), 0, "nothing was let go");
 }
 
-fn click(rt: &mut Runtime<Atrium>) {
+fn click(rt: &mut Runtime<Snowkite>) {
     rt.pointer_down(600.0, 772.0);
     rt.pointer_up(600.0, 772.0);
 }
 
 /// How many bubbles there are around the click.
-fn bubbles(rt: &mut Runtime<Atrium>, seconds: f64) -> usize {
+fn bubbles(rt: &mut Runtime<Snowkite>, seconds: f64) -> usize {
     run(rt, seconds);
     let tank = rt.state.aquarium.tank.borrow().upgrade().expect("a tank");
     let tank = tank.borrow();

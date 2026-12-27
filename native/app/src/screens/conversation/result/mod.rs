@@ -4,16 +4,16 @@
 
 use std::collections::HashSet;
 
-use atrium_core::net::files::{attachment, download};
-use atrium_core::protocol::{CheckStatus, ResultCheck, ResultInfo, SentFile};
-use atrium_core::state::thread::results::ResultVersion;
-use atrium_core::words::t;
 use rune::{Color, Cursor, El, ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, row, text};
+use snowkite_core::net::files::{attachment, download};
+use snowkite_core::protocol::{CheckStatus, ResultCheck, ResultInfo, SentFile};
+use snowkite_core::state::thread::results::ResultVersion;
+use snowkite_core::words::t;
 
 use crate::kit::{digits, icon_button};
 use crate::screens::shared::media::{self, Kind, Original, Source, Viewed};
 use crate::theme::{Colors, sizes};
-use crate::{Atrium, Place, icons};
+use crate::{Place, Snowkite, icons};
 
 /// How high the pictures are on a line that scrolls, then when they are one or two.
 const THUMB: f32 = 152.0;
@@ -75,14 +75,14 @@ fn ground(key: &str, width: Option<f32>, c: &Colors) -> El {
 }
 
 /// Opens or folds what `toggle` names.
-fn turn(app: &mut Atrium, toggle: &str) {
+fn turn(app: &mut Snowkite, toggle: &str) {
     if !app.results.opened.remove(toggle) {
         app.results.opened.insert(toggle.to_owned());
     }
 }
 
 /// The card `key` of a session: its pictures, then what was checked. One a later card replaced is folded.
-pub fn card(app: &Atrium, session: &str, key: &str, files: &[SentFile], result: &ResultInfo, version: ResultVersion) -> El {
+pub fn card(app: &Snowkite, session: &str, key: &str, files: &[SentFile], result: &ResultInfo, version: ResultVersion) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.feed.result;
@@ -113,7 +113,7 @@ pub fn card(app: &Atrium, session: &str, key: &str, files: &[SentFile], result: 
             .pr(SIDE)
             .hover_fill(c.tint_1)
             .focus_ring(2.0, -2.0, c.focus)
-            .on_press(move |app: &mut Atrium, _: &mut Tx| turn(app, &toggle))
+            .on_press(move |app: &mut Snowkite, _: &mut Tx| turn(app, &toggle))
             .child(note(words.replaced, c.text_muted))
             .child(icons::sized(icons::chevron_down(), sizes::ICON_SM).color(c.text_muted));
         return ground(key, None, c).child(head);
@@ -124,7 +124,7 @@ pub fn card(app: &Atrium, session: &str, key: &str, files: &[SentFile], result: 
         let back = format!("{key}-large");
         let shown: Vec<Viewed> = shown.into_iter().map(|viewed| Viewed { back: back.clone(), ..viewed }).collect();
         let button = icon_button(back, t().session.feed.files.open, icons::maximize());
-        row().grow(1.0).justify_end().child(button.on_press(move |app: &mut Atrium, tx: &mut Tx| media::open_among(app, shown.clone(), 0, tx)).build(theme))
+        row().grow(1.0).justify_end().child(button.on_press(move |app: &mut Snowkite, tx: &mut Tx| media::open_among(app, shown.clone(), 0, tx)).build(theme))
     });
     let head = head.py(sizes::SPACE_2).pr(sizes::SPACE_2).min_h(44.0).children(large);
     let (line, width) = if files.is_empty() { (None, None) } else { Some(line(app, session, key, files, &result.labels)).unzip() };
@@ -137,13 +137,13 @@ pub fn card(app: &Atrium, session: &str, key: &str, files: &[SentFile], result: 
 
 /// Pictures, films and pages side by side on a card of their own, or on a line that scrolls, each over its label, else
 /// its name.
-pub fn strip(app: &Atrium, session: &str, key: &str, files: &[SentFile], labels: &[String]) -> El {
+pub fn strip(app: &Snowkite, session: &str, key: &str, files: &[SentFile], labels: &[String]) -> El {
     let (line, width) = line(app, session, key, files, labels);
     ground(key, Some(width), &app.look.theme.colors).pt(SIDE).child(line)
 }
 
 /// The line itself, and the width of the card that shows it whole.
-fn line(app: &Atrium, session: &str, key: &str, files: &[SentFile], labels: &[String]) -> (El, f32) {
+fn line(app: &Snowkite, session: &str, key: &str, files: &[SentFile], labels: &[String]) -> (El, f32) {
     let shown = gallery(session, key, files, labels);
     let all: Vec<Viewed> = shown.iter().map(|(_, viewed)| viewed.clone()).collect();
     let few = files.len() < 3;
@@ -166,7 +166,7 @@ fn line(app: &Atrium, session: &str, key: &str, files: &[SentFile], labels: &[St
 }
 
 /// One file over its label, and how wide it is.
-fn item(app: &Atrium, key: &str, label: &str, shown: Option<(&[Viewed], usize)>, few: bool) -> (El, f32) {
+fn item(app: &Snowkite, key: &str, label: &str, shown: Option<(&[Viewed], usize)>, few: bool) -> (El, f32) {
     let c = &app.look.theme.colors;
     let high = if few { LARGE } else { THUMB };
     let named = text(label.to_owned()).font(sizes::SMALL).color(c.text_secondary).truncate().w_full().help(label.to_owned());
@@ -211,7 +211,7 @@ fn item(app: &Atrium, key: &str, label: &str, shown: Option<(&[Viewed], usize)>,
         .border(1.0, c.line)
         .hover_border(c.accent)
         .focus_ring(2.0, -2.0, c.focus)
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| media::open_among(app, all.clone(), at, tx))
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| media::open_among(app, all.clone(), at, tx))
         .children(picture)
         .children(mark);
     (col().child(open).child(named), width)
@@ -228,7 +228,7 @@ fn note(words: &str, ink: Color) -> El {
 }
 
 /// A command that was checked: how it ended, and what it wrote once pressed.
-fn check(app: &Atrium, session: &str, key: &str, check: &ResultCheck) -> El {
+fn check(app: &Snowkite, session: &str, key: &str, check: &ResultCheck) -> El {
     let c = &app.look.theme.colors;
     let words = &t().session.feed.result;
     let (icon, ink, state) = match check.status {
@@ -267,7 +267,7 @@ fn check(app: &Atrium, session: &str, key: &str, check: &ResultCheck) -> El {
         .hover_group()
         .radius(sizes::RADIUS_SM)
         .focus_ring(2.0, 0.0, c.focus)
-        .on_press(move |app: &mut Atrium, _: &mut Tx| turn(app, &toggle))
+        .on_press(move |app: &mut Snowkite, _: &mut Tx| turn(app, &toggle))
         .child(icons::sized(if open { icons::chevron_up() } else { icons::chevron_down() }, sizes::ICON_SM).color(c.text_muted));
     let written = open.then(|| {
         let font = TextStyle { line_height: sizes::TEXT_XS * 1.5, ..sizes::SMALL.mono() };
@@ -280,7 +280,7 @@ fn check(app: &Atrium, session: &str, key: &str, check: &ResultCheck) -> El {
 }
 
 /// What a command wrote: its first lines, how many are not here, then its last ones.
-fn written(output: &atrium_core::protocol::ToolOutput) -> String {
+fn written(output: &snowkite_core::protocol::ToolOutput) -> String {
     let mut lines = output.lines.clone();
     if let Some(end) = &output.end {
         let hidden = output.total.saturating_sub((output.lines.len() + end.len()) as u64);

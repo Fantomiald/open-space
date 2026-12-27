@@ -1,4 +1,4 @@
-/** An agent of the ACP registry Atrium knows how to start, once its program is on this computer. */
+/** An agent of the ACP registry Snowkite knows how to start, once its program is on this computer. */
 export interface CatalogAgent {
   id: string;
   name: string;

@@ -1,6 +1,6 @@
 //! The MCP tools, the keys the user gives the sessions and the pull requests they link.
 //!
-//! What the tools reach of Atrium is in `mcp/api.rs`. The chat bots answer the tools about them once their area hands
+//! What the tools reach of Snowkite is in `mcp/api.rs`. The chat bots answer the tools about them once their area hands
 //! itself over ([`Mcp::bots_by`]); until then there is no bot.
 
 use std::cell::RefCell;

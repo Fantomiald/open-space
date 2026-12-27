@@ -13,7 +13,7 @@ const markOf = () => {
 
 /**
  * On a phone, an open session is a step of the browser's history: the system's back gesture closes it and goes back
- * to the list, instead of leaving Open Space. Only the step pushed by this page is ever stepped back from.
+ * to the list, instead of leaving Snowkite. Only the step pushed by this page is ever stepped back from.
  */
 export function usePhoneBack(phone: boolean) {
   const selectedId = useSessions((s) => s.selectedId);

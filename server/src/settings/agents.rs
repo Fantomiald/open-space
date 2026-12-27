@@ -1,4 +1,4 @@
-//! The agents library: the presets Atrium ships, as the user changed them, and the user's own.
+//! The agents library: the presets Snowkite ships, as the user changed them, and the user's own.
 
 use std::io;
 use std::path::PathBuf;

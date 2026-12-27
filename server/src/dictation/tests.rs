@@ -267,7 +267,7 @@ fn gives_its_process_none_of_the_users_keys() {
     assert_eq!(given, [("PATH".to_owned(), "/bin".to_owned()), ("DICTATION_MODEL".to_owned(), "/model".to_owned())]);
 }
 
-/// A stand-in of atrium-dictation, run as it is: see stand-in.sh.
+/// A stand-in of snowkite-dictation, run as it is: see stand-in.sh.
 fn stand_in(folder: &std::path::Path, address: &str, idle: Duration) -> Rc<Dictation> {
     let program = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/dictation/stand-in.sh");
     let given = [("STARTS", folder.join("starts").to_string_lossy().into_owned()), ("ADDRESS", format!("{address}/hear"))];
@@ -333,7 +333,7 @@ async fn runs_its_program_again_after_a_crash_and_ends_it_when_nobody_talks() {
 async fn names_the_program_that_is_not_there_or_does_not_start() {
     local(async {
         let folder = tempfile::tempdir().unwrap();
-        for program in [folder.path().join("atrium-dictation"), PathBuf::from("/usr/bin/false")] {
+        for program in [folder.path().join("snowkite-dictation"), PathBuf::from("/usr/bin/false")] {
             let said = Rc::new(RefCell::new(Vec::new()));
             let told = said.clone();
             let host = Rc::new(ProgramHost::new(program.clone(), folder.path().to_owned(), Vec::new()));

@@ -1,5 +1,5 @@
 //! The MCP servers the user's Claude Code has (the Tools page, server/tools.ts), through `claude mcp` alone: it adds and
-//! removes them, signs an account in to one, and says how each stands. Those Atrium signs in to itself, for every agent,
+//! removes them, signs an account in to one, and says how each stands. Those Snowkite signs in to itself, for every agent,
 //! are connections.rs's. A server is defined once, in the main account's .claude.json, which the others follow at every
 //! launch; its sign-in is each account's.
 //! Only names leave this file: a definition may hold keys (address, headers, variables, arguments), and what `claude mcp
@@ -66,7 +66,7 @@ fn definitions(file: &Path) -> json::Json {
     read.map(|read| as_json(&read["mcpServers"]).clone()).unwrap_or_default()
 }
 
-/// The user's servers as their .claude.json defines them, by name, but Atrium's own and the browsers'; none when it cannot
+/// The user's servers as their .claude.json defines them, by name, but Snowkite's own and the browsers'; none when it cannot
 /// be read.
 pub fn read_servers(file: &Path) -> Vec<ToolServer> {
     let shown = definitions(file).into_iter().filter(|(name, raw)| is_server_name(name) && !is_own_server(name) && raw.is_object());
@@ -212,7 +212,7 @@ pub struct ToolsDeps {
     pub accounts: Box<dyn Fn() -> Vec<String>>,
     /// the main account's .claude.json
     pub file: PathBuf,
-    /// an empty folder of Atrium's: no project's servers, no trust to give
+    /// an empty folder of Snowkite's: no project's servers, no trust to give
     pub folder: PathBuf,
     pub changed: Box<dyn Fn(ClaudeServers)>,
     /// a server is gone from the user's configuration

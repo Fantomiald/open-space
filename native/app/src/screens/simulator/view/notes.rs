@@ -1,13 +1,13 @@
 //! What stands in the place of a device's screen: nothing yet, what is missing, its start, its failure, where else it
 //! shows. `Note`, `Missing`, `NoSimulator`, `Starting`, `Failed` and `Elsewhere` of `src/command/SimulatorView.tsx`.
 
-use atrium_core::protocol::{ClientMessage, SimulatorAction, SimulatorAppAction, SimulatorDevice, SimulatorFailure, SimulatorState, SimulatorStep, SimulatorSupport};
-use atrium_core::rules::simulator::{SIMULATOR_LANE, place_of_simulator, session_of_simulator};
-use atrium_core::state::desk::PanelView;
-use atrium_core::state::layout::out::OutTarget;
-use atrium_core::state::simulator::pick::{Lacking, chosen_app, proposed_device};
-use atrium_core::words::t;
 use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
+use snowkite_core::protocol::{ClientMessage, SimulatorAction, SimulatorAppAction, SimulatorDevice, SimulatorFailure, SimulatorState, SimulatorStep, SimulatorSupport};
+use snowkite_core::rules::simulator::{SIMULATOR_LANE, place_of_simulator, session_of_simulator};
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::state::layout::out::OutTarget;
+use snowkite_core::state::simulator::pick::{Lacking, chosen_app, proposed_device};
+use snowkite_core::words::t;
 
 use super::screen::Spot;
 use super::{act, count, picker};
@@ -17,7 +17,7 @@ use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::shared::marks::can;
 use crate::screens::simulator::android;
 use crate::theme::sizes;
-use crate::{Atrium, desktop, icons};
+use crate::{Snowkite, desktop, icons};
 
 const XCODE: &str = "https://apps.apple.com/app/xcode/id497799835";
 
@@ -34,16 +34,16 @@ fn button(key: &str, name: &str) -> Button {
     Button::new(key, name)
 }
 
-pub(in crate::screens::simulator) fn check(app: &Atrium, id: &str, action: SimulatorAction) -> El {
+pub(in crate::screens::simulator) fn check(app: &Snowkite, id: &str, action: SimulatorAction) -> El {
     let id = id.to_owned();
     button("simulator-check", t().session.simulator.check)
         .icon(icons::refresh())
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| act(app, &id, action.clone(), false, tx))
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, action.clone(), false, tx))
         .build(&app.look.theme)
 }
 
 /// What to install before a device shows here.
-pub(super) fn missing(app: &Atrium, session: &str, lacking: Lacking, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn missing(app: &Snowkite, session: &str, lacking: Lacking, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator);
     let support = match lacking {
         Lacking::Android(support) => return android::missing(app, session, &support, cx),
@@ -52,7 +52,7 @@ pub(super) fn missing(app: &Atrium, session: &str, lacking: Lacking, cx: &mut Cx
     let key = "simulator-missing";
     match support {
         SimulatorSupport::NoXcode => {
-            let store = button("simulator-store", words.app_store).tone(Tone::Primary).on_press(|_: &mut Atrium, tx: &mut Tx| {
+            let store = button("simulator-store", words.app_store).tone(Tone::Primary).on_press(|_: &mut Snowkite, tx: &mut Tx| {
                 desktop::files::open_link(XCODE, tx);
             });
             let said = empty_in_halo(app, key, icons::download(), words.no_xcode_title, Some(words.no_xcode_text), false, cx);
@@ -62,14 +62,14 @@ pub(super) fn missing(app: &Atrium, session: &str, lacking: Lacking, cx: &mut Cx
             let (title, text) = if support == SimulatorSupport::Intel { (words.intel_title, words.intel_text) } else { (words.not_mac_title, words.not_mac_text) };
             let of = session_of_simulator(session).to_owned();
             let browser = button("simulator-browser", words.open_browser).icon(icons::globe());
-            let browser = browser.on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.set_panel(&of, PanelView::Browser)));
+            let browser = browser.on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.set_panel(&of, PanelView::Browser)));
             note(key, empty(icons::desk(), title, Some(text), theme), None, vec![browser.build(theme)])
         }
     }
 }
 
 /// No device yet: the one offered, or the app of the folder to launch on it.
-pub(super) fn no_device(app: &Atrium, session: &str, untrusted: bool, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn no_device(app: &Snowkite, session: &str, untrusted: bool, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator);
     let app_here = can(&app.state.store, "simulatorApp", None).then(|| chosen_app(app.state.simulators.apps.of(session))).flatten();
     let devices = app.state.simulators.devices().unwrap_or_default();
@@ -79,7 +79,7 @@ pub(super) fn no_device(app: &Atrium, session: &str, untrusted: bool, cx: &mut C
     let shown = match (app_here, proposed) {
         (Some((_, name)), Some(device)) => {
             let of = session.to_owned();
-            let launch = button("simulator-launch", words.app.launch).icon(icons::play()).tone(Tone::Primary).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            let launch = button("simulator-launch", words.app.launch).icon(icons::play()).tone(Tone::Primary).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 let launch = ClientMessage::SimulatorApp { session_id: of.clone(), action: SimulatorAppAction::Launch };
                 app.act(tx, |desk| desk.send(&launch));
             });
@@ -92,7 +92,7 @@ pub(super) fn no_device(app: &Atrium, session: &str, untrusted: bool, cx: &mut C
             let start = proposed.map(|device| {
                 let (of, device): (String, SimulatorDevice) = (session.to_owned(), device.clone());
                 let start = button("simulator-start", &(words.start)(&device.name)).tone(Tone::Primary);
-                start.on_press(move |app: &mut Atrium, tx: &mut Tx| picker::pick(app, &of, &device, false, tx)).build(theme)
+                start.on_press(move |app: &mut Snowkite, tx: &mut Tx| picker::pick(app, &of, &device, false, tx)).build(theme)
             });
             note(key, said, None, start.into_iter().chain([choose]).collect())
         }
@@ -101,14 +101,14 @@ pub(super) fn no_device(app: &Atrium, session: &str, untrusted: bool, cx: &mut C
 }
 
 /// In the floating window or one of its own, once the device is gone.
-pub(super) fn none_here(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn none_here(app: &Snowkite, spot: &Spot, cx: &mut Cx<Snowkite>) -> El {
     let words = &t().session.simulator;
     let key = format!("{}-none", spot.key());
     note(&key, empty_in_halo(app, &key, icons::phone(), words.none_title, Some(words.none_here), false, cx), None, vec![])
 }
 
 /// It starts: the step under way and since how long.
-pub(super) fn starting(app: &Atrium, spot: &Spot, simulator: &SimulatorState, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn starting(app: &Snowkite, spot: &Spot, simulator: &SimulatorState, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator);
     let c = &theme.colors;
     let key = format!("{}-starts", spot.key());
@@ -146,12 +146,12 @@ pub(super) fn starting(app: &Atrium, spot: &Spot, simulator: &SimulatorState, cx
         // the session's own device takes with it those put beside it
         let name = if count > 1 && place_of_simulator(&spot.id) == 0 { (words.several.off)(count as f64) } else { words.cancel.to_owned() };
         let id = spot.id.clone();
-        button(&format!("{key}-cancel"), &name).on_press(move |app: &mut Atrium, tx: &mut Tx| act(app, &id, SimulatorAction::Stop, false, tx)).build(theme)
+        button(&format!("{key}-cancel"), &name).on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, SimulatorAction::Stop, false, tx)).build(theme)
     });
     note(&key, said, Some(steps), cancel.into_iter().collect())
 }
 
-fn failure(app: &Atrium, simulator: &SimulatorState, reason: &SimulatorFailure) -> El {
+fn failure(app: &Snowkite, simulator: &SimulatorState, reason: &SimulatorFailure) -> El {
     let words = &t().session.simulator;
     let title = match reason {
         SimulatorFailure::Timeout => words.failed_title.timeout,
@@ -169,7 +169,7 @@ fn failure(app: &Atrium, simulator: &SimulatorState, reason: &SimulatorFailure) 
 }
 
 /// It did not start, or stopped: why, and what can be done.
-pub(super) fn failed(app: &Atrium, spot: &Spot, simulator: &SimulatorState) -> El {
+pub(super) fn failed(app: &Snowkite, spot: &Spot, simulator: &SimulatorState) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator);
     let c = &theme.colors;
     let key = format!("{}-failed", spot.key());
@@ -184,14 +184,14 @@ pub(super) fn failed(app: &Atrium, spot: &Spot, simulator: &SimulatorState) -> E
     if can(&app.state.store, "simulator", None) {
         let (id, udid) = (spot.id.clone(), simulator.udid.clone());
         let retry = button(&format!("{key}-retry"), words.retry).icon(icons::refresh()).tone(Tone::Primary);
-        let again = move |app: &mut Atrium, tx: &mut Tx| act(app, &id, SimulatorAction::Start { udid: udid.clone(), beside: false }, false, tx);
+        let again = move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, SimulatorAction::Start { udid: udid.clone(), beside: false }, false, tx);
         buttons.push(retry.on_press(again).build(theme));
         if spot.seat == super::screen::Seat::Panel {
             let id = spot.id.clone();
             let other = button(&format!("{key}-other"), words.choose_other);
             buttons.push(
                 other
-                    .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+                    .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                         super::chooses(app, &id);
                         picker::open(app, session_of_simulator(&id), tx);
                     })
@@ -203,7 +203,7 @@ pub(super) fn failed(app: &Atrium, spot: &Spot, simulator: &SimulatorState) -> E
 }
 
 /// Its picture ended, and did not come back by itself: the device may well be on.
-pub(super) fn cut(app: &Atrium, simulator: &SimulatorState, again: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+pub(super) fn cut(app: &Snowkite, simulator: &SimulatorState, again: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let retry = button("simulator-again", t().session.simulator.retry).icon(icons::refresh()).tone(Tone::Primary).on_press(again).build(&app.look.theme);
     note("simulator-cut", failure(app, simulator, &SimulatorFailure::Picture).role("status"), None, vec![retry])
 }
@@ -219,15 +219,15 @@ fn window_of(id: &str) -> OutTarget {
     OutTarget::Browser { session_id: id.to_owned(), lane: SIMULATOR_LANE as u8 }
 }
 
-pub(super) fn elsewhere(app: &Atrium, id: &str) -> Option<Where> {
+pub(super) fn elsewhere(app: &Snowkite, id: &str) -> Option<Where> {
     let ui = app.state.desk.ui();
-    let key = atrium_core::state::layout::out::out_key(&window_of(id));
+    let key = snowkite_core::state::layout::out::out_key(&window_of(id));
     let floats = || ui.pip.as_ref().is_some_and(|pip| pip.session_id == id && pip.lane == SIMULATOR_LANE);
     if ui.out.contains(&key) { Some(Where::Out) } else { floats().then_some(Where::Floating) }
 }
 
 /// Its screen is out of the panel: not shown twice.
-pub(super) fn away(app: &Atrium, id: &str, at: Where) -> El {
+pub(super) fn away(app: &Snowkite, id: &str, at: Where) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator);
     let key = format!("simulator-away-{id}");
     let (icon, title, text, name) = match at {
@@ -235,7 +235,7 @@ pub(super) fn away(app: &Atrium, id: &str, at: Where) -> El {
         Where::Floating => (icons::pip(), words.elsewhere_title.floating, words.elsewhere_text.floating, words.put_back),
     };
     let target = window_of(id);
-    let back = button(&format!("{key}-back"), name).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let back = button(&format!("{key}-back"), name).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| if at == Where::Out { desk.pop_out(&target) } else { desk.close_pip() });
     });
     note(&key, empty(icon, title, Some(text), theme), None, vec![back.build(theme)])

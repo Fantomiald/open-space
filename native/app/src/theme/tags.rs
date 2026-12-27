@@ -1,8 +1,8 @@
 //! The colours of tags (`src/design/tag-colors.ts`): a tag has its own from its name alone, the same for everyone,
 //! unless one was chosen for it among the saved tags.
 
-use atrium_core::protocol::SavedTag;
-use atrium_core::rules::tags::fold_tag;
+use snowkite_core::protocol::SavedTag;
+use snowkite_core::rules::tags::fold_tag;
 
 use super::style::Rgb;
 

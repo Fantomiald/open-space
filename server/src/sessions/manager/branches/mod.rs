@@ -126,7 +126,7 @@ impl SessionManager {
         }
     }
 
-    /// A Claude Desktop conversation goes on in its own worktree, put away like one of Atrium's (merged, kept, thrown
+    /// A Claude Desktop conversation goes on in its own worktree, put away like one of Snowkite's (merged, kept, thrown
     /// away): the page says first that it goes from Desktop too.
     pub(crate) async fn borrow_worktree(&self, id: &str, repo: FolderRepo, root: PathBuf, branch: &str, base: Option<String>) {
         let Some(session) = self.get(id) else { return };
@@ -237,7 +237,7 @@ impl SessionManager {
     /// Looks at what an isolated session's branch holds again (after each turn, after a change), for its card.
     pub async fn refresh_branch(&self, id: &str) {
         let Some((session, worktree)) = self.get(id).and_then(|session| session.snapshot().worktree.map(|worktree| (session, worktree))) else { return };
-        // its folder removed by hand while Atrium runs: back to the main checkout, as at startup
+        // its folder removed by hand while Snowkite runs: back to the main checkout, as at startup
         if self.rehome(&session).await {
             return;
         }
@@ -251,7 +251,7 @@ impl SessionManager {
         }
     }
 
-    /// A session whose worktree was removed while Atrium was not running (by hand, by another tool) goes back to the main
+    /// A session whose worktree was removed while Snowkite was not running (by hand, by another tool) goes back to the main
     /// checkout, with its conversation, and says so.
     pub(crate) async fn check_worktrees(&self) {
         for session in self.all() {

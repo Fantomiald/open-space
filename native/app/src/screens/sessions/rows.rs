@@ -2,22 +2,22 @@
 
 use std::collections::HashMap;
 
-use atrium_core::help::format;
-use atrium_core::protocol::{Machine, MachineState, Session};
-use atrium_core::rules::list_sections::move_section;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::list::labels::{self, state_label};
-use atrium_core::state::list::list_groups::Need;
-use atrium_core::state::list::queue::{attention_kind, is_working};
-use atrium_core::state::list::session_line::{LineTone, SessionLine, session_line};
-use atrium_core::state::list::status::session_status;
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, DragPayload, El, Mods, PayloadDragOutcome, PayloadHover, Shadow, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format;
+use snowkite_core::protocol::{Machine, MachineState, Session};
+use snowkite_core::rules::list_sections::move_section;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::list::labels::{self, state_label};
+use snowkite_core::state::list::list_groups::Need;
+use snowkite_core::state::list::queue::{attention_kind, is_working};
+use snowkite_core::state::list::session_line::{LineTone, SessionLine, session_line};
+use snowkite_core::state::list::status::session_status;
+use snowkite_core::words::t;
 
 use super::card;
 use super::lines::{Kind, Line, sections};
 use super::{Carried, agents_shown, face_of_run, file, fold, naming, open, open_run, part_key, send_sections, session};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::icons;
 use crate::kit::shown::scrolling_name;
 use crate::kit::{digits, icon_button};
@@ -71,7 +71,7 @@ fn plain(key: String, words: &str, font: TextStyle, color: Color) -> El {
 }
 
 /// As wide as its words, and no wider than its line.
-fn sliding(key: &str, words: &str, font: TextStyle, color: Color, lit: bool, cx: &Cx<Atrium>) -> El {
+fn sliding(key: &str, words: &str, font: TextStyle, color: Color, lit: bool, cx: &Cx<Snowkite>) -> El {
     scrolling_name(key, words, font, color, lit, cx).w_fit().min_w(0.0)
 }
 
@@ -85,17 +85,17 @@ fn name_ink(idle: bool, lit: bool, gone: bool, theme: &Theme) -> Color {
     }
 }
 
-fn active(app: &Atrium, id: &str) -> bool {
+fn active(app: &Snowkite, id: &str) -> bool {
     // in tabs, a new session being asked for is what shows
     app.state.opened() == Some(id) && !(app.state.desk.ui().launcher_open && app.state.desk.tabbed())
 }
 
-fn shown(app: &Atrium, id: &str) -> bool {
+fn shown(app: &Snowkite, id: &str) -> bool {
     app.state.desk.shown().iter().any(|shown| shown == id)
 }
 
 /// Its machine is out of reach.
-fn is_gone(app: &Atrium, session: &Session) -> bool {
+fn is_gone(app: &Snowkite, session: &Session) -> bool {
     session.machine.as_deref().and_then(|id| app.state.store.machine(id)).is_some_and(|machine| machine.listed.state == MachineState::Offline)
 }
 
@@ -108,7 +108,7 @@ fn line_ink(tone: LineTone, theme: &Theme) -> Color {
     }
 }
 
-fn fitted(app: &Atrium, key: &str, session: &Session, run: Option<&str>, resting: bool, cx: &mut Cx<Atrium>) -> Fitted {
+fn fitted(app: &Snowkite, key: &str, session: &Session, run: Option<&str>, resting: bool, cx: &mut Cx<Snowkite>) -> Fitted {
     let theme = &app.look.theme;
     let lit = app.sessions.pointed.as_deref() == Some(key);
     let gone = is_gone(app, session);
@@ -125,15 +125,13 @@ fn fitted(app: &Atrium, key: &str, session: &Session, run: Option<&str>, resting
         // beside its machine, which gives way first
         (if resting { title } else { title.shrink_by(1.0) }, (!resting && !gone).then(|| session_line(session, app.state.store.seen())))
     };
-    // beside its card, which says it whole, it stands still
-    let slides = lit && !app.sessions.card.beside(key);
-    let said = line.filter(|line| !line.code).map(|line| sliding(&format!("{key}-says-text"), &line.text, sizes::SMALL, line_ink(line.tone, theme), slides, cx));
+    let said = line.filter(|line| !line.code).map(|line| sliding(&format!("{key}-says-text"), &line.text, sizes::SMALL, line_ink(line.tone, theme), false, cx));
     Fitted { title: Some(title), said }
 }
 
 /// For every line that may be built: Rune builds two views' worth on both sides of what is in sight. A line in the tree
 /// keeps the same elements, an element that goes while the list glides trips Rune's painting.
-pub fn fit(app: &Atrium, cx: &mut Cx<Atrium>) -> (HashMap<String, Fitted>, HashMap<String, Fitted>) {
+pub fn fit(app: &Snowkite, cx: &mut Cx<Snowkite>) -> (HashMap<String, Fitted>, HashMap<String, Fitted>) {
     let list = &app.sessions;
     let around = |at: &std::ops::Range<usize>, count: usize| {
         let more = 2 * at.len() + 10;
@@ -157,23 +155,23 @@ pub fn fit(app: &Atrium, cx: &mut Cx<Atrium>) -> (HashMap<String, Fitted>, HashM
 }
 
 /// Where the arrows are: a ring, once they were used and while the list has the keyboard.
-fn ringed(area: El, app: &Atrium, key: &str, part: usize, inset: f32) -> El {
+fn ringed(area: El, app: &Snowkite, key: &str, part: usize, inset: f32) -> El {
     let list = &app.sessions;
     let here = list.keys && list.focused && list.part == part && list.cursor.as_deref() == Some(key);
     if here { area.box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 2.0, color: app.look.theme.colors.focus, inset: inset > 0.0 }) } else { area }
 }
 
 /// Since when a machine is out of reach.
-fn away(app: &Atrium) -> impl Fn(&Machine) -> Option<String> {
+fn away(app: &Snowkite) -> impl Fn(&Machine) -> Option<String> {
     |machine| last_there(machine, app.sessions.now as i64, app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()))
 }
 
-fn age(app: &Atrium, session: &Session) -> String {
+fn age(app: &Snowkite, session: &Session) -> String {
     let since = if is_working(session) { session.busy_since.unwrap_or(session.state_since) } else { session.state_since };
     format::age(&labels::Words, (app.sessions.now - since).max(0.0) as i64)
 }
 
-fn time(app: &Atrium, words: String) -> El {
+fn time(app: &Snowkite, words: String) -> El {
     digits(text(words).font(MINUTE)).color(app.look.theme.colors.text_muted)
 }
 
@@ -183,14 +181,14 @@ fn pin(pinned: bool, theme: &Theme) -> Option<El> {
 }
 
 /// A line the pointer can carry to a section, once settings can be changed from here.
-fn carried(line: El, app: &Atrium, key: &str, what: Carried) -> El {
+fn carried(line: El, app: &Snowkite, key: &str, what: Carried) -> El {
     let line = if app.sessions.carried.as_ref() == Some(&what) { line.opacity(0.35) } else { line };
     if !can_set(&app.state.store, "listSections") {
         return line;
     }
     let start = what.clone();
-    line.key(key.to_owned()).drag_payload(what).on_payload_drag_start(move |app: &mut Atrium, _, _: &mut Tx| app.sessions.carried = Some(start.clone())).on_payload_drag_end(
-        |app: &mut Atrium, _: PayloadDragOutcome, _: &mut Tx| {
+    line.key(key.to_owned()).drag_payload(what).on_payload_drag_start(move |app: &mut Snowkite, _, _: &mut Tx| app.sessions.carried = Some(start.clone())).on_payload_drag_end(
+        |app: &mut Snowkite, _: PayloadDragOutcome, _: &mut Tx| {
             app.sessions.carried = None;
             app.sessions.over = None;
         },
@@ -198,7 +196,7 @@ fn carried(line: El, app: &Atrium, key: &str, what: Carried) -> El {
 }
 
 /// Its group takes what is dropped on any of its lines.
-fn target(line: El, app: &Atrium, on: &Line) -> El {
+fn target(line: El, app: &Snowkite, on: &Line) -> El {
     let c = &app.look.theme.colors;
     let over = app.sessions.over.as_ref() == Some(&on.group);
     let line = match &app.sessions.carried {
@@ -209,19 +207,19 @@ fn target(line: El, app: &Atrium, on: &Line) -> El {
     let (takes, section) = (on.takes, on.section.clone());
     let group = on.group.clone();
     let accepted = section.clone();
-    line.accepts_payload(move |_: &Atrium, payload: &DragPayload| match payload.downcast_ref::<Carried>() {
+    line.accepts_payload(move |_: &Snowkite, payload: &DragPayload| match payload.downcast_ref::<Carried>() {
         Some(Carried::Session(_)) => takes,
         Some(Carried::Section(_)) => accepted.is_some(),
         None => false,
     })
-    .on_payload_hover(move |app: &mut Atrium, hover: &PayloadHover, _: &mut Tx| {
+    .on_payload_hover(move |app: &mut Snowkite, hover: &PayloadHover, _: &mut Tx| {
         if hover.over() {
             app.sessions.over = Some(group.clone());
         } else if app.sessions.over.as_ref() == Some(&group) {
             app.sessions.over = None;
         }
     })
-    .on_payload_drop(move |app: &mut Atrium, payload: &DragPayload, _, tx: &mut Tx| match payload.downcast_ref::<Carried>() {
+    .on_payload_drop(move |app: &mut Snowkite, payload: &DragPayload, _, tx: &mut Tx| match payload.downcast_ref::<Carried>() {
         Some(Carried::Session(id)) => file(app, id, section.as_deref(), tx),
         Some(Carried::Section(id)) => {
             let current = sections(app);
@@ -231,7 +229,7 @@ fn target(line: El, app: &Atrium, on: &Line) -> El {
     })
 }
 
-pub fn line(app: &Atrium, at: usize, fitted: &HashMap<String, Fitted>) -> El {
+pub fn line(app: &Snowkite, at: usize, fitted: &HashMap<String, Fitted>) -> El {
     let list = &app.sessions;
     let Some(line) = list.lines.get(at) else { return el() };
     let last = list.lines.get(at + 1).is_none_or(|next| next.group != line.group);
@@ -254,7 +252,7 @@ pub fn line(app: &Atrium, at: usize, fitted: &HashMap<String, Fitted>) -> El {
     }
 }
 
-fn title(app: &Atrium, line: &Line, label: &str, count: usize, waits: Option<(Need, usize)>, closed: bool, first: bool) -> El {
+fn title(app: &Snowkite, line: &Line, label: &str, count: usize, waits: Option<(Need, usize)>, closed: bool, first: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.list;
@@ -291,7 +289,7 @@ fn title(app: &Atrium, line: &Line, label: &str, count: usize, waits: Option<(Ne
         let group = line.key.clone();
         let add = icon_button(part_key(&line.key, 1), name.clone(), icons::sized(icons::plus(), sizes::ICON_XS))
             .small()
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| super::new_session_in(app, &group, &section, tx))
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| super::new_session_in(app, &group, &section, tx))
             .build(theme)
             .focusable(false);
         let add = if on { ringed(add, app, &line.key, 1, 2.0) } else { add.group_opacity(0.0, 1.0) };
@@ -305,14 +303,14 @@ fn title(app: &Atrium, line: &Line, label: &str, count: usize, waits: Option<(Ne
         .expanded(!closed)
         .help(if edits && line.section.is_some() { words.section_title.to_owned() } else { (words.collapse)(label) })
         .cursor(Cursor::Pointer)
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             super::point_at(app, &group);
             fold(app, &group, tx);
         });
     let Some(id) = line.section.clone() else { return area };
     if edits {
         let named = id.clone();
-        area = area.on_double_press(move |app: &mut Atrium, tx: &mut Tx| {
+        area = area.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| {
             app.act(tx, |desk| desk.name_section(Some(&named)));
         });
         area = carried(area, app, &line.key, Carried::Section(id.clone()));
@@ -325,7 +323,7 @@ fn title(app: &Atrium, line: &Line, label: &str, count: usize, waits: Option<(Ne
 }
 
 /// The ground of a line: pointed at, open and with the keyboard, its menu open.
-fn ground(area: El, app: &Atrium, key: &str, on: bool) -> El {
+fn ground(area: El, app: &Snowkite, key: &str, on: bool) -> El {
     let c = &app.look.theme.colors;
     if app.sessions.menu_on.as_deref() == Some(key) {
         area.fill(c.tint_2).box_shadow(edge(c.tint_4))
@@ -337,23 +335,23 @@ fn ground(area: El, app: &Atrium, key: &str, on: bool) -> El {
 }
 
 /// What every line of a session or of a run does: a press opens it, the pointer is known to be over it, its menu.
-fn alive(area: El, key: &str, id: &str, press: impl Fn(&mut Atrium, bool, &mut Tx) + Clone + 'static) -> El {
+fn alive(area: El, key: &str, id: &str, press: impl Fn(&mut Snowkite, bool, &mut Tx) + Clone + 'static) -> El {
     let (pressed, shifted) = (key.to_owned(), key.to_owned());
     let alone = press.clone();
     let (pointed, kept) = (key.to_owned(), id.to_owned());
     let area = area
-        .on_double_press(move |app: &mut Atrium, tx: &mut Tx| super::keep_tab(app, &kept, tx))
+        .on_double_press(move |app: &mut Snowkite, tx: &mut Tx| super::keep_tab(app, &kept, tx))
         .cursor(Cursor::Pointer)
         .hover_group()
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             super::point_at(app, &pressed);
             press(app, false, tx);
         })
-        .on_press_with(Mods::SHIFT, move |app: &mut Atrium, tx: &mut Tx| {
+        .on_press_with(Mods::SHIFT, move |app: &mut Snowkite, tx: &mut Tx| {
             super::point_at(app, &shifted);
             alone(app, true, tx);
         })
-        .on_hover_change(move |app: &mut Atrium, on, tx: &mut Tx| {
+        .on_hover_change(move |app: &mut Snowkite, on, tx: &mut Tx| {
             if on {
                 app.sessions.pointed = Some(pointed.clone());
                 return;
@@ -423,7 +421,7 @@ fn heard(line: &SessionLine, who: Option<&str>) -> String {
     [who, lead, Some(line.text.clone()), line.more.map(|more| format!("+{more}"))].into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
-fn session_row(app: &Atrium, line: &Line, session: &Session, pinned: bool, fitted: Option<&Fitted>) -> (bool, El) {
+fn session_row(app: &Snowkite, line: &Line, session: &Session, pinned: bool, fitted: Option<&Fitted>) -> (bool, El) {
     let (store, theme) = (&app.state.store, &app.look.theme);
     let (c, key) = (&theme.colors, line.key.as_str());
     if app.sessions.naming.of == Some(Named::Session(session.id.clone())) {
@@ -477,7 +475,7 @@ fn session_row(app: &Atrium, line: &Line, session: &Session, pinned: bool, fitte
     (true, area.label(label).description(said.join(", ")).checked(shown(app, &session.id)).focus_selected(false))
 }
 
-fn agents_drawn(app: &Atrium, line: &Line, session: &Session) -> El {
+fn agents_drawn(app: &Snowkite, line: &Line, session: &Session) -> El {
     let c = &app.look.theme.colors;
     let words = &t().session.list;
     let agents = &session.subagents;
@@ -497,13 +495,13 @@ fn agents_drawn(app: &Atrium, line: &Line, session: &Session) -> El {
         let id = session.id.clone();
         let more = row().key(part_key(&line.key, 1)).w_fit().h(21.6).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).role("button").label(said.clone());
         let more = more.expanded(all).hover_group().child(text(said).font(sizes::LABEL).color(c.text_muted).group_color(c.text));
-        let more = more.on_press(move |app: &mut Atrium, _: &mut Tx| super::unfold(app, &id)).focusable(false);
+        let more = more.on_press(move |app: &mut Snowkite, _: &mut Tx| super::unfold(app, &id)).focusable(false);
         lines = lines.child(ringed(more, app, &line.key, 1, 0.0));
     }
     lines
 }
 
-fn run_row(app: &Atrium, line: &Line, run: &str, front: &Session, pinned: bool, fitted: Option<&Fitted>) -> (bool, El) {
+fn run_row(app: &Snowkite, line: &Line, run: &str, front: &Session, pinned: bool, fitted: Option<&Fitted>) -> (bool, El) {
     let theme = &app.look.theme;
     let (c, key) = (&theme.colors, line.key.as_str());
     let face = face_of_run(app, run, front);
@@ -525,7 +523,7 @@ fn run_row(app: &Atrium, line: &Line, run: &str, front: &Session, pinned: bool, 
     if goes {
         let (run, ready) = (run.to_owned(), face.ready.clone());
         let go = icon_button(part_key(key, 1), face.go.clone(), icons::play().color(c.permission))
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| super::give_go(app, &run, &ready, tx))
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| super::give_go(app, &run, &ready, tx))
             .build(theme)
             .focusable(false)
             .fill(c.panel_raised)
@@ -547,7 +545,7 @@ fn run_row(app: &Atrium, line: &Line, run: &str, front: &Session, pinned: bool, 
 }
 
 /// What rests: one line, its name and since when.
-pub fn resting(app: &Atrium, at: usize, fitted: &HashMap<String, Fitted>) -> El {
+pub fn resting(app: &Snowkite, at: usize, fitted: &HashMap<String, Fitted>) -> El {
     let list = &app.sessions;
     let Some(session) = list.resting.get(at).and_then(|id| session(app, id)) else { return el() };
     let (store, theme) = (&app.state.store, &app.look.theme);

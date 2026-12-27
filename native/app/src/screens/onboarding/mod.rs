@@ -2,10 +2,10 @@
 
 use std::sync::LazyLock;
 
-use atrium_core::state::Change;
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el};
+use snowkite_core::state::Change;
 
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 mod look;
 mod news;
@@ -38,7 +38,7 @@ impl Onboarding {
     }
 }
 
-/// The version of Atrium: the one of the project it was built from.
+/// The version of Snowkite: the one of the project it was built from.
 fn version() -> &'static str {
     static VERSION: LazyLock<String> = LazyLock::new(|| {
         let package: serde_json::Value = serde_json::from_str(include_str!("../../../../../package.json")).unwrap_or_default();
@@ -63,14 +63,14 @@ fn cover(key: &str, name: &str) -> El {
 }
 
 impl Place for Onboarding {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         if !on_main(cx.window_key()) {
             return None;
         }
         setup::drawn(app, cx.is_reduced_motion());
         if let Some(opening) = &app.onboarding.replay {
             let drawn = opening.draw(skip_replay, look::classic(), cx.window_size());
-            return Some(cover("replay", atrium_core::words::t().onboarding.intro.name).on_key_preview(replay_key).key_layer(replay_key).child(drawn));
+            return Some(cover("replay", snowkite_core::words::t().onboarding.intro.name).on_key_preview(replay_key).key_layer(replay_key).child(drawn));
         }
         if setup::unknown(app) {
             return Some(col().absolute(0.0, 0.0).w_full().h_full().fill(app.look.theme.colors.floor));
@@ -78,16 +78,16 @@ impl Place for Onboarding {
         steps::view(app, cx).or_else(|| news::view(app, cx))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         setup::changed(app, change, tx);
         news::changed(app, change, tx);
     }
 
-    fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
+    fn heard(app: &mut Snowkite, message: &str, tx: &mut Tx) {
         setup::heard(app, message, tx);
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         if on_main(tx.window_key())
             && let Some(opening) = &mut app.onboarding.replay
         {
@@ -103,19 +103,19 @@ impl Place for Onboarding {
 }
 
 /// Plays the opening again.
-pub fn replay(app: &mut Atrium, tx: &mut Tx) {
+pub fn replay(app: &mut Snowkite, tx: &mut Tx) {
     app.onboarding.replay = Some(Opening::new(setup::is_still(app)));
     tx.wake_after(std::time::Duration::ZERO);
 }
 
-fn skip_replay(app: &mut Atrium, tx: &mut Tx) {
+fn skip_replay(app: &mut Snowkite, tx: &mut Tx) {
     if let Some(opening) = &mut app.onboarding.replay {
         opening.skip();
         tx.wake_after(std::time::Duration::ZERO);
     }
 }
 
-fn replay_key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn replay_key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     if skips(&event.key) {
         skip_replay(app, tx);
     }

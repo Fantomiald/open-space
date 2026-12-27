@@ -4,20 +4,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::desk::AddonsPage;
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::clipboard::{self, MemoryClipboard};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::state::desk::AddonsPage;
+use snowkite_core::words::{self, t};
 
-use crate::{Atrium, app};
+use crate::{Snowkite, app};
 
 const LINK: &str = "https://auth.example.com/authorize?state=made-up-state";
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
     clipboard: MemoryClipboard,
@@ -45,7 +45,7 @@ impl Desk {
     fn wide(width: f32, preferences: &Value) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, inbox) = unbounded();
-        let mut rt = app(Atrium::new(outbox, inbox, None, None)).headless_runtime((width, 1400.0), Env { system_dark: true, scale: 1.0 });
+        let mut rt = app(Snowkite::new(outbox, inbox, None, None)).headless_runtime((width, 1400.0), Env { system_dark: true, scale: 1.0 });
         let clipboard = clipboard::memory();
         rt.use_clipboard(&clipboard);
         rt.window_focus(true);
@@ -537,7 +537,7 @@ fn a_server_takes_the_picture_the_user_gives_it() {
     desk.server(&json!({ "name": "mine", "kind": "remote", "tool": null, "accounts": { "": { "status": "connected" } } }));
     desk.click("tool-server:mine");
     desk.asked();
-    let folder = std::env::temp_dir().join(format!("atrium-tools-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-tools-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let (good, bad) = (folder.join("logo.png"), folder.join("notes.png"));
     std::fs::write(&good, rune::Pixels::from_rgba(2, 2, vec![200; 16]).to_png().unwrap()).unwrap();
@@ -583,7 +583,7 @@ fn a_server_takes_the_picture_the_user_gives_it() {
 }
 
 #[test]
-fn a_tool_atrium_knows_keeps_its_own_logo() {
+fn a_tool_snowkite_knows_keeps_its_own_logo() {
     let mut desk = Desk::wide(1440.0, &json!({ "toolLogos": { "shop": "data:image/png;base64,iVBORw0KGgo=", "notes": "data:image/png;base64,iVBORw0KGgo=" } }));
     let server = |name: &str, logo: &str| json!({ "name": name, "kind": "remote", "tool": null, "logo": logo, "accounts": { "": { "status": "connected" } } });
     desk.server(&server("shop", "stripe"));
@@ -623,8 +623,8 @@ fn a_request_opens_a_new_session_ready_to_send() {
     assert!(desk.says(t().addons.panel.launch));
     desk.click("ask-0");
     assert!(desk.rt.state.state.desk.ui().addons.is_none());
-    let asked = atrium_core::rules::tools::TOOLS.iter().find(|tool| tool.id == "linear").unwrap().asks.en[0];
-    assert_eq!(desk.rt.state.state.store.drafts().read(atrium_core::state::store::drafts::LAUNCHER_DRAFT), asked);
+    let asked = snowkite_core::rules::tools::TOOLS.iter().find(|tool| tool.id == "linear").unwrap().asks.en[0];
+    assert_eq!(desk.rt.state.state.store.drafts().read(snowkite_core::state::store::drafts::LAUNCHER_DRAFT), asked);
 }
 
 #[test]

@@ -1,23 +1,23 @@
 //! The step "review": another agent, or this session, looks at the changes before the team does.
 
-use atrium_core::protocol::{GitAction, GitRange, GitRepo, ReviewPoint, WorkerSignIn};
-use atrium_core::rules::providers::agent_clis;
-use atrium_core::state::git::{OpenFile, Source};
-use atrium_core::state::list::queue::agent_on;
-use atrium_core::state::teams::agents::agent_name;
-use atrium_core::words::t;
 use rune::{Cursor, El, TextStyle, Tx, col, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{GitAction, GitRange, GitRepo, ReviewPoint, WorkerSignIn};
+use snowkite_core::rules::providers::agent_clis;
+use snowkite_core::state::git::{OpenFile, Source};
+use snowkite_core::state::list::queue::agent_on;
+use snowkite_core::state::teams::agents::agent_name;
+use snowkite_core::words::t;
 
 use super::changes::from;
 use super::parts::{Choice, MainAction, foot, quiet, say_failure, toast_failure};
 use super::{On, act};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::Button;
 use crate::theme::sizes;
 
 /// The agents that can review for this session: signed in, on, and not the one that wrote. Each with its name.
-fn reviewers(app: &Atrium, id: &str) -> Vec<(String, String)> {
+fn reviewers(app: &Snowkite, id: &str) -> Vec<(String, String)> {
     let Some(session) = super::find(app, id) else { return vec![] };
     let store = &app.state.store;
     let home = store.home(session.machine.as_deref());
@@ -34,7 +34,7 @@ fn reviewers(app: &Atrium, id: &str) -> Vec<(String, String)> {
 }
 
 /// One at a time: the end of the last is waited for.
-fn run(app: &mut Atrium, id: &str, action: GitAction, tx: &mut Tx) {
+fn run(app: &mut Snowkite, id: &str, action: GitAction, tx: &mut Tx) {
     if !app.git_panel.reviews.insert(id.to_owned()) {
         return;
     }
@@ -46,22 +46,22 @@ fn run(app: &mut Atrium, id: &str, action: GitAction, tx: &mut Tx) {
 }
 
 /// By another agent, or by this session (none).
-fn asks(id: &str, by: Option<String>) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+fn asks(id: &str, by: Option<String>) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     let id = id.to_owned();
-    move |app: &mut Atrium, tx: &mut Tx| run(app, &id, GitAction::Review { by: by.clone() }, tx)
+    move |app: &mut Snowkite, tx: &mut Tx| run(app, &id, GitAction::Review { by: by.clone() }, tx)
 }
 
-pub(super) fn view(app: &Atrium, on: &On, repo: &GitRepo) -> El {
+pub(super) fn view(app: &Snowkite, on: &On, repo: &GitRepo) -> El {
     let theme = &app.look.theme;
     let words = &t().git.review;
     let id = &on.session.id;
     let state = on.state;
     let resting = !state.reviewing && !state.fixing;
-    let idle = resting && on.flow.step == atrium_core::state::git::steps::Step::Review;
+    let idle = resting && on.flow.step == snowkite_core::state::git::steps::Step::Review;
     if idle && on.can_act {
         let act_on = |action: fn(String) -> GitAction| {
             let (id, root) = (id.clone(), repo.root.clone());
-            move |app: &mut Atrium, tx: &mut Tx| run(app, &id, action(root.clone()), tx)
+            move |app: &mut Snowkite, tx: &mut Tx| run(app, &id, action(root.clone()), tx)
         };
         let pass = act_on(|root| GitAction::PassReview { root });
         let busy = app.git_panel.reviews.contains(id);
@@ -91,16 +91,16 @@ pub(super) fn view(app: &Atrium, on: &On, repo: &GitRepo) -> El {
         return col().w_full();
     }
     let said = match &repo.reviewed {
-        Some(atrium_core::protocol::ReviewEnd::Clean) => words.clean,
-        Some(atrium_core::protocol::ReviewEnd::Fixed) => words.fixed,
-        Some(atrium_core::protocol::ReviewEnd::Skipped) => words.skipped,
+        Some(snowkite_core::protocol::ReviewEnd::Clean) => words.clean,
+        Some(snowkite_core::protocol::ReviewEnd::Fixed) => words.fixed,
+        Some(snowkite_core::protocol::ReviewEnd::Skipped) => words.skipped,
         _ => words.title,
     };
     quiet(said, theme).wrap().w_full()
 }
 
 /// Something found: pressed, it opens the line it is on.
-fn point(app: &Atrium, id: &str, repo: &GitRepo, point: &ReviewPoint, idle: bool) -> El {
+fn point(app: &Snowkite, id: &str, repo: &GitRepo, point: &ReviewPoint, idle: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.work;
@@ -112,12 +112,12 @@ fn point(app: &Atrium, id: &str, repo: &GitRepo, point: &ReviewPoint, idle: bool
     let whose = id.to_owned();
     let source = Source::Range(GitRange::Branch);
     let file = OpenFile { root: open.unwrap_or_else(|| repo.root.clone()), path: point.path.clone(), source, line: point.line.filter(|line| *line > 0) };
-    let title = title.on_press(move |app: &mut Atrium, _: &mut Tx| app.state.git.open_file(&whose, Some(file.clone()))).build();
+    let title = title.on_press(move |app: &mut Snowkite, _: &mut Tx| app.state.git.open_file(&whose, Some(file.clone()))).build();
     let place = (!point.path.is_empty()).then(|| from(&point.path, point.line, app));
     let all = row().w_full().py(sizes::SPACE_2).gap(10.0).items_start().role("listitem").child(col().grow(1.0).min_w(0.0).gap(3.0).child(title).children(place));
     all.children(idle.then(|| {
         let (id, seen) = (id.to_owned(), point.id.clone());
-        let press = move |app: &mut Atrium, tx: &mut Tx| {
+        let press = move |app: &mut Snowkite, tx: &mut Tx| {
             // it goes from the list when the server says so
             act(app, &id, GitAction::Seen { point: seen.clone() }, tx, say_failure);
         };

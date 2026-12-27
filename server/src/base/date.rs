@@ -1,4 +1,4 @@
-//! The dates `Intl.DateTimeFormat` wrote, in the two languages of Atrium.
+//! The dates `Intl.DateTimeFormat` wrote, in the two languages of Snowkite.
 
 use jiff::ZonedDateTime;
 

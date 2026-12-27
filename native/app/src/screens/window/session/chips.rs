@@ -1,10 +1,10 @@
 //! What is quick to know of a session, in a line of its head: its pull requests, its branch, its keys and what it left
 //! running. With little room, all but the first are folded behind a count.
 
-use atrium_core::protocol::ClientMessage;
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::ClientMessage;
+use snowkite_core::words::t;
 
 use super::{Opened, Shown, open};
 use crate::kit::digits;
@@ -12,7 +12,7 @@ use crate::kit::over::Popover;
 use crate::screens::conversation::blocks;
 use crate::screens::shared::marks::{can, pull_request_pill};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// In a window this narrow the chips are folded, however few the sessions.
 const COMPACT: f32 = 1352.0;
@@ -21,13 +21,13 @@ const CODE: TextStyle = TextStyle::new(11.5, sizes::MEDIUM).mono();
 const SMALL_TEXT: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM);
 
 /// The short facts of a session, in a line.
-pub fn chips(app: &Atrium, session: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn chips(app: &Snowkite, session: &str, cx: &mut Cx<Snowkite>) -> El {
     let key = cx.window_key().map(str::to_owned);
     super::shown(app, session, key.as_deref()).and_then(|shown| line(app, &shown, cx, &mut vec![])).unwrap_or_else(el)
 }
 
 /// The line, none when there is nothing to say. What is open under a chip goes in `layer`.
-pub(super) fn line(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>, layer: &mut Vec<El>) -> Option<El> {
+pub(super) fn line(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> Option<El> {
     let compact = shown.several || cx.window_size().0 <= COMPACT;
     let pull_requests = shown.session.pull_requests.as_deref().filter(|all| !all.is_empty());
     let there = present(app, shown);
@@ -59,15 +59,15 @@ pub(super) fn line(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>, layer: &mut
 }
 
 impl Shown<'_> {
-    fn opened(&self, app: &Atrium) -> Option<Opened> {
+    fn opened(&self, app: &Snowkite) -> Option<Opened> {
         app.session_window.opened(self.id)
     }
 }
 
-fn pull_requests_pill(id: &str, all: &[atrium_core::protocol::PullRequestLink], open_: bool, theme: &Theme, cx: &Cx<Atrium>, layer: &mut Vec<El>) -> Option<El> {
+fn pull_requests_pill(id: &str, all: &[snowkite_core::protocol::PullRequestLink], open_: bool, theme: &Theme, cx: &Cx<Snowkite>, layer: &mut Vec<El>) -> Option<El> {
     let (toggled, stopped) = (id.to_owned(), id.to_owned());
-    let toggle = move |app: &mut Atrium, on: bool, tx: &mut Tx| open(app, &toggled, on.then_some(Opened::PullRequests), tx);
-    let stop = move |app: &mut Atrium, url: &str, unlink: bool, tx: &mut Tx| {
+    let toggle = move |app: &mut Snowkite, on: bool, tx: &mut Tx| open(app, &toggled, on.then_some(Opened::PullRequests), tx);
+    let stop = move |app: &mut Snowkite, url: &str, unlink: bool, tx: &mut Tx| {
         let message = ClientMessage::PullRequest { session_id: stopped.clone(), url: url.to_owned(), watched: false, unlink };
         app.act(tx, |desk| desk.send(&message));
     };
@@ -82,7 +82,7 @@ enum Chip {
 }
 
 /// The chips this session has, the pull requests aside.
-fn present(app: &Atrium, shown: &Shown) -> Vec<Chip> {
+fn present(app: &Snowkite, shown: &Shown) -> Vec<Chip> {
     let session = shown.session;
     [
         (Chip::Branch, session.worktree.is_some()),
@@ -105,7 +105,7 @@ struct Face {
 }
 
 impl Face {
-    fn build(self, parts: Vec<El>, theme: &Theme, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+    fn build(self, parts: Vec<El>, theme: &Theme, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
         let c = &theme.colors;
         let mut face = row().key(self.key).gap(6.0).items_center().cursor(Cursor::Pointer).hover_fill(c.tint_2);
         face = if self.folded {
@@ -121,7 +121,7 @@ impl Face {
 }
 
 impl Chip {
-    fn draw(self, app: &Atrium, shown: &Shown, folded: bool, cx: &mut Cx<Atrium>) -> El {
+    fn draw(self, app: &Snowkite, shown: &Shown, folded: bool, cx: &mut Cx<Snowkite>) -> El {
         let (id, session, theme) = (shown.id, shown.session, &app.look.theme);
         let c = &theme.colors;
         let words = &t().session.detail;
@@ -159,7 +159,7 @@ impl Chip {
 }
 
 /// The chips there is no room for, behind how many they are.
-fn more(app: &Atrium, shown: &Shown, rest: &[Chip], cx: &mut Cx<Atrium>, layer: &mut Vec<El>) -> El {
+fn more(app: &Snowkite, shown: &Shown, rest: &[Chip], cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
     let c = &theme.colors;
     let on = shown.opened(app) == Some(Opened::More);
@@ -171,7 +171,7 @@ fn more(app: &Atrium, shown: &Shown, rest: &[Chip], cx: &mut Cx<Atrium>, layer: 
     // drawn before the panel takes them: a chip needs the frame's context
     let rows: Vec<El> = if on { rest.iter().map(|chip| chip.draw(app, shown, true, cx)).collect() } else { vec![] };
     Popover::new(&format!("more-chips-{id}"), t().focus.more_title, chip, on)
-        .on_close(move |app: &mut Atrium, tx| open(app, &closed, None, tx))
+        .on_close(move |app: &mut Snowkite, tx| open(app, &closed, None, tx))
         .content(move || col().w(200.0).children(rows))
         .build(theme, layer)
 }

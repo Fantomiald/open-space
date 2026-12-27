@@ -27,8 +27,8 @@ export const teams: Dictionary['teams'] = {
     asking: 'Claude is waiting for your answer',
     follow: 'See what Claude is doing',
     prompt: (description: string, teamId: string | null) => (teamId
-      ? `Change the Atrium pipeline ${teamId} (tools of open-space: list_pipelines with ids: ["${teamId}"], then update_pipeline) as I describe. Keep what is not concerned. Use agents of my library (list_agents, agent field = their id) when one fits, and skills that really exist here.\n\n${description}`
-      : `Create an Atrium pipeline with the create_pipeline tool of open-space, from what I describe. A lead who splits the work and answers me, then agents each with a short part: use those of my library (list_agents, agent field = their id) when one fits, else create them with create_agent (name, job, way of working, skills). For each, a skill that really exists here when one fits, and when it starts: at launch, after other agents, or after my go. Do not launch it.\n\n${description}`),
+      ? `Change the Snowkite pipeline ${teamId} (tools of open-space: list_pipelines with ids: ["${teamId}"], then update_pipeline) as I describe. Keep what is not concerned. Use agents of my library (list_agents, agent field = their id) when one fits, and skills that really exist here.\n\n${description}`
+      : `Create a Snowkite pipeline with the create_pipeline tool of open-space, from what I describe. A lead who splits the work and answers me, then agents each with a short part: use those of my library (list_agents, agent field = their id) when one fits, else create them with create_agent (name, job, way of working, skills). For each, a skill that really exists here when one fits, and when it starts: at launch, after other agents, or after my go. Do not launch it.\n\n${description}`),
   },
   settings: 'Pipeline settings',
   agentsCount: (count: number) => `${count} agent${count > 1 ? 's' : ''}`,
@@ -146,7 +146,7 @@ export const teams: Dictionary['teams'] = {
     editFlow: 'Edit the flow',
     restTitle: 'Puts its agents to sleep and frees their places. The group can be reopened.',
     switchOffQuestion: (name: string) => `Switch off ${name}?`,
-    switchOffText: 'Its agents stop and their conversations leave Atrium. The group cannot be reopened.',
+    switchOffText: 'Its agents stop and their conversations leave Snowkite. The group cannot be reopened.',
     send: 'Send',
     mention: 'To whom',
   },
@@ -214,7 +214,7 @@ export const teams: Dictionary['teams'] = {
     noAgent: 'One-off agent',
     noAgentHint: 'Only in this pipeline',
     script: 'Script',
-    scriptHint: 'A command, run by Atrium',
+    scriptHint: 'A command, run by Snowkite',
     noCommand: 'No command yet',
     running: 'Running',
     openScript: (name: string) => `Open ${name}'s result`,
@@ -263,7 +263,7 @@ export const teams: Dictionary['teams'] = {
     minutes: 'Minutes',
     waitNotes: {
       you: (name: string) => `${name} waits for you to say "Go". For a change, write it in the conversation.`,
-      pullRequest: (name: string) => `${name} starts automatically once the pull request reaches this state. Atrium follows it.`,
+      pullRequest: (name: string) => `${name} starts automatically once the pull request reaches this state. Snowkite follows it.`,
       delay: (name: string) => `${name} starts automatically once this delay has passed.`,
       lead: (name: string) => `${name} starts when the lead starts it.`,
     },

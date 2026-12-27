@@ -1,11 +1,11 @@
 //! The rules in their order: the ones to start from, the status of the pull requests, then the user's own.
 
-use atrium_core::protocol::{RuleAction, RuleActionKind, RuleTextField, SavedTag, StatusGroup, TagRule};
-use atrium_core::rules::tag_rules::{MAX_RULES, Reach, rule_reach, status_row_of, status_rows};
-use atrium_core::rules::tags::{MAX_SAVED_TAGS, is_saved_tag};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Span, TextStyle, Tx, col, el, rich, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{RuleAction, RuleActionKind, RuleTextField, SavedTag, StatusGroup, TagRule};
+use snowkite_core::rules::tag_rules::{MAX_RULES, Reach, rule_reach, status_row_of, status_rows};
+use snowkite_core::rules::tags::{MAX_SAVED_TAGS, is_saved_tag};
+use snowkite_core::words::t;
 
 use super::editor::{self, At, Editing, blank};
 use super::sentence::{section, sentence, tag};
@@ -14,7 +14,7 @@ use crate::kit::frames::line;
 use crate::kit::{Button, Opt, Tone, digits, icon_button, over, ring, select, switch};
 use crate::screens::rail::saved_tags;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The widths under which the editor and the rows are laid out in one column, then everything.
 const NARROW: f32 = 760.0;
@@ -32,7 +32,7 @@ const SHOWN: usize = 4;
 
 /// What a frame of the rules is drawn from.
 pub struct Page<'a> {
-    pub app: &'a Atrium,
+    pub app: &'a Snowkite,
     pub theme: &'a Theme,
     pub kept: &'a Kept,
     pub subjects: Vec<Subject<'a>>,
@@ -55,19 +55,19 @@ impl Page<'_> {
         options: Vec<Opt>,
         chosen: Option<&str>,
         placeholder: Option<&str>,
-        choose: impl Fn(&mut Atrium, &str, &mut Tx) + 'static,
+        choose: impl Fn(&mut Snowkite, &str, &mut Tx) + 'static,
     ) -> El {
         let own = key.to_owned();
         let mut list = select(key, name, options, chosen, self.app.tags.is_open(key));
         if let Some(words) = placeholder {
             list = list.placeholder(words);
         }
-        list.on_open(move |app: &mut Atrium, open, _| app.tags.open = open.then(|| own.clone())).on_choose(choose).build(self.theme, &mut self.layer)
+        list.on_open(move |app: &mut Snowkite, open, _| app.tags.open = open.then(|| own.clone())).on_choose(choose).build(self.theme, &mut self.layer)
     }
 }
 
 /// A rule is new, or changed: the tags it puts that are not the user's yet become so.
-pub fn keep(app: &mut Atrium, tx: &mut Tx, actions: &[RuleAction], edit: impl FnOnce(&mut Kept)) {
+pub fn keep(app: &mut Snowkite, tx: &mut Tx, actions: &[RuleAction], edit: impl FnOnce(&mut Kept)) {
     change(app, tx, |kept| {
         edit(kept);
         for action in actions.iter().filter(|action| action.kind == RuleActionKind::Add) {
@@ -78,9 +78,9 @@ pub fn keep(app: &mut Atrium, tx: &mut Tx, actions: &[RuleAction], edit: impl Fn
     });
 }
 
-fn new_rule(app: &mut Atrium, kind: &str, action: RuleActionKind, tx: &mut Tx) {
+fn new_rule(app: &mut Snowkite, kind: &str, action: RuleActionKind, tx: &mut Tx) {
     let mut when = blank(kind);
-    if let atrium_core::protocol::RuleCondition::Text { fields, .. } = &mut when {
+    if let snowkite_core::protocol::RuleCondition::Text { fields, .. } = &mut when {
         *fields = vec![RuleTextField::Title, RuleTextField::Branch];
     }
     editor::open(app, Editing::new(At::New, vec![when], vec![RuleAction { kind: action, value: String::new() }]), tx);
@@ -91,7 +91,7 @@ fn templates(page: &Page) -> El {
     let words = &t().settings.rules.templates;
     let full = page.kept.rules.rules.len() >= MAX_RULES;
     let added = page.kept.rules.status.is_some();
-    let card = |key: &str, icon: El, title: &str, said: &str, off: bool, press: fn(&mut Atrium, &mut Tx)| {
+    let card = |key: &str, icon: El, title: &str, said: &str, off: bool, press: fn(&mut Snowkite, &mut Tx)| {
         let name = text(title.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING)).color(c.text).truncate().shrink();
         let head = row().gap(6.0).items_center().child(icons::sized(icon, sizes::ICON_SM).color(c.text_muted)).child(name);
         let label = format!("{title} {said}");
@@ -120,7 +120,7 @@ fn subhead(key: &str, words: &str, theme: &Theme) -> El {
 }
 
 /// Where the status applies: everywhere, or in one folder.
-fn scope(page: &mut Page, key: &str, value: &[String], choose: impl Fn(&mut Atrium, Vec<String>, &mut Tx) + 'static) -> El {
+fn scope(page: &mut Page, key: &str, value: &[String], choose: impl Fn(&mut Snowkite, Vec<String>, &mut Tx) + 'static) -> El {
     let words = &t().settings.rules;
     let mut paths: Vec<String> = vec![];
     for folder in seen(&page.subjects) {
@@ -144,8 +144,8 @@ fn template(page: &mut Page, template: &Template) -> El {
     let theme = page.theme;
     let c = &theme.colors;
     let words = &t().settings.rules;
-    let cancel = Button::new("rules-template-cancel", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Atrium, _: &mut Tx| app.tags.template = None);
-    let add = Button::new("rules-template-add", words.add).tone(Tone::Primary).on_press(|app: &mut Atrium, tx: &mut Tx| {
+    let cancel = Button::new("rules-template-cancel", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Snowkite, _: &mut Tx| app.tags.template = None);
+    let add = Button::new("rules-template-add", words.add).tone(Tone::Primary).on_press(|app: &mut Snowkite, tx: &mut Tx| {
         let Some(template) = app.tags.template.take() else { return };
         let rows = status_rows(template.sections);
         let actions: Vec<RuleAction> = rows.iter().flat_map(|row| row.actions.clone()).collect();
@@ -166,7 +166,7 @@ fn template(page: &mut Page, template: &Template) -> El {
     let checked = template.sections;
     let filed = row().gap(8.0).items_center().shrink().cursor(Cursor::Pointer).radius(sizes::RADIUS_XS).key("rules-template-sections");
     let filed = filed.child(tick(checked, false, theme)).child(text(words.status_sections).font(sizes::BODY).color(c.text).wrap().shrink().a11y_hidden());
-    let filed = headless::Button::new(ring(filed, theme)).label(words.status_sections).on_press(|app: &mut Atrium, _: &mut Tx| {
+    let filed = headless::Button::new(ring(filed, theme)).label(words.status_sections).on_press(|app: &mut Snowkite, _: &mut Tx| {
         if let Some(template) = &mut app.tags.template {
             template.sections = !template.sections;
         }
@@ -190,18 +190,18 @@ pub fn tick(on: bool, covered: bool, theme: &Theme) -> El {
 }
 
 /// Deletes at the second press.
-fn delete(page: &Page, key: &str, id: &str, name: &str, gone: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+fn delete(page: &Page, key: &str, id: &str, name: &str, gone: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let words = &t().settings.rules;
     let id = id.to_owned();
     if page.app.tags.asking.as_deref() == Some(&id) {
-        let sure = move |app: &mut Atrium, tx: &mut Tx| {
+        let sure = move |app: &mut Snowkite, tx: &mut Tx| {
             app.tags.asking = None;
             gone(app, tx);
         };
         return Button::new(key, words.confirm).tone(Tone::Danger).small().icon(icons::remove()).on_press(sure).build(page.theme);
     }
     let error = page.theme.colors.error;
-    let ask = move |app: &mut Atrium, _: &mut Tx| app.tags.asking = Some(id.clone());
+    let ask = move |app: &mut Snowkite, _: &mut Tx| app.tags.asking = Some(id.clone());
     let body = row().key(key.to_owned()).size(sizes::HEIGHT_SMALL, sizes::HEIGHT_SMALL).center().radius(sizes::RADIUS_SM).hover_fill(error.alpha(0.12)).cursor(Cursor::Pointer);
     let body = body.child(icons::sized(icons::remove(), sizes::ICON_SM).color(error)).help(name.to_owned());
     headless::Button::new(ring(body, page.theme)).label(name.to_owned()).on_press(ask).build()
@@ -213,7 +213,7 @@ fn rule_row(page: &Page, rule: &TagRule, rank: Option<usize>, off: bool, hits: u
     let c = &theme.colors;
     let words = &t().settings.rules;
     let key = format!("rule-{}", rule.id);
-    let on = switch(format!("{key}-on"), words.toggle, rule.on).on_change(move |app: &mut Atrium, on, tx| change(app, tx, |kept| toggle(kept, on))).build(theme);
+    let on = switch(format!("{key}-on"), words.toggle, rule.on).on_change(move |app: &mut Snowkite, on, tx| change(app, tx, |kept| toggle(kept, on))).build(theme);
     let (drawn, said) = sentence(&rule.when, &rule.actions, saved_tags(page.app), theme);
     let drawn = row().key(key.clone()).w_full().min_w(0.0).radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).child(drawn);
     let drawn = if off { drawn.opacity(0.45) } else { drawn };
@@ -249,8 +249,8 @@ fn found<'a>(kept: &'a Kept, at: &At) -> Option<&'a TagRule> {
 }
 
 /// Opens the rule in its place.
-fn edits(at: At) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
-    move |app: &mut Atrium, tx: &mut Tx| {
+fn edits(at: At) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
+    move |app: &mut Snowkite, tx: &mut Tx| {
         let Some(kept) = kept(app) else { return };
         let Some(rule) = found(&kept, &at) else { return };
         let editing = Editing::new(at.clone(), rule.when.clone(), rule.actions.clone());
@@ -269,7 +269,7 @@ fn status(page: &mut Page, group: &StatusGroup) -> El {
     let c = &theme.colors;
     let words = &t().settings.rules;
     let set = |edit: fn(&mut StatusGroup, bool)| {
-        move |app: &mut Atrium, on: bool, tx: &mut Tx| {
+        move |app: &mut Snowkite, on: bool, tx: &mut Tx| {
             change(app, tx, |kept| {
                 if let Some(status) = &mut kept.rules.status {
                     edit(status, on);
@@ -389,7 +389,7 @@ fn own(page: &mut Page) -> Vec<El> {
                 rule.on = on;
             }
         };
-        let up = move |app: &mut Atrium, tx: &mut Tx| {
+        let up = move |app: &mut Snowkite, tx: &mut Tx| {
             change(app, tx, |kept| {
                 let rules = &mut kept.rules.rules;
                 if let Some(at) = rules.iter().position(|rule| rule.id == moved).filter(|at| *at > 0) {
@@ -422,7 +422,7 @@ fn last(page: &mut Page) -> El {
     let body = body.child(icons::sized(icons::plus(), sizes::ICON_SM).color(c.text_secondary).group_color(ink));
     let body = body.child(text(words.new_rule).font(sizes::BODY).color(c.text_secondary).group_color(ink).a11y_hidden());
     let new = headless::Button::new(ring(body, theme)).label(words.new_rule).disabled(full);
-    col().key("rules-last").w_full().pt(10.0).child(new.on_press(|app: &mut Atrium, tx: &mut Tx| new_rule(app, "repo", RuleActionKind::Section, tx)).build())
+    col().key("rules-last").w_full().pt(10.0).child(new.on_press(|app: &mut Snowkite, tx: &mut Tx| new_rule(app, "repo", RuleActionKind::Section, tx)).build())
 }
 
 /// Where a rule is made faster.
@@ -442,7 +442,7 @@ fn tip(page: &Page) -> El {
 }
 
 /// The rules.
-pub fn rules(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+pub fn rules(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().settings.rules;
     let kept = kept(app).unwrap_or_default();
@@ -458,6 +458,6 @@ pub fn rules(app: &Atrium, _: &mut Cx<Atrium>) -> El {
     }
     body = body.child(subhead("rules-yours", words.yours, theme)).children(own(&mut page)).child(last(&mut page));
     body = body.child(page.small(words.order).key("rules-order").wrap().pt(10.0)).child(tip(&page));
-    let body = body.on_layout(|app: &mut Atrium, [_, _, width, _]| app.tags.width = Some(width)).on_unmount(leave);
+    let body = body.on_layout(|app: &mut Snowkite, [_, _, width, _]| app.tags.width = Some(width)).on_unmount(leave);
     over(body, page.layer)
 }

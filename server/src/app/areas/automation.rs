@@ -603,7 +603,7 @@ impl Area for Automation {
         self.automata.stop();
         self.triggers.stop();
         self.teams.stop();
-        // the scripts and what they started go before Atrium does
+        // the scripts and what they started go before Snowkite does
         self.scripts.stop_all().await;
         // what still waits for a place is kept in its session's queue, and its pipeline agent shows as interrupted, to
         // relaunch
@@ -1539,7 +1539,7 @@ mod tests {
             let (from, _screen) = page(&app).await;
             let id = saved_trigger(&app, &from, &folder).await.id;
             std::fs::write(folder.join("vault-keys.json"), json!({ "triggers": { &id: ["API_TOKEN"] }, "mods": {} }).to_string()).unwrap();
-            // Atrium again, without its app
+            // Snowkite again, without its app
             let again = started(&folder).await;
             let run = again.automation.triggers().fire(&id, TriggerRunSource::Manual, None, no_tune(), Vec::new()).await;
             assert_eq!(run.error.as_deref(), Some(crate::i18n::st().triggers.keys_elsewhere));

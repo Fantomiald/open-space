@@ -1,6 +1,6 @@
 //! shared/automata.ts: the external runs, headless `claude -p` that another program of the user's launches on its own
-//! (launchd, cron, a script), outside Atrium, which only watches them, read-only, from the folder named in the settings
-//! (`Preferences.automataFolder`). The sessions Atrium starts itself from a trigger are ordinary sessions, not these.
+//! (launchd, cron, a script), outside Snowkite, which only watches them, read-only, from the folder named in the settings
+//! (`Preferences.automataFolder`). The sessions Snowkite starts itself from a trigger are ordinary sessions, not these.
 
 use crate::lists::{js, paths::is_full_path};
 use crate::types::{AutomataFolder, AutomataState, RunStatus};

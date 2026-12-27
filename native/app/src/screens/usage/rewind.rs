@@ -1,18 +1,18 @@
 //! A week told back: how long the agents worked, on what, when, and what it cost.
 
-use atrium_core::help::format::{TimeZone, folder_name};
-use atrium_core::protocol::CostReport;
-use atrium_core::rules::usage::{USAGE_DAYS, day_of, is_priced, model_name};
-use atrium_core::state::accounts::usage::{Metric, Rewind, days_after, days_until, monday_of, rewind_of, series_of};
-use atrium_core::words::t;
 use rune::{Cx, El, LiveRegion, Shadow, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format::{TimeZone, folder_name};
+use snowkite_core::protocol::CostReport;
+use snowkite_core::rules::usage::{USAGE_DAYS, day_of, is_priced, model_name};
+use snowkite_core::state::accounts::usage::{Metric, Rewind, days_after, days_until, monday_of, rewind_of, series_of};
+use snowkite_core::words::t;
 
 use super::days;
 use super::look::{Chart, Column, Look, Rank, dot};
 use crate::kit::frames::empty;
 use crate::kit::{digits, icon_button};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The numbers of a week, and the weeks around it.
 pub struct Told {
@@ -41,7 +41,7 @@ impl Told {
     }
 }
 
-pub fn view(look: &Look, report: &CostReport, cx: &Cx<Atrium>) -> Vec<El> {
+pub fn view(look: &Look, report: &CostReport, cx: &Cx<Snowkite>) -> Vec<El> {
     let usage = &look.app.usage;
     let told = usage.told.get_or_init(|| Told::of(report, usage.chosen.monday.as_ref(), &look.zone));
     let week = &told.week;
@@ -62,7 +62,7 @@ fn steps(look: &Look, told: &Told) -> El {
     let step = |key: &str, name: &str, icon: El, to: &Option<String>| {
         let to = to.clone();
         let button = icon_button(key, name, icon).disabled(to.is_none());
-        let button = button.on_press(move |app: &mut Atrium, _: &mut Tx| {
+        let button = button.on_press(move |app: &mut Snowkite, _: &mut Tx| {
             app.usage.chosen.monday.clone_from(&to);
             app.usage.chosen.column = None;
             app.usage.chosen.cell = None;
@@ -106,7 +106,7 @@ fn tiles(look: &Look, week: &Rewind) -> El {
     ])
 }
 
-fn sessions(look: &Look, week: &Rewind, cx: &Cx<Atrium>) -> El {
+fn sessions(look: &Look, week: &Rewind, cx: &Cx<Snowkite>) -> El {
     let words = &t().usage.rewind;
     let columns = week.days.iter().zip(&week.sessions_by_day).map(|(day, count)| Column {
         title: days::long_weekday(day, look.locale).to_owned(),
@@ -119,7 +119,7 @@ fn sessions(look: &Look, week: &Rewind, cx: &Cx<Atrium>) -> El {
     look.card(words.sessions_by_day, [look.eyebrow(words.sessions_by_day), chart])
 }
 
-fn costs(look: &Look, told: &Told, cx: &Cx<Atrium>) -> El {
+fn costs(look: &Look, told: &Told, cx: &Cx<Snowkite>) -> El {
     let words = &t().usage.rewind;
     let columns = told.week.cost_by_day.iter().map(|(day, spent)| (days::long_weekday(day, look.locale).to_owned(), days::weekday(day, look.locale), spent));
     let chart = Chart { key: "usage-costs", name: words.cost_by_day, label_width: 32.0 };
@@ -144,11 +144,11 @@ fn heat(look: &Look, week: &Rewind) -> El {
     let mut map = col().key("usage-heat").w_full().gap(GAP).role("img").label(words.heatmap_label).child(line(el(), hours.collect()));
     for (day, minutes) in week.heatmap.iter().enumerate() {
         let name: String = days::weekday(&week.days[day], look.locale).chars().take(2).collect();
-        let name = text(atrium_core::help::format::capitalized(&name)).font(sizes::SMALL).color(c.text_muted);
+        let name = text(snowkite_core::help::format::capitalized(&name)).font(sizes::SMALL).color(c.text_muted);
         let cells = minutes.iter().enumerate().map(|(hour, minutes)| {
             let level = if *minutes == 0.0 { 0 } else { ((minutes / most * 4.0).ceil() as usize).min(4) };
             let square = cell().key(format!("usage-heat-{day}-{hour}")).aspect_ratio(1.0).radius(3.0).fill(levels[level]);
-            let square = square.on_hover_change(move |app: &mut Atrium, over, _: &mut Tx| {
+            let square = square.on_hover_change(move |app: &mut Snowkite, over, _: &mut Tx| {
                 let kept = &mut app.usage.chosen.cell;
                 if over {
                     *kept = Some((day, hour));

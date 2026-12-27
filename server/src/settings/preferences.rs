@@ -459,7 +459,7 @@ impl Settings {
 
     /// The settings of the file; none (missing, or unreadable and moved aside): the defaults, and the onboarding.
     pub fn load(&mut self) {
-        let Some(raw) = read_stored_json(&self.file, Value::is_object, |message| eprintln!("Atrium: {message}")) else { return };
+        let Some(raw) = read_stored_json(&self.file, Value::is_object, |message| eprintln!("Snowkite: {message}")) else { return };
         let (returning, current) = (raw["onboarded"] == Value::Bool(true), raw["onboarding"].as_f64() == Some(ONBOARDING));
         self.preferences = changed(&default_preferences(&self.home), &parse_preferences(&with_single_agent(raw), &self.home));
         self.returning = returning;
@@ -642,7 +642,7 @@ mod tests {
                 json!({ "claude": { "enableWorkflows": false, "crossSessionInbound": "hold", "outputStyle": "Concis", "workflowSizeGuideline": "huge", "ultracode": true, "env": { "A": "1" } } })
             )["claude"],
             json!({ "enableWorkflows": false, "crossSessionInbound": "hold", "outputStyle": "Concis" }),
-            "only the keys Atrium offers, with known values"
+            "only the keys Snowkite offers, with known values"
         );
     }
 

@@ -66,7 +66,7 @@ impl DroppedApps {
             if dropped.len() >= MAX_UPLOADS {
                 return Ok(None);
             }
-            dropped.insert(upload.to_owned(), Dropped { folder: own_folder("atrium-app-")?, bytes: 0, files: 0 });
+            dropped.insert(upload.to_owned(), Dropped { folder: own_folder("snowkite-app-")?, bytes: 0, files: 0 });
             let (kept, upload) = (Rc::downgrade(&self.dropped), upload.to_owned());
             spawn_local(async move {
                 sleep(KEPT).await;

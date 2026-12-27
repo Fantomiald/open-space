@@ -6,7 +6,7 @@ use super::Secret;
 
 words!(ComputerPhase { Off = "off", Missing = "missing", Installing = "installing", Ready = "ready", Waiting = "waiting", Acting = "acting", Paused = "paused" });
 words!(ComputerMissing { System = "system", Install = "install", Screen = "screen", Accessibility = "accessibility" });
-words!(ComputerReason { New = "new", Files = "files", Passwords = "passwords", System = "system", Terminal = "terminal", Code = "code", Automation = "automation", Atrium = "atrium" });
+words!(ComputerReason { New = "new", Files = "files", Passwords = "passwords", System = "system", Terminal = "terminal", Code = "code", Automation = "automation", Snowkite = "atrium" });
 words!(ComputerSupport { Yes = "yes", NotMac = "notMac", OldMac = "oldMac" });
 words!(ComputerAnswer { Allow = "allow", Always = "always", Refuse = "refuse" });
 words!(ClickButton { Left = "left", Right = "right", Middle = "middle" });

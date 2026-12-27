@@ -1,5 +1,18 @@
 # Versions
 
+## 3.0.0
+
+- Atrium s'appelle maintenant Snowkite, avec un nouveau logo. Tes sessions, tes réglages, tes automates et tes clés enregistrées te suivent.
+- L'app et son serveur sont réécrits en Rust, sans Electron: deux à trois fois moins de mémoire, et des pauses à l'écran bien plus courtes. Un grand merci à JbPons, qui a tout réécrit.
+- Node.js n'est plus livré avec l'app. La dictée, le navigateur d'une session, le simulateur iOS et Codex utilisent celui de ton ordinateur: installe Node.js 20 ou plus récent s'il manque.
+- Dictée: un modèle local, installé à ta demande, écrit pendant que tu parles, dans un message, une nouvelle session ou une réponse. ⌘D (Ctrl+D) la lance, et ta voix reste sur ton ordinateur.
+- Liste des sessions: chaque ligne dit où en est la session. Survole-la pour lire sa dernière réponse et lui répondre sans l'ouvrir. La ligne elle-même ne défile plus.
+- Prompts enregistrés: tape / puis leur nom dans un message, avec n'importe quel agent.
+- Réglages refaits page par page. À propos met à jour tous tes agents, et chaque compte choisit s'il prend le relais.
+- Worktrees: des scripts par projet, lancés à la création.
+- L'ordinateur peut rester éveillé pendant qu'une session travaille, écran fermé compris.
+- Outils: 203 logos de plus.
+
 ## 2.14.3
 
 - Correction: le compteur de sessions du rail compte un pipeline pour 1, comme la liste, et plus chacun de ses agents.
@@ -26,7 +39,7 @@
 - Rail: glisse tes mods épinglés pour les ranger, et masque d'un clic droit les pages dont tu ne te sers pas. Un clic droit dans le vide du rail, ou la recherche, les fait revenir.
 - Simulateur: un lancement dit combien de temps il reste, et l'agent n'est plus coupé pendant une longue compilation. Un appareil Android sans son image système dit laquelle installer.
 - Mods: 84 icônes de plus, avec une recherche.
-- App mobile: une session peut publier ses mises à jour. Atrium ne sert un fichier que s'il fait bien partie d'une mise à jour.
+- App mobile: une session peut publier ses mises à jour. Snowkite ne sert un fichier que s'il fait bien partie d'une mise à jour.
 - Corrections: un fichier joint encore en cours d'envoi ne se perd plus quand tu changes de session, et « Nouvelle session » depuis les dashboards ne ferme plus tes fenêtres.
 
 ## 2.13.0
@@ -48,7 +61,7 @@
 - Réessaie la dernière réponse, avec un autre modèle si tu veux. Tu passes d'une version à l'autre, et les fichiers suivent.
 - Sélectionne un passage pour le citer, ou envoie un message à une autre session. Rien ne part avant que tu l'envoies.
 - Revenir, repartir d'un message et réessayer marchent dans les sessions sur Claude, hors pipelines. Les fichiers reviennent dans un dépôt git, sauf si une autre session y a travaillé depuis.
-- Un deuxième ordinateur: lance des sessions sur un VPS ou un Mac mini et suis-les depuis ton Atrium. Elles continuent quand ton ordinateur dort. Tout se lie dans Réglages > Appareils, par Tailscale. Merci à JbPons.
+- Un deuxième ordinateur: lance des sessions sur un VPS ou un Mac mini et suis-les depuis ton Snowkite. Elles continuent quand ton ordinateur dort. Tout se lie dans Réglages > Appareils, par Tailscale. Merci à JbPons.
 - Conversation d'un pipeline: tes pièces jointes s'affichent et arrivent aussi aux agents qui démarrent plus tard, les longs rapports ne sont plus coupés à 6 000 caractères, ton brouillon reste, et tu peux dicter.
 - Pipelines: copier un bloc de code marche, un bouton ramène en bas, les pages publiées par un agent s'affichent, et la raison d'un arrêt est écrite. Sur téléphone, Git, Fichiers, Navigateur et Pages sont là aussi.
 - Clic droit sur une session pour la marquer non lue.
@@ -64,7 +77,7 @@
 - Jira, Linear et Sentry portent leur logo partout, à la place d'une icône.
 - Le réglage du bouton ↻ n'apparaît plus que pour les mods remplis par un automate.
 - Un compte Claude déconnecté est signalé, avec un bouton pour le reconnecter.
-- Corrections: une session nommée avec « @ » est appelée par le titre que tu vois, un compte ajouté garde sa connexion, et les chargements (cercles, trois points, blocs gris) continuent de bouger quand Atrium n'est plus la fenêtre active.
+- Corrections: une session nommée avec « @ » est appelée par le titre que tu vois, un compte ajouté garde sa connexion, et les chargements (cercles, trois points, blocs gris) continuent de bouger quand Snowkite n'est plus la fenêtre active.
 
 ## 2.10.0
 
@@ -72,7 +85,7 @@
 - Il demande avant chaque app: pour cette session, toujours, ou refuser. Les apps en « Toujours » se retirent dans Réglages > Nouvelles sessions.
 - Terminal, éditeurs de code, gestionnaires de mots de passe et Réglages Système redemandent à chaque action. La carte montre la commande entière, la touche, ou l'endroit du clic sur l'image.
 - Bouge la souris et l'agent se met en pause. Stop coupe tout. Rien n'est tapé ni montré quand un champ de mot de passe est actif.
-- À savoir: macOS donne ses deux autorisations à tout Atrium. Une session qui lance des commandes pourrait s'en servir aussi. Tu peux les reprendre dans les réglages de macOS.
+- À savoir: macOS donne ses deux autorisations à tout Snowkite. Une session qui lance des commandes pourrait s'en servir aussi. Tu peux les reprendre dans les réglages de macOS.
 - Les mods Jira et Linear passent par un compte de la page Outils, et GitHub par `gh`. Tu choisis le compte à l'ouverture du mod, ou tu en gardes deux côte à côte.
 - Un mod en fabrication montre ses étapes, son temps et le temps habituel. Tu peux en fabriquer plusieurs à la fois et trier tes mods.
 - 56 logos d'outils de plus, et ton image pour les autres.
@@ -97,7 +110,7 @@
 
 - Quand un agent finit un changement, il te montre le résultat dans une carte: les captures d'avant et d'après côte à côte, ou une par option quand tu dois choisir.
 - Sans écran (un bug, une API, une base), la carte montre ce qui a été vérifié. Les tests réussis sont comptés, et un clic ouvre ce que la commande a vraiment écrit.
-- Ces résultats sont lus par Atrium dans les commandes de la session, pas écrits par l'agent. La carte dit aussi quand un test échouait avant, quand il a raté, ou quand des fichiers ont changé depuis.
+- Ces résultats sont lus par Snowkite dans les commandes de la session, pas écrits par l'agent. La carte dit aussi quand un test échouait avant, quand il a raté, ou quand des fichiers ont changé depuis.
 - Clique sur une image pour la voir en grand et passer à la suivante avec les flèches. Deux images de même forme se superposent, pratique pour comparer une maquette et son rendu.
 - Une carte refaite devient une v2, et l'ancienne se replie. Une question ou un simple renommage n'en a pas.
 - Dans un pipeline, la carte de chaque agent s'affiche aussi dans la conversation du groupe, sous son nom.
@@ -106,9 +119,9 @@
 ## 2.7.1
 
 - Codex, Gemini, Kimi ou un autre agent ACP: le menu du modèle montre ses propres réglages. Effort, mode rapide et le reste, selon ce que l'agent propose pour ton compte et ton modèle.
-- Ils se changent en pleine session, sans la relancer. Atrium retient tes choix pour chaque agent quand tu passes de l'un à l'autre.
+- Ils se changent en pleine session, sans la relancer. Snowkite retient tes choix pour chaque agent quand tu passes de l'un à l'autre.
 - Aussi dans le lanceur, les automates et les pipelines. Un agent jamais utilisé montre ses réglages après son premier message.
-- L'ultracode reste réservé à Claude Code, et les permissions restent celles d'Atrium.
+- L'ultracode reste réservé à Claude Code, et les permissions restent celles de Snowkite.
 - Avec beaucoup de sessions lancées par des automates, le serveur ne se fige plus toutes les deux secondes.
 - Merci à JbPons.
 
@@ -128,7 +141,7 @@
 
 - Telegram: un long message n'est plus coupé. Il arrive en plusieurs, numérotés (1/3, 2/3, 3/3), ou en fichier au-delà de 8.
 - Une permission s'y affiche en entier, telle quelle: toute la commande, ou toutes les lignes qu'un fichier change. Avant, tu pouvais autoriser une commande sans en voir la fin.
-- Ses boutons sont sous le dernier message seulement. S'il en manque un, pas d'« Autoriser »: le bot te dit de répondre dans Atrium.
+- Ses boutons sont sous le dernier message seulement. S'il en manque un, pas d'« Autoriser »: le bot te dit de répondre dans Snowkite.
 - Les questions, les notifications, les dernières réponses et les légendes arrivent entières aussi.
 - Outils MCP: une session qui liste les automates, les pipelines ou les sessions reçoit une ligne courte pour chacun, et demande le détail de celui qu'il lui faut. Ça consomme bien moins de tokens. Le programme externe reçoit les mêmes réponses qu'avant.
 - Merci à JbPons.
@@ -145,7 +158,7 @@
 ## 2.6.0
 
 - Un mod épinglé à gauche s'ouvre en pleine page. Un deuxième clic, sa croix ou Échap ramène tes sessions telles que tu les as laissées.
-- Clic droit sur un mod: ouvre-le en page, à côté des sessions, en flottant ou hors d'Atrium. Atrium retient ton choix pour chaque mod.
+- Clic droit sur un mod: ouvre-le en page, à côté des sessions, en flottant ou hors de Snowkite. Snowkite retient ton choix pour chaque mod.
 - Raccourcis dans la barre de gauche: clic droit dans le vide pour ajouter un pipeline, un automate, une commande ou une session, 6 au plus.
 - Clic droit sur le haut d'une session ou d'un mod, un automate, un pipeline, un agent ou un lien du canevas, une tuile de dashboard, un fichier.
 - « Nouvelle session » ne prend plus la moitié de l'écran à côté d'un mod quand tu fermes tes sessions, et n'empêche plus de déplacer les autres fenêtres.
@@ -158,9 +171,9 @@
 
 ## 2.5.1
 
-- « Qui prend le relais » liste chaque compte Claude, chaque agent et tes clés API, dans l'ordre que tu veux: par exemple Claude, puis Codex, puis ton deuxième Claude. Entre plusieurs comptes, Atrium suit cet ordre au lieu de prendre le moins utilisé.
+- « Qui prend le relais » liste chaque compte Claude, chaque agent et tes clés API, dans l'ordre que tu veux: par exemple Claude, puis Codex, puis ton deuxième Claude. Entre plusieurs comptes, Snowkite suit cet ordre au lieu de prendre le moins utilisé.
 - Une clé API ne prend le relais que si tu l'allumes dans cette liste, et jamais toute seule pour un automate ou un pipeline.
-- À la limite, la question d'Atrium propose aussi tes autres abonnements Claude.
+- À la limite, la question de Snowkite propose aussi tes autres abonnements Claude.
 - Le coût est compté pour plus de 300 modèles de plus (Mistral, GPT, Gemini, Kimi, GLM, Grok, Qwen...), sur OpenRouter, DeepSeek et une adresse personnalisée, sous-agents compris. Un modèle sans prix connu est signalé sur le compte.
 - Une session sur Codex ou Gemini montre un coût estimé au prix public, et le plafond en dollars d'un automate s'applique aussi à elle.
 - Prix de Fable 5.2, Mythos 5.2, Sonnet 5.5 et Sonnet 5.6 corrigés: ils étaient comptés trop cher.
@@ -172,7 +185,7 @@
 
 ## 2.5.0
 
-- Une quarantaine d'agents de plus à ajouter depuis Réglages > Comptes: Cursor, GitHub Copilot, Goose, Grok Build, Qwen Code, Cline, Droid, Kiro, Mistral Vibe, et tout le catalogue ACP. Un agent déjà installé s'ajoute en un clic, sinon Atrium donne sa commande d'installation ou son site.
+- Une quarantaine d'agents de plus à ajouter depuis Réglages > Comptes: Cursor, GitHub Copilot, Goose, Grok Build, Qwen Code, Cline, Droid, Kiro, Mistral Vibe, et tout le catalogue ACP. Un agent déjà installé s'ajoute en un clic, sinon Snowkite donne sa commande d'installation ou son site.
 - Tu peux ajouter autant d'agents que tu veux, y compris avec ta propre commande ACP. Avant, il n'y avait qu'une seule place. Ton agent perso est gardé tel quel.
 - La fenêtre « Ajouter » est refaite: tes comptes Claude, tes clés API et les agents au même endroit, avec une recherche.
 - La liste des comptes ne montre plus que les agents installés ou ajoutés, les prêts en premier.
@@ -183,16 +196,16 @@
 
 ## 2.4.0
 
-- Scripts dans les pipelines et les automates: une étape peut être une commande qu'Atrium lance lui-même, sans agent ni tokens (tes tests, un push). Si elle échoue, sa sortie part à l'agent relié, et elle repasse quand il a corrigé.
+- Scripts dans les pipelines et les automates: une étape peut être une commande que Snowkite lance lui-même, sans agent ni tokens (tes tests, un push). Si elle échoue, sa sortie part à l'agent relié, et elle repasse quand il a corrigé.
 - Un automate peut lancer un script d'abord et ne démarrer que s'il a quelque chose à faire, ou ne lancer que le script. Si le script plante, tu es prévenu une fois. Toi seul écris ces commandes, jamais une session ni un bot.
-- Récap « Pendant ton absence »: après 2 h sans toi, Atrium s'ouvre sur ce qui t'attend, ce qui a raté et ce qui est fini. Se coupe dans les Réglages.
+- Récap « Pendant ton absence »: après 2 h sans toi, Snowkite s'ouvre sur ce qui t'attend, ce qui a raté et ce qui est fini. Se coupe dans les Réglages.
 - Commentaires de ligne sur le diff: clique sur une ligne modifiée, écris ta remarque, et envoie-les toutes à la session en un seul message.
 - Images: Claude peut faire dessiner Codex, Gemini ou OpenCode, et l'image s'affiche dans la conversation. Éteint par défaut, à allumer dans Réglages > Comptes.
 - Cartes des pipelines refaites: plus d'espace vide, un nom trop long glisse au survol, et chaque carte montre l'agent qui reprend si l'étape échoue.
 - Dans un nouveau pipeline, « Ajouter un agent » ouvre de nouveau la liste des agents.
 - Les longs textes d'aide des réglages tiennent maintenant en une ou deux phrases.
 - 63 correctifs après une revue complète: messages en attente gardés au redémarrage, un seul run à la fois pour les automates qui lancent un pipeline, changements d'heure, notifications des téléphones, réglages qui ne s'annulent plus entre eux.
-- Sécurité: une session ne peut plus lancer, sans ton accord, un automate ou un pipeline qui a plus de droits qu'elle, et les fichiers de clés d'Atrium sont fermés aux sessions.
+- Sécurité: une session ne peut plus lancer, sans ton accord, un automate ou un pipeline qui a plus de droits qu'elle, et les fichiers de clés de Snowkite sont fermés aux sessions.
 - Une session sur OpenCode démarre avec une liste d'outils plus courte: environ 12 000 tokens de moins à chaque requête (estimation).
 - L'app est bien plus légère pendant que Claude écrit: elle ne recalcule plus toute la page à chaque mot.
 - Le prix d'Opus 5.6 est compté dans le suivi des coûts.
@@ -200,13 +213,13 @@
 
 ## 2.3.1
 
-- Atrium ne suppose plus que tu as Claude. L'onboarding montre les agents trouvés sur l'ordinateur, donne la commande pour installer ou connecter ceux qui manquent, et demande lequel utiliser par défaut.
+- Snowkite ne suppose plus que tu as Claude. L'onboarding montre les agents trouvés sur l'ordinateur, donne la commande pour installer ou connecter ceux qui manquent, et demande lequel utiliser par défaut.
 - Quand un agent atteint sa limite, Claude ou un autre, une carte liste les sessions arrêtées: tu coches celles qui continuent et tu choisis l'agent qui prend le relais. À la remise à zéro, elles peuvent revenir sur l'agent d'où elles viennent.
 - L'ordre des agents qui prennent le relais se règle dans Réglages > Comptes, « Qui prend le relais ».
 - Le menu des comptes en bas à gauche tient sur une ligne par compte, défile quand la liste est longue, et donne le détail au survol.
 - Chaque compte Claude a sa couleur, à changer dans Gérer les comptes.
-- Codex ne plante plus au démarrage quand le Node du terminal est trop vieux: Atrium cherche un Node 18 ou plus récent sur l'ordinateur.
-- Une session garde son nom après un redémarrage d'Atrium, au lieu de prendre celui de ton message suivant.
+- Codex ne plante plus au démarrage quand le Node du terminal est trop vieux: Snowkite cherche un Node 18 ou plus récent sur l'ordinateur.
+- Une session garde son nom après un redémarrage de Snowkite, au lieu de prendre celui de ton message suivant.
 - Le menu de réglage d'une session prend la taille de son contenu, sans vide en bas quand un agent cache l'effort.
 - Au survol, un nom trop long défile jusqu'à sa dernière lettre. La liste des pull requests fait pareil, et sa croix reste toujours à droite.
 - Une session peut renommer une autre session ou un pipeline avec l'outil `rename_session`.
@@ -215,7 +228,7 @@
 
 - Une session peut tourner sur un autre agent que Claude Code: Codex, Gemini, Kimi, OpenCode, ou n'importe quel agent qui parle ACP. Son fil, ses diffs, ses demandes d'autorisation et son navigateur s'affichent comme sous Claude.
 - Changer d'agent en cours de route garde la conversation: l'agent qui reprend reçoit ce qui s'est dit avant lui, et Claude retrouve sa propre conversation à son retour.
-- Quand Claude atteint sa limite, les sessions arrêtées peuvent continuer sur un autre agent, puis revenir sur Claude. Atrium demande d'abord, ou le fait tout seul si tu le choisis dans Réglages > Comptes.
+- Quand Claude atteint sa limite, les sessions arrêtées peuvent continuer sur un autre agent, puis revenir sur Claude. Snowkite demande d'abord, ou le fait tout seul si tu le choisis dans Réglages > Comptes.
 - Les agents sont dans la même liste que tes comptes: dans le menu d'une session, dans le menu des comptes en bas à gauche avec leur usage, et dans Réglages > Comptes.
 - Les automates et les agents d'un pipeline peuvent aussi tourner sur un autre agent.
 - Claude Code peut tourner sur un modèle de ton ordinateur, avec Ollama ou LM Studio.
@@ -246,7 +259,7 @@
 
 - Mods: un kit bien plus complet. Un board en colonnes, une liste avec son détail à côté, des cartes, les étapes d'un run, une frise par jour, des icônes, des images d'app et des tags colorés. Tout s'adapte de la petite fenêtre au dashboard en pleine largeur.
 - Mods: dans une liste avec son détail, chaque côté défile seul. Un texte long est coupé après quelques lignes, avec « Voir plus ».
-- Un mod peut lancer un pipeline sur une tâche (un ticket par exemple) et suivre ses étapes en direct. Atrium te montre la tâche et te demande de confirmer.
+- Un mod peut lancer un pipeline sur une tâche (un ticket par exemple) et suivre ses étapes en direct. Snowkite te montre la tâche et te demande de confirmer.
 - La fenêtre d'un mod peut aller jusqu'à 1280 px de large.
 
 ## 2.2.3
@@ -256,7 +269,7 @@
 
 ## 2.2.2
 
-- Les petites cartes (nouvelle version prête, relier ton téléphone, soutenir Atrium) sont en bas à droite de l'écran. Sur téléphone, la nouvelle version reste dans Réglages.
+- Les petites cartes (nouvelle version prête, relier ton téléphone, soutenir Snowkite) sont en bas à droite de l'écran. Sur téléphone, la nouvelle version reste dans Réglages.
 - Liste des pipelines: l'heure du dernier lancement est en haut à droite et n'est plus coupée. Un nom trop long défile au survol, comme celui d'une session.
 
 ## 2.2.1
@@ -271,10 +284,10 @@
 - Renommer un tag dans les réglages le renomme sur toutes les sessions.
 - Un tag ajouté à une session n'entre plus tout seul dans tes tags: une étoile dans le menu des tags le garde.
 - Le bouton « Nouvelle section » en bas de la liste est retiré: clic droit pour en créer.
-- Petites cartes en bas d'écran: nouvelle version prête, relier ton téléphone, soutenir Atrium sur GitHub (aussi dans À propos).
+- Petites cartes en bas d'écran: nouvelle version prête, relier ton téléphone, soutenir Snowkite sur GitHub (aussi dans À propos).
 - La vue d'un agent montre sa vraie tâche.
 - Une page HTML ouverte en grand reprend toute la largeur.
-- Fenêtre sortie: même en-tête et même style qu'une session dans Atrium. Le panneau À côté a la même carte que le champ, et sa réponse défile sans passer dessous.
+- Fenêtre sortie: même en-tête et même style qu'une session dans Snowkite. Le panneau À côté a la même carte que le champ, et sa réponse défile sans passer dessous.
 - En-tête de session: jamais plus de deux lignes, les tags rétrécissent avant les boutons.
 
 ## 2.1.0
@@ -314,9 +327,9 @@
 - Liste des sessions: espacements revus, et les réponses à une question tiennent sur une ligne qui défile, avec toutes les options.
 - Nouvelle session: « Auto » devient « Par défaut » (Claude, sans agent). Le champ de message est recalé et son texte raccourci pendant que la session travaille.
 - Pipelines: un agent qui te nomme dans son message te prévient sur Telegram, passer d'un agent au groupe garde la fenêtre, et un pipeline terminé quitte la section au repos. Revenir des mods ou des pipelines ne fige plus la page (merci @JbPons).
-- Clés: quand un agent demande la clé d'un fournisseur déjà ajouté dans tes comptes, Atrium propose de donner celle du compte (merci @JbPons).
+- Clés: quand un agent demande la clé d'un fournisseur déjà ajouté dans tes comptes, Snowkite propose de donner celle du compte (merci @JbPons).
 - App mobile: le serveur est prêt pour une app iPhone native, avec ses notifications, ses mises à jour et l'état lu partagé entre l'ordinateur et le téléphone (merci @gcazin).
-- Mods: le kit suit la police, le thème et les composants d'Atrium.
+- Mods: le kit suit la police, le thème et les composants de Snowkite.
 
 ## 2.0.1
 
@@ -330,7 +343,7 @@
 
 ## 2.0.0
 
-- Open Space devient Atrium: un ADE pour piloter des sessions Claude Code, avec un nouveau logo, de nouvelles icônes d'app et une interface refaite de bout en bout (rail à gauche, liste des sessions, lanceur, en-tête de session sur deux lignes). Le bureau en pixel art disparaît, seul l'aquarium reste en bas de l'écran, avec la lumière du jour et de la nuit.
+- Open Space change de nom et devient un ADE pour piloter des sessions Claude Code, avec un nouveau logo, de nouvelles icônes d'app et une interface refaite de bout en bout (rail à gauche, liste des sessions, lanceur, en-tête de session sur deux lignes). Le bureau en pixel art disparaît, seul l'aquarium reste en bas de l'écran, avec la lumière du jour et de la nuit.
 - Nouvel onboarding: vérification de l'ordinateur, dossiers de travail, façon de travailler des agents, puis l'accueil. Il s'affiche une fois pour tout le monde et repart des réglages déjà en place, qu'il garde.
 - Thèmes refaits, avec un vrai thème clair. Réglages refaits: en-tête, sommaire de la page, choix segmentés, et sur téléphone des pages Appareils, Clés et À propos plus lisibles.
 - Automates: un éditeur par étapes avec un aperçu, les alertes se ferment, et une flèche ramène à la liste. Pipelines et Automates partagent les mêmes contrôles segmentés.

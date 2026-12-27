@@ -19,7 +19,7 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_atrium-server");
+const PROGRAM: &str = env!("CARGO_BIN_EXE_snowkite-server");
 const WAIT: Duration = Duration::from_secs(30);
 
 fn repository() -> PathBuf {
@@ -277,7 +277,7 @@ fn runs_the_playwright_filter_beside_the_server() {
     let home = Home::new();
     let said = home.command(&["playwright-filter"]).output().unwrap();
     assert!(!said.status.success());
-    assert!(String::from_utf8_lossy(&said.stderr).starts_with("usage: atrium-server playwright-filter COMMAND"));
+    assert!(String::from_utf8_lossy(&said.stderr).starts_with("usage: snowkite-server playwright-filter COMMAND"));
     assert!(!home.path("office/secret").exists(), "no server was started");
 }
 
@@ -286,7 +286,7 @@ fn the_machine_command_starts_no_server_and_talks_to_the_one_running() {
     let home = Home::new();
     let said = home.command(&["machine", "status"]).output().unwrap();
     assert_eq!(said.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&said.stderr).starts_with("Atrium is not running on port "));
+    assert!(String::from_utf8_lossy(&said.stderr).starts_with("Snowkite is not running on port "));
     assert!(!home.path("office/secret").exists(), "no server was started");
 
     let _server = Server::start(&home, &[]);

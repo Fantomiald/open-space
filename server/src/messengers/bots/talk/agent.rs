@@ -1,5 +1,5 @@
 //! The agent a messenger's plain words go to, a `claude -p` of its own, Haiku by default, whose
-//! only tools are Atrium's MCP server, reached as that bot (it follows the sessions, writes to them, stops them, starts
+//! only tools are Snowkite's MCP server, reached as that bot (it follows the sessions, writes to them, stops them, starts
 //! sessions and triggers, sends files to the chat, never answers a permission). It runs in a folder of its own under
 //! OFFICE_DIR, without the folder settings, hooks, plugins nor other MCP servers, and resumes its conversation from one
 //! message to the next so that "tell him" knows who.
@@ -147,7 +147,7 @@ pub struct MessengerAgent {
 }
 
 impl MessengerAgent {
-    /// `claude`: the program; `mcp_url`: the address of Atrium's MCP server for a bot; `hidden`: the files it never reads.
+    /// `claude`: the program; `mcp_url`: the address of Snowkite's MCP server for a bot; `hidden`: the files it never reads.
     pub fn new(claude: String, environment: Environment, folder: PathBuf, mcp_url: impl Fn(&str) -> String + 'static, hidden: Vec<String>, failed: String) -> Rc<Self> {
         Rc::new(Self { claude, environment, folder, mcp_url: Box::new(mcp_url), hidden, failed, running: RefCell::default(), stopped: Cell::new(false) })
     }
@@ -209,7 +209,7 @@ impl MessengerAgent {
         }
     }
 
-    /// Stops the `claude -p` still answering: in a group of their own, they would outlive Atrium.
+    /// Stops the `claude -p` still answering: in a group of their own, they would outlive Snowkite.
     pub fn stop(&self) {
         self.stopped.set(true);
         for tree in self.running.borrow().iter() {

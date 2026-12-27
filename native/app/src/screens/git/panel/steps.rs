@@ -1,21 +1,21 @@
 //! The five steps one under the other, the light that joins those done while the autopilot is on, and its switch
 //! (`src/command/GitSteps.tsx`).
 
-use atrium_core::protocol::{GitAction, PilotMode, PilotOption, PrAction};
-use atrium_core::rules::git::{DEFAULT_PILOT_OPTIONS, PILOT_OPTIONS};
-use atrium_core::state::git::places::Tone;
-use atrium_core::state::git::steps::{Flow, Step, last_actions, live_link};
-use atrium_core::state::thread::feed::action_name;
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, Easing, El, LoopSpec, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{GitAction, PilotMode, PilotOption, PrAction};
+use snowkite_core::rules::git::{DEFAULT_PILOT_OPTIONS, PILOT_OPTIONS};
+use snowkite_core::state::git::places::Tone;
+use snowkite_core::state::git::steps::{Flow, Step, last_actions, live_link};
+use snowkite_core::state::thread::feed::action_name;
+use snowkite_core::words::t;
 
 use super::parts::{say_failure, tone_color};
 use super::{On, act, act_pr};
 use crate::icons::fibre::fibre;
 use crate::kit::{Popover, digits, switch};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const MARK: f32 = 20.0;
 /// How long the light that runs along the steps is, and how much of a run it takes before it rests.
@@ -115,7 +115,7 @@ fn running(height: f32, light: Color) -> El {
 }
 
 /// `status`: what is said of the work, over the steps. `panel`: the key of the panel, `open`: opens or closes a step.
-pub(super) fn timeline(app: &Atrium, on: &On, status: El, steps: Vec<Drawn>, cx: &Cx<Atrium>) -> El {
+pub(super) fn timeline(app: &Snowkite, on: &On, status: El, steps: Vec<Drawn>, cx: &Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let flow = &on.flow;
@@ -174,7 +174,7 @@ pub(super) fn timeline(app: &Atrium, on: &On, status: El, steps: Vec<Drawn>, cx:
             let open = drawn.content.is_some();
             let (id, step, place) = (on.session.id.clone(), drawn.step, on.place.key.to_owned());
             let at = flow.step;
-            button = button.expanded(open).on_press(move |app: &mut Atrium, _: &mut Tx| {
+            button = button.expanded(open).on_press(move |app: &mut Snowkite, _: &mut Tx| {
                 app.git_panel.steps.insert(id.clone(), super::Opened { place: place.clone(), at, step: (!open).then_some(step) });
             });
         }
@@ -189,7 +189,7 @@ pub(super) fn timeline(app: &Atrium, on: &On, status: El, steps: Vec<Drawn>, cx:
 }
 
 /// What the agent did last in the turn under way, while it works.
-fn live_log(app: &Atrium, on: &On) -> Option<El> {
+fn live_log(app: &Snowkite, on: &On) -> Option<El> {
     if !on.working() {
         return None;
     }
@@ -205,7 +205,7 @@ fn live_log(app: &Atrium, on: &On) -> Option<El> {
 }
 
 /// Gives the work to the autopilot, or takes it over.
-pub(super) fn turn(app: &mut Atrium, id: &str, start: bool, tx: &mut Tx) {
+pub(super) fn turn(app: &mut Snowkite, id: &str, start: bool, tx: &mut Tx) {
     let Some((url, root)) = super::on(app, id).map(|on| on.address()) else { return };
     match (url, root) {
         (Some(url), _) => act_pr(app, id, &url, PrAction::Mode { mode: if start { PilotMode::Auto } else { PilotMode::Manual } }, tx, say_failure),
@@ -214,7 +214,7 @@ pub(super) fn turn(app: &mut Atrium, id: &str, start: bool, tx: &mut Tx) {
     }
 }
 
-fn choose(app: &mut Atrium, id: &str, option: &PilotOption, on: bool, tx: &mut Tx) {
+fn choose(app: &mut Snowkite, id: &str, option: &PilotOption, on: bool, tx: &mut Tx) {
     let Some((url, root)) = super::on(app, id).map(|on| on.address()) else { return };
     let option = option.clone();
     match (url, root) {
@@ -225,7 +225,7 @@ fn choose(app: &mut Atrium, id: &str, option: &PilotOption, on: bool, tx: &mut T
 }
 
 /// Its name, which opens what it may do in `layer`, and its switch.
-pub(super) fn autopilot(app: &Atrium, on: &On, layer: &mut Vec<El>) -> El {
+pub(super) fn autopilot(app: &Snowkite, on: &On, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.autopilot;
@@ -236,7 +236,7 @@ pub(super) fn autopilot(app: &Atrium, on: &On, layer: &mut Vec<El>) -> El {
     let look = look.cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).help(words.settings).child(name);
     let look = look.child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted));
     let whose = id.clone();
-    let button = headless::Button::new(look).label(words.name).description(words.settings).expanded(open).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let button = headless::Button::new(look).label(words.name).description(words.settings).expanded(open).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         app.git_panel.pilot = if open { None } else { Some((whose.clone(), tx.window_key().map(str::to_owned))) };
     });
     let options = match on.link {
@@ -255,7 +255,7 @@ pub(super) fn autopilot(app: &Atrium, on: &On, layer: &mut Vec<El>) -> El {
             };
             let name = words.options.get(option.as_str()).unwrap_or_default();
             let id = id.clone();
-            let toggle = switch(format!("git-auto-{}", option.as_str()), name, on).on_change(move |app: &mut Atrium, on, tx| choose(app, &id, &option, on, tx));
+            let toggle = switch(format!("git-auto-{}", option.as_str()), name, on).on_change(move |app: &mut Snowkite, on, tx| choose(app, &id, &option, on, tx));
             let name = text(name).font(sizes::BODY).color(c.text_secondary).wrap().grow(1.0).min_w(0.0).a11y_hidden();
             row().w_full().min_h(sizes::HEIGHT_LARGE).gap(sizes::SPACE_3).items_center().child(name).child(toggle.build(theme))
         });
@@ -263,9 +263,9 @@ pub(super) fn autopilot(app: &Atrium, on: &On, layer: &mut Vec<El>) -> El {
         let limits = col().w_full().mt(sizes::SPACE_1).pt(sizes::SPACE_2).border_sides([1.0, 0.0, 0.0, 0.0], c.border).child(limits);
         col().w(304.0).px(sizes::SPACE_2).pb(sizes::SPACE_2).children(lines.collect::<Vec<_>>()).child(limits)
     };
-    let popover = Popover::new("git-pilot", words.settings, button.build(), open).content(content).on_close(|app: &mut Atrium, _| app.git_panel.pilot = None);
+    let popover = Popover::new("git-pilot", words.settings, button.build(), open).content(content).on_close(|app: &mut Snowkite, _| app.git_panel.pilot = None);
     let id = id.clone();
-    let control = switch("git-auto", words.name, on.flow.auto).on_change(move |app: &mut Atrium, on, tx| turn(app, &id, on, tx));
+    let control = switch("git-auto", words.name, on.flow.auto).on_change(move |app: &mut Snowkite, on, tx| turn(app, &id, on, tx));
     row().gap(sizes::SPACE_1).items_center().child(popover.build(theme, layer)).child(control.build(theme))
 }
 

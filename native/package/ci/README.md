@@ -10,7 +10,7 @@ It checks, lints, tests, builds and packages this folder in one container. A sec
 
 ## Windows, in the pull request's run
 
-The `native` job runs the Rust tests and keeps a picture of the window drawn without a screen (`windows-picture`). The `package` job installs the last published Atrium on made up data, runs the new installer silently over it, starts and stops the new app and compares the folders (`windows-over-published`, kept by a red run too, with a picture of the screen when a step failed). The steps are in [windows.ts](windows.ts). They install Atrium and write in `%APPDATA%`, so they refuse to run anywhere but on a GitHub runner.
+The `native` job runs the Rust tests and keeps a picture of the window drawn without a screen (`windows-picture`). The `package` job installs the last published Snowkite on made up data, runs the new installer silently over it, starts and stops the new app and compares the folders (`windows-over-published`, kept by a red run too, with a picture of the screen when a step failed). The steps are in [windows.ts](windows.ts). They install Snowkite and write in `%APPDATA%`, so they refuse to run anywhere but on a GitHub runner.
 
 From another computer, the Windows program is compiled and linted with [cargo-xwin](https://github.com/rust-cross/cargo-xwin): `cargo xwin clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings` in `native/`.
 
@@ -22,7 +22,7 @@ The program is compiled for Windows and its checks are written, but no person ha
 - the keyboard (shortcuts, accents, an input method), the trackpad and a screen reader
 - the tray icon, closing to it and quitting from it, a second start
 - notifications and the count on the taskbar
-- the installer and its update, from the installed Atrium and then from the native one (it is not signed)
+- the installer and its update, from the installed Snowkite and then from the native one (it is not signed)
 - the keys saved by the installed app, opened by the new one
 - mods, sent pages and PDF files (WebView2), claude.ai pages and signing in there
 - the terminal, links and files opened by the system, spelling and dictation

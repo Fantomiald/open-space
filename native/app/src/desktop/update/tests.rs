@@ -70,7 +70,7 @@ impl Releases {
 
     /// Publishes `version` for Windows, its installer being `body`.
     fn windows(&self, version: &str, body: &[u8], reply: Reply) {
-        let name = format!("Atrium-Setup-{version}-x64.exe");
+        let name = format!("Snowkite-Setup-{version}-x64.exe");
         self.put("/latest/download/latest.yml", Reply::Body(yml(version, &[(&name, body)]).into_bytes()));
         self.put(&format!("/download/v{version}/{name}"), reply);
     }
@@ -78,7 +78,7 @@ impl Releases {
     /// Publishes `version` for macOS, the zip of both chips being `body`.
     #[cfg(target_os = "macos")]
     fn mac(&self, version: &str, body: &[u8]) {
-        let (intel, arm) = (format!("Atrium-{version}-mac.zip"), format!("Atrium-{version}-arm64-mac.zip"));
+        let (intel, arm) = (format!("Snowkite-{version}-mac.zip"), format!("Snowkite-{version}-arm64-mac.zip"));
         self.put("/latest/download/latest-mac.yml", Reply::Body(yml(version, &[(&intel, body), (&arm, body)]).into_bytes()));
         for name in [intel, arm] {
             self.put(&format!("/download/v{version}/{name}"), Reply::Body(body.to_vec()));
@@ -99,7 +99,7 @@ fn sum(body: &[u8]) -> String {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("atrium-update-{}-{name}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-update-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     folder
@@ -137,13 +137,13 @@ const BODY: &[u8] = &[7; 300_000];
 
 #[test]
 fn reads_the_release_files_published_today() {
-    let mac = "version: 2.13.0\nfiles:\n  - url: Atrium-2.13.0-mac.zip\n    sha512: aaaa==\n    size: 141020761\n  - url: Atrium-2.13.0-arm64-mac.zip\n    sha512: bbbb==\n    size: 134059294\n  - url: Atrium-2.13.0-x64.dmg\n    sha512: cccc==\n    size: 141973141\n  - url: Atrium-2.13.0-arm64.dmg\n    sha512: dddd==\n    size: 135054813\npath: Atrium-2.13.0-mac.zip\nsha512: aaaa==\nreleaseDate: '2026-12-23T15:59:25.822Z'\n";
+    let mac = "version: 2.13.0\nfiles:\n  - url: Snowkite-2.13.0-mac.zip\n    sha512: aaaa==\n    size: 141020761\n  - url: Snowkite-2.13.0-arm64-mac.zip\n    sha512: bbbb==\n    size: 134059294\n  - url: Snowkite-2.13.0-x64.dmg\n    sha512: cccc==\n    size: 141973141\n  - url: Snowkite-2.13.0-arm64.dmg\n    sha512: dddd==\n    size: 135054813\npath: Snowkite-2.13.0-mac.zip\nsha512: aaaa==\nreleaseDate: '2026-12-23T15:59:25.822Z'\n";
     let found = |arm| release(mac, System::Mac, arm).unwrap();
-    assert_eq!(found(true), Release { version: "2.13.0".into(), name: "Atrium-2.13.0-arm64-mac.zip".into(), sha512: "bbbb==".into(), size: 134_059_294, minimum: String::new() });
-    assert_eq!(found(false).name, "Atrium-2.13.0-mac.zip");
-    let windows = "version: 2.13.0\r\nfiles:\r\n  - url: Atrium-Setup-2.13.0-x64.exe\r\n    sha512: eeee==\r\n    size: 129036622\r\npath: Atrium-Setup-2.13.0-x64.exe\r\n";
+    assert_eq!(found(true), Release { version: "2.13.0".into(), name: "Snowkite-2.13.0-arm64-mac.zip".into(), sha512: "bbbb==".into(), size: 134_059_294, minimum: String::new() });
+    assert_eq!(found(false).name, "Snowkite-2.13.0-mac.zip");
+    let windows = "version: 2.13.0\r\nfiles:\r\n  - url: Snowkite-Setup-2.13.0-x64.exe\r\n    sha512: eeee==\r\n    size: 129036622\r\npath: Snowkite-Setup-2.13.0-x64.exe\r\n";
     // one installer for every chip
-    assert_eq!(release(windows, System::Windows, true).unwrap().name, "Atrium-Setup-2.13.0-x64.exe");
+    assert_eq!(release(windows, System::Windows, true).unwrap().name, "Snowkite-Setup-2.13.0-x64.exe");
     assert!(release("version: 2.13.0\nfiles:\n", System::Windows, false).is_err());
     assert!(release("<html>not found</html>", System::Mac, false).is_err());
 }
@@ -151,12 +151,12 @@ fn reads_the_release_files_published_today() {
 #[test]
 fn refuses_a_release_file_that_could_write_elsewhere() {
     let with = |version: &str, name: &str| release(&format!("version: {version}\nfiles:\n  - url: {name}\n    sha512: a==\n    size: 1\n"), System::Windows, false);
-    assert!(with("2.0.0", "Atrium.exe").is_ok());
-    for name in ["../Atrium.exe", "a/b.exe", "..\\b.exe", "https://example.com/a.exe", "-o.exe", ".exe", "a b.exe"] {
+    assert!(with("2.0.0", "Snowkite.exe").is_ok());
+    for name in ["../Snowkite.exe", "a/b.exe", "..\\b.exe", "https://example.com/a.exe", "-o.exe", ".exe", "a b.exe"] {
         assert!(with("2.0.0", name).is_err(), "{name}");
     }
     for version in ["2.0", "2.0.0/..", "v2.0.0", ""] {
-        assert!(with(version, "Atrium.exe").is_err(), "{version}");
+        assert!(with(version, "Snowkite.exe").is_err(), "{version}");
     }
 }
 
@@ -172,7 +172,7 @@ fn only_a_newer_version_counts() {
 
 #[test]
 fn the_feed_is_github_unless_a_server_of_this_computer_is_given() {
-    let github = "https://github.com/Fantomiald/open-space/releases";
+    let github = "https://github.com/Fantomiald/snowkite/releases";
     assert_eq!(feed(None), github);
     assert_eq!(feed(Some("http://127.0.0.1:4999/rel/")), "http://127.0.0.1:4999/rel");
     assert_eq!(feed(Some("http://localhost:4999")), "http://localhost:4999");
@@ -189,10 +189,10 @@ fn a_newer_release_is_downloaded_with_its_progress_then_ready() {
     let (staged, seen) = round(&config, false);
     assert_eq!(seen.first(), Some(&Some(News::Downloading { version: "9.0.0".into(), percent: 0 })));
     assert_eq!(seen.last(), Some(&Some(News::Ready { version: "9.0.0".into() })));
-    let installer = config.cache.join("Atrium-Setup-9.0.0-x64.exe");
+    let installer = config.cache.join("Snowkite-Setup-9.0.0-x64.exe");
     assert_eq!(staged, Some(Staged::Windows { installer: installer.clone(), sha512: sum(BODY) }));
     assert_eq!(std::fs::read(installer).unwrap(), BODY);
-    assert_eq!(files(&config.cache), ["Atrium-Setup-9.0.0-x64.exe"]);
+    assert_eq!(files(&config.cache), ["Snowkite-Setup-9.0.0-x64.exe"]);
 }
 
 #[test]
@@ -200,7 +200,7 @@ fn the_same_version_is_said_only_when_asked_and_nothing_is_fetched() {
     let releases = Releases::start();
     releases.windows("1.0.0", BODY, Reply::Body(BODY.to_vec()));
     let config = config(&releases, "none");
-    std::fs::write(config.cache.join("Atrium-Setup-1.0.0-x64.exe"), b"installed since").unwrap();
+    std::fs::write(config.cache.join("Snowkite-Setup-1.0.0-x64.exe"), b"installed since").unwrap();
     assert_eq!(round(&config, false), (None, vec![]));
     assert_eq!(round(&config, true), (None, vec![Some(News::UpToDate)]));
     assert_eq!(*releases.asked.lock().unwrap(), ["/latest/download/latest.yml"; 2]);
@@ -212,7 +212,7 @@ fn the_same_version_is_said_only_when_asked_and_nothing_is_fetched() {
 fn a_release_that_needs_a_newer_system_is_not_taken() {
     let releases = Releases::start();
     releases.windows("9.0.0", BODY, Reply::Body(BODY.to_vec()));
-    let name = "Atrium-Setup-9.0.0-x64.exe";
+    let name = "Snowkite-Setup-9.0.0-x64.exe";
     let asks = yml("9.0.0", &[(name, BODY)]) + "minimumSystemVersion: 22.6.0\n";
     releases.put("/latest/download/latest.yml", Reply::Body(asks.into_bytes()));
     let older = |system: &str, name: &str| Config { system: system.into(), ..config(&releases, name) };
@@ -364,7 +364,7 @@ fn the_installer_gets_the_options_it_knows() {
 #[test]
 fn an_installer_changed_since_its_download_is_not_started() {
     let folder = scratch("changed");
-    let installer = folder.join("Atrium-Setup-9.0.0-x64.exe");
+    let installer = folder.join("Snowkite-Setup-9.0.0-x64.exe");
     std::fs::write(&installer, b"something else").unwrap();
     let why = apply(&Staged::Windows { installer, sha512: sum(BODY) }, false).unwrap_err();
     assert!(why.contains("checksum"), "{why}");
@@ -372,7 +372,7 @@ fn an_installer_changed_since_its_download_is_not_started() {
 
 #[test]
 fn a_build_with_no_version_never_looks_and_says_so_when_asked() {
-    let (outbox, _, _sent) = atrium_core::net::link::Outbox::kept();
+    let (outbox, _, _sent) = snowkite_core::net::link::Outbox::kept();
     let mut window = crate::testing::Window::new(outbox);
     window.rt.update(|app, _| {
         assert_eq!(status(app), None);
@@ -396,7 +396,7 @@ fn an_answer_that_comes_before_the_request_returns_is_kept() {
 
 #[test]
 fn installing_quits_only_once_a_version_is_ready() {
-    let (outbox, _, _sent) = atrium_core::net::link::Outbox::kept();
+    let (outbox, _, _sent) = snowkite_core::net::link::Outbox::kept();
     let mut window = crate::testing::Window::new(outbox);
     let mut asked_to_quit = |news: News| {
         window.rt.update(|app, tx| {
@@ -432,22 +432,22 @@ mod mac {
 
     use super::*;
 
-    const ID: &str = "io.example.atrium-test";
+    const ID: &str = "io.example.snowkite-test";
 
     fn run(program: &str, args: &[&str]) {
         let done = Command::new(program).args(args).output().unwrap();
         assert!(done.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&done.stderr));
     }
 
-    /// A signed `Atrium.app` in `folder`, its requirement being its identifier: `id`.
+    /// A signed `Snowkite.app` in `folder`, its requirement being its identifier: `id`.
     fn bundle(folder: &Path, version: &str, id: &str) -> PathBuf {
-        let app = folder.join("Atrium.app");
+        let app = folder.join("Snowkite.app");
         std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
         std::fs::create_dir_all(app.join("Contents/Resources")).unwrap();
-        std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/Atrium")).unwrap();
+        std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/Snowkite")).unwrap();
         std::fs::write(app.join("Contents/Resources/version.txt"), version).unwrap();
         let plist = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string><key>CFBundleExecutable</key><string>Atrium</string><key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>\n"
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string><key>CFBundleExecutable</key><string>Snowkite</string><key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>\n"
         );
         std::fs::write(app.join("Contents/Info.plist"), plist).unwrap();
         run("/usr/bin/codesign", &["--force", "--sign", "-", &format!("-r=designated => identifier \"{id}\""), app.to_str().unwrap()]);

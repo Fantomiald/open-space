@@ -32,7 +32,7 @@
 | | |
 | --- | --- |
 | `seq 1 100000` from a real shell, release, headless | read in 0.23 s, longest frame 12.6 ms |
-| 100,000 coloured lines in one message (`cargo test --release -p atrium-rune flood -- --ignored --nocapture`) | 2 frames, longest 7.2 ms |
+| 100,000 coloured lines in one message (`cargo test --release -p snowkite-rune flood -- --ignored --nocapture`) | 2 frames, longest 7.2 ms |
 | `yes` for 10 s in a real shell, then Ctrl+C | the answer shows 64 ms later, at most 1.8 MiB waiting, longest frame 8.3 ms |
 | The window drawing while a shell prints 100,000 lines | no frame over 16.67 ms after the first |
 

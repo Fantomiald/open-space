@@ -1,42 +1,42 @@
 //! The menus of the list: a session's, a section's, the list's own, and how it is sorted.
 
-use atrium_core::rules::list_sections::{remove_section, shift_section};
-use atrium_core::state::list::list_groups::ListSort;
-use atrium_core::words::t;
 use rune::{El, TextStyle, Tx, el, row, text};
 use serde_json::json;
+use snowkite_core::rules::list_sections::{remove_section, shift_section};
+use snowkite_core::state::list::list_groups::ListSort;
+use snowkite_core::words::t;
 
 use super::lines::sections;
 use super::{actions, agents_shown, keep, new_section, new_session, new_session_in, rest_all, send_sections, session, sort};
 use crate::screens::menus::{Item, MenuItems, list_menu_items};
 use crate::screens::shared::marks::can_set;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Everything a session can be asked; for a run, what its line can: where it is put.
-pub fn session_menu(app: &Atrium, id: &str) -> MenuItems {
+pub fn session_menu(app: &Snowkite, id: &str) -> MenuItems {
     let alone = session(app, id).is_some_and(|session| session.team.is_none());
     list_menu_items(app, id, &if alone { actions() } else { Default::default() })
 }
 
-pub fn list_menu(app: &Atrium) -> MenuItems {
+pub fn list_menu(app: &Snowkite) -> MenuItems {
     let words = &t().session.list;
     let menu = MenuItems::new(words.title);
-    let menu = menu.item(Item::new(t().focus.new_session).key("list-new-session").icon(icons::plus()).on_select(|app: &mut Atrium, tx: &mut Tx| new_session(app, None, tx)));
+    let menu = menu.item(Item::new(t().focus.new_session).key("list-new-session").icon(icons::plus()).on_select(|app: &mut Snowkite, tx: &mut Tx| new_session(app, None, tx)));
     if !can_set(&app.state.store, "listSections") {
         return menu;
     }
     menu.item(Item::new(words.new_section).key("list-new-section").icon(icons::new_folder()).on_select(new_section))
 }
 
-pub fn section_menu(app: &Atrium, id: &str) -> MenuItems {
+pub fn section_menu(app: &Snowkite, id: &str) -> MenuItems {
     let words = &t().session.list;
     let current = sections(app);
     let Some(at) = current.sections.iter().position(|section| section.id == id) else { return MenuItems::new(words.title) };
     let group = format!("section:{id}");
-    let act = |label: &str, key: &str, icon: El, act: fn(&mut Atrium, &str, &mut Tx)| {
+    let act = |label: &str, key: &str, icon: El, act: fn(&mut Snowkite, &str, &mut Tx)| {
         let id = id.to_owned();
-        Item::new(label).key(format!("section-{key}")).icon(icon).on_select(move |app: &mut Atrium, tx: &mut Tx| act(app, &id, tx))
+        Item::new(label).key(format!("section-{key}")).icon(icon).on_select(move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, tx))
     };
     let edits = can_set(&app.state.store, "listSections");
     let mut menu = MenuItems::new(current.sections[at].name.clone());
@@ -61,7 +61,7 @@ pub fn section_menu(app: &Atrium, id: &str) -> MenuItems {
     menu
 }
 
-fn shift(app: &mut Atrium, id: &str, by: i8, tx: &mut Tx) {
+fn shift(app: &mut Snowkite, id: &str, by: i8, tx: &mut Tx) {
     let current = sections(app);
     send_sections(app, &current, shift_section(&current, id, by), tx);
 }
@@ -71,7 +71,7 @@ fn tick(on: bool) -> El {
     if on { icons::check() } else { el().size(sizes::ICON_SM, sizes::ICON_SM) }
 }
 
-pub fn options_menu(app: &Atrium) -> MenuItems {
+pub fn options_menu(app: &Snowkite) -> MenuItems {
     let words = &t().session.list;
     let current = sort(app);
     let sorts = [
@@ -84,11 +84,11 @@ pub fn options_menu(app: &Atrium) -> MenuItems {
     let title = text(words.sort_by).font(TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD)).color(app.look.theme.colors.text_faint);
     let mut menu = MenuItems::new(words.options).custom(row().w_full().h(26.5).px(8.0).pt(2.0).items_center().child(title));
     for (sort, name, label) in sorts {
-        let pick = move |app: &mut Atrium, tx: &mut Tx| keep(app, "listSort", json!(name), tx);
+        let pick = move |app: &mut Snowkite, tx: &mut Tx| keep(app, "listSort", json!(name), tx);
         menu = menu.item(Item::new(label).key(format!("sort-{name}")).icon(tick(sort == current)).radio(sort == current).on_select(pick));
     }
     let agents = agents_shown(app);
-    let toggle = move |app: &mut Atrium, tx: &mut Tx| keep(app, "listAgents", json!(!agents), tx);
+    let toggle = move |app: &mut Snowkite, tx: &mut Tx| keep(app, "listAgents", json!(!agents), tx);
     menu = menu.separator().item(Item::new(words.show_agents).key("list-agents").icon(tick(agents)).radio(agents).on_select(toggle));
     if can_set(&app.state.store, "listSections") {
         menu = menu.item(Item::new(words.new_section).key("list-options-section").icon(icons::plus()).apart(true).on_select(new_section));

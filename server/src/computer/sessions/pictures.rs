@@ -217,10 +217,10 @@ impl Computers {
             self.hide(session);
             return Ok(None);
         };
-        let shows_atrium = self.holds_atrium(&elements);
+        let shows_snowkite = self.holds_snowkite(&elements);
         let picture = {
             let mut session = session.borrow_mut();
-            session.shows_atrium = shows_atrium;
+            session.shows_snowkite = shows_snowkite;
             if !for_viewers {
                 session.view = Some(View { target, size: look.size, snapshot: look.snapshot, controls: controls_of(&elements), used: false });
             }

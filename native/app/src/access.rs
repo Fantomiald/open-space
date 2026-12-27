@@ -2,13 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::list::queue::attention_queue;
-use atrium_core::state::{Change, store};
-use atrium_core::words::t;
 use rune::{LiveRegion, Tx};
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::list::queue::attention_queue;
+use snowkite_core::state::{Change, store};
+use snowkite_core::words::t;
 
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 #[derive(Default)]
 pub struct Access {
@@ -16,7 +16,7 @@ pub struct Access {
 }
 
 impl Place for Access {
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         if !matches!(change, Change::Store(store::Change::Sessions | store::Change::Session(_) | store::Change::Seen)) {
             return;
         }
@@ -43,11 +43,11 @@ impl Place for Access {
 #[cfg(test)]
 mod tests {
     use crate::testing::{Window, nowhere};
-    use atrium_core::net::link::News;
-    use atrium_core::protocol;
-    use atrium_core::words::t;
     use rune::{A11yAuditRule, Key, LiveRegion};
     use serde_json::{Value, json};
+    use snowkite_core::net::link::News;
+    use snowkite_core::protocol;
+    use snowkite_core::words::t;
 
     fn hears(window: &mut Window, value: Value) {
         let message = protocol::parse(&value.to_string()).expect("a message");

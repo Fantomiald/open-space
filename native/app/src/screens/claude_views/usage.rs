@@ -2,15 +2,15 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::help::format::{Locale, capitalized, duration};
-use atrium_core::protocol::{Inspection, LimitKind, UsageLimit, UsageReport, UsageShare};
-use atrium_core::rules::js;
-use atrium_core::state::list::labels::{Words, locale};
-use atrium_core::words::t;
 use rune::{El, TextStyle, col, el, row, text};
+use snowkite_core::help::format::{Locale, capitalized, duration};
+use snowkite_core::protocol::{Inspection, LimitKind, UsageLimit, UsageReport, UsageShare};
+use snowkite_core::rules::js;
+use snowkite_core::state::list::labels::{Words, locale};
+use snowkite_core::words::t;
 
 use super::{heading, note};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::digits;
 use crate::kit::shown::meter;
 use crate::screens::accounts::claude::reset_label;
@@ -51,7 +51,7 @@ fn limit(key: String, of: &UsageLimit, now: f64, theme: &Theme) -> El {
 }
 
 /// The plan, and the rest.
-pub(super) fn draw(app: &Atrium, id: &str, report: &UsageReport) -> (String, El) {
+pub(super) fn draw(app: &Snowkite, id: &str, report: &UsageReport) -> (String, El) {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.usage;

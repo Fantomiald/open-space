@@ -1,4 +1,4 @@
-// What Open Space's own slash commands do (the list and how they are typed: state/commands.ts).
+// What Snowkite's own slash commands do (the list and how they are typed: state/commands.ts).
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { parseTags } from '../../shared/tags.ts';
 import { t } from '../i18n/index.ts';

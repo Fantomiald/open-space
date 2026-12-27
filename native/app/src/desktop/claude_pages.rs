@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use rune::{Cx, El, NativeView, OpenUrlError, PresentedOutcome, Tx, el, text};
 
 use crate::desktop::old_data;
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -147,12 +147,12 @@ fn handle_event(me: &ClaudePages, page: &mut Page, event: Event) -> bool {
 
 impl Place for ClaudePages {
     /// Draws nothing: it is called once at the end of each drawing of a window.
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         *app.claude_pages.drawn.borrow_mut().entry(cx.window_key().unwrap_or(MAIN).to_owned()).or_default() += 1;
         None
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let window = tx.window_key().unwrap_or(MAIN).to_owned();
         let drawn = app.claude_pages.drawn.borrow().get(&window).copied().unwrap_or(0);
         // the second test is for a window that was closed: it is not drawn again
@@ -203,7 +203,7 @@ impl Place for ClaudePages {
                 page.awaited = true;
                 let key = page.key.clone();
                 let wake = waker.clone();
-                tx.after_presented(move |app: &mut Atrium, outcome, _| {
+                tx.after_presented(move |app: &mut Snowkite, outcome, _| {
                     let mut pages = app.claude_pages.pages.borrow_mut();
                     let Some(page) = pages.get_mut(&key) else { return };
                     let on_screen = outcome != PresentedOutcome::Discarded;
@@ -239,7 +239,7 @@ impl Place for ClaudePages {
         let leaving = std::mem::take(me.leaving.get_mut());
         for (key, url) in &leaving {
             let asked = key.clone();
-            let sent = tx.open_url_then(url, move |app: &mut Atrium, result, _| app.claude_pages.opened(&asked, result));
+            let sent = tx.open_url_then(url, move |app: &mut Snowkite, result, _| app.claude_pages.opened(&asked, result));
             if sent.is_err() {
                 me.opened(key, sent);
             }
@@ -253,12 +253,12 @@ fn unfinished(why: &str) -> String {
 }
 
 /// The page, signed in as `account`; None where it cannot be shown, and it opens in the browser.
-pub fn page(app: &Atrium, account: &str, url: &str, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn page(app: &Snowkite, account: &str, url: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
     page_for(app, "main", account, url, cx)
 }
 
 /// The page in the panel named by a stable id, so two sessions can show the same account and address.
-pub fn page_for(app: &Atrium, panel: &str, account: &str, url: &str, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn page_for(app: &Snowkite, panel: &str, account: &str, url: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
     let inside = Rules::production().starts_page(url);
     if inside && app.claude_pages.signouts.borrow().contains_key(account) {
         return Some(status("Signing out…"));
@@ -285,19 +285,19 @@ pub fn page_for(app: &Atrium, panel: &str, account: &str, url: &str, cx: &mut Cx
     drop(pages);
 
     let layout_key = key.clone();
-    Some(el().key(format!("claude-page-{key:?}")).w_full().grow(1.0).min_h(0.0).native_view(&slot).on_layout_tx(move |app: &mut Atrium, [_, _, width, height], tx| {
+    Some(el().key(format!("claude-page-{key:?}")).w_full().grow(1.0).min_h(0.0).native_view(&slot).on_layout_tx(move |app: &mut Snowkite, [_, _, width, height], tx| {
         let pixels = |points: f32| (points * tx.scale()).round() as u32;
         app.claude_pages.resize(&layout_key, (pixels(width).max(1), pixels(height).max(1)));
     }))
 }
 
 /// Why the panel's page, or the last sign-out of its account, could not finish: for the panel around the page.
-pub fn problem(app: &Atrium, panel: &str, account: &str, url: &str, cx: &mut Cx<Atrium>) -> Option<String> {
+pub fn problem(app: &Snowkite, panel: &str, account: &str, url: &str, cx: &mut Cx<Snowkite>) -> Option<String> {
     app.claude_pages.problem_of(&Key::new(cx.window_key(), panel, account, url))
 }
 
 /// Tries the panel's page again, in the app first, after [`problem`] said why it failed.
-pub fn retry(app: &mut Atrium, panel: &str, account: &str, url: &str, tx: &mut Tx) {
+pub fn retry(app: &mut Snowkite, panel: &str, account: &str, url: &str, tx: &mut Tx) {
     app.claude_pages.pages.get_mut().remove(&Key::new(tx.window_key(), panel, account, url));
 }
 
@@ -306,7 +306,7 @@ const ANSWER: usize = 4096;
 
 /// Runs a script of the app in the panel's page; what it gives comes later, as JSON. None while there is no page. The
 /// page decides what is answered: it is to be read as anything else that comes from outside.
-pub fn ask(app: &Atrium, panel: &str, account: &str, url: &str, script: &'static str, tx: &Tx) -> Option<Receiver<String>> {
+pub fn ask(app: &Snowkite, panel: &str, account: &str, url: &str, script: &'static str, tx: &Tx) -> Option<Receiver<String>> {
     let pages = app.claude_pages.pages.borrow();
     let web = pages.get(&Key::new(tx.window_key(), panel, account, url))?.web.as_ref()?;
     let (send, answer) = channel();
@@ -323,17 +323,17 @@ pub fn ask(app: &Atrium, panel: &str, account: &str, url: &str, script: &'static
 }
 
 /// Takes the panel's page back to its own address.
-pub fn go_back(app: &Atrium, panel: &str, account: &str, url: &str, tx: &Tx) {
+pub fn go_back(app: &Snowkite, panel: &str, account: &str, url: &str, tx: &Tx) {
     if let Some(web) = app.claude_pages.pages.borrow().get(&Key::new(tx.window_key(), panel, account, url)).and_then(|page| page.web.as_ref()) {
         web.go_back(url);
     }
 }
 
-pub fn sign_out(app: &mut Atrium, account: &str, _: &mut Tx) {
+pub fn sign_out(app: &mut Snowkite, account: &str, _: &mut Tx) {
     sign_out_where(app, account, system::keeps_sign_in());
 }
 
-fn sign_out_where(app: &mut Atrium, account: &str, kept_here: bool) {
+fn sign_out_where(app: &mut Snowkite, account: &str, kept_here: bool) {
     let account = account.to_owned();
     let me = &mut app.claude_pages;
     me.unfinished.get_mut().remove(&account);
@@ -375,7 +375,7 @@ fn store_id(account: &str) -> [u8; 16] {
     use sha2::{Digest, Sha256};
 
     let account = if account.is_empty() { "main" } else { account };
-    let hash = Sha256::digest(format!("atrium-claude-page\0{account}").as_bytes());
+    let hash = Sha256::digest(format!("snowkite-claude-page\0{account}").as_bytes());
     hash[..16].try_into().expect("a SHA-256 hash is 32 bytes")
 }
 
@@ -937,10 +937,10 @@ mod system {
     }
 
     fn store_dir(account: &str) -> Result<PathBuf, String> {
-        let root = if let Some(folder) = std::env::var_os("ATRIUM_DATA") {
+        let root = if let Some(folder) = std::env::var_os("SNOWKITE_DATA") {
             PathBuf::from(folder)
         } else if let Some(folder) = std::env::var_os("LOCALAPPDATA") {
-            PathBuf::from(folder).join("Atrium")
+            PathBuf::from(folder).join("Snowkite")
         } else {
             return Err("Windows gave no folder for the Claude sign-in".to_owned());
         };
@@ -1094,8 +1094,8 @@ mod proof {
         let app = NSApplication::sharedApplication(mtm);
         app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
         app.finishLaunching();
-        let account = std::env::var("ATRIUM_CLAUDE_ACCOUNT").unwrap_or_else(|_| "manual".to_owned());
-        let url = std::env::var("ATRIUM_CLAUDE_URL").unwrap_or_else(|_| "https://claude.ai/".to_owned());
+        let account = std::env::var("SNOWKITE_CLAUDE_ACCOUNT").unwrap_or_else(|_| "manual".to_owned());
+        let url = std::env::var("SNOWKITE_CLAUDE_URL").unwrap_or_else(|_| "https://claude.ai/".to_owned());
         let window = Hidden::new(mtm)?;
         let web = Web::open(&window.host, &account, &url, None, Rules::production())?;
         window.window.makeKeyAndOrderFront(None);
@@ -1163,7 +1163,7 @@ mod proof {
             loaded(mtm, &second, &server.url("/ua"))?;
             let agent = evaluate(mtm, &second, "document.body.innerText")?;
             assert!(agent.contains("Chrome/"), "{agent}");
-            assert!(!agent.contains("Atrium"), "{agent}");
+            assert!(!agent.contains("Snowkite"), "{agent}");
 
             second.view().load_url(&server.url("/probe")).map_err(|error| error.to_string())?;
             loaded(mtm, &second, &server.url("/probe"))?;
@@ -1194,8 +1194,8 @@ mod proof {
             let probe: serde_json::Value = serde_json::from_str(&probe).map_err(|error| error.to_string())?;
             assert_eq!(probe["file"], "blocked", "the page read a local file: {probe}");
             assert_eq!(probe["ipc"], "undefined", "the page received an IPC bridge: {probe}");
-            assert_eq!(probe["openSpace"], "undefined", "the page received Atrium's bridge: {probe}");
-            assert!(!probe["scripts"].to_string().contains("open-space"), "an Atrium script was injected: {probe}");
+            assert_eq!(probe["openSpace"], "undefined", "the page received Snowkite's bridge: {probe}");
+            assert!(!probe["scripts"].to_string().contains("open-space"), "a Snowkite script was injected: {probe}");
 
             second.view().load_url(&server.url("/link")).map_err(|error| error.to_string())?;
             loaded(mtm, &second, &server.url("/link"))?;
@@ -1214,7 +1214,7 @@ mod proof {
 
             frames(mtm, &second, &server)?;
 
-            if std::env::var_os("ATRIUM_CLAUDE_POPUP_PROOF").is_some() {
+            if std::env::var_os("SNOWKITE_CLAUDE_POPUP_PROOF").is_some() {
                 second.view().load_url(&server.url("/link")).map_err(|error| error.to_string())?;
                 loaded(mtm, &second, &server.url("/link"))?;
                 evaluate(mtm, &second, "document.getElementById('signin').click(); 'clicked'")?;
@@ -1521,10 +1521,10 @@ mod proof {
 mod tests {
     use std::time::Instant;
 
-    use atrium_core::Part;
-    use atrium_core::net::link::{self, Link};
     use futures::channel::mpsc::unbounded;
     use rune::{AppSpec, Cx, El, Env, Runtime, col, el};
+    use snowkite_core::Part;
+    use snowkite_core::net::link::{self, Link};
 
     use rune::OpenUrlError;
 
@@ -1532,7 +1532,7 @@ mod tests {
         Decision, Event, Heard, Key, PATIENCE, Page, Rules, Source, chrome_agent, frame_loads, handle_event, navigation, page, page_for, popup, retry, sign_out, sign_out_where,
         store_id,
     };
-    use crate::{Atrium, Place};
+    use crate::{Place, Snowkite};
 
     #[test]
     fn only_claude_and_its_sign_in_pages_stay_inside() {
@@ -1598,10 +1598,10 @@ mod tests {
     }
 
     #[test]
-    fn the_page_reads_as_chrome_without_an_atrium_token() {
+    fn the_page_reads_as_chrome_without_a_snowkite_token() {
         let agent = chrome_agent();
         assert!(agent.contains("Chrome/"), "{agent}");
-        assert!(!agent.contains("Atrium"), "{agent}");
+        assert!(!agent.contains("Snowkite"), "{agent}");
         assert!(!agent.contains("open-space"), "{agent}");
     }
 
@@ -1620,7 +1620,7 @@ mod tests {
         {
             assert!(frame_loads(url), "{url}");
         }
-        for url in ["file:///etc/passwd", "mailto:one@example.com", "atrium://open", "not a URL", ""] {
+        for url in ["file:///etc/passwd", "mailto:one@example.com", "snowkite://open", "not a URL", ""] {
             assert!(!frame_loads(url), "{url}");
         }
     }
@@ -1634,38 +1634,38 @@ mod tests {
         assert_eq!(popup(&rules, "https://accounts.google.com/signin", true), Decision::Leave("https://accounts.google.com/signin".to_owned()));
     }
 
-    fn runtime(view: fn(&Atrium, &mut Cx<Atrium>) -> El) -> Runtime<Atrium> {
+    fn runtime(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El) -> Runtime<Snowkite> {
         let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
         let (_send, news) = unbounded();
-        AppSpec::<Atrium>::without_init("Claude pages", (800.0, 600.0), view)
-            .with_state(Atrium::new(outbox, news, None, None::<Part>))
+        AppSpec::<Snowkite>::without_init("Claude pages", (800.0, 600.0), view)
+            .with_state(Snowkite::new(outbox, news, None, None::<Part>))
             .headless_runtime((800.0, 600.0), Env { system_dark: true, scale: 1.0 })
     }
 
     /// The window as it runs: this place has its turn once a frame.
-    fn polled(view: fn(&Atrium, &mut Cx<Atrium>) -> El) -> Runtime<Atrium> {
+    fn polled(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El) -> Runtime<Snowkite> {
         let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
         let (_send, news) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Claude pages", (800.0, 600.0), view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Claude pages", (800.0, 600.0), view);
         spec.poll = Some(<super::ClaudePages as Place>::poll);
-        spec.with_state(Atrium::new(outbox, news, None, None::<Part>)).headless_runtime((800.0, 600.0), Env { system_dark: true, scale: 1.0 })
+        spec.with_state(Snowkite::new(outbox, news, None, None::<Part>)).headless_runtime((800.0, 600.0), Env { system_dark: true, scale: 1.0 })
     }
 
-    fn frames(rt: &mut Runtime<Atrium>, count: u32) {
+    fn frames(rt: &mut Runtime<Snowkite>, count: u32) {
         for one in 0..count {
             rt.frame(f64::from(one) / 60.0);
         }
     }
 
-    fn valid(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn valid(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         page(app, "one", "https://claude.ai/public/artifacts/one", cx).unwrap_or_else(|| el().key("fallback"))
     }
 
-    fn external(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn external(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         page(app, "one", "https://evil.example/", cx).unwrap_or_else(|| el().key("fallback"))
     }
 
-    fn file(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn file(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         page(app, "one", "file:///etc/passwd", cx).unwrap_or_else(|| el().key("fallback"))
     }
 
@@ -1720,21 +1720,21 @@ mod tests {
         Key { window: "main".to_owned(), panel: panel.to_owned(), account: "one".to_owned(), url: "https://claude.ai/public/artifacts/one".to_owned() }
     }
 
-    fn two_panels(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn two_panels(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let url = "https://claude.ai/public/artifacts/one";
         col().w_full().grow(1.0).children(["a", "b"].map(|panel| page_for(app, panel, "one", url, cx).unwrap_or_else(|| el().key(format!("fallback-{panel}")))))
     }
 
-    fn framed_two_panels(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn framed_two_panels(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         crate::frame(two_panels, app, cx)
     }
 
     /// Drawn only while connected: a panel that closes.
-    fn closing(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn closing(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         if app.connected { el() } else { valid(app, cx) }
     }
 
-    fn framed_closing(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn framed_closing(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         crate::frame(closing, app, cx)
     }
 
@@ -1762,7 +1762,7 @@ mod tests {
     }
 
     /// Lets a sign-out answer as the system would, or never.
-    fn signing_out(rt: &mut Runtime<Atrium>) -> std::sync::mpsc::Sender<Result<(), String>> {
+    fn signing_out(rt: &mut Runtime<Snowkite>) -> std::sync::mpsc::Sender<Result<(), String>> {
         let (send, received) = std::sync::mpsc::channel();
         rt.update(|app, _| {
             app.claude_pages.signouts.borrow_mut().insert("one".to_owned(), (Instant::now(), received));
@@ -1770,13 +1770,13 @@ mod tests {
         send
     }
 
-    fn polled_once(rt: &mut Runtime<Atrium>) {
+    fn polled_once(rt: &mut Runtime<Snowkite>) {
         rt.update(|app, tx| {
             <super::ClaudePages as Place>::poll(app, 0.0, tx);
         });
     }
 
-    fn assert_released(rt: &Runtime<Atrium>) {
+    fn assert_released(rt: &Runtime<Snowkite>) {
         let me = &rt.state.claude_pages;
         assert!(me.signouts.borrow().is_empty(), "the account is still held back");
         let said = me.problem_of(&key("a")).expect("said");
@@ -1833,7 +1833,7 @@ mod tests {
     /// The sign-ins the Electron app kept are still in its folder: signing out of an account takes its own away.
     #[test]
     fn signing_out_also_removes_what_the_electron_app_kept_of_that_account() {
-        let old = std::env::temp_dir().join(format!("atrium-old-partitions-{}", std::process::id()));
+        let old = std::env::temp_dir().join(format!("snowkite-old-partitions-{}", std::process::id()));
         let kept = |name: &str| old.join("Partitions").join(name);
         for name in ["claude-one_example_com", "claude-main", "other"] {
             std::fs::create_dir_all(kept(name).join("Network")).expect("made");
@@ -1912,7 +1912,7 @@ mod tests {
 
     #[test]
     fn two_panels_can_show_the_same_account_and_url() {
-        fn two(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        fn two(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
             col()
                 .child(page_for(app, "session-a", "one", "https://claude.ai/public/artifacts/one", cx).unwrap())
                 .child(page_for(app, "session-b", "one", "https://claude.ai/public/artifacts/one", cx).unwrap())

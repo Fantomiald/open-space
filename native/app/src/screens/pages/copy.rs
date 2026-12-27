@@ -1,8 +1,8 @@
-//! Atrium's own copy of a page, in the system's web view: no cookie, no sign-in, nothing kept.
+//! Snowkite's own copy of a page, in the system's web view: no cookie, no sign-in, nothing kept.
 
 use rune::{El, NativeView, Tx, el};
 
-use crate::Atrium;
+use crate::Snowkite;
 use crate::desktop::webview::{Heard, why_not};
 use crate::screens::shared::media::{Fetch, Holds, Shelf, Web, What};
 
@@ -22,7 +22,7 @@ pub(super) struct Copy {
 }
 
 impl Copy {
-    pub fn new(app: &Atrium, path: &str) -> Self {
+    pub fn new(app: &Snowkite, path: &str) -> Self {
         // the files of a page kept with them come as the web view asks
         let fetch = match (&app.link, path.starts_with("/pages/")) {
             (Some(_), true) => Fetch::Here([][..].into()),
@@ -35,7 +35,7 @@ impl Copy {
         self.path == path
     }
 
-    fn open(&mut self, app: &Atrium) -> Result<(), String> {
+    fn open(&mut self, app: &Snowkite) -> Result<(), String> {
         let Fetch::Here(bytes) = &self.fetch else { return Ok(()) };
         let holds = match &app.link {
             Some(link) if self.path.starts_with("/pages/") => Holds::Bundle(link.clone(), self.path.clone()),
@@ -48,7 +48,7 @@ impl Copy {
     }
 
     /// True when what is shown changed.
-    pub fn poll(&mut self, app: &Atrium, at: &Seat, tx: &mut Tx) -> bool {
+    pub fn poll(&mut self, app: &Snowkite, at: &Seat, tx: &mut Tx) -> bool {
         if self.failed {
             return false;
         }
@@ -61,7 +61,7 @@ impl Copy {
             } else if !std::mem::replace(&mut self.awaited, true) {
                 // its holder is in the window once a frame was drawn, which wakes nobody
                 let at = at.clone();
-                tx.after_presented(move |app: &mut Atrium, _, _| {
+                tx.after_presented(move |app: &mut Snowkite, _, _| {
                     if let Some(copy) = app.pages.copy(&at) {
                         copy.awaited = false;
                         if copy.slot.in_window()
@@ -90,7 +90,7 @@ impl Copy {
     pub fn view(&self, key: String, title: &str, at: &Seat) -> El {
         let at = at.clone();
         el().key(key).role("document").label(title.to_owned()).absolute(0.0, 0.0).w_full().h_full().native_view(&self.slot).on_layout_tx(
-            move |app: &mut Atrium, [_, _, width, height], tx| {
+            move |app: &mut Snowkite, [_, _, width, height], tx| {
                 let pixels = |points: f32| ((points * tx.scale()).round() as u32).max(1);
                 if let Some(copy) = app.pages.copy(&at) {
                     copy.size = (pixels(width), pixels(height));

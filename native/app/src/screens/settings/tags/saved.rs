@@ -1,17 +1,17 @@
 //! The user's own tags: their names, when each is put, their order, and how many sessions have them.
 
-use atrium_core::protocol::SavedTag;
-use atrium_core::rules::js;
-use atrium_core::rules::tags::{MAX_SAVED_TAGS, MAX_TAG, MAX_TAG_HINT, has_tag, usual_tags};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::SavedTag;
+use snowkite_core::rules::js;
+use snowkite_core::rules::tags::{MAX_SAVED_TAGS, MAX_TAG, MAX_TAG_HINT, has_tag, usual_tags};
+use snowkite_core::words::t;
 
 use super::{change, cut, leave, name_left, told};
 use crate::kit::frames::line;
 use crate::kit::{Button, Field, Popover, digits, icon_button, over, ring};
 use crate::theme::{sizes, tags};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The usual tags: used at least so many times, and no more than so many at once.
 const USUAL: (usize, usize) = (2, 8);
@@ -27,14 +27,14 @@ pub fn dot_key(at: usize) -> String {
     format!("tag-hue-{at}")
 }
 
-fn add(app: &mut Atrium, tx: &mut Tx) {
+fn add(app: &mut Snowkite, tx: &mut Tx) {
     name_left(app, tx);
     let at = app.tags.tags.len();
     change(app, tx, |kept| kept.tags.push(SavedTag::default()));
     tx.focus_when_shown(format!("tag-name-{at}"), false);
 }
 
-fn add_usual(app: &mut Atrium, tx: &mut Tx) {
+fn add_usual(app: &mut Snowkite, tx: &mut Tx) {
     name_left(app, tx);
     let tags = &app.tags.tags;
     let lists = app.state.sessions().iter().map(|session| session.tags.as_deref().unwrap_or_default());
@@ -47,17 +47,17 @@ fn add_usual(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn field(app: &Atrium, at: usize, name: bool) -> El {
+fn field(app: &Snowkite, at: usize, name: bool) -> El {
     let words = &t().settings.prefs.rows.saved_tags;
     let (key, label, hint, most) = if name { ("tag-name", words.name, words.new_name, MAX_TAG) } else { ("tag-hint", words.when, words.when_placeholder, MAX_TAG_HINT) };
     let side = usize::from(!name);
     let typed = app.tags.rows.get(at).map(|row| row[side].clone()).unwrap_or_default();
     let field = Field::new(format!("{key}-{at}"), label, &typed).placeholder(hint);
-    let field = field.on_edit(move |app: &mut Atrium| match app.tags.rows.get_mut(at) {
+    let field = field.on_edit(move |app: &mut Snowkite| match app.tags.rows.get_mut(at) {
         Some(row) => &mut row[side],
         None => &mut app.tags.spare,
     });
-    let field = field.on_change(move |app: &mut Atrium, tx| {
+    let field = field.on_change(move |app: &mut Snowkite, tx| {
         let Some(typed) = app.tags.rows.get_mut(at).map(|row| cut(&mut row[side], most)) else { return };
         if name && app.tags.named.as_ref().is_none_or(|(named, _)| *named != at) {
             let before = app.tags.tags.get(at).map(|tag| js::trim(&tag.name).to_owned());
@@ -69,7 +69,7 @@ fn field(app: &Atrium, at: usize, name: bool) -> El {
             }
         });
     });
-    let field = field.on_blur(|app: &mut Atrium, tx| {
+    let field = field.on_blur(|app: &mut Snowkite, tx| {
         name_left(app, tx);
         // what the server said meanwhile
         told(app, tx);
@@ -81,7 +81,7 @@ fn field(app: &Atrium, at: usize, name: bool) -> El {
 const LINE: usize = 6;
 
 /// The dot of a tag, which opens the twelve colours and the automatic one, the one of its name.
-fn dot(app: &Atrium, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
+fn dot(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().settings.prefs.rows.saved_tags;
@@ -93,10 +93,10 @@ fn dot(app: &Atrium, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
     let body = row().key(key.clone()).size(24.0, 24.0).center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer).child(round(shown, 10.0)).help(words.color);
     let body = if open { body.fill(c.tint_2) } else { body };
     let opened = key.clone();
-    let toggle = move |app: &mut Atrium, _: &mut Tx| app.tags.open = (!open).then(|| opened.clone());
+    let toggle = move |app: &mut Snowkite, _: &mut Tx| app.tags.open = (!open).then(|| opened.clone());
     let button = headless::Button::new(ring(body, theme)).label(said.clone()).on_press(toggle).build();
     let choice = |id: String, body: El, name: String, hue: Option<u8>, checked: bool| {
-        let pick = move |app: &mut Atrium, tx: &mut Tx| {
+        let pick = move |app: &mut Snowkite, tx: &mut Tx| {
             app.tags.open = None;
             change(app, tx, |kept| {
                 if let Some(tag) = kept.tags.get_mut(at) {
@@ -119,17 +119,17 @@ fn dot(app: &Atrium, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
         let auto = choice("auto".to_owned(), row().w_full().h(sizes::HEIGHT).mt(4.0).child(auto), words.color_auto.to_owned(), None, tag.hue.is_none());
         col().role("menu").label(said.clone()).directional_focus().gap(2.0).children(lines).child(auto)
     };
-    Popover::new(&format!("{key}-menu"), &said, button, open).from_left().padding(8.0).on_close(|app: &mut Atrium, _| app.tags.open = None).content(content).build(theme, layer)
+    Popover::new(&format!("{key}-menu"), &said, button, open).from_left().padding(8.0).on_close(|app: &mut Snowkite, _| app.tags.open = None).content(content).build(theme, layer)
 }
 
-fn tag_row(app: &Atrium, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
+fn tag_row(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().settings.prefs.rows.saved_tags;
     let count = app.state.sessions().iter().filter(|session| has_tag(session.tags.as_deref().unwrap_or_default(), &tag.name)).count();
     let count = if js::trim(&tag.name).is_empty() { String::new() } else { count.to_string() };
     let up = (at > 0).then(|| {
-        icon_button(format!("tag-up-{at}"), (words.up)(&tag.name), icons::chevron_up()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        icon_button(format!("tag-up-{at}"), (words.up)(&tag.name), icons::chevron_up()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             name_left(app, tx);
             change(app, tx, |kept| {
                 if at < kept.tags.len() {
@@ -138,7 +138,7 @@ fn tag_row(app: &Atrium, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
             });
         })
     });
-    let remove = icon_button(format!("tag-remove-{at}"), (words.remove)(&tag.name), icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let remove = icon_button(format!("tag-remove-{at}"), (words.remove)(&tag.name), icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         name_left(app, tx);
         change(app, tx, |kept| {
             if at < kept.tags.len() {
@@ -155,7 +155,7 @@ fn tag_row(app: &Atrium, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
 }
 
 /// The user's own tags.
-pub fn saved(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+pub fn saved(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().settings.prefs.rows.saved_tags;

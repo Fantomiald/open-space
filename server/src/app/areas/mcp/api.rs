@@ -1,4 +1,4 @@
-//! What the MCP tools reach of Atrium.
+//! What the MCP tools reach of Snowkite.
 
 use std::path::Path;
 use std::rc::Rc;
@@ -103,7 +103,7 @@ impl Api {
         if !same_script(input.script.as_ref(), base.as_ref().and_then(|base| base.input.script.as_ref())) {
             return Ok(Err(TriggerError::Script));
         }
-        // an agent never sets bypassPermissions or dontAsk: parse_trigger_input only knows the modes Atrium offers
+        // an agent never sets bypassPermissions or dontAsk: parse_trigger_input only knows the modes Snowkite offers
         let saved = triggers.save(id, input, Some(by.clone())).map_err(|error| error.to_string())?;
         if let Ok(trigger) = &saved {
             match &base {
@@ -199,7 +199,7 @@ impl Api {
         .boxed_local()
     }
 
-    /// A file a session may send: of an allowed folder, or one the user sent, never one Atrium keeps to itself.
+    /// A file a session may send: of an allowed folder, or one the user sent, never one Snowkite keeps to itself.
     fn sendable(&self, file: &str) -> Option<std::path::PathBuf> {
         let config = self.hub.config();
         let path = Path::new(file);

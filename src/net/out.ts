@@ -1,6 +1,6 @@
-// How Open Space's page and the windows taken out of it (src/state/out.ts) keep track of each other: a BroadcastChannel
+// How Snowkite's page and the windows taken out of it (src/state/out.ts) keep track of each other: a BroadcastChannel
 // between the pages of this browser. A window says it is out when it opens and when asked, and that it
-// is gone when it closes; Open Space's page then shows it nowhere else.
+// is gone when it closes; Snowkite's page then shows it nowhere else.
 import { outKey, outPath, type OutTarget } from '../state/out.ts';
 
 type OutMessage =
@@ -28,7 +28,7 @@ export function openOut(target: OutTarget, size: { width: number; height: number
   if (opened) popups.set(key, opened);
 }
 
-/** Open Space's page: what the windows out say, from now on and from those already open. */
+/** Snowkite's page: what the windows out say, from now on and from those already open. */
 export function followOutWindows(on: { out: (key: string) => void; gone: (key: string) => void; back: (key: string) => void; seen: (sessionId: string) => void }) {
   const channel = open();
   if (!channel) return () => {};
@@ -45,7 +45,7 @@ export function followOutWindows(on: { out: (key: string) => void; gone: (key: s
   return () => channel.removeEventListener('message', listen);
 }
 
-/** A window out: tells Open Space's pages it is, until it closes. */
+/** A window out: tells Snowkite's pages it is, until it closes. */
 export function announceOut(target: OutTarget) {
   const key = outKey(target);
   const listen = ({ data }: MessageEvent<OutMessage>) => { if (data?.t === 'who') post({ t: 'out', key }); };
@@ -60,10 +60,10 @@ export function announceOut(target: OutTarget) {
   };
 }
 
-/** What the user saw in a window out is seen in Open Space's page too (the seen marks are kept by it). */
+/** What the user saw in a window out is seen in Snowkite's page too (the seen marks are kept by it). */
 export const tellSeen = (sessionId: string) => post({ t: 'seen', sessionId });
 
-/** Back into Open Space's page: the window tells the open page, and closes. */
+/** Back into Snowkite's page: the window tells the open page, and closes. */
 export function putBack(target: OutTarget) {
   post({ t: 'back', key: outKey(target) });
   window.close();

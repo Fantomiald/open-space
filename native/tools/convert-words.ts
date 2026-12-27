@@ -18,7 +18,7 @@ const ROOT = new URL('../../', import.meta.url);
 const LANGUAGES = ['fr', 'en'] as const;
 /** The words of the pages a phone opens, which the app keeps apart from the rest. */
 const APART = ['link', 'offline'];
-/** What `navigator.platform` says on each system Atrium runs on, in the order the values are read in. */
+/** What `navigator.platform` says on each system Snowkite runs on, in the order the values are read in. */
 const SYSTEMS = ['MacIntel', 'Win32', 'Linux x86_64'];
 
 /** The types a parameter of a text has, as far as these files need. */

@@ -3,23 +3,23 @@
 
 use std::rc::Rc;
 
-use atrium_core::help::format::{Locale, short_count, split_path};
-use atrium_core::protocol::{GitFile, GitFileStatus, GitOutcome};
-use atrium_core::state::desk::ToastKind;
-use atrium_core::state::git::places::Tone;
-use atrium_core::words::{locale, t};
 use rune::{Color, Cursor, El, IntoPressHandler, LiveRegion, ScrollSpec, TextStyle, Tx, TxHandler, col, el, row, text};
 use rune_kit::Placement;
 use rune_kit::headless;
+use snowkite_core::help::format::{Locale, short_count, split_path};
+use snowkite_core::protocol::{GitFile, GitFileStatus, GitOutcome};
+use snowkite_core::state::desk::ToastKind;
+use snowkite_core::state::git::places::Tone;
+use snowkite_core::words::{locale, t};
 
 use crate::kit::shown::kbd;
 use crate::kit::{Button, Tone as Kind, digits, icon_button};
 use crate::screens::menus::{Action, Item, MenuItems, menu_under};
 use crate::theme::{Colors, Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Says why an action failed; true when it did not.
-pub fn toast_failure(app: &mut Atrium, outcome: &GitOutcome, tx: &mut Tx) -> bool {
+pub fn toast_failure(app: &mut Snowkite, outcome: &GitOutcome, tx: &mut Tx) -> bool {
     if !outcome.ok {
         let why = outcome.why.clone().unwrap_or_default();
         app.act(tx, |desk| desk.toast(ToastKind::Error, &why));
@@ -28,7 +28,7 @@ pub fn toast_failure(app: &mut Atrium, outcome: &GitOutcome, tx: &mut Tx) -> boo
 }
 
 /// The end of an action of which only the failure is news.
-pub fn say_failure(app: &mut Atrium, outcome: GitOutcome, tx: &mut Tx) {
+pub fn say_failure(app: &mut Snowkite, outcome: GitOutcome, tx: &mut Tx) {
     toast_failure(app, &outcome, tx);
 }
 
@@ -90,7 +90,7 @@ pub fn file_path(path: &str, c: &Colors) -> El {
 }
 
 /// A box to tick.
-pub fn tick(key: String, on: bool, label: String, disabled: bool, theme: &Theme, change: impl Fn(&mut Atrium, bool, &mut Tx) + 'static) -> El {
+pub fn tick(key: String, on: bool, label: String, disabled: bool, theme: &Theme, change: impl Fn(&mut Snowkite, bool, &mut Tx) + 'static) -> El {
     let c = &theme.colors;
     let edge = if on { c.accent } else { c.line };
     let mut body = row().key(key).size(16.0, 16.0).items_center().justify_center().radius(5.0).border(1.5, edge).focus_ring(2.0, 2.0, c.focus);
@@ -98,11 +98,11 @@ pub fn tick(key: String, on: bool, label: String, disabled: bool, theme: &Theme,
         body = body.fill(c.accent).child(icons::sized(icons::check(), 11.0).color(c.accent_text));
     }
     body = if disabled { body.opacity(0.4) } else { body.cursor(Cursor::Pointer) };
-    headless::Checkbox::new(on, body).label(label).disabled(disabled).on_toggle_tx(move |app: &mut Atrium, tx: &mut Tx| change(app, !on, tx)).build()
+    headless::Checkbox::new(on, body).label(label).disabled(disabled).on_toggle_tx(move |app: &mut Snowkite, tx: &mut Tx| change(app, !on, tx)).build()
 }
 
 /// A title that opens what is under it. `opened`: until the user says otherwise.
-pub fn fold(app: &Atrium, key: &str, title: &str, note: Option<String>, opened: bool, content: impl FnOnce() -> El) -> El {
+pub fn fold(app: &Snowkite, key: &str, title: &str, note: Option<String>, opened: bool, content: impl FnOnce() -> El) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let open = is_open(app, key, opened);
@@ -115,14 +115,14 @@ pub fn fold(app: &Atrium, key: &str, title: &str, note: Option<String>, opened: 
 }
 
 /// Whether what is kept under `key` is open. `opened`: until the user says otherwise.
-pub(super) fn is_open(app: &Atrium, key: &str, opened: bool) -> bool {
+pub(super) fn is_open(app: &Snowkite, key: &str, opened: bool) -> bool {
     app.git_panel.unfolded.get(key).copied().unwrap_or(opened)
 }
 
 /// Closes what is kept under `key` when it is `open`, opens it otherwise.
-pub(super) fn toggle(key: &str, open: bool) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+pub(super) fn toggle(key: &str, open: bool) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     let key = key.to_owned();
-    move |app: &mut Atrium, _: &mut Tx| {
+    move |app: &mut Snowkite, _: &mut Tx| {
         app.git_panel.unfolded.insert(key.clone(), !open);
     }
 }
@@ -173,7 +173,7 @@ impl StateRow {
         self
     }
 
-    pub fn build(self, app: &Atrium) -> El {
+    pub fn build(self, app: &Snowkite) -> El {
         let theme = &app.look.theme;
         let c = &theme.colors;
         let icon = icons::sized(self.icon, sizes::ICON_SM).color(tone_color(self.tone.unwrap_or(Tone::Idle), theme));
@@ -205,7 +205,7 @@ pub struct Choice {
 }
 
 impl Choice {
-    pub fn new(label: impl Into<String>, run: impl Fn(&mut Atrium, &mut Tx) + 'static) -> Self {
+    pub fn new(label: impl Into<String>, run: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> Self {
         Self { label: label.into(), text: None, icon: None, checked: None, run: Rc::new(run) }
     }
 
@@ -227,7 +227,7 @@ impl Choice {
 
 /// `button` opens these: they are worked out again while the menu is open, and none closes it. The button is keyed
 /// `<key>-trigger`.
-pub fn choice_menu(key: String, label: &'static str, button: El, up: bool, choices: impl Fn(&Atrium) -> Vec<Choice> + 'static) -> El {
+pub fn choice_menu(key: String, label: &'static str, button: El, up: bool, choices: impl Fn(&Snowkite) -> Vec<Choice> + 'static) -> El {
     menu_under(key, button, move |app| {
         let placed = if up { Placement::TopEnd } else { Placement::BottomStart };
         choices(app).into_iter().fold(MenuItems::new(label).min_width(208.0).max_width(352.0).placement(placed), |menu, choice| {
@@ -247,7 +247,7 @@ pub fn choice_menu(key: String, label: &'static str, button: El, up: bool, choic
     })
 }
 
-type Choices = Rc<dyn Fn(&Atrium) -> Vec<Choice>>;
+type Choices = Rc<dyn Fn(&Snowkite) -> Vec<Choice>>;
 
 /// The one main action of what is shown: Cmd+Enter does it from anywhere in the panel.
 pub struct MainAction {
@@ -291,7 +291,7 @@ impl MainAction {
         self
     }
 
-    pub fn choices(mut self, session: &str, choices: impl Fn(&Atrium) -> Vec<Choice> + 'static) -> Self {
+    pub fn choices(mut self, session: &str, choices: impl Fn(&Snowkite) -> Vec<Choice> + 'static) -> Self {
         self.choices = Some((format!("git-more-{session}"), Rc::new(choices)));
         self
     }
@@ -301,7 +301,7 @@ impl MainAction {
         self
     }
 
-    pub fn build(self, app: &Atrium) -> El {
+    pub fn build(self, app: &Snowkite) -> El {
         let theme = &app.look.theme;
         let c = &theme.colors;
         let idle = !self.disabled && !self.busy;
@@ -351,13 +351,13 @@ impl MainAction {
 
 /// What the main action's part of a step is drawn in: the foot of the panel, always in sight. Drawn with the step, it
 /// shows only while the step is open and nobody drives.
-pub fn foot(app: &Atrium, children: impl IntoIterator<Item = El>) {
+pub fn foot(app: &Snowkite, children: impl IntoIterator<Item = El>) {
     app.git_panel.foot.borrow_mut().extend(children);
 }
 
 /// Done at its second press only, within four seconds and as long as it has the keyboard. `icon`: shown until the first,
 /// in the place of its name.
-pub fn confirm_button(app: &Atrium, key: String, label: &str, confirm: &str, icon: Option<El>, act: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+pub fn confirm_button(app: &Snowkite, key: String, label: &str, confirm: &str, icon: Option<El>, act: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let theme = &app.look.theme;
     let asked = app.git_panel.sure.as_ref().is_some_and(|sure| sure.key == key);
     let button = match icon {
@@ -366,14 +366,14 @@ pub fn confirm_button(app: &Atrium, key: String, label: &str, confirm: &str, ico
         None => Button::new(key.clone(), label).tone(Kind::Quiet).small(),
     };
     let left = key.clone();
-    let press = move |app: &mut Atrium, tx: &mut Tx| {
+    let press = move |app: &mut Snowkite, tx: &mut Tx| {
         if app.git_panel.sure.take().is_some_and(|sure| sure.key == key) {
             act(app, tx);
         } else {
             app.git_panel.sure = Some(super::Sure { key: key.clone(), until: None });
         }
     };
-    button.on_press(press).build(theme).on_focus_change(move |app: &mut Atrium, on: bool, _: &mut Tx| {
+    button.on_press(press).build(theme).on_focus_change(move |app: &mut Snowkite, on: bool, _: &mut Tx| {
         if !on && app.git_panel.sure.as_ref().is_some_and(|sure| sure.key == left) {
             app.git_panel.sure = None;
         }

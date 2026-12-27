@@ -79,7 +79,7 @@ pub fn asks_before_switching_off(session: &Session) -> bool {
     session.worktree.as_ref().is_some_and(|worktree| worktree.status.as_ref().is_none_or(has_news))
 }
 
-/// Where a session's folder is for the user: the main checkout's folder for one in a worktree (made by Atrium or not),
+/// Where a session's folder is for the user: the main checkout's folder for one in a worktree (made by Snowkite or not),
 /// not the worktree.
 pub fn shown_folder(session: &Session) -> &str {
     session.worktree.as_ref().map(|worktree| worktree.home.as_str()).or(session.checkout.as_deref()).unwrap_or(&session.cwd)
@@ -99,7 +99,7 @@ pub struct BranchLine<'a> {
     pub row: &'a BranchRow,
     pub session: Option<&'a Session>,
     pub state: RowSession,
-    /// who it is for: the session's name, or the one Atrium noted
+    /// who it is for: the session's name, or the one Snowkite noted
     pub name: Option<&'a str>,
     /// a session at work, or a program still using the worktree (Claude Code in a terminal), keeps it: not to be checked
     pub locked: bool,

@@ -4,22 +4,22 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::desk::{AddonsPage, Click};
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{A11yAuditRule, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::state::desk::{AddonsPage, Click};
+use snowkite_core::words::{self, t};
 
 use super::clock;
 use crate::screens::shared::media::testing::{PNG, Server};
-use crate::{Atrium, app};
+use crate::{Snowkite, app};
 
 const MINUTE: f64 = 60_000.0;
 const DAY: f64 = 24.0 * 60.0 * MINUTE;
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -63,7 +63,7 @@ impl Desk {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, inbox) = unbounded();
-        let rt = app(Atrium::new(outbox, inbox, server.map(Server::link), None)).headless_runtime((width, 1400.0), Env { system_dark: true, scale: 1.0 });
+        let rt = app(Snowkite::new(outbox, inbox, server.map(Server::link), None)).headless_runtime((width, 1400.0), Env { system_dark: true, scale: 1.0 });
         let mut desk = Self { rt, up, sent };
         desk.rt.window_focus(true);
         desk.rt.frame(0.0);
@@ -534,7 +534,7 @@ fn an_icon_then_a_logo_are_chosen_with_the_arrows_and_saved() {
 #[test]
 fn a_picture_of_the_users_own_is_worn_once_it_is_read() {
     let mut desk = with_settings();
-    let folder = std::env::temp_dir().join(format!("atrium-mod-icon-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-mod-icon-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let (good, bad) = (folder.join("logo.png"), folder.join("notes.txt"));
     std::fs::write(&good, PNG).unwrap();
@@ -563,7 +563,7 @@ fn a_picture_of_the_users_own_is_worn_once_it_is_read() {
 // ---- the field, as another page has it
 
 /// The field over the pipeline being written, typed in the request of the mods.
-fn described(app: &Atrium, _: &mut rune::Cx<Atrium>) -> rune::El {
+fn described(app: &Snowkite, _: &mut rune::Cx<Snowkite>) -> rune::El {
     let words = super::DescribeWords { title: "Say it", label: None, send: "Send", busy: "Writing", follow: "Follow", asking: "It asks", see: "See" };
     super::describe(
         app,
@@ -580,7 +580,7 @@ fn described(app: &Atrium, _: &mut rune::Cx<Atrium>) -> rune::El {
 fn the_field_follows_who_writes_and_says_when_it_waits_or_gave_up() {
     use crate::screens::shared::media::testing;
     let mut rt = testing::window(None, described);
-    let there = |rt: &Runtime<Atrium>, key: &str| rt.elements().iter().any(|one| one.key.as_deref() == Some(key) && !one.exiting);
+    let there = |rt: &Runtime<Snowkite>, key: &str| rt.elements().iter().any(|one| one.key.as_deref() == Some(key) && !one.exiting);
     assert!(!there(&rt, "field-send"), "nothing to send yet");
     testing::click(&mut rt, "field");
     rt.key(KeyEvent { key: Key::Text("A release".into()), mods: Mods::default() });
@@ -589,7 +589,7 @@ fn the_field_follows_who_writes_and_says_when_it_waits_or_gave_up() {
     assert_eq!(rt.state.mods_page.sure.as_deref(), Some("sent"));
 
     rt.state.mods_page.request = rune::TextEdit::default();
-    let hears = |rt: &mut Runtime<Atrium>, message: Value| {
+    let hears = |rt: &mut Runtime<Snowkite>, message: Value| {
         let text = message.to_string();
         rt.update(|app, tx| news(&text).for_each(|one| app.hear(one, tx)));
         testing::draw(rt);

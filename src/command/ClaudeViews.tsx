@@ -1,5 +1,5 @@
 // The session panel's own views of what its Claude Code knows, opened by /mcp, /context and /usage: Claude Code only
-// answers them with a line of text in -p (or not at all for /mcp), so Open Space asks it directly (server/src/claude/stream/inspect.rs).
+// answers them with a line of text in -p (or not at all for /mcp), so Snowkite asks it directly (server/src/claude/stream/inspect.rs).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ContextCategory, ContextUsage, McpAction, McpServer, McpState, UsageLimit, UsageReport, UsageShare } from '../../shared/protocol.ts';
 import { locale, t } from '../i18n/index.ts';
@@ -146,7 +146,7 @@ export function ContextMeter({ sessionId, context }: { sessionId: string; contex
   useDismiss(open, box, close);
   useMenuBelow(open, anchor, panel);
   const { answer: usage, refresh } = useInspection(sessionId, 'context');
-  // a session on an agent: what Open Space knows, the bridge's meter and what the agent said it spent, never Claude Code asked
+  // a session on an agent: what Snowkite knows, the bridge's meter and what the agent said it spent, never Claude Code asked
   const asks = useSessions((s) => providerCan(s.sessions[sessionId]?.provider, 'views'));
   const spent = useSessions((s) => s.sessions[sessionId]?.agentCostUsd);
   const limits = useSessions((s) => { const session = s.sessions[sessionId]; return session?.provider ? homeOf(s, session).workerDetails[session.provider]?.limits : undefined; });

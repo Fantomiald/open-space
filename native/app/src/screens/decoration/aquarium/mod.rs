@@ -16,7 +16,7 @@ use rune::{Color, Cursor, Cx, Drag, El, ImageFilter, Phase, Pixels, PointerEvent
 
 use super::ground::daylight::{Daylight, daylight, hour_of};
 use crate::theme::sizes;
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 use scene::{ROWS, Scene};
 
 const HEIGHT: f32 = 40.0;
@@ -106,7 +106,7 @@ fn light_at(unix_ms: i64, light_style: bool) -> Daylight {
 }
 
 impl Place for Aquarium {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let colors = &app.look.theme.colors;
         let room = cx.window_width() - 2.0 * (sizes::GAP + sizes::BORDER);
         let width = (room / PIXEL).ceil().max(1.0) as i32;
@@ -136,7 +136,7 @@ impl Place for Aquarium {
         let water = el().size(width as f32 * PIXEL, ROWS as f32 * PIXEL).pixels(&pixels).image_filter(ImageFilter::Nearest);
         let inside = el().absolute(sizes::BORDER, sizes::BORDER).size(room, HEIGHT - 2.0 * sizes::BORDER).clip_rounded(sizes::RADIUS_LG - sizes::BORDER).child(water);
         let strip = el().key("aquarium").w_full().h(HEIGHT).radius(sizes::RADIUS_LG).fill(Color::srgb(palette::BEHIND)).border(sizes::BORDER, colors.border);
-        let strip = strip.cursor(Cursor::Pointer).a11y_hidden().child(inside).on_drag(move |_: &mut Atrium, press: &mut Drag, tx: &mut Tx| {
+        let strip = strip.cursor(Cursor::Pointer).a11y_hidden().child(inside).on_drag(move |_: &mut Snowkite, press: &mut Drag, tx: &mut Tx| {
             tx.live_only();
             let mut tank = tank.borrow_mut();
             if press.phase == Phase::Down && !tank.still {
@@ -144,14 +144,14 @@ impl Place for Aquarium {
             }
         });
         // seen by `poll` as someone doing something, as a key, a click, the wheel and what lights up under the pointer are
-        let strip = strip.on_pointer_move_local(|_: &mut Atrium, _: PointerEvent, tx: &mut Tx| {
+        let strip = strip.on_pointer_move_local(|_: &mut Snowkite, _: PointerEvent, tx: &mut Tx| {
             tx.live_only();
             tx.request_poll();
         });
         el().w_full().px(sizes::GAP).pb(sizes::GAP).child(strip)
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         if tx.window_key().is_some_and(|key| key != MAIN) {
             return false;
         }

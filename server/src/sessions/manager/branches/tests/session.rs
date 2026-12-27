@@ -57,7 +57,7 @@ async fn waits_as_starting_then_works_in_its_worktree() {
     .await;
 }
 
-/// merges: the session is asked, then Atrium checks and fast-forwards the base and brings it home
+/// merges: the session is asked, then Snowkite checks and fast-forwards the base and brings it home
 #[tokio::test]
 async fn merges_and_brings_the_session_home() {
     local(async {
@@ -256,7 +256,7 @@ async fn the_cleaning_panel_brings_a_waiting_session_home() {
         let Garden { world: _world, repo, server, id } = garden().await;
         let folder = repo.to_string_lossy().into_owned();
         git(&repo, &["branch", "os/old-merged"]);
-        // made by Atrium, as its note says (an os/* branch without one is the user's own)
+        // made by Snowkite, as its note says (an os/* branch without one is the user's own)
         git(&repo, &["config", "branch.os/old-merged.openspace-name", "Hugo"]);
         let info = server.manager.folder_info(&folder).await.expect("a repository");
         assert_eq!(info.branch, "main");

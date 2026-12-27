@@ -3,15 +3,15 @@
 
 use std::collections::BTreeSet;
 
-use atrium_core::protocol::{
+use rune::{Cx, El, Key, KeyEvent, Tx, col, row, text};
+use snowkite_core::protocol::{
     CheckState, ChecksState, ClientMessage, FixStatus, GitAction, GitRange, PilotBusy, PilotMode, PrAction, PrCheck, PrDetail, PrReviewState, PullRequestState,
 };
-use atrium_core::rules::git::{PointKind, PrBoard, PrPoint, PrStage, board_of, fixable, stage_of, ticked_first};
-use atrium_core::rules::js;
-use atrium_core::state::git::Source;
-use atrium_core::state::git::places::{Tone, checks_count, first_words, replies_of, reply_key};
-use atrium_core::words::t;
-use rune::{Cx, El, Key, KeyEvent, Tx, col, row, text};
+use snowkite_core::rules::git::{PointKind, PrBoard, PrPoint, PrStage, board_of, fixable, stage_of, ticked_first};
+use snowkite_core::rules::js;
+use snowkite_core::state::git::Source;
+use snowkite_core::state::git::places::{Tone, checks_count, first_words, replies_of, reply_key};
+use snowkite_core::words::t;
 
 use super::points::{check_link, choose, inline, point, rerun, title_of};
 use super::{ANSWER, On, any_busy, busy_note, end, field, is_busy, is_set, list, read, run, runs, see, sent, set, start, written};
@@ -19,7 +19,7 @@ use crate::kit::{Button, Tone as Kind};
 use crate::screens::git::panel::parts::{MainAction, StateRow, confirm_button, fold, foot, notice, quiet, say_failure, toast_failure, tone_color};
 use crate::screens::git::panel::{Want, act, act_pr, file_list, following, panel};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const LOGIN: usize = 60;
 /// The longest title of a comment answered by a fix.
@@ -38,27 +38,27 @@ fn waiting(on: &On) -> PrBoard {
 }
 
 /// The points ticked to be fixed: all but those of a stranger, unless the user said otherwise.
-fn ticked(app: &Atrium, on: &On, points: &[&PrPoint]) -> Vec<String> {
+fn ticked(app: &Snowkite, on: &On, points: &[&PrPoint]) -> Vec<String> {
     let first: BTreeSet<&str> = ticked_first(points).into_iter().collect();
     let is_on = |point: &&&PrPoint| is_set(app, &of_tick(&on.session.id, &on.detail.url, &point.id), first.contains(point.id.as_str()));
     points.iter().filter(is_on).map(|point| point.id.clone()).collect()
 }
 
 /// The step "feedback": its checks, its reviews and its comments, and what the pilot proposes.
-pub fn feedback(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
+pub fn feedback(app: &Snowkite, id: &str, url: &str, _: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     if let Some(on) = read(app, id, url) {
         return own(app, &on);
     }
     let Some(error) = app.state.git.pull_request(id, url).and_then(|entry| entry.error.clone()) else { return quiet(t().git.pr.reading, theme) };
     let (session_id, url) = (id.to_owned(), url.to_owned());
-    let again = Button::new("pr-again", t().git.refresh).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let again = Button::new("pr-again", t().git.refresh).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.send(&ClientMessage::Pr { session_id: session_id.clone(), url: url.clone(), known: false }));
     });
     notice(Tone::Bad, t().git.pr.failed, Some(error), None, vec![again.build(theme)], theme)
 }
 
-fn own(app: &Atrium, on: &On) -> El {
+fn own(app: &Snowkite, on: &On) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.pr;
@@ -137,7 +137,7 @@ fn own(app: &Atrium, on: &On) -> El {
 }
 
 /// What is done next, at the foot of the panel.
-fn footer(app: &Atrium, on: &On, stage: PrStage, points: &[&PrPoint], chosen: Vec<String>) -> Vec<El> {
+fn footer(app: &Snowkite, on: &On, stage: PrStage, points: &[&PrPoint], chosen: Vec<String>) -> Vec<El> {
     let theme = &app.look.theme;
     let words = &t().git.pr;
     let On { detail, pilot, .. } = *on;
@@ -157,7 +157,7 @@ fn footer(app: &Atrium, on: &On, stage: PrStage, points: &[&PrPoint], chosen: Ve
     if let Some(fix) = &pilot.fix {
         if fix.status == FixStatus::Working {
             let session_id = id.clone();
-            let stop = Button::new("pr-stop", words.stop).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            let stop = Button::new("pr-stop", words.stop).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 app.act(tx, |desk| desk.send(&ClientMessage::Interrupt { session_id: session_id.clone() }));
             });
             return vec![stop.build(theme)];
@@ -179,7 +179,7 @@ fn footer(app: &Atrium, on: &On, stage: PrStage, points: &[&PrPoint], chosen: Ve
         };
         let (whose, of) = (id.clone(), url.clone());
         let main =
-            MainAction::new(label, move |app: &mut Atrium, tx: &mut Tx| push(app, &whose, &of, tx)).note(Some((words.summary)(commits as f64, replies as f64, &detail.viewer)));
+            MainAction::new(label, move |app: &mut Snowkite, tx: &mut Tx| push(app, &whose, &of, tx)).note(Some((words.summary)(commits as f64, replies as f64, &detail.viewer)));
         return vec![main.end(undo).busy(is_busy(app, id, url, "push") || fix.status == FixStatus::Pushing).disabled(waits && !is_busy(app, id, url, "push")).build(app)];
     }
     if !points.is_empty() && pilot.mode == PilotMode::Manual {
@@ -197,12 +197,12 @@ fn footer(app: &Atrium, on: &On, stage: PrStage, points: &[&PrPoint], chosen: Ve
 }
 
 /// The answers that leave with the fix: by thread, with their words.
-fn answers(app: &Atrium, on: &On) -> Vec<(String, String)> {
+fn answers(app: &Snowkite, on: &On) -> Vec<(String, String)> {
     let all = replies_of(on.detail, on.pilot, &app.state.git).into_iter();
     all.filter(|(_, text)| !js::trim(text).is_empty()).map(|(thread, text)| (thread.id.clone(), text)).collect()
 }
 
-fn push(app: &mut Atrium, id: &str, url: &str, tx: &mut Tx) {
+fn push(app: &mut Snowkite, id: &str, url: &str, tx: &mut Tx) {
     let Some(on) = read(app, id, url) else { return };
     let answers = answers(app, &on);
     let replies = answers.iter().map(|(thread, text)| (thread.clone(), js::trim(text).to_owned())).collect();
@@ -215,7 +215,7 @@ fn push(app: &mut Atrium, id: &str, url: &str, tx: &mut Tx) {
 }
 
 /// The commits someone else pushed on the branch, taken in here or handed to the session when both changed the same lines.
-fn catch_up(app: &Atrium, on: &On, root: &str) -> Vec<El> {
+fn catch_up(app: &Snowkite, on: &On, root: &str) -> Vec<El> {
     let theme = &app.look.theme;
     let words = &t().git.pr;
     let (id, url) = (&on.session.id, &on.detail.url);
@@ -223,15 +223,15 @@ fn catch_up(app: &Atrium, on: &On, root: &str) -> Vec<El> {
     let (whose, of, at) = (id.clone(), url.clone(), root.to_owned());
     if let Some((failure, files)) = failure.and_then(|failure| Some((failure, failure.conflict.clone()?))) {
         let said = notice(Tone::Warn, &(words.conflict)(&on.detail.head), failure.why.clone(), None, vec![], theme);
-        let settle = MainAction::new(words.settle_conflict, move |app: &mut Atrium, tx: &mut Tx| settle(app, &whose, &of, &at, &files, tx));
+        let settle = MainAction::new(words.settle_conflict, move |app: &mut Snowkite, tx: &mut Tx| settle(app, &whose, &of, &at, &files, tx));
         return vec![said, settle.busy(is_busy(app, id, url, "settle")).disabled(on.working()).build(app)];
     }
     let said = failure.map(|failure| notice(Tone::Warn, failure.why.as_deref().unwrap_or_default(), None, None, vec![], theme));
-    let update = MainAction::new(words.catch_up, move |app: &mut Atrium, tx: &mut Tx| update(app, &whose, &of, &at, tx));
+    let update = MainAction::new(words.catch_up, move |app: &mut Snowkite, tx: &mut Tx| update(app, &whose, &of, &at, tx));
     said.into_iter().chain([update.busy(is_busy(app, id, url, "update")).disabled(on.working()).build(app)]).collect()
 }
 
-fn update(app: &mut Atrium, id: &str, url: &str, root: &str, tx: &mut Tx) {
+fn update(app: &mut Snowkite, id: &str, url: &str, root: &str, tx: &mut Tx) {
     if !start(app, id, url, "update") {
         return;
     }
@@ -251,7 +251,7 @@ fn update(app: &mut Atrium, id: &str, url: &str, root: &str, tx: &mut Tx) {
     });
 }
 
-fn settle(app: &mut Atrium, id: &str, url: &str, root: &str, files: &[String], tx: &mut Tx) {
+fn settle(app: &mut Snowkite, id: &str, url: &str, root: &str, files: &[String], tx: &mut Tx) {
     if !start(app, id, url, "settle") {
         return;
     }
@@ -265,7 +265,7 @@ fn settle(app: &mut Atrium, id: &str, url: &str, root: &str, files: &[String], t
 }
 
 /// A fix ready to be read: what it changed, its commits, and the answers that leave with it.
-fn fix_card(app: &Atrium, on: &On, root: &str) -> El {
+fn fix_card(app: &Snowkite, on: &On, root: &str) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.fix;
@@ -308,7 +308,7 @@ fn icon_of(check: &PrCheck) -> (El, Tone) {
 
 /// The checks, open unless they are green. `failing`: those that fail because of this pull request, drawn as its points;
 /// none when they are listed with the others.
-pub(super) fn checks(app: &Atrium, id: &str, detail: &PrDetail, acts: bool, failing: Option<Option<El>>) -> El {
+pub(super) fn checks(app: &Snowkite, id: &str, detail: &PrDetail, acts: bool, failing: Option<Option<El>>) -> El {
     let theme = &app.look.theme;
     let words = &t().git.pr;
     let count = checks_count(detail);
@@ -340,7 +340,7 @@ pub(super) fn checks(app: &Atrium, id: &str, detail: &PrDetail, acts: bool, fail
     StateRow::new(icon, words.checks).tone(Some(tone)).note(note).inside(format!("{} checks", detail.url), count.state != ChecksState::Success, inside).build(app)
 }
 
-fn ask_review(app: &mut Atrium, id: &str, url: &str, tx: &mut Tx) {
+fn ask_review(app: &mut Snowkite, id: &str, url: &str, tx: &mut Tx) {
     let draft = format!("reviewer {url}");
     let words = written(app, &draft, "");
     let login = js::trim(&words);
@@ -358,7 +358,7 @@ fn ask_review(app: &mut Atrium, id: &str, url: &str, tx: &mut Tx) {
 }
 
 /// Who reviews it, and asking someone else to.
-pub(super) fn reviewers(app: &Atrium, id: &str, detail: &PrDetail, acts: bool) -> Option<El> {
+pub(super) fn reviewers(app: &Snowkite, id: &str, detail: &PrDetail, acts: bool) -> Option<El> {
     let theme = &app.look.theme;
     let words = &t().git.pr;
     let url = &detail.url;
@@ -380,7 +380,7 @@ pub(super) fn reviewers(app: &Atrium, id: &str, detail: &PrDetail, acts: bool) -
     }
     if !is_set(app, &adding, false) {
         let scope = panel(id);
-        let press = move |app: &mut Atrium, tx: &mut Tx| {
+        let press = move |app: &mut Snowkite, tx: &mut Tx| {
             set(app, &adding, true);
             tx.focus_when_shown_in(scope.clone(), "pr-reviewer", false);
         };
@@ -388,11 +388,11 @@ pub(super) fn reviewers(app: &Atrium, id: &str, detail: &PrDetail, acts: bool) -
     }
     let sends = {
         let (id, url) = (id.to_owned(), url.clone());
-        move |app: &mut Atrium, tx: &mut Tx| ask_review(app, &id, &url, tx)
+        move |app: &mut Snowkite, tx: &mut Tx| ask_review(app, &id, &url, tx)
     };
     let scope = panel(id);
     let input = field(app, "pr-reviewer", words.add_reviewer, &format!("reviewer {url}"), "", LOGIN).placeholder(words.add_reviewer_placeholder);
-    let input = input.on_submit(sends.clone()).on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+    let input = input.on_submit(sends.clone()).on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
         let leaves = event.key == Key::Escape;
         if leaves {
             set(app, &adding, false);

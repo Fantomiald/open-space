@@ -48,7 +48,7 @@ impl<T: Clone + Serialize> AgentMemory<T> {
     /// What the file holds, for the agents found now only.
     pub fn load(&mut self, found: &[WorkerCli]) -> Record<Vec<T>> {
         // no file yet, or a broken one, moved aside: nothing remembered
-        let raw = read_stored_json(&self.file, Value::is_object, |message| eprintln!("Atrium: {message}")).unwrap_or_default();
+        let raw = read_stored_json(&self.file, Value::is_object, |message| eprintln!("Snowkite: {message}")).unwrap_or_default();
         self.models = as_json(&raw)
             .iter()
             .filter(|(cli, _)| is_worker_cli(cli) && found.contains(cli))

@@ -182,9 +182,9 @@ async fn version(site: &Site, at: &str) -> Answer {
     site.get(&format!("/browser/s1/{at}/json/version")).await
 }
 
-/// sends each owner’s Playwright to a WebSocket of Atrium
+/// sends each owner’s Playwright to a WebSocket of Snowkite
 #[tokio::test]
-async fn sends_playwright_to_atriums_socket() {
+async fn sends_playwright_to_snowkites_socket() {
     local(async {
         let (site, _) = browsers().await;
         for (at, path) in [("shared/shared-s1", "shared/shared-s1"), ("shared/shared-s1/lane/2", "shared/shared-s1/lane/2")] {

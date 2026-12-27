@@ -18,17 +18,17 @@ mod tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use atrium_core::protocol::{self, ClientMessage, Message, TriggerInput};
-use atrium_core::state::teams::Change as Teams;
-use atrium_core::state::teams::triggers::schedule_of;
-use atrium_core::state::{Change, Effects, store, teams::triggers::Schedule};
-use atrium_core::words::t;
 use rune::{Cx, El, KeyEvent, Mods, TextEdit, Tx, el};
+use snowkite_core::protocol::{self, ClientMessage, Message, TriggerInput};
+use snowkite_core::state::teams::Change as Teams;
+use snowkite_core::state::teams::triggers::schedule_of;
+use snowkite_core::state::{Change, Effects, store, teams::triggers::Schedule};
+use snowkite_core::words::t;
 
 use crate::kit::{Copied, Typed};
 use crate::screens::automations::board::{self, Editing};
 use crate::screens::shared::marks::can;
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 pub use keys::broken_links;
 
@@ -103,12 +103,12 @@ impl Editor {
     }
 }
 
-fn kept(app: &mut Atrium) -> &mut Ui {
+fn kept(app: &mut Snowkite) -> &mut Ui {
     &mut app.editor.ui
 }
 
 /// Changes the draft shown.
-fn edited(app: &mut Atrium, act: impl FnOnce(&mut TriggerInput), tx: &mut Tx) {
+fn edited(app: &mut Snowkite, act: impl FnOnce(&mut TriggerInput), tx: &mut Tx) {
     let Editor { on: Some(on), drafts, ui, .. } = &mut app.editor else { return };
     let Some(draft) = drafts.get_mut(on) else { return };
     let mut next = draft.input.clone();
@@ -124,7 +124,7 @@ fn edited(app: &mut Atrium, act: impl FnOnce(&mut TriggerInput), tx: &mut Tx) {
     draft.change(next, tx);
 }
 
-fn typed(app: &mut Atrium, what: Text, tx: &mut Tx) {
+fn typed(app: &mut Snowkite, what: Text, tx: &mut Tx) {
     let Some(words) = kept(app).texts.get(&what).map(|typing| typing.edit.text.clone()) else { return };
     edited(app, |input| what.write(input, &words), tx);
     let Some(value) = app.editor.draft().map(|draft| what.read(&draft.input)) else { return };
@@ -133,7 +133,7 @@ fn typed(app: &mut Atrium, what: Text, tx: &mut Tx) {
     }
 }
 
-fn edit_of(app: &mut Atrium, what: Text) -> &mut TextEdit {
+fn edit_of(app: &mut Snowkite, what: Text) -> &mut TextEdit {
     let Editor { on, drafts, ui, nowhere, .. } = &mut app.editor;
     let Some(draft) = on.as_ref().and_then(|on| drafts.get(on)) else { return nowhere };
     let typing = ui.texts.entry(what).or_default();
@@ -142,7 +142,7 @@ fn edit_of(app: &mut Atrium, what: Text) -> &mut TextEdit {
 }
 
 /// An arrow in a number field.
-fn counted(app: &mut Atrium, what: Text, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn counted(app: &mut Snowkite, what: Text, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.mods != Mods::default() {
         return false;
     }
@@ -153,12 +153,12 @@ fn counted(app: &mut Atrium, what: Text, event: &KeyEvent, tx: &mut Tx) -> bool 
     true
 }
 
-fn send(app: &mut Atrium, message: &ClientMessage, tx: &mut Tx) -> bool {
+fn send(app: &mut Snowkite, message: &ClientMessage, tx: &mut Tx) -> bool {
     app.act(tx, |desk| desk.send(message))
 }
 
 /// Does something to a draft with the state at hand, and tells what it changed.
-fn on<R>(app: &mut Atrium, key: &str, tx: &mut Tx, act: impl FnOnce(&mut Draft, &mut Atrium, &mut Effects, &mut Tx) -> R) -> Option<R> {
+fn on<R>(app: &mut Snowkite, key: &str, tx: &mut Tx, act: impl FnOnce(&mut Draft, &mut Snowkite, &mut Effects, &mut Tx) -> R) -> Option<R> {
     let mut draft = app.editor.drafts.remove(key)?;
     let mut effects = Effects::default();
     let answer = act(&mut draft, app, &mut effects, tx);
@@ -168,11 +168,11 @@ fn on<R>(app: &mut Atrium, key: &str, tx: &mut Tx, act: impl FnOnce(&mut Draft, 
 }
 
 /// Sends what waits in a draft, now or when its time has come.
-fn save(app: &mut Atrium, key: &str, now: bool, tx: &mut Tx) -> bool {
+fn save(app: &mut Snowkite, key: &str, now: bool, tx: &mut Tx) -> bool {
     on(app, key, tx, |draft, app, effects, tx| draft.send(&mut app.state, app.editor.heard, now, effects, tx)).unwrap_or_default()
 }
 
-fn create(app: &mut Atrium, tx: &mut Tx) {
+fn create(app: &mut Snowkite, tx: &mut Tx) {
     let heard = app.editor.heard;
     on(app, NEW, tx, |draft, app, effects, _| {
         if heard {
@@ -184,27 +184,27 @@ fn create(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Tries the webhook with the body typed, on what is written here.
-fn try_hook(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn try_hook(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     save(app, id, true, tx);
     let body = kept(app).body.text.clone();
     send(app, &ClientMessage::RunTrigger { id: id.to_owned(), test: Some(true), body: Some(body.into()) }, tx);
 }
 
 /// Says that what was changed in this automation is not saved.
-fn unsaved(app: &mut Atrium, name: &str, tx: &mut Tx) {
+fn unsaved(app: &mut Snowkite, name: &str, tx: &mut Tx) {
     let name = if name.trim().is_empty() { t().automata.board.editor.untitled } else { name };
     app.warn(&format!("{name}: {}", t().session.explorer.unsaved), tx);
 }
 
 /// The new automation is given up.
-fn cancel(app: &mut Atrium, _: &mut Tx) {
+fn cancel(app: &mut Snowkite, _: &mut Tx) {
     app.editor.drafts.remove(NEW);
     app.editor.on = None;
     board::edit(app, None);
 }
 
 /// The editor left this one: what waits is sent, and what cannot be is kept.
-fn left(app: &mut Atrium, key: &str, tx: &mut Tx) {
+fn left(app: &mut Snowkite, key: &str, tx: &mut Tx) {
     save(app, key, true, tx);
     let Some(draft) = app.editor.drafts.get(key) else { return };
     if key != NEW && !draft.is_saved() {
@@ -215,7 +215,7 @@ fn left(app: &mut Atrium, key: &str, tx: &mut Tx) {
 }
 
 /// Shows what the board says is edited.
-fn follow(app: &mut Atrium, tx: &mut Tx) -> bool {
+fn follow(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let shown = app.state.desk.ui().automata_open && can(&app.state.store, "saveTrigger", None);
     let editing = board::editing(app).filter(|_| shown).cloned();
     let key = editing.as_ref().map(|editing| editing.id.clone().unwrap_or_else(|| NEW.to_owned()));
@@ -246,7 +246,7 @@ fn follow(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// The server said its automations, or refused one.
-fn told(app: &mut Atrium, tx: &mut Tx) {
+fn told(app: &mut Snowkite, tx: &mut Tx) {
     let error = app.state.teams.trigger_error().is_some();
     for key in app.editor.drafts.keys().cloned().collect::<Vec<_>>() {
         let shown = app.editor.on.as_ref() == Some(&key);
@@ -295,14 +295,14 @@ fn told(app: &mut Atrium, tx: &mut Tx) {
 }
 
 impl Place for Editor {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         match app.editor.draft() {
             Some(draft) => view::editor(app, draft, cx),
             None => el(),
         }
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Store(store::Change::Server) => {
                 app.editor.heard = false;
@@ -316,7 +316,7 @@ impl Place for Editor {
         }
     }
 
-    fn heard(app: &mut Atrium, text: &str, _: &mut Tx) {
+    fn heard(app: &mut Snowkite, text: &str, _: &mut Tx) {
         if text.contains("\"t\":\"places\"")
             && let Some(Message::Places { shared, .. }) = protocol::parse(text)
         {
@@ -324,7 +324,7 @@ impl Place for Editor {
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         if tx.window_key().unwrap_or(MAIN) != MAIN {
             return false;
         }
@@ -344,7 +344,7 @@ impl Place for Editor {
             }
         }
         if std::mem::take(&mut app.editor.ui.tries) {
-            tx.read_presented(TRY, |app: &mut Atrium, row, tx: &mut Tx| match row {
+            tx.read_presented(TRY, |app: &mut Snowkite, row, tx: &mut Tx| match row {
                 Some(_) => tx.scroll_key_to("auto-row-test-body", 120.0),
                 // not drawn yet
                 None => kept(app).tries = view::may_try(app),
@@ -362,7 +362,7 @@ impl Place for Editor {
 }
 
 /// What the script of a run's step printed, and how it ended. Nothing when it did not end.
-pub fn script_result(app: &Atrium, run: &str, step: &str, _: &mut Cx<Atrium>) -> El {
+pub fn script_result(app: &Snowkite, run: &str, step: &str, _: &mut Cx<Snowkite>) -> El {
     let run = app.state.teams.pipelines().runs.iter().find(|each| each.id == run);
     let outcome = run.and_then(|run| run.members.iter().find(|member| member.member_id == step)?.script.as_ref());
     outcome.map_or_else(el, |outcome| script::result(app, &format!("script-{step}"), outcome))

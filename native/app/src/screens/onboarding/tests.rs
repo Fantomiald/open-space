@@ -3,20 +3,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
-use atrium_core::words;
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::words;
 
 use super::{replay, version};
 use crate::testing::inks;
-use crate::{Atrium, app};
+use crate::{Snowkite, app};
 
 /// The whole window, as the program starts it, on news the test gives.
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
     up: Arc<AtomicBool>,
 }
@@ -45,7 +45,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("atrium-first-start-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("snowkite-first-start-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("a folder");
         Self(folder)
@@ -63,16 +63,16 @@ impl Desk {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut atrium = Atrium::new(outbox, news, None, None);
-        atrium.onboarding.tried = true;
+        let mut snowkite = Snowkite::new(outbox, news, None, None);
+        snowkite.onboarding.tried = true;
         if let Some(folder) = folder {
-            atrium.remember(folder);
+            snowkite.remember(folder);
         }
         // the opening rings, and a test of the sounds wants none ever asked for
-        if !atrium.state.desk.ui().muted {
-            let _ = atrium.state.act(|desk| desk.toggle_sound());
+        if !snowkite.state.desk.ui().muted {
+            let _ = snowkite.state.act(|desk| desk.toggle_sound());
         }
-        let mut rt = app(atrium).headless_runtime((1200., 900.), Env { system_dark: true, scale: 1.0 });
+        let mut rt = app(snowkite).headless_runtime((1200., 900.), Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
         Self { rt, sent, up }
@@ -95,7 +95,7 @@ impl Desk {
     }
 
     fn hears(&mut self, value: &Value) {
-        let news: Vec<News> = atrium_core::net::link::news(&value.to_string()).collect();
+        let news: Vec<News> = snowkite_core::net::link::news(&value.to_string()).collect();
         assert!(protocol::parse(&value.to_string()).is_some());
         self.rt.update(|app, tx| news.into_iter().for_each(|one| app.hear(one, tx)));
         self.frame();
@@ -275,9 +275,9 @@ fn the_arrows_go_from_one_ready_agent_to_the_other() {
     desk.checked();
     assert!(desk.says("Which agent do you use by default?"));
     desk.key(Key::Right);
-    assert!(desk.says("With Codex, Atrium hides what only Claude Code has"));
+    assert!(desk.says("With Codex, Snowkite hides what only Claude Code has"));
     desk.key(Key::Left);
-    assert!(!desk.says("With Codex, Atrium hides what only Claude Code has"));
+    assert!(!desk.says("With Codex, Snowkite hides what only Claude Code has"));
 }
 
 #[test]
@@ -439,14 +439,14 @@ fn the_news_show_once() {
         desk
     };
     let mut desk = started(&folder.0);
-    assert!(desk.shows("news-dialog") && desk.says("Your sessions in tabs") && desk.says("New"));
+    assert!(desk.shows("news-dialog") && desk.says("Snowkite, rebuilt in Rust") && desk.says("New"));
     // the first is told under the title, its own title naming the picture
     for item in [
-        "All your sessions in one bar, sorted by section. Choose between windows and tabs in the settings.",
-        "The next one waiting for you",
-        "A rail of your own",
-        "Time left on a launch",
-        "84 more icons for mods",
+        "Atrium becomes Snowkite, and the app is rewritten: it takes two to three times less memory and no longer freezes. Your sessions, settings and keys come with you.",
+        "Dictation on your computer",
+        "Answer from the list",
+        "Your saved prompts",
+        "Clearer settings",
     ] {
         assert!(desk.says(item), "{item}");
     }
@@ -465,20 +465,16 @@ fn the_news_show_once() {
     desk.click("news-history");
     assert!(desk.says("Previous versions") && desk.shows("news-version-2.14") && desk.shows("news-version-2.7"));
     desk.click("news-back");
-    // each action closes the news on the place it names, as the page does
-    for (action, opens) in [("news-action-tabs", "settings"), ("news-action-next", "settings"), ("news-action-icons", "mods")] {
-        desk.rt.update(|app, tx| {
-            app.act(tx, |desk| {
-                desk.open_settings(false, None, None);
-                desk.open_addons(None);
-                desk.open_whats_new(true);
-            })
-        });
-        desk.frame();
-        desk.click(action);
-        let ui = desk.rt.state.state.desk.ui();
-        assert_eq!((desk.shows("news-dialog"), if opens == "mods" { ui.addons.is_some() } else { ui.settings_open }), (false, true), "{action}");
-    }
+    // an action closes the news on the place it names, as the page does
+    desk.rt.update(|app, tx| {
+        app.act(tx, |desk| {
+            desk.open_settings(false, None, None);
+            desk.open_whats_new(true);
+        })
+    });
+    desk.frame();
+    desk.click("news-action-dictation");
+    assert!(!desk.shows("news-dialog") && desk.rt.state.state.desk.ui().settings_open);
 }
 
 /// What the page's own code sends at the end of the first start, for the choices of this one.

@@ -3,16 +3,16 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::help::format::duration;
-use atrium_core::protocol::{Finish, KoPolicy, LibraryAgent, MemberStep, Session, SessionState, TeamInput, TeamMember, TeamRun, TeamRunMember, TeamWait, Verdict};
-use atrium_core::rules::js;
-use atrium_core::state::State;
-use atrium_core::state::list::labels::{Words, models};
-use atrium_core::state::teams::agents::{agent_name, agent_of};
-use atrium_core::state::teams::graph::{self, LEAD, NODE_WIDTH, START, Tone};
-use atrium_core::state::teams::runs::{self, last_sentence, member_span};
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, Drag, El, Shadow, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format::duration;
+use snowkite_core::protocol::{Finish, KoPolicy, LibraryAgent, MemberStep, Session, SessionState, TeamInput, TeamMember, TeamRun, TeamRunMember, TeamWait, Verdict};
+use snowkite_core::rules::js;
+use snowkite_core::state::State;
+use snowkite_core::state::list::labels::{Words, models};
+use snowkite_core::state::teams::agents::{agent_name, agent_of};
+use snowkite_core::state::teams::graph::{self, LEAD, NODE_WIDTH, START, Tone};
+use snowkite_core::state::teams::runs::{self, last_sentence, member_span};
+use snowkite_core::words::t;
 
 use super::board::{ADD, Board, GHOST, PAUSE};
 use super::draft::AddAt;
@@ -24,7 +24,7 @@ use crate::kit::shown::scrolling_name;
 use crate::kit::{Button, Tone as Look, icon_button};
 use crate::screens::shared::marks::{session_face, team_face};
 use crate::theme::{Colors, Theme, sizes};
-use crate::{Atrium, kit};
+use crate::{Snowkite, kit};
 
 /// A dot links are pulled from: what the hand takes of it, larger than what is seen.
 const HANDLE: f32 = 20.0;
@@ -303,7 +303,7 @@ pub fn specs(state: &State, team: &TeamInput, shape: &graph::Team, run: Option<&
 
 /// What the cards are drawn with.
 pub struct Scene<'a> {
-    pub app: &'a Atrium,
+    pub app: &'a Snowkite,
     pub board: &'a Board,
     pub team: &'a TeamInput,
     pub shape: &'a graph::Team,
@@ -322,7 +322,7 @@ impl Scene<'_> {
     }
 
     /// The card `spec` in its node, with the wait before it and the dots round it.
-    pub fn card(&self, spec: &Spec, selected: bool, cx: &Cx<Atrium>) -> El {
+    pub fn card(&self, spec: &Spec, selected: bool, cx: &Cx<Snowkite>) -> El {
         let c = &self.theme().colors;
         let id = spec.id.as_str();
         let [left, top] = if spec.gate { lead_in(self.sideways) } else { [0.0, 0.0] };
@@ -362,7 +362,7 @@ impl Scene<'_> {
         if let Some((_, run)) = &self.run {
             let open = run.open.clone();
             let clicks = id != START;
-            return face.cursor(if clicks { Cursor::Pointer } else { Cursor::Default }).on_drag(move |app: &mut Atrium, drag: &mut Drag, tx: &mut Tx| {
+            return face.cursor(if clicks { Cursor::Pointer } else { Cursor::Default }).on_drag(move |app: &mut Snowkite, drag: &mut Drag, tx: &mut Tx| {
                 let mut opens = false;
                 super::on(app, &key, |board, _| opens = matches!(board.carried(&card, false, drag, tx), super::board::Did::Open { .. }));
                 if opens && clicks {
@@ -371,7 +371,7 @@ impl Scene<'_> {
             });
         }
         let moves = self.manages;
-        face.cursor(if moves { Cursor::Grab } else { Cursor::Default }).on_drag(move |app: &mut Atrium, drag: &mut Drag, tx: &mut Tx| {
+        face.cursor(if moves { Cursor::Grab } else { Cursor::Default }).on_drag(move |app: &mut Snowkite, drag: &mut Drag, tx: &mut Tx| {
             let Some(did) = super::on(app, &key, |board, _| board.carried(&card, moves, drag, tx)) else { return };
             super::did(app, &key, did, tx);
         })
@@ -402,7 +402,7 @@ impl Scene<'_> {
         }
         let words = &t().teams.flow;
         let handle = if id == START { handle } else { handle.help(if ko { words.ko_handle } else { words.ok_handle }) };
-        handle.cursor(Cursor::Grab).on_drag(move |app: &mut Atrium, drag: &mut Drag, tx: &mut Tx| {
+        handle.cursor(Cursor::Grab).on_drag(move |app: &mut Snowkite, drag: &mut Drag, tx: &mut Tx| {
             let Some(did) = super::on(app, &key, |board, _| board.pulled(&from, ko, drag, tx)) else { return };
             super::did(app, &key, did, tx);
         })
@@ -427,7 +427,7 @@ impl Scene<'_> {
             .press_on_return()
             // not zero: what is not seen at all takes no pointer, and it lights up as the pointer comes
             .group_opacity(0.01, 1.0)
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| super::start_adding(app, &key, Some(AddAt::after(&from)), tx));
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| super::start_adding(app, &key, Some(AddAt::after(&from)), tx));
         Some(kit::ring(button, self.theme()))
     }
 
@@ -449,7 +449,7 @@ impl Scene<'_> {
         self.ground(false).justify_center().child(row().px(12.0).gap(if self.run.is_some() { 10.0 } else { 12.0 }).items_center().child(tile).child(said)).a11y_hidden()
     }
 
-    fn lead(&self, chosen: bool, cx: &Cx<Atrium>) -> El {
+    fn lead(&self, chosen: bool, cx: &Cx<Snowkite>) -> El {
         let c = &self.theme().colors;
         let words = &t().teams.flow;
         let lead = &self.team.lead;
@@ -481,20 +481,20 @@ impl Scene<'_> {
     }
 
     /// The name of a card, in the column of its words.
-    fn line(&self, id: &str, name: &str, ink: Color, cx: &Cx<Atrium>) -> El {
+    fn line(&self, id: &str, name: &str, ink: Color, cx: &Cx<Snowkite>) -> El {
         let font = if self.run.is_some() { TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(17.6) } else { NAME };
         let words = col().grow(1.0).min_w(0.0).justify_center().min_h(if self.run.is_some() { 28.0 } else { 36.0 });
         words.child(scrolling_name(&format!("{}-name-{id}", self.board.key()), name, font, ink, false, cx))
     }
 
-    fn step(&self, member: &TeamMember, chosen: bool, cx: &Cx<Atrium>) -> El {
+    fn step(&self, member: &TeamMember, chosen: bool, cx: &Cx<Snowkite>) -> El {
         match self.run {
             Some((run, how)) => self.live_step(member, run, how, cx),
             None => self.edited_step(member, chosen, cx),
         }
     }
 
-    fn edited_step(&self, member: &TeamMember, chosen: bool, cx: &Cx<Atrium>) -> El {
+    fn edited_step(&self, member: &TeamMember, chosen: bool, cx: &Cx<Snowkite>) -> El {
         let c = &self.theme().colors;
         let state = &self.app.state;
         let words = &t().teams;
@@ -567,7 +567,7 @@ impl Scene<'_> {
         }
     }
 
-    fn live_step(&self, member: &TeamMember, run: &TeamRun, how: &Run, cx: &Cx<Atrium>) -> El {
+    fn live_step(&self, member: &TeamMember, run: &TeamRun, how: &Run, cx: &Cx<Snowkite>) -> El {
         let c = &self.theme().colors;
         let state = &self.app.state;
         let words = &t().teams;
@@ -635,13 +635,13 @@ impl Scene<'_> {
         let start = Button::new(format!("go:{id}"), words.go)
             .tone(Look::Primary)
             .icon(icons::play())
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| go(app, &pressed, tx))
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| go(app, &pressed, tx))
             .build(self.theme());
         let mut line = row().w_full().pl(12.0).pr(10.0).pb(10.0).gap(4.0).items_center().child(start.grow(1.0));
         if live.session_id.is_some() {
             let open = how.open.clone();
             line = line.child(
-                icon_button(format!("open:{id}"), words.open_session, icons::message()).on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, &id, tx)).build(self.theme()),
+                icon_button(format!("open:{id}"), words.open_session, icons::message()).on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, &id, tx)).build(self.theme()),
             );
         }
         line
@@ -672,7 +672,7 @@ impl Scene<'_> {
             .cursor(Cursor::Pointer)
             .child(tile)
             .child(said)
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| super::start_adding(app, &key, Some(AddAt::after(START)), tx))
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| super::start_adding(app, &key, Some(AddAt::after(START)), tx))
             .a11y_hidden()
     }
 
@@ -749,7 +749,7 @@ impl Scene<'_> {
                 .press_on_return()
                 .cursor(Cursor::Pointer)
                 .hover_scale(1.08)
-                .on_press(move |app: &mut Atrium, _: &mut Tx| super::open(app, &key, Some(format!("{PAUSE}{id}"))));
+                .on_press(move |app: &mut Snowkite, _: &mut Tx| super::open(app, &key, Some(format!("{PAUSE}{id}"))));
             ring = kit::ring(ring, self.theme());
         } else {
             ring = ring.help(name.clone()).a11y_hidden();
@@ -818,10 +818,10 @@ impl Scene<'_> {
             .role("button")
             .label(words)
             .help(words)
-            .on_hover_change(move |app: &mut Atrium, on, _: &mut Tx| {
+            .on_hover_change(move |app: &mut Snowkite, on, _: &mut Tx| {
                 super::on(app, &held, |board, _| board.holds_link(on));
             })
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| super::start_adding(app, &key, Some(at.clone()), tx));
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| super::start_adding(app, &key, Some(at.clone()), tx));
         Some(button)
     }
 }
@@ -920,7 +920,7 @@ fn badge(label: &str, tone: Option<(Color, f32)>, small: bool, c: &Colors) -> El
 }
 
 /// A member on another agent: the agent, then its model when one is chosen.
-fn provider_badge(app: &Atrium, provider: &str, model: &str) -> El {
+fn provider_badge(app: &Snowkite, provider: &str, model: &str) -> El {
     let c = &app.look.theme.colors;
     let name = agent_name(provider, app.state.store.preferences());
     let color = match provider {

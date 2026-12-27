@@ -196,7 +196,7 @@ impl Session {
         self.get().preparing
     }
 
-    /// Something Open Space asks of the session itself (merge its branch, open a pull request): `prompt` goes to Claude,
+    /// Something Snowkite asks of the session itself (merge its branch, open a pull request): `prompt` goes to Claude,
     /// the thread shows `shown`, a short line in the user's name. Only between turns.
     pub fn instruct(&self, prompt: &str, shown: &str) -> Result<(), String> {
         let name = self.get().info.name.clone();

@@ -1,17 +1,17 @@
-use atrium_core::help::format;
-use atrium_core::protocol::{
-    CacheCostStyle, CacheTtlChoice, ChecksState, LibraryAgent, Machine, MachineState, Preferences, PullRequestLink, PullRequestState, Quota, QuotaWindow, Session, SessionState,
-    TeamMember,
-};
-use atrium_core::state::State;
-use atrium_core::state::list::labels;
-use atrium_core::state::list::queue::Seen;
-use atrium_core::state::list::status::Status;
-use atrium_core::state::thread::cache::{CachePrefs, cache_cost_text, cache_view};
-use atrium_core::words::{self, t};
 use rune::runtime::ElementInfo;
 use rune::{AppSpec, Cx, El, Env, Key, Runtime, TextEdit, col, row};
 use serde_json::{Value, json};
+use snowkite_core::help::format;
+use snowkite_core::protocol::{
+    CacheCostStyle, CacheTtlChoice, ChecksState, LibraryAgent, Machine, MachineState, Preferences, PullRequestLink, PullRequestState, Quota, QuotaWindow, Session, SessionState,
+    TeamMember,
+};
+use snowkite_core::state::State;
+use snowkite_core::state::list::labels;
+use snowkite_core::state::list::queue::Seen;
+use snowkite_core::state::list::status::Status;
+use snowkite_core::state::thread::cache::{CachePrefs, cache_cost_text, cache_view};
+use snowkite_core::words::{self, t};
 
 use super::*;
 use crate::icons::marks::MarkSize;
@@ -297,7 +297,7 @@ fn machine_desk(state: &str, seen: Option<f64>) -> Desk {
         "t": "hello", "sessions": [], "preferences": { "language": "en", "timeFormat": "24h" },
         "machines": [{ "id": MACHINE, "name": "Studio", "state": state, "seenAt": seen }]
     });
-    let message = atrium_core::protocol::parse(&hello.to_string()).expect("a message");
+    let message = snowkite_core::protocol::parse(&hello.to_string()).expect("a message");
     let _ = store.hear(&message);
     let mut session = session();
     session.machine = Some(MACHINE.into());
@@ -348,7 +348,7 @@ fn a_live_cache_dot_says_the_time_left_and_the_band_opens_its_details() {
     let next = format!("{} {}", (words.next)(&cost(view.warm)), (words.cold)(&cost(view.cold)));
     let line = [
         (words.left)(&format::countdown(view.remaining_ms as i64)),
-        (words.read)(&(t().common.percent)(atrium_core::rules::js::round(view.hit * 100.0))),
+        (words.read)(&(t().common.percent)(snowkite_core::rules::js::round(view.hit * 100.0))),
         (words.context)(&format::tokens(labels::locale(), view.context)),
         next,
     ]
@@ -582,7 +582,7 @@ fn quota_desk() -> Desk {
         "workerStatus": { "codex": "ready" },
         "workerDetails": { "codex": { "limits": [{ "percent": 95.0, "windowMinutes": 300.0, "resetsAt": 9000000000000.0 }] } }
     });
-    let message = atrium_core::protocol::parse(&hello.to_string()).expect("a message");
+    let message = snowkite_core::protocol::parse(&hello.to_string()).expect("a message");
     let _ = state.hear(&message);
     Desk { state, quota: Some(quota()), ..Desk::default() }
 }
@@ -630,7 +630,7 @@ fn an_account_meter_shows_a_dash_percent_and_the_limit_in_words() {
 #[test]
 fn a_quota_ring_clamps_and_says_its_percentage() {
     let bench = Bench::of(Desk::default(), meters);
-    let expected = format!("{} {}", atrium_core::state::accounts::windows::quota_window_name("five_hour"), (t().common.percent)(94.0));
+    let expected = format!("{} {}", snowkite_core::state::accounts::windows::quota_window_name("five_hour"), (t().common.percent)(94.0));
     bench.heard("image", &expected);
     assert_eq!(bench.element("ring").rect[2], 28.0);
 }
@@ -726,7 +726,7 @@ fn agent_desk() -> Desk {
         "workerStatus": { "codex": "ready", "gemini": "ready", "acp-goose": "ready" },
         "workerDetails": { "codex": { "models": [{ "id": "fast", "name": "Fast" }, { "id": "slow", "name": "" }] } }
     });
-    let message = atrium_core::protocol::parse(&hello.to_string()).expect("a message");
+    let message = snowkite_core::protocol::parse(&hello.to_string()).expect("a message");
     let _ = state.hear(&message);
     Desk { state, model_provider: "codex".into(), model: "fast".into(), ..Desk::default() }
 }
@@ -820,7 +820,7 @@ fn a_free_model_is_trimmed_and_limited_to_eighty_utf16_units() {
     bench.click("model");
     bench.key(Key::End);
     bench.types("ab");
-    assert_eq!(atrium_core::rules::js::len(&bench.rt.state.edit.text), 80);
+    assert_eq!(snowkite_core::rules::js::len(&bench.rt.state.edit.text), 80);
     assert!(!bench.rt.state.edit.text.ends_with('b'));
 }
 
@@ -837,13 +837,13 @@ fn scope_checks_combine_the_window_and_the_sessions_machine() {
         "device": { "id": "phone", "name": "Phone", "scope": { "messages": ["send", "shell", "preferences"], "preferences": ["windowStyle"], "full": false } },
         "machines": [{ "id": MACHINE, "name": "Studio", "state": "online" }]
     });
-    let message = atrium_core::protocol::parse(&hello.to_string()).expect("a message");
+    let message = snowkite_core::protocol::parse(&hello.to_string()).expect("a message");
     let _ = state.hear(&message);
     let snapshot = json!({
         "t": "machine", "id": MACHINE, "sessions": [],
         "hello": { "device": { "scope": { "messages": ["send"], "preferences": [] } } }
     });
-    let message = atrium_core::protocol::parse(&snapshot.to_string()).expect("a message");
+    let message = snowkite_core::protocol::parse(&snapshot.to_string()).expect("a message");
     let _ = state.hear(&message);
     assert!(can(&state.store, "send", Some(MACHINE)));
     assert!(!can(&state.store, "shell", Some(MACHINE)), "the machine refuses what the window allows");

@@ -19,7 +19,7 @@ function LineFace({ line }: { line: BranchLine }) {
 }
 
 /**
- * The branches of a project (⌘K "Branches", the branch pill, the launcher's reminder): every worktree of Open Space
+ * The branches of a project (⌘K "Branches", the branch pill, the launcher's reminder): every worktree of Snowkite
  * and Claude Code, every os/* branch without one, with who it is for, how old, merged or not, and how its session is
  * doing. The merged ones nobody works on are checked; checking one with work turns the button red with what it would
  * lose. Nothing goes before the click on Clean.

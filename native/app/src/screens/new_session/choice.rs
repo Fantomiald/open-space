@@ -2,23 +2,25 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::help::format::Locale;
-use atrium_core::protocol::{Conversation, FolderRepo, Isolation, LibraryAgent, MachineState, Preferences, Session, SessionExtras, SessionOptions, Team, TimeFormat, WorkerSignIn};
-use atrium_core::rules::folders::default_folder;
-use atrium_core::rules::providers::{Capability, agent_clis, new_session_provider, provider_can};
-use atrium_core::state::list::labels;
-use atrium_core::state::list::machines::{on_computer, project_folder, reach_of, start_state};
-use atrium_core::state::list::projects::{active_project, projects_of};
-use atrium_core::state::list::queue::agent_on;
-use atrium_core::state::list::worktrees::{Isolation as Offer, isolation_offer, occupants};
-use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
-use atrium_core::state::store::machines::{Home, Machine, place_of};
-use atrium_core::state::thread::quotes::with_quotes;
-use atrium_core::words::t;
 use rune::time::LocalTime;
+use snowkite_core::help::format::Locale;
+use snowkite_core::protocol::{
+    Conversation, FolderRepo, Isolation, LibraryAgent, MachineState, Preferences, Session, SessionExtras, SessionOptions, Team, TimeFormat, WorkerSignIn,
+};
+use snowkite_core::rules::folders::default_folder;
+use snowkite_core::rules::providers::{Capability, agent_clis, new_session_provider, provider_can};
+use snowkite_core::state::list::labels;
+use snowkite_core::state::list::machines::{on_computer, project_folder, reach_of, start_state};
+use snowkite_core::state::list::projects::{active_project, projects_of};
+use snowkite_core::state::list::queue::agent_on;
+use snowkite_core::state::list::worktrees::{Isolation as Offer, isolation_offer, occupants};
+use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
+use snowkite_core::state::store::machines::{Home, Machine, place_of};
+use snowkite_core::state::thread::quotes::with_quotes;
+use snowkite_core::words::t;
 
 use super::{MACHINE, NewSession, Settings};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::menus::{AUTO, AccountChoice, ProviderChoice, Tuning, Who};
 use crate::screens::shared::marks::{can_now, is_limited};
 
@@ -41,7 +43,7 @@ pub(super) fn last_there(at: LocalTime, now: LocalTime, locale: Locale, format: 
 
 /// The launcher as it stands, read anew for each frame and each click.
 pub(super) struct Choice<'a> {
-    app: &'a Atrium,
+    app: &'a Snowkite,
     own: &'a NewSession,
     /// none: this computer
     pub machine: Option<&'a str>,
@@ -62,7 +64,7 @@ pub(super) struct Choice<'a> {
 }
 
 impl<'a> Choice<'a> {
-    pub fn of(app: &'a Atrium) -> Self {
+    pub fn of(app: &'a Snowkite) -> Self {
         let (own, store) = (&app.new_session, &app.state.store);
         let chosen = &own.chosen;
         // one unlinked since: this computer
@@ -272,12 +274,12 @@ impl<'a> Choice<'a> {
 }
 
 /// Those of the computer, never this one's in their place once it said its own.
-fn preferences<'a>(app: &'a Atrium, home: &'a Home) -> Option<&'a Preferences> {
+fn preferences<'a>(app: &'a Snowkite, home: &'a Home) -> Option<&'a Preferences> {
     home.preferences.as_deref().or(app.state.store.preferences())
 }
 
 /// What it runs on: `claude`, or an agent found, signed in and on.
-fn provider(app: &Atrium, home: &Home, preferences: Option<&Preferences>) -> String {
+fn provider(app: &Snowkite, home: &Home, preferences: Option<&Preferences>) -> String {
     let none = Preferences::default();
     let preferences = preferences.unwrap_or(&none);
     let added = preferences.agents.as_deref().unwrap_or_default();
@@ -293,7 +295,7 @@ fn provider(app: &Atrium, home: &Home, preferences: Option<&Preferences>) -> Str
 }
 
 /// The project picked in the header, where a new session goes; "" for all.
-fn project(app: &Atrium) -> String {
+fn project(app: &Snowkite) -> String {
     let picked = app.state.desk.ui().project.as_str();
     if picked.is_empty() {
         return String::new();

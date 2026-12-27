@@ -24,22 +24,22 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{ClientMessage, ListSections, Preferences, Session};
-use atrium_core::rules::js;
-use atrium_core::rules::list_sections::{Listed, add_section, place_run, place_session, placement_of};
-use atrium_core::state::desk::{NewSessionDraft, ToastKind};
-use atrium_core::state::list::labels::background_work;
-use atrium_core::state::list::list_groups::{Kept, ListSort, list_rank};
-use atrium_core::state::list::queue::is_working;
-use atrium_core::state::list::status::RunStatuses;
-use atrium_core::state::{Change, desk, store};
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, Mods, Tx};
 use serde_json::{Value, json};
+use snowkite_core::protocol::{ClientMessage, ListSections, Preferences, Session};
+use snowkite_core::rules::js;
+use snowkite_core::rules::list_sections::{Listed, add_section, place_run, place_session, placement_of};
+use snowkite_core::state::desk::{NewSessionDraft, ToastKind};
+use snowkite_core::state::list::labels::background_work;
+use snowkite_core::state::list::list_groups::{Kept, ListSort, list_rank};
+use snowkite_core::state::list::queue::is_working;
+use snowkite_core::state::list::status::RunStatuses;
+use snowkite_core::state::{Change, desk, store};
+use snowkite_core::words::t;
 
 use crate::screens::menus::Leaving;
 use crate::screens::notices::ask_switch_off;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 use lines::{Kind, Line, key_of, lines, sections, sort_of, statuses};
 use menus::{list_menu, options_menu, section_menu, session_menu};
 use naming::{Named, Naming};
@@ -114,34 +114,34 @@ pub struct Sessions {
     width: Option<f32>,
 }
 
-fn kept<'a>(app: &'a Atrium, key: &str) -> Option<&'a Value> {
+fn kept<'a>(app: &'a Snowkite, key: &str) -> Option<&'a Value> {
     app.state.desk.kept(key)
 }
 
-fn keep(app: &mut Atrium, key: &str, value: Value, tx: &mut Tx) {
+fn keep(app: &mut Snowkite, key: &str, value: Value, tx: &mut Tx) {
     app.act(tx, |desk| desk.keep(key, value));
     app.sessions.stale = true;
 }
 
-fn folded(app: &Atrium) -> Vec<String> {
+fn folded(app: &Snowkite) -> Vec<String> {
     let folded = kept(app, "listFolded").and_then(Value::as_array);
     folded.into_iter().flatten().filter_map(|key| key.as_str().map(str::to_owned)).collect()
 }
 
-fn sort(app: &Atrium) -> ListSort {
+fn sort(app: &Snowkite) -> ListSort {
     sort_of(kept(app, "listSort").and_then(Value::as_str).unwrap_or_default())
 }
 
-fn rest_shown(app: &Atrium) -> bool {
+fn rest_shown(app: &Snowkite) -> bool {
     kept(app, "listRestShown").and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// How wide the list is to be, for the window that gives it its place: what the user chose, else the width it is given.
-pub fn width(app: &Atrium) -> Option<f32> {
+pub fn width(app: &Snowkite) -> Option<f32> {
     app.sessions.width.or_else(|| kept(app, "listWidth").and_then(Value::as_f64).map(|width| (width as f32).clamp(*WIDTH.start(), *WIDTH.end())))
 }
 
-fn agents_shown(app: &Atrium) -> bool {
+fn agents_shown(app: &Snowkite) -> bool {
     kept(app, "listAgents").and_then(Value::as_bool).unwrap_or(true)
 }
 
@@ -159,7 +159,7 @@ impl Sessions {
     }
 }
 
-fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn session<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     let all = app.state.sessions();
     let at = app.sessions.at.get(id).and_then(|at| all.get(*at));
     at.filter(|session| session.id == id).or_else(|| all.iter().find(|session| session.id == id))
@@ -171,7 +171,7 @@ fn part_key(line: &str, part: usize) -> String {
 }
 
 /// How many buttons a line has.
-fn parts(app: &Atrium, key: &str) -> usize {
+fn parts(app: &Snowkite, key: &str) -> usize {
     match app.sessions.line(key).map(|line| (&line.kind, &line.section)) {
         Some((Kind::Title { .. }, section)) => usize::from(section.is_some()),
         Some((Kind::Row { session: id, run: Some(run), .. }, _)) => session(app, id).map_or(0, |front| usize::from(!face_of_run(app, run, front).ready.is_empty())),
@@ -181,12 +181,12 @@ fn parts(app: &Atrium, key: &str) -> usize {
 }
 
 /// The pointer was used: the cursor is where it clicked, unseen.
-fn point_at(app: &mut Atrium, key: &str) {
+fn point_at(app: &mut Snowkite, key: &str) {
     let list = &mut app.sessions;
     (list.cursor, list.part, list.keys) = (Some(key.to_owned()), 0, false);
 }
 
-fn step(app: &mut Atrium, step: isize, tx: &mut Tx) -> bool {
+fn step(app: &mut Snowkite, step: isize, tx: &mut Tx) -> bool {
     let stops = app.sessions.stops(rest_shown(app));
     let Some(last) = stops.len().checked_sub(1) else { return true };
     let at = app.sessions.cursor.as_deref().and_then(|cursor| stops.iter().position(|stop| *stop == cursor));
@@ -205,7 +205,7 @@ fn step(app: &mut Atrium, step: isize, tx: &mut Tx) -> bool {
 }
 
 /// Enter on the cursor: what a click there does.
-fn press(app: &mut Atrium, alone: bool, tx: &mut Tx) {
+fn press(app: &mut Snowkite, alone: bool, tx: &mut Tx) {
     let Some(cursor) = app.sessions.cursor.clone() else { return };
     let part = app.sessions.part;
     if cursor == REST {
@@ -244,7 +244,7 @@ fn press(app: &mut Atrium, alone: bool, tx: &mut Tx) {
     }
 }
 
-fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     if app.sessions.naming.of.is_some() && !app.sessions.focused {
         return false;
     }
@@ -272,12 +272,12 @@ fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// Those that keep their place: the one left too for the time of a double click, the list would move between the two.
-fn kept_now(app: &Atrium) -> Vec<(String, u8)> {
+fn kept_now(app: &Snowkite) -> Vec<(String, u8)> {
     let (list, opened) = (&app.sessions, app.state.opened());
     list.kept.iter().filter(|(id, _)| list.settling.is_some() || Some(id.as_str()) == opened).cloned().collect()
 }
 
-fn open(app: &mut Atrium, id: &str, alone: bool, tx: &mut Tx) {
+fn open(app: &mut Snowkite, id: &str, alone: bool, tx: &mut Tx) {
     if app.state.opened() != Some(id) {
         let rank = session(app, id).map(|session| list_rank(session, app.state.store.seen(), Some(&app.sessions.statuses)));
         if let Some(rank) = rank {
@@ -297,7 +297,7 @@ fn open(app: &mut Atrium, id: &str, alone: bool, tx: &mut Tx) {
 }
 
 /// A press on a session: held with Cmd or Ctrl in tabs, it goes to a window of its own.
-fn pressed(app: &mut Atrium, id: &str, alone: bool, tx: &mut Tx) {
+fn pressed(app: &mut Snowkite, id: &str, alone: bool, tx: &mut Tx) {
     if app.state.desk.tabbed() && (tx.mods().cmd || tx.mods().ctrl) {
         app.act(tx, |desk| desk.toggle_open(id));
     } else {
@@ -306,29 +306,29 @@ fn pressed(app: &mut Atrium, id: &str, alone: bool, tx: &mut Tx) {
 }
 
 /// A double press keeps the tab the first one opened.
-fn keep_tab(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn keep_tab(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let tab = app.state.desk.tabs().tab_for(app.state.sessions(), id);
     app.act(tx, |desk| desk.keep_tab(&tab));
 }
 
-fn open_run(app: &mut Atrium, run: &str, target: &str, tx: &mut Tx) {
+fn open_run(app: &mut Snowkite, run: &str, target: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.team_tab(run, target, None, target));
 }
 
-fn give_go(app: &mut Atrium, run: &str, members: &[String], tx: &mut Tx) {
+fn give_go(app: &mut Snowkite, run: &str, members: &[String], tx: &mut Tx) {
     for member in members {
         let (_, effects) = app.state.edit(|state, effects| state.teams.approve_member(&state.store, run, member, "", true, effects));
         app.apply(effects, tx);
     }
 }
 
-fn unfold(app: &mut Atrium, id: &str) {
+fn unfold(app: &mut Snowkite, id: &str) {
     if !app.sessions.unfolded.remove(id) {
         app.sessions.unfolded.insert(id.to_owned());
     }
 }
 
-fn fold(app: &mut Atrium, group: &str, tx: &mut Tx) {
+fn fold(app: &mut Snowkite, group: &str, tx: &mut Tx) {
     let mut folded = folded(app);
     let before = folded.len();
     folded.retain(|key| key != group);
@@ -338,14 +338,14 @@ fn fold(app: &mut Atrium, group: &str, tx: &mut Tx) {
     keep(app, "listFolded", json!(folded), tx);
 }
 
-fn toggle_rest(app: &mut Atrium, tx: &mut Tx) {
+fn toggle_rest(app: &mut Snowkite, tx: &mut Tx) {
     let shown = !rest_shown(app);
     keep(app, "listRestShown", json!(shown), tx);
 }
 
 /// Asks for the sections to become `next`. True when there was nothing to change; false when it could not be sent,
 /// which was said.
-fn send_sections(app: &mut Atrium, current: &ListSections, next: ListSections, tx: &mut Tx) -> bool {
+fn send_sections(app: &mut Snowkite, current: &ListSections, next: ListSections, tx: &mut Tx) -> bool {
     if &next == current {
         return true;
     }
@@ -354,7 +354,7 @@ fn send_sections(app: &mut Atrium, current: &ListSections, next: ListSections, t
 }
 
 /// Puts a session, or the whole run it is in, in a section (none: in no section).
-fn file(app: &mut Atrium, id: &str, section: Option<&str>, tx: &mut Tx) {
+fn file(app: &mut Snowkite, id: &str, section: Option<&str>, tx: &mut Tx) {
     let current = sections(app);
     let Some(moved) = session(app, id) else { return };
     let (next, held) = if let Some(team) = &moved.team {
@@ -377,7 +377,7 @@ fn file(app: &mut Atrium, id: &str, section: Option<&str>, tx: &mut Tx) {
     }
 }
 
-fn new_section(app: &mut Atrium, tx: &mut Tx) {
+fn new_section(app: &mut Snowkite, tx: &mut Tx) {
     let current = sections(app);
     let id = js::random_id(16);
     let next = add_section(&current, &id, t().session.list.new_section);
@@ -386,12 +386,12 @@ fn new_section(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn new_session(app: &mut Atrium, section: Option<&str>, tx: &mut Tx) {
+fn new_session(app: &mut Snowkite, section: Option<&str>, tx: &mut Tx) {
     let draft = NewSessionDraft { section: section.map(str::to_owned), ..NewSessionDraft::default() };
     app.act(tx, |desk| desk.open_new_session(Some(draft)));
 }
 
-fn new_session_in(app: &mut Atrium, group: &str, section: &str, tx: &mut Tx) {
+fn new_session_in(app: &mut Snowkite, group: &str, section: &str, tx: &mut Tx) {
     if folded(app).iter().any(|key| key == group) {
         fold(app, group, tx);
     }
@@ -399,7 +399,7 @@ fn new_session_in(app: &mut Atrium, group: &str, section: &str, tx: &mut Tx) {
 }
 
 /// Puts to sleep every session of a section but those at work or waiting for the user.
-fn rest_all(app: &mut Atrium, group: &str, tx: &mut Tx) {
+fn rest_all(app: &mut Snowkite, group: &str, tx: &mut Tx) {
     // the lines of a folded section are not made: its sessions are asked for again
     let statuses = statuses(app);
     let ids: Vec<String> = lines(app, &statuses, &[], sort(app), &[])
@@ -434,7 +434,7 @@ fn now() -> f64 {
 }
 
 /// The lines are made here and not in `changed`: a backlog changes thousands of sessions before one frame.
-fn make(app: &mut Atrium, tx: &mut Tx) {
+fn make(app: &mut Snowkite, tx: &mut Tx) {
     app.sessions.now = now();
     app.sessions.at = app.state.sessions().iter().enumerate().map(|(at, session)| (session.id.clone(), at)).collect();
     app.sessions.statuses = statuses(app);
@@ -464,7 +464,7 @@ fn make(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The name of what is no longer there is not written on: its field is gone, and would keep the keys of the window.
-fn drop_naming(app: &mut Atrium, tx: &mut Tx) {
+fn drop_naming(app: &mut Snowkite, tx: &mut Tx) {
     let gone = match &app.sessions.naming.of {
         Some(Named::Session(id)) => session(app, id).is_none(),
         Some(Named::Section(id)) => !sections(app).sections.iter().any(|section| &section.id == id),
@@ -478,7 +478,7 @@ fn drop_naming(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// A section named from elsewhere (a session's menu, the section just made) opens its field, once it is there.
-fn follow_naming(app: &mut Atrium, tx: &mut Tx) -> bool {
+fn follow_naming(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let asked = app.state.desk.ui().naming_section.clone();
     let of = app.sessions.naming.of.clone();
     match asked {
@@ -499,11 +499,11 @@ fn follow_naming(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 impl Place for Sessions {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         view::view(app, cx)
     }
 
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         if cx.window_key().is_some_and(|key| key != crate::MAIN) {
             return leaving::dialog(app, cx);
         }
@@ -511,7 +511,7 @@ impl Place for Sessions {
         leaving::dialog(app, cx).or(card)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Shown) => {
                 if let Some(opened) = app.state.opened().and_then(|id| session(app, id)) {
@@ -535,7 +535,7 @@ impl Place for Sessions {
         app.sessions.stale = true;
     }
 
-    fn poll(app: &mut Atrium, clock: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, clock: f64, tx: &mut Tx) -> bool {
         if tx.window_key().is_some_and(|key| key != crate::MAIN) {
             return false;
         }
@@ -582,7 +582,7 @@ impl Place for Sessions {
     }
 }
 
-fn rename(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn rename(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     naming::start(app, Named::Session(id.to_owned()), tx);
 }
 

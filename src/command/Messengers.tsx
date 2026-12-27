@@ -22,7 +22,7 @@ function ChatArt({ small }: { small?: boolean }) {
   const words = t.automata.connections.preview;
   return (
     <span className="cp-phone-chat" data-small={small || undefined} aria-hidden="true">
-      <span className="cp-phone-chat__bar"><BrandIcon brand="telegram" /><b>Atrium</b></span>
+      <span className="cp-phone-chat__bar"><BrandIcon brand="telegram" /><b>Snowkite</b></span>
       <span className="cp-phone-chat__bubble"><b>api-refactor</b>{words.asks}<code>npm run build</code></span>
       <span className="cp-phone-chat__keys"><i>{words.allow}</i><i>{words.deny}</i></span>
       {!small && <span className="cp-phone-chat__bubble" data-mine>{words.answer}</span>}

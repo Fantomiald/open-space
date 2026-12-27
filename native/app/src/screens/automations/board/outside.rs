@@ -2,13 +2,13 @@
 
 use std::borrow::Cow;
 
-use atrium_core::help::format::home_relative;
-use atrium_core::protocol::{AutomataFolder, AutomatonRun, RunStatus};
-use atrium_core::state::teams::agents::{all_runs, role_of};
-use atrium_core::state::thread::feed::{Call, Feed, Kind, Row, Subagent, SubagentStatus, action_name, thread_of};
-use atrium_core::words::t;
 use rune::{Color, Current, El, GrowthSpec, LiveRegion, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::home_relative;
+use snowkite_core::protocol::{AutomataFolder, AutomatonRun, RunStatus};
+use snowkite_core::state::teams::agents::{all_runs, role_of};
+use snowkite_core::state::thread::feed::{Call, Feed, Kind, Row, Subagent, SubagentStatus, action_name, thread_of};
+use snowkite_core::words::t;
 
 use super::list::duration;
 use super::runs::{MEDIUM, NAMES};
@@ -16,7 +16,7 @@ use super::{Board, View};
 use crate::kit::{Choice, digits, frames, segmented, shown};
 use crate::screens::shared::media::Prose;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const SIDE: f32 = 268.0;
 /// What a row counts for in the scroll bar until it is built.
@@ -34,14 +34,14 @@ pub(super) struct Outside {
 }
 
 /// The run shown: the one picked, or the first.
-fn current(app: &Atrium) -> Option<&AutomatonRun> {
+fn current(app: &Snowkite) -> Option<&AutomatonRun> {
     let state = app.state.teams.automata();
     let picked = app.state.desk.ui().automaton_id.as_ref();
     all_runs(state).find(|run| Some(&run.id) == picked).or_else(|| all_runs(state).next())
 }
 
 /// The view shows a run, and its thread is asked for.
-pub(super) fn ensure(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn ensure(app: &mut Snowkite, tx: &mut Tx) {
     if !app.automations.open || app.automations.view != View::Outside {
         return;
     }
@@ -61,13 +61,13 @@ pub(super) fn ensure(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The server said what a run did.
-pub(super) fn heard(app: &mut Atrium, run: &str) {
+pub(super) fn heard(app: &mut Snowkite, run: &str) {
     if app.automations.outside.run.as_deref() == Some(run) {
         read(app);
     }
 }
 
-fn read(app: &mut Atrium) {
+fn read(app: &mut Snowkite) {
     let outside = &mut app.automations.outside;
     let mut feed = Feed::default();
     let log = outside.run.as_ref().and_then(|run| app.state.teams.run_log(run));
@@ -82,7 +82,7 @@ fn read(app: &mut Atrium) {
 /// A role's name as people read it: "code-reviewer" gives "Code reviewer".
 fn role_label(role: &str) -> String {
     let words: Vec<&str> = role.trim().split(['-', '_']).filter(|word| !word.is_empty()).collect();
-    if words.is_empty() { "?".to_owned() } else { atrium_core::help::format::capitalized(&words.join(" ")) }
+    if words.is_empty() { "?".to_owned() } else { snowkite_core::help::format::capitalized(&words.join(" ")) }
 }
 
 fn name_of(run: &AutomatonRun) -> String {
@@ -161,7 +161,7 @@ fn line(board: &Board, run: &AutomatonRun, on: Option<&str>) -> El {
         .child(small(task, c.text_secondary).a11y_hidden())
         .child(small(when, if failed(&run.status) { c.error } else { c.text_muted }).a11y_hidden());
     let id = run.id.clone();
-    let press = move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_automata(true, Some(&id), None, false));
+    let press = move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_automata(true, Some(&id), None, false));
     headless::Button::new(body).label(said).on_press(press).build()
 }
 
@@ -236,7 +236,7 @@ fn detail(board: &Board, run: &AutomatonRun) -> El {
         }));
         let chosen = ids.iter().position(|id| *id == outside.agent);
         let tabs = segmented("outside-agents", words.subagents, choices.collect(), chosen).tabs();
-        tabs.on_choose(move |app: &mut Atrium, at, _: &mut Tx| {
+        tabs.on_choose(move |app: &mut Snowkite, at, _: &mut Tx| {
             app.automations.outside.agent.clone_from(&ids[at]);
             read(app);
         })
@@ -283,7 +283,7 @@ fn thread(board: &Board, run: &AutomatonRun) -> El {
     }
     let who = outside.agent.as_deref().unwrap_or("all");
     let rows = col().key("outside-rows").w_full().py(14.0).gap(12.0).selection_group(true).growth(GrowthSpec::default());
-    let rows = rows.virtual_rows(outside.rows.len(), GUESS, key_of, |app: &Atrium, at| said(&Board::of(app), at));
+    let rows = rows.virtual_rows(outside.rows.len(), GUESS, key_of, |app: &Snowkite, at| said(&Board::of(app), at));
     // another thread opens at its own end
     col()
         .key(format!("outside-thread-{}-{who}", run.id))
@@ -297,7 +297,7 @@ fn thread(board: &Board, run: &AutomatonRun) -> El {
         .child(rows)
 }
 
-fn key_of(app: &Atrium, at: usize) -> Cow<'_, str> {
+fn key_of(app: &Snowkite, at: usize) -> Cow<'_, str> {
     let outside = &app.automations.outside;
     outside.rows.get(at).and_then(|row| outside.feed.items().get(row.first())).map_or_else(|| format!("none-{at}"), |item| format!("said-{}", item.id)).into()
 }
@@ -386,7 +386,7 @@ fn said(board: &Board, at: usize) -> El {
             note(icons::agent(), told, if agent.status == SubagentStatus::Failed { c.error } else { c.text_secondary })
         }
         Kind::Notice(notice) => {
-            let failed = matches!(notice, atrium_core::state::thread::feed::Notice::Error(_));
+            let failed = matches!(notice, snowkite_core::state::thread::feed::Notice::Error(_));
             note(if failed { icons::failed() } else { icons::info() }, notice.text(), if failed { c.error } else { c.text_muted })
         }
         Kind::Permission(asked) => note(icons::permission(), format!("{} {}", action_name(&asked.tool), asked.detail), c.permission),

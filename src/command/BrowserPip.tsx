@@ -148,7 +148,7 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
   );
 }
 
-/** A session's browser alone in a window taken out of Open Space (OutApp), which the app's window carries and resizes. */
+/** A session's browser alone in a window taken out of Snowkite (OutApp), which the app's window carries and resizes. */
 export function OutBrowser({ session, lane }: { session: SessionInfo; lane: number }) {
   const browser = useSessions((s) => s.browsers[browserId(session.id, lane)]);
   const simulator = lane === SIMULATOR_LANE;

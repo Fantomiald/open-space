@@ -11,8 +11,8 @@ use crate::protocol::{self, Message};
 
 pub use socket::{start, start_when};
 
-const VARIABLE: &str = "ATRIUM_PAIR";
-/// The port of the Atrium its owner works in: nothing is ever sent to it.
+const VARIABLE: &str = "SNOWKITE_PAIR";
+/// The port of the Snowkite its owner works in: nothing is ever sent to it.
 const EVERYDAY_PORT: u16 = 4848;
 const WRONG: &str = "not a pair link: expected http://127.0.0.1:<port>/pair?secret=…";
 
@@ -130,7 +130,7 @@ impl Link {
         };
         let link = Self::own(link)?;
         if link.port == EVERYDAY_PORT {
-            return Err(format!("port {EVERYDAY_PORT} is the everyday Atrium: this window only runs against a test server"));
+            return Err(format!("port {EVERYDAY_PORT} is the everyday Snowkite: this window only runs against a test server"));
         }
         Ok(link)
     }
@@ -185,7 +185,7 @@ mod socket {
             Ok(stream)
         }
 
-        /// The link of ATRIUM_PAIR, unless the server says no to it: how both programs start.
+        /// The link of SNOWKITE_PAIR, unless the server says no to it: how both programs start.
         pub fn pair() -> Result<Self, String> {
             Self::from_env()?.checked()
         }
@@ -394,14 +394,14 @@ mod tests {
     #[test]
     fn a_missing_link_is_refused() {
         for link in [None, Some(""), Some("  ")] {
-            assert_eq!(refused(link), "no pair link: set ATRIUM_PAIR to the link the server prints");
+            assert_eq!(refused(link), "no pair link: set SNOWKITE_PAIR to the link the server prints");
         }
     }
 
     #[test]
     fn the_everyday_port_is_refused() {
         for link in ["http://127.0.0.1:4848/pair?secret=abc", "http://localhost:4848/pair?secret=abc", "http://127.0.0.1:04848/pair?secret=abc"] {
-            assert_eq!(refused(Some(link)), "port 4848 is the everyday Atrium: this window only runs against a test server");
+            assert_eq!(refused(Some(link)), "port 4848 is the everyday Snowkite: this window only runs against a test server");
         }
     }
 

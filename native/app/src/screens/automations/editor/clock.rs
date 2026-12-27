@@ -4,15 +4,15 @@
 //! The core says the next start for a time zone that only its own library reads: here a zone is what the system adds to
 //! the universal time at an instant.
 
-use atrium_core::help::format::{Locale, capitalized};
-use atrium_core::protocol::{TimeFormat, TriggerInput, TriggerKind};
-use atrium_core::rules::cron::{Cron, parse_cron};
-use atrium_core::state::list::labels::locale;
-use atrium_core::state::teams::triggers::{Schedule, day_groups, monthly_of, schedule_of};
-use atrium_core::words::t;
 use rune::time::LocalTime;
+use snowkite_core::help::format::{Locale, capitalized};
+use snowkite_core::protocol::{TimeFormat, TriggerInput, TriggerKind};
+use snowkite_core::rules::cron::{Cron, parse_cron};
+use snowkite_core::state::list::labels::locale;
+use snowkite_core::state::teams::triggers::{Schedule, day_groups, monthly_of, schedule_of};
+use snowkite_core::words::t;
 
-use crate::Atrium;
+use crate::Snowkite;
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -97,7 +97,7 @@ pub struct Clock {
 }
 
 impl Clock {
-    pub fn at(app: &Atrium, now: i64) -> Self {
+    pub fn at(app: &Snowkite, now: i64) -> Self {
         let locale = locale();
         let half_days = match app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()) {
             Some(TimeFormat::H12) => true,

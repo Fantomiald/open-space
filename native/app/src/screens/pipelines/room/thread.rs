@@ -2,22 +2,22 @@
 
 use std::cell::RefCell;
 
-use atrium_core::protocol::{PostKind, TeamPost, TeamRun};
-use atrium_core::rules::mentions::Names;
-use atrium_core::state::store::drafts::run_draft;
-use atrium_core::state::teams::graph::LEAD;
-use atrium_core::state::teams::runs::{addressed_parts, post_outcome};
-use atrium_core::state::thread::feed::page_copy;
-use atrium_core::state::thread::results::ResultVersion;
-use atrium_core::state::thread::search::{Found, Search};
-use atrium_core::state::workspace::left_off::Place;
-use atrium_core::words::t;
 use rune::{
     Align, Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, LiveRegion, LoopSpec, ScrollAnchor, ScrollSpec, Span, TextEdit, TextHighlight, TextSelection, TextStyle, Tx, col, el,
     rich, row, text,
 };
 use rune_kit::headless::{self, TextField};
 use rune_kit::{Kit, MarkdownStyle, scroll_bar};
+use snowkite_core::protocol::{PostKind, TeamPost, TeamRun};
+use snowkite_core::rules::mentions::Names;
+use snowkite_core::state::store::drafts::run_draft;
+use snowkite_core::state::teams::graph::LEAD;
+use snowkite_core::state::teams::runs::{addressed_parts, post_outcome};
+use snowkite_core::state::thread::feed::page_copy;
+use snowkite_core::state::thread::results::ResultVersion;
+use snowkite_core::state::thread::search::{Found, Search};
+use snowkite_core::state::workspace::left_off::Place;
+use snowkite_core::words::t;
 
 use super::people::{Line, Person, event_text, is_mine, names, speaks, types};
 use super::{Shown, View, clock, find_run, lead_of, open_person, script};
@@ -28,7 +28,7 @@ use crate::screens::conversation::{result, thread as conversation};
 use crate::screens::shared::marks::session_face;
 use crate::screens::shared::media::{self, Mark, Prose, texts};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// What a line not built yet counts for in the scroll bar, until it is.
 const GUESS: f32 = 60.0;
@@ -72,22 +72,22 @@ pub(super) fn list(run: &str) -> String {
 }
 
 /// What the user is called.
-fn my_name(app: &Atrium) -> String {
+fn my_name(app: &Snowkite) -> String {
     app.state.store.crew().iter().find(|one| one.own).map(|one| one.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| t().session.feed.you.to_owned())
 }
 
 /// The names an "@" can call in a room: those who read it, and the user.
-fn called(app: &Atrium, people: &[Person]) -> Vec<String> {
+fn called(app: &Snowkite, people: &[Person]) -> Vec<String> {
     people.iter().filter(|person| person.script.is_none()).map(|person| person.name.clone()).chain([my_name(app)]).collect()
 }
 
 /// A post as it is copied, quoted and drawn: none for what only happened.
-fn message_of(app: &Atrium, post: &TeamPost, people: &[Person]) -> Option<Message> {
+fn message_of(app: &Snowkite, post: &TeamPost, people: &[Person]) -> Option<Message> {
     Message::of_post(post, |id| people.iter().find(|person| person.id == id).map_or_else(|| id.to_owned(), |person| person.name.clone()), &my_name(app))
 }
 
 /// What a message says to each, each part with the key of its element: nothing where a card says it.
-fn parts(app: &Atrium, run: &str, post: &TeamPost, message: &Message, people: &[Person]) -> Vec<(String, String)> {
+fn parts(app: &Snowkite, run: &str, post: &TeamPost, message: &Message, people: &[Person]) -> Vec<(String, String)> {
     if post.result.is_some() || post.generated.is_some() || post.text.as_ref().is_none_or(String::is_empty) {
         return vec![];
     }
@@ -109,7 +109,7 @@ fn prose_key(run: &str, post: &TeamPost) -> String {
 }
 
 /// The texts a line shows, in the order they are read: what is searched, and marked by its place among them.
-fn shown(app: &Atrium, run: &TeamRun, people: &[Person], line: &Line) -> Vec<String> {
+fn shown(app: &Snowkite, run: &TeamRun, people: &[Person], line: &Line) -> Vec<String> {
     let words = &t().teams;
     let Some(post) = run.feed.as_ref().and_then(|posts| posts.get(line.post())) else { return vec![] };
     let named = |ids: &[String]| ids.iter().map(|id| names(people, std::slice::from_ref(id))).collect::<Vec<_>>();
@@ -134,7 +134,7 @@ fn shown(app: &Atrium, run: &TeamRun, people: &[Person], line: &Line) -> Vec<Str
 }
 
 /// Reads the conversation again for the search that is open, if one is.
-pub(super) fn reread(app: &mut Atrium, id: &str) {
+pub(super) fn reread(app: &mut Snowkite, id: &str) {
     let Some(run) = find_run(app, id) else { return };
     let Some(view) = app.room.views.get(id).filter(|view| view.find.is_some()) else { return };
     let fresh: Vec<_> = view.lines.iter().map(|line| shown(app, run, &view.people, line)).collect();
@@ -146,7 +146,7 @@ pub(super) fn reread(app: &mut Atrium, id: &str) {
 }
 
 /// Opens the bar on these words, or goes back to it with its words selected.
-pub(super) fn open_find(app: &mut Atrium, id: &str, seed: &str, tx: &mut Tx) {
+pub(super) fn open_find(app: &mut Snowkite, id: &str, seed: &str, tx: &mut Tx) {
     let Some(view) = app.room.views.get_mut(id) else { return };
     if view.find.is_none() {
         view.find = Some(Find { edit: TextEdit::new(seed.to_owned()), search: Search::default(), shown: vec![] });
@@ -159,26 +159,26 @@ pub(super) fn open_find(app: &mut Atrium, id: &str, seed: &str, tx: &mut Tx) {
     tx.focus_when_shown(format!("search-{id}"), false);
 }
 
-fn seek(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn seek(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     if let Some(find) = find_of(app, id) {
         find.search.seek(&find.edit.text, &find.shown);
     }
     reveal(app, id, tx);
 }
 
-fn step(app: &mut Atrium, id: &str, forward: bool, tx: &mut Tx) {
+fn step(app: &mut Snowkite, id: &str, forward: bool, tx: &mut Tx) {
     if let Some(find) = find_of(app, id) {
         find.search.step(forward);
     }
     reveal(app, id, tx);
 }
 
-fn find_of<'a>(app: &'a mut Atrium, id: &str) -> Option<&'a mut Find> {
+fn find_of<'a>(app: &'a mut Snowkite, id: &str) -> Option<&'a mut Find> {
     app.room.views.get_mut(id)?.find.as_mut()
 }
 
 /// Brings the match in view to the middle. Nothing is folded while the search is open.
-fn reveal(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn reveal(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(at) = app.room.views.get(id).and_then(|view| view.find.as_ref()?.search.current()).map(|found| found.row) else { return };
     let post = app.room.views.get(id).and_then(|view| view.lines.get(at)).map(Line::post);
     let Some(post) = post.and_then(|post| find_run(app, id)?.feed.as_ref()?.get(post)).map(|post| post.id) else { return };
@@ -188,7 +188,7 @@ fn reveal(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Enter and Shift+Enter in the field go to the next match and the previous one, Escape closes the bar.
-fn find_key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn find_key(app: &mut Snowkite, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     // during a composition, Enter and Escape are its own
     if find_of(app, id).is_none_or(|find| find.edit.preedit().is_some()) {
         return false;
@@ -214,9 +214,9 @@ fn find_bar(id: &str, find: &Find, theme: &Theme) -> El {
         .key(format!("search-{id}"))
         .label(words.label)
         .placeholder(words.label, c.text_faint)
-        .on_edit(move |app: &mut Atrium| app.room.edit(&edited, |view| view.find.as_mut().map(|find| &mut find.edit)))
-        .on_change(move |app: &mut Atrium, tx| seek(app, &changed, tx))
-        .on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| find_key(app, &keys, event, tx))
+        .on_edit(move |app: &mut Snowkite| app.room.edit(&edited, |view| view.find.as_mut().map(|find| &mut find.edit)))
+        .on_change(move |app: &mut Snowkite, tx| seek(app, &changed, tx))
+        .on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| find_key(app, &keys, event, tx))
         .build()
         .color(c.text)
         .no_focus_ring();
@@ -240,7 +240,7 @@ fn find_bar(id: &str, find: &Find, theme: &Theme) -> El {
                 .help(words.previous_title)
                 .small()
                 .disabled(few)
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| step(app, &previous, false, tx))
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| step(app, &previous, false, tx))
                 .build(theme),
         )
         .child(
@@ -248,20 +248,20 @@ fn find_bar(id: &str, find: &Find, theme: &Theme) -> El {
                 .help(words.next_title)
                 .small()
                 .disabled(few)
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| step(app, &next, true, tx))
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| step(app, &next, true, tx))
                 .build(theme),
         )
         .child(
             icon_button(format!("search-close-{id}"), words.close, icons::close())
                 .help(words.close_title)
                 .small()
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| super::close_find(app, &closed, tx))
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| super::close_find(app, &closed, tx))
                 .build(theme),
         )
 }
 
 /// Those at work now, told under the last line.
-fn at_work<'a>(app: &Atrium, view: &'a View) -> Vec<&'a Person> {
+fn at_work<'a>(app: &Snowkite, view: &'a View) -> Vec<&'a Person> {
     view.people.iter().filter(|person| person.own(app.state.sessions()).is_some_and(types)).collect()
 }
 
@@ -270,17 +270,17 @@ fn sent_last(posts: &[TeamPost]) -> Option<u64> {
     posts.last().filter(|post| is_mine(post)).map(|post| post.id)
 }
 
-fn posts<'a>(app: &'a Atrium, id: &str) -> &'a [TeamPost] {
+fn posts<'a>(app: &'a Snowkite, id: &str) -> &'a [TeamPost] {
     find_run(app, id).and_then(|run| run.feed.as_deref()).unwrap_or_default()
 }
 
-fn reading<'a>(app: &'a mut Atrium, id: &str) -> Option<&'a mut Reading> {
+fn reading<'a>(app: &'a mut Snowkite, id: &str) -> Option<&'a mut Reading> {
     app.room.views.get_mut(id)?.read.as_mut()
 }
 
 /// The conversation of a room that shows is up to date: what was said since the user went away is counted, and a message
 /// of their own brings it back down, unless a match is being looked at.
-pub(super) fn follow(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn follow(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let last = posts(app, id).last().map_or(0, |post| post.id);
     if reading(app, id).is_none() {
         // in tabs, a conversation shown again goes back where it was left
@@ -310,7 +310,7 @@ pub(super) fn follow(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// The conversation leaves the screen: in tabs, it is remembered at its top message.
-pub(super) fn leave(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn leave(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let sent_seen = sent_last(posts(app, id));
     let Some(read) = app.room.views.get_mut(id).and_then(|view| view.read.take()) else { return };
     // not found again yet: the place it was going back to
@@ -321,7 +321,7 @@ pub(super) fn leave(app: &mut Atrium, id: &str, tx: &mut Tx) {
     let away_from = Some(read.unread.first().map_or(read.last, |first| first - 1));
     let place = Place { stuck: !read.away, sent_seen, away_from, ..Place::default() };
     let run = id.to_owned();
-    tx.read_anchors(format!("{}/rows", list(id)), 1, move |app: &mut Atrium, anchors, tx| {
+    tx.read_anchors(format!("{}/rows", list(id)), 1, move |app: &mut Snowkite, anchors, tx| {
         let top = anchors.first().and_then(|anchor| Some((anchor.key.strip_prefix("post-")?.to_owned(), anchor.local_offset)));
         if find_run(app, &run).is_some() {
             let (entry, offset) = top.unzip();
@@ -334,7 +334,7 @@ pub(super) fn leave(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Goes to the place looked for, once the list is laid out.
-fn find_place(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn find_place(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(place) = reading(app, id).and_then(|read| read.returning.take()) else { return };
     let all = posts(app, id);
     let mine = sent_last(all);
@@ -354,7 +354,7 @@ fn find_place(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
-fn to_bottom(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn to_bottom(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     if let Some(read) = reading(app, id) {
         read.unread.clear();
     }
@@ -362,7 +362,7 @@ fn to_bottom(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Who said the passage selected, as in the conversation of a session.
-fn said_by(app: &Atrium, id: &str, selection: &TextSelection) -> Option<String> {
+fn said_by(app: &Snowkite, id: &str, selection: &TextSelection) -> Option<String> {
     let people = &app.room.views.get(id)?.people;
     conversation::one_author(selection, |text| {
         let post = text.path().split('/').find_map(|part| part.strip_prefix("post-")?.parse::<u64>().ok())?;
@@ -375,7 +375,7 @@ fn source<'a>(draft: &'a str, name: &'a str) -> Source<'a> {
     Source { field: draft, name, session: None, named: true }
 }
 
-pub(super) fn thread(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn thread(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let (id, view) = (&shown.run.id, shown.view);
     let theme = &app.look.theme;
     let count = view.lines.len() + usize::from(!at_work(app, view).is_empty());
@@ -393,7 +393,7 @@ pub(super) fn thread(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let (across, heard, kept) = (sources.clone(), sources.clone(), sources);
     // what a row draws is told of the window by its own copy
     let (_, _) = (cx.window_focused(), cx.is_reduced_motion());
-    let window = RefCell::new(cx.retype::<Atrium>());
+    let window = RefCell::new(cx.retype::<Snowkite>());
     let rows = col()
         .key("rows")
         .w_full()
@@ -403,7 +403,7 @@ pub(super) fn thread(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         .pb(14.0)
         .selection_group(true)
         .selection_copy(move |selection| conversation::copied_across(selection, &across))
-        .on_selection_change(move |app: &mut Atrium, change, tx| {
+        .on_selection_change(move |app: &mut Snowkite, change, tx| {
             let (draft, name) = (run_draft(&selecting), find_run(app, &selecting).map(|run| run.team_name.clone()).unwrap_or_default());
             conversation::heard(app, source(&draft, &name), &list(&selecting), |app, selection| said_by(app, &selecting, selection), change, &heard, tx);
         })
@@ -411,14 +411,14 @@ pub(super) fn thread(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         .virtual_rows(
             count,
             GUESS,
-            move |app: &Atrium, at| {
+            move |app: &Snowkite, at| {
                 let post = app.room.views.get(&keyed).and_then(|view| view.lines.get(at)).map(Line::post);
                 match post.and_then(|post| find_run(app, &keyed)?.feed.as_ref()?.get(post)) {
                     Some(post) => format!("post-{}", post.id).into(),
                     None => "typing".into(),
                 }
             },
-            move |app: &Atrium, at| {
+            move |app: &Snowkite, at| {
                 // the links copied from a message are read in what was written
                 if let Some(post) = app.room.views.get(&drawn).and_then(|view| posts(app, &drawn).get(view.lines.get(at)?.post()))
                     && let Some(text) = post.text.as_ref().filter(|text| text.contains("](") || text.contains("://"))
@@ -439,8 +439,8 @@ pub(super) fn thread(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         .scroll(ScrollSpec::stick_bottom())
         .focusable(true)
         .focus_ring(2.0, -2.0, theme.colors.focus)
-        .on_key(move |app: &mut Atrium, event, tx| conversation::scroll_key(app, &keys, event, tx))
-        .on_at_bottom_if(move |app: &mut Atrium, at| {
+        .on_key(move |app: &mut Snowkite, event, tx| conversation::scroll_key(app, &keys, event, tx))
+        .on_at_bottom_if(move |app: &mut Snowkite, at| {
             // on its way back where it was left
             let Some(read) = reading(app, &bottom).filter(|read| read.returning.is_none()) else { return false };
             let changed = read.away == at;
@@ -450,11 +450,11 @@ pub(super) fn thread(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
             }
             conversation::noted(app, &here, changed)
         })
-        .on_scroll_tail_gap_if(BELOW, move |app: &mut Atrium, far| {
+        .on_scroll_tail_gap_if(BELOW, move |app: &mut Snowkite, far| {
             let changed = reading(app, &below).is_some_and(|read| std::mem::replace(&mut read.below, far) != far);
             conversation::noted(app, &there, changed)
         })
-        .on_layout_tx(move |app: &mut Atrium, rect, tx| {
+        .on_layout_tx(move |app: &mut Snowkite, rect, tx| {
             if let Some(read) = reading(app, &sized) {
                 read.height = rect[3];
                 if read.height > 0.0 && read.returning.is_some() {
@@ -500,7 +500,7 @@ impl Marks<'_> {
     }
 }
 
-fn line(app: &Atrium, id: &str, at: usize, cx: &mut Cx<Atrium>) -> El {
+fn line(app: &Snowkite, id: &str, at: usize, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let (Some(run), Some(view)) = (find_run(app, id), app.room.views.get(id)) else { return el() };
     let Some(line) = view.lines.get(at) else { return typing(app, id, view, theme) };
@@ -534,7 +534,7 @@ fn event_color(post: &TeamPost, theme: &Theme) -> Color {
     }
 }
 
-fn event(app: &Atrium, id: &str, view: &View, post: &TeamPost, marks: &Marks) -> El {
+fn event(app: &Snowkite, id: &str, view: &View, post: &TeamPost, marks: &Marks) -> El {
     let theme = &app.look.theme;
     let ink = event_color(post, theme);
     let said = event_text(post, &view.people);
@@ -565,9 +565,9 @@ fn event(app: &Atrium, id: &str, view: &View, post: &TeamPost, marks: &Marks) ->
 }
 
 /// Folds or unfolds a part of what a post says.
-fn fold(run: &str, post: u64, part: usize) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+fn fold(run: &str, post: u64, part: usize) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     let run = run.to_owned();
-    move |app: &mut Atrium, _: &mut Tx| {
+    move |app: &mut Snowkite, _: &mut Tx| {
         if let Some(view) = app.room.views.get_mut(&run)
             && !view.unfolded.remove(&(post, part))
         {
@@ -582,7 +582,7 @@ pub(super) fn face(key: &str, person: &Person, size: MarkSize, theme: &Theme) ->
 }
 
 /// A step named in a line: it opens what the step has.
-fn chip(app: &Atrium, id: &str, view: &View, post: &TeamPost, step: &str, name: El) -> El {
+fn chip(app: &Snowkite, id: &str, view: &View, post: &TeamPost, step: &str, name: El) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let key = format!("chip-{}-{step}", post.id);
@@ -600,12 +600,12 @@ fn chip(app: &Atrium, id: &str, view: &View, post: &TeamPost, step: &str, name: 
     }
 }
 
-fn chips(app: &Atrium, id: &str, view: &View, post: &TeamPost, steps: &[String], marks: &Marks) -> Vec<El> {
+fn chips(app: &Snowkite, id: &str, view: &View, post: &TeamPost, steps: &[String], marks: &Marks) -> Vec<El> {
     let name = |at: usize, step: &String| marks.on(at + 1, text(names(&view.people, std::slice::from_ref(step))), &app.look.theme);
     steps.iter().enumerate().map(|(at, step)| chip(app, id, view, post, step, name(at, step))).collect()
 }
 
-fn unlock(app: &Atrium, id: &str, view: &View, post: &TeamPost, marks: &Marks) -> El {
+fn unlock(app: &Snowkite, id: &str, view: &View, post: &TeamPost, marks: &Marks) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let line = row().w_full().flex_wrap().items_center().gap(6.0).px(12.0).py(8.0).radius(sizes::RADIUS_MD).border(1.0, c.panel_line);
@@ -619,7 +619,7 @@ fn unlock(app: &Atrium, id: &str, view: &View, post: &TeamPost, marks: &Marks) -
 }
 
 /// A step that ended, or gave a KO, and those that take over.
-fn relay(app: &Atrium, id: &str, view: &View, post: &TeamPost, takers: &[String], done: bool, marks: &Marks) -> El {
+fn relay(app: &Snowkite, id: &str, view: &View, post: &TeamPost, takers: &[String], done: bool, marks: &Marks) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams;
@@ -635,7 +635,7 @@ fn relay(app: &Atrium, id: &str, view: &View, post: &TeamPost, takers: &[String]
     between(line.child(digits(text(format!("· {}", clock(app, post.at))).font(sizes::SMALL)).color(ink.alpha(0.8))), theme)
 }
 
-fn message(app: &Atrium, run: &TeamRun, view: &View, post: &TeamPost, follows: bool, marks: &Marks, cx: &mut Cx<Atrium>) -> El {
+fn message(app: &Snowkite, run: &TeamRun, view: &View, post: &TeamPost, follows: bool, marks: &Marks, cx: &mut Cx<Snowkite>) -> El {
     let Some(said) = message_of(app, post, &view.people) else { return el() };
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -721,7 +721,7 @@ fn message(app: &Atrium, run: &TeamRun, view: &View, post: &TeamPost, follows: b
 }
 
 /// What goes with a message: what the user gave, a page, a card of what was done, pictures made, files.
-fn sent(app: &Atrium, run: &TeamRun, view: &View, post: &TeamPost, person: Option<&Person>, cx: &mut Cx<Atrium>) -> Vec<El> {
+fn sent(app: &Snowkite, run: &TeamRun, view: &View, post: &TeamPost, person: Option<&Person>, cx: &mut Cx<Snowkite>) -> Vec<El> {
     // what is posted in a room is kept on this computer, whoever sent it
     let here = "";
     let key = format!("file-{}-{}", run.id, post.id);
@@ -765,7 +765,7 @@ fn more(words: &str, theme: &Theme) -> El {
 }
 
 /// A part of a message, folded when it is long: not while a search looks in it, nor once the keyboard is in it.
-fn long(app: &Atrium, id: &str, view: &View, (post, at): (u64, usize), words: &str, body: El) -> El {
+fn long(app: &Snowkite, id: &str, view: &View, (post, at): (u64, usize), words: &str, body: El) -> El {
     let theme = &app.look.theme;
     let whole = col().key(format!("part-{post}-{at}")).w_full().min_w(0.0);
     let searching = view.find.is_some();
@@ -777,7 +777,7 @@ fn long(app: &Atrium, id: &str, view: &View, (post, at): (u64, usize), words: &s
     let button = row().key(format!("fold-{post}-{at}")).w_fit().radius(sizes::RADIUS_XS).hover_group().cursor(Cursor::Pointer).focus_ring(2.0, 2.0, theme.colors.focus);
     let button = headless::Button::new(button.child(more(said, theme))).label(said).on_press(fold(id, post, at)).build().expanded(open);
     let run = id.to_owned();
-    let body = col().w_full().child(body).on_focus_within_change(move |app: &mut Atrium, within, tx: &mut Tx| {
+    let body = col().w_full().child(body).on_focus_within_change(move |app: &mut Snowkite, within, tx: &mut Tx| {
         if within
             && tx.focus_visible()
             && let Some(view) = app.room.views.get_mut(&run)
@@ -790,7 +790,7 @@ fn long(app: &Atrium, id: &str, view: &View, (post, at): (u64, usize), words: &s
 }
 
 /// Who is at work, and three dots that beat.
-fn typing(app: &Atrium, id: &str, view: &View, theme: &Theme) -> El {
+fn typing(app: &Snowkite, id: &str, view: &View, theme: &Theme) -> El {
     let c = &theme.colors;
     let people = at_work(app, view);
     let names: Vec<String> = people.iter().map(|person| person.name.clone()).collect();

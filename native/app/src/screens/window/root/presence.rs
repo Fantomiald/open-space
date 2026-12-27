@@ -5,12 +5,12 @@
 use std::cell::Cell;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::ClientMessage;
-use atrium_core::state::store::Connection;
-use atrium_core::state::store::scope::is_device;
 use rune::{Cx, Tx};
+use snowkite_core::protocol::ClientMessage;
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::store::scope::is_device;
 
-use crate::{Atrium, MAIN};
+use crate::{MAIN, Snowkite};
 
 /// What the user does is told at most every so often.
 pub(super) const INPUT_EVERY: f64 = 30_000.0;
@@ -57,7 +57,7 @@ impl Presence {
 }
 
 /// While the main window is drawn: the keyboard of the system left it or came to it.
-pub(super) fn look(app: &Atrium, cx: &Cx<Atrium>) {
+pub(super) fn look(app: &Snowkite, cx: &Cx<Snowkite>) {
     let front = cx.window_focused();
     if app.root.presence.drawn_in_front.replace(front) != front
         && let Some(wake) = &app.waker
@@ -68,7 +68,7 @@ pub(super) fn look(app: &Atrium, cx: &Cx<Atrium>) {
 }
 
 /// Once a frame of any window; what time it is.
-pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) -> f64 {
+pub(super) fn follow(app: &mut Snowkite, tx: &mut Tx) -> f64 {
     let main = tx.window_key().is_none_or(|key| key == MAIN);
     let visible = tx.window_visible();
     let device = is_device(app.state.store.scope());
@@ -117,6 +117,6 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) -> f64 {
 }
 
 /// What time it is, in milliseconds.
-pub(super) fn now_of(app: &Atrium) -> f64 {
+pub(super) fn now_of(app: &Snowkite) -> f64 {
     app.root.presence.now()
 }

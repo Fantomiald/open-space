@@ -5,13 +5,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
-use atrium_core::state::desk::PanelView;
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::words::{self, t};
 
 use super::*;
 use crate::theme::{Theme, sizes};
@@ -21,18 +21,18 @@ thread_local! {
 }
 
 /// The session "a" as its window shows it, without what the other parts draw.
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let rows = (0..app.state.items("a").len()).map(|at| action(app, "a", at)).collect::<Vec<_>>();
     let above = col().w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec::default()).child(col().w_full().gap(12.0).children(rows));
     col().w_full().h_full().child(tasks(app, "a", cx)).child(above).child(aside(app, "a", cx)).child(pending(app, "a", cx))
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
     up: Arc<AtomicBool>,
 }
@@ -68,12 +68,12 @@ impl Desk {
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
         let size = SIZE.get();
-        let mut spec = AppSpec::<Atrium>::without_init("Blocks", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Blocks", size, view);
         spec.fonts = sizes::FONTS;
         spec.families = sizes::FAMILIES;
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
-        let rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let rt = spec.with_state(Snowkite::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         let mut desk = Self { rt, sent, up };
         desk.rt.window_focus(true);
         let preferences = with(json!({ "language": "en", "permissionMode": "auto", "detailedActions": true }), preferences);
@@ -204,7 +204,7 @@ fn an_open_output_stays_open_while_the_conversation_goes_on() {
 
 #[test]
 fn each_call_says_how_it_stands() {
-    atrium_core::words::follow(Some("en"));
+    snowkite_core::words::follow(Some("en"));
     let words = &t().session.feed.action;
     assert!(Desk::log(&[act("one", "Bash", "sleep 9")]).says(words.running));
     for (end, said) in [

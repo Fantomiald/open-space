@@ -1,10 +1,10 @@
 //! Opening a pull request, once GitHub is connected.
 
-use atrium_core::protocol::{ClientMessage, Forge, ForgeStatus, GitAction, GitRepo, Preferences, Session, SuggestFor};
-use atrium_core::rules::js;
-use atrium_core::state::git::places::Tone;
-use atrium_core::words::t;
 use rune::{Cx, El, TextStyle, Tx, col, row, text};
+use snowkite_core::protocol::{ClientMessage, Forge, ForgeStatus, GitAction, GitRepo, Preferences, Session, SuggestFor};
+use snowkite_core::rules::js;
+use snowkite_core::state::git::places::Tone;
+use snowkite_core::words::t;
 
 use super::{end, field, find, is_busy, is_set, sent, set, start, written};
 use crate::kit::shown::{copy_button, copyable};
@@ -13,7 +13,7 @@ use crate::screens::git::panel::act;
 use crate::screens::git::panel::parts::{MainAction, foot, notice, quiet, toast_failure};
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const TITLE: usize = 256;
 
@@ -23,12 +23,12 @@ fn drafts(root: &str) -> [String; 2] {
 }
 
 /// Whether it will be opened as a draft: as chosen for this one, else as the settings say.
-fn as_draft(app: &Atrium, root: &str) -> bool {
+fn as_draft(app: &Snowkite, root: &str) -> bool {
     let first = app.state.store.preferences().and_then(|preferences| preferences.git_draft).unwrap_or(false);
     is_set(app, &format!("create {root} draft"), first)
 }
 
-fn repo_at<'a>(app: &'a Atrium, id: &str, root: &str) -> Option<&'a GitRepo> {
+fn repo_at<'a>(app: &'a Snowkite, id: &str, root: &str) -> Option<&'a GitRepo> {
     app.state.git.state(id)?.repos.iter().find(|repo| repo.root == root)
 }
 
@@ -41,14 +41,14 @@ fn first_title(session: &Session, repo: &GitRepo) -> String {
 }
 
 /// Its title and its text, as they would leave.
-fn words_of(app: &Atrium, id: &str, root: &str) -> Option<[String; 2]> {
+fn words_of(app: &Snowkite, id: &str, root: &str) -> Option<[String; 2]> {
     let first = first_title(find(app, id)?, repo_at(app, id, root)?);
     let [title, body] = drafts(root);
     Some([written(app, &title, &first), written(app, &body, "")])
 }
 
 /// Has its words written. Those typed meanwhile are not written over.
-fn write(app: &mut Atrium, id: &str, root: &str, tx: &mut Tx) {
+fn write(app: &mut Snowkite, id: &str, root: &str, tx: &mut Tx) {
     let Some(before) = words_of(app, id, root) else { return };
     if !start(app, id, root, "write") {
         return;
@@ -69,7 +69,7 @@ fn write(app: &mut Atrium, id: &str, root: &str, tx: &mut Tx) {
     });
 }
 
-fn open(app: &mut Atrium, id: &str, root: &str, tx: &mut Tx) {
+fn open(app: &mut Snowkite, id: &str, root: &str, tx: &mut Tx) {
     let Some([title, body]) = words_of(app, id, root) else { return };
     if js::trim(&title).is_empty() || !start(app, id, root, "open") {
         return;
@@ -92,14 +92,14 @@ fn open(app: &mut Atrium, id: &str, root: &str, tx: &mut Tx) {
 }
 
 /// GitHub is off, its command is missing, or nobody is signed in.
-fn connect(app: &Atrium, on: bool, status: Option<&ForgeStatus>) -> El {
+fn connect(app: &Snowkite, on: bool, status: Option<&ForgeStatus>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.connect;
     let checked = status.is_some();
     let found = status.is_some_and(|status| status.version.is_some());
     let step = |said: &str, command: &str| {
-        let copy = copy_button("pr-copy", command, &app.pull_request.copied, |app: &mut Atrium| &mut app.pull_request.copied);
+        let copy = copy_button("pr-copy", command, &app.pull_request.copied, |app: &mut Snowkite| &mut app.pull_request.copied);
         col().w_full().gap(sizes::SPACE_1).child(text(said.to_owned()).font(sizes::BODY).color(c.text_secondary).wrap().w_full()).child(copyable(command, false, copy, theme))
     };
     let step = if checked && !found {
@@ -108,7 +108,7 @@ fn connect(app: &Atrium, on: bool, status: Option<&ForgeStatus>) -> El {
         (on && checked).then(|| step(words.sign_in, "gh auth login"))
     };
     let button = if !on && (found || !checked) {
-        Button::new("pr-connect", words.on).tone(Kind::Primary).on_press(|app: &mut Atrium, tx: &mut Tx| {
+        Button::new("pr-connect", words.on).tone(Kind::Primary).on_press(|app: &mut Snowkite, tx: &mut Tx| {
             let mut forges = app.state.store.preferences().and_then(|all| all.forges.clone()).unwrap_or_default();
             forges.insert("github".to_owned(), true);
             let preferences = Box::new(Preferences { forges: Some(forges), ..Preferences::default() });
@@ -116,7 +116,7 @@ fn connect(app: &Atrium, on: bool, status: Option<&ForgeStatus>) -> El {
         })
     } else {
         let button = Button::new("pr-recheck", if checked { words.recheck } else { words.checking }).disabled(!checked);
-        button.icon(if checked { icons::refresh() } else { icons::starting() }).on_press(|app: &mut Atrium, tx: &mut Tx| {
+        button.icon(if checked { icons::refresh() } else { icons::starting() }).on_press(|app: &mut Snowkite, tx: &mut Tx| {
             app.act(tx, |desk| desk.send(&ClientMessage::Forges));
         })
     };
@@ -126,7 +126,7 @@ fn connect(app: &Atrium, on: bool, status: Option<&ForgeStatus>) -> El {
 }
 
 /// The step "pull request" of the repository at `root`, whose branch has none yet: its title, its text, open it.
-pub fn create(app: &Atrium, id: &str, root: &str, _: &mut Cx<Atrium>) -> El {
+pub fn create(app: &Snowkite, id: &str, root: &str, _: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.create;
@@ -149,11 +149,11 @@ pub fn create(app: &Atrium, id: &str, root: &str, _: &mut Cx<Atrium>) -> El {
     let (opening, writing) = (is_busy(app, id, root, "open"), is_busy(app, id, root, "write"));
     let (whose, of) = (id.to_owned(), root.to_owned());
     let writes = icon_button("pr-write", words.write, icons::sparkles()).busy(writing).disabled(opening);
-    let writes = writes.on_press(move |app: &mut Atrium, tx: &mut Tx| write(app, &whose, &of, tx)).build(theme);
+    let writes = writes.on_press(move |app: &mut Snowkite, tx: &mut Tx| write(app, &whose, &of, tx)).build(theme);
     let name = field(app, "pr-title", words.name, &of_title, &first, TITLE).placeholder(words.name).tall().build(theme);
     let body = field(app, "pr-body", words.body, &of_body, "", usize::MAX).placeholder(words.body_placeholder).rows(4, 12).build(theme);
     let draft = format!("create {root} draft");
-    let as_draft = switch("pr-draft", words.draft, as_draft(app, root)).on_change(move |app: &mut Atrium, on, _: &mut Tx| set(app, &draft, on));
+    let as_draft = switch("pr-draft", words.draft, as_draft(app, root)).on_change(move |app: &mut Snowkite, on, _: &mut Tx| set(app, &draft, on));
     let as_draft = row()
         .w_full()
         .min_h(sizes::HEIGHT_LARGE)
@@ -166,7 +166,7 @@ pub fn create(app: &Atrium, id: &str, root: &str, _: &mut Cx<Atrium>) -> El {
         let refused = app.pull_request.failures.get(&(id.to_owned(), root.to_owned()));
         let refused = refused.map(|outcome| notice(Tone::Bad, words.refused, None, Some(outcome.why.clone().unwrap_or_default()), vec![], theme));
         let (whose, of) = (id.to_owned(), root.to_owned());
-        let go = MainAction::new(words.go, move |app: &mut Atrium, tx: &mut Tx| open(app, &whose, &of, tx)).busy(opening).disabled(js::trim(&title).is_empty() || writing);
+        let go = MainAction::new(words.go, move |app: &mut Snowkite, tx: &mut Tx| open(app, &whose, &of, tx)).busy(opening).disabled(js::trim(&title).is_empty() || writing);
         foot(app, refused.into_iter().chain([go.build(app)]));
     }
     let name = row().w_full().gap(sizes::SPACE_1).items_center().child(col().grow(1.0).min_w(0.0).child(name)).child(writes);

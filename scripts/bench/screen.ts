@@ -1,4 +1,4 @@
-// The bench of the screen: a throwaway Atrium with made up data, a headless Chrome in front of it, and figures for what a
+// The bench of the screen: a throwaway Snowkite with made up data, a headless Chrome in front of it, and figures for what a
 // user feels (typing, Settings, a rename, memory) and for what the server takes meanwhile. macOS and Linux.
 //   node scripts/bench/screen.ts [--project <folder>] [--minutes 1] [--json out.json]
 // --project measures another checkout (its dependencies installed, its page built first) with this same bench. Nothing of yours is

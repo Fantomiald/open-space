@@ -1,4 +1,4 @@
-//! The HTTP side of atrium-dictation, given what hears. It listens on 127.0.0.1 behind an address nobody else knows,
+//! The HTTP side of snowkite-dictation, given what hears. It listens on 127.0.0.1 behind an address nobody else knows,
 //! only takes raw speech (audio/l16) posted there, and says where it is in one line of JSON on stdout. The server
 //! holds its stdin open for as long as it wants to be heard, and the end of it is the end of the program.
 
@@ -60,7 +60,7 @@ where
         tokio::spawn(async move {
             let service = service_fn(move |request| answer(request, path.clone(), hear.clone()));
             if let Err(error) = http1::Builder::new().serve_connection(TokioIo::new(stream), service).await {
-                eprintln!("atrium-dictation: {error}");
+                eprintln!("snowkite-dictation: {error}");
             }
         });
     }

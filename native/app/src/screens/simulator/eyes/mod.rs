@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use atrium_core::protocol::{ClientMessage, SimulatorAction};
-use atrium_core::rules::simulator::session_of_simulator;
-use atrium_core::state::Change;
-use atrium_core::state::simulator;
 use rune::{Cx, El, Tx, row};
+use snowkite_core::protocol::{ClientMessage, SimulatorAction};
+use snowkite_core::rules::simulator::session_of_simulator;
+use snowkite_core::state::Change;
+use snowkite_core::state::simulator;
 
 use crate::screens::menus::Item;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 mod elements;
 mod film;
@@ -22,14 +22,14 @@ mod handed_tests;
 pub(super) mod tests;
 
 /// Attaches a file to a message box.
-pub type Attach = fn(&mut Atrium, &str, PathBuf, &mut Tx);
+pub type Attach = fn(&mut Snowkite, &str, PathBuf, &mut Tx);
 
 /// The message box what is seen here goes to, and how: a file attached to it, words written in it without being sent.
 #[derive(Clone, Copy)]
 pub struct Draft<'a> {
     pub id: &'a str,
     pub attach: Attach,
-    pub fill: fn(&mut Atrium, &str, &str, &mut Tx),
+    pub fill: fn(&mut Snowkite, &str, &str, &mut Tx),
 }
 
 /// What is open under the screens of a session's devices, one at a time.
@@ -64,13 +64,13 @@ impl SimulatorEyes {
     }
 }
 
-fn act(app: &mut Atrium, id: &str, action: SimulatorAction, tx: &mut Tx) {
+fn act(app: &mut Snowkite, id: &str, action: SimulatorAction, tx: &mut Tx) {
     let message = ClientMessage::Simulator { session_id: id.to_owned(), action, all: false };
     app.act(tx, |desk| desk.send(&message));
 }
 
 impl Place for SimulatorEyes {
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, _: &mut Tx) {
         // read by the poll of the window that shows them, on its own clock
         if let Change::Simulator(simulator::Change::Elements(id)) = change
             && let Some(reading) = app.simulator_eyes.readings.get_mut(id)
@@ -79,51 +79,51 @@ impl Place for SimulatorEyes {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         elements::poll(app, tx) | film::poll(app, tx) | film::take_attached(app, tx)
     }
 }
 
 /// The elements numbered over the picture of the device, which this fills; none while they are not shown. `size`: of the
 /// picture, in points, and `round` its corners.
-pub fn marks(app: &Atrium, id: &str, size: (f32, f32), round: f32) -> Option<El> {
+pub fn marks(app: &Snowkite, id: &str, size: (f32, f32), round: f32) -> Option<El> {
     elements::marks(app, id, size, round)
 }
 
 /// The same in a list, under the picture, with the button that asks the session to name those without a name when there
 /// is a message box; none while they are not shown.
-pub fn list(app: &Atrium, id: &str, draft: Option<Draft>, _: &mut Cx<Atrium>) -> Option<El> {
+pub fn list(app: &Snowkite, id: &str, draft: Option<Draft>, _: &mut Cx<Snowkite>) -> Option<El> {
     (app.simulator_eyes.sheets.get(session_of_simulator(id)) == Some(&Sheet::Elements)).then(|| elements::list(app, id, draft))
 }
 
 /// The panel of `session` leaves the screen: its list of elements is not open when it comes back. What is written of a
 /// notification stays.
-pub fn leave(app: &mut Atrium, session: &str) {
+pub fn leave(app: &mut Snowkite, session: &str) {
     app.simulator_eyes.sheets.retain(|of, sheet| of != session || *sheet == Sheet::Notification);
 }
 
 /// The button of the device's bar that shows its elements.
-pub fn buttons(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
+pub fn buttons(app: &Snowkite, id: &str, _: &mut Cx<Snowkite>) -> El {
     row().child(elements::button(app, id))
 }
 
 /// Over the picture of a device being filmed: for how long, and its end; none otherwise. `width`: of the place it is in.
-pub fn filming(app: &Atrium, id: &str, width: f32, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn filming(app: &Snowkite, id: &str, width: f32, cx: &mut Cx<Snowkite>) -> Option<El> {
     film::filming(app, id, width, cx)
 }
 
 /// The last film, under the picture: play it, attach it when there is a message box, save it, throw it away; none
 /// without any.
-pub fn film(app: &Atrium, id: &str, draft: Option<Draft>, _: &mut Cx<Atrium>) -> Option<El> {
+pub fn film(app: &Snowkite, id: &str, draft: Option<Draft>, _: &mut Cx<Snowkite>) -> Option<El> {
     film::card(app, id, draft)
 }
 
 /// The row of the device's menu that films its screen; none while it is filmed.
-pub fn film_item(app: &Atrium, id: &str) -> Option<Item> {
+pub fn film_item(app: &Snowkite, id: &str) -> Option<Item> {
     film::item(app, id)
 }
 
 /// The film being played, in the place of the picture; none while none is.
-pub fn player(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> Option<El> {
+pub fn player(app: &Snowkite, id: &str, _: &mut Cx<Snowkite>) -> Option<El> {
     film::player(app, id)
 }

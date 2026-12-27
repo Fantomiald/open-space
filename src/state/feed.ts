@@ -222,7 +222,7 @@ const showsResult = (item: FeedItem & { kind: 'tool' }) => /^mcp__.+__show_resul
 
 export interface PublishedPage { url: string; title: string; copy: string | null }
 
-/** Where Open Space serves its own copy of a published page, with its pictures and files when it has them (servePage in server/src/web/http/). */
+/** Where Snowkite serves its own copy of a published page, with its pictures and files when it has them (servePage in server/src/web/http/). */
 export function pageCopy(item: { bundle: string | null; stored: string | null }, sessionId = ''): string | null {
   // a machine's page is the single copy it stored: this computer has none of its files under /pages/
   if (item.bundle && !machineOf(sessionId)) return `/pages/${item.bundle.split('.')[0]}/`;

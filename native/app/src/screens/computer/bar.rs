@@ -1,18 +1,18 @@
 //! At the top of the window, whatever session is open, while one has the mouse, is paused or asks, unless its Mac apps show
 //! already: Stop is always a click away, and only once. `src/command/ComputerBar.tsx`.
 
-use atrium_core::state::desk::{PanelView, View};
-use atrium_core::state::workspace::computer::{ToComputer, go_to_computer};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, LiveRegion, Tx, el, row, text};
 use rune_kit::headless;
+use snowkite_core::state::desk::{PanelView, View};
+use snowkite_core::state::workspace::computer::{ToComputer, go_to_computer};
+use snowkite_core::words::t;
 
 use super::{IconSize, NARROW, app_icon, bar_of, name_of, phase, phase_name, session_of, state_of, stop};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::ring;
 use crate::theme::sizes;
 
-struct Desk<'a>(&'a mut Atrium, &'a mut Tx);
+struct Desk<'a>(&'a mut Snowkite, &'a mut Tx);
 
 impl ToComputer for Desk<'_> {
     fn close_settings(&mut self) {
@@ -35,7 +35,7 @@ impl ToComputer for Desk<'_> {
     }
 }
 
-pub(super) fn bar(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn bar(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let id = bar_of(app)?;
     let (session, state) = (session_of(app, id)?, state_of(app, id)?);
     let (theme, words) = (&app.look.theme, &t().computer);
@@ -66,7 +66,7 @@ pub(super) fn bar(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let said = headless::Button::new(ring(said, theme))
         .label(format!("{used_name}, {word}, {name}"))
         .description((words.open_tab)(name))
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| go_to_computer(&to, &mut Desk(app, tx)))
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| go_to_computer(&to, &mut Desk(app, tx)))
         .build();
     // over a dialog too, which keeps the keyboard and stays open. Stop alone: a message at the top still shows over the rest
     let stop = row().raise().modal_exempt(true).radius(sizes::RADIUS_MD).fill(c.work).child(stop("computer-bar-stop", id, narrow, theme).preserve_focus_on_press(true));

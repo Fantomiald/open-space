@@ -3,17 +3,17 @@
 
 use std::collections::HashSet;
 
-use atrium_core::protocol::{BackgroundTask, ClientMessage};
-use atrium_core::state::list::labels::background_label;
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{BackgroundTask, ClientMessage};
+use snowkite_core::state::list::labels::background_label;
+use snowkite_core::words::t;
 
 use super::session;
 use crate::kit::over::{Popover, over};
 use crate::kit::{Button, digits};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const WIDTH: f32 = 512.0;
 
@@ -25,12 +25,12 @@ pub(super) struct Open {
     pub stopping: HashSet<String>,
 }
 
-fn running<'a>(app: &'a Atrium, id: &str) -> Option<&'a [BackgroundTask]> {
+fn running<'a>(app: &'a Snowkite, id: &str) -> Option<&'a [BackgroundTask]> {
     session(app, id)?.background.as_deref().filter(|tasks| !tasks.is_empty())
 }
 
 /// The list closes with the last of its tasks, or with the window of its session.
-pub(super) fn follow(app: &mut Atrium) {
+pub(super) fn follow(app: &mut Snowkite) {
     if let Some(open) = &app.blocks.tasks
         && (running(app, &open.session).is_none() || !app.state.desk.held().contains(&open.session))
     {
@@ -38,11 +38,11 @@ pub(super) fn follow(app: &mut Atrium) {
     }
 }
 
-fn close(app: &mut Atrium, _: &mut Tx) {
+fn close(app: &mut Snowkite, _: &mut Tx) {
     app.blocks.tasks = None;
 }
 
-fn stop(app: &mut Atrium, id: &str, task: &str, tx: &mut Tx) {
+fn stop(app: &mut Snowkite, id: &str, task: &str, tx: &mut Tx) {
     let message = ClientMessage::StopTask { session_id: id.to_owned(), task_id: task.to_owned() };
     if app.act(tx, |desk| desk.send(&message))
         && let Some(open) = &mut app.blocks.tasks
@@ -52,12 +52,12 @@ fn stop(app: &mut Atrium, id: &str, task: &str, tx: &mut Tx) {
 }
 
 /// The button and, over the window, the list: the first is drawn with the session, the second by the overlay.
-fn popover(app: &Atrium, id: &str, button: El, open: Option<&Open>, layer: &mut Vec<El>) -> El {
+fn popover(app: &Snowkite, id: &str, button: El, open: Option<&Open>, layer: &mut Vec<El>) -> El {
     let content = || open.zip(running(app, id)).map_or_else(el, |(open, tasks)| list(app, id, tasks, open));
     Popover::new(&format!("tasks-{id}"), t().session.background.list_label, button, open.is_some()).on_close(close).content(content).build(&app.look.theme, layer)
 }
 
-pub(super) fn view(app: &Atrium, id: &str) -> Option<El> {
+pub(super) fn view(app: &Snowkite, id: &str) -> Option<El> {
     let tasks = running(app, id)?;
     let open = app.blocks.tasks.as_ref().filter(|open| open.session == id);
     let c = &app.look.theme.colors;
@@ -78,7 +78,7 @@ pub(super) fn view(app: &Atrium, id: &str) -> Option<El> {
         .child(icons::sized(icons::terminal(), sizes::ICON_SM).color(c.text_muted))
         .child(digits(text(tasks.len().to_string()).font(sizes::LABEL).color(if shown { c.text } else { c.text_secondary }).group_color(c.text)).a11y_hidden());
     let session = id.to_owned();
-    let press = move |app: &mut Atrium, tx: &mut Tx| {
+    let press = move |app: &mut Snowkite, tx: &mut Tx| {
         let open = app.blocks.tasks.take().is_some_and(|open| open.session == session);
         if !open {
             app.blocks.tasks = Some(Open { window: tx.window_key().map(str::to_owned), session: session.clone(), stopping: HashSet::new() });
@@ -88,14 +88,14 @@ pub(super) fn view(app: &Atrium, id: &str) -> Option<El> {
     Some(popover(app, id, button, open, &mut vec![]))
 }
 
-pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let open = app.blocks.tasks.as_ref().filter(|open| open.window.as_deref() == cx.window_key())?;
     let mut layer = vec![];
     popover(app, &open.session, el(), Some(open), &mut layer);
     Some(over(el(), layer).absolute(0.0, 0.0).w_full().h_full())
 }
 
-fn list(app: &Atrium, id: &str, tasks: &[BackgroundTask], open: &Open) -> El {
+fn list(app: &Snowkite, id: &str, tasks: &[BackgroundTask], open: &Open) -> El {
     let words = &t().session.background;
     let theme = &app.look.theme;
     let mono = sizes::SMALL.mono();
@@ -107,7 +107,7 @@ fn list(app: &Atrium, id: &str, tasks: &[BackgroundTask], open: &Open) -> El {
             .small()
             .disabled(open.stopping.contains(&task.id))
             .help((words.stop_title)(&task.description))
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| stop(app, &session, &asked, tx));
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| stop(app, &session, &asked, tx));
         row()
             .key(format!("tasks-{id}-{}", task.id))
             .role("listitem")

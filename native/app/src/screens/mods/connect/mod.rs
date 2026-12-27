@@ -9,20 +9,20 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use atrium_core::protocol::{ClientMessage, ConnectionDo, Mod, ModEnvValue, ModService, Preferences, ToolConnection, ToolStatus};
-use atrium_core::rules::js;
-use atrium_core::rules::mods::{GH_AC102, tool_of_mod};
-use atrium_core::state::Change;
-use atrium_core::state::store::Connection;
-use atrium_core::words::t;
 use rune::{Cx, El, TextEdit, Tx, el};
+use snowkite_core::protocol::{ClientMessage, ConnectionDo, Mod, ModEnvValue, ModService, Preferences, ToolConnection, ToolStatus};
+use snowkite_core::rules::js;
+use snowkite_core::rules::mods::{GH_AC102, tool_of_mod};
+use snowkite_core::state::Change;
+use snowkite_core::state::store::Connection;
+use snowkite_core::words::t;
 
 use crate::icons::tools::tool_mark;
 use crate::kit::{Button, Copied};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
-use crate::{Atrium, MAIN, Place, icons};
+use crate::{MAIN, Place, Snowkite, icons};
 
 pub use self::ways::choice;
 
@@ -96,21 +96,21 @@ pub struct ModConnect {
 }
 
 /// Opens the dialog in the window the mod is in.
-pub fn open(app: &mut Atrium, id: &str, window: Option<&str>, tx: &mut Tx) {
+pub fn open(app: &mut Snowkite, id: &str, window: Option<&str>, tx: &mut Tx) {
     app.mod_connect.window = window.filter(|key| *key != MAIN).map(str::to_owned);
     app.act(tx, |desk| desk.open_mod_connect(Some(id)));
 }
 
-fn close(app: &mut Atrium, tx: &mut Tx) {
+fn close(app: &mut Snowkite, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_mod_connect(None));
 }
 
-fn listed<'a>(app: &'a Atrium, id: &str) -> Option<&'a Mod> {
+fn listed<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Mod> {
     app.state.mods().iter().find(|each| each.id == id)
 }
 
 /// The mod of the dialog.
-fn connecting(app: &Atrium) -> Option<(&Mod, &ModService)> {
+fn connecting(app: &Snowkite) -> Option<(&Mod, &ModService)> {
     let of = listed(app, app.state.desk.ui().mod_connecting.as_deref()?)?;
     Some((of, of.connection.as_ref()?))
 }
@@ -120,12 +120,12 @@ fn place_of(id: &str) -> String {
 }
 
 /// The tool a mod waits for an account of, in place of its page.
-pub fn lacks(app: &Atrium, of: &Mod) -> Option<&'static str> {
+pub fn lacks(app: &Snowkite, of: &Mod) -> Option<&'static str> {
     let tool = of.connection.as_ref().and_then(tool_of_mod)?;
     (!of.draft && !of.connected && can(&app.state.store, "connectMod", None)).then_some(tool)
 }
 
-fn connections<'a>(app: &'a Atrium, tool: &str) -> &'a [ToolConnection] {
+fn connections<'a>(app: &'a Snowkite, tool: &str) -> &'a [ToolConnection] {
     app.state.tools.state().and_then(|state| state.connected.iter().find(|each| each.name == tool)).map_or(&[], |tool| &tool.connections)
 }
 
@@ -141,18 +141,18 @@ fn label(connections: &[ToolConnection], at: usize) -> Option<String> {
 }
 
 /// The account of the Tools page a mod works with, when it has a name or is one of several.
-pub fn account_name(app: &Atrium, of: &Mod) -> Option<String> {
+pub fn account_name(app: &Snowkite, of: &Mod) -> Option<String> {
     let connections = connections(app, of.connection.as_ref().and_then(tool_of_mod)?);
     label(connections, connections.iter().position(|each| Some(&each.id) == of.uses.as_ref())?)
 }
 
 /// The logo of the tool, in the place of an icon.
-fn mark(app: &Atrium, tool: &str, size: f32) -> El {
+fn mark(app: &Snowkite, tool: &str, size: f32) -> El {
     tool_mark(if tool == GH_AC102 { "github" } else { tool }, size, false, app.look.theme.colors.text)
 }
 
 /// The account a mod uses and the menu to change it, in the head of its window; none for a mod that uses none.
-pub fn account(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn account(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
     let of = listed(app, id).filter(|of| !of.draft && of.uses.is_some() && can(&app.state.store, "connectMod", None))?;
     let service = of.connection.as_ref()?;
     let all = connections(app, tool_of_mod(service)?);
@@ -167,7 +167,7 @@ pub fn account(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> Option<El> {
 }
 
 /// The accounts a mod may use, another one, and one more copy of the mod for it.
-fn accounts(app: &Atrium, id: &str, window: Option<&str>) -> MenuItems {
+fn accounts(app: &Snowkite, id: &str, window: Option<&str>) -> MenuItems {
     let words = &t().mods.connect;
     let mut menu = MenuItems::new(words.accounts);
     let Some(of) = listed(app, id) else { return menu };
@@ -175,7 +175,7 @@ fn accounts(app: &Atrium, id: &str, window: Option<&str>) -> MenuItems {
     let all = connections(app, tool);
     let dialog = |id: &str| {
         let (id, window) = (id.to_owned(), window.map(str::to_owned));
-        move |app: &mut Atrium, tx: &mut Tx| open(app, &id, window.as_deref(), tx)
+        move |app: &mut Snowkite, tx: &mut Tx| open(app, &id, window.as_deref(), tx)
     };
     for (at, each) in all.iter().enumerate() {
         let used = Some(&each.id) == of.uses.as_ref();
@@ -186,7 +186,7 @@ fn accounts(app: &Atrium, id: &str, window: Option<&str>) -> MenuItems {
         menu = menu.item(match each.status {
             _ if used => item.on_select(|_, _| {}),
             ToolStatus::SignedOut => item.on_select(dialog(id)),
-            _ => item.on_select(move |app: &mut Atrium, tx| {
+            _ => item.on_select(move |app: &mut Snowkite, tx| {
                 app.act(tx, |desk| desk.give_connection(&own, &given));
             }),
         });
@@ -195,14 +195,14 @@ fn accounts(app: &Atrium, id: &str, window: Option<&str>) -> MenuItems {
     if of.catalog.is_some() && all.len() > 1 {
         let id = id.to_owned();
         let beside = Item::new(words.beside).key("mod-account-beside").icon(icons::columns());
-        menu = menu.item(beside.on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.install_beside(&id))));
+        menu = menu.item(beside.on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.install_beside(&id))));
     }
     menu
 }
 
 // ---- what is done
 
-fn pick<'a>(app: &'a mut Atrium, place: &str, id: &str) -> &'a mut Pick {
+fn pick<'a>(app: &'a mut Snowkite, place: &str, id: &str) -> &'a mut Pick {
     let pick = app.mod_connect.picks.entry(place.to_owned()).or_default();
     if pick.of != id {
         *pick = Pick { of: id.to_owned(), ..Pick::default() };
@@ -210,44 +210,44 @@ fn pick<'a>(app: &'a mut Atrium, place: &str, id: &str) -> &'a mut Pick {
     pick
 }
 
-fn tell(app: &mut Atrium, message: &ClientMessage, tx: &mut Tx) -> bool {
+fn tell(app: &mut Snowkite, message: &ClientMessage, tx: &mut Tx) -> bool {
     app.act(tx, |desk| desk.send(message))
 }
 
 /// Gives the mod this connection. Not sent, the reason is said and what was chosen stays.
-fn give(app: &mut Atrium, place: &str, id: &str, connection: &str, tx: &mut Tx) {
+fn give(app: &mut Snowkite, place: &str, id: &str, connection: &str, tx: &mut Tx) {
     if app.act(tx, |desk| desk.give_connection(id, connection)) {
         done(app, place, tx);
     }
 }
 
-fn done(app: &mut Atrium, place: &str, tx: &mut Tx) {
+fn done(app: &mut Snowkite, place: &str, tx: &mut Tx) {
     app.mod_connect.picks.remove(place);
     if place == DIALOG {
         close(app, tx);
     }
 }
 
-fn sign_in(app: &mut Atrium, place: &str, id: &str, connection: &str, tx: &mut Tx) {
+fn sign_in(app: &mut Snowkite, place: &str, id: &str, connection: &str, tx: &mut Tx) {
     if tell(app, &ClientMessage::Connection { id: connection.to_owned(), r#do: ConnectionDo::Login }, tx) {
         pick(app, place, id).wait_for(Some(connection.to_owned()), None);
     }
 }
 
-fn cancel(app: &mut Atrium, place: &str, id: &str, connection: &str, tx: &mut Tx) {
+fn cancel(app: &mut Snowkite, place: &str, id: &str, connection: &str, tx: &mut Tx) {
     pick(app, place, id).wait_for(None, None);
     tell(app, &ClientMessage::Connection { id: connection.to_owned(), r#do: ConnectionDo::Cancel }, tx);
 }
 
 /// Another account: the server opens the browser on the service's own page.
-fn add(app: &mut Atrium, place: &str, id: &str, tool: &str, tx: &mut Tx) {
+fn add(app: &mut Snowkite, place: &str, id: &str, tool: &str, tx: &mut Tx) {
     let before = connections(app, tool).iter().map(|each| each.id.clone()).collect();
     if tell(app, &ClientMessage::AddTool { tool: tool.to_owned(), account: None }, tx) {
         pick(app, place, id).wait_for(None, Some(before));
     }
 }
 
-fn allow_github(app: &mut Atrium, place: &str, id: &str, tx: &mut Tx) {
+fn allow_github(app: &mut Snowkite, place: &str, id: &str, tx: &mut Tx) {
     let mut forges = app.state.store.preferences().and_then(|preferences| preferences.forges.clone()).unwrap_or_default();
     if forges.insert("github".to_owned(), true) != Some(true) {
         tell(app, &ClientMessage::Preferences { preferences: Box::new(Preferences { forges: Some(forges), ..Preferences::default() }) }, tx);
@@ -263,7 +263,7 @@ fn given(of: &Mod, pick: Option<&Pick>) -> Option<Vec<ModEnvValue>> {
     complete.then(|| all.into_iter().filter(|(_, value)| !value.is_empty()).map(|(name, value)| ModEnvValue { name: name.clone(), value: value.into() }).collect())
 }
 
-fn submit(app: &mut Atrium, place: &str, id: &str, tx: &mut Tx) {
+fn submit(app: &mut Snowkite, place: &str, id: &str, tx: &mut Tx) {
     let Some(env) = listed(app, id).and_then(|of| given(of, app.mod_connect.picks.get(place))) else { return };
     if app.act(tx, |desk| desk.connect_mod(id, env)) {
         done(app, place, tx);
@@ -275,7 +275,7 @@ fn field_key(place: &str, name: &str) -> String {
 }
 
 /// Its keys are typed, or no longer.
-fn key_in(app: &mut Atrium, place: &str, id: &str, on: bool, tx: &mut Tx) {
+fn key_in(app: &mut Snowkite, place: &str, id: &str, on: bool, tx: &mut Tx) {
     // what was typed is not kept: it is a key
     *pick(app, place, id) = Pick { of: id.to_owned(), keyed: on, ..Pick::default() };
     let first = listed(app, id).and_then(|of| of.env.first()).map(|need| field_key(place, &need.name));
@@ -286,14 +286,14 @@ fn key_in(app: &mut Atrium, place: &str, id: &str, on: bool, tx: &mut Tx) {
 // ---- what follows the server
 
 /// Where an account is being chosen: the place, the mod, the tool.
-fn choosing(app: &Atrium) -> Vec<(String, String, &'static str)> {
+fn choosing(app: &Snowkite) -> Vec<(String, String, &'static str)> {
     let dialog = connecting(app).and_then(|(of, service)| Some((DIALOG.to_owned(), of.id.clone(), tool_of_mod(service)?)));
     let open = app.state.desk.ui().open_mods.iter().filter_map(|id| Some((place_of(id), id.clone(), lacks(app, listed(app, id)?)?)));
     dialog.into_iter().chain(open).collect()
 }
 
 /// Asks for the accounts once where they are to be chosen, and for their names where one is shown.
-fn ask(app: &mut Atrium, choosing: &[(String, String, &'static str)], tx: &mut Tx) {
+fn ask(app: &mut Snowkite, choosing: &[(String, String, &'static str)], tx: &mut Tx) {
     let there = app.state.store.connection() == Connection::Live && can(&app.state.store, "tools", None);
     let places: BTreeSet<String> = choosing.iter().filter(|(.., tool)| there && *tool != GH_AC102).map(|(place, ..)| place.clone()).collect();
     let fresh = !places.is_subset(&app.mod_connect.asked);
@@ -309,7 +309,7 @@ fn ask(app: &mut Atrium, choosing: &[(String, String, &'static str)], tx: &mut T
 }
 
 impl Place for ModConnect {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let (of, service) = connecting(app)?;
         let out = &app.state.desk.ui().out;
         // a window closed since shows nothing: the main one does
@@ -317,7 +317,7 @@ impl Place for ModConnect {
         (cx.window_key().unwrap_or(MAIN) == window).then(|| ways::dialog(app, of, service, cx))
     }
 
-    fn changed(app: &mut Atrium, _: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, _: &Change, tx: &mut Tx) {
         let choosing = choosing(app);
         // the keys typed go with the dialog, or the window, they were typed in
         let dialog = connecting(app).map(|(of, _)| of.id.clone());
@@ -346,7 +346,7 @@ impl Place for ModConnect {
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, _: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, _: &mut Tx) -> bool {
         app.mod_connect.copied.values_mut().fold(false, |changed, copied| copied.poll(now) | changed)
     }
 }

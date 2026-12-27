@@ -14,7 +14,7 @@ const run = promisify(execFile);
 const here = import.meta.dirname;
 
 test('check without Docker says so and ends well', async (t) => {
-  const empty = mkdtempSync(path.join(os.tmpdir(), 'atrium-lab-test-'));
+  const empty = mkdtempSync(path.join(os.tmpdir(), 'snowkite-lab-test-'));
   t.after(() => rmSync(empty, { recursive: true, force: true }));
   const { stdout } = await run(process.execPath, [path.join(here, 'run.ts'), 'check'], { env: { ...process.env, PATH: empty }, timeout: 20_000 });
   assert.match(stdout, /Docker/);
@@ -41,27 +41,27 @@ test('a machine that tells its sessions anew is asked for what came meanwhile', 
 });
 
 test('a run whose lab another one took over removes nothing of it', { skip: process.platform === 'win32' }, async (t) => {
-  const temporary = mkdtempSync(path.join(os.tmpdir(), 'atrium-lab-test-'));
+  const temporary = mkdtempSync(path.join(os.tmpdir(), 'snowkite-lab-test-'));
   t.after(() => rmSync(temporary, { recursive: true, force: true }));
   const calls = path.join(temporary, 'calls');
   // a docker that writes down what it is asked and, while it builds, lets another run have the folder
   writeFileSync(path.join(temporary, 'docker'), `#!/bin/sh
 echo "$1" >> '${calls}'
 if [ "$1" = build ]; then
-  for lab in '${temporary}'/atrium-lab-*; do rm -r "$lab"; mkdir "$lab"; echo another > "$lab/owner"; done
+  for lab in '${temporary}'/snowkite-lab-*; do rm -r "$lab"; mkdir "$lab"; echo another > "$lab/owner"; done
 fi
 `, { mode: 0o755 });
   const env = { ...process.env, TMPDIR: temporary, PATH: [temporary, '/usr/bin', '/bin'].join(path.delimiter) };
   await assert.rejects(run(process.execPath, [path.join(here, 'run.ts'), 'check'], { env, timeout: 30_000 }), /taken down/);
   const asked = readFileSync(calls, 'utf8').trim().split('\n');
   assert.deepEqual(asked.slice(asked.indexOf('build') + 1), []);
-  const lab = readdirSync(temporary).find((name) => name.startsWith('atrium-lab-'))!;
+  const lab = readdirSync(temporary).find((name) => name.startsWith('snowkite-lab-'))!;
   assert.equal(readFileSync(path.join(temporary, lab, 'owner'), 'utf8').trim(), 'another');
 });
 
 /** A temporary folder of its own, with a docker that does what `script` says. */
 function withDocker(t: TestContext, script: string) {
-  const temporary = mkdtempSync(path.join(os.tmpdir(), 'atrium-lab-test-'));
+  const temporary = mkdtempSync(path.join(os.tmpdir(), 'snowkite-lab-test-'));
   t.after(() => rmSync(temporary, { recursive: true, force: true }));
   writeFileSync(path.join(temporary, 'docker'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   const env = { ...process.env, TMPDIR: temporary, PATH: [temporary, '/usr/bin', '/bin'].join(path.delimiter) };
@@ -69,7 +69,7 @@ function withDocker(t: TestContext, script: string) {
     temporary,
     env,
     lab: (command: string) => run(process.execPath, [path.join(here, 'run.ts'), command], { env, timeout: 30_000 }),
-    labs: () => readdirSync(temporary).filter((name) => name.startsWith('atrium-lab-')),
+    labs: () => readdirSync(temporary).filter((name) => name.startsWith('snowkite-lab-')),
   };
 }
 
@@ -77,7 +77,7 @@ test('down when Docker stopped answering still takes down what is on this comput
   // a first run fails at the build, to learn the name of the folder
   const bench = withDocker(t, 'if [ "$1" = build ]; then ls "$TMPDIR" > "$TMPDIR/named"; exit 1; fi');
   await assert.rejects(bench.lab('up'));
-  const name = readFileSync(path.join(bench.temporary, 'named'), 'utf8').split('\n').find((line) => line.startsWith('atrium-lab-'))!;
+  const name = readFileSync(path.join(bench.temporary, 'named'), 'utf8').split('\n').find((line) => line.startsWith('snowkite-lab-'))!;
   mkdirSync(path.join(bench.temporary, name));
   writeFileSync(path.join(bench.temporary, 'docker'), '#!/bin/sh\nexit 1\n');
   const { stdout } = await bench.lab('down');

@@ -1,17 +1,17 @@
 //! What dictation shows: the microphone, the capsule that takes its place, and the note above the field.
 
-use atrium_core::help::platform::shortcut;
-use atrium_core::rules::dictation::{DictationModel, DictationProblem};
-use atrium_core::rules::js;
-use atrium_core::rules::shortcuts::ShortcutAction;
-use atrium_core::state::thread::dictation::elapsed_label;
-use atrium_core::words::t;
 use rune::{Color, Cursor, El, LoopSpec, Recorder, Shadow, TextStyle, Tx, canvas_with_live, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::platform::shortcut;
+use snowkite_core::rules::dictation::{DictationModel, DictationProblem};
+use snowkite_core::rules::js;
+use snowkite_core::rules::shortcuts::ShortcutAction;
+use snowkite_core::state::thread::dictation::elapsed_label;
+use snowkite_core::words::t;
 
 use super::send::Ask;
 use super::{Ending, Field, Note, One, Step, back, install, laid, left, pressed, pressing, recover, retry, start, stop};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::icons;
 use crate::keys::keys_of;
 use crate::kit::{Button, Tone, digits, icon_button, ring};
@@ -52,7 +52,7 @@ fn wave(one: &One, ink: Color) -> El {
 }
 
 /// The microphone. While it is held it stays under the capsule, out of sight: it is what hears it let go.
-fn microphone(app: &Atrium, field: &Field, under: bool) -> El {
+fn microphone(app: &Snowkite, field: &Field, under: bool) -> El {
     let theme = &app.look.theme;
     let (c, words) = (&theme.colors, &t().composer.composer);
     let (down, press) = (field.clone(), field.clone());
@@ -60,9 +60,9 @@ fn microphone(app: &Atrium, field: &Field, under: bool) -> El {
     let face = row().size(sizes::HEIGHT, sizes::HEIGHT).items_center().justify_center().radius(sizes::RADIUS_MD).hover_group().hover_fill(c.tint_2).cursor(Cursor::Pointer);
     // the field keeps the keyboard, and its caret
     let face = ring(face.child(icon), theme).key(format!("dictate-{}", field.id)).preserve_focus_on_press(true);
-    let face = face.on_pressing_change(move |app: &mut Atrium, on, tx: &mut Tx| pressing(app, &down, on, tx));
+    let face = face.on_pressing_change(move |app: &mut Snowkite, on, tx: &mut Tx| pressing(app, &down, on, tx));
     let face = if under { face.absolute(0.0, 0.0).opacity(0.0).a11y_hidden() } else { face.help((words.dictate_hint)(&keys_of(app, ShortcutAction::Dictate)).replace("  ", " ")) };
-    headless::Button::new(face).label(words.dictate).on_press(move |app: &mut Atrium, tx: &mut Tx| pressed(app, &press, tx)).build()
+    headless::Button::new(face).label(words.dictate).on_press(move |app: &mut Snowkite, tx: &mut Tx| pressed(app, &press, tx)).build()
 }
 
 /// A button of the capsule, which leaves the keyboard to the field.
@@ -70,7 +70,7 @@ fn ends(id: &str, key: &str, face: El, (says, keys): (&'static str, &str), on: b
     let of = id.to_owned();
     let face = if on { face.cursor(Cursor::Pointer) } else { face.opacity(0.4) };
     let face = ring(face.help(format!("{says} {keys}")).hover_group(), theme).key(format!("dictate-{key}-{id}")).preserve_focus_on_press(true);
-    headless::Button::new(face).label(says).disabled(!on).on_press(move |app: &mut Atrium, tx: &mut Tx| stop(app, &of, ending, tx)).build()
+    headless::Button::new(face).label(says).disabled(!on).on_press(move |app: &mut Snowkite, tx: &mut Tx| stop(app, &of, ending, tx)).build()
 }
 
 fn capsule(id: &str, one: &One, theme: &Theme) -> El {
@@ -121,7 +121,7 @@ fn capsule(id: &str, one: &One, theme: &Theme) -> El {
     body.radius(sizes::RADIUS_MD).fill(c.tint_1).box_shadow(hairline(edge)).role("group").label(name).child(first).children(state).child(track).children(last)
 }
 
-pub(super) fn control(app: &Atrium, field: &Field) -> El {
+pub(super) fn control(app: &Snowkite, field: &Field) -> El {
     // a system Rune cannot record on has no button, as a browser without a microphone
     if !Recorder::supported() {
         return el();
@@ -157,7 +157,7 @@ fn model(id: &str, one: &One, model: &DictationModel, theme: &Theme) -> Line {
     match model {
         DictationModel::Ready => {
             let field = one.field.clone();
-            let act = Button::new(format!("dictate-now-{id}"), words.dictate).icon(icons::mic()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            let act = Button::new(format!("dictate-now-{id}"), words.dictate).icon(icons::mic()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 if let Some(field) = &field {
                     start(app, field, tx);
                 }
@@ -165,7 +165,7 @@ fn model(id: &str, one: &One, model: &DictationModel, theme: &Theme) -> Line {
             Line { icon: icons::check(), ink: c.reply, title: words.model_ready, detail: String::new(), role: "status", act: Some(act), share: None }
         }
         DictationModel::Installing { total, can_install, received } => {
-            let act = Button::new(format!("dictate-install-stop-{id}"), words.model_cancel).on_press(|app: &mut Atrium, tx: &mut Tx| install(app, Ask::Cancel, tx));
+            let act = Button::new(format!("dictate-install-stop-{id}"), words.model_cancel).on_press(|app: &mut Snowkite, tx: &mut Tx| install(app, Ask::Cancel, tx));
             let share = if *total == 0 { 0.0 } else { *received as f64 / *total as f64 };
             Line {
                 icon: icons::download(),
@@ -194,14 +194,14 @@ fn model(id: &str, one: &One, model: &DictationModel, theme: &Theme) -> Line {
                 title: if failed { words.model_failed } else { words.model_missing },
                 detail,
                 role: if failed { "alert" } else { "status" },
-                act: can_install.then(|| act.on_press(|app: &mut Atrium, tx: &mut Tx| install(app, Ask::Install, tx))),
+                act: can_install.then(|| act.on_press(|app: &mut Snowkite, tx: &mut Tx| install(app, Ask::Install, tx))),
                 share: None,
             }
         }
     }
 }
 
-fn line(app: &Atrium, id: &str, one: &One, note: Note) -> Option<Line> {
+fn line(app: &Snowkite, id: &str, one: &One, note: Note) -> Option<Line> {
     let (c, words) = (&app.look.theme.colors, &t().composer.composer);
     let of = id.to_owned();
     let (icon, ink, title, detail, act) = match note {
@@ -211,11 +211,11 @@ fn line(app: &Atrium, id: &str, one: &One, note: Note) -> Option<Line> {
         Note::Empty => (icons::mic(), c.permission, words.dictation_empty, words.dictation_empty_help, None),
         Note::Failed => {
             let again = Button::new(format!("dictate-retry-{id}"), words.dictation_retry).icon(icons::reset()).help(words.dictation_kept);
-            (icons::failed(), c.error, words.dictation_failed, "", Some(again.on_press(move |app: &mut Atrium, tx: &mut Tx| retry(app, &of, tx))))
+            (icons::failed(), c.error, words.dictation_failed, "", Some(again.on_press(move |app: &mut Snowkite, tx: &mut Tx| retry(app, &of, tx))))
         }
         Note::Cancelled => {
             let back = Button::new(format!("dictate-recover-{id}"), words.dictation_recover).icon(icons::reset());
-            (icons::mic_off(), c.text_muted, words.dictation_cancelled, "", Some(back.on_press(move |app: &mut Atrium, tx: &mut Tx| recover(app, &of, tx))))
+            (icons::mic_off(), c.text_muted, words.dictation_cancelled, "", Some(back.on_press(move |app: &mut Snowkite, tx: &mut Tx| recover(app, &of, tx))))
         }
     };
     Some(Line { icon, ink, title, detail: detail.to_owned(), role: "alert", act, share: None })
@@ -223,16 +223,16 @@ fn line(app: &Atrium, id: &str, one: &One, note: Note) -> Option<Line> {
 
 /// The place of what is said of a field, `under` it or above. It is there as long as its field, also once a folded box has put its tools
 /// away: it tells when the field leaves the screen, and when it is back.
-pub(super) fn note(app: &Atrium, field: &Field, under: bool) -> El {
+pub(super) fn note(app: &Snowkite, field: &Field, under: bool) -> El {
     let (id, gone, shown) = (&field.id, field.id.clone(), field.clone());
     let place = col().key(format!("dictation-of-{id}")).w_full();
-    let place = place.on_unmount(move |app: &mut Atrium, tx: &mut Tx| left(app, &gone, tx)).on_mount(move |app: &mut Atrium, tx: &mut Tx| back(app, &shown, tx));
+    let place = place.on_unmount(move |app: &mut Snowkite, tx: &mut Tx| left(app, &gone, tx)).on_mount(move |app: &mut Snowkite, tx: &mut Tx| back(app, &shown, tx));
     let of = id.clone();
-    let place = place.on_layout_tx(move |app: &mut Atrium, [_, _, width, _]: [f32; 4], tx: &mut Tx| laid(app, &of, width > 0.0, tx));
+    let place = place.on_layout_tx(move |app: &mut Snowkite, [_, _, width, _]: [f32; 4], tx: &mut Tx| laid(app, &of, width > 0.0, tx));
     place.children(said(app, id, under))
 }
 
-fn said(app: &Atrium, id: &str, under: bool) -> Option<El> {
+fn said(app: &Snowkite, id: &str, under: bool) -> Option<El> {
     let one = app.dictation.boxes.get(id)?;
     let Line { icon, ink, title, detail, role, act, share } = line(app, id, one, one.note?)?;
     let (theme, c) = (&app.look.theme, &app.look.theme.colors);
@@ -240,7 +240,7 @@ fn said(app: &Atrium, id: &str, under: bool) -> Option<El> {
     let said = row().key("said").grow(1.0).flex_basis(0.0).min_w(0.0).flex_wrap().gap(6.0).py(6.0).items_baseline().child(title);
     let said = if detail.is_empty() { said } else { said.child(digits(text(detail).font(sizes::BODY)).color(c.text_muted).wrap().min_w(0.0)) };
     let hidden = id.to_owned();
-    let hide = icon_button(format!("dictate-hide-{id}"), t().composer.composer.dictation_hide, icons::close()).on_press(move |app: &mut Atrium| {
+    let hide = icon_button(format!("dictate-hide-{id}"), t().composer.composer.dictation_hide, icons::close()).on_press(move |app: &mut Snowkite| {
         if let Some(one) = app.dictation.boxes.get_mut(&hidden) {
             one.hide();
         }

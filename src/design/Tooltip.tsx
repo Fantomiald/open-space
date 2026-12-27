@@ -26,7 +26,7 @@ function assignRef(ref: Ref<HTMLElement> | undefined, node: HTMLElement | null) 
 }
 
 /**
- * Open Space's tooltip, in place of a native `title`: it names the one element it wraps (a button made of an icon) after
+ * Snowkite's tooltip, in place of a native `title`: it names the one element it wraps (a button made of an icon) after
  * a short rest of the pointer on it, or as soon as the keyboard focus reaches it (`:focus-visible`), and goes on Escape,
  * a click, a blur, the pointer leaving, a scroll or a resize. It lives in the top layer (`popover="manual"`, rendered in
  * `document.body`), so no `overflow: hidden` clips it; `placeTooltip` puts it under the element, or above it when there

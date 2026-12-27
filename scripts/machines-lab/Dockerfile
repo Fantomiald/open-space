@@ -12,7 +12,7 @@ RUN cargo build --locked --manifest-path server/Cargo.toml
 # Node only runs the stand-ins and the two doors
 FROM node:24-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends iptables && rm -rf /var/lib/apt/lists/*
-COPY --from=server /src/server/target/debug/atrium-server /usr/local/bin/atrium-server
+COPY --from=server /src/server/target/debug/snowkite-server /usr/local/bin/snowkite-server
 WORKDIR /app
 COPY package.json ./
 COPY shared shared

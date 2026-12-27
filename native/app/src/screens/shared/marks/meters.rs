@@ -3,15 +3,15 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use atrium_core::help::format::{has_reset, usage_level};
-use atrium_core::protocol::{Preferences, Quota, QuotaWindow, WorkerLimit};
-use atrium_core::rules::js;
-use atrium_core::state::accounts::agents::agent_name;
-use atrium_core::state::accounts::windows::{agent_title, agents_in_use, agents_with_limits, limit_window_name, live_limits, quota_window_name, shortest_limit};
-use atrium_core::state::store::Store;
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Key, OwnedIcon, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::headless::{FloatingPlacement, HoverCard, Placement, hover_card_key};
+use snowkite_core::help::format::{has_reset, usage_level};
+use snowkite_core::protocol::{Preferences, Quota, QuotaWindow, WorkerLimit};
+use snowkite_core::rules::js;
+use snowkite_core::state::accounts::agents::agent_name;
+use snowkite_core::state::accounts::windows::{agent_title, agents_in_use, agents_with_limits, limit_window_name, live_limits, quota_window_name, shortest_limit};
+use snowkite_core::state::store::Store;
+use snowkite_core::words::t;
 
 use crate::kit::frames::line;
 use crate::kit::shown::meter;

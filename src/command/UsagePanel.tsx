@@ -293,7 +293,7 @@ function Overview({ report }: { report: CostReport }) {
   );
 }
 
-/** The sessions Open Space ran on other agents, in the period the overview shows; nothing when there were none. */
+/** The sessions Snowkite ran on other agents, in the period the overview shows; nothing when there were none. */
 function AgentBlock({ report, period }: { report: CostReport; period: Period }) {
   const words = t.usage.agents;
   const preferences = useSessions((s) => s.preferences);

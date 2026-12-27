@@ -1,4 +1,4 @@
-//! A made-up Atrium for the tests of the MCP tools: what it holds is set by the test, what a tool does to it is written in
+//! A made-up Snowkite for the tests of the MCP tools: what it holds is set by the test, what a tool does to it is written in
 //! `done`. Fixtures take the fields that matter to a test and fill in the others.
 
 use std::cell::{Cell, RefCell};

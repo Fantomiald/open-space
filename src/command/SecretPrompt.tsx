@@ -22,7 +22,7 @@ interface ScopePick { of: Readonly<Record<string, PasteScope>>; pick: (name: str
 /**
  * Name and value rows, as many as needed. A block of `NAME=value` lines pasted in any field fills the rows at once; a
  * value of several other lines (a .p8 or .pem key) stays whole, shown as its count of lines. The values are password
- * fields: nothing of them shows, nor goes anywhere but to Open Space's server. `kept`: names whose value the server
+ * fields: nothing of them shows, nor goes anywhere but to Snowkite's server. `kept`: names whose value the server
  * already holds (an empty field keeps it); `hints`: a line under a name's row; `scopes`: where each key is kept, picked
  * at the end of its row; `more`: a button adds a row. `focused`: the first empty field takes the focus when its dialog opens (not in a page where the
  * rows are one setting among others).

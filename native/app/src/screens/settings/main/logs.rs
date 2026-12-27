@@ -1,17 +1,17 @@
 //! Settings > Logs (`src/command/LogsPanel.tsx`): the server's last errors and toasts and those this window showed,
 //! newest first, to read again a message gone too fast.
 
-use atrium_core::help::format::Locale;
-use atrium_core::protocol::{ClientMessage, LogEntry, LogLevel, TimeFormat};
-use atrium_core::state::list::labels::locale;
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
+use snowkite_core::help::format::Locale;
+use snowkite_core::protocol::{ClientMessage, LogEntry, LogLevel, TimeFormat};
+use snowkite_core::state::list::labels::locale;
+use snowkite_core::words::t;
 
 use crate::kit::frames::empty;
 use crate::kit::{Button, Tone, digits};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 use super::look::PHONE;
 
@@ -31,7 +31,7 @@ struct Line {
     source: &'static str,
 }
 
-fn line(app: &Atrium, entry: &LogEntry) -> Line {
+fn line(app: &Snowkite, entry: &LogEntry) -> Line {
     let words = &t().settings.logs;
     let format = app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref());
     Line {
@@ -41,7 +41,7 @@ fn line(app: &Atrium, entry: &LogEntry) -> Line {
     }
 }
 
-pub fn panel(app: &Atrium, width: f32) -> El {
+pub fn panel(app: &Snowkite, width: f32) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let lines = app.state.accounts.log_lines();
@@ -70,7 +70,7 @@ pub fn panel(app: &Atrium, width: f32) -> El {
     col().w_full().pt(24.0).child(el().w_full().h(1.0).fill(c.tint_4)).child(list)
 }
 
-fn copy(app: &mut Atrium, tx: &mut Tx) {
+fn copy(app: &mut Snowkite, tx: &mut Tx) {
     let lines = app.state.accounts.log_lines();
     let all: Vec<String> = lines
         .iter()
@@ -79,14 +79,14 @@ fn copy(app: &mut Atrium, tx: &mut Tx) {
             format!("{time}  {level}  {source}  {}", entry.text)
         })
         .collect();
-    tx.copy_then(all.join("\n"), |app: &mut Atrium, copied, tx| {
+    tx.copy_then(all.join("\n"), |app: &mut Snowkite, copied, tx| {
         if copied.is_ok() {
             app.settings.fields.copied.trigger_tx(1.5, tx);
         }
     });
 }
 
-fn clear(app: &mut Atrium, tx: &mut Tx) {
+fn clear(app: &mut Snowkite, tx: &mut Tx) {
     let live = app.connected;
     if !live {
         app.warn(t().common.notices.not_connected, tx);
@@ -96,9 +96,9 @@ fn clear(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// At the head of the section.
-pub fn tools(app: &Atrium) -> El {
+pub fn tools(app: &Snowkite) -> El {
     let (theme, words) = (&app.look.theme, &t().settings.logs);
-    let refresh = Button::new("logs-refresh", words.refresh).small().icon(icons::refresh()).on_press(|app: &mut Atrium, tx: &mut Tx| {
+    let refresh = Button::new("logs-refresh", words.refresh).small().icon(icons::refresh()).on_press(|app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.send(&ClientMessage::GetLogs));
     });
     let mut tools = row().gap(8.0).items_center().child(refresh.build(theme));

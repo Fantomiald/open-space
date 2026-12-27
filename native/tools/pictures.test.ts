@@ -32,14 +32,14 @@ describe('the pictures of the page and of the window side by side', () => {
   });
 
   it('lists the places for one that does not exist, and starts nothing', () => {
-    // a temporary folder of its own: other tests make atrium-bench-* folders in the shared one at the same time
-    const tmp = mkdtempSync(path.join(os.tmpdir(), 'atrium-pictures-'));
+    // a temporary folder of its own: other tests make snowkite-bench-* folders in the shared one at the same time
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'snowkite-pictures-'));
     try {
       const env = { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp };
       const done = spawnSync(process.execPath, [script, '--place', 'nowhere', '--out', path.join(tmp, 'never-made')], { encoding: 'utf8', env });
       assert.equal(done.status, 2);
       assert.match(done.stderr, /no place "nowhere": conversation, pipelines, settings, new-session/);
-      assert.deepEqual(readdirSync(tmp).filter((name) => name.startsWith('atrium-bench-') || name === 'never-made'), []);
+      assert.deepEqual(readdirSync(tmp).filter((name) => name.startsWith('snowkite-bench-') || name === 'never-made'), []);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

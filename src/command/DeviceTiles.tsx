@@ -71,7 +71,7 @@ export function ThisComputerTile({ access }: { access: AccessState }) {
   return (
     <Tile
       art={<Screen shape="laptop" rows={rows} />} name={words.name} tone={access.state === 'ready' ? 'on' : access.state === 'waiting' ? 'wait' : 'off'}
-      state={words.states[access.state]} meta={[`Atrium ${__APP_VERSION__}`, count > 0 && t.settings.machines.sessions(count)].filter(Boolean).join(' · ')}
+      state={words.states[access.state]} meta={[`Snowkite ${__APP_VERSION__}`, count > 0 && t.settings.machines.sessions(count)].filter(Boolean).join(' · ')}
     />
   );
 }
@@ -123,7 +123,7 @@ export function MachineTile({ machine }: { machine: Machine }) {
       <Tile
         art={<Screen shape="display" rows={rows} off={state !== 'online'} />} name={name} tone={MACHINE_TONES[state]} items={items}
         state={since ? words.offlineSince(since) : words.states[state]} note={machineNote(machine)}
-        meta={[version && `Atrium ${version}`, count > 0 && words.sessions(count)].filter(Boolean).join(' · ')}
+        meta={[version && `Snowkite ${version}`, count > 0 && words.sessions(count)].filter(Boolean).join(' · ')}
       >
         {RETRIED.has(state) && <button type="button" className="cp-button" data-size="small" onClick={retry}><RefreshIcon />{words.retry}</button>}
       </Tile>

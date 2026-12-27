@@ -96,7 +96,7 @@ pub struct Snippet {
 }
 
 partial!(
-    /// Claude Code's own settings for Atrium's sessions; what is not set is Claude Code's.
+    /// Claude Code's own settings for Snowkite's sessions; what is not set is Claude Code's.
     ClaudeSettings {
         always_thinking_enabled: bool,
         auto_compact_enabled: bool,

@@ -3,7 +3,7 @@
 //
 //   node scripts/server-linux.ts [arm64] [x64]
 //
-// What it builds is kept in the Docker volumes atrium-server-linux-*, so that the next run is short. A processor that
+// What it builds is kept in the Docker volumes snowkite-server-linux-*, so that the next run is short. A processor that
 // is emulated is slow, and some tests of time and of missing programs fail there.
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -13,17 +13,17 @@ const PROCESSORS: Record<string, string> = { arm64: 'linux/arm64', x64: 'linux/a
 /** Ubuntu 22.04 has glibc 2.35, Debian 12 has 2.36 */
 const OLDEST_GLIBC = '2.35';
 const SYSTEMS = ['debian:12', 'ubuntu:22.04'];
-const PROGRAM = '/target/release/atrium-server';
-const DICTATION = '/target/release/atrium-dictation';
+const PROGRAM = '/target/release/snowkite-server';
+const DICTATION = '/target/release/snowkite-dictation';
 
 // Node is in /opt/node, away from the system's own folders, so that it can be taken off the server's PATH
 const IMAGE = `FROM node:24-bookworm-slim AS node
 FROM rust:1.100.1-bookworm
 COPY --from=node /usr/local /opt/node
-RUN rustup component add clippy && useradd --create-home atrium && mkdir -p /target /work /home/atrium/.npm /usr/local/cargo/registry \\
-  && chown atrium /target /work /home/atrium/.npm /usr/local/cargo/registry
+RUN rustup component add clippy && useradd --create-home snowkite && mkdir -p /target /work /home/snowkite/.npm /usr/local/cargo/registry \\
+  && chown snowkite /target /work /home/snowkite/.npm /usr/local/cargo/registry
 ENV PATH=/opt/node/bin:$PATH
-USER atrium
+USER snowkite
 `;
 
 // The stand-ins of the contract are Node scripts: they are given node's whole path, and the server is started
@@ -39,7 +39,7 @@ cat > /work/without-node <<'EOF'
 PATH=$(printf %s "$PATH" | tr : '\n' | grep -vx /opt/node/bin | paste -sd:)
 export PATH
 if command -v node >/dev/null; then echo 'node is still on the PATH of the server' >&2; exit 1; fi
-exec /target/debug/atrium-server "$@"
+exec /target/debug/snowkite-server "$@"
 EOF
 chmod +x /work/without-node
 npm ci --ignore-scripts --no-audit --no-fund
@@ -50,7 +50,7 @@ export SHERPA_ONNX_LIB_DIR
 cargo clippy --manifest-path server/Cargo.toml --workspace --all-targets --locked -- -D warnings
 cargo test --manifest-path server/Cargo.toml --workspace --locked --no-fail-fast
 cargo build --manifest-path server/Cargo.toml --locked
-ATRIUM_SERVER_CMD=/work/without-node npm run contract
+SNOWKITE_SERVER_CMD=/work/without-node npm run contract
 cargo build --manifest-path server/Cargo.toml --release --locked --workspace
 `;
 
@@ -97,14 +97,14 @@ function docker(what: string, args: string[], options: Partial<SpawnSyncOptionsW
 const KEPT = { stdio: ['ignore', 'pipe', 'inherit'] } satisfies Partial<SpawnSyncOptionsWithStringEncoding>;
 
 function tryOn(name: string, platform: string): void {
-  const image = `atrium-server-linux:${name}`, target = `atrium-server-linux-target-${name}:/target`;
+  const image = `snowkite-server-linux:${name}`, target = `snowkite-server-linux-target-${name}:/target`;
   console.log(`\n== ${name}: the image`);
   // the Dockerfile on stdin: nothing of this folder is sent
   docker(`${name}: building the image`, ['build', '--platform', platform, '--tag', image, '-'], { input: IMAGE, stdio: ['pipe', 'inherit', 'inherit'] });
   const run = ['run', '--rm', '--init', '--platform', platform];
   console.log(`\n== ${name}: clippy, tests, contract and release build`);
   docker(`${name}: the tests`, [...run, '--volume', `${ROOT}:/src:ro`, '--volume', target,
-    '--volume', `atrium-server-linux-cargo-${name}:/usr/local/cargo/registry`, '--volume', `atrium-server-linux-npm-${name}:/home/atrium/.npm`,
+    '--volume', `snowkite-server-linux-cargo-${name}:/usr/local/cargo/registry`, '--volume', `snowkite-server-linux-npm-${name}:/home/snowkite/.npm`,
     '--env', 'CARGO_TARGET_DIR=/target', '--env', 'CARGO_PROFILE_DEV_DEBUG=0', image, ...interruptible(TESTS)]);
   const [asked] = [PROGRAM, DICTATION].map((program) => {
     const glibc = newestGlibc(docker(`${name}: reading ${program}`, [...run, '--volume', `${target}:ro`, image, 'objdump', '-T', program], KEPT));

@@ -1,12 +1,12 @@
 //! A picture of every icon a mod may wear, those the page last gained elsewhere, every logo of a tool in each of its places and a picture the user chose, in
 //! one style, to be looked at beside the page. No window is opened:
 //!
-//!   cargo run -p atrium-rune --example icon_plate -- <style> <file.png>
+//!   cargo run -p snowkite-rune --example icon_plate -- <style> <file.png>
 
 #[cfg(debug_assertions)]
 fn main() -> Result<(), String> {
-    use atrium_rune::theme::{Choice, sizes, style};
     use rune::AppSpec;
+    use snowkite_rune::theme::{Choice, sizes, style};
 
     const USAGE: &str = "icon_plate <style> <file.png>";
     let mut given = std::env::args().skip(1);
@@ -30,12 +30,12 @@ fn main() -> Result<(), String> {
 
 #[cfg(debug_assertions)]
 mod plate {
-    use atrium_rune::icons::search::{icon_label, logo_label, logos_named, mod_icons};
-    use atrium_rune::icons::tools::{Tile, mod_logo, mod_mark, tool_logo};
-    use atrium_rune::icons::{self as i, picture::logo_picture, sized};
-    use atrium_rune::kit::dress;
-    use atrium_rune::theme::{Theme, sizes};
     use rune::{Cx, El, col, row, text};
+    use snowkite_rune::icons::search::{icon_label, logo_label, logos_named, mod_icons};
+    use snowkite_rune::icons::tools::{Tile, mod_logo, mod_mark, tool_logo};
+    use snowkite_rune::icons::{self as i, picture::logo_picture, sized};
+    use snowkite_rune::kit::dress;
+    use snowkite_rune::theme::{Theme, sizes};
 
     pub struct Plate {
         theme: Theme,

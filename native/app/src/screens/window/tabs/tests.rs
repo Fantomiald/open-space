@@ -2,17 +2,17 @@
 
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, PointerButton, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::words::t;
 
-use crate::{Atrium, app};
+use crate::{Snowkite, app};
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
 }
 
@@ -45,7 +45,7 @@ impl Desk {
     fn with(width: f32, sessions: &[Value], preferences: &Value) -> Self {
         let (outbox, _, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut rt = app(Atrium::new(outbox, news, None, None)).headless_runtime((width, 900.0), Env { system_dark: true, scale: 1.0 });
+        let mut rt = app(Snowkite::new(outbox, news, None, None)).headless_runtime((width, 900.0), Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);
         rt.window_focus(true);
         let mut desk = Self { rt, sent };
@@ -474,7 +474,7 @@ fn after_an_answer_the_next_one_comes_and_is_said() {
     desk.draw();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as f64;
     desk.rt.update(|app, tx| {
-        app.act(tx, |desk| desk.answer_permission("s1", "r1", atrium_core::protocol::PermissionDecision::Allow, now));
+        app.act(tx, |desk| desk.answer_permission("s1", "r1", snowkite_core::protocol::PermissionDecision::Allow, now));
     });
     desk.hears(json!({ "t": "session", "session": with(session(1), json!({ "state": "work" })) }));
     // unless this computer took the whole moment to draw it

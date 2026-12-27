@@ -1,10 +1,10 @@
 //! How the ways to connect a mod are drawn: an account of the Tools page, the `gh` command, or the keys it asks for.
 
-use atrium_core::protocol::{Mod, ModService, ToolConnection, ToolStatus};
-use atrium_core::rules::mods::{GH_AC102, tool_of_mod};
-use atrium_core::words::t;
 use rune::{Align, Cursor, Cx, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{Mod, ModService, ToolConnection, ToolStatus};
+use snowkite_core::rules::mods::{GH_AC102, tool_of_mod};
+use snowkite_core::words::t;
 
 use super::{DIALOG, Pick, add, allow_github, cancel, close, connections, field_key, give, given, key_in, label, name_of, pick, place_of, sign_in, submit};
 use crate::desktop::files::open_link;
@@ -13,14 +13,14 @@ use crate::kit::shown::copy_button;
 use crate::kit::{Button, Dialog, Field, Tone, icon_button, ring};
 use crate::screens::tools::{note, problem, stated, waiting};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// How wide what is in the place of a page is.
 const NARROW: f32 = 340.0;
 
 /// One place where a mod is connected.
 struct At<'a> {
-    app: &'a Atrium,
+    app: &'a Snowkite,
     of: &'a Mod,
     service: &'a ModService,
     place: String,
@@ -36,7 +36,7 @@ impl At<'_> {
     }
 
     /// What a press does, with the place and the mod.
-    fn does(&self, act: impl Fn(&mut Atrium, &str, &str, &mut Tx) + 'static) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+    fn does(&self, act: impl Fn(&mut Snowkite, &str, &str, &mut Tx) + 'static) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
         let (place, id) = (self.place.clone(), self.of.id.clone());
         move |app, tx| act(app, &place, &id, tx)
     }
@@ -58,7 +58,7 @@ fn may(service: &ModService, name: &str) -> String {
     }
 }
 
-pub(super) fn dialog(app: &Atrium, of: &Mod, service: &ModService, cx: &Cx<Atrium>) -> El {
+pub(super) fn dialog(app: &Snowkite, of: &Mod, service: &ModService, cx: &Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let at = At { app, of, service, place: DIALOG.to_owned() };
     let logo = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), theme);
@@ -74,7 +74,7 @@ pub(super) fn dialog(app: &Atrium, of: &Mod, service: &ModService, cx: &Cx<Atriu
 }
 
 /// In the place of the page of a mod not connected yet: its page would have nothing to show.
-pub fn choice(app: &Atrium, of: &Mod, tool: &str) -> El {
+pub fn choice(app: &Snowkite, of: &Mod, tool: &str) -> El {
     let (theme, words) = (&app.look.theme, &t().mods.connect);
     let c = &theme.colors;
     let Some(service) = &of.connection else { return el() };
@@ -148,7 +148,7 @@ fn account(at: &At, tool: &str, all: &[ToolConnection], which: usize) -> El {
     let signed_out = each.status == ToolStatus::SignedOut;
     let name = label(all, which).unwrap_or_else(|| name_of(at.service).to_owned());
     let key = |what: &str| at.key(&format!("{what}-{}", each.id));
-    let on = |act: fn(&mut Atrium, &str, &str, &str, &mut Tx)| {
+    let on = |act: fn(&mut Snowkite, &str, &str, &str, &mut Tx)| {
         let connection = each.id.clone();
         at.does(move |app, place, id, tx| act(app, place, id, &connection, tx))
     };
@@ -192,7 +192,7 @@ fn link(at: &At, each: &ToolConnection, elsewhere: bool) -> Option<El> {
     let key = at.key(&format!("link-{}", each.id));
     let copied = at.app.mod_connect.copied.get(&key).cloned().unwrap_or_default();
     let kept = key.clone();
-    let copy = copy_button(&key, address, &copied, move |app: &mut Atrium| app.mod_connect.copied.entry(kept.clone()).or_default());
+    let copy = copy_button(&key, address, &copied, move |app: &mut Snowkite| app.mod_connect.copied.entry(kept.clone()).or_default());
     let said = note(None, if elsewhere { words.other_browser } else { words.not_opened }, theme).shrink();
     Some(row().w_full().gap(12.0).items_center().child(said).child(copy.build(theme).shrink_by(0.0)))
 }
@@ -212,7 +212,7 @@ fn keys(at: &At, back: bool) -> El {
             let made = made.child(text(words.make).font(sizes::SMALL).color(c.text_muted).group_color(c.text).a11y_hidden());
             let made = made.child(icons::sized(icons::external_link(), sizes::ICON_XS).color(c.text_muted).group_color(c.text));
             // the mod's own words: a web address is opened, and nothing else
-            let open = move |_: &mut Atrium, tx: &mut Tx| {
+            let open = move |_: &mut Snowkite, tx: &mut Tx| {
                 open_link(&url, tx);
             };
             head = head.child(headless::Button::new(ring(made, theme)).label(format!("{} ({name})", words.make)).on_press(open).build().role("link"));
@@ -222,7 +222,7 @@ fn keys(at: &At, back: bool) -> El {
         let field = Field::new(field_key(&at.place, &need.name), name.clone(), typed).tall().placeholder(kept);
         let field = if need.plain { field } else { field.secret() };
         let (place, id, own, plain) = (at.place.clone(), of.id.clone(), need.name.clone(), need.plain);
-        let field = field.on_edit(move |app: &mut Atrium| {
+        let field = field.on_edit(move |app: &mut Snowkite| {
             let blank = || if plain { TextEdit::default() } else { TextEdit::default().secure() };
             pick(app, &place, &id).values.entry(own.clone()).or_insert_with(blank)
         });

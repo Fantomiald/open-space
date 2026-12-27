@@ -1,8 +1,8 @@
-use atrium_core::net::link::News;
-use atrium_core::protocol::{self, SessionOptions};
-use atrium_core::state::desk::ToastKind;
 use rune::Key;
 use serde_json::{Value, json};
+use snowkite_core::net::link::News;
+use snowkite_core::protocol::{self, SessionOptions};
+use snowkite_core::state::desk::ToastKind;
 
 use super::test_help::{arm_star, card_session, look_star, show_star as show_star_runtime};
 use crate::testing::{Window, nowhere};
@@ -78,7 +78,7 @@ fn trust_window_on(provider: Option<&str>, hook: &str) -> Window {
 fn trust_lists_every_kind_of_code_and_starts_restricted_by_default() {
     let window = trust_window(None);
     assert_eq!(window.names("list-item"), ["npm run hook", "docs", ".claude/settings.json"]);
-    let words = &atrium_core::words::t().composer.trust;
+    let words = &snowkite_core::words::t().composer.trust;
     let buttons = window.names("button");
     assert!(buttons.iter().any(|name| name == words.cancel), "{buttons:?}");
     assert!(buttons.iter().any(|name| name == words.trust_folder), "{buttons:?}");
@@ -169,7 +169,7 @@ fn an_answer_to_trust_the_server_never_gets_is_said() {
     assert!(window.rt.state.state.desk.ui().trust.is_some(), "the question outlives the server");
     click(&mut window, "trust-restricted");
     let toasts = &window.rt.state.state.desk.ui().toasts;
-    assert!(toasts.iter().any(|toast| toast.text == atrium_core::words::t().common.notices.not_connected), "{toasts:?}");
+    assert!(toasts.iter().any(|toast| toast.text == snowkite_core::words::t().common.notices.not_connected), "{toasts:?}");
     assert_eq!(window.opened(), None);
 }
 
@@ -341,7 +341,7 @@ fn switch_off_window(device: Option<Value>) -> Window {
 #[test]
 fn switch_off_shows_the_work_and_three_ways_out() {
     let window = switch_off_window(None);
-    let words = &atrium_core::words::t().branches.switch_off;
+    let words = &snowkite_core::words::t().branches.switch_off;
     let buttons = window.names("button");
     for name in [words.merge, words.keep, words.discard, words.cancel] {
         assert!(buttons.iter().any(|button| button == name), "{buttons:?}");
@@ -408,9 +408,9 @@ fn the_star_waits_for_a_finished_turn_to_be_looked_at() {
     look_star(&mut window.rt, "a");
     let card = a11y(&window, "star-card");
     assert_eq!(card["role"], "complementary");
-    assert_eq!(card["name"], atrium_core::words::t().common.star.title);
+    assert_eq!(card["name"], snowkite_core::words::t().common.star.title);
     let buttons = window.names("button");
-    let words = &atrium_core::words::t().common.star;
+    let words = &snowkite_core::words::t().common.star;
     for name in [words.star, words.later, words.close] {
         assert!(buttons.iter().any(|button| button == name), "{buttons:?}");
     }
@@ -421,7 +421,7 @@ fn star_later_postpones_and_close_ends_the_prompt() {
     let mut later = fresh_window();
     show_star(&mut later, "a");
     click(&mut later, "star-card-later");
-    let prompt = atrium_core::state::accounts::star::parse_prompt(later.rt.state.state.desk.kept("star-prompt").unwrap_or(&Value::Null));
+    let prompt = snowkite_core::state::accounts::star::parse_prompt(later.rt.state.state.desk.kept("star-prompt").unwrap_or(&Value::Null));
     assert_eq!(prompt.postponed, 1);
     assert!(prompt.later > epoch_ms());
     assert!(!prompt.over);
@@ -430,7 +430,7 @@ fn star_later_postpones_and_close_ends_the_prompt() {
     let mut closed = fresh_window();
     show_star(&mut closed, "a");
     click(&mut closed, "star-card-close");
-    let prompt = atrium_core::state::accounts::star::parse_prompt(closed.rt.state.state.desk.kept("star-prompt").unwrap_or(&Value::Null));
+    let prompt = snowkite_core::state::accounts::star::parse_prompt(closed.rt.state.state.desk.kept("star-prompt").unwrap_or(&Value::Null));
     assert!(prompt.over);
     assert!(closed.rt.elements().iter().all(|one| one.key.as_deref() != Some("star-card")));
 }
@@ -455,7 +455,7 @@ fn only_a_newly_waiting_session_is_announced() {
     live(&mut window, json!({ "t": "hello", "sessions": [card_session("a", "wait", 1)] }));
     assert!(a11y(&window, "attention-announcer")["name"].as_str().unwrap_or_default().is_empty(), "the first snapshot is not announced");
     live(&mut window, json!({ "t": "session", "session": card_session("b", "wait", 1) }));
-    let expected = (atrium_core::words::t().common.notices.waiting_for_you)("b");
+    let expected = (snowkite_core::words::t().common.notices.waiting_for_you)("b");
     assert_eq!(a11y(&window, "attention-announcer")["name"], expected);
     live(&mut window, json!({ "t": "session", "session": card_session("b", "wait", 1) }));
     assert_eq!(a11y(&window, "attention-announcer")["name"], expected, "the same session is not announced twice");
@@ -468,7 +468,7 @@ fn a_session_that_comes_up_by_itself_is_announced() {
     super::went_on(&mut window.rt.state, "gone");
     super::went_on(&mut window.rt.state, "a");
     window.frame();
-    assert_eq!(a11y(&window, "attention-announcer")["name"], (atrium_core::words::t().common.notices.went_on)("a"));
+    assert_eq!(a11y(&window, "attention-announcer")["name"], (snowkite_core::words::t().common.notices.went_on)("a"));
 }
 
 #[test]

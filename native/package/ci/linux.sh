@@ -16,8 +16,8 @@ results=$(cd "$results" && pwd)
 chmod 777 "$results"
 rm -f "$results"/*.log "$results"/*.png "$results"/*.deb "$results"/*.AppImage
 
-docker build --target build -t atrium-linux-build "$root/native/package/ci"
-docker build --target bare -t atrium-linux-bare "$root/native/package/ci"
-docker run --rm --init --user atrium -v "$root:/src:ro" -v "$results:/results" "$@" atrium-linux-build sh /src/native/package/ci/linux-build.sh
-docker run --rm --init -v "$root:/src:ro" -v "$results:/results" atrium-linux-bare sh /src/native/package/ci/linux-installed.sh
+docker build --target build -t snowkite-linux-build "$root/native/package/ci"
+docker build --target bare -t snowkite-linux-bare "$root/native/package/ci"
+docker run --rm --init --user snowkite -v "$root:/src:ro" -v "$results:/results" "$@" snowkite-linux-build sh /src/native/package/ci/linux-build.sh
+docker run --rm --init -v "$root:/src:ro" -v "$results:/results" snowkite-linux-bare sh /src/native/package/ci/linux-installed.sh
 echo "Linux: passed. Logs and pictures: $results"

@@ -409,7 +409,7 @@ async fn a_pilot_is_found_again_after_a_restart_its_fix_there_to_look_at() {
     first.world.held.borrow_mut().clear();
     let again = Pilots::new(Rc::new(Deps(first.world.clone())));
     again.load(&[S.to_owned()].into());
-    assert_eq!(*first.world.held.borrow(), [true], "the fix still waits: its pushes are still Atrium's");
+    assert_eq!(*first.world.held.borrow(), [true], "the fix still waits: its pushes are still Snowkite's");
     let pilot = again.of(S, URL);
     let fix = pilot.fix.unwrap();
     assert_eq!((pilot.options.checks, fix.status, fix.from), (false, FixStatus::Ready, sha("a")));

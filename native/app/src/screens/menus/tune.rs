@@ -4,16 +4,16 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use atrium_core::help::format::capitalized;
-use atrium_core::protocol::{AccountColor, AccountInfo, ApiProvider, ClientMessage, Effort, PermissionMode, Session, WorkerOption};
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::state::accounts::agents::{agent_name, worker_limit};
-use atrium_core::state::accounts::spend::{amount_text, uncounted_mark};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::list::labels::mode_label;
-use atrium_core::words::t;
 use rune::{Align, Color, Cursor, Cx, El, Gradient, LoopSpec, ScrollSpec, Shadow, Side, TextEdit, TextStyle, Transition, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::capitalized;
+use snowkite_core::protocol::{AccountColor, AccountInfo, ApiProvider, ClientMessage, Effort, PermissionMode, Session, WorkerOption};
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::state::accounts::agents::{agent_name, worker_limit};
+use snowkite_core::state::accounts::spend::{amount_text, uncounted_mark};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::list::labels::mode_label;
+use snowkite_core::words::t;
 
 use super::Open;
 use crate::icons::fibre::fibre;
@@ -22,7 +22,7 @@ use crate::kit::over::over;
 use crate::kit::shown::meter;
 use crate::kit::{Field, digits, ring, switch};
 use crate::theme::{Colors, Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 mod read;
 #[cfg(test)]
@@ -142,8 +142,8 @@ impl Tuned {
     }
 }
 
-type Tunings = Rc<dyn Fn(&Atrium) -> Option<Tuning>>;
-type Emit = Rc<dyn Fn(&mut Atrium, Tuned, &mut Tx)>;
+type Tunings = Rc<dyn Fn(&Snowkite) -> Option<Tuning>>;
+type Emit = Rc<dyn Fn(&mut Snowkite, Tuned, &mut Tx)>;
 
 /// The list beside the panel.
 #[derive(Clone, Debug, PartialEq)]
@@ -171,9 +171,9 @@ pub(super) struct Typed {
 }
 
 /// The button of a session of the list. It sends what is chosen at once.
-pub fn session_tune_menu(app: &Atrium, key: &str, session_id: &str, compact: bool, within: Option<&str>) -> Option<El> {
+pub fn session_tune_menu(app: &Snowkite, key: &str, session_id: &str, compact: bool, within: Option<&str>) -> Option<El> {
     let (id, within) = (session_id.to_owned(), within.map(str::to_owned));
-    let tuning = move |app: &Atrium| {
+    let tuning = move |app: &Snowkite| {
         let session = app.state.sessions().iter().find(|session| session.id == id)?;
         Some(Tuning { compact, within: within.clone(), ..Tuning::of(session) })
     };
@@ -187,20 +187,20 @@ pub fn session_tune_menu(app: &Atrium, key: &str, session_id: &str, compact: boo
 
 /// The button that says what `tuning` holds, keyed `<key>-trigger`; `on_tune` is told each choice. Both are asked again for
 /// each frame: the panel follows what changes while it is open, and closes once there is nothing left to tune.
-pub fn tune_menu(app: &Atrium, key: &str, tuning: impl Fn(&Atrium) -> Option<Tuning> + 'static, on_tune: impl Fn(&mut Atrium, Tuned, &mut Tx) + 'static) -> Option<El> {
+pub fn tune_menu(app: &Snowkite, key: &str, tuning: impl Fn(&Snowkite) -> Option<Tuning> + 'static, on_tune: impl Fn(&mut Snowkite, Tuned, &mut Tx) + 'static) -> Option<El> {
     let shown = tuning(app)?;
     let (tuning, emit): (Tunings, Emit) = (Rc::new(tuning), Rc::new(on_tune));
     let read = read(app, &shown);
     let open = matches!(&app.menus.open, Some(Open::Tune(open)) if open.key == key);
     let opened = key.to_owned();
-    let press = move |app: &mut Atrium, tx: &mut Tx| toggle(app, tx, &opened, &tuning, &emit);
+    let press = move |app: &mut Snowkite, tx: &mut Tx| toggle(app, tx, &opened, &tuning, &emit);
     let (summary, name) = (read.summary(&shown), t().composer.tune.title);
     let said = if shown.compact { format!("{name}: {summary}") } else { summary.clone() };
     let body = ring(chip(&shown, &read, open, &app.look.theme), &app.look.theme).key(format!("{key}-trigger")).help(summary);
     Some(headless::Button::new(body).label(said).on_press(press).build().expanded(open))
 }
 
-fn toggle(app: &mut Atrium, tx: &mut Tx, key: &str, tuning: &Tunings, emit: &Emit) {
+fn toggle(app: &mut Snowkite, tx: &mut Tx, key: &str, tuning: &Tunings, emit: &Emit) {
     if let Some(open) = opened(app)
         && open.key == key
         && open.window.as_deref() == tx.window_key()
@@ -224,7 +224,7 @@ fn toggle(app: &mut Atrium, tx: &mut Tx, key: &str, tuning: &Tunings, emit: &Emi
         Some(Open::Tune(Box::new(OpenTune { key: key.to_owned(), window: tx.window_key().map(str::to_owned), tuning: tuning.clone(), emit: emit.clone(), list: None, sent })));
 }
 
-fn opened(app: &mut Atrium) -> Option<&mut OpenTune> {
+fn opened(app: &mut Snowkite) -> Option<&mut OpenTune> {
     match &mut app.menus.open {
         Some(Open::Tune(open)) => Some(open),
         _ => None,
@@ -232,7 +232,7 @@ fn opened(app: &mut Atrium) -> Option<&mut OpenTune> {
 }
 
 /// Once a frame: closes with what it tunes, and follows a model changed elsewhere.
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let Some(Open::Tune(open)) = &app.menus.open else { return false };
     if open.window.as_deref() != tx.window_key() {
         return false;
@@ -249,12 +249,12 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// Closes the panel, what was typed in its field kept as leaving the field keeps it.
-pub(super) fn leave(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn leave(app: &mut Snowkite, tx: &mut Tx) {
     commit_model(app, tx);
     app.menus.open = None;
 }
 
-fn show_list(app: &mut Atrium, list: Option<List>, tx: &mut Tx) {
+fn show_list(app: &mut Snowkite, list: Option<List>, tx: &mut Tx) {
     let Some(open) = opened(app) else { return };
     if open.list == list {
         return;
@@ -267,7 +267,7 @@ fn show_list(app: &mut Atrium, list: Option<List>, tx: &mut Tx) {
 }
 
 /// A choice of the list beside the panel, which it closes: the keyboard goes back to the row the list came from.
-fn choose(app: &mut Atrium, tx: &mut Tx, tuned: impl IntoIterator<Item = Tuned>) {
+fn choose(app: &mut Snowkite, tx: &mut Tx, tuned: impl IntoIterator<Item = Tuned>) {
     let Some(open) = opened(app) else { return };
     let from = open.list.as_ref().map(|list| row_key(&open.key, list));
     show_list(app, None, tx);
@@ -279,13 +279,13 @@ fn choose(app: &mut Atrium, tx: &mut Tx, tuned: impl IntoIterator<Item = Tuned>)
     }
 }
 
-fn tell(app: &mut Atrium, tx: &mut Tx, tuned: Tuned) {
+fn tell(app: &mut Snowkite, tx: &mut Tx, tuned: Tuned) {
     let Some(open) = opened(app) else { return };
     let emit = open.emit.clone();
     emit(app, tuned, tx);
 }
 
-fn commit_model(app: &mut Atrium, tx: &mut Tx) {
+fn commit_model(app: &mut Snowkite, tx: &mut Tx) {
     let typed = app.menus.typed.model.text.trim().to_owned();
     let Some(open) = opened(app) else { return };
     if typed == open.sent {
@@ -413,7 +413,7 @@ const LIST_WIDTH: f32 = 304.0;
 /// from a row to the edge of the panel
 const INSET: f32 = 4.0;
 
-pub(super) fn overlay(app: &Atrium, open: &OpenTune, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn overlay(app: &Snowkite, open: &OpenTune, cx: &mut Cx<Snowkite>) -> Option<El> {
     if open.window.as_deref() != cx.window_key() {
         return None;
     }
@@ -422,7 +422,7 @@ pub(super) fn overlay(app: &Atrium, open: &OpenTune, cx: &mut Cx<Atrium>) -> Opt
     let theme = &app.look.theme;
     let place = |surface: El, name: &str, title: &str| {
         let surface = surface.key(format!("{}-{name}", open.key)).role("group").label(title.to_owned()).focus_return(format!("{}-trigger", open.key));
-        let close = |app: &mut Atrium, tx: &mut Tx| {
+        let close = |app: &mut Snowkite, tx: &mut Tx| {
             let Some(open) = opened(app) else { return };
             let back = format!("{}-trigger", open.key);
             app.menus.open = None;
@@ -453,9 +453,9 @@ pub(super) fn overlay(app: &Atrium, open: &OpenTune, cx: &mut Cx<Atrium>) -> Opt
 /// Closes the panel at a press anywhere else, which goes to what it was made on.
 fn outside(key: &str) -> El {
     let inside = ["trigger", "panel", "list"].map(|name| format!("{key}-{name}"));
-    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().on_any_press(move |_: &mut Atrium, _, point, tx: &mut Tx| {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().on_any_press(move |_: &mut Snowkite, _, point, tx: &mut Tx| {
         let inside = inside.clone();
-        tx.elements_at(point.window_x, point.window_y, move |app: &mut Atrium, stack, tx| {
+        tx.elements_at(point.window_x, point.window_y, move |app: &mut Snowkite, stack, tx| {
             if !stack.iter().any(|one| one.key().is_some_and(|key| inside.iter().any(|inside| inside == key))) {
                 leave(app, tx);
             }
@@ -483,7 +483,7 @@ fn line(key: String, on: bool, c: &Colors) -> El {
     if on { body.fill(c.tint_2) } else { body }
 }
 
-fn pressed(body: El, name: &str, disabled: bool, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+fn pressed(body: El, name: &str, disabled: bool, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     headless::Button::new(body).label(name).disabled(disabled).on_press(press).build()
 }
 
@@ -551,7 +551,7 @@ fn option_change(option: &WorkerOption, current: &str, value: &str) -> Option<Tu
     (value != current).then(|| Tuned::Change(TuneChange { options: Some(BTreeMap::from([(option.id.clone(), value.to_owned())])), ..TuneChange::default() }))
 }
 
-fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Atrium) -> Vec<El> {
+fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Vec<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.tune;
@@ -565,7 +565,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Atrium) -> Vec<
         if !hovers {
             return body;
         }
-        body.on_hover_change(move |app: &mut Atrium, inside, tx| {
+        body.on_hover_change(move |app: &mut Snowkite, inside, tx| {
             if inside {
                 show_list(app, Some(hovered.clone()), tx);
             }
@@ -593,7 +593,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Atrium) -> Vec<
             ..Segment::default()
         });
         let chosen = ids.iter().position(|cli| *cli == provider.value);
-        let control = segments(&format!("{key}-runs-on"), words.runs_on, choices.collect(), chosen, Some(4), theme).on_select_tx(move |app: &mut Atrium, at, _: &str, tx| {
+        let control = segments(&format!("{key}-runs-on"), words.runs_on, choices.collect(), chosen, Some(4), theme).on_select_tx(move |app: &mut Snowkite, at, _: &str, tx| {
             if chosen != Some(at) {
                 tell(app, tx, Tuned::Provider(ids[at].clone()));
             }
@@ -608,7 +608,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Atrium) -> Vec<
         let field = Field::new(format!("{key}-model-input"), words.model, &app.menus.typed.model)
             .placeholder(words.agent_default)
             .tall()
-            .on_edit(|app: &mut Atrium| &mut app.menus.typed.model)
+            .on_edit(|app: &mut Snowkite| &mut app.menus.typed.model)
             .on_submit(commit_model)
             .on_blur(commit_model);
         section.push(framed(field.build(theme)));
@@ -627,7 +627,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Atrium) -> Vec<
         let id = |step: &str| if step.is_empty() { "auto".to_owned() } else { step.to_owned() };
         let choices = steps.iter().map(|step| Segment { id: id(step), name: read::effort_name(step, true), heat: Some(step.clone()), ..Segment::default() }).collect();
         let chosen = steps.iter().position(|step| *step == read.effort);
-        let control = segments(&format!("{key}-effort"), words.effort, choices, chosen, None, theme).on_select_tx(move |app: &mut Atrium, at, _: &str, tx| {
+        let control = segments(&format!("{key}-effort"), words.effort, choices, chosen, None, theme).on_select_tx(move |app: &mut Snowkite, at, _: &str, tx| {
             tell(app, tx, Tuned::Change(TuneChange { effort: Some(Effort::from(steps[at].as_str())), ..TuneChange::default() }));
         });
         sections.push(vec![heading(words.effort, c), framed(control.build())]);
@@ -644,7 +644,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Atrium) -> Vec<
         let chosen = option.values.iter().position(|value| value.id == current);
         let of = option.clone();
         let key = if effort { format!("{key}-effort") } else { row_key(key, &List::Option(option.id.clone())) };
-        let control = segments(&key, name, choices.collect(), chosen, None, theme).on_select_tx(move |app: &mut Atrium, at, _: &str, tx| {
+        let control = segments(&key, name, choices.collect(), chosen, None, theme).on_select_tx(move |app: &mut Snowkite, at, _: &str, tx| {
             if let Some(change) = option_change(&of, &current, &of.values[at].id) {
                 tell(app, tx, change);
             }
@@ -676,7 +676,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Atrium) -> Vec<
         ..Segment::default()
     });
     let chosen = modes.iter().position(|mode| *mode == tuning.permission_mode);
-    let control = segments(&format!("{key}-permissions"), words.permissions, choices.collect(), chosen, None, theme).on_select_tx(move |app: &mut Atrium, at, _: &str, tx| {
+    let control = segments(&format!("{key}-permissions"), words.permissions, choices.collect(), chosen, None, theme).on_select_tx(move |app: &mut Snowkite, at, _: &str, tx| {
         tell(app, tx, Tuned::Change(TuneChange { permission_mode: Some(modes[at].clone()), ..TuneChange::default() }));
     });
     sections.push(vec![heading(words.permissions, c), framed(control.build())]);
@@ -697,7 +697,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Atrium) -> Vec<
 }
 
 /// One that is on or off, its whole row the control.
-fn switch_row(key: String, name: &str, icon: Option<(El, Color)>, on: bool, theme: &Theme, change: impl Fn(&mut Atrium, bool, &mut Tx) + 'static) -> El {
+fn switch_row(key: String, name: &str, icon: Option<(El, Color)>, on: bool, theme: &Theme, change: impl Fn(&mut Snowkite, bool, &mut Tx) + 'static) -> El {
     let c = &theme.colors;
     let icon = icon.map(|(icon, lit)| icons::sized(icon, sizes::ICON_SM).color(if on { lit } else { c.text_muted }));
     let words = text(name.to_owned()).font(sizes::LABEL).color(c.text).truncate().a11y_hidden();
@@ -705,7 +705,7 @@ fn switch_row(key: String, name: &str, icon: Option<(El, Color)>, on: bool, them
     let track = switch(format!("{key}-track"), name, on).build(theme).inert().a11y_hidden();
     let body = row().w_full().h(sizes::HEIGHT).px(8.0).gap(8.0).items_center().radius(sizes::RADIUS_SM).hover_fill(c.tint_1).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus);
     let body = body.children(icon).child(row().grow(1.0).min_w(0.0).child(words)).child(track).key(key);
-    headless::Switch::new(on, body).label(name).on_toggle_tx(move |app: &mut Atrium, tx: &mut Tx| change(app, !on, tx)).build()
+    headless::Switch::new(on, body).label(name).on_toggle_tx(move |app: &mut Snowkite, tx: &mut Tx| change(app, !on, tx)).build()
 }
 
 fn switches(key: &str, tuning: &Tuning, read: &Read, theme: &Theme) -> Vec<El> {
@@ -730,7 +730,7 @@ fn switches(key: &str, tuning: &Tuning, read: &Read, theme: &Theme) -> Vec<El> {
         }));
     }
     if read.fast {
-        let change = |app: &mut Atrium, on, tx: &mut Tx| tell(app, tx, Tuned::Change(TuneChange { fast_mode: Some(on), ..TuneChange::default() }));
+        let change = |app: &mut Snowkite, on, tx: &mut Tx| tell(app, tx, Tuned::Change(TuneChange { fast_mode: Some(on), ..TuneChange::default() }));
         let mut fast = switch_row(format!("{key}-fast"), &capitalized(words.fast), Some((icons::fast(), c.working)), tuning.fast_mode, theme, change);
         let why = tuning.fast_mode_blocked.as_deref().filter(|_| tuning.fast_mode).map(read::fast_note);
         if let Some(why) = &why {
@@ -740,14 +740,14 @@ fn switches(key: &str, tuning: &Tuning, read: &Read, theme: &Theme) -> Vec<El> {
         rows.extend(why.map(|why| note(&why, c)));
     }
     if read.ultracode {
-        let change = |app: &mut Atrium, on, tx: &mut Tx| tell(app, tx, Tuned::Change(TuneChange { ultracode: Some(on), ..TuneChange::default() }));
+        let change = |app: &mut Snowkite, on, tx: &mut Tx| tell(app, tx, Tuned::Change(TuneChange { ultracode: Some(on), ..TuneChange::default() }));
         rows.push(switch_row(format!("{key}-ultracode"), words.ultracode, Some((icons::ultracode(), c.permission)), tuning.ultracode, theme, change));
     }
     rows
 }
 
 /// The list beside the panel and its title, when the row it comes from is there.
-fn beside(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Atrium) -> Option<(String, Vec<El>)> {
+fn beside(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Option<(String, Vec<El>)> {
     let c = &app.look.theme.colors;
     let scrolled = |rows: Vec<El>| col().w_full().min_h(0.0).shrink().gap(2.0).scroll(ScrollSpec::default()).children(rows);
     let pick = |id: String, name: &str, hint: &str, on: bool, tuned: Option<Tuned>| {
@@ -783,7 +783,7 @@ fn beside(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Atrium) -> Option
     }
 }
 
-fn accounts(open: &OpenTune, tuning: &Tuning, own: &AccountChoice, read: &Read, app: &Atrium, scrolled: impl Fn(Vec<El>) -> El) -> Vec<El> {
+fn accounts(open: &OpenTune, tuning: &Tuning, own: &AccountChoice, read: &Read, app: &Snowkite, scrolled: impl Fn(Vec<El>) -> El) -> Vec<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.tune;
@@ -851,7 +851,7 @@ fn accounts(open: &OpenTune, tuning: &Tuning, own: &AccountChoice, read: &Read, 
         .placeholder(words.find_account)
         .icon(icons::search())
         .tall()
-        .on_edit(|app: &mut Atrium| &mut app.menus.typed.find);
+        .on_edit(|app: &mut Snowkite| &mut app.menus.typed.find);
     let nobody = rows.is_empty();
     let mut all = vec![find.build(theme)];
     all.push(if nobody { text(words.no_account.to_owned()).font(sizes::BODY).color(c.text_muted).padding(8.0) } else { scrolled(rows) });

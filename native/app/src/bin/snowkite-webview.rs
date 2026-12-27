@@ -1,5 +1,5 @@
 //! Draws one mod's page on Linux, in a process of its own: WebKitGTK is only linked here, so a system without it still
-//! starts Atrium, and a page that dies takes nothing with it. What is said both ways is in `desktop/webview.rs`, one
+//! starts Snowkite, and a page that dies takes nothing with it. What is said both ways is in `desktop/webview.rs`, one
 //! JSON a line. The first line says what to open; the end of the input ends the process.
 
 #[cfg(not(target_os = "linux"))]
@@ -16,9 +16,9 @@ mod linux {
     use std::io::{BufRead, Write};
     use std::process::ExitCode;
 
-    use atrium_core::state::workspace::modview::{base, leaving, stays};
     use gtk::glib;
     use serde_json::{Value, json};
+    use snowkite_core::state::workspace::modview::{base, leaving, stays};
     use wry::dpi::{PhysicalPosition, PhysicalSize};
     use wry::raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, WindowHandle, XlibWindowHandle};
     use wry::{Rect, WebViewExtUnix};
@@ -27,7 +27,7 @@ mod linux {
         static VIEW: RefCell<Option<wry::WebView>> = const { RefCell::new(None) };
     }
 
-    /// The window of Atrium the page is put in.
+    /// The window of Snowkite the page is put in.
     struct Holder(std::ffi::c_ulong);
 
     impl HasWindowHandle for Holder {
@@ -52,7 +52,7 @@ mod linux {
             Ok(view) => VIEW.set(Some(view)),
             // the window is told by the end of this process
             Err(error) => {
-                eprintln!("atrium-webview: {error}");
+                eprintln!("snowkite-webview: {error}");
                 return ExitCode::FAILURE;
             }
         }
@@ -60,7 +60,7 @@ mod linux {
             for line in std::io::stdin().lock().lines().map_while(Result::ok) {
                 glib::idle_add_once(move || hear(&line));
             }
-            // the page is gone, or Atrium is
+            // the page is gone, or Snowkite is
             std::process::exit(0);
         });
         gtk::main();

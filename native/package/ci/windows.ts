@@ -1,13 +1,13 @@
 // The Windows steps of .github/workflows/ci.yml, one command a step so that a red run names it. Logs, pictures and
 // what was compared stay in release/native-ci/windows, kept by the run.
 //
-//   node native/package/ci/windows.ts picture   the window drawn without a screen, on a throwaway Atrium
-//   node native/package/ci/windows.ts old       the last published Atrium installed, given made up data, run once
+//   node native/package/ci/windows.ts picture   the window drawn without a screen, on a throwaway Snowkite
+//   node native/package/ci/windows.ts old       the last published Snowkite installed, given made up data, run once
 //   node native/package/ci/windows.ts over      the installer of this checkout run silently over it, restarting the app
 //   node native/package/ci/windows.ts run       the new app started, its window and server seen, stopped
 //   node native/package/ci/windows.ts compare   what the published app had is still there, and was carried over
 //
-// All but `picture` install Atrium and write in %APPDATA%: they only run on a GitHub runner with no Atrium there.
+// All but `picture` install Snowkite and write in %APPDATA%: they only run on a GitHub runner with no Snowkite there.
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -20,11 +20,13 @@ import { seed } from '../../../scripts/bench/seed.ts';
 const ROOT = path.join(import.meta.dirname, '..', '..', '..');
 const RESULTS = path.join(ROOT, 'release', 'native-ci', 'windows');
 /** the made up data, the same folder for every step */
-const DATA = path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'atrium-ci-data');
+const DATA = path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'snowkite-ci-data');
 const OFFICE = path.join(DATA, 'office');
 /** the origin the Local Storage of the fixtures was written under (native/app/src/desktop/old_data/fixtures) */
 const PORT = 4291;
-const REPOSITORY = 'Fantomiald/open-space';
+const REPOSITORY = 'Fantomiald/snowkite';
+/** what the published app may be called: Atrium up to 2.14 */
+const APPS = ['Snowkite', 'Atrium'];
 /** the one file of the installed app's folder the new one may write again: the keys, sealed by the server */
 const MAY_CHANGE = new Set(['keys-vault.json']);
 
@@ -80,7 +82,7 @@ const variable = (name: string) => {
   return value;
 };
 const userDataFolder = () => path.join(variable('APPDATA'), 'open-space');
-const newFolder = () => path.join(variable('APPDATA'), 'Atrium');
+const newFolder = () => path.join(variable('APPDATA'), 'Snowkite');
 const appEnv = () => ({ ...process.env, PORT: String(PORT), OFFICE_DIR: OFFICE, OFFICE_ROOTS: path.join(DATA, 'work') });
 
 function run(program: string, args: string[], minutes: number, env = process.env) {
@@ -89,22 +91,22 @@ function run(program: string, args: string[], minutes: number, env = process.env
   if (done.status !== 0) throw new Error(`${path.basename(program)} failed (${done.status ?? done.signal})`);
 }
 
-/** A PowerShell script, `value` given in $env:ATRIUM_VALUE so that nothing needs quoting. */
+/** A PowerShell script, `value` given in $env:SNOWKITE_VALUE so that nothing needs quoting. */
 function powershell(script: string, value: string): string {
-  const done = spawnSync(system32(String.raw`WindowsPowerShell\v1.0\powershell.exe`), ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...process.env, ATRIUM_VALUE: value }, timeout: 60_000 });
+  const done = spawnSync(system32(String.raw`WindowsPowerShell\v1.0\powershell.exe`), ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...process.env, SNOWKITE_VALUE: value }, timeout: 60_000 });
   if (done.status !== 0) throw new Error(`PowerShell failed (${done.status ?? done.signal}): ${done.stderr}`);
   return done.stdout.trim();
 }
 
 /** The programs that run from `folder`, by name. */
-const runningFrom = (folder: string) => powershell('Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:ATRIUM_VALUE + "\\", "OrdinalIgnoreCase") } | ForEach-Object Name', folder).split(/\s+/).filter(Boolean);
+const runningFrom = (folder: string) => powershell('Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:SNOWKITE_VALUE + "\\", "OrdinalIgnoreCase") } | ForEach-Object Name', folder).split(/\s+/).filter(Boolean);
 
-const hasWindow = () => powershell('@(Get-Process -Name Atrium -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count', '') !== '0';
+const hasWindow = () => powershell('@(Get-Process -Name Snowkite,Atrium -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count', '') !== '0';
 
 /** A picture of the runner's screen: kept to be looked at, no step fails for want of it. */
 function screen(name: string) {
   try {
-    powershell('Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $at = [System.Windows.Forms.SystemInformation]::VirtualScreen; $picture = New-Object System.Drawing.Bitmap $at.Width, $at.Height; [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($at.Left, $at.Top, 0, 0, $picture.Size); $picture.Save($env:ATRIUM_VALUE)', path.join(RESULTS, name));
+    powershell('Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $at = [System.Windows.Forms.SystemInformation]::VirtualScreen; $picture = New-Object System.Drawing.Bitmap $at.Width, $at.Height; [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($at.Left, $at.Top, 0, 0, $picture.Size); $picture.Save($env:SNOWKITE_VALUE)', path.join(RESULTS, name));
   } catch (error) {
     console.log(`no picture of the screen: ${(error as Error).message}`);
   }
@@ -131,13 +133,20 @@ async function until(what: string, seconds: number, probe: () => boolean | Promi
 /** Where the installer put the app: the folder that holds its uninstaller. */
 function installFolder(): string {
   const programs = path.join(variable('LOCALAPPDATA'), 'Programs');
-  const found = readdirSync(programs).map((name) => path.join(programs, name)).filter((folder) => existsSync(path.join(folder, 'Uninstall Atrium.exe')));
-  if (found.length !== 1) throw new Error(`one installed Atrium was expected under ${programs}, found ${found.length}`);
+  const found = readdirSync(programs).map((name) => path.join(programs, name)).filter((folder) => APPS.some((app) => existsSync(path.join(folder, `Uninstall ${app}.exe`))));
+  if (found.length !== 1) throw new Error(`one installed Snowkite was expected under ${programs}, found ${found.length}`);
   return found[0];
 }
 
+/** The program of the app in `folder`, whichever name it has. */
+function program(folder: string): string {
+  const found = APPS.filter((app) => existsSync(path.join(folder, `${app}.exe`)));
+  if (found.length !== 1) throw new Error(`one app was expected in ${folder}, found ${found.join(', ') || 'none'}`);
+  return `${found[0]}.exe`;
+}
+
 function installer(folder: string): string {
-  const found = readdirSync(folder).filter((name) => name.startsWith('Atrium-Setup-') && name.endsWith('-x64.exe'));
+  const found = readdirSync(folder).filter((name) => APPS.some((app) => name.startsWith(`${app}-Setup-`)) && name.endsWith('-x64.exe'));
   if (found.length !== 1) throw new Error(`one installer was expected in ${folder}, found ${found.join(', ') || 'none'}`);
   return path.join(folder, found[0]);
 }
@@ -145,7 +154,7 @@ function installer(folder: string): string {
 /** The installed app started as its shortcut does, its output in `name`.log, once its server listens. */
 async function start(folder: string, name: string): Promise<ChildProcess> {
   const log = openSync(path.join(RESULTS, `${name}.log`), 'w');
-  const app = spawn(path.join(folder, 'Atrium.exe'), [], { detached: true, stdio: ['ignore', log, log], env: appEnv() });
+  const app = spawn(path.join(folder, program(folder)), [], { detached: true, stdio: ['ignore', log, log], env: appEnv() });
   closeSync(log);
   app.unref();
   await until(`${name}: the app's server on port ${PORT}`, 90, () => {
@@ -158,14 +167,14 @@ async function start(folder: string, name: string): Promise<ChildProcess> {
 
 /** `all`: with what it started. Without, the server has to leave by itself once its app is gone. */
 async function stop(folder: string, all: boolean) {
-  run(system32('taskkill.exe'), ['/F', ...(all ? ['/T'] : []), '/IM', 'Atrium.exe'], 1);
+  run(system32('taskkill.exe'), ['/F', ...(all ? ['/T'] : []), '/IM', program(folder)], 1);
   await until('the app and its server gone', 60, async () => runningFrom(folder).length === 0 && !await listens(PORT));
 }
 
 /** What the native app did not take over, in its folder, of the values the fixtures gave the published app. */
 export function carried(folder: string): string[] {
   const file = path.join(folder, 'preferences.json');
-  if (!existsSync(file)) return ['nothing was carried over: no preferences.json in %APPDATA%\\Atrium'];
+  if (!existsSync(file)) return ['nothing was carried over: no preferences.json in %APPDATA%\\Snowkite'];
   const kept = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
   return Object.entries({ 'poste:listWidth': 320, 'poste:sound': false }).filter(([key, value]) => kept[key] !== value).map(([key, value]) => `${key} is ${JSON.stringify(kept[key])}, not ${JSON.stringify(value)}`);
 }
@@ -183,11 +192,11 @@ async function picture() {
     serve.stdout.on('data', (chunk: Buffer) => { said += chunk.toString(); });
     await until('the throwaway server', 180, () => {
       if (serve.exitCode !== null) throw new Error(`the throwaway server stopped (${serve.exitCode})`);
-      return said.includes('ATRIUM_PAIR=');
+      return said.includes('SNOWKITE_PAIR=');
     });
-    const pair = /ATRIUM_PAIR='([^']+)'/.exec(said)![1];
+    const pair = /SNOWKITE_PAIR='([^']+)'/.exec(said)![1];
     const tree = path.join(RESULTS, 'window-tree.json');
-    run(process.env.CARGO || 'cargo', ['run', '--locked', '--manifest-path', path.join(ROOT, 'native', 'Cargo.toml'), '-p', 'atrium-rune', '--features', 'tooling', '--', '--shot', path.join(RESULTS, 'window.png'), '--tree', tree, '--after', '8'], 30, { ...process.env, ATRIUM_PAIR: pair });
+    run(process.env.CARGO || 'cargo', ['run', '--locked', '--manifest-path', path.join(ROOT, 'native', 'Cargo.toml'), '-p', 'snowkite-rune', '--features', 'tooling', '--', '--shot', path.join(RESULTS, 'window.png'), '--tree', tree, '--after', '8'], 30, { ...process.env, SNOWKITE_PAIR: pair });
     // a picture of an empty window is a picture too
     if (!readFileSync(tree, 'utf8').includes('work, part')) throw new Error(`no session of the server is in the window (${tree})`);
   } finally {
@@ -207,12 +216,12 @@ export function lay(userData: string) {
 }
 
 async function old() {
-  if (existsSync(userDataFolder())) throw new Error(`${userDataFolder()} is there already: this step never writes over an Atrium in use`);
+  if (existsSync(userDataFolder())) throw new Error(`${userDataFolder()} is there already: this step never writes over a Snowkite in use`);
   const folder = path.join(DATA, 'published');
   rmSync(DATA, { recursive: true, force: true });
   seed(DATA, 130);
   // eslint-disable-next-line sonarjs/no-os-command-from-path -- the runner's own gh
-  run('gh', ['release', 'download', '--repo', REPOSITORY, '--pattern', 'Atrium-Setup-*-x64.exe', '--dir', folder], 5);
+  run('gh', ['release', 'download', '--repo', REPOSITORY, '--pattern', '*-Setup-*-x64.exe', '--dir', folder], 5);
   run(installer(folder), ['/S'], 5);
   const app = installFolder();
   lay(userDataFolder());
@@ -235,7 +244,7 @@ async function over() {
   screen('restarted.png');
   await stop(app, true);
   const resources = path.join(app, 'resources');
-  const wrong = ['atrium-server.exe', 'atrium-dictation.exe', 'onnxruntime.dll', 'sherpa-onnx-c-api.dll', path.join('dist', 'index.html')].filter((file) => !existsSync(path.join(resources, file))).map((file) => `resources/${file} is not there`);
+  const wrong = ['snowkite-server.exe', 'snowkite-dictation.exe', 'onnxruntime.dll', 'sherpa-onnx-c-api.dll', path.join('dist', 'index.html')].filter((file) => !existsSync(path.join(resources, file))).map((file) => `resources/${file} is not there`);
   if (existsSync(path.join(resources, 'app.asar'))) wrong.push('resources/app.asar of the published app is still there');
   if (installFolder() !== app) wrong.push('the new app was installed elsewhere');
   fail([...wrong, ...losses(kept, userDataFolder(), OFFICE)]);
@@ -247,7 +256,7 @@ async function startAndStop() {
   await until('what the published app kept, carried over', 60, () => carried(newFolder()).length === 0);
   await sleep(5000);
   screen('new.png');
-  if (!runningFrom(app).includes('atrium-server.exe')) throw new Error('the server is not the one the app ships');
+  if (!runningFrom(app).includes('snowkite-server.exe')) throw new Error('the server is not the one the app ships');
   await stop(app, false);
 }
 
@@ -267,7 +276,7 @@ function fail(told: string[]) {
 async function main(step: string) {
   const steps: Record<string, () => unknown> = { picture, old, over, run: startAndStop, compare };
   if (!Object.hasOwn(steps, step)) throw new Error(`node native/package/ci/windows.ts ${Object.keys(steps).join('|')}`);
-  if (step !== 'picture' && (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true')) throw new Error(`${step} installs Atrium and writes in %APPDATA%: it only runs on a GitHub runner`);
+  if (step !== 'picture' && (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true')) throw new Error(`${step} installs Snowkite and writes in %APPDATA%: it only runs on a GitHub runner`);
   mkdirSync(RESULTS, { recursive: true });
   try {
     await steps[step]();

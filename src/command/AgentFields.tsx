@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { agentName } from '../state/agent-name.ts';
 
-/** The agents Open Space found (signed in or not) and that are on, then the one a saved trigger or pipeline names even if it is gone or off. */
+/** The agents Snowkite found (signed in or not) and that are on, then the one a saved trigger or pipeline names even if it is gone or off. */
 function useAgentChoices(chosen: WorkerCli | undefined) {
   const workerStatus = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);

@@ -1,16 +1,16 @@
 //! The board as it is drawn: the notes on the left, or above in a narrow window, and the one open.
 
-use atrium_core::help::format::{ago, home_relative};
-use atrium_core::help::platform::shortcut;
-use atrium_core::rules::js;
-use atrium_core::state::list::labels::Words;
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Icon, Key, KeyEvent, LiveRegion, ScrollSpec, Span, TextEdit, TextStyle, Tx, col, el, icon, rich, row, text};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::help::format::{ago, home_relative};
+use snowkite_core::help::platform::shortcut;
+use snowkite_core::rules::js;
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::words::t;
 
 use super::notes::{self, Notes, note_file_name, note_title};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::icons;
 use crate::kit::autosave::Status;
 use crate::kit::shown::{kbd, save_note};
@@ -29,7 +29,7 @@ const MEDIUM: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM);
 const PROSE: &str = "board-note";
 
 struct Sheet<'a> {
-    app: &'a Atrium,
+    app: &'a Snowkite,
     notes: &'a Notes,
     theme: &'a Theme,
     c: &'a Colors,
@@ -37,7 +37,7 @@ struct Sheet<'a> {
     now: i64,
 }
 
-pub fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let window = cx.window_size();
     let narrow = window.0 <= NARROW;
     let sheet = Sheet { app, notes: &app.board.notes, theme: &app.look.theme, c: &app.look.theme.colors, narrow, now: cx.unix_ms() };
@@ -48,12 +48,12 @@ pub fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     Dialog::new("notes", t().board.title).bare(width, Some(height)).child(body).on_close(close).build(&app.look.theme, window)
 }
 
-fn close(app: &mut Atrium, tx: &mut Tx) {
+fn close(app: &mut Snowkite, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_board(false));
 }
 
 /// Before the fields read it. Escape gives up what is under way before it closes the board: `Dialog` does that.
-pub fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let composing = |edit: &TextEdit| edit.preedit().is_some();
     let notes = &mut app.board.notes;
     if [&notes.text, &notes.name, &notes.new_name, &notes.query].into_iter().any(composing) {
@@ -83,7 +83,7 @@ pub fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// What the search found, none while it is under way.
-fn matches(app: &Atrium) -> Option<&[atrium_core::protocol::NoteMatch]> {
+fn matches(app: &Snowkite) -> Option<&[snowkite_core::protocol::NoteMatch]> {
     let (query, matches) = app.state.desk.ui().note_matches.as_ref()?;
     (*query == app.board.notes.query.text).then_some(matches)
 }
@@ -102,13 +102,13 @@ fn title(name: &str) -> String {
     capitals(note_title(name))
 }
 
-fn start_naming(app: &mut Atrium, tx: &mut Tx) {
+fn start_naming(app: &mut Snowkite, tx: &mut Tx) {
     app.board.notes.naming = true;
     app.board.notes.name.clear();
     tx.focus_when_shown("board-new", false);
 }
 
-fn start_renaming(app: &mut Atrium, tx: &mut Tx) {
+fn start_renaming(app: &mut Snowkite, tx: &mut Tx) {
     let notes = &mut app.board.notes;
     let Some(name) = &notes.selected else { return };
     notes.new_name = TextEdit::new(note_title(name));
@@ -116,8 +116,8 @@ fn start_renaming(app: &mut Atrium, tx: &mut Tx) {
     tx.focus_when_shown("board-new-name", false);
 }
 
-fn copy(app: &mut Atrium, tx: &mut Tx) {
-    tx.copy_then(app.board.notes.text.text.clone(), |app: &mut Atrium, copied, tx| {
+fn copy(app: &mut Snowkite, tx: &mut Tx) {
+    tx.copy_then(app.board.notes.text.text.clone(), |app: &mut Snowkite, copied, tx| {
         if copied.is_ok() {
             app.board.notes.copied.trigger_tx(1.5, tx);
             tx.announce(t().common.copied, LiveRegion::Polite);
@@ -143,14 +143,14 @@ impl Sheet<'_> {
         let notes = self.notes;
         let mut field = Field::new("board-search", words.search, &notes.query).tall().icon(icons::search()).placeholder(words.search);
         if !notes.query.text.is_empty() {
-            let clear = icon_button("board-search-clear", words.cancel, icons::close()).small().on_press(|app: &mut Atrium, tx: &mut Tx| {
+            let clear = icon_button("board-search-clear", words.cancel, icons::close()).small().on_press(|app: &mut Snowkite, tx: &mut Tx| {
                 app.board.notes.query.clear();
                 notes::searched(app, tx);
                 tx.focus("board-search", false);
             });
             field = field.after(clear.build(self.theme));
         }
-        field.on_edit(|app: &mut Atrium| &mut app.board.notes.query).on_change(notes::searched).build(self.theme)
+        field.on_edit(|app: &mut Snowkite| &mut app.board.notes.query).on_change(notes::searched).build(self.theme)
     }
 
     fn naming(&self) -> Option<El> {
@@ -162,8 +162,8 @@ impl Sheet<'_> {
         let named = note_file_name(&typed.text).is_some();
         let bad = (!named && !js::trim(&typed.text).is_empty()).then_some(words.bad_name);
         let field = Field::new("board-new", words.add, typed).tall().placeholder(words.new_placeholder).error(bad);
-        let field = field.on_edit(|app: &mut Atrium| &mut app.board.notes.name).on_submit(notes::create).build(self.theme);
-        let cancel = Button::new("board-new-cancel", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Atrium, _: &mut Tx| app.board.notes.naming = false);
+        let field = field.on_edit(|app: &mut Snowkite| &mut app.board.notes.name).on_submit(notes::create).build(self.theme);
+        let cancel = Button::new("board-new-cancel", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Snowkite, _: &mut Tx| app.board.notes.naming = false);
         let create = Button::new("board-create", words.create).tone(Tone::Primary).disabled(!named).on_press(notes::create);
         let actions = row().w_full().gap(4.0).justify_end().child(cancel.build(self.theme)).child(create.build(self.theme));
         Some(col().key("board-naming").w_full().gap(8.0).child(field).child(actions))
@@ -181,7 +181,7 @@ impl Sheet<'_> {
         let body = el().key(key.to_owned()).size(24.0, 24.0).center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).help(label.clone()).child(drawn);
         let starred = name.to_owned();
         let button = headless::Button::new(ring(body, self.theme)).label(label).pressed(on);
-        Some(button.on_press(move |app: &mut Atrium, tx: &mut Tx| notes::star(app, &starred, tx)).build())
+        Some(button.on_press(move |app: &mut Snowkite, tx: &mut Tx| notes::star(app, &starred, tx)).build())
     }
 
     /// A note of the list. `found`: how many times, and where first, it holds what is searched.
@@ -215,7 +215,7 @@ impl Sheet<'_> {
             }
         }
         let chosen = name.to_owned();
-        let press = move |app: &mut Atrium, tx: &mut Tx| {
+        let press = move |app: &mut Snowkite, tx: &mut Tx| {
             if app.board.notes.selected.as_ref() != Some(&chosen) {
                 notes::choose(app, &chosen, tx);
             }
@@ -266,7 +266,7 @@ impl Sheet<'_> {
     fn help(&self) -> El {
         let open = self.notes.helping;
         let help = icon_button("board-help", t().board.help, icons::info()).small();
-        help.on_press(move |app: &mut Atrium, _: &mut Tx| app.board.notes.helping = !open).build(self.theme).expanded(open)
+        help.on_press(move |app: &mut Snowkite, _: &mut Tx| app.board.notes.helping = !open).build(self.theme).expanded(open)
     }
 
     fn side(&self) -> El {
@@ -309,9 +309,9 @@ impl Sheet<'_> {
             let renamed = notes::renamed(self.app);
             let can = matches!(renamed, Ok(Some(_)));
             let field = Field::new("board-new-name", words.rename_label, &notes.new_name).tall().error(renamed.err());
-            let field = field.on_edit(|app: &mut Atrium| &mut app.board.notes.new_name).on_submit(notes::rename).build(self.theme);
+            let field = field.on_edit(|app: &mut Snowkite| &mut app.board.notes.new_name).on_submit(notes::rename).build(self.theme);
             let save = icon_button("board-rename-save", words.rename_save, icons::check()).small().disabled(!can).on_press(notes::rename);
-            let cancel = icon_button("board-rename-cancel", words.cancel, icons::close()).small().on_press(|app: &mut Atrium, _: &mut Tx| app.board.notes.renaming = false);
+            let cancel = icon_button("board-rename-cancel", words.cancel, icons::close()).small().on_press(|app: &mut Snowkite, _: &mut Tx| app.board.notes.renaming = false);
             return heading.child(row().w_full().gap(4.0).items_start().child(field.grow(1.0).min_w(0.0)).child(save.build(self.theme)).child(cancel.build(self.theme)));
         }
         let said = notes.selected.as_deref().map_or_else(|| words.title.to_owned(), title);
@@ -355,7 +355,7 @@ impl Sheet<'_> {
             edit = edit.after(kbd(&shortcut(cfg!(target_os = "macos"), "E"), editing, self.theme));
         }
         let asks = notes.confirming;
-        let delete = icon_button("board-delete", words.delete, icons::remove()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let delete = icon_button("board-delete", words.delete, icons::remove()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             app.board.notes.confirming = !asks;
             if !asks {
                 tx.focus_when_shown("board-delete-go", false);
@@ -387,9 +387,9 @@ impl Sheet<'_> {
         let words = &t().board;
         let ask = (words.delete_ask)(note_title(name));
         let said = text(ask.clone()).font(sizes::BODY).color(self.c.text).wrap().grow(1.0).min_w(192.0);
-        let stay = Button::new("board-delete-stay", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Atrium, _: &mut Tx| app.board.notes.confirming = false);
+        let stay = Button::new("board-delete-stay", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Snowkite, _: &mut Tx| app.board.notes.confirming = false);
         let go = Button::new("board-delete-go", words.delete_confirm).tone(Tone::Danger).icon(icons::remove());
-        let go = go.on_press(|app: &mut Atrium, tx: &mut Tx| notes::change(app, None, tx));
+        let go = go.on_press(|app: &mut Snowkite, tx: &mut Tx| notes::change(app, None, tx));
         let line = row().flex_wrap().gap(8.0).items_center().child(said).child(stay.build(self.theme)).child(go.build(self.theme));
         Some(self.band("board-confirm", self.c.error.alpha(0.45), line.role("alertdialog").label(ask)))
     }
@@ -417,7 +417,7 @@ impl Sheet<'_> {
         self.notes.conflict.as_ref()?;
         let words = &t().session.explorer;
         let said = text(words.conflict).font(sizes::BODY).color(self.c.text).wrap().grow(1.0).min_w(192.0);
-        let disk = Button::new("board-take", words.take_disk).tone(Tone::Quiet).on_press(|app: &mut Atrium, _: &mut Tx| notes::take_disk(app));
+        let disk = Button::new("board-take", words.take_disk).tone(Tone::Quiet).on_press(|app: &mut Snowkite, _: &mut Tx| notes::take_disk(app));
         let mine = Button::new("board-keep", words.keep_mine).tone(Tone::Primary).on_press(notes::keep_mine);
         let line = row().flex_wrap().gap(8.0).items_center().child(icons::alert().color(self.c.error)).child(said);
         let line = line.child(disk.build(self.theme)).child(mine.build(self.theme));
@@ -450,7 +450,7 @@ impl Sheet<'_> {
             let label = (words.edit_label)(notes.shown.as_deref().map(note_title).unwrap_or_default());
             let code = TextStyle::new(sizes::TEXT_SM, sizes::REGULAR).lh(sizes::TEXT_SM * 1.6).mono();
             let field = TextField::area(&notes.text, code).key("board-editor").label(label).return_inserts_newline(true).indent_with_tab(false);
-            let field = field.on_edit(|app: &mut Atrium| &mut app.board.notes.text).on_change(notes::typed).on_blur(notes::left_text).build();
+            let field = field.on_edit(|app: &mut Snowkite| &mut app.board.notes.text).on_change(notes::typed).on_blur(notes::left_text).build();
             let field = field.color(c.text).no_focus_ring().w_full().min_h_frac(1.0).px(side).pt(top).pb(bottom);
             let scroll = col().key("board-writing").w_full().h_full().scroll(ScrollSpec::default()).child(field);
             let page = el().key("board-page").w_full().grow(1.0).min_h(0.0).mt(if notes.helping || notes.conflict.is_some() { 12.0 } else { 0.0 });
@@ -468,12 +468,12 @@ impl Sheet<'_> {
         // comes to the first place found, for each note and each search
         let shown = notes.shown.as_deref().unwrap_or_default();
         let mark = el().key(format!("found-in-{shown}-{}", if first { notes.query.text.as_str() } else { "" }));
-        page.child(if first { mark.on_mount(|_: &mut Atrium, tx: &mut Tx| tx.scroll_center_in("board-content", "found")) } else { mark })
+        page.child(if first { mark.on_mount(|_: &mut Snowkite, tx: &mut Tx| tx.scroll_center_in("board-content", "found")) } else { mark })
     }
 }
 
 /// The places of a note that hold what is searched.
-fn marks(app: &Atrium, source: &str, query: &str) -> Vec<Mark> {
+fn marks(app: &Snowkite, source: &str, query: &str) -> Vec<Mark> {
     if js::trim(query).is_empty() {
         return vec![];
     }

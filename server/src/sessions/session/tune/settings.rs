@@ -146,7 +146,7 @@ impl Session {
         self.publish();
     }
 
-    /// Claude Code settings changed in Atrium (null: back to Claude Code's own): a running process takes them at once.
+    /// Claude Code settings changed in Snowkite (null: back to Claude Code's own): a running process takes them at once.
     pub async fn apply_settings(&self, changes: Json) -> Result<(), String> {
         let Some(process) = self.live() else { return Ok(()) };
         process.control(request(json!({ "subtype": "apply_flag_settings", "settings": changes }))).await.map(drop)

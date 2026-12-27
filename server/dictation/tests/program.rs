@@ -19,8 +19,8 @@ fn stand_in() {
         // SAFETY: a plain function, registered before anything else runs
         unsafe { libc::atexit(crash) };
     }
-    atrium_dictation::end_with_stdin();
-    atrium_dictation::run(|rate, samples| match samples {
+    snowkite_dictation::end_with_stdin();
+    snowkite_dictation::run(|rate, samples| match samples {
         [0.0, ..] => None,
         [first, ..] if first.abs() > 0.99 => loop {
             std::thread::sleep(Duration::from_secs(1));
@@ -160,7 +160,7 @@ fn the_end_of_stdin_ends_it_even_while_it_hears() {
 
 #[test]
 fn without_a_model_it_ends_before_it_gives_any_address() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_atrium-dictation"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_snowkite-dictation"))
         .env("DICTATION_MODEL", "no-such-folder")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -788,7 +788,7 @@ fn fails_past_the_wait_limit() {
     });
 }
 
-/// a run still waiting when Atrium stopped is read back as lost
+/// a run still waiting when Snowkite stopped is read back as lost
 #[test]
 fn a_run_still_waiting_is_read_back_as_lost() {
     run(async {

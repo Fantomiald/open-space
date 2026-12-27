@@ -1,12 +1,12 @@
 //! The page: the pipelines or the agents on its left, what is picked on its right.
 
-use atrium_core::help::{format, media};
-use atrium_core::protocol::{LibraryAgent, Team, TeamRun};
-use atrium_core::state::list::labels::Words;
-use atrium_core::state::teams::runs::live_counts;
-use atrium_core::words::t;
 use rune::{Color, Current, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::{format, media};
+use snowkite_core::protocol::{LibraryAgent, Team, TeamRun};
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::state::teams::runs::live_counts;
+use snowkite_core::words::t;
 
 use super::{Asked, NEW, add_agent, allowed, ask, current, detail, duplicate, pick, pipelines, switch_to};
 use crate::icons::marks::MarkSize;
@@ -15,12 +15,12 @@ use crate::screens::accounts::agents;
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::shared::marks::{session_face, team_face};
 use crate::theme::{Colors, Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Of the list, and of the panel beside the canvas.
 pub(super) const SIDE: f32 = 268.0;
 
-pub(super) fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let page = &app.pipelines;
     let words = &t().teams;
     let small = !media::is_wide(cx.window_width());
@@ -30,7 +30,7 @@ pub(super) fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     body.children((!small || opened).then(|| col().key("pipe-main").grow(1.0).min_w(0.0).h_full().child(main(app, small, cx))))
 }
 
-fn main(app: &Atrium, small: bool, cx: &mut Cx<Atrium>) -> El {
+fn main(app: &Snowkite, small: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().teams;
     if app.pipelines.agents {
@@ -47,13 +47,13 @@ fn main(app: &Atrium, small: bool, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// No pipeline yet.
-fn none(app: &Atrium) -> El {
+fn none(app: &Snowkite) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams;
     let icon = row().size(44.0, 44.0).center().radius(sizes::RADIUS_MD).fill(c.panel_raised).child(icons::sized(icons::pipeline(), sizes::ICON_LG).color(c.text_secondary));
     let first = allowed(app, "saveTeam").then(|| {
-        let new = |app: &mut Atrium, tx: &mut Tx| pick(app, Some(NEW), tx);
+        let new = |app: &mut Snowkite, tx: &mut Tx| pick(app, Some(NEW), tx);
         Button::new("pipe-first", words.add).icon(icons::plus()).tone(Tone::Primary).on_press(new).build(theme)
     });
     let body = col()
@@ -69,17 +69,17 @@ fn none(app: &Atrium) -> El {
     frames::card(theme).h_full().child(body)
 }
 
-fn side(app: &Atrium, small: bool, cx: &mut Cx<Atrium>) -> El {
+fn side(app: &Snowkite, small: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams;
     let page = &app.pipelines;
     let views = [("missions", words.views.missions, Some(icons::pipeline())), ("agents", words.views.agents, Some(icons::agent()))];
-    let views = tabs("pipes-view", words.title, views, Some(usize::from(page.agents)), true, theme, |app: &mut Atrium, at, _| switch_to(app, at == 1));
+    let views = tabs("pipes-view", words.title, views, Some(usize::from(page.agents)), true, theme, |app: &mut Snowkite, at, _| switch_to(app, at == 1));
     let new = allowed(app, "saveTeam").then(|| {
         let (key, name) = if page.agents { ("pipe-new-agent", words.agents.add) } else { ("pipe-new", words.add) };
         let agents = page.agents;
-        let press = move |app: &mut Atrium, tx: &mut Tx| if agents { add_agent(app, tx) } else { pick(app, Some(NEW), tx) };
+        let press = move |app: &mut Snowkite, tx: &mut Tx| if agents { add_agent(app, tx) } else { pick(app, Some(NEW), tx) };
         new_button(key, name, !page.agents && page.shown.as_deref() == Some(NEW), c).on_press(press).build()
     });
     let rows = if page.agents { agent_rows(app) } else { rows(app, cx) };
@@ -99,10 +99,10 @@ pub(super) fn tabs<const N: usize>(
     chosen: Option<usize>,
     even: bool,
     theme: &Theme,
-    choose: impl Fn(&mut Atrium, usize, &mut Tx) + 'static,
+    choose: impl Fn(&mut Snowkite, usize, &mut Tx) + 'static,
 ) -> El {
     let c = &theme.colors;
-    let mut control = headless::Segmented::new(key).label(name).selected_opt(chosen).wrap(true).on_select_tx(move |app: &mut Atrium, at, _: &str, tx| choose(app, at, tx));
+    let mut control = headless::Segmented::new(key).label(name).selected_opt(chosen).wrap(true).on_select_tx(move |app: &mut Snowkite, at, _: &str, tx| choose(app, at, tx));
     for (at, (id, words, icon)) in choices.into_iter().enumerate() {
         let on = chosen == Some(at);
         let ink = if on { c.text } else { c.text_muted };
@@ -143,7 +143,7 @@ fn line(key: String, on: bool, c: &Colors) -> El {
     if on { line.fill(c.tint_2).current(Current::Page) } else { line.hover_fill(c.tint_1) }
 }
 
-fn rows(app: &Atrium, cx: &mut Cx<Atrium>) -> Vec<El> {
+fn rows(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Vec<El> {
     let runs = &app.state.teams.pipelines().runs;
     let shown = current(app);
     pipelines(app)
@@ -155,7 +155,7 @@ fn rows(app: &Atrium, cx: &mut Cx<Atrium>) -> Vec<El> {
         .collect()
 }
 
-fn pipeline_row(app: &Atrium, team: &Team, last: Option<&TeamRun>, on: bool, cx: &Cx<Atrium>) -> El {
+fn pipeline_row(app: &Snowkite, team: &Team, last: Option<&TeamRun>, on: bool, cx: &Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams;
@@ -180,9 +180,9 @@ fn pipeline_row(app: &Atrium, team: &Team, last: Option<&TeamRun>, on: bool, cx:
     let said = said.into_iter().flatten().filter(|each| !each.is_empty()).collect::<Vec<_>>().join(", ");
     let body = line(key.clone(), on, c).child(title.a11y_hidden()).children(note.map(El::a11y_hidden)).child(meta.a11y_hidden());
     let id = team.id.clone();
-    let body = headless::Button::new(body).label(said).on_press(move |app: &mut Atrium, tx: &mut Tx| pick(app, Some(&id), tx)).build();
+    let body = headless::Button::new(body).label(said).on_press(move |app: &mut Snowkite, tx: &mut Tx| pick(app, Some(&id), tx)).build();
     let id = team.id.clone();
-    let body = body.on_hover_change(move |app: &mut Atrium, over: bool, _: &mut Tx| {
+    let body = body.on_hover_change(move |app: &mut Snowkite, over: bool, _: &mut Tx| {
         if over {
             app.pipelines.hovered = Some(id.clone());
         } else if app.pipelines.hovered.as_ref() == Some(&id) {
@@ -193,7 +193,7 @@ fn pipeline_row(app: &Atrium, team: &Team, last: Option<&TeamRun>, on: bool, cx:
     context_menu(key, body, move |app| actions(app, &id))
 }
 
-fn heads(app: &Atrium, team: &Team, key: &str) -> El {
+fn heads(app: &Snowkite, team: &Team, key: &str) -> El {
     let people = std::iter::once((&team.input.lead.name, None)).chain(team.input.members.iter().map(|member| (&member.name, member.agent.as_deref())));
     let face = |(name, agent): (&String, Option<&str>)| {
         team_face(&format!("{key}-face-{name}"), name, &team.input.members, app.state.teams.agents(), agent, MarkSize::Sm, None, &app.look.theme)
@@ -208,25 +208,25 @@ fn badge(words: &str, tone: Color, soft: Color) -> El {
 }
 
 /// The menu of a row.
-fn actions(app: &Atrium, id: &str) -> MenuItems {
+fn actions(app: &Snowkite, id: &str) -> MenuItems {
     let words = &t().teams;
     let Some(team) = pipelines(app).iter().find(|team| team.id == id) else { return MenuItems::new(words.title) };
     let mut menu = MenuItems::new(team.input.name.clone());
     if allowed(app, "launchTeam") {
         let id = id.to_owned();
-        menu = menu.item(Item::new(words.pipes.launch).key("launch").icon(icons::play()).on_select(move |app: &mut Atrium, tx| ask(app, &id, Asked::Launch, tx)));
+        menu = menu.item(Item::new(words.pipes.launch).key("launch").icon(icons::play()).on_select(move |app: &mut Snowkite, tx| ask(app, &id, Asked::Launch, tx)));
     }
     if allowed(app, "saveTeam") {
         let (id, input) = (id.to_owned(), team.input.clone());
         menu = menu
-            .item(Item::new(words.pipes.duplicate).key("duplicate").icon(icons::duplicate()).on_select(move |app: &mut Atrium, tx| duplicate(app, &input, tx)))
-            .item(Item::new(words.remove).key("remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Atrium, tx| ask(app, &id, Asked::Remove, tx)));
+            .item(Item::new(words.pipes.duplicate).key("duplicate").icon(icons::duplicate()).on_select(move |app: &mut Snowkite, tx| duplicate(app, &input, tx)))
+            .item(Item::new(words.remove).key("remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Snowkite, tx| ask(app, &id, Asked::Remove, tx)));
     }
     menu
 }
 
 /// The agents of the library: those provided, then the user's own.
-fn agent_rows(app: &Atrium) -> Vec<El> {
+fn agent_rows(app: &Snowkite) -> Vec<El> {
     let c = &app.look.theme.colors;
     let words = &t().teams;
     let (provided, own): (Vec<_>, Vec<_>) = app.state.teams.agents().iter().partition(|agent| agent.preset);
@@ -240,7 +240,7 @@ fn agent_rows(app: &Atrium) -> Vec<El> {
     rows
 }
 
-fn agent_row(app: &Atrium, agent: &LibraryAgent) -> El {
+fn agent_row(app: &Snowkite, agent: &LibraryAgent) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let (id, name) = (agent.agent.id.clone(), agent.agent.name.clone());
@@ -250,7 +250,7 @@ fn agent_row(app: &Atrium, agent: &LibraryAgent) -> El {
     let edited = agent.modified.then(|| el().size(6.0, 6.0).radius(3.0).fill(c.accent).help(t().teams.agents.modified));
     let words = text(name.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text).truncate().grow(1.0).min_w(0.0);
     let body = line(key, on, c).child(row().w_full().gap(8.0).items_center().child(face).child(words).children(edited).a11y_hidden());
-    headless::Button::new(body).label(name).on_press(move |app: &mut Atrium, _: &mut Tx| app.pipelines.agent = Some(id.clone())).build()
+    headless::Button::new(body).label(name).on_press(move |app: &mut Snowkite, _: &mut Tx| app.pipelines.agent = Some(id.clone())).build()
 }
 
 /// The dot of a state.

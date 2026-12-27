@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use rune::Chrome;
 
 use crate::screens::composer::dictation;
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 use super::old_data;
 
@@ -126,7 +126,7 @@ pub enum TitleBar {
 }
 
 /// None where the system draws the bar itself, and for a picture.
-pub fn title_bar(cx: &Cx<Atrium>) -> Option<TitleBar> {
+pub fn title_bar(cx: &Cx<Snowkite>) -> Option<TitleBar> {
     // a window without a screen has the buttons of macOS on every system
     let ours = cfg!(any(target_os = "macos", test));
     match (cx.titlebar_inset() > 0.0, cx.is_full_screen()) {
@@ -138,11 +138,11 @@ pub fn title_bar(cx: &Cx<Atrium>) -> Option<TitleBar> {
 }
 
 /// The main window, before it runs.
-pub fn setup(app: App<Atrium>) -> App<Atrium> {
+pub fn setup(app: App<Snowkite>) -> App<Snowkite> {
     setup_in(app, data_folder().map(Path::to_path_buf))
 }
 
-fn setup_in(app: App<Atrium>, folder: Option<PathBuf>) -> App<Atrium> {
+fn setup_in(app: App<Snowkite>, folder: Option<PathBuf>) -> App<Snowkite> {
     let mut app = app.on_key_capture(dictation::capture).on_close(main_closed).on_visibility(main_visible);
     app.spec.size = (1440.0, 900.0);
     app.spec.min_size = Some(MAIN_MIN);
@@ -180,11 +180,11 @@ fn setup_in(app: App<Atrium>, folder: Option<PathBuf>) -> App<Atrium> {
 }
 
 /// A window taken out of the main one, before it opens.
-pub fn dress(spec: SharedWindowSpec<Atrium>) -> SharedWindowSpec<Atrium> {
+pub fn dress(spec: SharedWindowSpec<Snowkite>) -> SharedWindowSpec<Snowkite> {
     dress_in(spec, data_folder().map(Path::to_path_buf))
 }
 
-fn dress_in(mut spec: SharedWindowSpec<Atrium>, folder: Option<PathBuf>) -> SharedWindowSpec<Atrium> {
+fn dress_in(mut spec: SharedWindowSpec<Snowkite>, folder: Option<PathBuf>) -> SharedWindowSpec<Snowkite> {
     spec.min_size = Some(OUT_MIN);
     spec.color_scheme = ColorScheme::Dark;
     spec.placement.on_placement = Some(placed);
@@ -214,20 +214,20 @@ pub fn keep_on_top(key: &str, handle: &WindowHandle, on_top: bool) {
     }
 }
 
-fn main_closed(app: &mut Atrium, tx: &mut Tx) {
+fn main_closed(app: &mut Snowkite, tx: &mut Tx) {
     dictation::window_closed(app, tx);
     if cfg!(target_os = "linux") {
         app.main_window.closed();
     }
 }
 
-fn main_visible(app: &mut Atrium, visible: bool, tx: &mut Tx) {
+fn main_visible(app: &mut Snowkite, visible: bool, tx: &mut Tx) {
     if let Some(placement) = handle(MAIN).filter(|_| visible).and_then(|handle| handle.placement()) {
         fill_again(app, placement.into(), tx);
     }
 }
 
-fn fill_again(app: &mut Atrium, now: Fill, tx: &mut Tx) {
+fn fill_again(app: &mut Snowkite, now: Fill, tx: &mut Tx) {
     let ask = app.main_window.shown(now, Instant::now());
     if ask.maximized
         && let Some(handle) = handle(MAIN)
@@ -239,7 +239,7 @@ fn fill_again(app: &mut Atrium, now: Fill, tx: &mut Tx) {
     }
 }
 
-fn placed(app: &mut Atrium, placement: WindowPlacement, tx: &mut Tx) -> bool {
+fn placed(app: &mut Snowkite, placement: WindowPlacement, tx: &mut Tx) -> bool {
     let key = tx.window_key().unwrap_or(MAIN).to_owned();
     if key == MAIN {
         fill_again(app, placement.into(), tx);
@@ -253,7 +253,7 @@ fn placed(app: &mut Atrium, placement: WindowPlacement, tx: &mut Tx) -> bool {
     false
 }
 
-fn closed(app: &mut Atrium, tx: &mut Tx) {
+fn closed(app: &mut Snowkite, tx: &mut Tx) {
     dictation::window_closed(app, tx);
     let key = tx.window_key().unwrap_or(MAIN).to_owned();
     if let Some(handle) = handle(&key) {
@@ -496,7 +496,7 @@ mod tests {
 
     fn folder() -> PathBuf {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!("atrium-window-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let path = std::env::temp_dir().join(format!("snowkite-window-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         fs::create_dir_all(&path).unwrap();
         path
     }
@@ -653,15 +653,15 @@ mod tests {
 
     #[test]
     fn native_chrome_minimum_sizes_and_the_topmost_default_are_set() {
-        fn view(_: &crate::Atrium, _: &mut rune::Cx<crate::Atrium>) -> rune::El {
+        fn view(_: &crate::Snowkite, _: &mut rune::Cx<crate::Snowkite>) -> rune::El {
             rune::el()
         }
-        fn spec() -> rune::SharedWindowSpec<crate::Atrium> {
-            rune::SharedWindowSpec::new("session:made-up", "Atrium", (720.0, 800.0), view)
+        fn spec() -> rune::SharedWindowSpec<crate::Snowkite> {
+            rune::SharedWindowSpec::new("session:made-up", "Snowkite", (720.0, 800.0), view)
         }
 
         let (outbox, news) = crate::testing::nowhere();
-        let app = setup_in(crate::app(crate::Atrium::new(outbox, news, None, None)), None);
+        let app = setup_in(crate::app(crate::Snowkite::new(outbox, news, None, None)), None);
         assert_eq!(app.spec.size, (1440.0, 900.0));
         assert_eq!(app.spec.min_size, Some(MAIN_MIN));
         assert_eq!(app.color_scheme, rune::ColorScheme::Dark);

@@ -1,15 +1,15 @@
 //! The field where what an agent is to make is described (`src/command/DescribeField.tsx`).
 
-use atrium_core::protocol::SessionState;
-use atrium_core::rules::js;
-use atrium_core::state::desk::View;
-use atrium_core::state::teams::writer::{Step, TeamWriter};
 use rune::{El, TextEdit, Tx, el, row};
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::protocol::SessionState;
+use snowkite_core::rules::js;
+use snowkite_core::state::desk::View;
+use snowkite_core::state::teams::writer::{Step, TeamWriter};
 
 use crate::kit::{Button, Tone, icon_button};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The words of a field that describes what an agent is to make.
 #[derive(Debug, Clone, Copy)]
@@ -30,9 +30,9 @@ pub(super) struct Describe<'a> {
     pub key: &'a str,
     pub words: DescribeWords,
     pub writer: Option<&'a TeamWriter>,
-    pub edit: fn(&mut Atrium) -> &mut TextEdit,
+    pub edit: fn(&mut Snowkite) -> &mut TextEdit,
     pub value: &'a TextEdit,
-    pub send: fn(&mut Atrium, &mut Tx),
+    pub send: fn(&mut Snowkite, &mut Tx),
     /// its button is always there, with its name on it
     pub named: bool,
     /// how many UTF-16 units it takes
@@ -46,19 +46,19 @@ const LIGHT: [(f32, f32); 5] = [(0.0, 0.0), (0.72, 0.0), (0.80, 0.15), (0.88, 0.
 /// typed (`value`) is the caller's: `edit` gives it to be changed, `send` is called with it. The keys of its parts are
 /// `<key>`, `<key>-send`, `<key>-follow` and `<key>-see`; it is as wide as its parent.
 pub fn describe(
-    app: &Atrium,
+    app: &Snowkite,
     key: &str,
     words: DescribeWords,
     writer: Option<&TeamWriter>,
     value: &TextEdit,
-    edit: fn(&mut Atrium) -> &mut TextEdit,
-    send: fn(&mut Atrium, &mut Tx),
+    edit: fn(&mut Snowkite) -> &mut TextEdit,
+    send: fn(&mut Snowkite, &mut Tx),
 ) -> El {
     Describe { key, words, writer, edit, value, send, named: false, most: usize::MAX }.build(app)
 }
 
 /// Shows the session of an agent, in the place of the page.
-pub(super) fn follow(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn follow(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.set_view(View::Focus));
     app.show(id, tx);
     // the button goes away with the keyboard, which would fall on the first session beside it
@@ -66,7 +66,7 @@ pub(super) fn follow(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 impl Describe<'_> {
-    pub fn build(self, app: &Atrium) -> El {
+    pub fn build(self, app: &Snowkite) -> El {
         let theme = &app.look.theme;
         let c = &theme.colors;
         let (words, key) = (self.words, self.key);
@@ -87,10 +87,10 @@ impl Describe<'_> {
             input.read_only(true).build().color(c.text_muted)
         } else {
             let (edit, send, most) = (self.edit, self.send, self.most);
-            let input = input.on_edit(edit).on_change(move |app: &mut Atrium, _: &mut Tx| cut(edit(app), most));
+            let input = input.on_edit(edit).on_change(move |app: &mut Snowkite, _: &mut Tx| cut(edit(app), most));
             let field = key.to_owned();
             // Enter takes the keyboard from a field of one line: the next one can be described at once
-            let submit = move |app: &mut Atrium, tx: &mut Tx| {
+            let submit = move |app: &mut Snowkite, tx: &mut Tx| {
                 send(app, tx);
                 tx.focus(field.clone(), false);
             };
@@ -99,7 +99,7 @@ impl Describe<'_> {
         let input = input.no_focus_ring().grow(1.0).min_w(0.0);
 
         let shown = session.map(|session| session.id.clone());
-        let see = move |app: &mut Atrium, tx: &mut Tx| {
+        let see = move |app: &mut Snowkite, tx: &mut Tx| {
             if let Some(id) = &shown {
                 follow(app, id, tx);
             }

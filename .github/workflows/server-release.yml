@@ -35,7 +35,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: server-${{ matrix.system }}
-          path: release/atrium-server-*.tar.gz
+          path: release/snowkite-server-*.tar.gz
           if-no-files-found: error
 
   attach:

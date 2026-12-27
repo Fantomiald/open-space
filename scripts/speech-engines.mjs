@@ -1,4 +1,4 @@
-// The speech libraries atrium-dictation (server/dictation) is linked with: the shared build of sherpa-onnx for one
+// The speech libraries snowkite-dictation (server/dictation) is linked with: the shared build of sherpa-onnx for one
 // system, fetched from its own releases and checked against the fingerprint written here. The crate would download
 // them by itself, without checking anything: it is given this folder instead (SHERPA_ONNX_LIB_DIR).
 //

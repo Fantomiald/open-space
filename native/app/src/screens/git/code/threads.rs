@@ -1,9 +1,9 @@
 //! What a pull request says of a line, under it, and the answer to it.
 
-use atrium_core::protocol::{PrAction, PrDetail, PrThread};
-use atrium_core::state::git::places::reply_key;
-use atrium_core::words::t;
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, text};
+use snowkite_core::protocol::{PrAction, PrDetail, PrThread};
+use snowkite_core::state::git::places::reply_key;
+use snowkite_core::words::t;
 
 use super::{find, is_live};
 use crate::kit::{Button, Field};
@@ -12,7 +12,7 @@ use crate::screens::git::panel::parts::{face, quiet, toast_failure};
 use crate::screens::shared::marks::can;
 use crate::screens::shared::media::Prose;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The longest answer, in letters.
 const MOST: usize = 5000;
@@ -24,12 +24,12 @@ pub(super) struct Answer {
     busy: bool,
 }
 
-fn edit_of(app: &Atrium, key: &str) -> TextEdit {
+fn edit_of(app: &Snowkite, key: &str) -> TextEdit {
     app.git_code.answers.get(key).map_or_else(|| TextEdit::new(app.state.git.drafted(key).unwrap_or_default()), |answer| answer.edit.clone())
 }
 
 /// The draft was written elsewhere, by the panel: the field says it too.
-pub(super) fn follow(app: &mut Atrium) {
+pub(super) fn follow(app: &mut Snowkite) {
     for (key, answer) in &mut app.git_code.answers {
         let draft = app.state.git.drafted(key).unwrap_or_default();
         if answer.edit.text.as_str() != draft {
@@ -38,7 +38,7 @@ pub(super) fn follow(app: &mut Atrium) {
     }
 }
 
-fn send(app: &mut Atrium, id: &str, url: &str, thread: &str, tx: &mut Tx) {
+fn send(app: &mut Snowkite, id: &str, url: &str, thread: &str, tx: &mut Tx) {
     let key = reply_key(url, thread);
     let text = app.state.git.drafted(&key).unwrap_or_default().to_owned();
     let answer = app.git_code.answers.entry(key.clone()).or_default();
@@ -56,7 +56,7 @@ fn send(app: &mut Atrium, id: &str, url: &str, thread: &str, tx: &mut Tx) {
     });
 }
 
-fn answer(app: &Atrium, id: &str, detail: &PrDetail, thread: &PrThread) -> El {
+fn answer(app: &Snowkite, id: &str, detail: &PrDetail, thread: &PrThread) -> El {
     let theme = &app.look.theme;
     let key = reply_key(&detail.url, &thread.id);
     let edit = edit_of(app, &key);
@@ -64,16 +64,16 @@ fn answer(app: &Atrium, id: &str, detail: &PrDetail, thread: &PrThread) -> El {
     let label = (t().git.code.answer)(thread.comments.first().map_or("", |comment| &comment.author));
     let sends = {
         let (id, url, thread) = (id.to_owned(), detail.url.clone(), thread.id.clone());
-        move |app: &mut Atrium, tx: &mut Tx| send(app, &id, &url, &thread, tx)
+        move |app: &mut Snowkite, tx: &mut Tx| send(app, &id, &url, &thread, tx)
     };
     let (edited, typed) = (key.clone(), key);
     let field = Field::new(format!("code-answer-{}", thread.id), label.clone(), &edit).placeholder(label).disabled(busy);
     let field = field
-        .on_edit(move |app: &mut Atrium| {
+        .on_edit(move |app: &mut Snowkite| {
             let edit = edit_of(app, &edited);
             &mut app.git_code.answers.entry(edited.clone()).or_insert(Answer { edit, busy: false }).edit
         })
-        .on_change(move |app: &mut Atrium, _: &mut Tx| {
+        .on_change(move |app: &mut Snowkite, _: &mut Tx| {
             let Some(answer) = app.git_code.answers.get_mut(&typed) else { return };
             let words = answer.edit.text.to_string();
             let cut: String = words.chars().take(MOST).collect();
@@ -82,7 +82,7 @@ fn answer(app: &Atrium, id: &str, detail: &PrDetail, thread: &PrThread) -> El {
             }
             app.state.git.draft(&typed, Some(&cut));
         })
-        .on_key(|app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        .on_key(|app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             let leaves = event.key == Key::Escape && app.git_code.answers.values().all(|answer| answer.edit.preedit().is_none());
             if leaves {
                 tx.blur();
@@ -95,7 +95,7 @@ fn answer(app: &Atrium, id: &str, detail: &PrDetail, thread: &PrThread) -> El {
     row().w_full().gap(6.0).items_center().child(col().grow(1.0).min_w(0.0).child(field.build(theme))).child(button.build(theme))
 }
 
-pub(super) fn thread_card(app: &Atrium, id: &str, detail: &PrDetail, thread: &PrThread) -> El {
+pub(super) fn thread_card(app: &Snowkite, id: &str, detail: &PrDetail, thread: &PrThread) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     // settled, all that was said steps back

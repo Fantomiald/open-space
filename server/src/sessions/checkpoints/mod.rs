@@ -5,7 +5,7 @@
 //! were. The untracked files git does not ignore are kept too, up to a size; the ignored ones are never touched. Git runs
 //! without any hook (those of the hooks folder and those a config names) and without signing, never inside a submodule
 //! (its config is its own), and not at all in a repository whose config names a filter (clean / smudge commands run on
-//! add and checkout), nor in the user's home folder or one that holds Atrium's data folder.
+//! add and checkout), nor in the user's home folder or one that holds Snowkite's data folder.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -47,8 +47,8 @@ const NAMESPACE: &str = "refs/atrium";
 /// The ref that holds what the working tree is known to be now: what the next checkpoint counts its files against.
 const CURRENT: &str = "current";
 const IDENTITY: [(&str, &str); 4] =
-    [("GIT_AUTHOR_NAME", "Atrium"), ("GIT_AUTHOR_EMAIL", "atrium@localhost"), ("GIT_COMMITTER_NAME", "Atrium"), ("GIT_COMMITTER_EMAIL", "atrium@localhost")];
-const NOTE_TITLE: &str = "Atrium checkpoint";
+    [("GIT_AUTHOR_NAME", "Snowkite"), ("GIT_AUTHOR_EMAIL", "snowkite@localhost"), ("GIT_COMMITTER_NAME", "Snowkite"), ("GIT_COMMITTER_EMAIL", "snowkite@localhost")];
+const NOTE_TITLE: &str = "Snowkite checkpoint";
 /// How long one git command may take.
 const GIT_LIMIT: Duration = Duration::from_secs(60);
 
@@ -70,7 +70,7 @@ pub struct Restored {
     pub files: u64,
 }
 
-/// What a checkpoint stays out of: a repository that is the user's home folder, or that holds Atrium's data folder.
+/// What a checkpoint stays out of: a repository that is the user's home folder, or that holds Snowkite's data folder.
 #[derive(Debug, Clone, Default)]
 pub struct Guard {
     pub home: Option<PathBuf>,
@@ -217,7 +217,7 @@ fn text_of(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// Whether a session's id can name refs (it always can for Atrium's ids; anything else is refused rather than escaped).
+/// Whether a session's id can name refs (it always can for Snowkite's ids; anything else is refused rather than escaped).
 pub fn valid_session_id(id: &str) -> bool {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     id.len() <= 100 && id.starts_with(|c: char| c.is_ascii_alphanumeric()) && id.chars().all(|c| word(c) || c == '-')
@@ -340,7 +340,7 @@ async fn resolve_commit(top: &Path, reference: &str) -> Option<String> {
 
 /// A temporary folder for an index of its own, removed when dropped.
 fn index_folder() -> Result<(tempfile::TempDir, String), Failure> {
-    let folder = tempfile::Builder::new().prefix("atrium-checkpoint-").tempdir()?;
+    let folder = tempfile::Builder::new().prefix("snowkite-checkpoint-").tempdir()?;
     let index = text_of(&folder.path().join("index"));
     Ok((folder, index))
 }

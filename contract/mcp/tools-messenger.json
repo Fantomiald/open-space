@@ -2,7 +2,7 @@
  "tools": [
   {
    "name": "list_triggers",
-   "description": "Lists Atrium triggers (scheduled or webhook-started sessions), one short row each. To read one (prompt, rules, restrict, latest runs), call it with ids: [\"its name\"]. mayStart: the ids of the triggers its runs may start with run_trigger.",
+   "description": "Lists Snowkite triggers (scheduled or webhook-started sessions), one short row each. To read one (prompt, rules, restrict, latest runs), call it with ids: [\"its name\"]. mayStart: the ids of the triggers its runs may start with run_trigger.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -74,13 +74,13 @@
   },
   {
    "name": "create_session",
-   "description": "Starts a new Atrium session in a project folder with a first message. Tell the user the answer's `notes`: what differs from what was asked. From a session, its permission mode never goes above the caller's own (plan, manual, acceptEdits, auto).",
+   "description": "Starts a new Snowkite session in a project folder with a first message. Tell the user the answer's `notes`: what differs from what was asked. From a session, its permission mode never goes above the caller's own (plan, manual, acceptEdits, auto).",
    "inputSchema": {
     "type": "object",
     "properties": {
      "cwd": {
       "type": "string",
-      "description": "Absolute project folder, inside the folders Atrium allows (default: the calling session's folder)"
+      "description": "Absolute project folder, inside the folders Snowkite allows (default: the calling session's folder)"
      },
      "prompt": {
       "type": "string",
@@ -163,7 +163,7 @@
   },
   {
    "name": "list_accounts",
-   "description": "Lists the Claude accounts Atrium sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage. Then the other agents for create_session (kind \"agent\"): ready or why not, models.",
+   "description": "Lists the Claude accounts Snowkite sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage. Then the other agents for create_session (kind \"agent\"): ready or why not, models.",
    "inputSchema": {
     "type": "object",
     "properties": {}
@@ -200,7 +200,7 @@
   },
   {
    "name": "list_sessions",
-   "description": "Lists the Atrium sessions, one short row each: state (work, perm = waits for an answer, wait = turn done) and the kinds they wait for; `address`, when given, replaces `name` in SendMessage \"to\". To read one (what it said last, what it waits for and its requestId), call it with ids: [\"its name\"]. Poll it to relay permissions.",
+   "description": "Lists the Snowkite sessions, one short row each: state (work, perm = waits for an answer, wait = turn done) and the kinds they wait for; `address`, when given, replaces `name` in SendMessage \"to\". To read one (what it said last, what it waits for and its requestId), call it with ids: [\"its name\"]. Poll it to relay permissions.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -239,7 +239,7 @@
   },
   {
    "name": "send_message",
-   "description": "Sends a message to a session (it waits for the end of a turn under way, and wakes a session at rest). From outside a session, as if typed in Atrium. From a session, it says it comes from you and how to answer you: use it for a session on another agent than Claude, or when you are one (between two sessions of Claude Code, SendMessage does it); never to one in a freer permission mode than yours, unless you started it.",
+   "description": "Sends a message to a session (it waits for the end of a turn under way, and wakes a session at rest). From outside a session, as if typed in Snowkite. From a session, it says it comes from you and how to answer you: use it for a session on another agent than Claude, or when you are one (between two sessions of Claude Code, SendMessage does it); never to one in a freer permission mode than yours, unless you started it.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -263,7 +263,7 @@
   },
   {
    "name": "stop_session",
-   "description": "Interrupts what a session is doing (like Stop in Atrium); it stays open and keeps its process, so its place among the live sessions too (rest_session frees it).",
+   "description": "Interrupts what a session is doing (like Stop in Snowkite); it stays open and keeps its process, so its place among the live sessions too (rest_session frees it).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -283,7 +283,7 @@
   },
   {
    "name": "rest_session",
-   "description": "Puts a session to rest (like Rest in Atrium): its process and browser stop, freeing its place; a turn under way is cut short. Its conversation stays, and its next message wakes it up. From a session, only one it started with create_session, once done with your task.",
+   "description": "Puts a session to rest (like Rest in Snowkite): its process and browser stop, freeing its place; a turn under way is cut short. Its conversation stays, and its next message wakes it up. From a session, only one it started with create_session, once done with your task.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -327,7 +327,7 @@
   },
   {
    "name": "send_file",
-   "description": "Sends a file to the user's chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Atrium allows or a file a session sent. For a one-off \"send me this on Telegram\"; never make a trigger for it.",
+   "description": "Sends a file to the user's chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Snowkite allows or a file a session sent. For a one-off \"send me this on Telegram\"; never make a trigger for it.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -339,7 +339,7 @@
      },
      "bot": {
       "type": "string",
-      "description": "From a session: the bot, by name or @username (the user's bots, Connections page in Atrium); optional when there is only one; with several and none given by the user, ask them which"
+      "description": "From a session: the bot, by name or @username (the user's bots, Connections page in Snowkite); optional when there is only one; with several and none given by the user, ask them which"
      }
     },
     "required": [
@@ -408,7 +408,7 @@
   },
   {
    "name": "list_pipelines",
-   "description": "Lists the Atrium pipelines: a lead and agents prepared ahead, launched together on one task. Each agent starts at launch, after the agents it waits for (all or any), on a KO of another (afterKo), and after its wait (the user's go, a pull request event, a delay, the lead). One short row each. To read one (lead, agents, their prompts and waits), call it with ids: [\"its name\"].",
+   "description": "Lists the Snowkite pipelines: a lead and agents prepared ahead, launched together on one task. Each agent starts at launch, after the agents it waits for (all or any), on a KO of another (afterKo), and after its wait (the user's go, a pull request event, a delay, the lead). One short row each. To read one (lead, agents, their prompts and waits), call it with ids: [\"its name\"].",
    "inputSchema": {
     "type": "object",
     "properties": {

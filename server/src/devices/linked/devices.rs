@@ -354,7 +354,7 @@ pub struct Devices {
 impl Devices {
     /// `file`: devices.json, left out by the tests. `now`: ms since 1970.
     pub fn new(file: Option<PathBuf>, now: impl Fn() -> i64 + 'static, on_forget: impl Fn(&[DeviceInfo]) + 'static) -> Self {
-        let raw = file.as_deref().and_then(|file| read_stored_json(file, |stored| stored["devices"].is_array(), |message| eprintln!("Atrium: {message}")));
+        let raw = file.as_deref().and_then(|file| read_stored_json(file, |stored| stored["devices"].is_array(), |message| eprintln!("Snowkite: {message}")));
         let devices = raw.as_ref().and_then(|raw| raw["devices"].as_array()).into_iter().flatten().filter_map(Device::stored).take(MAX_DEVICES).collect();
         Self { file, now: Rc::new(now), on_forget: Box::new(on_forget), state: RefCell::new(State { devices, ..State::default() }) }
     }
@@ -648,7 +648,7 @@ impl Devices {
     pub fn drop_apns(&self, device_id: &str, token: &str) {
         let held = self.state.borrow_mut().device(device_id).and_then(|device| device.apns.as_ref()).is_some_and(|apns| apns.token.expose() == token);
         if held && let Err(error) = self.set_apns(device_id, None) {
-            eprintln!("Atrium: cannot write the devices file ({error})");
+            eprintln!("Snowkite: cannot write the devices file ({error})");
         }
     }
 
@@ -668,7 +668,7 @@ impl Devices {
     pub fn drop_activity(&self, device_id: &str, token: &str) {
         let held = self.state.borrow_mut().device(device_id).and_then(|device| device.activity.as_ref()).is_some_and(|activity| activity.expose() == token);
         if held && let Err(error) = self.set_activity(device_id, None) {
-            eprintln!("Atrium: cannot write the devices file ({error})");
+            eprintln!("Snowkite: cannot write the devices file ({error})");
         }
     }
 
@@ -690,7 +690,7 @@ impl Devices {
     pub fn drop_push(&self, device_id: &str, endpoint: &str) {
         let held = self.state.borrow_mut().device(device_id).and_then(|device| device.push.as_ref()).is_some_and(|push| push.endpoint.expose() == endpoint);
         if held && let Err(error) = self.set_push(device_id, None) {
-            eprintln!("Atrium: cannot write the devices file ({error})");
+            eprintln!("Snowkite: cannot write the devices file ({error})");
         }
     }
 
@@ -752,7 +752,7 @@ impl Devices {
 
     fn save_or_log(&self, devices: &[Device]) {
         if let Err(error) = self.save(devices) {
-            eprintln!("Atrium: cannot write the devices file ({error})");
+            eprintln!("Snowkite: cannot write the devices file ({error})");
         }
     }
 }

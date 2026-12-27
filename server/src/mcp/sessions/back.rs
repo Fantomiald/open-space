@@ -1,4 +1,4 @@
-//! Going back in a conversation (what Fork, Rewind, Retry and the unread mark do in Atrium), and the other computers this
+//! Going back in a conversation (what Fork, Rewind, Retry and the unread mark do in Snowkite), and the other computers this
 //! one drives. A session acts on itself or on what it started, never on the user's own.
 
 use serde_json::{Value, json};

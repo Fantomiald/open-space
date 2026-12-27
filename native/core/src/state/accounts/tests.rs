@@ -467,7 +467,7 @@ fn stays_closed_on_a_patch() {
 fn has_the_news_of_the_version() {
     let package: Value = serde_json::from_str(include_str!("../../../../../package.json")).expect("package.json");
     let version = package["version"].as_str().expect("a version");
-    assert!(minor_of(version) <= minor_of(RELEASES[0]), "Atrium {version} has no news in state/accounts/whats_new.rs");
+    assert!(minor_of(version) <= minor_of(RELEASES[0]), "Snowkite {version} has no news in state/accounts/whats_new.rs");
 }
 
 /// has the capture of the latest release

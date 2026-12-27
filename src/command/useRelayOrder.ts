@@ -5,7 +5,7 @@ import { agentDefault, droppedRelay, movedRelay } from '../state/agent-accounts.
 import { useSessions } from '../state/sessions.ts';
 import { useDefaultAccount } from './Accounts.tsx';
 
-const CARRIED = 'application/x-atrium-relay';
+const CARRIED = 'application/x-snowkite-relay';
 
 export interface RelayPlace {
   first: boolean;

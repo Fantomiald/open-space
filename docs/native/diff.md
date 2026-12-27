@@ -27,4 +27,4 @@
 | 5,000 lines in one file, from the press to the first frame | 4 ms |
 | The slowest of 600 frames of scrolling through it | 3 ms (43 ms once, on a busy machine) |
 
-`cargo test --release -p atrium-rune` runs that measure; a debug build skips it.
+`cargo test --release -p snowkite-rune` runs that measure; a debug build skips it.

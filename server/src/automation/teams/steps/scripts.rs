@@ -54,7 +54,7 @@ impl Teams {
             if !teams.running.borrow().get(&key).is_some_and(|current| current.same_channel(&stop)) {
                 return;
             }
-            // stopped by no one here: Atrium is quitting, and load says it was interrupted
+            // stopped by no one here: Snowkite is quitting, and load says it was interrupted
             if result.as_ref().is_ok_and(|result| result.outcome.stopped) {
                 return;
             }

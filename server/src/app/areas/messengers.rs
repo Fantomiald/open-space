@@ -311,7 +311,7 @@ impl BotsHost for Host {
         .boxed_local()
     }
 
-    // the same path as the box in Atrium (the page's `secrets` message)
+    // the same path as the box in Snowkite (the page's `secrets` message)
     fn give_secrets(&self, session_id: &str, request_id: &str, entries: &[SecretEntry]) -> Result<Vec<String>, String> {
         self.running()?.sessions.manager.give_secrets(session_id, Some(request_id), entries, &KeyConsent::default())
     }

@@ -4,27 +4,27 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, col};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::words::{self, t};
 
 use super::{catalog, library, open_catalog, signed_in};
 use crate::screens::accounts::claude::panel;
 use crate::screens::pipelines::page::PipelinesPage;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
-fn settings(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn settings(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(|app, cx| col().w_full().h_full().px(40.0).scroll(ScrollSpec::default()).child(panel(app, cx)).child(signed_in(app, cx)), app, cx)
 }
 
-fn role(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn role(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(|app, cx| library(app, "designer", cx), app, cx)
 }
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -39,16 +39,16 @@ fn library_of(name: &str, prompt: &str, modified: bool) -> Value {
 }
 
 impl Bench {
-    fn of(view: fn(&Atrium, &mut Cx<Atrium>) -> El, size: (f32, f32)) -> Self {
+    fn of(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, size: (f32, f32)) -> Self {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Agents", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Agents", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = crate::theme::sizes::FONTS;
         spec.families = crate::theme::sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         let mut bench = Self { rt, up, sent };
         bench.draw();
@@ -365,7 +365,7 @@ fn every_agent_of_the_grid_is_reached_by_keys() {
 }
 
 fn catalog_size() -> usize {
-    atrium_core::state::accounts::catalog::catalog().len() + 4
+    snowkite_core::state::accounts::catalog::catalog().len() + 4
 }
 
 #[test]
@@ -523,7 +523,7 @@ fn back_shows_the_list_of_the_roles_where_there_is_room_for_one_thing() {
 
 #[test]
 fn the_catalogue_can_be_drawn_by_another_dialog() {
-    fn host(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn host(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         crate::frame(|app, cx| col().w(504.0).child(catalog(app, cx)), app, cx)
     }
     let mut bench = Bench::of(host, (800.0, 700.0));

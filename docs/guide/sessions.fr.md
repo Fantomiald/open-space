@@ -22,7 +22,7 @@ Le menu de la session propose trois façons d'arrêter.
 
 - **Interrompre** arrête le tour en cours. La session reste ouverte et garde son processus. L'outil MCP `stop_session` et la commande Telegram `/stop` font la même chose.
 - **Repos** met la session en veille. Son agent s'arrête et la session ne prend plus de place. Son prochain message relance le processus sur la même conversation. Activer Remote Control la rappelle aussi. L'outil MCP `rest_session` fait la même chose.
-- **Éteindre** retire la session d'Atrium. Ses clés sont oubliées. Si elle a sa propre branche, tu choisis de la fusionner, la garder ou la jeter. Tu peux la reprendre depuis **Reprendre** : elle revient avec son nom, et avec tout son fil pendant 30 jours. La transcription de Claude Code elle-même n'est pas touchée.
+- **Éteindre** retire la session de Snowkite. Ses clés sont oubliées. Si elle a sa propre branche, tu choisis de la fusionner, la garder ou la jeter. Tu peux la reprendre depuis **Reprendre** : elle revient avec son nom, et avec tout son fil pendant 30 jours. La transcription de Claude Code elle-même n'est pas touchée.
 
 Si la session a lancé du travail en fond (sous-agents, tâches en arrière-plan, réveils programmés), Repos demande d'abord : ce qu'elle a lancé s'arrête avec elle.
 
@@ -36,7 +36,7 @@ Quand la variable `OFFICE_MAX_LIVE` est fixée, c'est elle qui décide : la page
 
 Compte environ 500 Mo de mémoire par session en vie avec ses processus annexes, et plusieurs fois plus pendant qu'elle compile. La page prévient quand le nombre choisi prendrait plus de la moitié de la mémoire de l'ordinateur.
 
-Quand une nouvelle session a besoin d'un processus et que la limite est atteinte, Atrium libère la session vivante qui attend depuis le plus longtemps. Il ne libère jamais une session qui travaille, qui te demande quelque chose, ou qui garde son processus (voir plus bas). S'il n'y en a aucune à libérer, la nouvelle session ne démarre pas et un message dit d'en arrêter une.
+Quand une nouvelle session a besoin d'un processus et que la limite est atteinte, Snowkite libère la session vivante qui attend depuis le plus longtemps. Il ne libère jamais une session qui travaille, qui te demande quelque chose, ou qui garde son processus (voir plus bas). S'il n'y en a aucune à libérer, la nouvelle session ne démarre pas et un message dit d'en arrêter une.
 
 Un run d'automate ou un agent de pipeline, que personne n'est là pour relancer, attend plutôt son tour : le panneau Automates montre le run « en attente d'une place (10/10) », le salon du pipeline dit quel agent attend, et **Réglages > Sessions** nomme tous ceux qui attendent. Un run ou un agent endormi qui reçoit un message de son pipeline, ou des nouvelles d'une pull request, attend de même avant de se réveiller : le message est gardé et envoyé à ce moment-là. Il démarre dès qu'une place se libère (une session qui finit son tour et peut être libérée, une session mise au repos, un run qui se termine), les plus anciens d'abord. Au bout de `OFFICE_SEAT_WAIT_MINUTES` (par défaut `120`), il échoue et une notification en donne la raison.
 
@@ -78,7 +78,7 @@ Le même endroit des réglages peut fermer les onglets calmes au bout d'un jour 
 **Réglages > Général > Terminal** choisit où s'ouvre le terminal d'une session (Ctrl/Cmd+Alt+T, la palette, le bouton terminal de la session) :
 
 - **Dans une fenêtre** (par défaut) : une fenêtre de terminal de ton ordinateur, comme avant.
-- **Dans Atrium** : un tiroir en bas de la fenêtre de la session.
+- **Dans Snowkite** : un tiroir en bas de la fenêtre de la session.
 
 Sous Windows, la ligne **Shell** (cmd, PowerShell, Git Bash) vaut pour les deux.
 
@@ -98,16 +98,16 @@ Ouvre l'onglet **Apps du Mac** de la session et clique sur **Activer pour cette 
 
 La première fois, l'onglet montre ce qui manque :
 
-1. **Le pilote.** Clique sur **Installer** pour télécharger [Cua Driver](https://github.com/trycua/cua) (licence MIT, 14 Mo) depuis GitHub, dans `~/.open-space/computer`. Atrium vérifie le programme avant de le lancer.
+1. **Le pilote.** Clique sur **Installer** pour télécharger [Cua Driver](https://github.com/trycua/cua) (licence MIT, 14 Mo) depuis GitHub, dans `~/.open-space/computer`. Snowkite vérifie le programme avant de le lancer.
 2. **Enregistrement de l'écran**, pour que l'agent voie les fenêtres.
-3. **Accessibilité**, pour qu'il y clique et y tape. De macOS 27.0 à 27.2, elle s'appelle **Device Control and Data Access**. Depuis macOS 27.3, ouvre **System & App Protection Override** dans Confidentialité et sécurité, clique sur **+**, ajoute Atrium (ou ton terminal), puis **Override System Protections** : pas **Choose Apps**, avec lequel il ne clique pas de façon fiable.
+3. **Accessibilité**, pour qu'il y clique et y tape. De macOS 27.0 à 27.2, elle s'appelle **Device Control and Data Access**. Depuis macOS 27.3, ouvre **System & App Protection Override** dans Confidentialité et sécurité, clique sur **+**, ajoute Snowkite (ou ton terminal), puis **Override System Protections** : pas **Choose Apps**, avec lequel il ne clique pas de façon fiable.
 
-macOS donne ces deux autorisations au programme qui fait tourner Atrium : l'app, ou le terminal où tu as lancé `npm start`. **Elles valent pour tout ce programme, pas seulement pour le pilote** : celle d'un terminal pour tous les programmes qui y sont lancés, celle d'Atrium pour toutes les sessions, qui pourraient s'en servir par une commande, sans les cartes ci-dessous et même apps du Mac désactivées. Seules les autorisations de commande de Claude Code les retiennent alors. Reprends-les quand tu ne te sers plus des apps du Mac (voir plus bas). Si une étape reste ouverte après avoir coché, redémarre Atrium (en quittant d'abord le terminal, s'il tourne depuis un terminal).
+macOS donne ces deux autorisations au programme qui fait tourner Snowkite : l'app, ou le terminal où tu as lancé `npm start`. **Elles valent pour tout ce programme, pas seulement pour le pilote** : celle d'un terminal pour tous les programmes qui y sont lancés, celle de Snowkite pour toutes les sessions, qui pourraient s'en servir par une commande, sans les cartes ci-dessous et même apps du Mac désactivées. Seules les autorisations de commande de Claude Code les retiennent alors. Reprends-les quand tu ne te sers plus des apps du Mac (voir plus bas). Si une étape reste ouverte après avoir coché, redémarre Snowkite (en quittant d'abord le terminal, s'il tourne depuis un terminal).
 
 ### Ce qu'il demande
 
 - La première fois que l'agent veut une app, une carte demande : **Pour cette session**, **Toujours** ou **Refuser**. **Toujours** vaut pour toutes les sessions où tu actives les apps du Mac, jusqu'à ce que tu le retires dans **Réglages > Navigateur et apps > Apps du Mac**. Le Finder, les navigateurs web (tes comptes y sont ouverts) et les apps ci-dessous ne le proposent jamais. La réponse se donne sur l'ordinateur. Autoriser une app vaut pour tout ce qu'elle permet, dans toutes ses fenêtres et tous ses onglets.
-- Ceux-ci redemandent à chaque action : les gestionnaires de mots de passe, Trousseaux d'accès et Mots de passe, Réglages Système, les terminaux, les éditeurs de code et agents de code (VS Code, Cursor, Xcode, JetBrains…), les outils d'automatisation (Éditeur de script, Automator, Raccourcis, Raycast, Alfred…), et Atrium lui-même (de même pour une fenêtre qui montre une page d'Atrium, et pour tout navigateur web tant qu'une y est ouverte). La carte dit alors ce qu'il s'apprête à faire : le texte entier, la touche, ou le point du clic sur l'image. L'accord vaut pour ça et rien d'autre.
+- Ceux-ci redemandent à chaque action : les gestionnaires de mots de passe, Trousseaux d'accès et Mots de passe, Réglages Système, les terminaux, les éditeurs de code et agents de code (VS Code, Cursor, Xcode, JetBrains…), les outils d'automatisation (Éditeur de script, Automator, Raccourcis, Raycast, Alfred…), et Snowkite lui-même (de même pour une fenêtre qui montre une page de Snowkite, et pour tout navigateur web tant qu'une y est ouverte). La carte dit alors ce qu'il s'apprête à faire : le texte entier, la touche, ou le point du clic sur l'image. L'accord vaut pour ça et rien d'autre.
 - La carte nomme l'app que macOS ouvre vraiment. Quand plusieurs apps de ton Mac portent le même identifiant, elle les nomme toutes : l'accord vaut pour chacune.
 - En mode plan, l'agent ne peut que regarder.
 
@@ -127,14 +127,14 @@ Ce que l'agent voit fait partie de sa conversation avec Claude, comme un fichier
 
 - **Stop**, dans l'onglet ou dans la barre en haut de la fenêtre, arrête tout de suite : le pilote est coupé, les apps du Mac sont désactivées pour la session et son tour est interrompu. Un téléphone lié peut aussi l'utiliser, mais ne peut ni activer les apps du Mac, ni répondre à une carte.
 - **Va dans l'app dont il se sert** (par le Dock) : sa fenêtre revient sur ton écran. Tant que tu y agis, il attend, et reprend tout seul 2 secondes après ta dernière action. Dans les autres apps, vous travaillez chacun de votre côté.
-- Une app que l'agent démarre peut passer devant un court instant, le temps de s'ouvrir. Certaines le font exprès : Atrium les remet derrière.
-- **Désactiver**, en haut de l'onglet, éteint les apps du Mac pour la session. La mise au repos, la fermeture et un redémarrage d'Atrium aussi. Les apps acceptées pour la session sont redemandées la fois suivante.
+- Une app que l'agent démarre peut passer devant un court instant, le temps de s'ouvrir. Certaines le font exprès : Snowkite les remet derrière.
+- **Désactiver**, en haut de l'onglet, éteint les apps du Mac pour la session. La mise au repos, la fermeture et un redémarrage de Snowkite aussi. Les apps acceptées pour la session sont redemandées la fois suivante.
 
 Une seule session à la fois se sert des apps du Mac. Les autres attendent leur tour.
 
 ### Reprendre les autorisations
 
-Dans **Réglages Système > Confidentialité et sécurité**, décoche Atrium (ou ton terminal) sous **Enregistrement de l'écran** et sous **Accessibilité**. Pour retirer le pilote, supprime `~/.open-space/computer`.
+Dans **Réglages Système > Confidentialité et sécurité**, décoche Snowkite (ou ton terminal) sous **Enregistrement de l'écran** et sous **Accessibilité**. Pour retirer le pilote, supprime `~/.open-space/computer`.
 
 ### Pas encore pris en charge
 

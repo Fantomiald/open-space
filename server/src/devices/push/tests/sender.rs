@@ -272,7 +272,7 @@ async fn a_retry_never_takes_the_place_of_a_newer_notification() {
     .await;
 }
 
-/// goes to a phone that had Atrium in front once that page is gone, if it still waits
+/// goes to a phone that had Snowkite in front once that page is gone, if it still waits
 #[tokio::test(start_paused = true)]
 async fn goes_to_a_phone_once_its_page_is_gone() {
     local(async {
@@ -405,7 +405,7 @@ async fn tells_the_phones_a_pipeline_notice() {
             debounced().await;
             assert_eq!(sender.apple_calls(), 1);
         }
-        assert_eq!(json!(told), json!([["Atrium", st().push.discreet], ["Release", "Tester: KO"], ["Release", "Tester: KO, the logs say why"]]));
+        assert_eq!(json!(told), json!([["Snowkite", st().push.discreet], ["Release", "Tester: KO"], ["Release", "Tester: KO, the logs say why"]]));
     })
     .await;
 }

@@ -1,19 +1,19 @@
 //! What a session's branch says in its conversation: the card at the end (ready to merge, or a merge that did not go
 //! through), and a line for each thing that became of it.
 
-use atrium_core::help::format::folder_name;
-use atrium_core::protocol::{BranchAction, BranchNews, BranchStatus, ClientMessage, MergeProblem, Session, WorktreeInfo};
-use atrium_core::state::list::worktrees::{BranchCard, branch_card, branch_signature};
-use atrium_core::state::thread::Kind;
-use atrium_core::words::t;
 use rune::{Color, Cx, El, LiveRegion, Span, Tx, col, el, rich, row, text};
+use snowkite_core::help::format::folder_name;
+use snowkite_core::protocol::{BranchAction, BranchNews, BranchStatus, ClientMessage, MergeProblem, Session, WorktreeInfo};
+use snowkite_core::state::list::worktrees::{BranchCard, branch_card, branch_signature};
+use snowkite_core::state::thread::Kind;
+use snowkite_core::words::t;
 
 use super::{home, last_error, reach, session, written};
 use crate::kit::{Button, Tone, icon_button};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// What was pressed on a card, until the branch is no longer as it was then.
 pub(super) struct Pressed {
@@ -32,7 +32,7 @@ fn stamp(session: &Session) -> String {
     format!("{head:?}:{:?}:{:?}", worktree.and_then(|worktree| worktree.merge.as_ref()).map(|merge| &merge.step), session.state)
 }
 
-fn press(app: &mut Atrium, id: &str, confirming: bool, pending: bool) {
+fn press(app: &mut Snowkite, id: &str, confirming: bool, pending: bool) {
     let Some(session) = session(app, id) else { return };
     let pressed = Pressed { stamp: stamp(session), confirming, pending, refused: last_error(app), reach: reach(app, session.machine.as_deref()) };
     app.branches.cards.insert(id.to_owned(), pressed);
@@ -40,7 +40,7 @@ fn press(app: &mut Atrium, id: &str, confirming: bool, pending: bool) {
 
 /// Lets go of what was pressed once the branch changed or an error was said. A connection lost since gives the buttons
 /// back: nothing is asked again by itself.
-pub(super) fn follow(app: &mut Atrium) {
+pub(super) fn follow(app: &mut Snowkite) {
     let mut cards = std::mem::take(&mut app.branches.cards);
     cards.retain(|id, pressed| {
         let Some(session) = session(app, id) else { return false };
@@ -50,7 +50,7 @@ pub(super) fn follow(app: &mut Atrium) {
     app.branches.cards = cards;
 }
 
-fn act(app: &mut Atrium, id: &str, action: BranchAction, tx: &mut Tx) {
+fn act(app: &mut Snowkite, id: &str, action: BranchAction, tx: &mut Tx) {
     let confirming = app.branches.cards.get(id).is_some_and(|pressed| pressed.confirming);
     press(app, id, confirming, true);
     let message = ClientMessage::Branch { session_id: id.to_owned(), action };
@@ -62,7 +62,7 @@ fn act(app: &mut Atrium, id: &str, action: BranchAction, tx: &mut Tx) {
 }
 
 /// A session with its branch and what its card has to say, when this window may act on it.
-fn shown<'a>(app: &'a Atrium, id: &str) -> Option<(&'a Session, &'a WorktreeInfo, BranchCard<'a>)> {
+fn shown<'a>(app: &'a Snowkite, id: &str) -> Option<(&'a Session, &'a WorktreeInfo, BranchCard<'a>)> {
     let session = session(app, id)?;
     let card = branch_card(session, app.state.desk.ui().branch_snoozes.get(id).map(String::as_str))?;
     // merging or throwing a branch away from a phone needs the desktop's leave (Settings > Devices)
@@ -122,7 +122,7 @@ fn actions() -> El {
 fn button(id: &str, action: BranchAction, name: &str, pending: bool) -> Button {
     let id = id.to_owned();
     let key = format!("branch-{id}-{}", if action == BranchAction::Discard { "discard-confirm" } else { action.as_str() });
-    Button::new(key, name).small().disabled(pending).on_press(move |app: &mut Atrium, tx: &mut Tx| act(app, &id, action.clone(), tx))
+    Button::new(key, name).small().disabled(pending).on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, action.clone(), tx))
 }
 
 /// The other choices of a card: later (one that is ready), throw the branch away.
@@ -162,7 +162,7 @@ fn confirm(id: &str, session: &Session, worktree: &WorktreeInfo, pending: bool, 
     }
     let strong = Span::new(0, question.len()).weight(sizes::MEDIUM).color(theme.colors.error);
     let cancel = id.to_owned();
-    let cancel = Button::new(format!("branch-{id}-cancel"), words.cancel).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let cancel = Button::new(format!("branch-{id}-cancel"), words.cancel).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         app.branches.cards.remove(&cancel);
         tx.focus_when_shown(format!("branch-{cancel}-more-trigger"), false);
     });
@@ -177,7 +177,7 @@ fn confirm(id: &str, session: &Session, worktree: &WorktreeInfo, pending: bool, 
 }
 
 /// The card at the end of an isolated session's conversation.
-pub(super) fn view(app: &Atrium, id: &str) -> Option<El> {
+pub(super) fn view(app: &Snowkite, id: &str) -> Option<El> {
     let (session, worktree, card) = shown(app, id)?;
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -210,13 +210,13 @@ pub(super) fn view(app: &Atrium, id: &str) -> Option<El> {
 }
 
 /// What happened to a branch, as a line of its conversation: the last of this session.
-pub fn news(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn news(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let last = app.state.items(id).iter().rev().find(|item| matches!(item.kind, Kind::Branch { .. })).map(|item| item.id);
     last.map_or_else(el, |item| news_item(app, id, item, cx))
 }
 
 /// The same for one item of the conversation.
-pub fn news_item(app: &Atrium, id: &str, item: u64, _: &mut Cx<Atrium>) -> El {
+pub fn news_item(app: &Snowkite, id: &str, item: u64, _: &mut Cx<Snowkite>) -> El {
     let Some(Kind::Branch { what, branch, base, behind }) = app.state.items(id).iter().find(|each| each.id == item).map(|item| &item.kind) else { return el() };
     let folder = session(app, id).map(home).unwrap_or_default();
     let theme = &app.look.theme;

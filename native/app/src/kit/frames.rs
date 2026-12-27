@@ -9,7 +9,7 @@ use rune_kit::headless;
 use super::{Button, Tone, digits, icon_button};
 use crate::icons;
 use crate::theme::{Theme, sizes};
-use atrium_core::words::t;
+use snowkite_core::words::t;
 
 /// A card on the ground of a page. Never a card in a card: inside, a `line` or a title sets things apart.
 pub fn card(theme: &Theme) -> El {

@@ -2,7 +2,7 @@
 
 [Français](settings.fr.md) · [Guide index](README.md)
 
-Atrium reads these variables once, when the server starts (`server/src/base/config.rs`). Change one, then restart Atrium.
+Snowkite reads these variables once, when the server starts (`server/src/base/config.rs`). Change one, then restart Snowkite.
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -10,7 +10,7 @@ Atrium reads these variables once, when the server starts (`server/src/base/conf
 | `OFFICE_HOOKS_PORT` | `PORT` + 1 | A port that only answers webhooks, to put behind a tunnel. See [Automations](automations.md). |
 | `OFFICE_MODS_PORT` | `PORT` + 2 | The port the mods' pages are served on, each under `<mod>.localhost`. See [Mods](mods.md). |
 | `OFFICE_ROOTS` | the folders chosen in the page | The folders sessions may work in, separated by `:` on macOS and Linux, `;` on Windows. `~` is expanded, and a folder that does not exist is dropped. When set, the page cannot change them. |
-| `OFFICE_DIR` | `~/.open-space` | Where Atrium keeps its data: sessions and their logs, and the files the other pages name under `OFFICE_DIR`. |
+| `OFFICE_DIR` | `~/.open-space` | Where Snowkite keeps its data: sessions and their logs, and the files the other pages name under `OFFICE_DIR`. |
 | `OFFICE_MAX_LIVE` | `12` | The most `claude` processes alive at once. Set, it wins over **Settings > Sessions > Live sessions**. See [Sessions](sessions.md). |
 | `OFFICE_SEAT_WAIT_MINUTES` | `120` | How many minutes an automaton's run or a pipeline agent waits for a place when they are all taken, before it fails. |
 | `OFFICE_IDLE_MINUTES` | `30` | After this many minutes, a waiting session releases its process. |
@@ -20,7 +20,7 @@ The numeric variables (`PORT`, `OFFICE_HOOKS_PORT`, `OFFICE_MODS_PORT`, `OFFICE_
 
 ## Keep the computer awake
 
-**Settings > General > Keep the computer awake** prevents sleep while a session works. On a Mac, **Even with the lid closed** does it with the lid shut too, except on battery under 20%. macOS keeps this for administrators: it asks for your password once, and Atrium writes `/etc/sudoers.d/atrium-lid`, which allows only this setting's `pmset` commands and its own removal. Turning the setting off deletes that file. Sleep comes back as soon as nothing works, or if Atrium stops. A Mac working with its lid closed gets warm: not in a bag.
+**Settings > General > Keep the computer awake** prevents sleep while a session works. On a Mac, **Even with the lid closed** does it with the lid shut too, except on battery under 20%. macOS keeps this for administrators: it asks for your password once, and Snowkite writes `/etc/sudoers.d/snowkite-lid`, which allows only this setting's `pmset` commands and its own removal. Turning the setting off deletes that file. Sleep comes back as soon as nothing works, or if Snowkite stops. A Mac working with its lid closed gets warm: not in a bag.
 
 ## Live sessions
 
@@ -32,4 +32,4 @@ The desktop app passes two variables to the server it starts: `OPEN_SPACE_VAULT`
 
 ## The agents' browser
 
-`OFFICE_CHROME` (read in `server/src/browser/`, not in `server/src/base/config.rs`) is the path of the Chromium browser Atrium launches for agents. When it is set and the file does not exist, no browser is found. When it is not set, Atrium takes the first one installed among Google Chrome, Chromium, Microsoft Edge and Brave.
+`OFFICE_CHROME` (read in `server/src/browser/`, not in `server/src/base/config.rs`) is the path of the Chromium browser Snowkite launches for agents. When it is set and the file does not exist, no browser is found. When it is not set, Snowkite takes the first one installed among Google Chrome, Chromium, Microsoft Edge and Brave.

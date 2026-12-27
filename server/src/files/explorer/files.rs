@@ -25,7 +25,7 @@ pub const MAX_SESSION_FILE: usize = 2_000_000;
 const HIDDEN: [&str; 2] = [".git", ".DS_Store"];
 const MAX_ENTRIES: usize = 3000;
 
-/// The real paths the explorer never reaches inside a session's folder (Atrium's own folder, guard/hidden.rs).
+/// The real paths the explorer never reaches inside a session's folder (Snowkite's own folder, guard/hidden.rs).
 pub type Closed = dyn Fn(&Path) -> bool;
 
 /// None by default.

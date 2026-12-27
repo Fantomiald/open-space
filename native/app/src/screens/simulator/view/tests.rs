@@ -1,11 +1,11 @@
 use super::screen::PINCH_KEY;
 use super::*;
 use crate::app as app_of;
-use atrium_core::net::link::{self, Link, News};
-use atrium_core::protocol;
-use atrium_core::state::desk::PanelView;
 use rune::{Env, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{self, Link, News};
+use snowkite_core::protocol;
+use snowkite_core::state::desk::PanelView;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -82,7 +82,7 @@ pub(super) fn simulator(id: &str, device: Value) -> Value {
 }
 
 pub(super) struct Desk {
-    pub(super) rt: Runtime<Atrium>,
+    pub(super) rt: Runtime<Snowkite>,
     fake: Fake,
 }
 
@@ -109,7 +109,7 @@ impl Desk {
             }
         });
         let (outbox, news) = link::start(link.clone());
-        let mut rt = app_of(Atrium::new(outbox, news, Some(link), None)).headless_runtime((1600., 900.), Env { system_dark: true, scale: 1.0 });
+        let mut rt = app_of(Snowkite::new(outbox, news, Some(link), None)).headless_runtime((1600., 900.), Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
         let mut desk = Self { rt, fake: Fake { views, sent } };
@@ -145,7 +145,7 @@ impl Desk {
         }
     }
 
-    pub(super) fn until(&mut self, what: &str, done: impl Fn(&Runtime<Atrium>) -> bool) {
+    pub(super) fn until(&mut self, what: &str, done: impl Fn(&Runtime<Snowkite>) -> bool) {
         let end = Instant::now() + Duration::from_secs(20);
         while !done(&self.rt) {
             assert!(Instant::now() < end, "{what}: {}", self.rt.accessibility_json());
@@ -604,7 +604,7 @@ fn a_device_in_a_window_of_its_own_is_touched_there_and_outlives_its_simulator()
     let target = OutTarget::Browser { session_id: "a".into(), lane: SIMULATOR_LANE as u8 };
     desk.rt.update(|app, tx| app.act(tx, |desk| desk.pop_out(&target)));
     desk.settled();
-    let key = atrium_core::state::layout::out::out_key(&target);
+    let key = snowkite_core::state::layout::out::out_key(&target);
     let shown = |desk: &mut Desk| {
         desk.rt.with_window(&key, |out| {
             for _ in 0..3 {

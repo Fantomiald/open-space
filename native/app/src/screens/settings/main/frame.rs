@@ -3,15 +3,15 @@
 
 use std::sync::LazyLock;
 
-use atrium_core::help::format::Locale;
-use atrium_core::protocol::{AppUpdate, ClientMessage, SessionState};
-use atrium_core::rules::search::matches_all;
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::list::settings_index::{SettingEntry, row_shown, setting_entries};
-use atrium_core::state::store::scope::{can, is_limited};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Key, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::Locale;
+use snowkite_core::protocol::{AppUpdate, ClientMessage, SessionState};
+use snowkite_core::rules::search::matches_all;
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::list::settings_index::{SettingEntry, row_shown, setting_entries};
+use snowkite_core::state::store::scope::{can, is_limited};
+use snowkite_core::words::t;
 
 use super::look::{self, NARROW, NO_CONTENTS, PHONE};
 use super::{Page, close, go_to, listed, logs, rows, sections};
@@ -24,7 +24,7 @@ use crate::screens::settings::{links, programs};
 use crate::screens::usage::Usage;
 use crate::screens::{notices, palette};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Place, icons};
+use crate::{Place, Snowkite, icons};
 
 pub const ROOT: &str = "settings";
 pub const SEARCH: &str = "settings-search";
@@ -83,7 +83,7 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
         S::Folders => &[("places", &["roots", "defaultFolder"]), ("files", &["journalFolder"])],
         S::Worktrees => &[("creation", &["isolate", "branchPrefix", "worktreesFolder"]), ("scripts", &["projectScripts"]), ("cleanup", &["cleanWorktreesDays"])],
         S::Git => &[("commits", &["gitSuggest", "gitModel", "gitStyle", "gitRule"]), ("pullRequests", &["gitDraft", "gitReview", "gitMerge", "gitPullRule"])],
-        // what starts sessions without the user at the keyboard, between the chat bots and the programs that reach Atrium
+        // what starts sessions without the user at the keyboard, between the chat bots and the programs that reach Snowkite
         S::Connections => &[("automata", &["automata", "automataPaused", "runPermissionMinutes", "hooksAddress", "automataFolder"])],
         S::About => &[("app", &["autoUpdate"])],
         _ => &[],
@@ -155,7 +155,7 @@ fn is_wide(section: SettingsSection) -> bool {
     matches!(section, SettingsSection::Usage | SettingsSection::Keys | SettingsSection::Logs)
 }
 
-/// The version of Atrium: the one of the project it was built from.
+/// The version of Snowkite: the one of the project it was built from.
 pub fn version() -> &'static str {
     static VERSION: LazyLock<String> = LazyLock::new(|| {
         let package: serde_json::Value = serde_json::from_str(include_str!("../../../../../../package.json")).unwrap_or_default();
@@ -172,14 +172,14 @@ fn intro_of(section: SettingsSection) -> &'static str {
     t().settings.prefs.intros.get(listed(section).key()).unwrap_or_default()
 }
 
-/// The update of Atrium: this window's own, else the one the server tells of.
-fn app_update(app: &Atrium) -> Option<AppUpdate> {
+/// The update of Snowkite: this window's own, else the one the server tells of.
+fn app_update(app: &Snowkite) -> Option<AppUpdate> {
     let own = crate::desktop::update::told(app).and_then(|told| serde_json::from_value(told).ok());
     own.or_else(|| app.state.store.app_update().cloned())
 }
 
 /// What the search finds, none while nothing is searched.
-pub fn matches(app: &Atrium) -> Option<Vec<SettingEntry>> {
+pub fn matches(app: &Snowkite) -> Option<Vec<SettingEntry>> {
     let query = app.settings.fields.query.text.trim();
     if query.is_empty() {
         return None;
@@ -188,11 +188,11 @@ pub fn matches(app: &Atrium) -> Option<Vec<SettingEntry>> {
     Some(entries.filter(|entry| !NOT_HERE.contains(&entry.row) && matches_all(&format!("{} {} {}", entry.label, entry.section_label, entry.words), query)).collect())
 }
 
-pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let width = cx.window_width();
     let phone = width <= PHONE;
-    let nothing = atrium_core::protocol::Preferences::default();
+    let nothing = snowkite_core::protocol::Preferences::default();
     let found = matches(app);
     let section = app.state.desk.ui().settings_section;
     let side_width = if width <= NARROW { 216.0 } else { 256.0 };
@@ -202,7 +202,7 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let root = if phone { col() } else { row() }.padding(sizes::GAP).gap(sizes::GAP);
     let searching = found.is_some();
     let mut root = root.key(ROOT).w_full().h_full().min_h(0.0).role("region").label(t().settings.dialog.title);
-    root = root.focusable(true).no_focus_ring().on_key(|app: &mut Atrium, event, tx| super::key(app, event, tx));
+    root = root.focusable(true).no_focus_ring().on_key(|app: &mut Snowkite, event, tx| super::key(app, event, tx));
     if !phone || searching || !app.settings.in_section {
         root = root.child(side(&page, searching, side_width));
     }
@@ -215,11 +215,11 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 fn search(page: &Page) -> El {
     let words = &t().settings.prefs;
     let edit = &page.app.settings.fields.query;
-    let mut field = Field::new(SEARCH, words.search, edit).tall().icon(icons::search()).placeholder(words.search).on_edit(|app: &mut Atrium| &mut app.settings.fields.query);
+    let mut field = Field::new(SEARCH, words.search, edit).tall().icon(icons::search()).placeholder(words.search).on_edit(|app: &mut Snowkite| &mut app.settings.fields.query);
     if edit.text.is_empty() && page.width > NARROW {
         field = field.after(kbd(if cfg!(target_os = "macos") { "⌘F" } else { "Ctrl+F" }, false, page.theme));
     }
-    let field = field.on_key(|app: &mut Atrium, event, tx| {
+    let field = field.on_key(|app: &mut Snowkite, event, tx| {
         if event.key != Key::Escape {
             return false;
         }
@@ -327,11 +327,11 @@ fn menu_item(page: &Page, id: SettingsSection, searching: bool) -> El {
     let body = body.children(news.then(|| el().size(12.0, 12.0).center().radius(6.0).fill(c.working.alpha(0.16)).child(el().size(6.0, 6.0).radius(3.0).fill(c.working))));
     let body = body.children(phone.then(|| icons::sized(icons::chevron_right(), sizes::ICON_MD).color(c.text_faint)));
     let said = if count > 0 { format!("{name} {count}") } else { name.to_owned() };
-    let button = headless::Button::new(ring(body, theme)).label(said).on_press(move |app: &mut Atrium, tx: &mut Tx| go_to(app, id, tx)).build();
+    let button = headless::Button::new(ring(body, theme)).label(said).on_press(move |app: &mut Snowkite, tx: &mut Tx| go_to(app, id, tx)).build();
     if on { button.current(rune::Current::Page) } else { button }
 }
 
-fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]>, cx: &mut Cx<Atrium>) -> El {
+fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]>, cx: &mut Cx<Snowkite>) -> El {
     let (app, theme) = (page.app, page.theme);
     let c = &theme.colors;
     let words = &t().settings.prefs;
@@ -355,12 +355,12 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
     let intro = found.is_none().then(|| text(intro_of(section)).font(TextStyle::new(12.5, sizes::REGULAR).lh(12.5 * 1.55)).color(c.text_muted).wrap().max_w(704.0));
     let toc = if found.is_some() || is_wide(section) || narrow { None } else { contents(app, section, cx) };
 
-    let scroller = col().key(SCROLLER).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).on_scroll_offset_state(|app: &mut Atrium, _, tx| follow(app, tx));
+    let scroller = col().key(SCROLLER).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).on_scroll_offset_state(|app: &mut Snowkite, _, tx| follow(app, tx));
     let ground = col().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border);
     if phone {
         let mut ground = ground.w_full();
         if found.is_none() {
-            let back = icon_button("settings-back", words.back, icons::chevron_left()).on_press(|app: &mut Atrium, _: &mut Tx| {
+            let back = icon_button("settings-back", words.back, icons::chevron_left()).on_press(|app: &mut Snowkite, _: &mut Tx| {
                 app.settings.fields.query.clear();
                 app.settings.in_section = false;
             });
@@ -388,16 +388,16 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
 }
 
 /// Where the draft stands.
-fn saving(app: &Atrium) -> Option<El> {
+fn saving(app: &Snowkite) -> Option<El> {
     let draft = app.settings.draft.as_ref()?;
     Some(save_note("settings-saved", draft.save.status(), draft.save.just_saved(), &app.look.theme))
 }
 
-fn head_action(app: &Atrium, section: SettingsSection, cx: &mut Cx<Atrium>) -> Option<El> {
+fn head_action(app: &Snowkite, section: SettingsSection, cx: &mut Cx<Snowkite>) -> Option<El> {
     match section {
         SettingsSection::Accounts if !is_limited(app.state.store.scope()) => {
             let add = Button::new("settings-add-account", t().common.accounts.add).tone(Tone::Primary).icon(icons::plus());
-            Some(add.on_press(|app: &mut Atrium, _: &mut Tx| app.settings.adding = true).build(&app.look.theme))
+            Some(add.on_press(|app: &mut Snowkite, _: &mut Tx| app.settings.adding = true).build(&app.look.theme))
         }
         SettingsSection::About if !is_limited(app.state.store.scope()) => Some(programs::check_again(app, cx)),
         SettingsSection::Logs => Some(logs::tools(app)),
@@ -405,8 +405,8 @@ fn head_action(app: &Atrium, section: SettingsSection, cx: &mut Cx<Atrium>) -> O
     }
 }
 
-/// While a new Atrium downloads, then to restart on it.
-fn app_banner(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+/// While a new Snowkite downloads, then to restart on it.
+fn app_banner(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     if !can(app.state.store.scope(), "restartApp", None) {
         return None;
     }
@@ -427,7 +427,7 @@ fn app_banner(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
 }
 
 /// While sessions still run an older Claude Code than the one installed.
-fn claude_banner(app: &Atrium) -> Option<El> {
+fn claude_banner(app: &Snowkite) -> Option<El> {
     let store = &app.state.store;
     let version = store.home(None).claude.as_ref()?.version.as_deref()?;
     let outdated: Vec<_> = store.outdated().collect();
@@ -435,7 +435,7 @@ fn claude_banner(app: &Atrium) -> Option<El> {
     let words = &t().settings.prefs.update;
     let waiting = outdated.iter().any(|session| session.state == SessionState::Wait) && can(store.scope(), "restartOutdated", None);
     let restart = waiting.then(|| {
-        let restart = |app: &mut Atrium, tx: &mut Tx| {
+        let restart = |app: &mut Snowkite, tx: &mut Tx| {
             app.act(tx, |desk| desk.send(&ClientMessage::RestartOutdated));
         };
         Button::new("settings-restart-outdated", words.restart).tone(Tone::Primary).on_press(restart).build(&app.look.theme)
@@ -451,7 +451,7 @@ fn claude_banner(app: &Atrium) -> Option<El> {
     )))
 }
 
-fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Atrium>) -> Vec<El> {
+fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Snowkite>) -> Vec<El> {
     use SettingsSection as S;
     let app = page.app;
     let phone = page.width <= PHONE;
@@ -492,7 +492,7 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Atrium>) 
 }
 
 /// What a search found, under the name of each section.
-fn results(page: &mut Page, found: &[SettingEntry], cx: &mut Cx<Atrium>) -> Vec<El> {
+fn results(page: &mut Page, found: &[SettingEntry], cx: &mut Cx<Snowkite>) -> Vec<El> {
     let theme = page.theme;
     let phone = page.width <= PHONE;
     let words = &t().settings.prefs;
@@ -508,7 +508,7 @@ fn results(page: &mut Page, found: &[SettingEntry], cx: &mut Cx<Atrium>) -> Vec<
             continue;
         }
         let drawn = if here.iter().any(|entry| entry.row == key) {
-            let open = Button::new(format!("settings-open-{key}"), words.open).on_press(move |app: &mut Atrium, tx: &mut Tx| go_to(app, id, tx)).build(theme);
+            let open = Button::new(format!("settings-open-{key}"), words.open).on_press(move |app: &mut Snowkite, tx: &mut Tx| go_to(app, id, tx)).build(theme);
             vec![look::Row::new(key, name_of(id)).hint(intro_of(id), theme).control(open).build(theme, phone, false)]
         } else {
             here.iter().filter_map(|entry| if at == listed(SettingsSection::Accounts) { Some(rows::account(page, entry)) } else { rows::one(page, entry.row, cx) }).collect()
@@ -519,7 +519,7 @@ fn results(page: &mut Page, found: &[SettingEntry], cx: &mut Cx<Atrium>) -> Vec<
 }
 
 /// "On this page": the groups of the section, and the one that is read.
-fn contents(app: &Atrium, section: SettingsSection, cx: &Cx<Atrium>) -> Option<El> {
+fn contents(app: &Snowkite, section: SettingsSection, cx: &Cx<Snowkite>) -> Option<El> {
     let theme = &app.look.theme;
     let [before, after] = drawn_elsewhere(section);
     let there = |id: &&str| cx.layout_with(&format!("group-{id}"), |_| ()).is_some();
@@ -539,7 +539,7 @@ fn contents(app: &Atrium, section: SettingsSection, cx: &Cx<Atrium>) -> Option<E
         let said = text(name).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.35)).color(if on { c.text } else { c.text_muted }).group_color(c.text).wrap().shrink().a11y_hidden();
         let body = row().key(format!("contents-{id}")).w_full().min_h(26.0).px(8.0).py(4.0).gap(8.0).items_center().radius(sizes::RADIUS_SM);
         let body = body.hover_fill(c.tint_1).hover_group().cursor(Cursor::Pointer).child(dot).child(said);
-        let go = move |app: &mut Atrium, tx: &mut Tx| {
+        let go = move |app: &mut Snowkite, tx: &mut Tx| {
             app.settings.at = Some(id);
             tx.scroll_key_to(format!("group-{id}"), 0.0);
         };
@@ -550,23 +550,23 @@ fn contents(app: &Atrium, section: SettingsSection, cx: &Cx<Atrium>) -> Option<E
 }
 
 /// The groups of a section that have a row here.
-fn own_groups(app: &Atrium, section: SettingsSection) -> impl Iterator<Item = &'static str> {
+fn own_groups(app: &Snowkite, section: SettingsSection) -> impl Iterator<Item = &'static str> {
     let scope = app.state.store.scope();
     layout(section).iter().filter(move |(_, ids)| ids.iter().any(|id| row_shown(scope, id))).map(|(id, _)| *id)
 }
 
 /// The section scrolled: the last group whose title is above a line near its top is the one read.
-fn follow(app: &mut Atrium, tx: &mut Tx) {
+fn follow(app: &mut Snowkite, tx: &mut Tx) {
     const LINE: f32 = 96.0;
     let section = app.state.desk.ui().settings_section;
     let [before, after] = drawn_elsewhere(section);
     let groups: Vec<_> = before.iter().copied().chain(own_groups(app, section)).chain(after.iter().copied()).collect();
-    tx.read_presented(SCROLLER, |app: &mut Atrium, scroller, _: &mut Tx| {
+    tx.read_presented(SCROLLER, |app: &mut Snowkite, scroller, _: &mut Tx| {
         app.settings.top = scroller.map_or(0.0, |([_, top, ..], _)| top);
         app.settings.at = None;
     });
     for id in groups {
-        tx.read_presented(format!("group-{id}"), move |app: &mut Atrium, title, _: &mut Tx| {
+        tx.read_presented(format!("group-{id}"), move |app: &mut Snowkite, title, _: &mut Tx| {
             if title.is_some_and(|([_, y, ..], _)| y < app.settings.top + LINE) {
                 app.settings.at = Some(id);
             }

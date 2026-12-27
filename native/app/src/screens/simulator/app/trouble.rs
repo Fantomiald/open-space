@@ -1,32 +1,32 @@
 //! Why the app does not run: the compiler's errors, or what the step printed, and the session asked to fix it
 //! (`AppTrouble` of `src/command/SimulatorApp.tsx`).
 
-use atrium_core::protocol::{AppFailure, AppPhase, BuildError};
-use atrium_core::state::desk::PanelView;
-use atrium_core::state::simulator::app::{chosen, place_of, trouble_of};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, ScrollSpec, Span, Tx, col, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{AppFailure, AppPhase, BuildError};
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::state::simulator::app::{chosen, place_of, trouble_of};
+use snowkite_core::words::t;
 
 use super::{fill, open_of, shown, status_key, title_of};
 use crate::kit::frames::line;
 use crate::kit::{Button, Tone, icon_button, ring};
 use crate::screens::shared::marks::can;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The last launch went wrong.
-pub(super) fn is_there(app: &Atrium, session: &str) -> bool {
+pub(super) fn is_there(app: &Snowkite, session: &str) -> bool {
     shown(app, session).is_some_and(|launched| matches!(launched.phase, AppPhase::Failed | AppPhase::Crashed))
 }
 
 /// Its errors show: they were not closed since, and no other sheet is in their place.
-pub(super) fn is_shown(app: &Atrium, session: &str) -> bool {
+pub(super) fn is_shown(app: &Snowkite, session: &str) -> bool {
     let since = shown(app, session).map(|launched| launched.since);
     is_there(app, session) && !app.simulator_eyes.sheets.contains_key(session) && app.simulator_app.open.get(session).is_none_or(|open| open.closed != since)
 }
 
-pub(super) fn toggle(app: &mut Atrium, session: &str) {
+pub(super) fn toggle(app: &mut Snowkite, session: &str) {
     let closes = is_shown(app, session);
     // the elements or the notification give their place
     app.simulator_eyes.sheets.remove(session);
@@ -40,7 +40,7 @@ fn mono(words: String, theme: &Theme) -> El {
 
 /// Under the screens; none without any, or closed. `draft`: the message box the session is asked in, none where nothing
 /// can be written.
-pub fn trouble(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn trouble(app: &Snowkite, session: &str, draft: Option<&str>, cx: &mut Cx<Snowkite>) -> Option<El> {
     if !is_shown(app, session) {
         return None;
     }
@@ -59,7 +59,7 @@ pub fn trouble(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atr
 
     let of = session.to_owned();
     let close = icon_button(format!("simulator-app-trouble-close-{session}"), words.hide_errors, icons::close()).small();
-    let close = close.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let close = close.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         toggle(app, &of);
         tx.focus(status_key(&of), tx.by_keys());
     });
@@ -87,7 +87,7 @@ pub fn trouble(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atr
     let fix = draft.map(|draft| {
         let (of, draft) = (session.to_owned(), draft.to_owned());
         let fix = Button::new(format!("simulator-app-fix-{session}"), words.fix).icon(icons::send_up()).tone(Tone::Primary);
-        fix.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        fix.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             if let Some(words) = asked(app, &of) {
                 fill(app, &draft, &words, tx);
             }
@@ -97,7 +97,7 @@ pub fn trouble(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atr
     let printed = output.filter(|_| listed).map(|_| {
         let (of, since) = (session.to_owned(), launched.since);
         let printed = Button::new(format!("simulator-app-output-{session}"), if whole { words.hide_output } else { words.output });
-        printed.on_press(move |app: &mut Atrium, _: &mut Tx| open_of(app, &of).whole = (!whole).then_some(since)).build(theme)
+        printed.on_press(move |app: &mut Snowkite, _: &mut Tx| open_of(app, &of).whole = (!whole).then_some(since)).build(theme)
     });
     let buttons: Vec<El> = fix.into_iter().chain(printed).collect();
     let foot = (!buttons.is_empty()).then(|| {
@@ -110,7 +110,7 @@ pub fn trouble(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atr
 }
 
 /// What the session is told of it.
-fn asked(app: &Atrium, session: &str) -> Option<String> {
+fn asked(app: &Snowkite, session: &str) -> Option<String> {
     let launched = shown(app, session)?;
     let words = &t().session.simulator.app;
     let name = chosen(launched).map_or("", |app| app.name.as_str());
@@ -123,7 +123,7 @@ fn asked(app: &Atrium, session: &str) -> Option<String> {
 }
 
 /// An error of the compiler: where it is, which opens the file at its line, then what it says and the code.
-fn said(app: &Atrium, session: &str, at: usize, error: &BuildError) -> El {
+fn said(app: &Snowkite, session: &str, at: usize, error: &BuildError) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.app);
     let c = &theme.colors;
     let place = place_of(error);
@@ -138,7 +138,7 @@ fn said(app: &Atrium, session: &str, at: usize, error: &BuildError) -> El {
         let shown = shown.spans(vec![whole]);
         let body = ring(row().max_w_full().radius(sizes::RADIUS_XS).hover_fill(c.tint_2).cursor(Cursor::Pointer).child(shown), theme);
         let body = body.key(format!("simulator-app-error-{session}-{at}")).help(words.open_file);
-        headless::Button::new(body).label(place).description(words.open_file).on_press(move |app: &mut Atrium, tx: &mut Tx| open_file(app, &of, &file, line, tx)).build()
+        headless::Button::new(body).label(place).description(words.open_file).on_press(move |app: &mut Snowkite, tx: &mut Tx| open_file(app, &of, &file, line, tx)).build()
     });
     let message = text(error.message.clone()).font(sizes::BODY).color(c.text).wrap_anywhere().selectable(true).w_full();
     let code = (!error.code.is_empty()).then(|| row().w_full().pt(6.0).child(mono(error.code.clone(), theme)));
@@ -146,7 +146,7 @@ fn said(app: &Atrium, session: &str, at: usize, error: &BuildError) -> El {
     col().w_full().role("listitem").child(line(theme)).child(body)
 }
 
-fn open_file(app: &mut Atrium, session: &str, file: &str, line: u64, tx: &mut Tx) {
+fn open_file(app: &mut Snowkite, session: &str, file: &str, line: u64, tx: &mut Tx) {
     let unsaved = app.state.workspace.files.explorer(session).file.as_ref().is_some_and(|open| open.draft.is_some() && open.disk.path != file);
     if unsaved {
         app.warn(t().session.simulator.app.unsaved_first, tx);

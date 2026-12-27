@@ -1,15 +1,15 @@
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
-use atrium_core::state::desk::PanelView;
-use atrium_core::state::layout::out::OutTarget;
-use atrium_core::words::t;
 use rune::{Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::state::layout::out::OutTarget;
+use snowkite_core::words::t;
 
-use crate::Atrium;
+use crate::Snowkite;
 use crate::testing::Window;
 
 fn session(id: &str, state: &str) -> Value {
@@ -68,7 +68,7 @@ fn pop_out(window: &mut Window, target: &OutTarget) {
     settle(window);
 }
 
-fn there<R>(window: &mut Window, key: &str, act: impl FnOnce(&mut Runtime<Atrium>) -> R) -> R {
+fn there<R>(window: &mut Window, key: &str, act: impl FnOnce(&mut Runtime<Snowkite>) -> R) -> R {
     let answer = window.rt.with_window(key, act).expect("the other window");
     settle(window);
     answer
@@ -108,7 +108,7 @@ fn a_session_taken_out_leaves_the_main_window_and_its_news_reach_both() {
     assert_eq!(shown(&window), ["a"]);
     pop_out(&mut window, &a_session("a"));
     assert_eq!((keys(&window), out(&window), shown(&window)), (vec!["session:a".into()], vec!["session:a".into()], vec![]));
-    assert_eq!(there(&mut window, "session:a", |other| other.window_title().map(str::to_owned)).as_deref(), Some("Name a · Atrium"));
+    assert_eq!(there(&mut window, "session:a", |other| other.window_title().map(str::to_owned)).as_deref(), Some("Name a · Snowkite"));
 
     // answered there: what the server says of it is in the thread there, and in the one state the list is drawn from
     hears(&mut window, &json!({ "t": "partial", "sessionId": "a", "who": "chef", "text": "Seen in both" }));
@@ -116,7 +116,7 @@ fn a_session_taken_out_leaves_the_main_window_and_its_news_reach_both() {
     hears(&mut window, &json!({ "t": "session", "session": { "id": "a", "name": "Renamed", "title": null, "state": "work", "turns": 2, "lastSeq": 1 } }));
     assert!(says(&mut window, "session:a", "Renamed"));
     assert!(window.rt.accessibility_json().to_string().contains("Renamed"));
-    assert_eq!(there(&mut window, "session:a", |other| other.window_title().map(str::to_owned)).as_deref(), Some("Renamed · Atrium"));
+    assert_eq!(there(&mut window, "session:a", |other| other.window_title().map(str::to_owned)).as_deref(), Some("Renamed · Snowkite"));
 }
 
 /// A panic is a fault of one screen: the window says so and goes on, the server it started with it.
@@ -321,7 +321,7 @@ fn a_window_that_could_not_open_gives_back_what_it_took() {
 }
 
 fn folder(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("atrium-out-{name}-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("snowkite-out-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).expect("a folder");
     path

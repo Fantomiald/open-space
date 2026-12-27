@@ -1,6 +1,6 @@
 //! The server the window speaks to: joined when one already listens on the port, else started and watched.
 //!
-//! The app starts `atrium-server`, laid beside the program (in `Contents/Resources` on macOS, in `resources` elsewhere)
+//! The app starts `snowkite-server`, laid beside the program (in `Contents/Resources` on macOS, in `resources` elsewhere)
 //! with what it looks for beside itself (scripts/server.ts, `layBeside`). They speak one JSON message a line
 //! (server/src/keys/app_port.rs): the server on its stdout, the app on its stdin. The app asks it to stop with a message,
 //! as Windows has no SIGTERM, and a stdin that closes stops it too, so that none stays behind an app that was killed.
@@ -17,18 +17,18 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{self, Link, News, Outbox};
-use atrium_core::words;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures::channel::mpsc::UnboundedReceiver;
 use rune::{Cx, El, Tx, Waker, col, text};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{self, Link, News, Outbox};
+use snowkite_core::words;
 
 use crate::desktop::{awake, keys, notify, signature, update};
 use crate::kit::{Button, Dialog, Tone};
 use crate::theme::sizes as type_;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 /// A server that stops sooner than this after it started is broken: it is not started again.
 const STEADY: Duration = Duration::from_secs(10);
@@ -43,12 +43,12 @@ const SHELL_PATIENCE: Duration = Duration::from_secs(5);
 /// The port of the server, when `PORT` names none (server/src/base/config.rs).
 const PORT: u16 = 4848;
 
-/// The one this program runs, for those that have no `Atrium` at hand.
+/// The one this program runs, for those that have no `Snowkite` at hand.
 static RUNNING: OnceLock<Arc<Watch>> = OnceLock::new();
 
 #[derive(Default)]
 pub struct Server {
-    /// none when the window was given the link of a server (`ATRIUM_PAIR`)
+    /// none when the window was given the link of a server (`SNOWKITE_PAIR`)
     watch: Option<Arc<Watch>>,
     /// the cover is shown
     broken: bool,
@@ -67,7 +67,7 @@ pub struct Connected {
     pub link: Option<Link>,
 }
 
-/// Connects to the server of `ATRIUM_PAIR`; in the app, joins the one already on the port or starts one. It does not
+/// Connects to the server of `SNOWKITE_PAIR`; in the app, joins the one already on the port or starts one. It does not
 /// wait for it: the window opens at once.
 pub fn connect() -> Result<Connected, String> {
     let exe = std::env::current_exe().map_err(|why| why.to_string())?;
@@ -121,13 +121,13 @@ impl Server {
 }
 
 impl Place for Server {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let watch = app.server.watch.as_ref()?;
         let french = words::language() == "fr";
         let theme = &app.look.theme;
         let colors = &theme.colors;
         if app.server.broken {
-            let (title, details) = if french { ("Atrium n’a pas pu démarrer", "Le détail est dans") } else { ("Atrium could not start", "The details are in") };
+            let (title, details) = if french { ("Snowkite n’a pas pu démarrer", "Le détail est dans") } else { ("Snowkite could not start", "The details are in") };
             let details = format!("{details} {}", watch.log.display());
             crate::keys::modal_drawn();
             return Some(
@@ -152,24 +152,24 @@ impl Place for Server {
         }
         let (title, detail, ok) = if french {
             (
-                "Atrium n’a pas donné tes clés enregistrées à son serveur",
-                "Le serveur de l’app n’est pas celui avec lequel Atrium a été signé. Tes clés sont gardées. Quitte Atrium et rouvre-le ; si le message revient, télécharge de nouveau Atrium.",
+                "Snowkite n’a pas donné tes clés enregistrées à son serveur",
+                "Le serveur de l’app n’est pas celui avec lequel Snowkite a été signé. Tes clés sont gardées. Quitte Snowkite et rouvre-le ; si le message revient, télécharge de nouveau Snowkite.",
                 "Compris",
             )
         } else {
             (
-                "Atrium did not hand your saved keys to its server",
-                "The server inside the app is not the one Atrium was signed with. Your keys are kept. Quit Atrium and open it again; if this comes back, download Atrium again.",
+                "Snowkite did not hand your saved keys to its server",
+                "The server inside the app is not the one Snowkite was signed with. Your keys are kept. Quit Snowkite and open it again; if this comes back, download Snowkite again.",
                 "OK",
             )
         };
-        let dismiss = |app: &mut Atrium, _: &mut Tx| app.server.refused = false;
+        let dismiss = |app: &mut Snowkite, _: &mut Tx| app.server.refused = false;
         let ok = Button::new("keys-refused-ok", ok).tone(Tone::Primary).on_press(dismiss).build(theme).autofocus();
         let detail = text(detail).font(type_::BODY).color(colors.text).wrap();
         Some(Dialog::new("keys-refused", title).child(detail).actions([ok]).on_close(dismiss).build(theme, cx.window_size()))
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let Some(watch) = app.server.watch.clone() else { return false };
         if let Some(waker) = &app.waker {
             let _ = watch.waker.set(waker.clone());
@@ -223,7 +223,7 @@ const NO_KEYS: Cipher = Cipher { seal: |_| None, open: |_| None, storage: || Non
 const SHUTDOWN: &str = r#"{"t":"shutdown"}"#;
 
 /// The server's program, beside the app's.
-const SERVER: &str = if cfg!(windows) { "atrium-server.exe" } else { "atrium-server" };
+const SERVER: &str = if cfg!(windows) { "snowkite-server.exe" } else { "snowkite-server" };
 
 /// How the server is run.
 #[derive(Clone)]
@@ -265,7 +265,7 @@ enum How {
 
 fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Result<How, String> {
     let var = |name| var(name).filter(|value| !value.is_empty());
-    if var("ATRIUM_PAIR").is_some() {
+    if var("SNOWKITE_PAIR").is_some() {
         return Ok(How::Pair);
     }
     let port = var("PORT").and_then(|port| port.to_str()?.parse().ok()).filter(|port| *port != 0).unwrap_or(PORT);
@@ -293,9 +293,9 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
         sealed: exe.ancestors().nth(3).filter(|_| cfg!(target_os = "macos") && own && !cfg!(debug_assertions)).map(Path::to_owned),
     };
     // a server of the repository, to try the app's way of running it: never on the everyday data
-    if let Some(entry) = var("ATRIUM_SERVER") {
+    if let Some(entry) = var("SNOWKITE_SERVER") {
         if office.is_none() || port == PORT {
-            return Err(format!("ATRIUM_SERVER runs a throwaway server: set OFFICE_DIR, and a PORT other than {PORT}"));
+            return Err(format!("SNOWKITE_SERVER runs a throwaway server: set OFFICE_DIR, and a PORT other than {PORT}"));
         }
         let program = std::path::absolute(entry).map_err(|why| why.to_string())?;
         return Ok(How::Run(Box::new(plan(program, data.join("keys-vault.json"), false))));
@@ -494,10 +494,10 @@ impl Watch {
         Ok(())
     }
 
-    /// An Atrium started with `npm start`: the same data folder, so the same secret.
+    /// A Snowkite started with `npm start`: the same data folder, so the same secret.
     fn join(&self, plan: &Plan, give: &Sender<Link>) -> Result<(), String> {
         let secret =
-            std::fs::read_to_string(plan.data.join("secret")).map_err(|why| format!("port {} is taken, and the secret of an Atrium there cannot be read: {why}", plan.port))?;
+            std::fs::read_to_string(plan.data.join("secret")).map_err(|why| format!("port {} is taken, and the secret of a Snowkite there cannot be read: {why}", plan.port))?;
         let link = Link::own(&format!("http://127.0.0.1:{}/pair?secret={}", plan.port, secret.trim()))?.checked()?;
         self.change(|said| said.link = Some(link.clone()));
         let _ = give.send(link);
@@ -676,10 +676,10 @@ mod tests {
     #[cfg(unix)]
     use std::sync::atomic::AtomicUsize;
 
-    use atrium_core::net::link::{News, Outbox};
-    use atrium_core::protocol::Message;
     use futures::channel::mpsc::UnboundedReceiver;
     use serde_json::json;
+    use snowkite_core::net::link::{News, Outbox};
+    use snowkite_core::protocol::Message;
 
     use super::*;
     use crate::testing::{Window, nowhere};
@@ -707,7 +707,7 @@ mod tests {
 
     impl Folder {
         fn new(name: &str) -> Self {
-            let path = std::env::temp_dir().join(format!("atrium-server-{}-{name}", std::process::id()));
+            let path = std::env::temp_dir().join(format!("snowkite-server-{}-{name}", std::process::id()));
             for folder in ["home", "tmp", "office", "root"] {
                 std::fs::create_dir_all(path.join(folder)).unwrap();
             }
@@ -831,7 +831,7 @@ mod tests {
 
     impl Connection {
         fn to(give: Receiver<Link>) -> Self {
-            let (outbox, news) = atrium_core::net::link::start_when(move || give.recv().ok());
+            let (outbox, news) = snowkite_core::net::link::start_when(move || give.recv().ok());
             let mut window = Self { outbox, news };
             window.hears("hello", |news| matches!(news, News::Message(message) if matches!(**message, Message::Hello { .. })));
             window
@@ -1067,7 +1067,7 @@ mod tests {
     #[test]
     fn a_server_that_is_not_the_one_signed_with_the_app_gets_no_key_and_it_is_said() {
         let folder = Folder::new("refused");
-        let (watch, opened) = what_is_opened_for(&folder, Some(folder.0.join("Atrium.app")));
+        let (watch, opened) = what_is_opened_for(&folder, Some(folder.0.join("Snowkite.app")));
         assert_eq!(opened, "[null]");
         asked(&watch, "the refusal", |ask| matches!(ask, Ask::Refused));
         watch.stop();
@@ -1257,24 +1257,24 @@ mod tests {
             let given: HashMap<&str, &str> = given.iter().copied().collect();
             super::how(|name| given.get(name).map(OsString::from), exe, home)
         };
-        let nowhere = Path::new("/nowhere/atrium-rune");
+        let nowhere = Path::new("/nowhere/snowkite-rune");
         // nothing says so: the window is for a test server, as before
         assert!(matches!(how(&[], nowhere), Ok(How::Pair)));
-        assert!(matches!(how(&[("ATRIUM_PAIR", "x"), ("ATRIUM_SERVER", "server/target/debug/atrium-server")], nowhere), Ok(How::Pair)));
-        for given in [&[("ATRIUM_SERVER", "s.ts")][..], &[("ATRIUM_SERVER", "s.ts"), ("PORT", "5000")], &[("ATRIUM_SERVER", "s.ts"), ("OFFICE_DIR", "/x")]] {
-            assert!(how(given, nowhere).is_err(), "{given:?} could be the everyday Atrium");
+        assert!(matches!(how(&[("SNOWKITE_PAIR", "x"), ("SNOWKITE_SERVER", "server/target/debug/snowkite-server")], nowhere), Ok(How::Pair)));
+        for given in [&[("SNOWKITE_SERVER", "s.ts")][..], &[("SNOWKITE_SERVER", "s.ts"), ("PORT", "5000")], &[("SNOWKITE_SERVER", "s.ts"), ("OFFICE_DIR", "/x")]] {
+            assert!(how(given, nowhere).is_err(), "{given:?} could be the everyday Snowkite");
         }
-        let Ok(How::Run(plan)) = how(&[("ATRIUM_SERVER", "s.ts"), ("PORT", "5000"), ("OFFICE_DIR", "~/made-up")], nowhere) else { panic!("run") };
+        let Ok(How::Run(plan)) = how(&[("SNOWKITE_SERVER", "s.ts"), ("PORT", "5000"), ("OFFICE_DIR", "~/made-up")], nowhere) else { panic!("run") };
         assert_eq!((plan.port, plan.data.clone()), (5000, home.join("made-up")));
         // the server starts in the home folder: what was named from here is still found there
         assert_eq!(plan.program, std::path::absolute("s.ts").unwrap());
-        let Ok(How::Run(relative)) = how(&[("ATRIUM_SERVER", "s.ts"), ("PORT", "5000"), ("OFFICE_DIR", "data")], nowhere) else { panic!("run") };
+        let Ok(How::Run(relative)) = how(&[("SNOWKITE_SERVER", "s.ts"), ("PORT", "5000"), ("OFFICE_DIR", "data")], nowhere) else { panic!("run") };
         assert_eq!(relative.data, home.join("data"), "as the server reads it");
         assert_eq!(plan.vault, home.join("made-up/keys-vault.json"), "never the installed app's keys");
         assert_eq!((plan.cipher.storage)(), None, "a throwaway server asks nothing of the system's keys");
 
         let folder = Folder::new("laid");
-        let exe = if cfg!(target_os = "macos") { folder.0.join("Contents/MacOS/Atrium") } else { folder.0.join("atrium-rune") };
+        let exe = if cfg!(target_os = "macos") { folder.0.join("Contents/MacOS/Snowkite") } else { folder.0.join("snowkite-rune") };
         let resources = if cfg!(target_os = "macos") { folder.0.join("Contents/Resources") } else { folder.0.join("resources") };
         std::fs::create_dir_all(&resources).unwrap();
         std::fs::write(resources.join(SERVER), "").unwrap();

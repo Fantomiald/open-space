@@ -3,15 +3,15 @@
 
 use std::rc::Rc;
 
-use atrium_core::help::platform;
-use atrium_core::protocol::{ClientMessage, MemberStep, PullRequestLink, Session, SessionState, TeamRun};
-use atrium_core::rules::js;
-use atrium_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
-use atrium_core::state::layout::out::OutTarget;
-use atrium_core::state::teams::runs::{RunReason, RunState, failed_member, run_progress, run_sessions, run_state, script_runs};
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, HasPopup, Key, KeyEvent, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::platform;
+use snowkite_core::protocol::{ClientMessage, MemberStep, PullRequestLink, Session, SessionState, TeamRun};
+use snowkite_core::rules::js;
+use snowkite_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
+use snowkite_core::state::layout::out::OutTarget;
+use snowkite_core::state::teams::runs::{RunReason, RunState, failed_member, run_progress, run_sessions, run_state, script_runs};
+use snowkite_core::words::t;
 
 use super::people::{Person, Standing, names, standing, standing_words};
 use super::thread::face;
@@ -25,7 +25,7 @@ use crate::screens::rail;
 use crate::screens::shared::marks::pull_request_pill;
 use crate::screens::window::{out, session as session_window, tabs};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The most letters of a name.
 const NAME_MAX: usize = 60;
@@ -40,7 +40,7 @@ const TIGHTEST: f32 = 400.0;
 const MARKS: usize = 3;
 const CODE: TextStyle = TextStyle::new(11.5, sizes::MEDIUM).mono();
 
-pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let two = shown.width <= TWO_LINES;
@@ -75,17 +75,17 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         head = head.window_drag();
     } else if shown.several {
         let zoomed = shown.from.to_owned();
-        head = head.on_double_press(move |app: &mut Atrium, tx: &mut Tx| zoom(app, &zoomed, tx));
+        head = head.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| zoom(app, &zoomed, tx));
     }
     col().key("head").w_full().child(head).child(el().w_full().h(1.0).fill(c.tint_2))
 }
 
 /// The bar of the tabs is in the place of its title.
-fn in_tabs(app: &Atrium, shown: &Shown) -> bool {
+fn in_tabs(app: &Snowkite, shown: &Shown) -> bool {
     app.state.desk.tabbed() && !shown.detached
 }
 
-fn tone_and_words(app: &Atrium, shown: &Shown) -> (Color, String) {
+fn tone_and_words(app: &Snowkite, shown: &Shown) -> (Color, String) {
     let c = &app.look.theme.colors;
     let words = &t().teams;
     let (run, people) = (shown.run, &shown.view.people);
@@ -133,7 +133,7 @@ fn tone_and_words(app: &Atrium, shown: &Shown) -> (Color, String) {
 }
 
 /// Where the run stands, a dot, then its name, which a double click writes over.
-fn title(app: &Atrium, shown: &Shown) -> El {
+fn title(app: &Snowkite, shown: &Shown) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let id = &shown.run.id;
@@ -161,16 +161,16 @@ fn title(app: &Atrium, shown: &Shown) -> El {
         .gap(8.0)
         .items_center()
         .child(dot)
-        .child(name.on_double_press(move |app: &mut Atrium, tx: &mut Tx| write_name(app, &renamed, tx)))
+        .child(name.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| write_name(app, &renamed, tx)))
 }
 
 fn name_field(id: &str, edit: &TextEdit) -> Field {
     let [edited, sent, left, keys] = [(); 4].map(|()| id.to_owned());
     Field::new(format!("rename-{id}"), t().session.detail.new_name, edit)
-        .on_edit(move |app: &mut Atrium| app.room.edit(&edited, |view| view.rename.as_mut()))
-        .on_submit(move |app: &mut Atrium, tx: &mut Tx| send_name(app, &sent, tx))
-        .on_blur(move |app: &mut Atrium, _: &mut Tx| stop_writing(app, &left))
-        .on_key(move |app: &mut Atrium, event: &KeyEvent, _: &mut Tx| {
+        .on_edit(move |app: &mut Snowkite| app.room.edit(&edited, |view| view.rename.as_mut()))
+        .on_submit(move |app: &mut Snowkite, tx: &mut Tx| send_name(app, &sent, tx))
+        .on_blur(move |app: &mut Snowkite, _: &mut Tx| stop_writing(app, &left))
+        .on_key(move |app: &mut Snowkite, event: &KeyEvent, _: &mut Tx| {
             // during a composition, Escape is its own
             let composing = app.room.views.get(&keys).and_then(|view| view.rename.as_ref()).is_some_and(|edit| edit.preedit().is_some());
             let leaves = event.key == Key::Escape && !composing;
@@ -181,7 +181,7 @@ fn name_field(id: &str, edit: &TextEdit) -> Field {
         })
 }
 
-fn write_name(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn write_name(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(name) = find_run(app, id).map(name_of) else { return };
     if let Some(view) = app.room.views.get_mut(id) {
         let mut edit = TextEdit::new(js::head(&name, NAME_MAX));
@@ -192,13 +192,13 @@ fn write_name(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
-fn stop_writing(app: &mut Atrium, id: &str) {
+fn stop_writing(app: &mut Snowkite, id: &str) {
     if let Some(view) = app.room.views.get_mut(id) {
         view.rename = None;
     }
 }
 
-fn send_name(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn send_name(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(typed) = app.room.views.get(id).and_then(|view| view.rename.as_ref()).map(|edit| edit.text.clone()) else { return };
     let name = js::head(js::trim(&typed), NAME_MAX);
     let same = name.is_empty() || find_run(app, id).is_none_or(|run| name_of(run) == name);
@@ -208,13 +208,13 @@ fn send_name(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
-fn zoom(app: &mut Atrium, session: &str, tx: &mut Tx) {
+fn zoom(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     let zoomed = app.state.desk.ui().zoomed.as_deref() == Some(session);
     app.act(tx, |desk| desk.zoom((!zoomed).then_some(session)));
 }
 
 /// Those that need the user, failed or are at work, how many are done, what is quick to know, and Git.
-fn crew_row(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>, layer: &mut Vec<El>) -> El {
+fn crew_row(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
     let id = &shown.run.id;
     let width = shown.width;
     let seen = app.state.store.seen();
@@ -234,7 +234,7 @@ fn crew_row(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>, layer: &mut Vec<El
 }
 
 /// Some of the crew that stand alike: their marks, and the name of one alone or how many they are.
-fn group(app: &Atrium, id: &str, state: Standing, own: &[(&Person, Option<&Session>)], named: bool) -> El {
+fn group(app: &Snowkite, id: &str, state: Standing, own: &[(&Person, Option<&Session>)], named: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams.salon;
@@ -248,7 +248,7 @@ fn group(app: &Atrium, id: &str, state: Standing, own: &[(&Person, Option<&Sessi
     let marks = own.iter().take(MARKS).map(|(person, session)| {
         let label = [person.name.clone(), standing_words(person, *session, app.state.store.seen())].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
         // its icon in the colour of the group, with no tile
-        let kind = atrium_core::state::teams::agents::mark_kind([person.name.as_str(), person.job.as_str()]);
+        let kind = snowkite_core::state::teams::agents::mark_kind([person.name.as_str(), person.job.as_str()]);
         let icon = if person.script.is_some() { icons::terminal() } else { kind_icon(&format!("{kind:?}").to_lowercase()) };
         let mark = row().size(20.0, 20.0).center().child(icons::sized(icon, sizes::ICON_SM).color(tone));
         let mut body = row().key(format!("crew-{}", person.id)).gap(4.0).items_center().radius(if many { sizes::RADIUS_SM } else { sizes::RADIUS_MD }).child(mark);
@@ -276,7 +276,7 @@ fn group(app: &Atrium, id: &str, state: Standing, own: &[(&Person, Option<&Sessi
         let toggled = id.to_owned();
         let body = row().key(format!("crew-all-{state:?}-{id}")).h(20.0).pl(4.0).pr(6.0).items_center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer);
         let body = body.hover_fill(tone.alpha(0.1)).focus_ring(2.0, 2.0, c.focus).child(name(if named { count.clone() } else { own.len().to_string() }));
-        whole = whole.px(4.0).child(headless::Button::new(body).label(count).on_press(move |app: &mut Atrium, tx: &mut Tx| toggle(app, &toggled, Opened::Crew, tx)).build());
+        whole = whole.px(4.0).child(headless::Button::new(body).label(count).on_press(move |app: &mut Snowkite, tx: &mut Tx| toggle(app, &toggled, Opened::Crew, tx)).build());
     }
     if state == Standing::Working {
         let light =
@@ -286,17 +286,17 @@ fn group(app: &Atrium, id: &str, state: Standing, own: &[(&Person, Option<&Sessi
     whole
 }
 
-fn toggle(app: &mut Atrium, run: &str, what: Opened, tx: &Tx) {
+fn toggle(app: &mut Snowkite, run: &str, what: Opened, tx: &Tx) {
     let open = app.room.open.as_ref().is_some_and(|open| open.run == run && open.what == what);
     app.room.open = (!open).then(|| super::Over { run: run.to_owned(), window: tx.window_key().map(str::to_owned), what });
 }
 
-fn opened(app: &Atrium, run: &str, what: &Opened) -> bool {
+fn opened(app: &Snowkite, run: &str, what: &Opened) -> bool {
     app.room.open.as_ref().is_some_and(|open| open.run == run && open.what == *what)
 }
 
 /// "2/5", which lists everyone.
-fn count(app: &Atrium, shown: &Shown, crew: &[(&Person, Option<&Session>, Standing)], _: &Cx<Atrium>, layer: &mut Vec<El>) -> El {
+fn count(app: &Snowkite, shown: &Shown, crew: &[(&Person, Option<&Session>, Standing)], _: &Cx<Snowkite>, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams;
@@ -322,18 +322,18 @@ fn count(app: &Atrium, shown: &Shown, crew: &[(&Person, Option<&Session>, Standi
     let body = body.focus_ring(2.0, 2.0, c.focus).help(said.clone());
     let body = body.child(digits(text(format!("{done}/{all}")).font(sizes::LABEL)).color(ink).group_color(c.text));
     let body = body.child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(ink).group_color(c.text));
-    let button = headless::Button::new(body).label(words.salon.members).description(said).on_press(move |app: &mut Atrium, tx: &mut Tx| toggle(app, &toggled, Opened::Crew, tx));
+    let button = headless::Button::new(body).label(words.salon.members).description(said).on_press(move |app: &mut Snowkite, tx: &mut Tx| toggle(app, &toggled, Opened::Crew, tx));
     let button = button.build().expanded(open).has_popup(HasPopup::Menu);
     let list = || {
         let title = text(words.salon.private_sessions).font(TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD).lh(16.5)).color(c.text_faint);
         let title = row().px(10.0).pt(6.0).pb(4.0).child(title);
         col().w(262.0).child(title).children(crew.iter().map(|(person, own, state)| member(app, id, person, *own, *state)))
     };
-    Popover::new(&format!("crew-menu-{id}"), words.salon.members, button, open).on_close(|app: &mut Atrium, _| app.room.open = None).content(list).build(theme, layer)
+    Popover::new(&format!("crew-menu-{id}"), words.salon.members, button, open).on_close(|app: &mut Snowkite, _| app.room.open = None).content(list).build(theme, layer)
 }
 
 /// Someone in the list of everyone.
-fn member(app: &Atrium, id: &str, person: &Person, own: Option<&Session>, state: Standing) -> El {
+fn member(app: &Snowkite, id: &str, person: &Person, own: Option<&Session>, state: Standing) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let reaches = own.is_some() || person.script.is_some();
@@ -350,7 +350,7 @@ fn member(app: &Atrium, id: &str, person: &Person, own: Option<&Session>, state:
     let body = body.child(face(&format!("member-{}-mark", person.id), person, MarkSize::Sm, theme)).child(name).child(text(said.clone()).font(sizes::SMALL).color(ink));
     let body = if reaches { body.hover_fill(c.tint_2).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus) } else { body.opacity(0.5) };
     let opens = open_person(id, &person.id);
-    let press = move |app: &mut Atrium, tx: &mut Tx| {
+    let press = move |app: &mut Snowkite, tx: &mut Tx| {
         app.room.open = None;
         opens(app, tx);
     };
@@ -360,7 +360,7 @@ fn member(app: &Atrium, id: &str, person: &Person, own: Option<&Session>, state:
 
 /// The branch of the run and the pull requests of its sessions. With other windows beside, all but the
 /// first are behind how many they are. `few`: there is room for the pull requests alone.
-fn quick(app: &Atrium, shown: &Shown, few: bool, cx: &mut Cx<Atrium>, layer: &mut Vec<El>) -> Option<El> {
+fn quick(app: &Snowkite, shown: &Shown, few: bool, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let id = &shown.run.id;
@@ -396,8 +396,8 @@ fn quick(app: &Atrium, shown: &Shown, few: bool, cx: &mut Cx<Atrium>, layer: &mu
             .hover_fill(c.tint_2)
             .focus_ring(2.0, 2.0, c.focus);
         let body = body.help(t().focus.more_title).child(digits(text(words.clone()).font(sizes::LABEL).color(c.text_muted)));
-        let button = headless::Button::new(body).label(words).on_press(move |app: &mut Atrium, tx: &mut Tx| toggle(app, &toggled, Opened::Chips, tx)).build().expanded(open);
-        let more = Popover::new(&format!("room-chips-{id}"), t().focus.more_title, button, open).on_close(|app: &mut Atrium, _| app.room.open = None);
+        let button = headless::Button::new(body).label(words).on_press(move |app: &mut Snowkite, tx: &mut Tx| toggle(app, &toggled, Opened::Chips, tx)).build().expanded(open);
+        let more = Popover::new(&format!("room-chips-{id}"), t().focus.more_title, button, open).on_close(|app: &mut Snowkite, _| app.room.open = None);
         chips.push(more.content(move || col().gap(4.0).padding(4.0).children(rest)).build(theme, layer));
     }
     layer.append(&mut cards);
@@ -408,16 +408,16 @@ fn quick(app: &Atrium, shown: &Shown, few: bool, cx: &mut Cx<Atrium>, layer: &mu
     Some(row().key(format!("room-chips-line-{id}")).h(sizes::HEIGHT_SMALL).px(2.0).items_center().radius(sizes::RADIUS_SM).fill(c.tint_1).box_shadow(edge).children(chips))
 }
 
-fn pill(app: &Atrium, run: &str, session: &str, folded: bool, all: &[PullRequestLink], cx: &Cx<Atrium>, layer: &mut Vec<El>) -> Option<El> {
+fn pill(app: &Snowkite, run: &str, session: &str, folded: bool, all: &[PullRequestLink], cx: &Cx<Snowkite>, layer: &mut Vec<El>) -> Option<El> {
     let what = Opened::PullRequests { session: session.to_owned(), folded };
     let open = opened(app, run, &what);
     let (toggled, stopped) = (run.to_owned(), session.to_owned());
-    let press = move |app: &mut Atrium, on: bool, tx: &mut Tx| {
+    let press = move |app: &mut Snowkite, on: bool, tx: &mut Tx| {
         // closed, it goes back to the list it was opened from
         let next = if on { Some(what.clone()) } else { folded.then_some(Opened::Chips) };
         app.room.open = next.map(|what| super::Over { run: toggled.clone(), window: tx.window_key().map(str::to_owned), what });
     };
-    let stop = move |app: &mut Atrium, url: &str, unlink: bool, tx: &mut Tx| {
+    let stop = move |app: &mut Snowkite, url: &str, unlink: bool, tx: &mut Tx| {
         let message = ClientMessage::PullRequest { session_id: stopped.clone(), url: url.to_owned(), watched: false, unlink };
         app.act(tx, |desk| desk.send(&message));
     };
@@ -425,7 +425,7 @@ fn pill(app: &Atrium, run: &str, session: &str, folded: bool, all: &[PullRequest
 }
 
 /// What is open under the head, drawn over the whole window.
-pub(super) fn overlay(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn overlay(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let mut layer = vec![];
     drop(crew_row(app, shown, cx, &mut layer));
     el().absolute(0.0, 0.0).w_full().h_full().children(layer)
@@ -436,7 +436,7 @@ fn large(icon: El, ink: Color, over: Color) -> El {
     row().center().child(icons::sized(icon, sizes::ICON_MD).color(ink).group_color(over))
 }
 
-fn controls(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+fn controls(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
@@ -456,14 +456,14 @@ fn controls(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let in_tabs = in_tabs(app, shown);
     let hides = if in_tabs { t().focus.open_tabs.close_window } else { words.hide };
     let close = icon_button(format!("room-close-{id}"), if shown.detached { t().common.out.close } else { hides }, large(icons::close(), c.text_muted, c.text));
-    let close = close.on_press(move |app: &mut Atrium, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
+    let close = close.on_press(move |app: &mut Snowkite, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
     controls.child(menu_under(format!("room-more-{id}"), more, move |app| menu(app, &items))).children((!in_tabs || shown.several).then(|| close.build(theme)))
 }
 
 /// Stops a run, or lets it go on.
-pub(super) fn hold(run: &str, halted: bool) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+pub(super) fn hold(run: &str, halted: bool) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     let run_id = run.to_owned();
-    move |app: &mut Atrium, tx: &mut Tx| {
+    move |app: &mut Snowkite, tx: &mut Tx| {
         let run_id = run_id.clone();
         let message = if halted { ClientMessage::ContinueTeamRun { run_id } } else { ClientMessage::HaltTeamRun { run_id } };
         app.act(tx, |desk| desk.send(&message));
@@ -477,7 +477,7 @@ struct MenuOf {
     detached: bool,
 }
 
-fn menu(app: &Atrium, of: &MenuOf) -> MenuItems {
+fn menu(app: &Snowkite, of: &MenuOf) -> MenuItems {
     let words = &t().session.detail;
     let salon = &t().teams.salon;
     let mut menu = MenuItems::new(words.more);
@@ -485,25 +485,25 @@ fn menu(app: &Atrium, of: &MenuOf) -> MenuItems {
     let own = || (of.run.clone(), of.from.clone());
     let ended = run.ended == Some(true);
     let (id, _) = own();
-    menu = menu.item(Item::new(words.rename).key("rename").icon(icons::pencil()).help(words.rename_hint).on_select(move |app: &mut Atrium, tx| write_name(app, &id, tx)));
+    menu = menu.item(Item::new(words.rename).key("rename").icon(icons::pencil()).help(words.rename_hint).on_select(move |app: &mut Snowkite, tx| write_name(app, &id, tx)));
     if of.several {
         let zoomed = app.state.desk.ui().zoomed.as_ref() == Some(&of.from);
         let (_, from) = own();
         let item = if zoomed { Item::new(words.unzoom).icon(icons::minimize()).help(words.unzoom_title) } else { Item::new(words.zoom).icon(icons::maximize()) };
-        menu = menu.item(item.key("zoom").on_select(move |app: &mut Atrium, tx| zoom(app, &from, tx)));
+        menu = menu.item(item.key("zoom").on_select(move |app: &mut Snowkite, tx| zoom(app, &from, tx)));
     }
     if !of.detached {
         let target = OutTarget::Session { session_id: of.from.clone() };
         let out = Item::new(t().common.out.pop_out).key("pop-out").icon(icons::pop_out());
-        menu = menu.item(out.on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.pop_out(&target))));
+        menu = menu.item(out.on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.pop_out(&target))));
     }
     let searching = app.room.views.get(&of.run).is_some_and(|view| view.find.is_some());
     let (id, from) = own();
     let search = Item::new(if searching { words.search_close } else { words.search }).key("search").icon(icons::search()).shortcut(search_keys(app));
-    menu = menu.item(search.on_select(move |app: &mut Atrium, tx| if searching { super::close_find(app, &id, tx) } else { super::find(app, &id, &from, tx) }));
+    menu = menu.item(search.on_select(move |app: &mut Snowkite, tx| if searching { super::close_find(app, &id, tx) } else { super::find(app, &id, &from, tx) }));
     if !ended && allowed(app, "teamSecrets") {
         let (id, _) = own();
-        menu = menu.item(Item::new(words.keys).key("keys").icon(icons::key()).on_select(move |app: &mut Atrium, tx| {
+        menu = menu.item(Item::new(words.keys).key("keys").icon(icons::key()).on_select(move |app: &mut Snowkite, tx| {
             super::ask(app, &id, Asked::Keys(Box::default()), tx);
             tx.focus_when_shown("secret-name-0", false);
         }));
@@ -511,12 +511,12 @@ fn menu(app: &Atrium, of: &MenuOf) -> MenuItems {
     let team = run.team_id.clone();
     if app.state.teams.pipelines().teams.iter().any(|each| each.id == team) {
         menu = menu.item(
-            Item::new(salon.edit_flow).key("edit-flow").icon(icons::pipeline()).on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.open_teams(true, Some(&team)))),
+            Item::new(salon.edit_flow).key("edit-flow").icon(icons::pipeline()).on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.open_teams(true, Some(&team)))),
         );
     }
     if !ended {
         let (run_id, from) = own();
-        menu = menu.item(Item::new(words.rest).key("rest").icon(icons::rest()).help(salon.rest_title).on_select(move |app: &mut Atrium, tx| {
+        menu = menu.item(Item::new(words.rest).key("rest").icon(icons::rest()).help(salon.rest_title).on_select(move |app: &mut Snowkite, tx| {
             // not sent, and said: the group stays in sight
             if app.act(tx, |desk| desk.send(&ClientMessage::StopTeamRun { run_id: run_id.clone() })) {
                 super::hide(app, &from, tx);
@@ -525,12 +525,12 @@ fn menu(app: &Atrium, of: &MenuOf) -> MenuItems {
     }
     let (id, _) = own();
     menu.item(
-        Item::new(words.switch_off).key("off").icon(icons::power()).danger(true).apart(false).on_select(move |app: &mut Atrium, tx| super::ask(app, &id, Asked::SwitchOff, tx)),
+        Item::new(words.switch_off).key("off").icon(icons::power()).danger(true).apart(false).on_select(move |app: &mut Snowkite, tx| super::ask(app, &id, Asked::SwitchOff, tx)),
     )
 }
 
 /// The keys of the search, as the user set them.
-fn search_keys(app: &Atrium) -> String {
+fn search_keys(app: &Snowkite) -> String {
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
     let mac = cfg!(target_os = "macos");
     let names = KeyNames { r#mod: platform::modifier(mac).into(), alt: platform::option(mac).into(), shift: platform::shift(mac).into(), mac };
@@ -539,15 +539,15 @@ fn search_keys(app: &Atrium) -> String {
 }
 
 /// Asks before a run is switched off for good.
-pub(super) fn switch_off(app: &Atrium, run: &TeamRun, from: &str, cx: &Cx<Atrium>) -> El {
+pub(super) fn switch_off(app: &Snowkite, run: &TeamRun, from: &str, cx: &Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let id = &run.id;
     let words = &t().teams.salon;
     let detail = &t().session.detail;
     let text = text(words.switch_off_text).font(sizes::BODY).color(theme.colors.text_muted).wrap().w_full();
-    let cancel = crate::kit::Button::new(format!("switch-off-cancel-{id}"), detail.cancel).on_press(|app: &mut Atrium, _: &mut Tx| app.room.asked = None);
+    let cancel = crate::kit::Button::new(format!("switch-off-cancel-{id}"), detail.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.room.asked = None);
     let (run_id, from) = (id.clone(), from.to_owned());
-    let off = crate::kit::Button::new(format!("switch-off-{id}"), detail.switch_off).tone(Tone::Danger).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let off = crate::kit::Button::new(format!("switch-off-{id}"), detail.switch_off).tone(Tone::Danger).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         // not sent, and said: it is still asked
         if app.act(tx, |desk| desk.send(&ClientMessage::ForgetTeamRun { run_id: run_id.clone() })) {
             app.room.asked = None;
@@ -555,14 +555,14 @@ pub(super) fn switch_off(app: &Atrium, run: &TeamRun, from: &str, cx: &Cx<Atrium
         }
     });
     Dialog::new(&format!("switch-off-ask-{id}"), &(words.switch_off_question)(&name_of(run)))
-        .on_close(|app: &mut Atrium, _| app.room.asked = None)
+        .on_close(|app: &mut Snowkite, _| app.room.asked = None)
         .child(text)
         .actions([cancel.build(theme), off.build(theme).autofocus()])
         .build(theme, cx.window_size())
 }
 
 /// Over the thread of one agent: back to its group, and the button that stops the run.
-pub(super) fn bar(app: &Atrium, run: &TeamRun, session: &Session, halt: El) -> El {
+pub(super) fn bar(app: &Snowkite, run: &TeamRun, session: &Session, halt: El) -> El {
     let theme: &Theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams;
@@ -574,7 +574,7 @@ pub(super) fn bar(app: &Atrium, run: &TeamRun, session: &Session, halt: El) -> E
     let back = back.hover_fill(c.panel_active).cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus);
     let back = back.child(icons::sized(icons::chevron_left(), sizes::ICON_SM).color(c.text_secondary).group_color(c.text));
     let label = text(said.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(19.5)).color(c.text_secondary).group_color(c.text).truncate().shrink().min_w(0.0);
-    let back = headless::Button::new(back.child(label)).label(said).on_press(move |app: &mut Atrium, tx: &mut Tx| out::team_tab(app, &run_id, &from, None, &lead, tx));
+    let back = headless::Button::new(back.child(label)).label(said).on_press(move |app: &mut Snowkite, tx: &mut Tx| out::team_tab(app, &run_id, &from, None, &lead, tx));
     let note = text(if halted { words.states.halted } else { words.bar.private }).font(sizes::SMALL).color(if halted { c.error } else { c.text_faint });
     let line = row().role("navigation").label(name).w_full().px(12.0).py(4.0).gap(10.0).items_center().child(back.build()).child(el().grow(1.0)).child(note).child(halt);
     col().w_full().child(line).child(el().w_full().h(1.0).fill(c.panel_divider))

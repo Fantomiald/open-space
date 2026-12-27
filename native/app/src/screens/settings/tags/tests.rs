@@ -4,22 +4,22 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, col, row};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::words::{self, t};
 
 use crate::screens::sessions::Sessions;
 use crate::screens::settings::main::Settings;
 use crate::theme::{sizes, tags};
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     // in the settings, which close and scroll
-    let page = |app: &Atrium, cx: &mut Cx<Atrium>| {
+    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| {
         let page = col().key("page").w_full().h_full().scroll(ScrollSpec::default());
         if app.state.desk.ui().settings_open { page.child(col().w_full().gap(24.0).child(super::rules(app, cx)).child(super::saved(app, cx))) } else { page }
     };
@@ -27,7 +27,7 @@ fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
     up: Arc<AtomicBool>,
 }
@@ -83,16 +83,16 @@ impl Desk {
         Self::drawn(view, preferences, size)
     }
 
-    fn drawn(view: fn(&Atrium, &mut Cx<Atrium>) -> El, preferences: Value, size: (f32, f32)) -> Self {
+    fn drawn(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, preferences: Value, size: (f32, f32)) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Tags", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Tags", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = sizes::FONTS;
         spec.families = sizes::FAMILIES;
         words::follow(Some("en"));
-        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
         let mut desk = Self { rt, sent, up };
@@ -114,7 +114,7 @@ impl Desk {
         self.hears(json!({ "t": "preferences", "preferences": settings(rules, tags) }));
     }
 
-    fn act(&mut self, click: impl FnOnce(&mut Atrium, &mut rune::Tx)) {
+    fn act(&mut self, click: impl FnOnce(&mut Snowkite, &mut rune::Tx)) {
         self.rt.update(click);
         self.frame();
     }
@@ -480,7 +480,7 @@ fn a_name_still_being_typed_when_the_settings_close_is_not_lost() {
 
 #[test]
 fn the_settings_show_the_rules_and_the_tags_each_under_its_own_title() {
-    let page = |app: &Atrium, cx: &mut Cx<Atrium>| crate::frame(|app, cx| col().w_full().h_full().child(Settings::view(app, cx)), app, cx);
+    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| crate::frame(|app, cx| col().w_full().h_full().child(Settings::view(app, cx)), app, cx);
     let desk = Desk::drawn(page, settings(two_rules(), json!([{ "name": "Acme", "hint": "" }])), (1440.0, 3200.0));
     let place = |key: &str| desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect;
     let within = |key: &str, title: &str| {
@@ -563,8 +563,8 @@ fn a_tag_keeps_its_colour_when_it_is_renamed_or_has_no_name_yet() {
 
 #[test]
 fn the_tag_wears_its_colour_in_the_rules_the_editor_the_list_and_the_header() {
-    let all = |app: &Atrium, cx: &mut Cx<Atrium>| {
-        let page = |app: &Atrium, cx: &mut Cx<Atrium>| {
+    let all = |app: &Snowkite, cx: &mut Cx<Snowkite>| {
+        let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| {
             let list = col().w(300.0).h_full().child(Sessions::view(app, cx));
             let head = col().key("head").w(900.0).child(crate::screens::rail::session_tags(app, "ada", cx));
             row().w_full().h_full().child(list).child(col().w(1000.0).child(head).child(col().w_full().child(super::rules(app, cx))).child(super::saved(app, cx)))

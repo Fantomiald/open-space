@@ -2,33 +2,33 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::help::format::Locale;
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol::{self, Conversation, TimeFormat, Trust};
-use atrium_core::state::desk::NewSessionDraft;
-use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::time::LocalTime;
 use rune::{AppSpec, ClipboardContent, ClipboardImage, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::help::format::Locale;
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol::{self, Conversation, TimeFormat, Trust};
+use snowkite_core::state::desk::NewSessionDraft;
+use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
+use snowkite_core::words::{self, t};
 
 use super::choice::last_there;
 use super::view::heading;
-use super::{Atrium, NewSession, Place, tune};
+use super::{NewSession, Place, Snowkite, tune};
 use crate::screens::menus::{TuneChange, Tuned};
 use crate::testing::takes_uploads;
 use crate::theme::sizes;
 
 const M: &str = "ab12cd34";
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(NewSession::view, app, cx)
 }
 
 /// The launcher alone in a window, on news the test gives.
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
     up: Arc<AtomicBool>,
 }
@@ -67,12 +67,12 @@ impl Desk {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Launcher", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Launcher", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = sizes::FONTS;
         spec.families = sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
         let mut desk = Self { rt, sent, up };
@@ -86,7 +86,7 @@ impl Desk {
         self.frame();
     }
 
-    fn act(&mut self, click: impl FnOnce(&mut Atrium, &mut rune::Tx)) {
+    fn act(&mut self, click: impl FnOnce(&mut Snowkite, &mut rune::Tx)) {
         self.rt.update(click);
         self.frame();
     }
@@ -345,7 +345,7 @@ fn a_folder_that_needs_trust_asks_first_and_a_no_gives_the_words_back() {
     desk.created();
     desk.hears(json!({ "t": "trustNeeded", "cwd": "/code/app", "code": { "hooks": ["a"] } }));
     assert!(desk.rt.state.state.desk.ui().trust.is_some());
-    let answer = |app: &mut Atrium, tx: &mut rune::Tx, choice| {
+    let answer = |app: &mut Snowkite, tx: &mut rune::Tx, choice| {
         let effects = app.state.answer_trust(choice);
         app.apply(effects, tx);
     };
@@ -546,7 +546,7 @@ fn a_machine_was_last_there_at_a_time_and_a_day() {
 
 /// A picture of a few points, as a file of a folder of its own.
 fn shot(name: &str) -> std::path::PathBuf {
-    let folder = std::env::temp_dir().join(format!("atrium-launcher-{}-{name}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-launcher-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let file = folder.join("shot.png");
     std::fs::write(&file, ClipboardImage::from_rgba(2, 2, &[255; 16]).unwrap().png()).unwrap();

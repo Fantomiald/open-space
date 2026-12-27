@@ -1,11 +1,11 @@
 //! The buttons of a head (`src/command/SessionHead.tsx`): its agents, Git with its counts, and the list of the other
 //! tools.
 
-use atrium_core::state::desk::PanelView;
-use atrium_core::state::thread::feed::{Subagent, SubagentStatus};
-use atrium_core::words::t;
 use rune::{Color, Cursor, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::state::thread::feed::{Subagent, SubagentStatus};
+use snowkite_core::words::t;
 
 use super::head::large;
 use super::tabs::{self, Tool, Tools};
@@ -16,7 +16,7 @@ use crate::kit::digits;
 use crate::kit::over::Popover;
 use crate::screens::shared::marks::session_face;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// How wide a list is, its padding, and the most of its height.
 const LIST: (f32, f32, f32) = (272.0, 6.0, 384.0);
@@ -53,7 +53,7 @@ struct Line {
 }
 
 impl Line {
-    fn build(self, theme: &Theme, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+    fn build(self, theme: &Theme, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
         let c = &theme.colors;
         let said = if self.detail.is_empty() { self.label.clone() } else { format!("{}, {}", self.label, self.detail) };
         let name = text(self.label.clone()).key("label").font(sizes::SMALL).color(c.text).truncate().grow(1.0).shrink().min_w(0.0);
@@ -71,14 +71,14 @@ impl Line {
 }
 
 /// A button of the head, and in `layer` the list it opens.
-fn with_list(app: &Atrium, id: &str, what: Opened, title: &str, button: El, lines: impl FnOnce() -> Vec<El>, layer: &mut Vec<El>) -> El {
+fn with_list(app: &Snowkite, id: &str, what: Opened, title: &str, button: El, lines: impl FnOnce() -> Vec<El>, layer: &mut Vec<El>) -> El {
     let on = app.session_window.opened(id) == Some(what);
     let key = if what == Opened::Agents { format!("agents-{id}") } else { format!("tools-{id}") };
     let closed = id.to_owned();
     let (width, padding, height) = LIST;
     Popover::new(&key, title, button, on)
         .padding(0.0)
-        .on_close(move |app: &mut Atrium, tx| open(app, &closed, None, tx))
+        .on_close(move |app: &mut Snowkite, tx| open(app, &closed, None, tx))
         .content(move || col().w(width).max_h(height).padding(padding).scroll(ScrollSpec::default()).children(lines()))
         .build(&app.look.theme, layer)
 }
@@ -89,7 +89,7 @@ fn face(key: &str, agent: &Subagent, theme: &Theme) -> El {
 
 /// The sub-agents, with how many are at work, or how many there are once none is. The one picked has its thread in the
 /// place of the conversation. None without any.
-pub(super) fn agents(app: &Atrium, shown: &Shown, looks: Looks, layer: &mut Vec<El>) -> Option<El> {
+pub(super) fn agents(app: &Snowkite, shown: &Shown, looks: Looks, layer: &mut Vec<El>) -> Option<El> {
     if shown.agents.is_empty() {
         return None;
     }
@@ -102,7 +102,7 @@ pub(super) fn agents(app: &Atrium, shown: &Shown, looks: Looks, layer: &mut Vec<
     let title = (words.agents_title)(working as f64, all as f64);
     let body = head_button(format!("agents-{id}"), on, looks, theme).child(mark(icons::agent(), on, theme)).child(digits(count)).help(title.clone());
     let pressed = id.to_owned();
-    let button = headless::Button::new(body).label(title).on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, &pressed, (!on).then_some(Opened::Agents), tx));
+    let button = headless::Button::new(body).label(title).on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, &pressed, (!on).then_some(Opened::Agents), tx));
     let lines = || {
         shown
             .agents
@@ -135,7 +135,7 @@ pub(super) fn agents(app: &Atrium, shown: &Shown, looks: Looks, layer: &mut Vec<
 }
 
 /// How many files the session changed, and the lines added and removed: in its repositories once they are known.
-pub(super) fn changed(app: &Atrium, id: &str) -> (usize, u64, u64) {
+pub(super) fn changed(app: &Snowkite, id: &str) -> (usize, u64, u64) {
     let Some(state) = app.state.git.state(id) else {
         return app.session_window.changes.get(id).copied().unwrap_or_default();
     };
@@ -144,7 +144,7 @@ pub(super) fn changed(app: &Atrium, id: &str) -> (usize, u64, u64) {
 }
 
 /// Git, with the lines the session changed: it opens the panel, or closes it. None without any change.
-pub(super) fn git(app: &Atrium, id: &str, looks: Looks) -> Option<El> {
+pub(super) fn git(app: &Snowkite, id: &str, looks: Looks) -> Option<El> {
     let (files, added, removed) = changed(app, id);
     if files == 0 {
         return None;
@@ -163,13 +163,13 @@ pub(super) fn git(app: &Atrium, id: &str, looks: Looks) -> Option<El> {
     }
     let body = body.child(count("+", added, c.reply)).child(count("−", removed, c.error)).help(said.clone());
     let owned = id.to_owned();
-    let press = move |app: &mut Atrium, tx: &mut Tx| if on { tabs::close_panel(app, &owned, tx) } else { tabs::open(app, &owned, PanelView::Changes, None, tx) };
+    let press = move |app: &mut Snowkite, tx: &mut Tx| if on { tabs::close_panel(app, &owned, tx) } else { tabs::open(app, &owned, PanelView::Changes, None, tx) };
     Some(headless::Button::new(body).label(said).expanded(on).on_press(press).build())
 }
 
 /// The other tools, in a list, with a point on the button while one is at work or asks for something, or once a page came
 /// that was not seen.
-pub(super) fn list(app: &Atrium, id: &str, layer: &mut Vec<El>) -> El {
+pub(super) fn list(app: &Snowkite, id: &str, layer: &mut Vec<El>) -> El {
     let Some(session) = find(app, id) else { return el() };
     let theme = &app.look.theme;
     let (c, words) = (&theme.colors, &t().focus);
@@ -188,7 +188,7 @@ pub(super) fn list(app: &Atrium, id: &str, layer: &mut Vec<El>) -> El {
     }
     let name = news.map_or_else(|| words.tools.to_owned(), |news| format!("{}: {news}", words.tools));
     let pressed = id.to_owned();
-    let button = icon_button(format!("tools-{id}"), name, icon).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let button = icon_button(format!("tools-{id}"), name, icon).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if let Some(window) = app.session_window.window(&pressed) {
             window.fresh = false;
         }

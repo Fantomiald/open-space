@@ -1,18 +1,18 @@
-use atrium_core::protocol::{ResultInfo, SentFile};
-use atrium_core::state::thread::results::ResultVersion;
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
+use snowkite_core::protocol::{ResultInfo, SentFile};
+use snowkite_core::state::thread::results::ResultVersion;
+use snowkite_core::words::t;
 
 use super::{card, strip};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::shared::media::testing::{PNG, Server, click, draw, pictures_here, until, window};
 
 std::thread_local! {
     static CARDS: std::cell::RefCell<Vec<(Vec<SentFile>, ResultInfo, ResultVersion)>> = const { std::cell::RefCell::new(vec![]) };
 }
 
-fn view(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
     CARDS.with_borrow(|cards| {
         let cards = cards.iter().enumerate().map(|(at, (files, result, version))| match result.title.as_str() {
             "" => strip(app, "s", &format!("card-{at}"), files, &result.labels),
@@ -39,21 +39,21 @@ fn result(title: &str, labels: &[&str], checks: Value) -> ResultInfo {
 
 const LAST: ResultVersion = ResultVersion { version: 1, replaced: false };
 
-fn shown(server: Option<&Server>, cards: Vec<(Vec<SentFile>, ResultInfo, ResultVersion)>) -> Runtime<Atrium> {
+fn shown(server: Option<&Server>, cards: Vec<(Vec<SentFile>, ResultInfo, ResultVersion)>) -> Runtime<Snowkite> {
     CARDS.set(cards);
     window(server.map(Server::link), view)
 }
 
-fn tree(rt: &Runtime<Atrium>) -> String {
+fn tree(rt: &Runtime<Snowkite>) -> String {
     rt.accessibility_json().to_string()
 }
 
-fn rect(rt: &Runtime<Atrium>, key: &str) -> [f32; 4] {
+fn rect(rt: &Runtime<Snowkite>, key: &str) -> [f32; 4] {
     let found = rt.elements().into_iter().find(|element| element.path.rsplit('/').next() == Some(key));
     found.unwrap_or_else(|| panic!("no {key}")).rect
 }
 
-fn press(rt: &mut Runtime<Atrium>, key: Key) {
+fn press(rt: &mut Runtime<Snowkite>, key: Key) {
     rt.key(KeyEvent { key, mods: Mods::default() });
     draw(rt);
 }

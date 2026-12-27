@@ -75,9 +75,9 @@ pub fn extension_of(name: &str) -> String {
 pub const IMMUTABLE: &str = "private, max-age=31536000, immutable";
 
 /// A page a session published or sent runs in a sandbox without allow-same-origin, even opened on its own: an origin of
-/// its own, so no cookie, no access to Atrium's page nor to its server (whose Origin check refuses "null"). Like on
-/// claude.ai, it may load scripts, styles and fonts from the web, and open links in a new tab; only Atrium's page may
-/// frame it. `files`: the address of the files served with it, which it may load too, and nothing else of Atrium.
+/// its own, so no cookie, no access to Snowkite's page nor to its server (whose Origin check refuses "null"). Like on
+/// claude.ai, it may load scripts, styles and fonts from the web, and open links in a new tab; only Snowkite's page may
+/// frame it. `files`: the address of the files served with it, which it may load too, and nothing else of Snowkite.
 pub fn page_csp(files: Option<&str>) -> String {
     let own = files.map(|files| format!("{files} ")).unwrap_or_default();
     format!(
@@ -86,8 +86,8 @@ pub fn page_csp(files: Option<&str>) -> String {
 }
 
 /// A mod's page, served on a port of its own under a name of its own (<mod>.localhost): an origin that is neither
-/// Atrium's nor another mod's, so its sandbox may keep it, which the players it embeds (YouTube…) need. It loads its
-/// files and the kit (`'self'`) and may reach the web like a page; only Atrium's page (`framers`) frames it.
+/// Snowkite's nor another mod's, so its sandbox may keep it, which the players it embeds (YouTube…) need. It loads its
+/// files and the kit (`'self'`) and may reach the web like a page; only Snowkite's page (`framers`) frames it.
 pub fn mod_csp(framers: &str) -> String {
     format!(
         "sandbox allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-presentation; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https:; frame-ancestors {framers}; base-uri 'none'"
@@ -103,7 +103,7 @@ pub const LINK_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'se
 /// What claude.ai wraps a published page in (the page starts with its own <title> and <style>, without <html> nor <head>).
 const PAGE_SKELETON: &str = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>:root{color-scheme:light}body{margin:0;font:14px system-ui,-apple-system,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>";
 
-/// Added to every page: Escape pressed in it never reaches Atrium's page around its frame, so the page tells it (the
+/// Added to every page: Escape pressed in it never reaches Snowkite's page around its frame, so the page tells it (the
 /// viewer closes on it).
 const ESCAPE_RELAY: &str = "<script>addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('open-space:escape','*')})</script>";
 

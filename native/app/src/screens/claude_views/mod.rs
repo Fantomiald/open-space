@@ -1,25 +1,25 @@
 //! Claude's own panels: tools, context, usage (`src/command/ClaudeViews.tsx`). Claude Code answers /mcp, /context and
-//! /usage with a line of text, or not at all: Atrium asks it for them.
+//! /usage with a line of text, or not at all: Snowkite asks it for them.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use atrium_core::help::format::Locale;
-use atrium_core::protocol::{self, InspectView, Inspection, McpAction, McpState, Message, Session};
-use atrium_core::state::desk::PanelView;
-use atrium_core::state::list::labels::locale;
-use atrium_core::state::store::Connection;
-use atrium_core::state::workspace::reach_of;
-use atrium_core::state::{Change, desk};
-use atrium_core::words::t;
 use rune::{Cx, El, TextStyle, Tx, col, el, text};
+use snowkite_core::help::format::Locale;
+use snowkite_core::protocol::{self, InspectView, Inspection, McpAction, McpState, Message, Session};
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::state::list::labels::locale;
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::workspace::reach_of;
+use snowkite_core::state::{Change, desk};
+use snowkite_core::words::t;
 
 use crate::kit::frames::PanelFrame;
 use crate::kit::over;
 use crate::screens::shared::marks::can;
 use crate::screens::window::out::shown_in;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Panel, Place};
+use crate::{Panel, Place, Snowkite};
 
 mod context;
 mod mcp;
@@ -88,28 +88,28 @@ impl Asked {
     }
 }
 
-fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn session<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
-fn reach(app: &Atrium, session: &Session) -> Option<u64> {
+fn reach(app: &Snowkite, session: &Session) -> Option<u64> {
     let store = &app.state.store;
     (store.connection() == Connection::Live).then(|| reach_of(store, session.machine.as_deref())).flatten()
 }
 
-fn panel(app: &Atrium, id: &str) -> Option<InspectView> {
+fn panel(app: &Snowkite, id: &str) -> Option<InspectView> {
     match app.state.desk.ui().panel(id) {
         PanelView::Inspect(view) => Some(view),
         _ => None,
     }
 }
 
-fn answer<'a, T>(app: &'a Atrium, id: &str, pick: impl Fn(&'a Inspection) -> Option<T>) -> Option<T> {
+fn answer<'a, T>(app: &'a Snowkite, id: &str, pick: impl Fn(&'a Inspection) -> Option<T>) -> Option<T> {
     app.state.desk.ui().inspections.get(id)?.iter().find_map(pick)
 }
 
 /// Claude Code was asked for this a minute ago, and says nothing.
-fn silent(app: &Atrium, id: &str, view: &InspectView) -> bool {
+fn silent(app: &Snowkite, id: &str, view: &InspectView) -> bool {
     let asked = app.claude_views.kept.get(id).and_then(|kept| kept.asked.get(view));
     asked.is_some_and(|asked| clock().duration_since(asked.since) >= SILENT)
 }
@@ -123,7 +123,7 @@ fn too_long(locale: Locale) -> &'static str {
 }
 
 /// Asks for a view, by the user or not. What someone looks at is waited for from now on.
-fn ask(app: &mut Atrium, id: &str, view: InspectView, tx: &mut Tx) -> bool {
+fn ask(app: &mut Snowkite, id: &str, view: InspectView, tx: &mut Tx) -> bool {
     let sent = app.act(tx, |desk| desk.inspect(id, view.clone()));
     let looked_at = panel(app, id).as_ref() == Some(&view) || app.claude_views.open.as_ref().is_some_and(|open| open.session == id);
     if let Some(kept) = app.claude_views.kept.get_mut(id).filter(|_| sent && looked_at) {
@@ -134,7 +134,7 @@ fn ask(app: &mut Atrium, id: &str, view: InspectView, tx: &mut Tx) -> bool {
 }
 
 /// Asked by the user: it is waited for anew.
-fn refresh(app: &mut Atrium, id: &str, view: InspectView, tx: &mut Tx) {
+fn refresh(app: &mut Snowkite, id: &str, view: InspectView, tx: &mut Tx) {
     if ask(app, id, view.clone(), tx)
         && let Some(kept) = app.claude_views.kept.get_mut(id)
     {
@@ -143,7 +143,7 @@ fn refresh(app: &mut Atrium, id: &str, view: InspectView, tx: &mut Tx) {
 }
 
 /// Follows the sessions the windows draw: another panel, a turn that ended, their computer gone or back.
-fn follow(app: &mut Atrium, tx: &mut Tx) {
+fn follow(app: &mut Snowkite, tx: &mut Tx) {
     let held = app.state.desk.held().to_vec();
     app.claude_views.kept.retain(|id, _| held.contains(id));
     if app.claude_views.open.as_ref().is_some_and(|open| !held.contains(&open.session)) {
@@ -185,12 +185,12 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Whether the message box of this session has a meter.
-fn has_meter(app: &Atrium, session: &Session) -> bool {
+fn has_meter(app: &Snowkite, session: &Session) -> bool {
     can(&app.state.store, "inspect", session.machine.as_deref()) && session.context.as_ref().is_some_and(|context| context.max > 0)
 }
 
 /// Whether this window is the one that draws the session.
-fn here(app: &Atrium, window: Option<&str>, id: &str) -> bool {
+fn here(app: &Snowkite, window: Option<&str>, id: &str) -> bool {
     match shown_in(app, window) {
         Some(own) => own == id,
         None => app.state.desk.shown().iter().any(|shown| shown == id),
@@ -198,7 +198,7 @@ fn here(app: &Atrium, window: Option<&str>, id: &str) -> bool {
 }
 
 /// The servers are read again while one connects or waits for a sign-in, for a while. Gives when the next time is.
-fn again(app: &mut Atrium, id: &str, now: Instant, tx: &mut Tx) -> Option<Instant> {
+fn again(app: &mut Snowkite, id: &str, now: Instant, tx: &mut Tx) -> Option<Instant> {
     let servers = answer(app, id, mcp::servers);
     let kept = app.claude_views.kept.get(id)?;
     let waits = |server: &protocol::McpServer| server.state == McpState::Pending || server.state == McpState::NeedsAuth && kept.signing.contains(&server.name);
@@ -227,7 +227,7 @@ fn again(app: &mut Atrium, id: &str, now: Instant, tx: &mut Tx) -> Option<Instan
 }
 
 impl Place for ClaudeViews {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let open = app.claude_views.open.as_ref().filter(|open| open.window.as_deref() == cx.window_key())?;
         // the message box draws the button, and its panel is drawn here, over the whole window
         let mut layer = vec![];
@@ -235,13 +235,13 @@ impl Place for ClaudeViews {
         (!layer.is_empty()).then(|| over(el(), layer).absolute(0.0, 0.0).w_full().h_full())
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         if matches!(change, Change::Desk(desk::Change::Views | desk::Change::Shown | desk::Change::Out) | Change::Store(_)) {
             follow(app, tx);
         }
     }
 
-    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
+    fn heard(app: &mut Snowkite, message: &str, _: &mut Tx) {
         if app.claude_views.kept.is_empty() {
             return;
         }
@@ -261,7 +261,7 @@ impl Place for ClaudeViews {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let now = clock();
         let window = tx.window_key().map(str::to_owned);
         let mut changed = false;
@@ -291,7 +291,7 @@ impl Place for ClaudeViews {
 
 impl Panel for ClaudeViews {
     /// The panel asked of this session.
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let (Some(session), Some(view)) = (session(app, id), panel(app, id)) else { return el() };
         let words = &t().session;
         let (name, asking, answered) = match view {
@@ -304,15 +304,15 @@ impl Panel for ClaudeViews {
         let summary = if silent(app, id, &view) { too_long(locale()).to_owned() } else { summary };
         let (back, again) = (id.to_owned(), id.to_owned());
         PanelFrame::new(&format!("views-{id}"), name, &summary)
-            .back(move |app: &mut Atrium, tx: &mut Tx| leave(app, &back, tx))
-            .refresh_named(words.panel.ask_again, move |app: &mut Atrium, tx: &mut Tx| refresh(app, &again, view.clone(), tx))
+            .back(move |app: &mut Snowkite, tx: &mut Tx| leave(app, &back, tx))
+            .refresh_named(words.panel.ask_again, move |app: &mut Snowkite, tx: &mut Tx| refresh(app, &again, view.clone(), tx))
             // a little more room around it than beside a conversation, as on the page
             .build(col().w_full().px(4.0).pb(12.0).child(body), &app.look.theme)
     }
 }
 
 /// Back to the conversation.
-fn leave(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn leave(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.set_panel(id, PanelView::Thread));
 }
 

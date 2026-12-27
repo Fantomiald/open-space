@@ -7,7 +7,7 @@
 export const browserId = (sessionId: string, lane = 0) => (lane ? `${sessionId}.${lane}` : sessionId);
 /** The lane of a session's view of the shared browser (server/src/browser/shared/): the one signed in to the user's own accounts. */
 export const SHARED_LANE = 99;
-/** The lane of the user's own Chrome in a session's Browser view: no browser of Open Space's, what the agent last saw there. */
+/** The lane of the user's own Chrome in a session's Browser view: no browser of Snowkite's, what the agent last saw there. */
 export const CHROME_LANE = 98;
 /** The name of the server `claude --chrome` adds, on the user's own Chrome: its tools' prefix. */
 export const CHROME_SERVER = 'claude-in-chrome';
@@ -52,7 +52,7 @@ export interface BrowserState {
   tabs: BrowserTab[];
   /** the tab shown, and the one the user's clicks and keys go to */
   active: string | null;
-  /** the one picked in Open Space */
+  /** the one picked in Snowkite */
   format: BrowserFormat;
   /** the page's size in its last picture: the format's, or the one its agent set (Playwright's browser_resize) */
   size: { width: number; height: number } | null;

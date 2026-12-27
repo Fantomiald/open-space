@@ -1,11 +1,11 @@
 //! The order of what is on the rail: carried with the pointer, moved with Alt and an arrow, or from its menu.
 
-use atrium_core::protocol::{Preferences, RailShortcut};
 use rune::{Anim, El, Key, KeyEvent, Phase, Tx};
+use snowkite_core::protocol::{Preferences, RailShortcut};
 
 use super::rules::{move_onto, pin_at};
 use super::{WIDTH, keep, mods, shortcuts};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::shared::marks::can_set;
 use crate::theme::sizes;
 
@@ -40,7 +40,7 @@ pub(super) struct Asked {
 
 impl List {
     /// What is shown of it as the server has it, by the keys of its buttons.
-    fn saved(self, app: &Atrium) -> Vec<String> {
+    fn saved(self, app: &Snowkite) -> Vec<String> {
         match self {
             Self::Mods => mods::shown(app).iter().map(|shown| shown.id.clone()).collect(),
             Self::Shortcuts => shortcuts::shown(app).iter().map(|(shortcut, _)| shortcuts::key_of(shortcut)).collect(),
@@ -48,18 +48,18 @@ impl List {
     }
 
     /// The keys of its buttons, from top to bottom.
-    pub(super) fn shown(self, app: &Atrium) -> Vec<String> {
+    pub(super) fn shown(self, app: &Snowkite) -> Vec<String> {
         let saved = self.saved(app);
         app.rail.asked.as_ref().filter(|asked| asked.list == self && asked.was == saved).map_or(saved, |asked| asked.order.clone())
     }
 
-    pub(super) fn may_change(self, app: &Atrium) -> bool {
+    pub(super) fn may_change(self, app: &Snowkite) -> bool {
         can_set(&app.state.store, if self == Self::Mods { "railMods" } else { "railShortcuts" })
     }
 }
 
 /// Asks for `key` at the place of `onto`; false when it is there already, or when the server cannot be told, which is said.
-pub(super) fn put(app: &mut Atrium, list: List, key: &str, onto: &str, tx: &mut Tx) -> bool {
+pub(super) fn put(app: &mut Snowkite, list: List, key: &str, onto: &str, tx: &mut Tx) -> bool {
     let shown = list.shown(app);
     let order = move_onto(&shown, key, onto);
     if order == shown {
@@ -102,7 +102,7 @@ fn aside(index: usize, from: usize, to: usize) -> f32 {
 }
 
 /// `button`, the one of `key` in `list`, may be carried and moved with the keys.
-pub(super) fn movable(app: &Atrium, list: List, key: &str, button: El) -> El {
+pub(super) fn movable(app: &Snowkite, list: List, key: &str, button: El) -> El {
     if !list.may_change(app) {
         return button;
     }
@@ -123,7 +123,7 @@ pub(super) fn movable(app: &Atrium, list: List, key: &str, button: El) -> El {
     button
         .shortcut_hint(if cfg!(target_os = "macos") { "⌥↑ ⌥↓" } else { "Alt+↑ Alt+↓" })
         .click_slop(CARRY_AFTER)
-        .on_drag(move |app: &mut Atrium, drag, tx: &mut Tx| match drag.phase {
+        .on_drag(move |app: &mut Snowkite, drag, tx: &mut Tx| match drag.phase {
             // a finger scrolls the rail, and its menu moves
             Phase::Down => app.rail.carried = (!drag.touch()).then(|| Carried { list, key: held.clone(), dy: 0.0, onto: Some(held.clone()) }),
             Phase::Move => {
@@ -143,7 +143,7 @@ pub(super) fn movable(app: &Atrium, list: List, key: &str, button: El) -> El {
                 }
             }
         })
-        .chain_on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        .chain_on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             let down = event.key == Key::Down;
             if !event.mods.alt || !(down || event.key == Key::Up) {
                 return false;
@@ -160,18 +160,18 @@ pub(super) fn movable(app: &Atrium, list: List, key: &str, button: El) -> El {
 }
 
 /// Says the place of the mod just moved, to who does not see it.
-pub(super) fn tell(app: &mut Atrium, list: List, key: &str) {
+pub(super) fn tell(app: &mut Snowkite, list: List, key: &str) {
     if list != List::Mods {
         return;
     }
     let shown = list.shown(app);
     let place = shown.iter().position(|each| each == key).unwrap_or_default() + 1;
     let name = mods::shown(app).into_iter().find(|each| each.id == key).map(|each| each.name.clone()).unwrap_or_default();
-    app.rail.placed = (atrium_core::words::t().mods.rail_place)(&name, place as f64, shown.len() as f64);
+    app.rail.placed = (snowkite_core::words::t().mods.rail_place)(&name, place as f64, shown.len() as f64);
 }
 
 /// What was carried is gone from the rail: its release is never heard.
-pub(super) fn poll(app: &mut Atrium) -> bool {
+pub(super) fn poll(app: &mut Snowkite) -> bool {
     let gone = app.rail.carried.as_ref().is_some_and(|carried| !carried.list.shown(app).contains(&carried.key));
     if gone {
         app.rail.carried = None;

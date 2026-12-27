@@ -268,7 +268,7 @@ async fn calls_a_session_by_its_title_with_its_address_apart() {
         assert_ne!(title, named.name);
         server.create(json!({ "cwd": world.a(), "name": "Iris", "text": format!("demande à @{title}") })).await;
         let told = server.told("demande").sent()[0].clone();
-        assert!(told.contains(&format!("la session « {title} » d’Atrium")), "{told}");
+        assert!(told.contains(&format!("la session « {title} » de Snowkite")), "{told}");
         assert!(told.contains(&format!("to: \"{}\". Ce n’est que son adresse", named.name)), "{told}");
         server.manager.shutdown().await;
     })

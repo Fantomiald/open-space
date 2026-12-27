@@ -1,5 +1,5 @@
 /*
- * The mod kit: what every mod of Atrium loads (with kit.js). The values below are the default dark style; in Atrium,
+ * The mod kit: what every mod of Snowkite loads (with kit.js). The values below are the default dark style; in Snowkite,
  * kit.js replaces them with the ones of the user's window style, so a mod is dressed like the cards around it.
  * A mod's page is see-through: the surface is its card's.
  * Everything is sized against the mod's own width (container queries on <body>), from 240px to 960px.
@@ -379,7 +379,7 @@ os-empty, os-error { display: grid; grid-template-columns: minmax(0, 1fr); justi
 .os-empty__title { color: var(--color-text); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
 :is(os-empty, os-error) > span { max-width: 100%; }
 os-error .os-empty__icon { color: var(--tone-bad); }
-/* said at the top of the mod for a moment (OpenSpace.toast), as Atrium's own */
+/* said at the top of the mod for a moment (OpenSpace.toast), as Snowkite's own */
 .os-toasts { position: fixed; top: var(--space-2); left: 50%; z-index: 1000; display: grid; justify-items: center; gap: var(--space-2); width: min(28rem, calc(100vw - 2 * var(--space-3))); transform: translateX(-50%); pointer-events: none; font: var(--weight-regular) var(--text-xs) / 1.45 var(--font-ui); color: var(--color-text); -webkit-font-smoothing: antialiased; }
 .os-toast { pointer-events: auto; display: flex; align-items: center; gap: var(--space-2); max-width: 100%; min-height: 2.5rem; padding: 0 0.875rem; border-radius: var(--radius-lg); background: var(--menu-solid); box-shadow: inset 0 0 0 1px var(--color-border-strong), 0 16px 40px var(--shade-3); animation: os-toast-in 180ms ease-out; }
 .os-toast::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tone, var(--color-text-muted)); }

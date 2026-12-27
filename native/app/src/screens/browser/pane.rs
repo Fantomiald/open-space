@@ -4,19 +4,19 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use atrium_core::net::files::attachment;
-use atrium_core::protocol::{AccountsBrowser, BrowserAction, BrowserFormat, BrowserState, ClientMessage, Preferences, Session, TimeFormat};
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::rules::simulator::SIMULATOR_LANE;
-use atrium_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, accounts_browser_of_lane, accounts_lanes, browser_lanes, shown_lane, testers_at_work, used_accounts_lane};
-use atrium_core::state::workspace::picture::decode;
-use atrium_core::words::{language, t};
 use rune::time::LocalTime;
 use rune::{Cursor, Cx, El, Key, Mods, Pixels, SurfaceFit, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::net::files::attachment;
+use snowkite_core::protocol::{AccountsBrowser, BrowserAction, BrowserFormat, BrowserState, ClientMessage, Preferences, Session, TimeFormat};
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::rules::simulator::SIMULATOR_LANE;
+use snowkite_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, accounts_browser_of_lane, accounts_lanes, browser_lanes, shown_lane, testers_at_work, used_accounts_lane};
+use snowkite_core::state::workspace::picture::decode;
+use snowkite_core::words::{language, t};
 
 use super::screen::{Seat, Spot, browser_of, machine_of, note, said, screen, session_of, tab_of};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::icons;
 use crate::kit::frames::{line, view_bar};
 use crate::kit::{Button, Field, Tone, digits, icon_button};
@@ -75,7 +75,7 @@ impl Lane {
 }
 
 /// The browser of the user's accounts the session uses: its own choice, else the setting's.
-fn used_browser(app: &Atrium, session: &Session) -> AccountsBrowser {
+fn used_browser(app: &Snowkite, session: &Session) -> AccountsBrowser {
     let store = &app.state.store;
     let set = |preferences: Option<&Preferences>| preferences.and_then(|preferences| preferences.accounts_browser.clone());
     let own = session.accounts_browser.clone();
@@ -83,8 +83,8 @@ fn used_browser(app: &Atrium, session: &Session) -> AccountsBrowser {
 }
 
 /// The session's browsers: its own always, those of the user's accounts with it. `live_only`: without the user's Chrome,
-/// whose page Atrium does not show live.
-pub(super) fn lanes(app: &Atrium, session: &Session, live_only: bool) -> Vec<Lane> {
+/// whose page Snowkite does not show live.
+pub(super) fn lanes(app: &Snowkite, session: &Session, live_only: bool) -> Vec<Lane> {
     let words = &t().session.browser;
     let running = app.state.workspace.browsers.lanes_of(&session.id);
     let used = used_accounts_lane(&used_browser(app, session));
@@ -108,7 +108,7 @@ pub(super) fn lanes(app: &Atrium, session: &Session, live_only: bool) -> Vec<Lan
 }
 
 /// A browser's name, pressed when it is the one shown.
-pub(super) fn lane_button(app: &Atrium, key: String, lane: &Lane, shown: bool, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+pub(super) fn lane_button(app: &Snowkite, key: String, lane: &Lane, shown: bool, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let c = &app.look.theme.colors;
     // one that does not run stays muted, shown or pointed at
     let ink = if shown && lane.running { c.text } else { c.text_muted };
@@ -132,13 +132,13 @@ pub(super) fn lane_button(app: &Atrium, key: String, lane: &Lane, shown: bool, p
 }
 
 /// Asks the session's browser something. False when it could not leave, and why is said.
-pub(super) fn ask(app: &mut Atrium, session: &str, lane: u64, action: BrowserAction, tx: &mut Tx) -> bool {
+pub(super) fn ask(app: &mut Snowkite, session: &str, lane: u64, action: BrowserAction, tx: &mut Tx) -> bool {
     let message = ClientMessage::Browser { session_id: session.to_owned(), lane, action };
     app.act(tx, |desk| desk.send(&message))
 }
 
 /// The same, for a button: what it could not do is said already.
-fn tell(app: &mut Atrium, session: &str, lane: u64, action: BrowserAction, tx: &mut Tx) {
+fn tell(app: &mut Snowkite, session: &str, lane: u64, action: BrowserAction, tx: &mut Tx) {
     ask(app, session, lane, action, tx);
 }
 
@@ -156,18 +156,18 @@ fn other_format(format: Option<&BrowserFormat>) -> BrowserFormat {
 }
 
 /// Whether the browser's pages lay out for a phone's screen, or for a computer's (1920 × 1080).
-pub(super) fn format_switch(app: &Atrium, key: &str, session: &str, lane: u64) -> El {
+pub(super) fn format_switch(app: &Snowkite, key: &str, session: &str, lane: u64) -> El {
     let words = &t().session.browser;
     let format = browser_of(app, session, lane).map(shown_format);
     let phone = format == Some(BrowserFormat::Mobile);
     let (session, next) = (session.to_owned(), other_format(format.as_ref()));
     let button = Button::new(format!("{key}-mobile"), words.mobile).tone(Tone::Quiet).small().help(if phone { words.mobile_title } else { words.desktop_title });
     let button = button.pressed(phone).disabled(format.is_none());
-    button.on_press(move |app: &mut Atrium, tx: &mut Tx| tell(app, &session, lane, BrowserAction::Format { format: next.clone() }, tx)).build(&app.look.theme)
+    button.on_press(move |app: &mut Snowkite, tx: &mut Tx| tell(app, &session, lane, BrowserAction::Format { format: next.clone() }, tx)).build(&app.look.theme)
 }
 
 /// What a session's browser view shows: its lane, among those there are.
-pub(super) fn lane_of(app: &Atrium, session: &Session, lanes: &[Lane]) -> u64 {
+pub(super) fn lane_of(app: &Snowkite, session: &Session, lanes: &[Lane]) -> u64 {
     let chosen = app.state.desk.ui().lanes.get(&session.id).copied().unwrap_or(0);
     let running: Vec<u64> = lanes.iter().filter(|each| each.running).map(|each| each.lane).collect();
     let accounts: Vec<u64> = lanes.iter().map(|each| each.lane).filter(|lane| accounts_browser_of_lane(*lane).is_some()).collect();
@@ -175,7 +175,7 @@ pub(super) fn lane_of(app: &Atrium, session: &Session, lanes: &[Lane]) -> u64 {
 }
 
 /// The browser of the session that was picked among its tabs, in place of its thread.
-pub(super) fn view(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn view(app: &Snowkite, session: &Session, cx: &mut Cx<Snowkite>) -> El {
     let lanes = lanes(app, session, false);
     let lane = lane_of(app, session, &lanes);
     let picker = col().w_full().children(accounts_switch(app, session, lane));
@@ -186,7 +186,7 @@ pub(super) fn view(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> El {
 
 /// Over a browser of the user's accounts the session does not use: which one it uses, and the button that switches it to
 /// this one.
-fn accounts_switch(app: &Atrium, session: &Session, lane: u64) -> Option<El> {
+fn accounts_switch(app: &Snowkite, session: &Session, lane: u64) -> Option<El> {
     let (theme, words) = (&app.look.theme, &t().session.browser);
     let shown = accounts_browser_of_lane(lane)?;
     let used = used_browser(app, session);
@@ -195,7 +195,7 @@ fn accounts_switch(app: &Atrium, session: &Session, lane: u64) -> Option<El> {
     }
     let uses = if used == AccountsBrowser::Chrome { words.uses_chrome } else { words.uses_shared };
     let id = session.id.clone();
-    let button = Button::new("use-here", words.use_here).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let button = Button::new("use-here", words.use_here).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         let message = ClientMessage::AccountsBrowser { session_id: id.clone(), browser: shown.clone() };
         app.act(tx, |desk| desk.send(&message));
     });
@@ -204,7 +204,7 @@ fn accounts_switch(app: &Atrium, session: &Session, lane: u64) -> Option<El> {
 }
 
 /// An address that is only read.
-fn address_shown(app: &Atrium, words: &str, whole: Option<&str>) -> El {
+fn address_shown(app: &Snowkite, words: &str, whole: Option<&str>) -> El {
     let c = &app.look.theme.colors;
     let words = text(words.to_owned()).key("address-words").font(sizes::BODY).color(c.text_muted).truncate().min_w(0.0).shrink();
     let body = row().key("address-shown").grow(1.0).min_w(0.0).h(sizes::BADGE).px(12.0).items_center().radius(sizes::RADIUS_MD).fill(c.shade_2).child(words);
@@ -215,7 +215,7 @@ fn address_shown(app: &Atrium, words: &str, whole: Option<&str>) -> El {
 }
 
 /// "14:05" or "02:05 PM", as the user wants it written.
-fn clock(app: &Atrium, at: f64) -> String {
+fn clock(app: &Snowkite, at: f64) -> String {
     let time = LocalTime::at(at as i64);
     let format = app.state.store.preferences().and_then(|preferences| preferences.time_format.clone());
     let half = match format {
@@ -227,7 +227,7 @@ fn clock(app: &Atrium, at: f64) -> String {
 }
 
 /// The user's own Chrome: the page the agent last worked on there, and the last screenshot it took.
-fn chrome(app: &Atrium, session: &Session, picker: El) -> El {
+fn chrome(app: &Snowkite, session: &Session, picker: El) -> El {
     let (theme, words) = (&app.look.theme, &t().session.browser);
     let c = &theme.colors;
     let seen = session.chrome.as_ref();
@@ -254,12 +254,12 @@ fn chrome(app: &Atrium, session: &Session, picker: El) -> El {
     col()
         .role("region")
         .label(words.chrome)
-        .on_mount(move |app: &mut Atrium, _: &mut Tx| {
+        .on_mount(move |app: &mut Snowkite, _: &mut Tx| {
             // until it leaves the screen, its screenshots are fetched as they come
             app.browser.chrome.insert(id.clone());
             fetch_shots(app);
         })
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| {
+        .on_unmount(move |app: &mut Snowkite, _: &mut Tx| {
             app.browser.chrome.remove(&left);
             app.browser.shots.remove(&left);
         })
@@ -271,7 +271,7 @@ fn chrome(app: &Atrium, session: &Session, picker: El) -> El {
 }
 
 /// Fetches the screenshots shown and not there yet.
-pub(super) fn fetch_shots(app: &mut Atrium) {
+pub(super) fn fetch_shots(app: &mut Snowkite) {
     for id in app.browser.chrome.clone() {
         let picture = session_of(app, &id).and_then(|session| session.chrome.as_ref()?.picture.as_ref());
         let (Some(path), Some(link)) = (picture.map(|picture| attachment(&id, &picture.name)), app.link.clone()) else { continue };
@@ -295,7 +295,7 @@ pub(super) fn fetch_shots(app: &mut Atrium) {
 }
 
 /// Writes the address of the page shown, unless one is being typed.
-pub(super) fn follow_address(app: &mut Atrium) {
+pub(super) fn follow_address(app: &mut Snowkite) {
     let keys: Vec<(String, u64)> = app.browser.addresses.keys().cloned().collect();
     for key in keys {
         let url = browser_of(app, &key.0, key.1).and_then(tab_of).map(|tab| tab.url.as_str()).filter(|url| *url != "about:blank").unwrap_or_default().to_owned();
@@ -306,7 +306,7 @@ pub(super) fn follow_address(app: &mut Atrium) {
 }
 
 /// The address goes to the browser. One that could not leave stays as it was typed.
-fn go(app: &mut Atrium, session: &str, lane: u64, tx: &mut Tx) {
+fn go(app: &mut Snowkite, session: &str, lane: u64, tx: &mut Tx) {
     let typed = app.browser.addresses.get(&(session.to_owned(), lane)).map(|address| address.edit.text.clone()).unwrap_or_default();
     if !typed.trim().is_empty() && !ask(app, session, lane, BrowserAction::Navigate { url: typed }, tx) {
         return;
@@ -315,7 +315,7 @@ fn go(app: &mut Atrium, session: &str, lane: u64, tx: &mut Tx) {
     left(app, session, lane);
 }
 
-fn left(app: &mut Atrium, session: &str, lane: u64) {
+fn left(app: &mut Snowkite, session: &str, lane: u64) {
     if let Some(address) = app.browser.addresses.get_mut(&(session.to_owned(), lane)) {
         address.typing = false;
     }
@@ -323,7 +323,7 @@ fn left(app: &mut Atrium, session: &str, lane: u64) {
 }
 
 /// One browser of the session: a row with its address, its pages and the rest in menus, then the page.
-fn browser(app: &Atrium, session: &Session, lane: u64, picker: El, cx: &mut Cx<Atrium>) -> El {
+fn browser(app: &Snowkite, session: &Session, lane: u64, picker: El, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.browser);
     let id = &session.id;
     let browser = browser_of(app, id, lane);
@@ -335,7 +335,7 @@ fn browser(app: &Atrium, session: &Session, lane: u64, picker: El, cx: &mut Cx<A
         let act = |key: &str, name: &'static str, icon: El, action: BrowserAction| {
             let id = id.clone();
             let button = icon_button(key, name, icon).disabled(browser.is_none());
-            button.on_press(move |app: &mut Atrium, tx: &mut Tx| tell(app, &id, lane, action.clone(), tx)).build(theme)
+            button.on_press(move |app: &mut Snowkite, tx: &mut Tx| tell(app, &id, lane, action.clone(), tx)).build(theme)
         };
         inside.push(
             row()
@@ -365,17 +365,17 @@ fn browser(app: &Atrium, session: &Session, lane: u64, picker: El, cx: &mut Cx<A
     col()
         .role("region")
         .label(words.label)
-        .on_mount(move |app: &mut Atrium, _: &mut Tx| {
+        .on_mount(move |app: &mut Snowkite, _: &mut Tx| {
             app.browser.addresses.entry(at.clone()).or_default();
             follow_address(app);
         })
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| drop(app.browser.addresses.remove(&gone)))
+        .on_unmount(move |app: &mut Snowkite, _: &mut Tx| drop(app.browser.addresses.remove(&gone)))
         .child(view_bar(inside, theme))
         .child(picker)
         .child(page)
 }
 
-fn address(app: &Atrium, id: &str, lane: u64, available: bool) -> El {
+fn address(app: &Snowkite, id: &str, lane: u64, available: bool) -> El {
     let words = &t().session.browser;
     let at = (id.to_owned(), lane);
     let edit = app.browser.addresses.get(&at).map(|address| address.edit.clone()).unwrap_or_default();
@@ -383,9 +383,9 @@ fn address(app: &Atrium, id: &str, lane: u64, available: bool) -> El {
     let field = Field::new("address", words.address, &edit)
         .placeholder(words.address_placeholder)
         .disabled(!available)
-        .on_edit(move |app: &mut Atrium| &mut app.browser.addresses.entry(kept.clone()).or_default().edit)
-        .on_submit(move |app: &mut Atrium, tx| go(app, &sent.0, sent.1, tx))
-        .on_key(|_: &mut Atrium, event, tx| {
+        .on_edit(move |app: &mut Snowkite| &mut app.browser.addresses.entry(kept.clone()).or_default().edit)
+        .on_submit(move |app: &mut Snowkite, tx| go(app, &sent.0, sent.1, tx))
+        .on_key(|_: &mut Snowkite, event, tx| {
             let leaves = event.key == Key::Escape && event.mods == Mods::NONE;
             if leaves {
                 tx.blur();
@@ -394,7 +394,7 @@ fn address(app: &Atrium, id: &str, lane: u64, available: bool) -> El {
         })
         .build(&app.look.theme);
     // the page's address comes back when it is left
-    row().grow(1.0).min_w(96.0).child(field).on_focus_within_change(move |app: &mut Atrium, within, _: &mut Tx| {
+    row().grow(1.0).min_w(96.0).child(field).on_focus_within_change(move |app: &mut Snowkite, within, _: &mut Tx| {
         if !within {
             left(app, &typed.0, typed.1);
         } else if let Some(address) = app.browser.addresses.get_mut(&typed) {
@@ -404,14 +404,14 @@ fn address(app: &Atrium, id: &str, lane: u64, available: bool) -> El {
 }
 
 /// The pages open in the browser, and closing the one shown. A row with an icon shows there that it is the one chosen.
-fn pages_menu(app: &Atrium, id: &str, lane: u64) -> MenuItems {
+fn pages_menu(app: &Snowkite, id: &str, lane: u64) -> MenuItems {
     let words = &t().session.browser;
     let title = |title: &str| if title.is_empty() || title == "about:blank" { words.untitled.to_owned() } else { title.to_owned() };
     let menu = MenuItems::new(words.tabs).min_width(184.0).max_width(420.0);
     let Some(browser) = browser_of(app, id, lane) else { return menu };
     let does = |action: BrowserAction| {
         let id = id.to_owned();
-        move |app: &mut Atrium, tx: &mut Tx| tell(app, &id, lane, action.clone(), tx)
+        move |app: &mut Snowkite, tx: &mut Tx| tell(app, &id, lane, action.clone(), tx)
     };
     let menu = browser.tabs.iter().enumerate().fold(menu, |menu, (at, tab)| {
         let shown = Some(&tab.id) == browser.active.as_ref();
@@ -433,7 +433,7 @@ fn pages_menu(app: &Atrium, id: &str, lane: u64) -> MenuItems {
 }
 
 /// What is not on the bar: the phone's screen, the floating window, closing the browser.
-fn more_menu(app: &Atrium, id: &str, lane: u64) -> MenuItems {
+fn more_menu(app: &Snowkite, id: &str, lane: u64) -> MenuItems {
     let words = &t().session.browser;
     let format = browser_of(app, id, lane).filter(|_| can(&app.state.store, "browser", machine_of(app, id))).map(shown_format);
     let mut menu = MenuItems::new(words.more).min_width(184.0);

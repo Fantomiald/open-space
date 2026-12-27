@@ -15,7 +15,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use self::machine::{Keys, Terminal};
 use crate::base::environment;
 
-/// `atrium-server machine …`, what Settings > Devices does for a computer with no screen.
+/// `snowkite-server machine …`, what Settings > Devices does for a computer with no screen.
 pub async fn machine(args: &[String]) -> ExitCode {
     let home = std::env::home_dir().map(|home| home.to_string_lossy().into_owned()).unwrap_or_default();
     ExitCode::from(machine::run(args, &environment::current(), &home, &Console).await)

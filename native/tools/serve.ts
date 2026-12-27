@@ -1,4 +1,4 @@
-// A throwaway Atrium with made up data, to run the native window against. Ctrl+C removes it.
+// A throwaway Snowkite with made up data, to run the native window against. Ctrl+C removes it.
 //
 //   node native/tools/serve.ts [number of sessions] [--every-change]
 //
@@ -103,11 +103,11 @@ try {
   release(data.office);
   brought(data.office, data.open[0]);
   const server = await startServer(here, path.join(import.meta.dirname, '..', '..'), data);
-  console.log(`A throwaway Atrium with ${count} made up sessions, two pipelines and two mods is running. Ctrl+C removes it.
+  console.log(`A throwaway Snowkite with ${count} made up sessions, two pipelines and two mods is running. Ctrl+C removes it.
 
 Its data is under ${here.root}. In another terminal, from the root of the repository:
 
-  ATRIUM_PAIR='${server.pair}' native/headless.sh --shot window.png
+  SNOWKITE_PAIR='${server.pair}' native/headless.sh --shot window.png
 `);
   // the server is what keeps this running
 } catch (error) {

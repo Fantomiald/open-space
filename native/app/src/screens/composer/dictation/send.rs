@@ -4,11 +4,11 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use atrium_core::net::link::Link;
-use atrium_core::rules::dictation::{DictationModel, speech_type};
-use atrium_core::state::thread::dictation::Speech;
 use rune::Waker;
 use serde_json::Value;
+use snowkite_core::net::link::Link;
+use snowkite_core::rules::dictation::{DictationModel, speech_type};
+use snowkite_core::state::thread::dictation::Speech;
 use ureq::Agent;
 
 /// Longer than the server gives its own model (server/src/dictation/mod.rs): 60 s to start, 120 s to hear.

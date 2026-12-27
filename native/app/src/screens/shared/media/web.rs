@@ -1,6 +1,6 @@
-//! The system's web view of the viewer: a page, a PDF or a video, with no cookie of Atrium's and nothing kept.
+//! The system's web view of the viewer: a page, a PDF or a video, with no cookie of Snowkite's and nothing kept.
 //!
-//! On Linux the page is drawn by `atrium-webview`, as the mods' pages are.
+//! On Linux the page is drawn by `snowkite-webview`, as the mods' pages are.
 
 #[cfg(target_os = "linux")]
 pub(in crate::screens) use crate::desktop::webview::helper::Web;
@@ -12,8 +12,8 @@ pub(in crate::screens) use own::Web;
 mod own {
     use std::sync::mpsc::{Receiver, channel};
 
-    use atrium_core::state::workspace::modview::{base, bridge, leaving, stays};
     use rune::{NativeView, Waker};
+    use snowkite_core::state::workspace::modview::{base, bridge, leaving, stays};
 
     #[cfg(target_os = "windows")]
     use crate::desktop::webview;
@@ -70,7 +70,7 @@ mod own {
                 .with_permission_handler(|_| wry::PermissionResponse::Deny)
                 // the keyboard stays where it is until the page is clicked
                 .with_focused(false)
-                // a store of its own, empty: no cookie of Atrium's, and nothing left on the disk
+                // a store of its own, empty: no cookie of Snowkite's, and nothing left on the disk
                 .with_incognito(true);
             #[cfg(target_os = "macos")]
             let builder = {

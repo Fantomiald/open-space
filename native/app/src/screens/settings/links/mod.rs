@@ -20,15 +20,15 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::help::format::Locale;
-use atrium_core::protocol::{self, ClientMessage, DevicesState, ForgeStatus, Machine, Message};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::store::scope::is_device;
-use atrium_core::state::{Change, desk, store, teams};
 use rune::{Cx, El, TextEdit, Tx};
+use snowkite_core::help::format::Locale;
+use snowkite_core::protocol::{self, ClientMessage, DevicesState, ForgeStatus, Machine, Message};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::store::scope::is_device;
+use snowkite_core::state::{Change, desk, store, teams};
 
 use crate::kit::Copied;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 /// How often the ages are written again, in milliseconds.
 const EVERY: f64 = 15_000.0;
@@ -106,10 +106,10 @@ fn clock() -> f64 {
 }
 
 fn locale() -> Locale {
-    if atrium_core::words::language() == "fr" { Locale::Fr } else { Locale::En }
+    if snowkite_core::words::language() == "fr" { Locale::Fr } else { Locale::En }
 }
 
-/// The version of Atrium: the one of the project it was built from.
+/// The version of Snowkite: the one of the project it was built from.
 fn version() -> &'static str {
     static VERSION: LazyLock<String> = LazyLock::new(|| {
         let package: serde_json::Value = serde_json::from_str(include_str!("../../../../../../package.json")).unwrap_or_default();
@@ -119,20 +119,20 @@ fn version() -> &'static str {
 }
 
 /// False when it could not leave: the user was told why, and what was typed stays.
-fn send(app: &mut Atrium, message: &ClientMessage, tx: &mut Tx) -> bool {
+fn send(app: &mut Snowkite, message: &ClientMessage, tx: &mut Tx) -> bool {
     app.act(tx, |desk| desk.send(message))
 }
 
-fn line<'a>(app: &'a mut Atrium, id: &str) -> &'a mut Line {
+fn line<'a>(app: &'a mut Snowkite, id: &str) -> &'a mut Line {
     app.links.open.lines.entry(id.to_owned()).or_default()
 }
 
-fn mode(app: &Atrium, id: &str) -> Mode {
+fn mode(app: &Snowkite, id: &str) -> Mode {
     app.links.open.lines.get(id).map_or(Mode::Show, |line| line.mode)
 }
 
 /// Puts a line in a mode: the keyboard goes to the field, or to the button that does nothing.
-fn put(app: &mut Atrium, id: &str, mode: Mode, name: &str, tx: &mut Tx) {
+fn put(app: &mut Snowkite, id: &str, mode: Mode, name: &str, tx: &mut Tx) {
     let line = line(app, id);
     line.mode = mode;
     if mode == Mode::Rename {
@@ -146,12 +146,12 @@ fn put(app: &mut Atrium, id: &str, mode: Mode, name: &str, tx: &mut Tx) {
 }
 
 /// Whether this window is the one of a linked device, which manages no computer.
-fn on_device(app: &Atrium) -> bool {
+fn on_device(app: &Snowkite) -> bool {
     is_device(app.state.store.scope())
 }
 
 /// The computers this one drives, in the order of the server; none from a linked device.
-fn machines(app: &Atrium) -> Vec<&Machine> {
+fn machines(app: &Snowkite) -> Vec<&Machine> {
     if on_device(app) {
         return vec![];
     }
@@ -161,14 +161,14 @@ fn machines(app: &Atrium) -> Vec<&Machine> {
 }
 
 /// The section of the settings that has these rows, while it is shown.
-fn shown(app: &Atrium) -> Option<SettingsSection> {
+fn shown(app: &Snowkite) -> Option<SettingsSection> {
     use SettingsSection::{Connections, Devices, Keys};
     let ui = app.state.desk.ui();
     Some(ui.settings_section).filter(|section| ui.settings_open && [Connections, Devices, Keys].contains(section))
 }
 
 impl Place for Links {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         if cx.window_key().is_some_and(|key| key != crate::MAIN) {
             return None;
         }
@@ -179,7 +179,7 @@ impl Place for Links {
         }
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Dialogs) => {
                 let section = shown(app);
@@ -209,7 +209,7 @@ impl Place for Links {
         bots::follow(app, tx);
     }
 
-    fn heard(app: &mut Atrium, text: &str, tx: &mut Tx) {
+    fn heard(app: &mut Snowkite, text: &str, tx: &mut Tx) {
         let message = protocol::parse(text);
         if let Some(message) = &message {
             bots::heard(app, message);
@@ -227,7 +227,7 @@ impl Place for Links {
         link::follow(app, tx);
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         let copied = app.links.open.copied.as_mut().is_some_and(|(_, copied)| copied.poll(now));
         if tx.window_key().is_some_and(|key| key != crate::MAIN) {
             return copied;
@@ -249,7 +249,7 @@ impl Place for Links {
 }
 
 /// The rows of one section, "devices" or "keys", or the groups of one: "bots", "access" and "forges".
-pub fn section(app: &Atrium, which: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn section(app: &Snowkite, which: &str, cx: &mut Cx<Snowkite>) -> El {
     match which {
         "devices" => devices::panel(app, cx),
         "bots" => bots::panel(app, cx),

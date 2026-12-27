@@ -5,10 +5,10 @@
 
 use std::collections::BTreeSet;
 
-use atrium_core::protocol::{ClientMessage, LogLevel, Message, Messenger, MessengerInput, MessengerProblem, Secret};
-use atrium_core::rules::js;
-use atrium_core::words::t;
 use rune::{Color, Cx, El, Shadow, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text};
+use snowkite_core::protocol::{ClientMessage, LogLevel, Message, Messenger, MessengerInput, MessengerProblem, Secret};
+use snowkite_core::rules::js;
+use snowkite_core::words::t;
 
 use super::link::{CODE, NARROW, done, steps, waits};
 use super::look::{Look, copyable, name_field};
@@ -20,7 +20,7 @@ use crate::kit::{Button, Dialog, Field, Opt, Tone, icon_button, over, select, sw
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::settings::main::look::Row;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const MODELS: [(&str, &str); 3] = [("haiku", "Haiku"), ("sonnet", "Sonnet"), ("opus", "Opus")];
 /// `MESSENGER_MODEL`, shared/messengers.ts.
@@ -85,16 +85,16 @@ impl Open {
     }
 }
 
-fn bots(app: &Atrium) -> &[Messenger] {
+fn bots(app: &Snowkite) -> &[Messenger] {
     &app.state.teams.automations().messengers
 }
 
-fn bot<'a>(app: &'a Atrium, id: &str) -> Option<&'a Messenger> {
+fn bot<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Messenger> {
     bots(app).iter().find(|bot| bot.id == id)
 }
 
 /// The one being linked, once the server has it.
-fn linked(app: &Atrium) -> Option<&Messenger> {
+fn linked(app: &Snowkite) -> Option<&Messenger> {
     match &app.links.open.bots.asked {
         Some(Asked::Link(Some(id))) => bot(app, id),
         _ => None,
@@ -112,7 +112,7 @@ fn is_token(token: &str) -> bool {
 // ---- what the server says
 
 /// The server said how the bots are.
-pub fn changed(app: &mut Atrium) {
+pub fn changed(app: &mut Snowkite) {
     let gone = match &app.links.open.bots.asked {
         Some(Asked::Link(Some(id)) | Asked::Settings(id) | Asked::Remove(id)) => bot(app, id).is_none(),
         _ => false,
@@ -139,7 +139,7 @@ pub fn changed(app: &mut Atrium) {
 }
 
 /// What it was asked may never have reached it: said, the token kept to be sent again.
-pub fn server_gone(app: &mut Atrium) {
+pub fn server_gone(app: &mut Snowkite) {
     let linking = &mut app.links.open.bots.linking;
     if linking.forgetting {
         close(app);
@@ -149,13 +149,13 @@ pub fn server_gone(app: &mut Atrium) {
 }
 
 /// It refused something: a token it was given may be that.
-pub fn heard(app: &mut Atrium, message: &Message) {
+pub fn heard(app: &mut Snowkite, message: &Message) {
     if matches!(message, Message::Toast { kind: LogLevel::Error, .. }) {
         app.links.open.bots.linking.checking = false;
     }
 }
 
-fn step(app: &Atrium) -> Step {
+fn step(app: &Snowkite) -> Step {
     let Some(bot) = linked(app) else { return Step::Token };
     match &bot.problem {
         Some(MessengerProblem::Token) => Step::Token,
@@ -165,13 +165,13 @@ fn step(app: &Atrium) -> Step {
 }
 
 /// Another step has the keyboard: what had it is gone.
-pub fn follow(app: &mut Atrium, tx: &mut Tx) {
+pub fn follow(app: &mut Snowkite, tx: &mut Tx) {
     if matches!(app.links.open.bots.asked, Some(Asked::Link(_))) && step(app) != app.links.open.bots.linking.step {
         focus(app, tx);
     }
 }
 
-fn focus(app: &mut Atrium, tx: &mut Tx) {
+fn focus(app: &mut Snowkite, tx: &mut Tx) {
     let step = step(app);
     app.links.open.bots.linking.step = step;
     match step {
@@ -184,22 +184,22 @@ fn focus(app: &mut Atrium, tx: &mut Tx) {
 
 // ---- what is asked
 
-fn close(app: &mut Atrium) {
+fn close(app: &mut Snowkite) {
     app.links.open.bots = Open::default();
 }
 
-fn quit(app: &mut Atrium, _: &mut Tx) {
+fn quit(app: &mut Snowkite, _: &mut Tx) {
     close(app);
 }
 
-fn link_new(app: &mut Atrium, tx: &mut Tx) {
+fn link_new(app: &mut Snowkite, tx: &mut Tx) {
     let known = bots(app).iter().map(|bot| bot.id.clone()).collect();
     app.links.open.bots = Open { asked: Some(Asked::Link(None)), linking: Linking { known, ..Linking::default() }, ..Open::default() };
     focus(app, tx);
 }
 
 /// Links a phone to it, in place of the one it has; or gives it another token.
-fn relink(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn relink(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(bot) = bot(app, id) else { return };
     let forgetting = bot.linked;
     if (forgetting || bot.problem == Some(MessengerProblem::Chat)) && !send(app, &ClientMessage::RelinkMessenger { id: id.to_owned() }, tx) {
@@ -209,7 +209,7 @@ fn relink(app: &mut Atrium, id: &str, tx: &mut Tx) {
     focus(app, tx);
 }
 
-fn submit(app: &mut Atrium, tx: &mut Tx) {
+fn submit(app: &mut Snowkite, tx: &mut Tx) {
     let linking = &app.links.open.bots.linking;
     let token = js::trim(&linking.token.text).to_owned();
     if token.is_empty() || linking.checking {
@@ -242,7 +242,7 @@ fn input(bot: &Messenger) -> MessengerInput {
 }
 
 /// The one whose settings are open.
-fn set_up(app: &Atrium) -> Option<&Messenger> {
+fn set_up(app: &Snowkite) -> Option<&Messenger> {
     match &app.links.open.bots.asked {
         Some(Asked::Settings(id)) => bot(app, id),
         _ => None,
@@ -250,7 +250,7 @@ fn set_up(app: &Atrium) -> Option<&Messenger> {
 }
 
 /// Changes one of its settings, the rest as the server has it.
-fn save(app: &mut Atrium, tx: &mut Tx, with: impl FnOnce(&mut MessengerInput)) -> bool {
+fn save(app: &mut Snowkite, tx: &mut Tx, with: impl FnOnce(&mut MessengerInput)) -> bool {
     let Some(bot) = set_up(app) else { return false };
     let (id, mut messenger) = (bot.id.clone(), input(bot));
     messenger.name.clone_from(&app.links.open.bots.saved);
@@ -258,7 +258,7 @@ fn save(app: &mut Atrium, tx: &mut Tx, with: impl FnOnce(&mut MessengerInput)) -
     send(app, &ClientMessage::SaveMessenger { id: Some(id), messenger }, tx)
 }
 
-fn save_name(app: &mut Atrium, tx: &mut Tx) {
+fn save_name(app: &mut Snowkite, tx: &mut Tx) {
     let name = js::trim(&app.links.open.bots.name.text).to_owned();
     if !name.is_empty() && name != app.links.open.bots.saved && save(app, tx, |input| input.name.clone_from(&name)) {
         app.links.open.bots.saved = name;
@@ -267,7 +267,7 @@ fn save_name(app: &mut Atrium, tx: &mut Tx) {
 
 // ---- the bots
 
-pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let look = Look::new(app, "links-bots", cx);
     let words = &t().automata.connections;
     let bots = bots(app);
@@ -318,7 +318,7 @@ fn chat(small: bool, theme: &Theme) -> El {
     let within = [corner - 4.0, corner - 4.0, 0.0, 0.0];
     let bar = if small { row().px(12.0).py(6.0) } else { row().px(14.0).pt(12.0).pb(10.0) };
     let bar = bar.w_full().gap(8.0).items_center().corners(within).fill(c.head).child(chat_app(ChatApp::Telegram, 20.0).radius(10.0));
-    let bar = bar.child(text("Atrium").font(strong).color(c.text));
+    let bar = bar.child(text("Snowkite").font(strong).color(c.text));
     let session = "api-refactor";
     let asks = rich(format!("{session} {}", words.asks), vec![Span::new(0, session.len()).weight(sizes::MEDIUM).color(c.text)]);
     let command = text("npm run build").font(TextStyle::new(11.0, sizes::REGULAR).mono().lh(15.4)).color(c.text);
@@ -350,7 +350,7 @@ fn tile(bot: &Messenger, theme: &Theme) -> Tile {
     };
     let below = asks.map(|said| {
         let id = bot.id.clone();
-        let link = move |app: &mut Atrium, tx: &mut Tx| relink(app, &id, tx);
+        let link = move |app: &mut Snowkite, tx: &mut Tx| relink(app, &id, tx);
         Button::new(format!("{key}-link"), said).small().on_press(link).build(theme).description(bot.name.clone())
     });
     Tile {
@@ -372,9 +372,9 @@ fn menu(key: &str, bot: &Messenger, works: bool, theme: &Theme) -> El {
     let id = bot.id.clone();
     menu_under(format!("{key}-more"), more, move |_| {
         let words = &t().automata.connections;
-        let item = |key: &str, said: &str, icon: El, then: fn(&mut Atrium, &str, &mut Tx)| {
+        let item = |key: &str, said: &str, icon: El, then: fn(&mut Snowkite, &str, &mut Tx)| {
             let id = id.clone();
-            Item::new(said).key(key).icon(icon).on_select(move |app: &mut Atrium, tx: &mut Tx| then(app, &id, tx))
+            Item::new(said).key(key).icon(icon).on_select(move |app: &mut Snowkite, tx: &mut Tx| then(app, &id, tx))
         };
         let mut items = MenuItems::new(t().session.detail.more).item(item("bot-settings", words.settings, icons::settings(), |app, id, tx| {
             let Some(name) = bot_name(app, id) else { return };
@@ -396,17 +396,17 @@ fn menu(key: &str, bot: &Messenger, works: bool, theme: &Theme) -> El {
     })
 }
 
-fn bot_name(app: &Atrium, id: &str) -> Option<String> {
+fn bot_name(app: &Snowkite, id: &str) -> Option<String> {
     bot(app, id).map(|bot| bot.name.clone())
 }
 
-fn test(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn test(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     send(app, &ClientMessage::TestMessenger { id: id.to_owned() }, tx);
 }
 
 // ---- its windows
 
-pub fn dialog(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
+pub fn dialog(app: &Snowkite, cx: &Cx<Snowkite>) -> Option<El> {
     let look = Look { theme: &app.look.theme, phone: false, narrow: cx.window_width() <= NARROW };
     match app.links.open.bots.asked.as_ref()? {
         Asked::Link(_) => Some(linking(app, look, cx)),
@@ -420,7 +420,7 @@ pub fn dialog(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
 }
 
 /// What could not leave is said, and it is still asked.
-fn remove(app: &mut Atrium, tx: &mut Tx) {
+fn remove(app: &mut Snowkite, tx: &mut Tx) {
     let Some(Asked::Remove(id)) = &app.links.open.bots.asked else { return };
     let message = ClientMessage::DeleteMessenger { id: id.clone() };
     if send(app, &message, tx) {
@@ -436,13 +436,13 @@ fn address(bot: &Messenger) -> Option<String> {
 
 /// A page opened in the user's browser. Refused by the system: what it says is also written in the window.
 fn page(key: &str, said: &str, url: String) -> Button {
-    Button::new(key, said).icon(icons::external_link()).on_press(move |_: &mut Atrium, tx: &mut Tx| {
+    Button::new(key, said).icon(icons::external_link()).on_press(move |_: &mut Snowkite, tx: &mut Tx| {
         let _ = tx.open_url(&url);
     })
 }
 
 /// Its token, then the phone, then done: the window follows what the server says.
-fn linking(app: &Atrium, look: Look, cx: &Cx<Atrium>) -> El {
+fn linking(app: &Snowkite, look: Look, cx: &Cx<Snowkite>) -> El {
     let words = &t().automata.connections;
     let open = &app.links.open.bots.linking;
     let bot = linked(app);
@@ -450,7 +450,7 @@ fn linking(app: &Atrium, look: Look, cx: &Cx<Atrium>) -> El {
     let step = step(app);
     if let (Step::Done, Some(bot)) = (step, bot) {
         let id = bot.id.clone();
-        let test = Button::new("bot-test", words.test).icon(icons::message()).tone(Tone::Quiet).on_press(move |app: &mut Atrium, tx: &mut Tx| test(app, &id, tx));
+        let test = Button::new("bot-test", words.test).icon(icons::message()).tone(Tone::Quiet).on_press(move |app: &mut Snowkite, tx: &mut Tx| test(app, &id, tx));
         let finish = Button::new("bot-finish", t().settings.devices.finish).tone(Tone::Primary).on_press(quit).build(look.theme);
         let actions = [row().grow(1.0).child(test.build(look.theme)), finish];
         return dialog.child(done(words.done_title, words.linked_text, look)).actions(actions).build(look.theme, cx.window_size());
@@ -458,8 +458,8 @@ fn linking(app: &Atrium, look: Look, cx: &Cx<Atrium>) -> El {
 
     let first = vec![look.small(words.steps.create_text).mt(-6.0), page("bot-father", words.open_father, FATHER.to_owned()).build(look.theme)];
     let field = Field::new("bot-token", words.token, &open.token).secret().placeholder(words.token_placeholder).disabled(open.checking).tall();
-    let field = field.on_edit(|app: &mut Atrium| &mut app.links.open.bots.linking.token).on_submit(submit);
-    let mut second = vec![field.on_change(|app: &mut Atrium, _: &mut Tx| app.links.open.bots.linking.wrong = None).build(look.theme)];
+    let field = field.on_edit(|app: &mut Snowkite| &mut app.links.open.bots.linking.token).on_submit(submit);
+    let mut second = vec![field.on_change(|app: &mut Snowkite, _: &mut Tx| app.links.open.bots.linking.wrong = None).build(look.theme)];
     let refused = bot.is_some_and(|bot| bot.problem == Some(MessengerProblem::Token)) && open.token.text.is_empty();
     if open.checking {
         second.push(waits(words.checking, look));
@@ -479,7 +479,7 @@ fn linking(app: &Atrium, look: Look, cx: &Cx<Atrium>) -> El {
 }
 
 /// The code a phone scans, or the same sent by hand.
-fn phone(app: &Atrium, bot: &Messenger, look: Look) -> Vec<El> {
+fn phone(app: &Snowkite, bot: &Messenger, look: Look) -> Vec<El> {
     let words = &t().automata.connections;
     let by_hand = app.links.open.bots.linking.by_hand;
     let mut inside = vec![];
@@ -493,7 +493,7 @@ fn phone(app: &Atrium, bot: &Messenger, look: Look) -> Vec<El> {
         return inside;
     };
     let show = (!by_hand).then(|| {
-        let show = |app: &mut Atrium, tx: &mut Tx| {
+        let show = |app: &mut Snowkite, tx: &mut Tx| {
             app.links.open.bots.linking.by_hand = true;
             tx.focus_when_shown("bot-copy", false);
         };
@@ -512,24 +512,24 @@ fn phone(app: &Atrium, bot: &Messenger, look: Look) -> Vec<El> {
 }
 
 /// Its settings, each saved as it is changed.
-fn settings(app: &Atrium, look: Look, cx: &Cx<Atrium>) -> Option<El> {
+fn settings(app: &Snowkite, look: Look, cx: &Cx<Snowkite>) -> Option<El> {
     let words = &t().automata.connections;
     let bot = set_up(app)?;
     let open = &app.links.open.bots;
     let mut layer = vec![];
     let sized = |field: El| row().w(FIELD).child(field);
-    let name = name_field("bot-name", words.name, &open.name, |app: &mut Atrium| &mut app.links.open.bots.name).on_blur(save_name).on_submit(save_name);
-    let all = switch("bot-all", words.all_sessions, bot.all_sessions).on_change(|app: &mut Atrium, on, tx| {
+    let name = name_field("bot-name", words.name, &open.name, |app: &mut Snowkite| &mut app.links.open.bots.name).on_blur(save_name).on_submit(save_name);
+    let all = switch("bot-all", words.all_sessions, bot.all_sessions).on_change(|app: &mut Snowkite, on, tx| {
         save(app, tx, |input| input.all_sessions = on);
     });
-    let relayed = switch("bot-relayed", words.mark_relayed, bot.mark_relayed).on_change(|app: &mut Atrium, on, tx| {
+    let relayed = switch("bot-relayed", words.mark_relayed, bot.mark_relayed).on_change(|app: &mut Snowkite, on, tx| {
         save(app, tx, |input| input.mark_relayed = Some(on));
     });
     let model = if bot.model.is_empty() { MODEL } else { &bot.model };
     let model = select("bot-model", words.model, MODELS.iter().map(|(id, name)| Opt::new(*id, *name)).collect(), Some(model), open.model_open)
         .list_width(FIELD)
-        .on_open(|app: &mut Atrium, open, _| app.links.open.bots.model_open = open)
-        .on_choose(|app: &mut Atrium, model, tx| {
+        .on_open(|app: &mut Snowkite, open, _| app.links.open.bots.model_open = open)
+        .on_choose(|app: &mut Snowkite, model, tx| {
             save(app, tx, |input| input.model = model.to_owned());
         });
     let rows = look.rows([
@@ -539,7 +539,7 @@ fn settings(app: &Atrium, look: Look, cx: &Cx<Atrium>) -> Option<El> {
         Row::new("bot-model", words.model).hint(words.model_hint, look.theme).beside().control(sized(model.build(look.theme, &mut layer))),
     ]);
     // closed on a name still being typed: it is saved as when it is left
-    let leave = |app: &mut Atrium, tx: &mut Tx| {
+    let leave = |app: &mut Snowkite, tx: &mut Tx| {
         save_name(app, tx);
         close(app);
     };

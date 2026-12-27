@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 
-use atrium_core::help::preferences::Preferences;
 use serde_json::Value;
+use snowkite_core::help::preferences::Preferences;
 
 use crate::desktop::old_data::say;
 

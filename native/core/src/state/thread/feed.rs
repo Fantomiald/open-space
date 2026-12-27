@@ -206,7 +206,7 @@ pub fn author_name(author: Option<&str>) -> Option<&str> {
     author.map(|name| if name.is_empty() { t().session.feed.subagent } else { name })
 }
 
-/// Names Atrium gave its sub-agents before it showed their task.
+/// Names Snowkite gave its sub-agents before it showed their task.
 static FORMER_NAME: LazyLock<Regex> = LazyLock::new(|| js::regex(r"^(Bob|Lulu|Gaston|Nina|Momo|Kiki|Fifi|Riri|Loulou|Zazie|Titi|Coco|Renfort [0-9]+|Helper [0-9]+)$"));
 
 /// The thread of one session, built as its events come.
@@ -738,7 +738,7 @@ pub fn conversation_markdown(items: &[Item], heading: &Heading) -> String {
     format!("{}\n", parts.join("\n\n"))
 }
 
-/// Where Atrium serves its own copy of a published page: with its pictures and files when it has them.
+/// Where Snowkite serves its own copy of a published page: with its pictures and files when it has them.
 pub fn page_copy(bundle: Option<&str>, stored: Option<&str>, session: &str) -> Option<String> {
     let machine = machine_of(session);
     // a machine's page is the single copy it stored: this computer has none of its files under /pages/

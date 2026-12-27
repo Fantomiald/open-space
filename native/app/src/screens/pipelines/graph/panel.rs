@@ -1,18 +1,18 @@
 //! The panel beside the canvas: a step (what it does, how it runs), the lead, a script, a wait, or the agent to add
 //! (`Inspector`, `RunTab`, `StartsWhen`, `OnKo`, `ScriptStep` and `WaitInspector` of `TeamFlow.tsx`).
 
-use atrium_core::help::platform::shortcut;
-use atrium_core::protocol::{AccountInfo, ApiProvider, Effort, Finish, KoPolicy, LateAction, PermissionMode, PullRequestEvent, TeamInput, TeamMember, TeamWait};
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::rules::scripts::{MAX_SCRIPT_KEYS, parse_script};
-use atrium_core::rules::teams::is_downstream;
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::list::labels::{mode_label, models};
-use atrium_core::state::teams::agents::{agent_of, run_options};
-use atrium_core::state::teams::edit;
-use atrium_core::state::teams::graph::LEAD;
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::platform::shortcut;
+use snowkite_core::protocol::{AccountInfo, ApiProvider, Effort, Finish, KoPolicy, LateAction, PermissionMode, PullRequestEvent, TeamInput, TeamMember, TeamWait};
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::rules::scripts::{MAX_SCRIPT_KEYS, parse_script};
+use snowkite_core::rules::teams::is_downstream;
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::list::labels::{mode_label, models};
+use snowkite_core::state::teams::agents::{agent_of, run_options};
+use snowkite_core::state::teams::edit;
+use snowkite_core::state::teams::graph::LEAD;
+use snowkite_core::words::t;
 
 use super::board::{Board, PAUSE};
 use super::cards::{shown_job, wait_icon, wait_kind, wait_name, wait_tone};
@@ -24,7 +24,7 @@ use crate::kit::{self, Button, Field, Opt, Tone, icon_button, switch};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::{agent_choices, agent_models, agent_select, offers_agents, team_face};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const WAITS: [&str; 4] = ["you", "pullRequest", "delay", "lead"];
 const EVENTS: [&str; 4] = ["opened", "checksPassed", "approved", "merged"];
@@ -42,14 +42,14 @@ pub fn field_key(id: &str, name: &str) -> String {
 
 /// What the panel is drawn from.
 pub struct Panel<'a> {
-    pub app: &'a Atrium,
+    pub app: &'a Snowkite,
     pub board: &'a Board,
     pub team: &'a TeamInput,
     pub agent: Option<Go>,
 }
 
 /// Asks what a KO of the step just opened does: its panel comes to that choice, which takes the keyboard.
-pub fn ask_ko(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub fn ask_ko(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(chosen) = on(app, id, |board, _| {
         board.ui.running = false;
         let step = board.ui.open.clone().unwrap_or_default();
@@ -67,12 +67,12 @@ pub fn ask_ko(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Changes one step, in one step back.
-fn edited(app: &mut Atrium, id: &str, step: &str, act: impl FnOnce(&mut TeamMember), tx: &mut Tx) {
+fn edited(app: &mut Snowkite, id: &str, step: &str, act: impl FnOnce(&mut TeamMember), tx: &mut Tx) {
     let Some(team) = draft(app, id).map(|team| with_member(team, step, act)) else { return };
     change(app, id, team, None, tx);
 }
 
-fn typed(app: &mut Atrium, id: &str, step: &str, what: Text, tx: &mut Tx) {
+fn typed(app: &mut Snowkite, id: &str, step: &str, what: Text, tx: &mut Tx) {
     let next = on(app, id, |board, _| {
         let team = &board.draft.as_ref()?.input;
         let typing = board.ui.texts.get_mut(&what)?;
@@ -85,7 +85,7 @@ fn typed(app: &mut Atrium, id: &str, step: &str, what: Text, tx: &mut Tx) {
     }
 }
 
-fn edit_of<'a>(app: &'a mut Atrium, id: &str, step: &str, what: Text) -> &'a mut TextEdit {
+fn edit_of<'a>(app: &'a mut Snowkite, id: &str, step: &str, what: Text) -> &'a mut TextEdit {
     let Board { draft, ui, .. } = app.graph.board(id);
     let typing = ui.texts.entry(what).or_default();
     if let Some(draft) = draft.as_ref().filter(|_| what != Text::Search) {
@@ -116,16 +116,16 @@ impl Panel<'_> {
         let own = || (self.id(), step.to_owned());
         let ((id, at), (told, from), (left, _)) = (own(), own(), own());
         let mut field = Field::new(field_key(&self.id(), what.key()), label, &typing.edit)
-            .on_edit(move |app: &mut Atrium| edit_of(app, &id, &at, what))
-            .on_change(move |app: &mut Atrium, tx| typed(app, &told, &from, what, tx))
-            .on_blur(move |app: &mut Atrium, _| {
+            .on_edit(move |app: &mut Snowkite| edit_of(app, &id, &at, what))
+            .on_change(move |app: &mut Snowkite, tx| typed(app, &told, &from, what, tx))
+            .on_blur(move |app: &mut Snowkite, _| {
                 if let Some(typing) = app.graph.board(&left).ui.texts.get_mut(&what).filter(|_| what.number()) {
                     typing.left();
                 }
             });
         if what.number() {
             let (id, step) = own();
-            field = field.on_key(move |app: &mut Atrium, event: &KeyEvent, tx| counted(app, &id, &step, what, event, tx));
+            field = field.on_key(move |app: &mut Snowkite, event: &KeyEvent, tx| counted(app, &id, &step, what, event, tx));
         }
         dress(field).build(self.theme())
     }
@@ -149,12 +149,12 @@ impl Panel<'_> {
         chosen: Option<&str>,
         off: bool,
         layer: &mut Vec<El>,
-        choose: impl Fn(&mut Atrium, &str, &mut Tx) + 'static,
+        choose: impl Fn(&mut Snowkite, &str, &mut Tx) + 'static,
     ) -> El {
         let (id, list) = (self.id(), name.to_owned());
         kit::select(&format!("{}-{name}", key_of(self)), label, options, chosen, self.board.ui.select.as_deref() == Some(name))
             .disabled(off)
-            .on_open(move |app: &mut Atrium, open, _| app.graph.board(&id).ui.select = open.then(|| list.clone()))
+            .on_open(move |app: &mut Snowkite, open, _| app.graph.board(&id).ui.select = open.then(|| list.clone()))
             .on_choose(choose)
             .build(self.theme(), layer)
     }
@@ -167,7 +167,7 @@ impl Panel<'_> {
         items: Vec<(String, String, Option<String>)>,
         chosen: Option<&str>,
         across: usize,
-        choose: impl Fn(&mut Atrium, &str, &mut Tx) + Clone + 'static,
+        choose: impl Fn(&mut Snowkite, &str, &mut Tx) + Clone + 'static,
     ) -> El {
         let c = &self.theme().colors;
         let key = format!("{}-{name}", key_of(self));
@@ -197,7 +197,7 @@ impl Panel<'_> {
                     Some(help) => button.help(help),
                     None => button.help_when_descendant_truncated("words", words, None),
                 };
-                line = line.child(button.focus_ring(2.0, -2.0, c.focus).on_press(move |app: &mut Atrium, tx: &mut Tx| choose(app, &id, tx)));
+                line = line.child(button.focus_ring(2.0, -2.0, c.focus).on_press(move |app: &mut Snowkite, tx: &mut Tx| choose(app, &id, tx)));
             }
             ground = ground.child(line);
         }
@@ -209,7 +209,7 @@ impl Panel<'_> {
         let c = &self.theme().colors;
         let id = self.id();
         let back = icon_button(format!("{}-back", key_of(self)), t().teams.flow.back, icons::chevron_left())
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 let adding = app.graph.boards.get(&id).is_some_and(|board| board.ui.adding.is_some());
                 if adding { super::start_adding(app, &id, None, tx) } else { open(app, &id, None) }
             })
@@ -243,7 +243,7 @@ impl Panel<'_> {
     }
 
     /// A line of words that opens something.
-    fn link(&self, name: &str, words: String, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+    fn link(&self, name: &str, words: String, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
         let c = &self.theme().colors;
         let line = row().key(format!("{}-{name}", key_of(self))).role("button").label(words.clone()).w_fit().shrink().focusable(true).press_on_return().cursor(Cursor::Pointer);
         kit::ring(line, self.theme()).child(text(words).font(sizes::SMALL).color(c.accent).truncate().a11y_hidden()).on_press(press)
@@ -257,7 +257,7 @@ impl Panel<'_> {
             let waited = self.team.members.iter().find(|each| each.id == *other);
             let shown = waited.map_or(other.as_str(), |each| each.name.as_str());
             let (id, link) = (self.id(), format!("{}{other}>{step}", if ko { "ko:" } else { "" }));
-            let cross = icon_button(format!("{}-{name}-{other}", key_of(self)), t().teams.flow.unlink, icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            let cross = icon_button(format!("{}-{name}-{other}", key_of(self)), t().teams.flow.unlink, icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 let Some(team) = draft(app, &id).map(|team| unlink(team, [link.as_str()])) else { return };
                 change(app, &id, team, None, tx);
             });
@@ -331,7 +331,7 @@ impl Panel<'_> {
         items.push(("back".to_owned(), words.ko_back.to_owned(), None));
         let (id, step) = (self.id(), member.id.clone());
         let held: Vec<String> = targets.iter().map(|each| each.id.clone()).collect();
-        let choose = move |app: &mut Atrium, chosen: &str, tx: &mut Tx| {
+        let choose = move |app: &mut Snowkite, chosen: &str, tx: &mut Tx| {
             if chosen == "back" {
                 app.graph.board(&id).ui.sending = true;
                 return;
@@ -371,7 +371,7 @@ impl Panel<'_> {
         }));
         let (id, step, old) = (self.id(), member.id.clone(), target.map(|target| target.id.clone()));
         let rows: Vec<String> = taken.iter().map(|each| each.id.clone()).collect();
-        let give = move |app: &mut Atrium, to: &str, tx: &mut Tx| {
+        let give = move |app: &mut Snowkite, to: &str, tx: &mut Tx| {
             let Some(next) = draft(app, &id).and_then(|team| edit::move_ko(team, &step, old.as_deref(), to)) else { return };
             app.graph.board(&id).ui.order = match &old {
                 Some(old) => rows.iter().map(|each| if each == old { to.to_owned() } else { each.clone() }).collect(),
@@ -383,12 +383,13 @@ impl Panel<'_> {
         let mut line = row().key(format!("ko-row-{at}")).w_full().gap(6.0).items_center().child(col().grow(1.0).min_w(0.0).child(select));
         if let Some(target) = target {
             let (id, step, to) = (self.id(), member.id.clone(), target.id.clone());
-            let cross = icon_button(format!("{}-ko-unlink-{at}", key_of(self)), (words.ko_unlink)(&target.name), icons::close()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
-                app.graph.board(&id).ui.sending = false;
-                let Some(team) = draft(app, &id).map(|team| edit::unlink_ko(team, &step, &to)) else { return };
-                change(app, &id, team, None, tx);
-                ask_ko(app, &id, tx);
-            });
+            let cross =
+                icon_button(format!("{}-ko-unlink-{at}", key_of(self)), (words.ko_unlink)(&target.name), icons::close()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+                    app.graph.board(&id).ui.sending = false;
+                    let Some(team) = draft(app, &id).map(|team| edit::unlink_ko(team, &step, &to)) else { return };
+                    change(app, &id, team, None, tx);
+                    ask_ko(app, &id, tx);
+                });
             line = line.child(cross.build(self.theme()));
         }
         line
@@ -517,8 +518,8 @@ impl Panel<'_> {
                 self.board.ui.select.as_deref() == Some("provider"),
                 self.theme(),
                 layer,
-                move |app: &mut Atrium, open, _| app.graph.board(&own).ui.select = open.then(|| "provider".to_owned()),
-                move |app: &mut Atrium, provider, tx| edited(app, &id, &step, |member| on_provider(member, provider), tx),
+                move |app: &mut Snowkite, open, _| app.graph.board(&own).ui.select = open.then(|| "provider".to_owned()),
+                move |app: &mut Snowkite, provider, tx| edited(app, &id, &step, |member| on_provider(member, provider), tx),
             );
             body.push(self.labelled(tune.provider, select));
         }
@@ -554,7 +555,7 @@ impl Panel<'_> {
             let (id, step) = (self.id(), member.id.clone());
             let c = &self.theme().colors;
             let control = switch(format!("{}-{name}", key_of(self)), words, on)
-                .on_change(move |app: &mut Atrium, on, tx| edited(app, &id, &step, |member| set(member, on.then_some(true)), tx));
+                .on_change(move |app: &mut Snowkite, on, tx| edited(app, &id, &step, |member| set(member, on.then_some(true)), tx));
             let line = row()
                 .w_full()
                 .gap(8.0)
@@ -603,7 +604,7 @@ impl Panel<'_> {
     fn model(&self, member: Option<&TeamMember>, value: &str, layer: &mut Vec<El>) -> El {
         let words = &t().teams.pipes;
         let (id, step) = (self.id(), member.map(|member| member.id.clone()));
-        let choose = move |app: &mut Atrium, model: &str, tx: &mut Tx| {
+        let choose = move |app: &mut Snowkite, model: &str, tx: &mut Tx| {
             let model = model.to_owned();
             match &step {
                 Some(step) => edited(app, &id, step, |member| member.model = model, tx),
@@ -666,7 +667,7 @@ impl Panel<'_> {
             .child(text(name).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden())
             .child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted));
         let (id, step) = (self.id(), member.id.clone());
-        menu_under(format!("{}-account", key_of(self)), kit::ring(trigger, self.theme()), move |app: &Atrium| {
+        menu_under(format!("{}-account", key_of(self)), kit::ring(trigger, self.theme()), move |app: &Snowkite| {
             let words = &t().teams.flow;
             let picked = draft(app, &id).and_then(|team| team.members.iter().find(|member| member.id == step)?.account.clone()).unwrap_or_default();
             let row = |name: String, value: String| {
@@ -727,7 +728,7 @@ impl Panel<'_> {
                     .min_w(0.0)
                     .a11y_hidden(),
             )
-            .on_press(move |app: &mut Atrium, _: &mut Tx| app.graph.board(&id).ui.more = Some(!unfolded));
+            .on_press(move |app: &mut Snowkite, _: &mut Tx| app.graph.board(&id).ui.more = Some(!unfolded));
         let mut all = col().w_full().gap(8.0).child(kit::ring(fold, self.theme()));
         if !unfolded {
             return all;
@@ -762,7 +763,7 @@ impl Panel<'_> {
             let help = format!("{} ({})", words.flow.duplicate, shortcut(cfg!(target_os = "macos"), "D"));
             let copy = icon_button(format!("{}-duplicate", key_of(self)), words.flow.duplicate, icons::duplicate()).small().tone(Tone::Secondary).help(help);
             actions.push(
-                copy.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+                copy.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                     duplicate(app, &own, &step, tx);
                 })
                 .build(self.theme()),
@@ -770,7 +771,7 @@ impl Panel<'_> {
             let gone = icon_button(format!("{}-remove", key_of(self)), words.flow.remove, icons::remove())
                 .small()
                 .tone(Tone::Danger)
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| remove(app, &gone, &going, tx));
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| remove(app, &gone, &going, tx));
             actions.push(gone.build(self.theme()));
         }
         let head = self.head(self.face(id, name, member.and_then(|member| member.agent.as_deref()), MarkSize::Md), name, about.as_deref(), actions);
@@ -818,7 +819,7 @@ impl Panel<'_> {
         let step = member.id.as_str();
         let (id, own) = (self.id(), member.id.clone());
         let gone = icon_button(format!("{}-remove", key_of(self)), words.wait_remove, icons::remove()).small().tone(Tone::Danger);
-        let gone = gone.on_press(move |app: &mut Atrium, tx: &mut Tx| remove_wait(app, &id, &own, tx)).build(self.theme());
+        let gone = gone.on_press(move |app: &mut Snowkite, tx: &mut Tx| remove_wait(app, &id, &own, tx)).build(self.theme());
         let head = self.head(self.wait_mark(kind), words.wait_title, Some(&(words.pause_before)(&member.name)), vec![gone]);
         let (id, own, now) = (self.id(), member.id.clone(), kind);
         let items = WAITS.map(|kind| (kind.to_owned(), words.wait_short.get(kind).unwrap_or(kind).to_owned(), None)).to_vec();
@@ -828,7 +829,7 @@ impl Panel<'_> {
         })];
         let set = |act: fn(&mut TeamWait, &str)| {
             let (id, own) = (self.id(), member.id.clone());
-            move |app: &mut Atrium, chosen: &str, tx: &mut Tx| {
+            move |app: &mut Snowkite, chosen: &str, tx: &mut Tx| {
                 edited(
                     app,
                     &id,
@@ -918,7 +919,7 @@ impl Panel<'_> {
 }
 
 /// The panel of what is open: a step to add, a wait, a step or the lead. None when nothing is.
-pub fn panel(app: &Atrium, board: &Board, agent: Option<Go>, layer: &mut Vec<El>, _: &mut Cx<Atrium>) -> Option<El> {
+pub fn panel(app: &Snowkite, board: &Board, agent: Option<Go>, layer: &mut Vec<El>, _: &mut Cx<Snowkite>) -> Option<El> {
     let team = &board.draft.as_ref()?.input;
     let panel = Panel { app, board, team, agent };
     if let Some(adding) = &board.ui.adding {
@@ -995,14 +996,14 @@ fn on_provider(member: &mut TeamMember, provider: Option<String>) {
     member.provider = provider;
 }
 
-fn lead(app: &mut Atrium, id: &str, act: impl FnOnce(&mut atrium_core::protocol::TeamLead), tx: &mut Tx) {
+fn lead(app: &mut Snowkite, id: &str, act: impl FnOnce(&mut snowkite_core::protocol::TeamLead), tx: &mut Tx) {
     let Some(mut team) = draft(app, id).cloned() else { return };
     act(&mut team.lead);
     change(app, id, team, None, tx);
 }
 
 /// The arrows of a number field.
-fn counted(app: &mut Atrium, id: &str, step: &str, what: Text, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn counted(app: &mut Snowkite, id: &str, step: &str, what: Text, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.mods != Mods::default() || !matches!(event.key, Key::Up | Key::Down) {
         return false;
     }
@@ -1015,7 +1016,7 @@ fn counted(app: &mut Atrium, id: &str, step: &str, what: Text, event: &KeyEvent,
 }
 
 /// A row that adds something.
-pub fn adds(panel: &Panel, key: &str, mark: El, name: &str, about: Option<&str>, after: Vec<El>, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+pub fn adds(panel: &Panel, key: &str, mark: El, name: &str, about: Option<&str>, after: Vec<El>, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let c = &panel.theme().colors;
     let words = col()
         .grow(1.0)

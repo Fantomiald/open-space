@@ -1,4 +1,4 @@
-//! atrium-dictation: what is dictated, heard on this computer with the model in the folder DICTATION_MODEL names, by
+//! snowkite-dictation: what is dictated, heard on this computer with the model in the folder DICTATION_MODEL names, by
 //! sherpa-onnx. The server starts it when the microphone is opened and ends it once nobody talks.
 
 use std::path::PathBuf;
@@ -25,10 +25,10 @@ fn recognizer(model: &std::path::Path) -> Option<OfflineRecognizer> {
 }
 
 fn main() -> ExitCode {
-    atrium_dictation::end_with_stdin();
+    snowkite_dictation::end_with_stdin();
     let model = PathBuf::from(std::env::var_os("DICTATION_MODEL").unwrap_or_default());
     let Some(recognizer) = recognizer(&model) else {
-        eprintln!("atrium-dictation: cannot load the model in {}", model.display());
+        eprintln!("snowkite-dictation: cannot load the model in {}", model.display());
         return ExitCode::FAILURE;
     };
     let hear = move |rate, samples: &[f32]| {
@@ -37,8 +37,8 @@ fn main() -> ExitCode {
         recognizer.decode(&stream);
         Some(stream.get_result()?.text.trim().to_owned())
     };
-    if let Err(error) = atrium_dictation::run(hear) {
-        eprintln!("atrium-dictation: {error}");
+    if let Err(error) = snowkite_dictation::run(hear) {
+        eprintln!("snowkite-dictation: {error}");
     }
     ExitCode::FAILURE
 }
