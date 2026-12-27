@@ -76,7 +76,14 @@ async fn leaves_the_worktree_of_an_open_session() {
         server.manager.clean_caches(later()).await;
         assert!(exists(copy.join("node_modules")));
         server.manager.forget(&info.id, None).await.expect("closed");
-        server.manager.clean_caches(later()).await;
+        // the git of its first checkpoint may still be at work there, which keeps the caches until the next pass
+        for _ in 0..100 {
+            server.manager.clean_caches(later()).await;
+            if !exists(copy.join("node_modules")) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
         assert!(!exists(copy.join("node_modules")));
         server.stop().await;
     })
