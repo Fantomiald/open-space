@@ -1,7 +1,7 @@
 # Every library the server needs is declared here and in shared/Cargo.toml, so that adding a module touches neither.
 [workspace]
 resolver = "3"
-members = ["shared"]
+members = ["dictation", "shared"]
 
 [workspace.package]
 version = "0.0.0"
