@@ -15,9 +15,9 @@ mod look;
 #[cfg(test)]
 mod tests;
 mod tiles;
+pub use tiles::last_there;
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rune::{Cx, El, TextEdit, Tx};
@@ -28,6 +28,7 @@ use snowkite_core::state::store::scope::is_device;
 use snowkite_core::state::{Change, desk, store, teams};
 
 use crate::kit::Copied;
+use crate::screens::settings::programs::version;
 use crate::{Place, Snowkite};
 
 /// How often the ages are written again, in milliseconds.
@@ -107,15 +108,6 @@ fn clock() -> f64 {
 
 fn locale() -> Locale {
     if snowkite_core::words::language() == "fr" { Locale::Fr } else { Locale::En }
-}
-
-/// The version of Snowkite: the one of the project it was built from.
-fn version() -> &'static str {
-    static VERSION: LazyLock<String> = LazyLock::new(|| {
-        let package: serde_json::Value = serde_json::from_str(include_str!("../../../../../../package.json")).unwrap_or_default();
-        package["version"].as_str().unwrap_or_default().to_owned()
-    });
-    &VERSION
 }
 
 /// False when it could not leave: the user was told why, and what was typed stays.

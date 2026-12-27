@@ -9,10 +9,9 @@ use snowkite_core::rules::js;
 use snowkite_core::words::t;
 
 use super::api::{self, ALIASES, PROVIDERS, Typed};
-use super::panel::cut;
 use super::{read, tell};
 use crate::icons::marks::agent_logo;
-use crate::kit::{Button, Dialog, Field, Tone};
+use crate::kit::{Button, Dialog, Field, Tone, cut};
 use crate::screens::accounts::agents;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};

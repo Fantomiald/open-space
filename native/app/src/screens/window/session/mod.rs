@@ -38,7 +38,7 @@ mod tabs;
 mod tools;
 
 pub use chips::chips;
-pub use head::{last_there, machine_words};
+pub use head::{last_there, machine_words, search_keys};
 pub use leave::leave;
 
 #[cfg(test)]

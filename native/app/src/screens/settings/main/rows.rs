@@ -623,7 +623,7 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         "hooksAddress" => hooks_address(&draw!("hooksAddress", rows.hooks_address.title)),
         "version" => {
             let draw = draw!("version", rows.version.title);
-            let row = draw.row(if is_limited(scope) { "" } else { rows.version.hint }).mark(icons::marks::snowkite(24.0)).badge(frame::version());
+            let row = draw.row(if is_limited(scope) { "" } else { rows.version.hint }).mark(icons::marks::snowkite(24.0)).badge(programs::version());
             draw.end(if is_device(scope) { row } else { row.control(notices::update_action(app, cx)) })
         }
         "claude" => programs::agents(app, cx),

@@ -351,7 +351,7 @@ fn account_badge(account: &AccountInfo, size: f32, c: &Colors) -> El {
     el().size(size, size).center().radius(size / 2.0).fill(c.tint_2).child(mark).a11y_hidden()
 }
 
-fn cli_badge(cli: &str, missing: bool, size: f32, c: &Colors) -> El {
+pub fn cli_badge(cli: &str, missing: bool, size: f32, c: &Colors) -> El {
     let look = match cli {
         _ if missing => Badge::Missing { edge: c.line, text: c.text_muted },
         "codex" => Badge::Here(c.codex),

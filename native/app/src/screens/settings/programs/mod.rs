@@ -300,7 +300,7 @@ fn update(program: &Program, run: &ClientMessage, theme: &Theme) -> El {
 }
 
 /// The version of Snowkite: the one of the project it was built from.
-fn version() -> &'static str {
+pub fn version() -> &'static str {
     static VERSION: LazyLock<String> = LazyLock::new(|| {
         let package: serde_json::Value = serde_json::from_str(include_str!("../../../../../../package.json")).unwrap_or_default();
         package["version"].as_str().unwrap_or_default().to_owned()

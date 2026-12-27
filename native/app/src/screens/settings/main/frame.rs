@@ -1,8 +1,6 @@
 //! The settings around their rows: the search and the menu on the side, the head of the section, what a search found and
 //! "On this page".
 
-use std::sync::LazyLock;
-
 use rune::{Cursor, Cx, El, Key, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::Locale;
@@ -155,15 +153,6 @@ fn is_wide(section: SettingsSection) -> bool {
     matches!(section, SettingsSection::Usage | SettingsSection::Keys | SettingsSection::Logs)
 }
 
-/// The version of Snowkite: the one of the project it was built from.
-pub fn version() -> &'static str {
-    static VERSION: LazyLock<String> = LazyLock::new(|| {
-        let package: serde_json::Value = serde_json::from_str(include_str!("../../../../../../package.json")).unwrap_or_default();
-        package["version"].as_str().unwrap_or_default().to_owned()
-    });
-    &VERSION
-}
-
 fn name_of(section: SettingsSection) -> &'static str {
     t().settings.prefs.sections.get(listed(section).key()).unwrap_or_default()
 }
@@ -276,7 +265,7 @@ fn side(page: &Page, searching: bool, width: f32) -> El {
         let version = digits(text(version.to_owned()).font(sizes::LABEL)).color(c.text_muted);
         row().gap(4.0).child(text(name.to_owned()).font(sizes::SMALL).color(c.text_faint)).child(version)
     };
-    let foot = row().w_full().px(if phone { 16.0 } else { 6.0 }).pt(10.0).child(versions(words.rows.version.title, version()));
+    let foot = row().w_full().px(if phone { 16.0 } else { 6.0 }).pt(10.0).child(versions(words.rows.version.title, programs::version()));
 
     if phone {
         let leave = icon_button("settings-close", words.close, icons::close()).on_press(close).build(theme);

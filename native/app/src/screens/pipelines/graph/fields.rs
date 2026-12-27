@@ -1,7 +1,6 @@
 //! What is typed in the panels: each text of a pipeline by its name, read from the draft and written back in it as the
 //! page does (the `onChange` of `TeamFlow.tsx` and `ScriptFields.tsx`).
 
-use rune::TextEdit;
 use snowkite_core::protocol::{LateAction, TeamInput, TeamLimit, TeamMember, TeamWait, TriggerRestrict};
 use snowkite_core::rules::js;
 use snowkite_core::rules::scripts::{DEFAULT_SCRIPT_MINUTES, MAX_SCRIPT_COMMAND, MAX_SCRIPT_MINUTES};
@@ -59,7 +58,7 @@ impl Text {
     }
 
     /// Typed as it is, what is saved of it being tidied: one item a line, or a number for a moment out of bounds.
-    fn loose(self) -> bool {
+    pub fn loose(self) -> bool {
         matches!(self, Self::Rules | Self::Plugins | Self::Servers | Self::Skills | Self::ScriptKeys | Self::Limit | Self::ScriptMinutes | Self::Search)
     }
 
@@ -195,43 +194,10 @@ pub fn label_of(wait: &TeamWait) -> Option<&str> {
     }
 }
 
-/// A field from one frame to the next: what is typed, and the value of the draft it was last made to say.
-#[derive(Clone, Default)]
-pub struct Typing {
-    pub edit: TextEdit,
-    said: Option<String>,
-}
-
-impl Typing {
-    /// Says the draft's value when it is not the one it said last: undone, or changed elsewhere.
-    pub fn follow(&mut self, value: &str) {
-        if self.said.as_deref() != Some(value) {
-            self.said = Some(value.to_owned());
-            if self.edit.text != value {
-                self.edit.replace_text(value);
-            }
-        }
-    }
-
-    /// What was typed made this value of it.
-    pub fn typed(&mut self, what: Text, value: &str) {
-        if what.loose() {
-            self.said = Some(value.to_owned());
-        } else {
-            self.said = None;
-            self.follow(value);
-        }
-    }
-
-    /// The field was left: a number says what is kept of it.
-    pub fn left(&mut self) {
-        self.said = None;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kit::Typing;
     use serde_json::json;
 
     fn team() -> TeamInput {
@@ -277,12 +243,12 @@ mod tests {
         // asked for again between the key and what it changes
         field.follow("a\nb");
         assert_eq!(field.edit.text, "a\nb\n");
-        field.typed(Text::Rules, "a\nb");
+        field.typed(Text::Rules.loose(), "a\nb");
         assert_eq!(field.edit.text, "a\nb\n", "the empty line just begun stays");
         field.follow("a");
         assert_eq!(field.edit.text, "a", "undone");
         field.edit.replace_text("/x");
-        field.typed(Text::Command, "x");
+        field.typed(Text::Command.loose(), "x");
         assert_eq!(field.edit.text, "x");
     }
 }

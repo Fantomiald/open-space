@@ -27,7 +27,7 @@ mod list;
 mod outside;
 mod runs;
 
-pub use list::trigger_tile;
+pub use list::{author, trigger_tile};
 #[cfg(test)]
 mod tests;
 
@@ -287,7 +287,7 @@ fn remove(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     send(app, &ClientMessage::DeleteTrigger { id: id.to_owned() }, tx);
 }
 
-fn restore(app: &mut Snowkite, id: &str, at: u64, tx: &mut Tx) {
+pub fn restore(app: &mut Snowkite, id: &str, at: u64, tx: &mut Tx) {
     let message = ClientMessage::RestoreTrigger { id: id.to_owned(), at };
     let (sent, effects) = app.state.edit(|state, effects| state.teams.tell(&state.store, message, effects));
     app.apply(effects, tx);

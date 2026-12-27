@@ -5,10 +5,8 @@ use std::rc::Rc;
 
 use rune::{Color, Cursor, Cx, El, HasPopup, Key, KeyEvent, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
-use snowkite_core::help::platform;
 use snowkite_core::protocol::{ClientMessage, MemberStep, PullRequestLink, Session, SessionState, TeamRun};
 use snowkite_core::rules::js;
-use snowkite_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
 use snowkite_core::state::layout::out::OutTarget;
 use snowkite_core::state::teams::runs::{RunReason, RunState, failed_member, run_progress, run_sessions, run_state, script_runs};
 use snowkite_core::words::t;
@@ -499,7 +497,7 @@ fn menu(app: &Snowkite, of: &MenuOf) -> MenuItems {
     }
     let searching = app.room.views.get(&of.run).is_some_and(|view| view.find.is_some());
     let (id, from) = own();
-    let search = Item::new(if searching { words.search_close } else { words.search }).key("search").icon(icons::search()).shortcut(search_keys(app));
+    let search = Item::new(if searching { words.search_close } else { words.search }).key("search").icon(icons::search()).shortcut(session_window::search_keys(app));
     menu = menu.item(search.on_select(move |app: &mut Snowkite, tx| if searching { super::close_find(app, &id, tx) } else { super::find(app, &id, &from, tx) }));
     if !ended && allowed(app, "teamSecrets") {
         let (id, _) = own();
@@ -527,15 +525,6 @@ fn menu(app: &Snowkite, of: &MenuOf) -> MenuItems {
     menu.item(
         Item::new(words.switch_off).key("off").icon(icons::power()).danger(true).apart(false).on_select(move |app: &mut Snowkite, tx| super::ask(app, &id, Asked::SwitchOff, tx)),
     )
-}
-
-/// The keys of the search, as the user set them.
-fn search_keys(app: &Snowkite) -> String {
-    let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
-    let mac = cfg!(target_os = "macos");
-    let names = KeyNames { r#mod: platform::modifier(mac).into(), alt: platform::option(mac).into(), shift: platform::shift(mac).into(), mac };
-    let keys = resolve_shortcuts(&own).get("threadSearch").map(|combo| combo_keys(combo, &names)).unwrap_or_default();
-    keys.join(if mac { "" } else { "+" })
 }
 
 /// Asks before a run is switched off for good.

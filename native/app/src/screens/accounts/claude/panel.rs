@@ -12,7 +12,7 @@ use snowkite_core::words::t;
 
 use super::menu::{self, Kind};
 use super::{AccountField, account_field, keep, read, sign_in_button, tell, usage};
-use crate::kit::{Button, Field, icon_button, switch};
+use crate::kit::{Button, Field, cut, icon_button, switch};
 use crate::screens::accounts::roster::{self, Entry};
 use crate::screens::settings::main::look;
 use crate::theme::{Theme, sizes};
@@ -141,13 +141,6 @@ fn rename_field(app: &Snowkite, id: &str) -> El {
         gives_up
     });
     col().w_full().max_w(224.0).child(field.build(&app.look.theme))
-}
-
-/// A field that takes `most` characters, as the page counts them.
-pub fn cut(edit: &mut rune::TextEdit, most: usize) {
-    if edit.preedit().is_none() && js::len(&edit.text) > most {
-        edit.replace_text(js::head(&edit.text, most));
-    }
 }
 
 /// Keeps the name typed; an empty one only for the account of this computer, which then has its own words. What cannot

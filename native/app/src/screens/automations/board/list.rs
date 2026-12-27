@@ -601,7 +601,7 @@ fn squares(board: &Board, trigger: &str) -> El {
     row().w(46.0).gap(3.0).items_center().children(five.map(square))
 }
 
-fn author(by: &TriggerAuthor) -> String {
+pub fn author(by: &TriggerAuthor) -> String {
     let words = &t().automata.triggers.authors;
     match by {
         TriggerAuthor::Session { name } => (words.session)(name),

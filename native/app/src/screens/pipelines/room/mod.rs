@@ -6,11 +6,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::time::LocalTime;
 use rune::{Cursor, Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::headless;
 use serde_json::{Value, json};
-use snowkite_core::protocol::{ClientMessage, Session, TeamRun, TimeFormat};
+use snowkite_core::protocol::{ClientMessage, Session, TeamRun};
 use snowkite_core::rules::js;
 use snowkite_core::state::desk::PanelView;
 use snowkite_core::state::list::labels::locale;
@@ -167,17 +166,6 @@ fn is_of(session: &Session, run: &str) -> bool {
 fn name_of(run: &TeamRun) -> String {
     let told = || run.lead_session_id.as_ref().map(|_| t().teams.list.lead.to_owned()).unwrap_or_default();
     if run.team_name.is_empty() { told() } else { run.team_name.clone() }
-}
-
-/// "14:05" or "02:05 PM", on the user's clock and as they want it written.
-fn clock(app: &Snowkite, at: f64) -> String {
-    let time = LocalTime::at(at as i64);
-    let format = app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref());
-    let english = locale() == snowkite_core::help::format::Locale::En;
-    if format == Some(&TimeFormat::H12) || format != Some(&TimeFormat::H24) && english {
-        return format!("{:02}:{:02} {}", (time.hour + 11) % 12 + 1, time.minute, if time.hour < 12 { "AM" } else { "PM" });
-    }
-    format!("{:02}:{:02}", time.hour, time.minute)
 }
 
 /// Opens what a step has: the thread of its session in the place of the room, or what its script wrote.

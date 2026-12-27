@@ -24,7 +24,7 @@ use snowkite_core::state::teams::triggers::schedule_of;
 use snowkite_core::state::{Change, Effects, store, teams::triggers::Schedule};
 use snowkite_core::words::t;
 
-use crate::kit::{Copied, Typed};
+use crate::kit::{Copied, Typed, Typing};
 use crate::screens::automations::board::{self, Editing};
 use crate::screens::shared::marks::can;
 use crate::{MAIN, Place, Snowkite};
@@ -32,7 +32,7 @@ use crate::{MAIN, Place, Snowkite};
 pub use keys::broken_links;
 
 use draft::{Draft, NEW};
-use fields::{Text, Typing};
+use fields::Text;
 use view::Section;
 
 /// How often the ages and the next starts are worked out again, in milliseconds.
@@ -128,7 +128,7 @@ fn typed(app: &mut Snowkite, what: Text, tx: &mut Tx) {
     edited(app, |input| what.write(input, &words), tx);
     let Some(value) = app.editor.draft().map(|draft| what.read(&draft.input)) else { return };
     if let Some(typing) = kept(app).texts.get_mut(&what) {
-        typing.typed(what, &value);
+        typing.typed(what.loose(), &value);
     }
 }
 

@@ -320,7 +320,7 @@ fn search(app: &Snowkite, id: &str) -> Item {
 }
 
 /// The keys of the search, as the user set them.
-fn search_keys(app: &Snowkite) -> String {
+pub fn search_keys(app: &Snowkite) -> String {
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
     let mac = cfg!(target_os = "macos");
     let names = KeyNames { r#mod: platform::modifier(mac).into(), alt: platform::option(mac).into(), shift: platform::shift(mac).into(), mac };

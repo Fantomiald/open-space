@@ -18,7 +18,7 @@ use super::usage::{self, UsageRow};
 use super::{AccountField, dialog, keep, panel, read, relay, tell};
 use crate::kit::over::over;
 use crate::screens::accounts::roster;
-use crate::screens::menus::Action;
+use crate::screens::menus::{Action, cli_badge};
 use crate::screens::shared::marks::{live_quota, quota_ring};
 use crate::theme::{Theme, sizes};
 use crate::{MAIN, Snowkite, icons};
@@ -550,7 +550,7 @@ pub fn header_button(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let mark = if let Some(cli) = super::agent_in_use(app) {
         said.push((words.button)(&agent_name(&cli, read::preferences(app))));
         let limits = app.state.store.home(None).worker_details.get(&cli).map_or_else(Vec::new, |details| live_limits(&details.limits, now));
-        usage::ringed(read::cli_badge(&cli, false, 22.0, theme), shortest_limit(&limits).map(|limit| limit.percent / 100.0), theme)
+        usage::ringed(cli_badge(&cli, false, 22.0, &theme.colors), shortest_limit(&limits).map(|limit| limit.percent / 100.0), theme)
     } else {
         let account = read::find(app, read::default_account(app)).or(app.state.accounts.accounts().first());
         account.map_or_else(el, |account| {
