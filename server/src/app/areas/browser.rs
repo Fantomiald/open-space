@@ -2,7 +2,7 @@
 //! pages and the server's addresses.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use futures_util::FutureExt;
@@ -17,7 +17,8 @@ use crate::agents::session::added::find_program;
 use crate::app::hub::{Hub, Page};
 use crate::base::json::Json;
 use crate::browser::session::{
-    Browsers, Options, accounts_browser_of, browser_mcp_config, find_chrome, open_user_chrome, playwright_program, run_quietly, tester_agents, tester_lane, user_mcp_servers,
+    Browsers, Npx, Options, accounts_browser_of, browser_mcp_config, find_chrome, has_own_playwright, open_user_chrome, playwright_program, run_quietly, tester_agents,
+    tester_lane, user_mcp_servers,
 };
 use crate::browser::shared::SharedBrowser;
 use crate::i18n::st;
@@ -84,15 +85,45 @@ impl Browser {
         let endpoint = format!("{base}/cdp/{}", own_key(&self.hub, session_id).expose());
         let shared = (accounts == Some(AccountsBrowser::Shared)).then(|| format!("{base}/shared/{}", shared_key(&self.hub, session_id).expose()));
         let servers = (self.user_servers)();
-        if let Some(program) = playwright_program(&servers).filter(|program| find_program(program, &self.hub.env).is_none()) {
-            self.hub.log(&format!("no browser for the session: {program} was not found (npx comes with Node.js)"), None);
-            return BrowserLaunch { chrome, ..BrowserLaunch::default() };
-        }
+        let npx = match self.playwright(&servers) {
+            Ok(npx) => npx,
+            Err(program) => {
+                self.hub.log(&format!("no browser for the session: {program} was not found (npx comes with Node.js)"), None);
+                return BrowserLaunch { chrome, ..BrowserLaunch::default() };
+            }
+        };
         BrowserLaunch {
-            mcp_config: Some(browser_mcp_config(&endpoint, &servers, shared.as_deref(), Some(&filter))),
-            agents: Some(tester_agents(&endpoint, &servers, &st().prompt.tester, shared.as_deref(), chrome, Some(&filter))),
+            mcp_config: Some(browser_mcp_config(&endpoint, &servers, shared.as_deref(), Some(&filter), npx.as_ref())),
+            agents: Some(tester_agents(&endpoint, &servers, &st().prompt.tester, shared.as_deref(), chrome, Some(&filter), npx.as_ref())),
             chrome,
         }
+    }
+
+    /// What the Playwright server starts with: the `npx` beside the Node found when the PATH gives another or none (None:
+    /// the config as it is). Err: the program that is not there.
+    fn playwright(&self, servers: &Json) -> Result<Option<Npx>, String> {
+        let node = self.hub.app().and_then(|app| app.accounts.node_found());
+        let Some(node) = node.filter(|_| !has_own_playwright(servers)) else {
+            // the user's own, or Node not looked for yet
+            let missing = playwright_program(servers).filter(|program| find_program(program, &self.hub.env).is_none());
+            return missing.map_or(Ok(None), Err);
+        };
+        let name = if cfg!(windows) { "npx.cmd" } else { "npx" };
+        let npx = node.map(|node| node.with_file_name(name)).filter(|npx| npx.is_file()).ok_or("npx")?;
+        let search = self.hub.env.get("PATH").or_else(|| self.hub.env.get("Path")).map(String::as_str).unwrap_or_default();
+        if std::env::split_paths(search).map(|folder| folder.join(name)).find(|file| file.is_file()).as_ref() == Some(&npx) {
+            return Ok(None);
+        }
+        let folders = npx.parent().map(PathBuf::from).into_iter().chain(std::env::split_paths(search));
+        // a folder whose name holds the separator of PATH cannot be in it
+        let path = std::env::join_paths(folders).map_err(|_| "npx")?;
+        Ok(Some(Npx { file: npx.to_string_lossy().into_owned(), path: path.to_string_lossy().into_owned() }))
+    }
+
+    /// Whether this computer has a Chrome but its Playwright server cannot start for want of Node.
+    pub fn lacks_node(&self) -> bool {
+        let of_node = |program: &str| Path::new(program).file_stem().is_some_and(|stem| stem == "npx" || stem == "node");
+        self.browsers.available() && self.playwright(&(self.user_servers)()).is_err_and(|program| of_node(&program))
     }
 
     /// Opens the user's own Chrome.
@@ -240,8 +271,10 @@ impl sides::SharedBrowser for SharedWeb {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::rc::Rc;
+
+    use tokio::task::LocalSet;
 
     use serde_json::{Value, json};
     use shared::types::AccountsBrowser;
@@ -265,6 +298,85 @@ mod tests {
     fn with_a_playwright_at_hand(app: &App) {
         let own = json!({ "mcpServers": { "playwright": { "command": "/bin/sh", "args": ["@playwright/mcp"] } } });
         std::fs::write(PathBuf::from(&app.hub.home).join(".claude.json"), own.to_string()).unwrap();
+    }
+
+    /// A program of the test: a script that can be run.
+    fn program(file: &Path, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, script).unwrap();
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// `node` of that version in the made-up home's nvm, with `npx` beside it or not: its folder.
+    fn nvm(home: &Path, version: &str, npx: bool) -> PathBuf {
+        let folder = home.join(".nvm/versions/node").join(format!("v{version}")).join("bin");
+        program(&folder.join("node"), &format!("#!/bin/sh\necho v{version}\n"));
+        if npx {
+            program(&folder.join("npx"), "#!/bin/sh\n");
+        }
+        folder
+    }
+
+    /// An app whose PATH is `path` and whose home is `home`, its Node looked for.
+    async fn looked(home: &Path, path: &str) -> Rc<App> {
+        let env = [("OFFICE_DIR", home.to_string_lossy().into_owned()), ("PATH", path.to_owned()), ("OFFICE_CHROME", "/usr/bin/false".to_owned())];
+        let app = crate::app::tests::app_from(home, env.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(), None, Vec::new());
+        app.accounts.look_for_node().await;
+        app
+    }
+
+    /// The default Playwright server a session and its first tester are given.
+    fn given(app: &Rc<App>) -> Option<(Value, Value)> {
+        let launch = with_chrome(app, Some("/usr/bin/false")).launch("kept", true, AccountsBrowser::Shared);
+        let config: Value = serde_json::from_str(&launch.mcp_config?).unwrap();
+        let agents: Value = serde_json::from_str(&launch.agents?).unwrap();
+        Some((config["mcpServers"]["playwright"].clone(), agents["browser-tester-1"]["mcpServers"][0]["tester-browser-1"].clone()))
+    }
+
+    #[tokio::test]
+    async fn a_node_off_the_path_gives_the_npx_beside_it_and_its_folder_first_in_path() {
+        LocalSet::new()
+            .run_until(async {
+                let home = tempfile::tempdir().unwrap();
+                let folder = nvm(home.path(), "22.1.0", true);
+                let app = looked(home.path(), "/nowhere").await;
+                let (own, tester) = given(&app).expect("a Playwright server");
+                for server in [own, tester] {
+                    assert_eq!(server["args"][1], folder.join("npx").to_string_lossy().as_ref(), "{server}");
+                    assert_eq!(server["env"]["PATH"], format!("{}:/nowhere", folder.display()), "{server}");
+                }
+                assert!(!app.browser.lacks_node());
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn the_npx_the_path_gives_first_leaves_the_config_as_it_was() {
+        LocalSet::new()
+            .run_until(async {
+                let home = tempfile::tempdir().unwrap();
+                let folder = nvm(home.path(), "22.1.0", true);
+                let app = looked(home.path(), &folder.to_string_lossy()).await;
+                let (server, _) = given(&app).expect("a Playwright server");
+                assert_eq!((&server["args"][1], &server["env"]), (&json!("npx"), &Value::Null), "{server}");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn an_old_node_or_one_without_npx_gives_no_browser_and_says_it() {
+        LocalSet::new()
+            .run_until(async {
+                for (version, npx) in [("16.20.0", true), ("22.1.0", false)] {
+                    let home = tempfile::tempdir().unwrap();
+                    let folder = nvm(home.path(), version, npx);
+                    let app = looked(home.path(), &folder.to_string_lossy()).await;
+                    assert_eq!(given(&app), None, "{version}");
+                    assert!(app.browser.lacks_node(), "{version}");
+                }
+            })
+            .await;
     }
 
     #[tokio::test]

@@ -62,15 +62,31 @@ pub fn playwright_program(user_servers: &Json) -> Option<String> {
     (!relative && !own_path).then(|| command.to_owned())
 }
 
+/// Whether the user has a Playwright server of their own in ~/.claude.json.
+pub fn has_own_playwright(user_servers: &Json) -> bool {
+    own_playwright(user_servers).is_some()
+}
+
+/// The `npx` to start the default server with when it is not the one the PATH gives first, and the PATH it needs to find
+/// its `node` there.
+pub struct Npx {
+    pub file: String,
+    pub path: String,
+}
+
 /// The user's own Playwright server (from ~/.claude.json), else `npx @playwright/mcp`, pointed at `endpoint`, and run
 /// through `filter` (the path of this program, as `playwright-filter`), which hides the session's keys in what it answers.
-fn playwright_server(endpoint: &str, user_servers: &Json, filter: Option<&str>) -> (String, Value) {
+fn playwright_server(endpoint: &str, user_servers: &Json, filter: Option<&str>, npx: Option<&Npx>) -> (String, Value) {
     let found = own_playwright(user_servers);
+    let program = npx.map_or("npx", |npx| npx.file.as_str());
     let mut server = match found {
         Some((_, server)) => as_json(server).clone(),
-        None if cfg!(windows) => as_json(&json!({ "type": "stdio", "command": "cmd.exe", "args": ["/d", "/c", "npx", "-y", "@playwright/mcp@latest"] })).clone(),
-        None => as_json(&json!({ "type": "stdio", "command": "npx", "args": ["-y", "@playwright/mcp@latest"] })).clone(),
+        None if cfg!(windows) => as_json(&json!({ "type": "stdio", "command": "cmd.exe", "args": ["/d", "/c", program, "-y", "@playwright/mcp@latest"] })).clone(),
+        None => as_json(&json!({ "type": "stdio", "command": program, "args": ["-y", "@playwright/mcp@latest"] })).clone(),
     };
+    if let (None, Some(npx)) = (found, npx) {
+        server.insert("env".to_owned(), json!({ "PATH": npx.path }));
+    }
     let mut args: Vec<Value> = Vec::new();
     let mut given = server.get("args").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
     while let Some(arg) = given.next() {
@@ -97,12 +113,12 @@ fn playwright_server(endpoint: &str, user_servers: &Json, filter: Option<&str>) 
 
 /// The --mcp-config of a session: its Playwright server (same name as the user's, so it takes its place) on its browser,
 /// and with `shared_endpoint` a second one on the shared browser.
-pub fn browser_mcp_config(endpoint: &str, user_servers: &Json, shared_endpoint: Option<&str>, filter: Option<&str>) -> String {
+pub fn browser_mcp_config(endpoint: &str, user_servers: &Json, shared_endpoint: Option<&str>, filter: Option<&str>, npx: Option<&Npx>) -> String {
     let mut servers = Json::new();
-    let (name, server) = playwright_server(endpoint, user_servers, filter);
+    let (name, server) = playwright_server(endpoint, user_servers, filter, npx);
     servers.insert(name, server);
     if let Some(shared) = shared_endpoint {
-        servers.insert(SHARED_SERVER.to_owned(), playwright_server(shared, user_servers, filter).1);
+        servers.insert(SHARED_SERVER.to_owned(), playwright_server(shared, user_servers, filter, npx).1);
     }
     json::stringify(&json!({ "mcpServers": servers }))
 }
@@ -111,10 +127,10 @@ pub fn browser_mcp_config(endpoint: &str, user_servers: &Json, shared_endpoint: 
 /// (`<endpoint>/lane/<n>`), so that several test flows at once, each shown in Atrium. One agent per lane: Claude Code runs
 /// a single server for every run of a same agent, which would have them share a tab. The server has a name of its own, and
 /// the session's Playwright tools are kept from it, like the user's own Chrome when the session has it (`chrome`).
-pub fn tester_agents(endpoint: &str, user_servers: &Json, words: &PromptTester, shared_endpoint: Option<&str>, chrome: bool, filter: Option<&str>) -> String {
+pub fn tester_agents(endpoint: &str, user_servers: &Json, words: &PromptTester, shared_endpoint: Option<&str>, chrome: bool, filter: Option<&str>, npx: Option<&Npx>) -> String {
     let agents: Json = (1..=TESTERS)
         .map(|lane| {
-            let (name, server) = playwright_server(&format!("{endpoint}/lane/{lane}"), user_servers, filter);
+            let (name, server) = playwright_server(&format!("{endpoint}/lane/{lane}"), user_servers, filter, npx);
             let own = format!("tester-browser-{lane}");
             let Some(shared_endpoint) = shared_endpoint else {
                 let mut kept = vec![format!("mcp__{name}")];
@@ -125,7 +141,7 @@ pub fn tester_agents(endpoint: &str, user_servers: &Json, words: &PromptTester, 
             // its tabs of the shared browser are its own too, apart from the session's
             let shared = format!("tester-shared-{lane}");
             let prompt = format!("{}{}", words.prompt, words.shared).replace("tester-browser", &own).replace(SHARED_SERVER, &shared);
-            let shared_server = playwright_server(&format!("{shared_endpoint}/lane/{lane}"), user_servers, filter).1;
+            let shared_server = playwright_server(&format!("{shared_endpoint}/lane/{lane}"), user_servers, filter, npx).1;
             let kept = [format!("mcp__{name}"), format!("mcp__{SHARED_SERVER}")];
             (tester_agent(lane), json!({ "description": words.description, "prompt": prompt, "mcpServers": [{ own: server }, { shared: shared_server }], "disallowedTools": kept }))
         })

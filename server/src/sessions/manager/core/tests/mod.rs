@@ -42,6 +42,8 @@ pub(super) struct Deps {
     pub rested: RefCell<Vec<String>>,
     /// other agents may run, and these are ready
     pub agents: RefCell<Option<Vec<String>>>,
+    /// the agents that cannot run for want of Node
+    pub no_node: RefCell<Vec<String>>,
     /// how often the key store was asked for
     pub keys_asked: Cell<u32>,
     /// the tools of the Tools page a session has: their names, and the runners asked about
@@ -109,6 +111,9 @@ impl ManagerDeps for Deps {
     }
     fn spawn_acp_process(&self) -> Option<AcpFactory> {
         self.agents.borrow().is_some().then(|| Rc::new(|_, _| Err("no agent is started by these tests".to_owned())) as AcpFactory)
+    }
+    fn lacks_node(&self, provider: &str) -> bool {
+        self.no_node.borrow().iter().any(|each| each == provider)
     }
     fn agents_ready(&self) -> Vec<String> {
         self.agents.borrow().clone().unwrap_or_default()
@@ -185,6 +190,7 @@ impl World {
             pipelines: RefCell::default(),
             rested: RefCell::default(),
             agents: RefCell::default(),
+            no_node: RefCell::default(),
             keys_asked: Cell::new(0),
             tools: RefCell::default(),
             runners: RefCell::default(),

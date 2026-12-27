@@ -33,7 +33,7 @@ export type MachineKnown = MachineInfo & { sessions: SessionInfo[] };
 export interface MachineLinking { code?: string; error?: string }
 
 /** What a machine says of itself at each connection, and what it lets this computer do there (`device.scope`). */
-export type MachineHello = Pick<Extract<ServerMessage, { t: 'hello' }>, 'models' | 'commands' | 'folderCommands' | 'roots' | 'quota' | 'claude' | 'preferences' | 'workerStatus' | 'workerDetails' | 'browserAvailable' | 'browsers'> & { device: { scope: DeviceScope } };
+export type MachineHello = Pick<Extract<ServerMessage, { t: 'hello' }>, 'models' | 'commands' | 'folderCommands' | 'roots' | 'quota' | 'claude' | 'preferences' | 'workerStatus' | 'workerDetails' | 'needsNode' | 'browserAvailable' | 'browsers'> & { device: { scope: DeviceScope } };
 /** A machine's sessions, told anew at each connection to it. */
 export interface MachineSnapshot { t: 'machine'; id: string; sessions: SessionInfo[]; hello: MachineHello }
 

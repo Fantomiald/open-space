@@ -47,6 +47,10 @@ const SERVER_ENV: [&str; 3] = ["PATH", "HOME", "OPEN_SPACE_SECRETS"];
 pub trait AcpDeps {
     /// How this agent is started on this computer; None when it is not installed.
     fn launch(&self, provider: &str) -> Option<AgentLaunch>;
+    /// an agent that is here but cannot run for want of Node
+    fn lacks_node(&self, _provider: &str) -> bool {
+        false
+    }
     fn client(&self) -> ClientInfo;
     /// Atrium's key files: a session on an agent is kept from these alone, whatever else its launch names.
     fn key_files(&self) -> Option<Vec<String>> {
@@ -161,7 +165,8 @@ pub fn start(deps: Rc<dyn AcpDeps>, mut launch: AgentSessionLaunch, handlers: Pr
         return Err((st().sessions.agent_untrusted)(&agent_label(&provider)));
     }
     let Some(agent_launch) = deps.launch(&provider) else {
-        return Err((st().sessions.provider_missing)(&agent_label(&provider)));
+        let words = if deps.lacks_node(&provider) { st().sessions.provider_needs_node } else { st().sessions.provider_missing };
+        return Err(words(&agent_label(&provider)));
     };
     let spec = spec_of(&provider);
     let mode_env = spec.mode_env(&launch.session.permission_mode);

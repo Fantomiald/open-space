@@ -862,7 +862,7 @@ const hello: Full<Said<'hello'>> = {
   t: 'hello', machine: machineId, claude, roots: ['/home/sam/work'], sessions: [fullSession, bareSession, ...mergeSessions] as Full<SessionInfo>[], commands: [slash],
   folderCommands: { [cwd]: [slash] }, models: [model], quota, build: 'build-1', absence: { from: at, to: at }, activeAt: at, capabilities: ['made-up'], crew, preferences: fullPreferences,
   onboarded: true, rootsLocked: false, claudeDefaults, appUpdate: { state: 'ready', version: '2.8.0' }, workerStatus: { codex: 'ready', gemini: 'signedOut' }, workerDetails,
-  catalogFound: ['acme'], limitQuestions: [limitQuestion], browsers: { [sessionId]: browserState }, browserAvailable: true,
+  catalogFound: ['acme'], needsNode: ['codex', 'browser'], limitQuestions: [limitQuestion], browsers: { [sessionId]: browserState }, browserAvailable: true,
   machines: [{ ...machine, sessions: [fullSession] }], mods: [mod], editors: [{ id: 'vscode', name: 'VS Code' }], computers: { [sessionId]: computer }, computerSupport: 'yes',
   version: '2.7.1', boot: 'boot-1', device: { id: deviceId, name: 'Phone', scope: deviceScope, push: { key: 'made-up', on: true } },
 };
@@ -900,7 +900,7 @@ const server = {
     {
       t: 'machine', machine: machineId, id: machineId, sessions: [fullSession],
       hello: {
-        models: [model], commands: [slash], folderCommands: { [cwd]: [slash] }, roots: ['/home/sam/work'], quota, claude, preferences: fullPreferences, workerStatus: { codex: 'ready' },
+        models: [model], commands: [slash], folderCommands: { [cwd]: [slash] }, roots: ['/home/sam/work'], quota, claude, preferences: fullPreferences, workerStatus: { codex: 'ready' }, needsNode: ['browser'],
         workerDetails, browserAvailable: true, browsers: { [sessionId]: browserState }, device: { scope: deviceScope },
       },
     },
@@ -910,7 +910,7 @@ const server = {
     },
   ],
   hello: [hello, bareHello, leanHello],
-  workerStatus: [{ t: 'workerStatus', machine: machineId, workers: { codex: 'ready' }, details: workerDetails, catalogFound: ['acme'] }, { t: 'workerStatus', workers: {} }],
+  workerStatus: [{ t: 'workerStatus', machine: machineId, workers: { codex: 'ready' }, details: workerDetails, catalogFound: ['acme'], needsNode: ['codex'] }, { t: 'workerStatus', workers: {} }],
   limitQuestions: [
     { t: 'limitQuestions', machine: machineId, questions: [limitQuestion] },
     { t: 'limitQuestions', questions: [{ id: 'limit-2', account: '', direction: 'back', resetsAt: null, sessions: [] }] },

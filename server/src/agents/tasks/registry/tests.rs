@@ -126,6 +126,7 @@ struct Deps {
     no_relay: bool,
     saved: RefCell<Vec<ImageUpload>>,
     finished: RefCell<Vec<String>>,
+    no_node: bool,
     ids: Cell<u32>,
 }
 
@@ -136,6 +137,9 @@ impl WorkersDeps for Deps {
     fn drivers(&self) -> Vec<Rc<dyn WorkerDriver>> {
         let driver = |&cli: &&str| Rc::new(FakeDriver { cli: cli.to_owned(), runs: self.runs.clone(), broken: self.broken }) as Rc<dyn WorkerDriver>;
         self.clis.iter().map(driver).collect()
+    }
+    fn lacks_node(&self, _cli: &str) -> bool {
+        self.no_node
     }
     fn model(&self, _cli: &str) -> String {
         assert!(!self.model_fails, "settings unreadable");
@@ -272,6 +276,8 @@ async fn refuses_what_a_session_may_not_delegate() {
     run(async {
         let untrusted = setup_with(Deps { host: Rc::new(FakeHost { untrusted: true, ..FakeHost::default() }), ..Deps::default() });
         assert!(untrusted.workers.delegate("s1", review("codex")).is_err());
+        let nodeless = setup_with(Deps { clis: vec!["gemini"], no_node: true, ..Deps::default() });
+        assert_eq!(nodeless.workers.delegate("s1", review("codex")).err(), Some((st().sessions.provider_needs_node)("Codex")));
         let missing = setup_with(Deps { clis: vec!["codex"], ..Deps::default() });
         assert!(missing.workers.delegate("s1", review("gemini")).is_err());
         assert!(setup().workers.delegate("nope", review("codex")).is_err());

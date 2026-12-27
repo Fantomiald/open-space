@@ -464,6 +464,10 @@ async fn a_run_on_an_agent_not_installed_is_refused() {
         let refused = server.manager.create(asked(json!({ "cwd": world.a(), "text": "go" })), started).await.expect_err("not there");
         assert_eq!(said(refused), (st().sessions.provider_missing)("Codex"));
         assert_eq!((server.manager.list().len(), server.processes()), (0, 0));
+        server.deps.no_node.borrow_mut().push("codex".to_owned());
+        let started = Started { provider: Some("codex".to_owned()), ..Started::default() };
+        let refused = server.manager.create(asked(json!({ "cwd": world.a(), "text": "go" })), started).await.expect_err("no Node");
+        assert_eq!(said(refused), (st().sessions.provider_needs_node)("Codex"));
         server.manager.shutdown().await;
     })
     .await;

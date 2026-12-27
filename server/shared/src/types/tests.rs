@@ -296,7 +296,7 @@ const NOT_WORDS: &[&[&str]] = &[
     // ImageAgentChoice: a built-in agent beside these
     &["auto", "off"],
     // the fields MachineHello picks from hello
-    &["models", "commands", "folderCommands", "roots", "quota", "claude", "preferences", "workerStatus", "workerDetails", "browserAvailable", "browsers"],
+    &["models", "commands", "folderCommands", "roots", "quota", "claude", "preferences", "workerStatus", "workerDetails", "needsNode", "browserAvailable", "browsers"],
     // a preset of api-accounts.ts, not exported
     &["apiKey", "token", "bedrock"],
 ];

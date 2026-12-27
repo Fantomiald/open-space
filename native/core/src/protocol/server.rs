@@ -56,6 +56,8 @@ pub enum Message {
         #[serde(default, deserialize_with = "or_default")]
         catalog_found: Option<Vec<String>>,
         #[serde(default, deserialize_with = "or_default")]
+        needs_node: Option<Vec<String>>,
+        #[serde(default, deserialize_with = "or_default")]
         limit_questions: Option<Vec<LimitQuestion>>,
         #[serde(default, deserialize_with = "or_default")]
         browsers: BTreeMap<String, BrowserState>,
@@ -113,6 +115,7 @@ pub enum Message {
         workers: BTreeMap<String, WorkerSignIn>,
         details: Option<BTreeMap<String, WorkerDetails>>,
         catalog_found: Option<Vec<String>>,
+        needs_node: Option<Vec<String>>,
         machine: Option<String>,
     },
     LimitQuestions {
