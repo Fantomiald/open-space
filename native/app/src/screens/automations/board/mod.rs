@@ -21,7 +21,7 @@ use crate::screens::shared::marks::can;
 use crate::theme::Theme;
 use crate::{MAIN, Place, Snowkite};
 
-mod clock;
+pub mod clock;
 mod inspector;
 mod list;
 mod outside;
@@ -111,7 +111,7 @@ struct Board<'a> {
 impl<'a> Board<'a> {
     fn of(app: &'a Snowkite) -> Self {
         let sessions = app.state.sessions().iter().map(|session| (session.id.as_str(), session)).collect();
-        Self { app, theme: &app.look.theme, clock: Clock::of(app), state: app.state.teams.automations(), sessions }
+        Self { app, theme: &app.look.theme, clock: Clock::at(app, app.automations.now), state: app.state.teams.automations(), sessions }
     }
 
     fn preferences(&self) -> Option<&'a Preferences> {

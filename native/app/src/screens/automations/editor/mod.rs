@@ -4,7 +4,6 @@
 //! An automation that exists saves itself, a new one is created by its button. What could not be saved is kept with its
 //! reason, under the automation it is of, until it can be or until the user gives it up.
 
-mod clock;
 mod draft;
 mod fields;
 mod history;

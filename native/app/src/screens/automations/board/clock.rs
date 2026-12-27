@@ -19,7 +19,7 @@ const HOUR: i64 = 60 * MINUTE;
 pub(super) const DAY: i64 = 24 * HOUR;
 
 /// What the local time adds to an instant, both in milliseconds.
-pub(super) type Zone<'a> = &'a dyn Fn(i64) -> i64;
+pub type Zone<'a> = &'a dyn Fn(i64) -> i64;
 
 pub(super) fn system(at: i64) -> i64 {
     i64::from(LocalTime::at(at).offset) * 1000
@@ -30,10 +30,9 @@ fn local_of(at: i64, zone: Zone) -> i64 {
     at + zone(at)
 }
 
-/// The instant of a local time, the first of the two where a clock set back says it twice; none where one set forward
-/// never says it.
-fn instant_of(local: i64, zone: Zone) -> Option<i64> {
-    [zone(local - DAY), zone(local + DAY)].into_iter().map(|offset| local - offset).find(|&at| local_of(at, zone) == local)
+/// The instants of a local time: two where a clock set back says it twice, none where one set forward never says it.
+fn instants_of(local: i64, zone: Zone) -> impl Iterator<Item = i64> {
+    [zone(local - DAY), zone(local + DAY)].into_iter().map(move |offset| local - offset).filter(move |&at| local_of(at, zone) == local)
 }
 
 /// The day of the calendar an instant falls on, as a number.
@@ -48,8 +47,9 @@ fn day_matches(cron: &Cron, local: i64, date: LocalTime) -> bool {
     if cron.any_day || cron.any_weekday { on_day && on_weekday } else { on_day || on_weekday }
 }
 
-/// The next minute the expression names after `now`, none within about five years.
-fn next_run(cron: &Cron, now: i64, zone: Zone) -> Option<i64> {
+/// The next minute the expression names after `now`, none within about five years. `again`: a time the clock says twice
+/// still counts the second time, once the first is past.
+fn next_run(cron: &Cron, now: i64, zone: Zone, again: bool) -> Option<i64> {
     let after = |local: i64, step: i64| (local.div_euclid(step) + 1) * step;
     let mut local = after(local_of(now, zone), MINUTE);
     let limit = local + 5 * 366 * DAY;
@@ -60,7 +60,7 @@ fn next_run(cron: &Cron, now: i64, zone: Zone) -> Option<i64> {
         } else if !cron.hours.contains(&(date.hour as u8)) {
             after(local, HOUR)
         } else {
-            let at = instant_of(local, zone).filter(|&at| at > now && cron.minutes.contains(&(date.minute as u8)));
+            let at = instants_of(local, zone).find(|&at| at > now || !again).filter(|&at| at > now && cron.minutes.contains(&(date.minute as u8)));
             if at.is_some() {
                 return at;
             }
@@ -73,7 +73,7 @@ fn next_run(cron: &Cron, now: i64, zone: Zone) -> Option<i64> {
 /// When a trigger on a schedule starts next.
 pub(super) fn next_start(trigger: &TriggerInput, now: i64, zone: Zone) -> Option<i64> {
     let cron = parse_cron(&trigger.cron).filter(|_| trigger.kind == TriggerKind::Cron)?;
-    next_run(&cron, now, zone)
+    next_run(&cron, now, zone, false)
 }
 
 const WEEKDAYS: [[&str; 7]; 2] =
@@ -89,7 +89,7 @@ const SHORT_MONTHS: [[&str; 12]; 2] = [
 
 /// The present and how the user reads the time.
 #[derive(Clone, Copy)]
-pub(super) struct Clock<'a> {
+pub struct Clock<'a> {
     pub now: i64,
     pub locale: Locale,
     pub half_days: bool,
@@ -97,18 +97,30 @@ pub(super) struct Clock<'a> {
 }
 
 impl Clock<'static> {
-    pub fn of(app: &Snowkite) -> Self {
+    pub fn at(app: &Snowkite, now: i64) -> Self {
         let locale = locale();
         let half_days = match app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()) {
             Some(TimeFormat::H12) => true,
             Some(TimeFormat::H24) => false,
             _ => locale == Locale::En,
         };
-        Self { now: app.automations.now, locale, half_days, zone: &system }
+        Self { now, locale, half_days, zone: &system }
     }
 }
 
 impl Clock<'_> {
+    /// When a schedule starts next after `from`: `Some(None)` when it never comes, `None` when it is no schedule.
+    pub fn next(&self, trigger: &TriggerInput, from: i64) -> Option<Option<i64>> {
+        let cron = parse_cron(&trigger.cron).filter(|_| trigger.kind == TriggerKind::Cron)?;
+        Some(next_run(&cron, from, self.zone, true))
+    }
+
+    /// Its `count` next starts.
+    pub fn nexts(&self, trigger: &TriggerInput, count: usize) -> Vec<i64> {
+        let first = self.next(trigger, self.now).flatten();
+        std::iter::successors(first, |&at| self.next(trigger, at + MINUTE).flatten()).take(count).collect()
+    }
+
     fn hour(&self, hour: u32, minute: u32) -> String {
         if !self.half_days {
             return format!("{hour:02}:{minute:02}");
@@ -189,9 +201,14 @@ impl Clock<'_> {
         if days >= -1 {
             return capitalized(&self.relative(days));
         }
+        capitalized(&self.long_day(at))
+    }
+
+    /// "Wednesday, December 10".
+    pub fn long_day(&self, at: i64) -> String {
         let (date, weekday) = (self.date(at), self.weekday(at));
         let month = self.word(&MONTHS, date.month as usize - 1);
-        capitalized(&if self.locale == Locale::Fr { format!("{weekday} {} {month}", date.day) } else { format!("{weekday}, {month} {}", date.day) })
+        if self.locale == Locale::Fr { format!("{weekday} {} {month}", date.day) } else { format!("{weekday}, {month} {}", date.day) }
     }
 
     /// "Dec 10".
@@ -277,6 +294,8 @@ mod tests {
         assert_eq!(next("30 2 * * *", saturday), Some(1_774_746_000_000 + 23 * HOUR + 30 * MINUTE), "02:30 is not said that night");
         // the night of 2026-10-25 says 02:30 twice: the first one
         assert_eq!(next("30 2 * * *", 1_792_890_000_000 - 12 * HOUR), Some(1_792_890_000_000 - 30 * MINUTE));
+        // 02:10 said again: the board's 02:30 already came
+        assert_eq!(next("30 2 * * *", 1_792_890_000_000 + 10 * MINUTE), Some(1_792_890_000_000 + 24 * HOUR + 30 * MINUTE));
     }
 
     #[test]
@@ -291,5 +310,34 @@ mod tests {
         assert_eq!((fr.heading(NOW - 2 * DAY), en.heading(NOW - 2 * DAY)), ("Lundi 21 décembre".into(), "Monday, December 21".into()));
         assert_eq!((fr.short_weekday(NOW), en.short_weekday(NOW)), ("mer. 23 déc.".into(), "Wed, Dec 23".into()));
         assert_eq!(en.short(NOW - 11 * HOUR), "yesterday 11:30 PM", "the day of the calendar, not 24 hours");
+    }
+
+    fn on(cron: &str) -> TriggerInput {
+        TriggerInput { kind: TriggerKind::Cron, cron: cron.into(), ..TriggerInput::default() }
+    }
+
+    #[test]
+    fn the_next_starts_are_those_the_schedule_names() {
+        let clock = clock(Locale::En);
+        assert_eq!(clock.nexts(&on("0 8 * * 1-5"), 3), [21 * HOUR + 30 * MINUTE, 45 * HOUR + 30 * MINUTE, 5 * DAY - 150 * MINUTE].map(|after| NOW + after));
+        assert_eq!(clock.next(&on("0 0 31 2 *"), NOW), Some(None), "never");
+        assert_eq!(clock.next(&on("every day"), NOW), None);
+        assert_eq!(clock.next(&TriggerInput { kind: TriggerKind::Webhook, ..on("* * * * *") }, NOW), None);
+        // 02:30 is not said the night the clock goes forward, and said twice the night it goes back
+        let (spring, autumn) = (1_774_746_000_000, 1_792_890_000_000);
+        assert_eq!(clock.next(&on("30 2 * * *"), spring - 12 * HOUR), Some(Some(spring + 23 * HOUR + 30 * MINUTE)));
+        assert_eq!(clock.next(&on("30 2 * * *"), autumn - 12 * HOUR), Some(Some(autumn - 30 * MINUTE)));
+        // 02:10 said again: the editor's 02:30 comes again too
+        assert_eq!(clock.next(&on("30 2 * * *"), autumn + 10 * MINUTE), Some(Some(autumn + 30 * MINUTE)));
+    }
+
+    #[test]
+    fn the_editor_writes_days_and_times_as_the_page_does() {
+        let (fr, en) = (clock(Locale::Fr), clock(Locale::En));
+        assert_eq!((fr.time(NOW), en.time(NOW)), ("10:30".into(), "10:30 AM".into()));
+        assert_eq!((fr.day(NOW), en.day(NOW + DAY), en.day(NOW + 2 * DAY)), ("aujourd’hui".into(), "tomorrow".into(), "Friday".into()));
+        assert_eq!((fr.long_day(NOW), en.long_day(NOW)), ("mercredi 23 décembre".into(), "Wednesday, December 23".into()));
+        assert_eq!((fr.short_weekday(NOW), en.short_weekday(NOW)), ("mer. 23 déc.".into(), "Wed, Dec 23".into()));
+        assert_eq!(fr.short_weekday(NOW + 80 * DAY), "sam. 13 mars");
     }
 }
