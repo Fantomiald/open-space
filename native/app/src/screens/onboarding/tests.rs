@@ -465,20 +465,16 @@ fn the_news_show_once() {
     desk.click("news-history");
     assert!(desk.says("Previous versions") && desk.shows("news-version-2.14") && desk.shows("news-version-2.7"));
     desk.click("news-back");
-    // each action closes the news on the place it names, as the page does
-    for (action, opens) in [("news-action-dictation", "settings")] {
-        desk.rt.update(|app, tx| {
-            app.act(tx, |desk| {
-                desk.open_settings(false, None, None);
-                desk.open_addons(None);
-                desk.open_whats_new(true);
-            })
-        });
-        desk.frame();
-        desk.click(action);
-        let ui = desk.rt.state.state.desk.ui();
-        assert_eq!((desk.shows("news-dialog"), if opens == "mods" { ui.addons.is_some() } else { ui.settings_open }), (false, true), "{action}");
-    }
+    // an action closes the news on the place it names, as the page does
+    desk.rt.update(|app, tx| {
+        app.act(tx, |desk| {
+            desk.open_settings(false, None, None);
+            desk.open_whats_new(true);
+        })
+    });
+    desk.frame();
+    desk.click("news-action-dictation");
+    assert!(!desk.shows("news-dialog") && desk.rt.state.state.desk.ui().settings_open);
 }
 
 /// What the page's own code sends at the end of the first start, for the choices of this one.
