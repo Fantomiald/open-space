@@ -401,7 +401,7 @@ fn the_opening_plays_first_and_a_key_skips_it() {
     let mut desk = Desk::new(None);
     desk.hears(&hello(json!({ "preferences": still })));
     assert!(desk.shows("opening") && !desk.shows("setup-next"));
-    desk.wait(5.0);
+    desk.wait(4.0);
     assert!(desk.shows("opening"));
     desk.wait(2.0);
     assert!(!desk.shows("opening") && desk.shows("setup-next"));

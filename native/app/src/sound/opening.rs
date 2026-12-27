@@ -10,9 +10,9 @@ const GLINTS: [f64; 5] = [1174.66, 1318.51, 1479.98, 1760.0, 1975.53];
 const LEVEL: f64 = 0.55;
 const WET: f64 = 0.42;
 /// When the page skips or closes its opening, and how long it then takes to fade.
-const CLOSES: (f64, f64) = (6.3, 1.6);
+const CLOSES: (f64, f64) = (5.2, 1.6);
 const SKIP_FADE: f64 = 0.7;
-const LIFT: f64 = 5.6;
+const LIFT: f64 = 4.5;
 
 /// What the notes are sent to: heard as they are, and through the reverb.
 struct Mix {
@@ -154,18 +154,18 @@ pub(super) fn opening(skip: Option<f64>) -> Vec<f32> {
     let mut mix = Mix::new(length);
     // the cues of the page, those a skipped opening never reaches left out
     let reached = |at: f64| skip.is_none_or(|skip| at < skip + SKIP_FADE);
-    mix.rise(0.01);
-    if reached(1.48) {
-        mix.ignite(1.49);
+    mix.rise(0.21);
+    if reached(1.5) {
+        mix.ignite(1.51);
     }
-    if reached(2.35) {
-        mix.bloom(2.36, Some(lift));
+    if reached(2.1) {
+        mix.bloom(2.11, Some(lift));
     }
-    if reached(2.65) {
-        mix.name(2.66);
+    if reached(2.3) {
+        mix.name(2.31);
     }
-    if reached(3.25) {
-        mix.tagline(3.26);
+    if reached(2.8) {
+        mix.tagline(2.81);
     }
     mix.sweep(lift, 0.9, (1800.0, 380.0), 0.025);
 

@@ -7,6 +7,7 @@ use snowkite_core::state::Change;
 
 use crate::{MAIN, Place, Snowkite};
 
+mod logo_dots;
 mod look;
 mod news;
 mod opening;
