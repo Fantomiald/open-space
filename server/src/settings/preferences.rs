@@ -139,7 +139,8 @@ pub fn default_preferences(home: &str) -> Preferences {
         git_draft: false,
         branch_prefix: DEFAULT_BRANCH_PREFIX.to_owned(),
         worktrees_folder: String::new(),
-        clean_worktrees_days: Num(0.0),
+        clean_worktrees_days: Num(7.0),
+        clean_caches: true,
         project_scripts: Record::default(),
         snippets: Vec::new(),
         relays_off: None,
@@ -175,6 +176,7 @@ pub fn default_preferences(home: &str) -> Preferences {
         hidden_servers: None,
         tool_uses: None,
         tool_logos: None,
+        caches_freed: None,
     }
 }
 

@@ -1,12 +1,12 @@
 //! The computer while sessions work: kept awake, its lid closed too when the user allowed it, and the desktop app told
-//! what it needs of the sessions. The old worktrees are cleaned on the same kind of timer.
+//! what it needs of the sessions. The old worktrees and the caches left are cleaned on the same kind of timer.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::io;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use shared::types::{PartialPreferences, SessionState};
+use shared::types::{Num, PartialPreferences, SessionState};
 use tokio::task::{AbortHandle, spawn_local};
 use tokio::time::{MissedTickBehavior, interval, sleep};
 
@@ -93,6 +93,19 @@ impl Power {
         }
     }
 
+    /// Keeps what the last cleaning freed, for the settings to say.
+    fn tell_freed(&self, bytes: u64) {
+        let changes = PartialPreferences { caches_freed: Some(Num(bytes as f64)), ..PartialPreferences::default() };
+        let saved = self.hub.settings.borrow_mut().update(changes, None).map(drop);
+        if let Err(error) = saved {
+            self.hub.log("cannot keep what the cleaning freed", Some(&error.to_string()));
+            return;
+        }
+        if let Some(app) = self.hub.app() {
+            app.accounts.preferences_changed();
+        }
+    }
+
     fn every(&self, first: Duration, period: Duration, run: impl AsyncFn(Rc<Hub>) + 'static) {
         let hub: Weak<Hub> = Rc::downgrade(&self.hub);
         let timer = spawn_local(async move {
@@ -125,7 +138,12 @@ impl Area for Power {
         });
         self.every(FIRST_CLEANING, CLEAN_EVERY, async |hub| {
             if let Some(app) = hub.app() {
-                app.sessions.manager.clean_old_worktrees(now_ms() as f64).await;
+                let now = now_ms() as f64;
+                app.sessions.manager.clean_old_worktrees(now).await;
+                let freed = app.sessions.manager.clean_caches(now).await;
+                if freed > 0 {
+                    app.power.tell_freed(freed);
+                }
             }
         });
     }

@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4892] = [
+pub static KEYS: [&str; 4895] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -2149,6 +2149,9 @@ pub static KEYS: [&str; 4892] = [
     "settings.prefs.rows.cleanWorktreesDays.hint",
     "settings.prefs.rows.cleanWorktreesDays.never",
     "settings.prefs.rows.cleanWorktreesDays.after",
+    "settings.prefs.rows.cleanCaches.title",
+    "settings.prefs.rows.cleanCaches.hint",
+    "settings.prefs.rows.cleanCaches.freed",
     "settings.prefs.rows.projectScripts.title",
     "settings.prefs.rows.projectScripts.hint",
     "settings.prefs.rows.projectScripts.add",
@@ -7089,6 +7092,9 @@ fn settings(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "settings.prefs.rows.cleanWorktreesDays.hint" => json!(words.settings.prefs.rows.clean_worktrees_days.hint),
         "settings.prefs.rows.cleanWorktreesDays.never" => json!(words.settings.prefs.rows.clean_worktrees_days.never),
         "settings.prefs.rows.cleanWorktreesDays.after" => Value::from((words.settings.prefs.rows.clean_worktrees_days.after)(number(&args[0]))),
+        "settings.prefs.rows.cleanCaches.title" => json!(words.settings.prefs.rows.clean_caches.title),
+        "settings.prefs.rows.cleanCaches.hint" => json!(words.settings.prefs.rows.clean_caches.hint),
+        "settings.prefs.rows.cleanCaches.freed" => Value::from((words.settings.prefs.rows.clean_caches.freed)(number(&args[0]))),
         "settings.prefs.rows.projectScripts.title" => json!(words.settings.prefs.rows.project_scripts.title),
         "settings.prefs.rows.projectScripts.hint" => json!(words.settings.prefs.rows.project_scripts.hint),
         "settings.prefs.rows.projectScripts.add" => json!(words.settings.prefs.rows.project_scripts.add),

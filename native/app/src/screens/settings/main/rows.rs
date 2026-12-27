@@ -39,6 +39,7 @@ const AGENT_NOTE: usize = 600;
 const RULE: usize = 300;
 const QUIET_DAYS: [u64; 3] = [0, 1, 7];
 const LANGUAGE: usize = 40;
+const GIGABYTE: f64 = 1e9;
 
 /// The title and the hint of a row.
 macro_rules! said {
@@ -336,6 +337,13 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
             let set: Set = |now, said| now.worktrees_folder = Some(said.to_owned());
             let field = draw.field(words.placeholder, |fields| &mut fields.worktrees_folder, &app.settings.fields.worktrees_folder, usize::MAX, set);
             draw.end(draw.row(words.hint).wide().control(field.build(draw.theme())))
+        }
+        "cleanCaches" => {
+            let words = &rows.clean_caches;
+            let draw = draw!("cleanCaches", words.title);
+            let freed = (now.caches_freed.unwrap_or_default() / GIGABYTE).round();
+            let hint = if freed > 0.0 { format!("{} {}", words.hint, (words.freed)(freed)) } else { words.hint.to_owned() };
+            draw.switch(draw.row(&hint), of_app.clean_caches, |now, on| now.clean_caches = Some(on))
         }
         "cleanWorktreesDays" => {
             let words = &rows.clean_worktrees_days;

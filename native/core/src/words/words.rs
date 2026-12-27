@@ -5003,6 +5003,7 @@ pub struct SettingsPrefsRows {
     pub branch_prefix: SettingsPrefsRowsBranchPrefix,
     pub worktrees_folder: SettingsPrefsRowsWorktreesFolder,
     pub clean_worktrees_days: SettingsPrefsRowsCleanWorktreesDays,
+    pub clean_caches: SettingsPrefsRowsCleanCaches,
     pub project_scripts: SettingsPrefsRowsProjectScripts,
     pub snippets: SettingsPrefsRowsSnippets,
     pub auto_update: SettingsPrefsRowsAutoUpdate,
@@ -5354,6 +5355,12 @@ pub struct SettingsPrefsRowsCleanWorktreesDays {
     pub hint: &'static str,
     pub never: &'static str,
     pub after: fn(f64) -> String,
+}
+
+pub struct SettingsPrefsRowsCleanCaches {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub freed: fn(f64) -> String,
 }
 
 pub struct SettingsPrefsRowsProjectScripts {

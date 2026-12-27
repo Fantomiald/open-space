@@ -738,7 +738,8 @@
      "gitModel": "haiku",
      "gitDraft": false,
      "branchPrefix": "os/",
-     "cleanWorktreesDays": 0,
+     "cleanWorktreesDays": 7,
+     "cleanCaches": true,
      "places": {
       "max": 20,
       "forRuns": 18,

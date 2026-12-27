@@ -43,6 +43,7 @@ pub struct AppPreferences {
     pub branch_prefix: String,
     pub worktrees_folder: String,
     pub clean_worktrees_days: u64,
+    pub clean_caches: bool,
     pub project_scripts: BTreeMap<String, ProjectScripts>,
     pub snippets: Vec<Snippet>,
 }
@@ -64,7 +65,8 @@ impl Default for AppPreferences {
             git_draft: false,
             branch_prefix: DEFAULT_BRANCH_PREFIX.to_owned(),
             worktrees_folder: String::new(),
-            clean_worktrees_days: 0,
+            clean_worktrees_days: 7,
+            clean_caches: true,
             project_scripts: BTreeMap::new(),
             snippets: Vec::new(),
         }
@@ -91,6 +93,7 @@ impl AppPreferences {
             branch_prefix: said.branch_prefix.clone().unwrap_or(start.branch_prefix),
             worktrees_folder: said.worktrees_folder.clone().unwrap_or(start.worktrees_folder),
             clean_worktrees_days: said.clean_worktrees_days.unwrap_or(start.clean_worktrees_days),
+            clean_caches: said.clean_caches.unwrap_or(start.clean_caches),
             project_scripts: said.project_scripts.clone().unwrap_or(start.project_scripts),
             snippets: said.snippets.clone().unwrap_or(start.snippets),
         }
@@ -146,6 +149,7 @@ pub fn parse_app_preferences(raw: &Value) -> Preferences {
         confirm_quit: switch("confirmQuit"),
         auto_update: switch("autoUpdate"),
         git_draft: switch("gitDraft"),
+        clean_caches: switch("cleanCaches"),
         send_key: word("sendKey").map(SendKey::from).filter(|word| !matches!(word, SendKey::Other(_))),
         thread_size: word("threadSize").map(ThreadSize::from).filter(|word| !matches!(word, ThreadSize::Other(_))),
         thread_width: word("threadWidth").map(ThreadWidth::from).filter(|word| !matches!(word, ThreadWidth::Other(_))),

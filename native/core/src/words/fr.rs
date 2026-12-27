@@ -2528,6 +2528,11 @@ pub static FR: Dictionary = Dictionary {
                     never: "Jamais",
                     after: |days| format!("{days} jours"),
                 },
+                clean_caches: SettingsPrefsRowsCleanCaches {
+                    title: "Vider les caches des sessions fermées",
+                    hint: "node_modules et fichiers de compilation inutilisés depuis un jour. Ton code n’est pas touché.",
+                    freed: |gigabytes| format!("Dernier ménage: environ {gigabytes} Go."),
+                },
                 project_scripts: SettingsPrefsRowsProjectScripts {
                     title: "Scripts",
                     hint: "Lancés dans le dossier du worktree. Les .env et node_modules y sont déjà copiés.",

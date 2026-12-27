@@ -90,18 +90,8 @@ impl SessionManager {
             return 0;
         }
         let old = now - days * 86_400_000.0;
-        let mut main_roots: Vec<String> = Vec::new();
-        for info in self.list() {
-            let root = info.worktree.map_or_else(|| project_of(Path::new(&info.cwd)).to_string_lossy().into_owned(), |worktree| worktree.main_root);
-            if !main_roots.contains(&root) {
-                main_roots.push(root);
-            }
-        }
         let mut removed = 0;
-        for main_root in main_roots {
-            if self.allowed(&main_root).is_none() {
-                continue;
-            }
+        for main_root in self.projects_with_worktrees().await {
             for row in list_branches(Path::new(&main_root)).await.unwrap_or_default() {
                 let Some(folder) = row.folder.clone() else { continue };
                 if row.claude || row.in_use || row.dirty.0 > 0.0 || row.base.is_empty() || row.at.0 > old || worktree_made_at(Path::new(&folder)) > old {

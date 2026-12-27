@@ -2465,6 +2465,11 @@ pub static EN: Dictionary = Dictionary {
                     never: "Never",
                     after: |days| format!("{days} days"),
                 },
+                clean_caches: SettingsPrefsRowsCleanCaches {
+                    title: "Empty the caches of closed sessions",
+                    hint: "node_modules and build files unused for a day. Your code is not touched.",
+                    freed: |gigabytes| format!("Last cleaning: about {gigabytes} GB."),
+                },
                 project_scripts: SettingsPrefsRowsProjectScripts {
                     title: "Scripts",
                     hint: "Run in the worktree’s folder. The .env files and node_modules are already copied there.",
