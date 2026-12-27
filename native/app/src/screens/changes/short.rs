@@ -3,16 +3,16 @@
 
 use std::ops::Range;
 
-use atrium_core::help::format::{Locale, short_count};
-use atrium_core::protocol::{DiffHunk, FileDiff};
-use atrium_core::state::thread::diff::{DiffHunk as Hunk, EditRow, Kind, edit_rows};
-use atrium_core::words::{locale, t};
 use rune::{Color, ColorSpan, Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::diff::{FileDiff as Compared, LineKind};
 use rune_kit::headless;
 use rune_kit::syntax::{Highlight, Highlighter, Paint, Syntax, lang_for_path};
+use snowkite_core::help::format::{Locale, short_count};
+use snowkite_core::protocol::{DiffHunk, FileDiff};
+use snowkite_core::state::thread::diff::{DiffHunk as Hunk, EditRow, Kind, edit_rows};
+use snowkite_core::words::{locale, t};
 
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::digits;
 use crate::theme::{Theme, sizes};
 
@@ -65,13 +65,13 @@ pub fn counts(added: u64, removed: u64, cut: bool, theme: &Theme) -> El {
     row().gap(3.0).items_center().role("img").label(said).child(part(format!("+{}", shown(added)), c.reply)).child(part(format!("−{}", shown(removed)), c.error))
 }
 
-/// [`counts`] where only the context is at hand: in the colours of the style Atrium starts with, light or dark.
-pub fn line_counts(added: u64, removed: u64, _: &mut Cx<Atrium>) -> El {
+/// [`counts`] where only the context is at hand: in the colours of the style Snowkite starts with, light or dark.
+pub fn line_counts(added: u64, removed: u64, _: &mut Cx<Snowkite>) -> El {
     counts(added, removed, false, &Theme::default())
 }
 
 /// The short diff from a file's two texts.
-pub fn short(app: &Atrium, path: &str, before: &str, after: &str, _: &mut Cx<Atrium>) -> El {
+pub fn short(app: &Snowkite, path: &str, before: &str, after: &str, _: &mut Cx<Snowkite>) -> El {
     let compared = Compared::from_texts(path, before, after);
     let hunks = compared.hunks.iter().map(|hunk| DiffHunk {
         old_start: hunk.old_start.into(),
@@ -131,7 +131,7 @@ pub fn coloured(found: &[Highlight], line: &Range<usize>, theme: &Theme) -> Vec<
 
 /// An edit as Claude Code shows it: "Update(path)", how much went in and out, its lines. `key`: its own in the window,
 /// under which it is remembered that it is shown whole.
-pub fn edit(app: &Atrium, key: &str, diff: &FileDiff) -> El {
+pub fn edit(app: &Snowkite, key: &str, diff: &FileDiff) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.feed.diff;
@@ -185,7 +185,7 @@ pub fn edit(app: &Atrium, key: &str, diff: &FileDiff) -> El {
             .focus_ring(2.0, 0.0, c.focus)
             .hover_group();
         let visual = visual.child(text(said.clone()).font(CODE).color(c.text_muted).group_color(c.text).a11y_hidden());
-        let press = move |app: &mut Atrium, _: &mut Tx| {
+        let press = move |app: &mut Snowkite, _: &mut Tx| {
             if !app.changes.whole.remove(&toggled) {
                 app.changes.whole.insert(toggled.clone());
             }

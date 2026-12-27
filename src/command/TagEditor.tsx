@@ -39,7 +39,7 @@ function TagPile({ tags, hues, onEdit, onRemove }: { tags: readonly string[]; hu
   );
 }
 
-export const TAG_PICKER_EVENT = 'atrium:tag-picker';
+export const TAG_PICKER_EVENT = 'snowkite:tag-picker';
 const NO_SAVED_TAGS: readonly SavedTag[] = [];
 
 const keepTag = (name: string) => {

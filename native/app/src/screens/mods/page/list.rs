@@ -1,13 +1,13 @@
-//! The mods of the page (`src/command/ModsTab.tsx`): yours, and those Atrium ships, ready to install.
+//! The mods of the page (`src/command/ModsTab.tsx`): yours, and those Snowkite ships, ready to install.
 
-use atrium_core::protocol::{CatalogMod, ClientMessage, Mod, ModSort, Preferences};
-use atrium_core::rules::js;
-use atrium_core::rules::mods::{installed_from, is_new_mod, sorted_mods};
-use atrium_core::state::list::labels::is_running;
-use atrium_core::state::workspace::mods::is_mod_shown;
-use atrium_core::words::{language, t};
 use rune::{Cursor, Cx, El, SurfaceFit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{CatalogMod, ClientMessage, Mod, ModSort, Preferences};
+use snowkite_core::rules::js;
+use snowkite_core::rules::mods::{installed_from, is_new_mod, sorted_mods};
+use snowkite_core::state::list::labels::is_running;
+use snowkite_core::state::workspace::mods::is_mod_shown;
+use snowkite_core::words::{language, t};
 
 use super::{Making, ask, asked, looks_elsewhere, making};
 use crate::icons::tools::mod_logo;
@@ -19,7 +19,7 @@ use crate::screens::shared::marks::{can, can_set};
 use crate::screens::shared::media::picture;
 use crate::screens::tools::Room;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const GAP: f32 = 12.0;
 const SORTS: [ModSort; 3] = [ModSort::Recent, ModSort::Oldest, ModSort::Name];
@@ -33,7 +33,7 @@ fn columns(room: Room) -> usize {
     }
 }
 
-fn group(app: &Atrium, key: &str, title: &str, count: Option<usize>, end: Option<El>, cards: El) -> El {
+fn group(app: &Snowkite, key: &str, title: &str, count: Option<usize>, end: Option<El>, cards: El) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let count = count.map(|count| digits(text(count.to_string()).font(sizes::SMALL)).color(c.text_muted));
@@ -56,7 +56,7 @@ fn lines(cards: Vec<El>, columns: usize) -> Vec<El> {
     lines
 }
 
-pub(super) fn yours(app: &Atrium, being: &[Making], room: Room, now: f64, layer: &mut Vec<El>, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn yours(app: &Snowkite, being: &[Making], room: Room, now: f64, layer: &mut Vec<El>, cx: &mut Cx<Snowkite>) -> Option<El> {
     let (mods, words) = (app.state.mods(), &t().addons.mods);
     if mods.is_empty() {
         return None;
@@ -65,20 +65,20 @@ pub(super) fn yours(app: &Atrium, being: &[Making], room: Room, now: f64, layer:
     let end = (can_set(&app.state.store, "modSort") && mods.len() > 1).then(|| {
         let options = SORTS.iter().map(|each| Opt::new(each.as_str(), words.sorts.get(each.as_str()).unwrap_or_default())).collect();
         let pick = select("mods-sort", words.sort, options, Some(sort.as_str()), app.mods_page.sorting).list_width(160.0);
-        let pick = pick.on_open(|app: &mut Atrium, open, _| app.mods_page.sorting = open).on_choose(|app: &mut Atrium, chosen, tx| {
+        let pick = pick.on_open(|app: &mut Snowkite, open, _| app.mods_page.sorting = open).on_choose(|app: &mut Snowkite, chosen, tx| {
             let preferences = Box::new(Preferences { mod_sort: Some(ModSort::from(chosen)), ..Preferences::default() });
             app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences }));
         });
         row().w(112.0).mt(-4.0).child(pick.build(&app.look.theme, layer))
     });
-    let usual = atrium_core::state::workspace::making::usual_time(mods);
+    let usual = snowkite_core::state::workspace::making::usual_time(mods);
     let made: Vec<El> = being.iter().map(|(of, made)| making::card(app, of, *made, usual, now, room.narrow(), cx)).collect();
     let rest = sorted_mods(mods, &sort, now).into_iter().filter(|of| !being.iter().any(|(each, _)| each.id == of.id));
     let rest = rest.map(|of| own(app, of, now, cx)).collect();
     Some(group(app, "mods-yours", words.mine, Some(mods.len()), end, col().children(made).children(lines(rest, columns(room)))))
 }
 
-pub(super) fn ready(app: &Atrium, room: Room) -> Option<El> {
+pub(super) fn ready(app: &Snowkite, room: Room) -> Option<El> {
     if !can(&app.state.store, "installMod", None) {
         return None;
     }
@@ -87,12 +87,12 @@ pub(super) fn ready(app: &Atrium, room: Room) -> Option<El> {
 }
 
 /// The ground of a card.
-fn card(app: &Atrium) -> El {
+fn card(app: &Snowkite) -> El {
     let c = &app.look.theme.colors;
     el().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.node).border(1.0, c.tint_2).role("listitem")
 }
 
-fn offered(app: &Atrium, entry: &CatalogMod) -> El {
+fn offered(app: &Snowkite, entry: &CatalogMod) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let language = language();
@@ -107,13 +107,13 @@ fn offered(app: &Atrium, entry: &CatalogMod) -> El {
     let id = entry.id.clone();
     let install = icon_button(format!("{key}-install"), (t().mods.catalog.install_title)(&name), icons::plus()).tone(Tone::Secondary);
     let install =
-        install.busy(app.state.desk.ui().mods_installing.contains(&entry.id)).on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.install_mod(&id, false)));
+        install.busy(app.state.desk.ui().mods_installing.contains(&entry.id)).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.install_mod(&id, false)));
     let caption = row().w_full().padding(12.0).gap(12.0).items_start().child(mod_logo(Some(&entry.id), entry.icon.as_str(), None, theme));
     let caption = caption.child(col().grow(1.0).min_w(0.0).gap(2.0).child(title).child(line)).child(row().my(6.0).child(install.build(theme)));
     card(app).key(key).child(col().w_full().child(shot).child(frames::line(theme)).child(caption))
 }
 
-fn own(app: &Atrium, of: &Mod, now: f64, cx: &Cx<Atrium>) -> El {
+fn own(app: &Snowkite, of: &Mod, now: f64, cx: &Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let (words, page) = (&t().mods, &t().addons.mods);
@@ -126,7 +126,7 @@ fn own(app: &Atrium, of: &Mod, now: f64, cx: &Cx<Atrium>) -> El {
 
     let (opened, width) = (id.to_owned(), f64::from(cx.window_width()));
     let cover = el().key(key.clone()).absolute(0.0, 0.0).w_full().h_full().radius(sizes::RADIUS_LG).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus);
-    let cover = headless::Button::new(cover).label(format!("{} {}", page.open, of.name)).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let cover = headless::Button::new(cover).label(format!("{} {}", page.open, of.name)).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.open_mod_as_usual(&opened, width));
     });
 
@@ -158,9 +158,9 @@ fn own(app: &Atrium, of: &Mod, now: f64, cx: &Cx<Atrium>) -> El {
     body = body.child(col().grow(1.0).min_w(0.0).gap(2.0).child(name).child(line));
     let page = &app.mods_page;
     if lit || page.pointed.as_deref() == Some(id) || page.focused.as_deref() == Some(id) {
-        let on = |act: fn(&mut Atrium, &str, &mut Tx)| {
+        let on = |act: fn(&mut Snowkite, &str, &mut Tx)| {
             let id = id.to_owned();
-            move |app: &mut Atrium, tx: &mut Tx| act(app, &id, tx)
+            move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, tx)
         };
         let mut actions = row().shrink_by(0.0).my(-4.0).items_center();
         if can(store, "updateMod", None) && entry.zip(of.catalog.as_ref()).is_some_and(|(entry, origin)| entry.version > origin.version) {
@@ -190,7 +190,7 @@ fn own(app: &Atrium, of: &Mod, now: f64, cx: &Cx<Atrium>) -> El {
     }
 
     let held = id.to_owned();
-    let mut card = card(app).child(cover.build()).child(body).on_focus_within_change(move |app: &mut Atrium, within, _: &mut Tx| {
+    let mut card = card(app).child(cover.build()).child(body).on_focus_within_change(move |app: &mut Snowkite, within, _: &mut Tx| {
         let focused = &mut app.mods_page.focused;
         if within {
             *focused = Some(held.clone());

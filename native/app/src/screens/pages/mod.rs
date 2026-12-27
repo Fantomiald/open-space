@@ -1,17 +1,17 @@
 //! The pages a session published on claude.ai, and those of links kept from before: `src/command/PagesView.tsx`. A page is
-//! live, signed in with one of the user's accounts (`live`), in the web view of `desktop::claude_pages`; Atrium's copy of
+//! live, signed in with one of the user's accounts (`live`), in the web view of `desktop::claude_pages`; Snowkite's copy of
 //! it (`copy`) shows while it loads, and where there is no web view.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use atrium_core::help::links::is_safe_url;
-use atrium_core::protocol::AccountInfo;
-use atrium_core::state::thread::feed::{PublishedPage, claude_page_links, published_pages};
-use atrium_core::words::t;
 use rune::{Align, Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::Placement;
 use serde_json::Value;
+use snowkite_core::help::links::is_safe_url;
+use snowkite_core::protocol::AccountInfo;
+use snowkite_core::state::thread::feed::{PublishedPage, claude_page_links, published_pages};
+use snowkite_core::words::t;
 
 use crate::kit::frames::{line, view_bar};
 use crate::kit::{Button, icon_button};
@@ -20,7 +20,7 @@ use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::pipelines::room;
 use crate::theme::sizes;
-use crate::{Atrium, MAIN, Panel, Place, icons};
+use crate::{MAIN, Panel, Place, Snowkite, icons};
 
 mod copy;
 mod live;
@@ -83,11 +83,11 @@ fn left(pages: &Pages, id: &str, view: &View) {
 }
 
 /// What is remembered under `key`, by the address of a page.
-fn remembered<'a>(app: &'a Atrium, key: &str, url: &str) -> Option<&'a str> {
+fn remembered<'a>(app: &'a Snowkite, key: &str, url: &str) -> Option<&'a str> {
     app.state.desk.kept(key)?.get(url)?.as_str()
 }
 
-fn remember(app: &mut Atrium, key: &str, url: &str, value: &str, tx: &mut Tx) {
+fn remember(app: &mut Snowkite, key: &str, url: &str, value: &str, tx: &mut Tx) {
     if remembered(app, key, url) == Some(value) {
         return;
     }
@@ -101,7 +101,7 @@ fn links_key(id: &str) -> String {
 }
 
 /// The links that were pasted in the panel of a session.
-fn links(app: &Atrium, id: &str) -> Vec<String> {
+fn links(app: &Snowkite, id: &str) -> Vec<String> {
     let kept = app.state.desk.kept(&links_key(id)).and_then(Value::as_array);
     let urls = kept.into_iter().flatten().filter_map(|link| link["url"].as_str());
     // only an address this screen would have taken
@@ -110,7 +110,7 @@ fn links(app: &Atrium, id: &str) -> Vec<String> {
 
 /// The pages of the room of its run, when that is what shows of the session, those it published, then the links kept from
 /// when they were pasted here.
-fn listed(app: &Atrium, id: &str) -> Vec<PublishedPage> {
+fn listed(app: &Snowkite, id: &str) -> Vec<PublishedPage> {
     let mut pages = room::pages(app, id);
     let own = published_pages(app.state.items(id), id);
     pages.extend(own.into_iter().filter(|page| !pages.iter().any(|known| known.url == page.url)).collect::<Vec<_>>());
@@ -123,7 +123,7 @@ fn listed(app: &Atrium, id: &str) -> Vec<PublishedPage> {
 }
 
 /// The one shown: the last one asked for, else the first.
-fn shown(app: &Atrium, id: &str) -> Option<PublishedPage> {
+fn shown(app: &Snowkite, id: &str) -> Option<PublishedPage> {
     let mut pages = listed(app, id);
     let asked = app.state.desk.ui().pages.get(id);
     let at = pages.iter().position(|page| Some(&page.url) == asked).unwrap_or(0);
@@ -131,7 +131,7 @@ fn shown(app: &Atrium, id: &str) -> Option<PublishedPage> {
 }
 
 /// A page's title: its own, else the one its page showed last, else the end of its address.
-fn title_of(app: &Atrium, page: &PublishedPage) -> String {
+fn title_of(app: &Snowkite, page: &PublishedPage) -> String {
     if !page.title.is_empty() {
         return page.title.clone();
     }
@@ -142,7 +142,7 @@ fn title_of(app: &Atrium, page: &PublishedPage) -> String {
 }
 
 /// The accounts a page can be opened with: never none.
-fn accounts(app: &Atrium, id: &str) -> Vec<Who> {
+fn accounts(app: &Snowkite, id: &str) -> Vec<Who> {
     let text = |words: &Option<String>| words.clone().unwrap_or_default();
     let who = |account: &AccountInfo| Who {
         id: account.id.clone(),
@@ -158,12 +158,12 @@ fn accounts(app: &Atrium, id: &str) -> Vec<Who> {
 }
 
 /// The account of the session.
-fn preferred(app: &Atrium, id: &str) -> Option<String> {
+fn preferred(app: &Snowkite, id: &str) -> Option<String> {
     app.state.sessions().iter().find(|session| session.id == id)?.account.clone()
 }
 
 /// The account that opened the page last, else the session's, else the first.
-fn first_account(app: &Atrium, id: &str, url: &str, all: &[Who]) -> String {
+fn first_account(app: &Snowkite, id: &str, url: &str, all: &[Who]) -> String {
     let there = |one: &String| all.iter().any(|who| who.id == *one);
     let last = remembered(app, ACCOUNTS, url).map(str::to_owned);
     last.filter(there).or_else(|| preferred(app, id).filter(there)).unwrap_or_else(|| all[0].id.clone())
@@ -175,7 +175,7 @@ fn panel_of(id: &str) -> String {
 
 /// A link of the conversation of a session, as `useClaudePageLinks.ts` takes it: a claude.ai page of the conversation opens
 /// beside it; any other link, and any with the shortcut key held, opens in the browser.
-pub fn open_link(app: &mut Atrium, id: &str, url: &str, tx: &mut Tx) {
+pub fn open_link(app: &mut Snowkite, id: &str, url: &str, tx: &mut Tx) {
     if !is_safe_url(url) {
         return;
     }
@@ -189,12 +189,12 @@ pub fn open_link(app: &mut Atrium, id: &str, url: &str, tx: &mut Tx) {
 
 impl Place for Pages {
     /// Draws nothing: it is called once at the end of each drawing of a window.
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         *app.pages.drawn.borrow_mut().entry(cx.window_key().unwrap_or(MAIN).to_owned()).or_default() += 1;
         None
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         let window = tx.window_key().unwrap_or(MAIN).to_owned();
         let drawn = app.pages.drawn.get_mut().get(&window).copied().unwrap_or(0);
         let mut views = std::mem::take(app.pages.views.get_mut());
@@ -217,7 +217,7 @@ impl Place for Pages {
 }
 
 /// Asks the pages of a panel what they show, and does what they answer.
-fn follow(app: &mut Atrium, seat: &Seat, view: &mut View, now: f64, tx: &mut Tx) -> bool {
+fn follow(app: &mut Snowkite, seat: &Seat, view: &mut View, now: f64, tx: &mut Tx) -> bool {
     let id = &seat.1;
     let Some(page) = shown(app, id) else { return view.copy.take().is_some() };
     let all = accounts(app, id);
@@ -266,7 +266,7 @@ fn follow(app: &mut Atrium, seat: &Seat, view: &mut View, now: f64, tx: &mut Tx)
 }
 
 /// Shows the page again from the start: in the app first when it had opened in the browser.
-fn reload(app: &mut Atrium, seat: &Seat, tx: &mut Tx) {
+fn reload(app: &mut Snowkite, seat: &Seat, tx: &mut Tx) {
     let id = &seat.1;
     let Some(page) = shown(app, id) else { return };
     app.pages.broken.get_mut().remove(&(id.clone(), page.url.clone()));
@@ -279,7 +279,7 @@ fn reload(app: &mut Atrium, seat: &Seat, tx: &mut Tx) {
     }
 }
 
-fn sign_out(app: &mut Atrium, seat: &Seat, tx: &mut Tx) {
+fn sign_out(app: &mut Snowkite, seat: &Seat, tx: &mut Tx) {
     let all = accounts(app, &seat.1);
     let Some(live) = app.pages.view(seat).and_then(|view| view.live.as_mut()) else { return };
     let Some(who) = all.iter().find(|who| who.id == live.current) else { return };
@@ -289,7 +289,7 @@ fn sign_out(app: &mut Atrium, seat: &Seat, tx: &mut Tx) {
 
 impl Panel for Pages {
     /// The pages of this session.
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let (theme, words) = (&app.look.theme, &t().session.pages);
         let seat: Seat = (cx.window_key().unwrap_or(MAIN).to_owned(), id.to_owned());
         let page = shown(app, id);
@@ -324,7 +324,7 @@ impl Panel for Pages {
     }
 }
 
-fn head(app: &Atrium, seat: &Seat, view: &View, page: Option<&PublishedPage>, all: &[Who], cx: &mut Cx<Atrium>) -> Vec<El> {
+fn head(app: &Snowkite, seat: &Seat, view: &View, page: Option<&PublishedPage>, all: &[Who], cx: &mut Cx<Snowkite>) -> Vec<El> {
     let (theme, words) = (&app.look.theme, &t().session.pages);
     let id = &seat.1;
     let Some(page) = page else { return vec![] };
@@ -345,16 +345,16 @@ fn head(app: &Atrium, seat: &Seat, view: &View, page: Option<&PublishedPage>, al
     inside
 }
 
-fn reload_button(app: &Atrium, seat: &Seat) -> El {
+fn reload_button(app: &Snowkite, seat: &Seat) -> El {
     let at = seat.clone();
     let button = icon_button(format!("pages-{}-reload", seat.1), t().session.pages.reload, icons::refresh());
-    button.on_press(move |app: &mut Atrium, tx: &mut Tx| reload(app, &at, tx)).build(&app.look.theme)
+    button.on_press(move |app: &mut Snowkite, tx: &mut Tx| reload(app, &at, tx)).build(&app.look.theme)
 }
 
 /// The page on claude.ai, in the browser.
-fn there(app: &Atrium, id: &str, url: &str) -> El {
+fn there(app: &Snowkite, id: &str, url: &str) -> El {
     let url = url.to_owned();
-    let button = icon_button(format!("pages-{id}-there"), t().session.pages.on_claude, icons::external_link()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let button = icon_button(format!("pages-{id}-there"), t().session.pages.on_claude, icons::external_link()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if let Err(why) = tx.open_url(&url) {
             app.warn(&why.to_string(), tx);
         }
@@ -363,7 +363,7 @@ fn there(app: &Atrium, id: &str, url: &str) -> El {
 }
 
 /// A choice shown as its text with a chevron; alone, its text only.
-fn picker(app: &Atrium, name: String, help: String, inside: Vec<El>, several: bool) -> El {
+fn picker(app: &Snowkite, name: String, help: String, inside: Vec<El>, several: bool) -> El {
     let c = &app.look.theme.colors;
     let body = row().h(sizes::BADGE).px(8.0).gap(8.0).min_w(0.0).shrink().items_center().radius(sizes::RADIUS_SM).help(help).children(inside);
     if !several {
@@ -373,16 +373,16 @@ fn picker(app: &Atrium, name: String, help: String, inside: Vec<El>, several: bo
     body.role("button").label(name).focusable(true).focus_ring(2.0, 0.0, c.accent).hover_fill(c.glass_tint).cursor(Cursor::Pointer)
 }
 
-fn page_menu(app: &Atrium, id: &str) -> MenuItems {
+fn page_menu(app: &Snowkite, id: &str) -> MenuItems {
     let current = shown(app, id).map(|page| page.url);
     listed(app, id).into_iter().enumerate().fold(MenuItems::new(t().session.pages.pick).max_width(420.0).placement(Placement::BottomStart), |menu, (at, page)| {
         let (id, url) = (id.to_owned(), page.url.clone());
-        let pick = move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.show_page(&id, &url));
+        let pick = move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.show_page(&id, &url));
         menu.item(Item::new(title_of(app, &page)).key(format!("page-{at}")).radio(Some(&page.url) == current.as_ref()).on_select(pick))
     })
 }
 
-fn account_picker(app: &Atrium, seat: &Seat, view: &View, all: &[Who], cx: &mut Cx<Atrium>) -> Option<El> {
+fn account_picker(app: &Snowkite, seat: &Seat, view: &View, all: &[Who], cx: &mut Cx<Snowkite>) -> Option<El> {
     let c = &app.look.theme.colors;
     let live = view.live.as_ref().filter(|_| all.len() > 1 && view.broken.is_none())?;
     let who = all.iter().find(|who| who.id == live.current)?;
@@ -395,7 +395,7 @@ fn account_picker(app: &Atrium, seat: &Seat, view: &View, all: &[Who], cx: &mut 
     Some(menu_under(format!("pages-{}-account", seat.1), button, move |app| account_menu(app, &at)))
 }
 
-fn account_menu(app: &Atrium, seat: &Seat) -> MenuItems {
+fn account_menu(app: &Snowkite, seat: &Seat) -> MenuItems {
     let views = app.pages.views.borrow();
     let current = views.get(seat).and_then(|view| view.live.as_ref()).map(|live| live.current.clone());
     accounts(app, &seat.1).into_iter().fold(MenuItems::new(t().session.pages.account), |menu, who| {
@@ -410,7 +410,7 @@ fn account_menu(app: &Atrium, seat: &Seat) -> MenuItems {
 }
 
 /// The page itself, what is said of its accounts, and those that try it out of sight.
-fn screen(app: &Atrium, seat: &Seat, view: &mut View, page: &PublishedPage, all: &[Who], cx: &mut Cx<Atrium>) -> El {
+fn screen(app: &Snowkite, seat: &Seat, view: &mut View, page: &PublishedPage, all: &[Who], cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.pages);
     let id = &seat.1;
     let panel = panel_of(id);
@@ -452,7 +452,7 @@ fn screen(app: &Atrium, seat: &Seat, view: &mut View, page: &PublishedPage, all:
         }
     } else if mine == Seen::OtherAccount && (live.chosen || live.all_blocked(all)) {
         let at = seat.clone();
-        let button = Button::new(format!("pages-{id}-sign-out"), words.sign_out).small().on_press(move |app: &mut Atrium, tx: &mut Tx| sign_out(app, &at, tx));
+        let button = Button::new(format!("pages-{id}-sign-out"), words.sign_out).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| sign_out(app, &at, tx));
         said = Some(notice(app, &(words.other_account)(&who.name, &who.email), Some(button.build(theme))));
     } else if live.all_blocked(all) {
         said = Some(notice(app, &if live.any_denied(all) { words.denied.to_owned() } else { (words.signed_out)(&who.name) }, None));
@@ -471,7 +471,7 @@ fn place(store: &str, page: El, aside: bool) -> El {
 }
 
 /// Said above the page and not over it, where a web view would hide it.
-fn notice(app: &Atrium, words: &str, action: Option<El>) -> El {
+fn notice(app: &Snowkite, words: &str, action: Option<El>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = text(words.to_owned()).font(sizes::SMALL).color(c.text).wrap().w_full().role("status");
@@ -479,7 +479,7 @@ fn notice(app: &Atrium, words: &str, action: Option<El>) -> El {
     row().key("notice").w_full().padding(8.0).child(theme.raised.iter().fold(body, |body, shadow| body.box_shadow(*shadow)))
 }
 
-fn note(app: &Atrium, words: &str) -> El {
+fn note(app: &Snowkite, words: &str) -> El {
     let c = &app.look.theme.colors;
     let words = text(words.to_owned()).font(sizes::BODY).color(c.text_muted).wrap().align(Align::Center).role("status");
     col().key("note").w_full().h_full().items_center().justify_center().child(col().max_w(448.0).padding(16.0).child(words))

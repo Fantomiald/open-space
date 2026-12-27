@@ -1,21 +1,21 @@
 //! Settings > Keys (`src/command/KeysPanel.tsx`): the names of the keys kept, who each is for, who used it and when, and
 //! the way to add, replace or delete one. Their values are never here: one being typed goes with its form.
 
-use atrium_core::help::format::{ago, folder_name, home_relative};
-use atrium_core::protocol::{ClientMessage, KeyScope, KeysState, KeysStorage, Secret, StoredKey, VaultScope};
-use atrium_core::rules::js;
-use atrium_core::state::accounts::keys::{is_stale, project_choices, sort_keys};
-use atrium_core::state::desk::ToastKind;
-use atrium_core::state::list::labels::Words;
-use atrium_core::words::t;
 use rune::{Cx, El, Tx, col, row, text};
+use snowkite_core::help::format::{ago, folder_name, home_relative};
+use snowkite_core::protocol::{ClientMessage, KeyScope, KeysState, KeysStorage, Secret, StoredKey, VaultScope};
+use snowkite_core::rules::js;
+use snowkite_core::state::accounts::keys::{is_stale, project_choices, sort_keys};
+use snowkite_core::state::desk::ToastKind;
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::words::t;
 
 use super::entries::{self, Entries, Entry, MAX_VALUE, is_name};
 use super::look::{BODY, Column, Look, slot};
 use super::{Mode, mode, put, send};
 use crate::kit::{Button, Opt, Tone, icon_button, over, select};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// In the choices of who a key is for.
 const ALL: &str = "*";
@@ -36,12 +36,12 @@ pub struct Open {
     form: Option<Form>,
 }
 
-fn state(app: &Atrium) -> KeysState {
+fn state(app: &Snowkite) -> KeysState {
     let none = || KeysState { storage: KeysStorage::Memory, ..KeysState::default() };
     app.state.accounts.keys().cloned().unwrap_or_else(none)
 }
 
-fn edit(app: &mut Atrium, replaces: Option<StoredKey>, tx: &mut Tx) {
+fn edit(app: &mut Snowkite, replaces: Option<StoredKey>, tx: &mut Tx) {
     let here = app.state.desk.focused().and_then(|id| app.state.sessions().iter().find(|session| session.id == id)).and_then(|session| session.project.clone());
     let entries = Entries::new(replaces.as_ref().map_or("", |key| key.name.as_str()));
     tx.focus_when_shown(if replaces.is_some() { "entry-1-value" } else { "entry-1-name" }, false);
@@ -59,7 +59,7 @@ fn can_save(form: &Form) -> bool {
     !filled.is_empty() && filled.iter().all(|row| is_name(row.name()))
 }
 
-fn save(app: &mut Atrium, tx: &mut Tx) {
+fn save(app: &mut Snowkite, tx: &mut Tx) {
     let Some(form) = app.links.open.keys.form.as_ref().filter(|form| can_save(form)) else { return };
     let filled = filled(form);
     if filled.iter().any(|row| js::len(row.value()) > MAX_VALUE) {
@@ -78,7 +78,7 @@ fn save(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let look = Look::new(app, "links-keys", cx);
     let words = &t().settings.keys;
     let state = state(app);
@@ -87,7 +87,7 @@ pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let form = app.links.open.keys.form.as_ref();
     let mut layer = vec![];
     let add = |small: bool| {
-        let button = Button::new("keys-add", words.add).icon(icons::plus()).on_press(|app: &mut Atrium, tx: &mut Tx| edit(app, None, tx));
+        let button = Button::new("keys-add", words.add).icon(icons::plus()).on_press(|app: &mut Snowkite, tx: &mut Tx| edit(app, None, tx));
         if small { button.small() } else { button }.build(look.theme)
     };
     let body = col().key("links-keys").w_full().role("region").label(t().settings.prefs.sections.keys);
@@ -110,7 +110,7 @@ pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// Who a key is for: every session, a project by its folder's name, a trigger or a mod by its name, or that it is gone.
-fn owner(app: &Atrium, state: &KeysState, key: &StoredKey) -> String {
+fn owner(app: &Snowkite, state: &KeysState, key: &StoredKey) -> String {
     let words = &t().settings.keys;
     let id = key.owner.as_deref().unwrap_or_default();
     let named = match key.scope {
@@ -123,12 +123,12 @@ fn owner(app: &Atrium, state: &KeysState, key: &StoredKey) -> String {
 }
 
 /// The names of the automations a key is linked to.
-fn automations<'a>(app: &'a Atrium, key: &'a StoredKey) -> impl Iterator<Item = &'a str> {
+fn automations<'a>(app: &'a Snowkite, key: &'a StoredKey) -> impl Iterator<Item = &'a str> {
     let linked = key.triggers.as_deref().unwrap_or_default();
     app.state.teams.automations().triggers.iter().filter(|trigger| linked.contains(&trigger.id)).map(|trigger| trigger.input.name.as_str())
 }
 
-fn used_by(app: &Atrium, state: &KeysState, key: &StoredKey, owner: &str) -> String {
+fn used_by(app: &Snowkite, state: &KeysState, key: &StoredKey, owner: &str) -> String {
     let words = &t().settings.keys;
     let id = key.owner.as_deref().unwrap_or_default();
     match key.scope {
@@ -147,7 +147,7 @@ fn used_by(app: &Atrium, state: &KeysState, key: &StoredKey, owner: &str) -> Str
     }
 }
 
-fn list(app: &Atrium, state: &KeysState, keys: &[StoredKey], look: Look) -> El {
+fn list(app: &Snowkite, state: &KeysState, keys: &[StoredKey], look: Look) -> El {
     let words = &t().settings.keys;
     let c = &look.theme.colors;
     let columns = &words.columns;
@@ -156,11 +156,11 @@ fn list(app: &Atrium, state: &KeysState, keys: &[StoredKey], look: Look) -> El {
         let line = format!("key-{}", key.id);
         let to = |mode: Mode| {
             let line = line.clone();
-            move |app: &mut Atrium, tx: &mut Tx| put(app, &line, mode, "", tx)
+            move |app: &mut Snowkite, tx: &mut Tx| put(app, &line, mode, "", tx)
         };
         if mode(app, &line) == Mode::Ask {
             let removed = key.id.clone();
-            let remove = move |app: &mut Atrium, tx: &mut Tx| {
+            let remove = move |app: &mut Snowkite, tx: &mut Tx| {
                 send(app, &ClientMessage::DeleteKey { id: removed.clone() }, tx);
             };
             let yes = Button::new(format!("{line}-yes"), words.remove).small().tone(Tone::Danger).on_press(remove);
@@ -186,7 +186,7 @@ fn list(app: &Atrium, state: &KeysState, keys: &[StoredKey], look: Look) -> El {
             _ => when,
         };
         let replaced = key.clone();
-        let replace = move |app: &mut Atrium, tx: &mut Tx| edit(app, Some(replaced.clone()), tx);
+        let replace = move |app: &mut Snowkite, tx: &mut Tx| edit(app, Some(replaced.clone()), tx);
         let replace = icon_button(format!("{line}-replace"), words.replace, icons::pencil()).on_press(replace).build(look.theme).description(key.name.clone());
         let remove = icon_button(format!("{line}-remove"), words.remove, icons::close()).on_press(to(Mode::Ask)).build(look.theme).description(key.name.clone());
         let actions = row().gap(4.0).child(replace).child(remove);
@@ -209,11 +209,11 @@ fn list(app: &Atrium, state: &KeysState, keys: &[StoredKey], look: Look) -> El {
     look.table("keys-list", t().settings.prefs.sections.keys, &all, rows)
 }
 
-fn typed(app: &mut Atrium) -> Option<&mut Entries> {
+fn typed(app: &mut Snowkite) -> Option<&mut Entries> {
     app.links.open.keys.form.as_mut().map(|form| &mut form.entries)
 }
 
-fn draw_form(app: &Atrium, form: &Form, look: Look, layer: &mut Vec<El>) -> El {
+fn draw_form(app: &Snowkite, form: &Form, look: Look, layer: &mut Vec<El>) -> El {
     let words = &t().settings.keys;
     let c = &look.theme.colors;
     let title = form.replaces.as_ref().map_or_else(|| words.add.to_owned(), |key| (words.replace_title)(&key.name));
@@ -225,16 +225,16 @@ fn draw_form(app: &Atrium, form: &Form, look: Look, layer: &mut Vec<El>) -> El {
         let projects = project_choices(app.state.sessions().iter().map(|session| session.project.as_deref()), &keys);
         let all = std::iter::once(Opt::new(ALL, words.everywhere)).chain(projects.iter().map(|project| Opt::new(project, home_relative(project)))).collect();
         let pick = select("key-scope", words.scope, all, Some(&form.scope), form.scope_open).list_width(CHOICES);
-        let set = |app: &mut Atrium, with: &dyn Fn(&mut Form)| {
+        let set = |app: &mut Snowkite, with: &dyn Fn(&mut Form)| {
             if let Some(form) = &mut app.links.open.keys.form {
                 with(form);
             }
         };
-        let pick = pick.on_open(move |app: &mut Atrium, open, _| set(app, &|form| form.scope_open = open));
-        let pick = pick.on_choose(move |app: &mut Atrium, scope, _| set(app, &|form| scope.clone_into(&mut form.scope)));
+        let pick = pick.on_open(move |app: &mut Snowkite, open, _| set(app, &|form| form.scope_open = open));
+        let pick = pick.on_choose(move |app: &mut Snowkite, scope, _| set(app, &|form| scope.clone_into(&mut form.scope)));
         row().w_full().gap(12.0).items_center().child(look.body(words.scope)).child(row().grow(1.0).min_w(0.0).child(pick.build(look.theme, layer)))
     });
-    let cancel = Button::new("key-cancel", words.cancel).on_press(|app: &mut Atrium, _: &mut Tx| app.links.open.keys.form = None).build(look.theme);
+    let cancel = Button::new("key-cancel", words.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.links.open.keys.form = None).build(look.theme);
     let go = Button::new("key-save", words.save).tone(Tone::Primary).disabled(!can_save(form)).on_press(save).build(look.theme);
     body.children(scope).child(row().w_full().gap(8.0).justify_end().child(cancel).child(go))
 }
@@ -244,27 +244,27 @@ const CHOICES: f32 = 320.0;
 
 #[cfg(test)]
 mod tests {
-    use atrium_core::net::link::{Outbox, news};
-    use atrium_core::state::desk::SettingsSection;
-    use atrium_core::words;
     use futures::channel::mpsc::unbounded;
     use rune::{AppSpec, Env, Runtime};
     use serde_json::{Value, json};
+    use snowkite_core::net::link::{Outbox, news};
+    use snowkite_core::state::desk::SettingsSection;
+    use snowkite_core::words;
 
     use super::*;
 
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         crate::frame(panel, app, cx)
     }
 
-    fn draw(rt: &mut Runtime<Atrium>) {
+    fn draw(rt: &mut Runtime<Snowkite>) {
         for _ in 0..4 {
             rt.frame(1.0 / 60.0);
             rt.settle_all();
         }
     }
 
-    fn click(rt: &mut Runtime<Atrium>, key: &str) {
+    fn click(rt: &mut Runtime<Snowkite>, key: &str) {
         let found = rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key) && !one.exiting);
         let [x, y, w, h] = found.unwrap_or_else(|| panic!("{key} is not drawn")).rect;
         rt.pointer_move(x + w / 2.0, y + h / 2.0);
@@ -274,16 +274,16 @@ mod tests {
     }
 
     /// The panel, with the automations `named` and one key they use.
-    fn used(named: &[&str], used_in: &[&str]) -> Runtime<Atrium> {
+    fn used(named: &[&str], used_in: &[&str]) -> Runtime<Snowkite> {
         words::follow(Some("en"));
         let (outbox, _, _) = Outbox::kept();
         let (_, inbox) = unbounded();
         let size = (1440.0, 900.0);
-        let mut spec = AppSpec::<Atrium>::without_init("Keys", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Keys", size, view);
         spec.poll = Some(crate::poll);
         spec.fonts = crate::theme::sizes::FONTS;
         spec.families = crate::theme::sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, inbox, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, inbox, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         let triggers: Vec<Value> = named.iter().map(|name| json!({ "id": name, "token": "made-up", "createdAt": 1, "name": name, "cwd": "/work", "prompt": "Go", "kind": "cron", "cron": "0 8 * * *", "enabled": true })).collect();
         // one that was deleted since is not counted
         let ids: Vec<&str> = named.iter().copied().chain(["gone"]).collect();
@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn a_key_says_which_automations_use_it_and_what_its_removal_breaks() {
-        let reads = |rt: &Runtime<Atrium>, words: &str| rt.accessibility_json().to_string().contains(words);
+        let reads = |rt: &Runtime<Snowkite>, words: &str| rt.accessibility_json().to_string().contains(words);
         let mut rt = used(&["Nightly", "Checks"], &["/work/shop"]);
         let said = &t().settings.keys;
         assert!(reads(&rt, "shop, automaton Nightly, automaton Checks"));

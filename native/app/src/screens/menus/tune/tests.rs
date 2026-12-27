@@ -1,12 +1,12 @@
 use std::cell::RefCell;
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
-use atrium_core::protocol::{AccountApi, ClaudeAccount, ModelChoice, WorkerOptionValue};
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::protocol::{AccountApi, ClaudeAccount, ModelChoice, WorkerOptionValue};
 
 use super::read::*;
 use super::*;
@@ -77,26 +77,26 @@ fn a_change_is_sent_as_the_page_sends_it() {
     assert_eq!(sent(Tuned::Isolated(true)), None);
 }
 
-fn body(app: &Atrium, _: &mut Cx<Atrium>) -> El {
-    let elsewhere = el().key("elsewhere").size(120.0, 40.0).on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.set_project("/elsewhere")));
+fn body(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
+    let elsewhere = el().key("elsewhere").size(120.0, 40.0).on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.set_project("/elsewhere")));
     let foot = row().w_full().gap(300.0).padding(20.0).children(session_tune_menu(app, "tune", "a", false, None)).child(elsewhere);
     col().w_full().h_full().child(el().grow(1.0)).child(foot)
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
 }
 
 impl Desk {
-    fn sized(view: fn(&Atrium, &mut Cx<Atrium>) -> El, size: (f32, f32)) -> Self {
+    fn sized(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, size: (f32, f32)) -> Self {
         let (outbox, _, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut rt = Runtime::new(Atrium::new(outbox, news, None, None), view, size, Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, news, None, None), view, size, Env::new(true, 1.0));
         rt.frame(0.0);
         Self { rt, sent }
     }
@@ -431,12 +431,12 @@ thread_local! {
 }
 
 /// The panel of a session about to start: nothing is sent, the screen keeps what was chosen.
-fn new_session(app: &Atrium, _: &mut Cx<Atrium>) -> El {
-    let tuning = |_: &Atrium| {
+fn new_session(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
+    let tuning = |_: &Snowkite| {
         let provider = Some(ProviderChoice { value: "claude".into(), ..Default::default() });
         Some(Tuning { isolated: Some(false), account: Some(AccountChoice::default()), provider, permission_mode: PermissionMode::Auto, ..Default::default() })
     };
-    let told = |_: &mut Atrium, tuned: Tuned, _: &mut Tx| TOLD.with_borrow_mut(|told| told.push(tuned));
+    let told = |_: &mut Snowkite, tuned: Tuned, _: &mut Tx| TOLD.with_borrow_mut(|told| told.push(tuned));
     col().w_full().h_full().child(el().grow(1.0)).child(row().padding(20.0).children(tune_menu(app, "tune", tuning, told)))
 }
 

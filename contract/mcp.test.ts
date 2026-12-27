@@ -1,6 +1,6 @@
 // The open-space MCP server, as what connects to it sees it: each caller's list of tools and each tool's answers, word
 // for word, against the reference files of contract/mcp/. They hold what today's server says:
-// ATRIUM_CONTRACT_RECORD=1 writes them again, to read in the diff.
+// SNOWKITE_CONTRACT_RECORD=1 writes them again, to read in the diff.
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ const LIMIT = { timeout: 120_000 };
 const NO_GH = process.platform === 'win32' && 'needs the made up gh: Windows starts a gh.exe only';
 /** tools a server has on a Mac only */
 const ELSEWHERE = process.platform === 'darwin' ? [] : ['use_mac_apps'];
-const RECORD = !!process.env.ATRIUM_CONTRACT_RECORD;
+const RECORD = !!process.env.SNOWKITE_CONTRACT_RECORD;
 const REFERENCES = path.join(import.meta.dirname, 'mcp');
 const BOT = 'a1b2c3d4e5f60718';
 const VERSION = (JSON.parse(readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8')) as { version: string }).version;
@@ -597,7 +597,7 @@ test('a session takes no right that only the user gives', LIMIT, async (t) => {
   const teamed = await make(world, 'create_trigger', { ...trigger, name: 'Teamed', permissionMode: 'manual', team: slow }, '<teamed>');
   const widened = await make(world, 'create_trigger', { ...trigger, name: 'Widened', allowedTools: ['Bash(echo *)'] }, '<widened>');
 
-  // the fields of a trigger that are set in Atrium or by the user's own program
+  // the fields of a trigger that are set in Snowkite or by the user's own program
   const claudeMd = { claudeMd: ['**/CLAUDE.md'] };
   const fields: [string, unknown][] = [['browser', 'chrome'], ['launchChoices', true], ['provider', 'opencode'], ['mayStart', [plain]], ['spawned', 'keep'], ['restrict', claudeMd]];
   for (const [field, value] of fields) await asks.refused(me, 'update_trigger', { id: plain, [field]: value }, field);
@@ -632,7 +632,7 @@ test('a session takes no right that only the user gives', LIMIT, async (t) => {
   await asks.refused(me, 'update_pipeline', { id: free, permissionMode: 'plan' }, 'its mode');
   await asks.refused(me, 'update_pipeline', { id: free, spawned: 'keep' }, 'spawned');
 
-  // a command Atrium runs itself is written on the page only
+  // a command Snowkite runs itself is written on the page only
   const script = { command: 'true' };
   await asks.refused(external, 'create_trigger', { ...trigger, name: 'Command', script }, 'a command');
   await asks.refused(external, 'create_pipeline', { ...team, name: 'Command', members: [{ name: 'Check', script }] }, 'a command');
@@ -783,7 +783,7 @@ test('every tool of the lists had a good call and a refused one', () => {
 
 // ── the protocol and the keys ──
 
-const INSTRUCTIONS = 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, here or on a linked computer, messages between sessions, forks and rewinds, the crew, the mods and their dashboards, the Mac\'s apps and the tools to connect, the pull requests a session links, and a few display settings.';
+const INSTRUCTIONS = 'Drives Snowkite, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, here or on a linked computer, messages between sessions, forks and rewinds, the crew, the mods and their dashboards, the Mac\'s apps and the tools to connect, the pull requests a session links, and a few display settings.';
 
 test('a caller and the server agree on a version of the protocol', LIMIT, async (t) => {
   const { server, doors } = await office(t);

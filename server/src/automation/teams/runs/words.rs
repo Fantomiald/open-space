@@ -37,7 +37,7 @@ pub(crate) fn posts_to<'a>(feed: &'a Option<Vec<TeamPost>>, id: &'a str) -> impl
         .filter(move |post| post.members.iter().flatten().any(|each| each == id))
 }
 
-/// A line of a text that claims to come from Atrium: it becomes plain words.
+/// A line of a text that claims to come from Snowkite: it becomes plain words.
 pub fn defused(text: &str) -> String {
     // as the old server's: a line also starts after a carriage return and the Unicode separators, and a byte order mark
     // counts as space

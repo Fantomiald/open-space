@@ -2,11 +2,11 @@
 
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use atrium_core::protocol::Preferences;
-use atrium_core::state::store::scope::can_set;
-use atrium_core::state::tools::ShownTool;
 use rune::{Color, Cursor, El, FileDialogOptions, Shadow, Tx, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::Preferences;
+use snowkite_core::state::store::scope::can_set;
+use snowkite_core::state::tools::ShownTool;
 
 use super::read::{self, Page, preferences};
 use super::{keep, words};
@@ -14,7 +14,7 @@ use crate::icons::picture::logo_picture;
 use crate::icons::tools::Tile;
 use crate::kit::ring;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The picture on its way from the disk.
 #[derive(Default)]
@@ -40,7 +40,7 @@ impl Reading {
     }
 }
 
-fn set(app: &mut Atrium, name: &str, picture: Option<String>, tx: &mut Tx) {
+fn set(app: &mut Snowkite, name: &str, picture: Option<String>, tx: &mut Tx) {
     let mut logos = preferences(app).tool_logos.clone().unwrap_or_default();
     match picture {
         Some(picture) => logos.insert(name.to_owned(), picture),
@@ -51,7 +51,7 @@ fn set(app: &mut Atrium, name: &str, picture: Option<String>, tx: &mut Tx) {
 
 fn choose(name: String, tx: &mut Tx) {
     // any file, as the system's own list of pictures differs: what is not one says so
-    tx.open_file(FileDialogOptions::default(), move |app: &mut Atrium, chosen, tx| match chosen {
+    tx.open_file(FileDialogOptions::default(), move |app: &mut Snowkite, chosen, tx| match chosen {
         Ok(Some(path)) => {
             let (tell, told) = channel();
             let waker = app.waker.clone();
@@ -69,7 +69,7 @@ fn choose(name: String, tx: &mut Tx) {
 }
 
 /// Keeps the pictures that are read.
-pub fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let mut read = vec![];
     app.tools_page.logo.coming.retain(|(name, told)| match told.try_recv() {
         Err(TryRecvError::Empty) => true,
@@ -91,7 +91,7 @@ pub fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The logo of a server Atrium does not know: a pencil over it changes it, a cross takes the chosen one away. With what
+/// The logo of a server Snowkite does not know: a pencil over it changes it, a cross takes the chosen one away. With what
 /// went wrong, to say under it.
 pub fn own_logo(page: &Page, one: &ShownTool) -> (El, Option<El>) {
     let shown = page.logo(one, Tile::Large);
@@ -106,13 +106,13 @@ pub fn own_logo(page: &Page, one: &ShownTool) -> (El, Option<El>) {
     let veil = veil.group_opacity(0.0, 1.0).group_focus_within("logo-change").group_motion(sizes::ease(0.14), sizes::ease(0.14));
     let change = row().key("logo-change").radius(sizes::RADIUS_LG).cursor(Cursor::Pointer).child(shown).child(veil);
     let own = name.clone();
-    let change = headless::Button::new(ring(change, page.theme)).label(said.change).on_press(move |_: &mut Atrium, tx: &mut Tx| choose(own.clone(), tx)).build();
+    let change = headless::Button::new(ring(change, page.theme)).label(said.change).on_press(move |_: &mut Snowkite, tx: &mut Tx| choose(own.clone(), tx)).build();
     let reset = page.mark(one).is_some().then(|| {
         let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_4, inset: false };
         let cross = row().key("logo-reset").size(20.0, 20.0).center().radius(10.0).fill(c.panel_raised).box_shadow(edge).cursor(Cursor::Pointer).help(said.reset);
         let cross = cross.child(icons::sized(icons::close(), 11.0).color(c.text));
         let cross = cross.group_opacity(0.0, 1.0).group_focus_within("own-logo").group_motion(sizes::ease(0.14), sizes::ease(0.14));
-        let cross = headless::Button::new(ring(cross, page.theme)).label(said.reset).on_press(move |app: &mut Atrium, tx: &mut Tx| set(app, &name, None, tx)).build();
+        let cross = headless::Button::new(ring(cross, page.theme)).label(said.reset).on_press(move |app: &mut Snowkite, tx: &mut Tx| set(app, &name, None, tx)).build();
         row().pin(None, Some(-6.0), Some(-6.0), None).child(cross)
     });
     let trouble = page.app.tools_page.logo.unreadable.then(|| {

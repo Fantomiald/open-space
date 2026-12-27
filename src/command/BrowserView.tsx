@@ -45,7 +45,7 @@ export function useDriver(session: SessionInfo, lane: number): Driver | null {
 
 /**
  * The lanes of the session's browsers to pick from (its own always, that of the user's accounts with it), each with its
- * name and whether its tester is at work. `liveOnly`: the browsers whose page Open Space shows live, without the user's Chrome.
+ * name and whether its tester is at work. `liveOnly`: the browsers whose page Snowkite shows live, without the user's Chrome.
  */
 export function useLanes(session: SessionInfo, liveOnly = false) {
   const lanes = useSessions((s) => lanesOf(Object.keys(s.browsers), session.id).join(','));
@@ -126,7 +126,7 @@ function AccountsSwitch({ session, lane }: { session: SessionInfo; lane: number 
 }
 
 /**
- * The user's own Chrome, which Open Space does not show live (the session drives it through Claude in Chrome): the page
+ * The user's own Chrome, which Snowkite does not show live (the session drives it through Claude in Chrome): the page
  * its agent last worked on there, and the last screenshot it took, as its calls tell them (SessionInfo.chrome).
  */
 function ChromePane({ session, children }: { session: SessionInfo; children: ReactNode }) {

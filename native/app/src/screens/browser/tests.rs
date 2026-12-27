@@ -2,19 +2,19 @@ use super::screen::{Seat, Spot, modifiers, named};
 use super::*;
 use crate::app as app_of;
 use crate::testing::inks;
-use atrium_core::Part;
-use atrium_core::net::link::News;
-use atrium_core::protocol;
-use atrium_core::state::desk::PanelView;
-use atrium_core::words::t;
+use snowkite_core::Part;
+use snowkite_core::net::link::News;
+use snowkite_core::protocol;
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::words::t;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{self, Link};
 use rune::{Env, Key, KeyEvent, MagnifyEvent, Mods, PhysicalInput, PhysicalKeyCode, PointerButton, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{self, Link};
 
 /// The element that shows the page of the session's own browser, in its panel.
 const SCREEN: &str = "browser-panel-a-0";
@@ -85,21 +85,21 @@ fn picture(data: &[u8]) -> Vec<u8> {
     [data, b"\r\n--frame\r\nContent-Type: image/png\r\n\r\n"].concat()
 }
 
-fn window() -> (Runtime<Atrium>, Fake) {
+fn window() -> (Runtime<Snowkite>, Fake) {
     window_of(Some(Part::Picture))
 }
 
 /// `part`: the browser alone; none for the whole window.
-fn window_of(part: Option<Part>) -> (Runtime<Atrium>, Fake) {
+fn window_of(part: Option<Part>) -> (Runtime<Snowkite>, Fake) {
     let (link, fake) = fake();
     let (outbox, news) = link::start(link.clone());
-    let mut rt = app_of(Atrium::new(outbox, news, Some(link), part)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+    let mut rt = app_of(Snowkite::new(outbox, news, Some(link), part)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
     rt.window_focus(true);
     rt.frame(0.0);
     (rt, fake)
 }
 
-fn until(rt: &mut Runtime<Atrium>, what: &str, done: impl Fn(&Runtime<Atrium>, &str) -> bool) {
+fn until(rt: &mut Runtime<Snowkite>, what: &str, done: impl Fn(&Runtime<Snowkite>, &str) -> bool) {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
         rt.frame(1.0 / 60.0);
@@ -113,20 +113,20 @@ fn until(rt: &mut Runtime<Atrium>, what: &str, done: impl Fn(&Runtime<Atrium>, &
 }
 
 /// The server says something.
-fn says(rt: &mut Runtime<Atrium>, message: Value) {
+fn says(rt: &mut Runtime<Snowkite>, message: Value) {
     let message = protocol::parse(&message.to_string()).expect("a message");
     rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
     settled(rt);
 }
 
-fn settled(rt: &mut Runtime<Atrium>) {
+fn settled(rt: &mut Runtime<Snowkite>) {
     rt.frame(1.0 / 60.0);
     rt.settle_all();
     rt.frame(1.0 / 60.0);
 }
 
 /// Another browser of the session is chosen, as its tab does.
-fn lane(rt: &mut Runtime<Atrium>, lane: u64) {
+fn lane(rt: &mut Runtime<Snowkite>, lane: u64) {
     rt.update(|app, tx| app.act(tx, |desk| desk.show_lane("a", lane)));
     settled(rt);
 }
@@ -138,7 +138,7 @@ fn runs(session: &str, lane: u64, url: &str, more: Value) -> Value {
     json!({ "t": "browser", "sessionId": session, "lane": lane, "browser": browser })
 }
 
-fn size_of(app: &Atrium, spot: &Spot) -> (u32, u32) {
+fn size_of(app: &Snowkite, spot: &Spot) -> (u32, u32) {
     app.browser.views.get(spot).map_or((0, 0), screen::View::size)
 }
 
@@ -146,7 +146,7 @@ fn panel() -> Spot {
     Spot::new(Seat::Panel, "a", 0)
 }
 
-fn tap(rt: &mut Runtime<Atrium>, key: &str) {
+fn tap(rt: &mut Runtime<Snowkite>, key: &str) {
     let [x, y, w, h] = rt.presented(key).unwrap_or_else(|| panic!("{key} is drawn: {}", rt.accessibility_json())).0;
     rt.pointer_down(x + w / 2.0, y + h / 2.0);
     rt.frame(1.0 / 60.0);
@@ -157,7 +157,7 @@ fn tap(rt: &mut Runtime<Atrium>, key: &str) {
 /// The window with a picture shown, the server's end of its view, and where the picture is: its middle and
 /// its left, top, width and height (2:1, centred in the screen).
 struct Shown {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     fake: Fake,
     view: Sender<Vec<u8>>,
     middle: (f32, f32),
@@ -394,7 +394,7 @@ fn leaving_the_picture_lets_go_of_what_is_held() {
 }
 
 /// What the server was asked of the browsers since the last time.
-fn asked(fake: &Fake, rt: &mut Runtime<Atrium>) -> Vec<Value> {
+fn asked(fake: &Fake, rt: &mut Runtime<Snowkite>) -> Vec<Value> {
     rt.frame(1.0 / 60.0);
     let mut asked = vec![];
     while let Ok(one) = fake.sent.recv_timeout(Duration::from_millis(200)) {
@@ -405,7 +405,7 @@ fn asked(fake: &Fake, rt: &mut Runtime<Atrium>) -> Vec<Value> {
     asked
 }
 
-fn tree(rt: &Runtime<Atrium>) -> String {
+fn tree(rt: &Runtime<Snowkite>) -> String {
     rt.accessibility_json().to_string()
 }
 
@@ -444,7 +444,7 @@ fn the_server_gone_a_press_says_it_and_nothing_is_kept_for_later() {
     it.sent();
     it.rt.update(|app, tx| app.hear(News::Gone, tx));
     settled(&mut it.rt);
-    let toasts = |rt: &Runtime<Atrium>| rt.state.state.desk.ui().toasts.len();
+    let toasts = |rt: &Runtime<Snowkite>| rt.state.state.desk.ui().toasts.len();
     let before = toasts(&it.rt);
     let (x, y) = it.middle;
     it.rt.pointer_move(x, y);
@@ -519,7 +519,7 @@ fn the_menu_is_walked_from_the_keyboard_and_gives_it_back() {
     assert_eq!(actions(&mut it), [json!({ "kind": "stop" })]);
 }
 
-fn address(rt: &Runtime<Atrium>) -> &str {
+fn address(rt: &Runtime<Snowkite>) -> &str {
     rt.state.browser.addresses[&("a".to_owned(), 0)].text()
 }
 
@@ -630,7 +630,7 @@ fn a_pinch_zooms_the_view_and_clicks_still_land_on_the_page() {
 }
 
 /// The session's agent is at work with this tool.
-fn works(rt: &mut Runtime<Atrium>, tool: &str) {
+fn works(rt: &mut Runtime<Snowkite>, tool: &str) {
     let session = |id: &str, state: &str| json!({ "id": id, "name": id.to_uppercase(), "state": state, "lastSeq": 1 });
     says(rt, json!({ "t": "session", "session": session("a", "work") }));
     let seq = rt.state.state.store.log("a").map_or(0, |log| log.last_seq()) + 1;
@@ -668,7 +668,7 @@ fn the_agent_at_work_is_outlined_and_its_cursor_says_what_it_does() {
 }
 
 /// The whole window, with the browser of the session "a" floating on a page.
-fn floats() -> (Runtime<Atrium>, Fake) {
+fn floats() -> (Runtime<Snowkite>, Fake) {
     let (mut rt, fake) = window_of(None);
     until(&mut rt, "connected", |rt, _| rt.state.state.opened().is_some());
     says(&mut rt, runs("a", 0, "https://made.up/", json!({})));
@@ -677,11 +677,11 @@ fn floats() -> (Runtime<Atrium>, Fake) {
     (rt, fake)
 }
 
-fn pip_box(rt: &Runtime<Atrium>) -> [f32; 4] {
+fn pip_box(rt: &Runtime<Snowkite>) -> [f32; 4] {
     rt.presented("pip").expect("the floating browser").0
 }
 
-fn pull(rt: &mut Runtime<Atrium>, from: (f32, f32), by: (f32, f32)) {
+fn pull(rt: &mut Runtime<Snowkite>, from: (f32, f32), by: (f32, f32)) {
     rt.pointer_down(from.0, from.1);
     rt.frame(1.0 / 60.0);
     rt.pointer_move(from.0 + by.0, from.1 + by.1);
@@ -691,7 +691,7 @@ fn pull(rt: &mut Runtime<Atrium>, from: (f32, f32), by: (f32, f32)) {
 }
 
 /// A place of its title bar without a button.
-fn bar_of(rt: &Runtime<Atrium>) -> (f32, f32) {
+fn bar_of(rt: &Runtime<Snowkite>) -> (f32, f32) {
     let [x, y, ..] = rt.presented("pip-fold").expect("a button").0;
     // folded or not, there is nothing between the names and the buttons
     let x = rt.presented("pip-mobile").map_or(x, |formats| formats.0[0]);
@@ -793,15 +793,15 @@ fn it_is_dismissed_or_put_back_in_its_window() {
 
 #[test]
 fn what_floated_at_the_last_start_floats_again_where_it_was() {
-    let folder = std::env::temp_dir().join(format!("atrium-pip-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-pip-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let kept = json!({ "poste:pip": { "sessionId": "a", "lane": 0 }, "poste:pip-placement": { "box": { "left": 300, "top": 200, "width": 480, "height": 306 }, "folded": false } });
     std::fs::write(folder.join("preferences.json"), kept.to_string()).unwrap();
     let (link, _fake) = fake();
     let (outbox, news) = link::start(link.clone());
-    let mut atrium = Atrium::new(outbox, news, Some(link), None);
-    atrium.remember(&folder);
-    let mut rt = app_of(atrium).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+    let mut snowkite = Snowkite::new(outbox, news, Some(link), None);
+    snowkite.remember(&folder);
+    let mut rt = app_of(snowkite).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
     until(&mut rt, "connected", |rt, _| rt.state.state.opened().is_some());
     settled(&mut rt);
     assert_eq!(pip_box(&rt), [300.0, 200.0, 480.0, 306.0]);
@@ -865,8 +865,8 @@ fn the_floating_page_takes_the_users_hands_too() {
 }
 
 // What follows needs a throwaway server (native/tools/serve.ts) and the Chrome it starts headless, on a made up
-// page of this computer. ATRIUM_PAIR='<its link>', then:
-//   cargo test --release -p atrium-rune --features tooling --lib real_browser -- --ignored --nocapture
+// page of this computer. SNOWKITE_PAIR='<its link>', then:
+//   cargo test --release -p snowkite-rune --features tooling --lib real_browser -- --ignored --nocapture
 
 /// The made up pages; what they say comes back as words.
 fn site() -> (String, Receiver<String>) {
@@ -926,31 +926,31 @@ fn decoded(words: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-fn real_spot(app: &Atrium) -> Spot {
+fn real_spot(app: &Snowkite) -> Spot {
     Spot::new(Seat::Panel, app.state.opened().unwrap_or_default(), 0)
 }
 
-fn navigate(state: &Atrium, url: &str) {
+fn navigate(state: &Snowkite, url: &str) {
     let session = state.state.opened().expect("a session");
     assert!(state.outbox.send(&json!({ "t": "browser", "sessionId": session, "lane": 0, "action": { "kind": "navigate", "url": url } })));
 }
 
-fn real() -> (Atrium, Link) {
-    let link = Link::pair().expect("ATRIUM_PAIR: the link of native/tools/serve.ts");
+fn real() -> (Snowkite, Link) {
+    let link = Link::pair().expect("SNOWKITE_PAIR: the link of native/tools/serve.ts");
     let (outbox, news) = link::start(link.clone());
-    (Atrium::new(outbox, news, Some(link.clone()), Some(Part::Picture)), link)
+    (Snowkite::new(outbox, news, Some(link.clone()), Some(Part::Picture)), link)
 }
 
 #[test]
 #[ignore = "needs a throwaway server and Chrome"]
 fn a_real_browser_takes_what_the_window_sends() {
     let (address, said) = site();
-    let (atrium, _) = real();
-    let mut rt = app_of(atrium).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+    let (snowkite, _) = real();
+    let mut rt = app_of(snowkite).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
     rt.frame(0.0);
     until(&mut rt, "the first picture", |rt, _| size_of(&rt.state, &real_spot(&rt.state)).0 > 0);
     navigate(&rt.state, &address);
-    let heard = |rt: &mut Runtime<Atrium>, want: &str| {
+    let heard = |rt: &mut Runtime<Snowkite>, want: &str| {
         let end = Instant::now() + Duration::from_secs(20);
         let mut others = Vec::new();
         loop {
@@ -967,13 +967,13 @@ fn a_real_browser_takes_what_the_window_sends() {
     let [x, y, w, h] = rt.presented(&real_spot(&rt.state).key()).unwrap().0;
     let scale = (w / 1920.0).min(h / 1080.0);
     let at = |px: f32, py: f32| (x + (w - 1920.0 * scale) / 2.0 + px * scale, y + (h - 1080.0 * scale) / 2.0 + py * scale);
-    let press = |rt: &mut Runtime<Atrium>, (x, y): (f32, f32)| {
+    let press = |rt: &mut Runtime<Snowkite>, (x, y): (f32, f32)| {
         rt.pointer_down(x, y);
         rt.frame(1.0 / 60.0);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
     };
-    let tap = |rt: &mut Runtime<Atrium>, one: Key| {
+    let tap = |rt: &mut Runtime<Snowkite>, one: Key| {
         rt.key(key(one.clone()));
         rt.frame(1.0 / 60.0);
         rt.key_up(key(one));
@@ -1034,10 +1034,10 @@ fn drawn_at(pixels: &rune::Pixels) -> Option<u128> {
 fn a_real_browser_streams_for_a_minute() {
     use rune::tooling::HeadlessStepperConfig;
     let (address, said) = site();
-    let (atrium, _) = real();
+    let (snowkite, _) = real();
     // on the GPU, as under a window: each step uploads the picture and draws it
     let config = HeadlessStepperConfig { size: Some((1200., 800.)), scale: 2.0, ..HeadlessStepperConfig::default() };
-    let mut window = app_of(atrium).headless_stepper(config).expect("a GPU");
+    let mut window = app_of(snowkite).headless_stepper(config).expect("a GPU");
     let end = Instant::now() + Duration::from_secs(20);
     while size_of(window.state(), &real_spot(window.state())).0 == 0 {
         window.step_by(1.0 / 60.0).unwrap();
@@ -1105,7 +1105,7 @@ fn a_browser_its_agent_cannot_drive_says_why_and_stays_the_users() {
     let (mut rt, fake) = window();
     until(&mut rt, "the panel", |rt, _| rt.presented(SCREEN).is_some());
     let words = &t().session.browser;
-    let said = |rt: &Runtime<Atrium>, text: &str| rt.accessibility_json().to_string().contains(text);
+    let said = |rt: &Runtime<Snowkite>, text: &str| rt.accessibility_json().to_string().contains(text);
     assert!(!said(&rt, words.needs_node));
     says(&mut rt, json!({ "t": "workerStatus", "workers": {}, "needsNode": ["browser"] }));
     assert!(said(&rt, words.needs_node) && said(&rt, t().common.accounts.agents.recheck));
@@ -1127,7 +1127,7 @@ fn a_browser_its_agent_cannot_drive_says_why_and_stays_the_users() {
     rt.update(|app, tx| app.act(tx, |desk| desk.show("abcd1234_s1")));
     settled(&mut rt);
     assert!(said(&rt, &(words.needs_node_on)("Studio")));
-    assert!(!said(&rt, t().common.accounts.agents.recheck), "checked again in its own Atrium");
+    assert!(!said(&rt, t().common.accounts.agents.recheck), "checked again in its own Snowkite");
     // the server is lost: what stands in place of the page says why, and nothing about Node
     rt.update(|app, tx| app.hear(News::Gone, tx));
     settled(&mut rt);

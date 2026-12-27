@@ -4,20 +4,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::Part;
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::desk::{Click, View};
-use atrium_core::state::workspace::modpage::{Around, TimeZone};
-use atrium_core::state::{Change, State, store};
-use atrium_core::words;
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx, WheelEvent};
 use serde_json::{Value, json};
+use snowkite_core::Part;
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::state::desk::{Click, View};
+use snowkite_core::state::workspace::modpage::{Around, TimeZone};
+use snowkite_core::state::{Change, State, store};
+use snowkite_core::words;
 
-use crate::{Atrium, Place, app};
+use crate::{Place, Snowkite, app};
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -62,7 +62,7 @@ impl Bench {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, none) = unbounded();
-        let rt = app(Atrium::new(outbox, none, None, None::<Part>)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let rt = app(Snowkite::new(outbox, none, None, None::<Part>)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         let mut bench = Self { rt, up, sent };
         bench.rt.window_focus(true);
         bench.draw();
@@ -85,7 +85,7 @@ impl Bench {
     }
 
     /// Does this to the window, then draws it.
-    fn with(&mut self, act: impl FnOnce(&mut Atrium, &mut Tx)) {
+    fn with(&mut self, act: impl FnOnce(&mut Snowkite, &mut Tx)) {
         let mut act = Some(act);
         self.rt.update(|app, tx| act.take().into_iter().for_each(|act| act(app, tx)));
         self.draw();

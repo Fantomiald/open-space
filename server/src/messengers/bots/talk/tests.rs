@@ -714,7 +714,7 @@ async fn keeps_nothing_when_the_lines_are_not_as_many_as_the_keys() {
 async fn deletes_a_reply_once_the_key_is_no_longer_awaited() {
     local(async {
         let (rig, request) = key_wait(&["GEMINI_API_KEY"]).await;
-        // given in Atrium, before the bot looked again
+        // given in Snowkite, before the bot looked again
         rig.host.sessions.borrow_mut()[0].permissions.clear();
         reply(&rig, request, VALUE, json!({})).await;
         // and once the bot has settled its message
@@ -730,7 +730,7 @@ async fn deletes_a_reply_once_the_key_is_no_longer_awaited() {
     .await;
 }
 
-/// deletes a reply to a request sent before Atrium restarted, and passes it to no one
+/// deletes a reply to a request sent before Snowkite restarted, and passes it to no one
 #[tokio::test(start_paused = true)]
 async fn deletes_a_reply_to_a_request_sent_before_a_restart() {
     local(async {
@@ -1232,9 +1232,9 @@ fn after<'a>(args: &'a [String], flag: &str) -> &'a str {
     &args[args.iter().position(|each| each == flag).expect("the flag") + 1]
 }
 
-/// checks a bot from the page, and gives its agent only Atrium's tools
+/// checks a bot from the page, and gives its agent only Snowkite's tools
 #[test]
-fn checks_a_bot_from_the_page_and_gives_its_agent_only_atriums_tools() {
+fn checks_a_bot_from_the_page_and_gives_its_agent_only_snowkites_tools() {
     use shared::accounts::messengers::parse_messenger_input;
     assert!(parse_messenger_input(&json!({ "name": "Phone", "token": "nope", "allSessions": false, "model": "" }), true).is_err());
     assert!(parse_messenger_input(&json!({ "name": "Phone", "allSessions": false, "model": "" }), true).is_err(), "a token to add one");

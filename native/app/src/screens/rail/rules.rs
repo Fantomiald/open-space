@@ -1,7 +1,7 @@
 //! What the rail shows and where what is carried lands (`src/state/rail.ts`, `src/state/dashboards-shown.ts`).
 
-use atrium_core::protocol::{Dashboard, DeviceScope, Mod, RailPage};
-use atrium_core::state::store::{Store, scope::is_limited};
+use snowkite_core::protocol::{Dashboard, DeviceScope, Mod, RailPage};
+use snowkite_core::state::store::{Store, scope::is_limited};
 
 /// `ids` with `id` moved to the place of `target`; unchanged when either is not in it.
 pub(super) fn move_onto(ids: &[String], id: &str, target: &str) -> Vec<String> {
@@ -65,7 +65,7 @@ pub fn dashboards_closed(store: &Store) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use atrium_core::protocol::{Dashboard, DeviceScope, Mod, RailPage};
+    use snowkite_core::protocol::{Dashboard, DeviceScope, Mod, RailPage};
 
     use super::{closed, is_page_shown, move_onto, pin_at, shown, toggle_page};
 

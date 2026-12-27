@@ -1,14 +1,14 @@
 //! One action of a session as Claude Code shows it: "Bash(the command)", then its first lines, how many lines a file
 //! read had, the picture it read, or that it is still running or failed (`src/command/ActionBlock.tsx`).
 
-use atrium_core::net::files::attachment;
-use atrium_core::state::Kind;
-use atrium_core::state::thread::feed::{Call, action_name};
-use atrium_core::words::t;
 use rune::{Color, Cursor, El, LoopSpec, Shadow, Span, SurfaceFit, TextStyle, Tx, col, el, rich, row, text};
 use rune_kit::headless;
+use snowkite_core::net::files::attachment;
+use snowkite_core::state::Kind;
+use snowkite_core::state::thread::feed::{Call, action_name};
+use snowkite_core::words::t;
 
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::changes::edit;
 use crate::screens::shared::media::{Kind as Shape, Original, Source, Viewed, open, picture};
 use crate::theme::{Colors, sizes};
@@ -96,7 +96,7 @@ fn press(key: &str, open: bool, words: String, look: &Look, id: (String, u64)) -
         .hover_group()
         .focus_ring(2.0, 2.0, look.c.focus)
         .child(text(words.clone()).font(sizes::SMALL.mono()).color(look.c.text_muted).group_color(look.c.text).a11y_hidden());
-    let press = move |app: &mut Atrium, _: &mut Tx| {
+    let press = move |app: &mut Snowkite, _: &mut Tx| {
         if !app.blocks.opened.remove(&id) {
             app.blocks.opened.insert(id.clone());
         }
@@ -106,7 +106,7 @@ fn press(key: &str, open: bool, words: String, look: &Look, id: (String, u64)) -
 
 /// The picture a call read, opened large by a press.
 // ponytail: always the same room, the picture whole in its middle; as large as the picture once `media` tells its size
-fn picture_read(app: &Atrium, key: &str, id: &str, name: &str, call: &Call, look: &Look) -> El {
+fn picture_read(app: &Snowkite, key: &str, id: &str, name: &str, call: &Call, look: &Look) -> El {
     let path = attachment(id, name);
     let alt = call.detail.rsplit('/').next().unwrap_or_default();
     let words = t().session.feed.image_title;
@@ -126,13 +126,13 @@ fn picture_read(app: &Atrium, key: &str, id: &str, name: &str, call: &Call, look
         .focusable(true)
         .role("button")
         .label(if alt.is_empty() { words.to_owned() } else { format!("{alt}, {words}") })
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, viewed.clone(), tx))
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, viewed.clone(), tx))
         .children(picture(app, &path, alt, SurfaceFit::Fit));
     row().w_full().pl(if look.terminal { COLUMN + CORNER } else { sizes::SPACE_3 }).pr(sizes::SPACE_3).child(frame)
 }
 
 /// What the call gave back, or how it stands while it has nothing to show.
-fn outcome(app: &Atrium, key: &str, id: &str, call: &Call, lines: &[String], look: &Look) -> Option<El> {
+fn outcome(app: &Snowkite, key: &str, id: &str, call: &Call, lines: &[String], look: &Look) -> Option<El> {
     let words = &t().session.feed.action;
     let output = call.output.as_ref();
     Some(match call.ok {
@@ -146,7 +146,7 @@ fn outcome(app: &Atrium, key: &str, id: &str, call: &Call, lines: &[String], loo
     })
 }
 
-pub(super) fn view(app: &Atrium, id: &str, at: usize) -> Option<El> {
+pub(super) fn view(app: &Snowkite, id: &str, at: usize) -> Option<El> {
     let item = app.state.items(id).get(at)?;
     let Kind::Tool(call) = &item.kind else { return None };
     if let Some(diff) = &call.diff {

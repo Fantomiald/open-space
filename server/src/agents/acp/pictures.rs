@@ -24,7 +24,7 @@ use crate::agents::specs::agents::Images;
 use crate::base::json::as_json;
 use crate::files::guard::paths::real_path;
 
-/// The largest picture Atrium takes from an agent, as OpenCode caps its own inputs.
+/// The largest picture Snowkite takes from an agent, as OpenCode caps its own inputs.
 pub const PICTURE_MAX_BYTES: u64 = 20 * 1024 * 1024;
 
 /// The most pictures one run keeps (each call is one image for Codex and OpenCode): the rest is dropped.
@@ -280,7 +280,7 @@ fn decoded(text: &str) -> String {
 }
 
 /// Reads a picture file an agent named, only from one of its own picture folders, only a file of at most PICTURE_MAX_BYTES
-/// whose bytes are a picture the thread shows: an agent cannot have Atrium read anything else. The path must be in a folder
+/// whose bytes are a picture the thread shows: an agent cannot have Snowkite read anything else. The path must be in a folder
 /// as written before the disk is touched, and still be once its links are resolved.
 pub async fn read_picture(file: &Path, folders: &[PathBuf]) -> Option<ImageUpload> {
     let (file, folders) = (file.to_path_buf(), folders.to_vec());

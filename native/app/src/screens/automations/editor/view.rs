@@ -1,18 +1,18 @@
 //! What the editor draws: the parts on the left, the form, and what the automation will do on the right.
 
-use atrium_core::help::format::{capitalized, folder_name, home_relative};
-use atrium_core::protocol::{AccountInfo, AccountsBrowser, ClientMessage, Effort, PermissionMode, Preferences, SpawnedPolicy, Trigger, TriggerInput, TriggerKind, TriggerScript};
-use atrium_core::rules::places::{DEFAULT_MAX_LIVE, shared_places};
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::rules::triggers::{ALL_PLUGINS, MAX_HOOK_RUNS, no_restrict};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::list::labels::{mode_label, models};
-use atrium_core::state::teams::agents::{agent_name, run_options};
-use atrium_core::state::teams::triggers::Schedule;
-use atrium_core::state::teams::triggers::{SCRIPT_ONLY, folder_choices, schedule_of, starts_changed, with_condition};
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, ScrollPos, ScrollSpec, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::{capitalized, folder_name, home_relative};
+use snowkite_core::protocol::{AccountInfo, AccountsBrowser, ClientMessage, Effort, PermissionMode, Preferences, SpawnedPolicy, Trigger, TriggerInput, TriggerKind, TriggerScript};
+use snowkite_core::rules::places::{DEFAULT_MAX_LIVE, shared_places};
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::rules::triggers::{ALL_PLUGINS, MAX_HOOK_RUNS, no_restrict};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::list::labels::{mode_label, models};
+use snowkite_core::state::teams::agents::{agent_name, run_options};
+use snowkite_core::state::teams::triggers::Schedule;
+use snowkite_core::state::teams::triggers::{SCRIPT_ONLY, folder_choices, schedule_of, starts_changed, with_condition};
+use snowkite_core::words::t;
 
 use super::clock::Clock;
 use super::draft::{Draft, error_words, proposed};
@@ -25,7 +25,7 @@ use crate::screens::automations::board;
 use crate::screens::menus::{FolderPickerProps, Item, MenuItems, folder_picker, menu_under};
 use crate::screens::shared::marks::{agent_choices, agent_models, agent_select, offers_agents};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// What scrolls: the form.
 pub const BODY: &str = "auto-form";
@@ -84,7 +84,7 @@ impl Section {
 
 /// What the form is drawn from.
 pub struct Form<'a> {
-    pub app: &'a Atrium,
+    pub app: &'a Snowkite,
     pub ui: &'a Ui,
     pub input: &'a TriggerInput,
     pub theme: &'a Theme,
@@ -106,7 +106,7 @@ fn only(input: &TriggerInput) -> bool {
 }
 
 /// The parts there are to fill, in their order.
-fn sections(app: &Atrium, input: &TriggerInput, exists: bool) -> Vec<Section> {
+fn sections(app: &Snowkite, input: &TriggerInput, exists: bool) -> Vec<Section> {
     let agentic = agentic(input);
     let bots = !app.state.teams.automations().messengers.is_empty();
     let mut parts = vec![Section::What, Section::When];
@@ -128,22 +128,22 @@ fn sections(app: &Atrium, input: &TriggerInput, exists: bool) -> Vec<Section> {
 }
 
 /// Whether the open editor has the row to try the webhook.
-pub fn may_try(app: &Atrium) -> bool {
+pub fn may_try(app: &Snowkite) -> bool {
     app.editor.draft().is_some_and(|draft| draft.input.kind == TriggerKind::Webhook && agentic(&draft.input))
 }
 
 /// The form scrolled: the last part whose title is above a line near its top is the one read, the last one at the end.
-fn scrolled(app: &mut Atrium, at: ScrollPos, tx: &mut Tx) {
+fn scrolled(app: &mut Snowkite, at: ScrollPos, tx: &mut Tx) {
     let Some(parts) = app.editor.draft().map(|draft| sections(app, &draft.input, draft.id.is_some())) else { return };
     if at.max[1] > 0.0 && at.offset[1] >= at.max[1] - 4.0 {
         kept(app).at = parts.last().copied().unwrap_or_default();
         return;
     }
-    tx.read_presented(BODY, move |app: &mut Atrium, form, tx: &mut Tx| {
+    tx.read_presented(BODY, move |app: &mut Snowkite, form, tx: &mut Tx| {
         let Some(([_, top, ..], _)) = form else { return };
         kept(app).at = Section::What;
         for part in parts {
-            tx.read_presented(part.key(), move |app: &mut Atrium, title, _: &mut Tx| {
+            tx.read_presented(part.key(), move |app: &mut Snowkite, title, _: &mut Tx| {
                 if title.is_some_and(|([_, y, ..], _)| y <= top + LINE) {
                     kept(app).at = part;
                 }
@@ -230,7 +230,7 @@ fn sized(width: f32, control: El) -> El {
     col().w(width).child(control)
 }
 
-pub fn editor(app: &Atrium, draft: &Draft, cx: &mut Cx<Atrium>) -> El {
+pub fn editor(app: &Snowkite, draft: &Draft, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let trigger = draft.id.as_ref().and_then(|id| app.state.teams.automations().triggers.iter().find(|trigger| trigger.id == *id));
     let mut form = Form { app, ui: &app.editor.ui, input: &draft.input, theme, clock: Clock::at(app, app.editor.now), draft, trigger, layer: vec![] };
@@ -253,9 +253,10 @@ impl Form<'_> {
     pub fn field(&self, what: Text, label: &str, dress: impl FnOnce(Field) -> Field) -> El {
         let mut typing = self.ui.texts.get(&what).cloned().unwrap_or_default();
         typing.follow(&what.read(self.input));
-        let mut field = Field::new(what.key(), label, &typing.edit).on_edit(move |app: &mut Atrium| edit_of(app, what)).on_change(move |app: &mut Atrium, tx| typed(app, what, tx));
+        let mut field =
+            Field::new(what.key(), label, &typing.edit).on_edit(move |app: &mut Snowkite| edit_of(app, what)).on_change(move |app: &mut Snowkite, tx| typed(app, what, tx));
         if what.steps().is_some() {
-            field = field.on_key(move |app: &mut Atrium, event, tx| counted(app, what, event, tx)).on_blur(move |app: &mut Atrium, _| {
+            field = field.on_key(move |app: &mut Snowkite, event, tx| counted(app, what, event, tx)).on_blur(move |app: &mut Snowkite, _| {
                 if let Some(typing) = kept(app).texts.get_mut(&what) {
                     typing.left();
                 }
@@ -264,15 +265,15 @@ impl Form<'_> {
         dress(field).build(self.theme)
     }
 
-    pub fn select(&mut self, key: &'static str, label: &str, options: Vec<Opt>, chosen: &str, choose: impl Fn(&mut Atrium, &str, &mut Tx) + 'static) -> El {
+    pub fn select(&mut self, key: &'static str, label: &str, options: Vec<Opt>, chosen: &str, choose: impl Fn(&mut Snowkite, &str, &mut Tx) + 'static) -> El {
         select(key, label, options, Some(chosen), self.ui.select == Some(key))
-            .on_open(move |app: &mut Atrium, open, _| kept(app).select = open.then_some(key))
+            .on_open(move |app: &mut Snowkite, open, _| kept(app).select = open.then_some(key))
             .on_choose(choose)
             .build(self.theme, &mut self.layer)
     }
 
     fn switch(&self, key: &str, label: &str, on: bool, set: impl Fn(&mut TriggerInput, bool) + 'static) -> El {
-        switch(key, label, on).on_change(move |app: &mut Atrium, on, tx| edited(app, |input| set(input, on), tx)).build(self.theme)
+        switch(key, label, on).on_change(move |app: &mut Snowkite, on, tx| edited(app, |input| set(input, on), tx)).build(self.theme)
     }
 
     fn title(&self, section: Section) -> &'static str {
@@ -357,7 +358,7 @@ impl Form<'_> {
             let body = if narrow { body } else { body.w_full() };
             let body = body.radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).child(mark).child(words.a11y_hidden());
             let body = if on { body.fill(c.tint_2) } else { body.hover_fill(c.tint_1) };
-            let go = move |app: &mut Atrium, tx: &mut Tx| {
+            let go = move |app: &mut Snowkite, tx: &mut Tx| {
                 kept(app).at = part;
                 tx.scroll_key_to(part.key(), 0.0);
             };
@@ -373,7 +374,7 @@ impl Form<'_> {
     fn head(&self) -> El {
         let c = &self.theme.colors;
         let words = &t().automata.board.editor;
-        let back = icon_button("auto-back", words.back, icons::chevron_left()).on_press(|app: &mut Atrium, _: &mut Tx| board::edit(app, None));
+        let back = icon_button("auto-back", words.back, icons::chevron_left()).on_press(|app: &mut Snowkite, _: &mut Tx| board::edit(app, None));
         let name = match self.trigger {
             Some(trigger) if trigger.input.name.is_empty() => words.untitled,
             Some(trigger) => &trigger.input.name,
@@ -392,7 +393,7 @@ impl Form<'_> {
             .children(note)
     }
 
-    fn body(&mut self, parts: &[Section], cx: &mut Cx<Atrium>) -> El {
+    fn body(&mut self, parts: &[Section], cx: &mut Cx<Snowkite>) -> El {
         let c = &self.theme.colors;
         let words = &t().automata.triggers;
         let problem = self.draft.problem.clone().or_else(|| self.app.state.teams.trigger_error().map(|error| error_words(error).to_owned()));
@@ -429,9 +430,9 @@ impl Form<'_> {
         col().w_full().grow(1.0).min_h(0.0).children(problem).child(form.child(col().w_full().px(24.0).pb(20.0).children(body))).children(foot)
     }
 
-    fn folder(&self, key: &'static str, own: bool, placeholder: String, cx: &mut Cx<Atrium>) -> El {
+    fn folder(&self, key: &'static str, own: bool, placeholder: String, cx: &mut Cx<Snowkite>) -> El {
         let value = move |input: &TriggerInput| if own { input.cwd.clone() } else { input.script.as_ref().map(|script| script.cwd.clone()).unwrap_or_default() };
-        let props = move |app: &Atrium| {
+        let props = move |app: &Snowkite| {
             let home = app.state.store.home(None);
             let mut directories = folder_choices(app.state.sessions(), &home.roots, |a, b| a.to_lowercase().cmp(&b.to_lowercase()));
             directories.extend(home.directories.iter().filter(|folder| !directories.contains(folder)).cloned().collect::<Vec<_>>());
@@ -439,7 +440,7 @@ impl Form<'_> {
             FolderPickerProps { directories, value, placeholder: placeholder.clone(), field: true }
         };
         let edit = if own { &self.ui.folder } else { &self.ui.script_folder };
-        let put = move |app: &mut Atrium, folder: &str, tx: &mut Tx| {
+        let put = move |app: &mut Snowkite, folder: &str, tx: &mut Tx| {
             let folder = folder.to_owned();
             edited(
                 app,
@@ -464,7 +465,7 @@ impl Form<'_> {
         ))
     }
 
-    fn what(&mut self, cx: &mut Cx<Atrium>) -> Vec<El> {
+    fn what(&mut self, cx: &mut Cx<Snowkite>) -> Vec<El> {
         let words = &t().automata.triggers;
         let fields = &words.fields;
         let (theme, input) = (self.theme, self.input);
@@ -494,7 +495,7 @@ impl Form<'_> {
             let (title, hint, placeholder) =
                 if piped { (fields.task, fields.task_hint, fields.task_placeholder) } else { (fields.prompt, fields.prompt_hint, fields.prompt_placeholder) };
             rows.push(Row::wide("prompt", title, hint).build(self.field(Text::Prompt, title, |field| field.placeholder(placeholder).rows(3, 16)), theme));
-            let condition = switch("auto-condition", fields.condition, input.script.is_some()).on_change(|app: &mut Atrium, on, tx| {
+            let condition = switch("auto-condition", fields.condition, input.script.is_some()).on_change(|app: &mut Snowkite, on, tx| {
                 let folder = proposed(&app.state);
                 edited(app, |input| input.script = with_condition(input, on, &folder), tx);
             });
@@ -507,7 +508,7 @@ impl Form<'_> {
     }
 
     /// Its script: the command and its time, the folder it runs in, and for a condition whether the run gets its output.
-    fn script(&self, script: &TriggerScript, cx: &mut Cx<Atrium>) -> Vec<El> {
+    fn script(&self, script: &TriggerScript, cx: &mut Cx<Snowkite>) -> Vec<El> {
         let fields = &t().automata.triggers.fields;
         let mut rows = vec![Row::wide("script", fields.script, if script.only { fields.script_hint } else { "" }).build(script::fields(self, &script.script), self.theme)];
         // a script run alone runs in the folder of the automation, above
@@ -538,7 +539,7 @@ impl Form<'_> {
         let mut row = Row::new("at-once", fields.at_once, fields.at_once_hint);
         row.extra = (input.at_once.unwrap_or(RUNS) > u64::from(shared)).then(|| (fields.at_once_above)(f64::from(shared)));
         let number = NumberField::new("auto-at-once", fields.at_once, &self.ui.at_once, input.at_once, 1..=u64::from(MAX_HOOK_RUNS), RUNS)
-            .on_change(|app: &mut Atrium| &mut kept(app).at_once, |app: &mut Atrium, at_once, tx| edited(app, |input| input.at_once = at_once, tx));
+            .on_change(|app: &mut Snowkite| &mut kept(app).at_once, |app: &mut Snowkite, at_once, tx| edited(app, |input| input.at_once = at_once, tx));
         Some(row.build(number.build(self.theme), self.theme))
     }
 
@@ -549,7 +550,7 @@ impl Form<'_> {
         let hooked = input.kind == TriggerKind::Webhook;
         let mut rows = Vec::new();
         let kinds = vec![Choice::new("cron", fields.cron).icon(icons::clock()), Choice::new("webhook", fields.webhook).icon(icons::webhook())];
-        let kinds = segmented("auto-kind", fields.kind, kinds, Some(usize::from(hooked))).on_choose(|app: &mut Atrium, at, tx| {
+        let kinds = segmented("auto-kind", fields.kind, kinds, Some(usize::from(hooked))).on_choose(|app: &mut Snowkite, at, tx| {
             edited(
                 app,
                 |input| {
@@ -559,7 +560,7 @@ impl Form<'_> {
                     }
                     input.kind = TriggerKind::Cron;
                     if input.cron.is_empty() {
-                        input.cron = atrium_core::rules::triggers::default_trigger().cron;
+                        input.cron = snowkite_core::rules::triggers::default_trigger().cron;
                     }
                 },
                 tx,
@@ -600,7 +601,7 @@ impl Form<'_> {
         let chosen = SPAWNED.iter().position(|policy| *policy == self.input.spawned);
         let hint = if self.input.spawned == SpawnedPolicy::Hide { format!("{} {}", words.hint, words.hide_hint) } else { words.hint.to_owned() };
         let choices = SPAWNED.iter().map(|policy| Choice::new(policy.as_str(), words.options.get(policy.as_str()).unwrap_or_default())).collect();
-        let control = segmented("auto-spawned", words.title, choices, chosen).on_choose(|app: &mut Atrium, at, tx| {
+        let control = segmented("auto-spawned", words.title, choices, chosen).on_choose(|app: &mut Snowkite, at, tx| {
             edited(app, |input| input.spawned = SPAWNED.get(at).cloned().unwrap_or(SpawnedPolicy::Close), tx);
         });
         Row::new("spawned", words.title, &hint).build(control.build(self.theme), self.theme)
@@ -618,10 +619,10 @@ impl Form<'_> {
         let public = self.preferences().and_then(|preferences| preferences.hooks_address.as_deref()).filter(|address| !address.is_empty());
         let base = public.map_or_else(|| self.app.state.teams.automations().hook_base.clone(), |address| format!("{address}/hooks"));
         let address = format!("{base}/{}/{}", trigger.id, *trigger.token);
-        let copy = copy_button("auto-hook-copy", &address, &self.ui.copied, |app: &mut Atrium| &mut kept(app).copied);
+        let copy = copy_button("auto-hook-copy", &address, &self.ui.copied, |app: &mut Snowkite| &mut kept(app).copied);
         let mut shown = col().w_full().gap(8.0).child(copyable(&address, false, copy, self.theme));
         if public.is_none() {
-            let go = |app: &mut Atrium, tx: &mut Tx| {
+            let go = |app: &mut Snowkite, tx: &mut Tx| {
                 app.act(tx, |desk| {
                     desk.open_automata(false, None, None, false);
                     desk.open_settings(true, Some(SettingsSection::Connections), Some("hooksAddress"));
@@ -637,8 +638,8 @@ impl Form<'_> {
         let mut rows = vec![Row::wide("hook", words.hook_url, hint).build(shown, self.theme)];
         if agentic(self.input) {
             let id = trigger.id.clone();
-            let body = Field::new(super::TRY, words.test_body, &self.ui.body).rows(3, 12).code().on_edit(|app: &mut Atrium| &mut kept(app).body);
-            let test = Button::new("auto-test", words.test).icon(icons::test()).on_press(move |app: &mut Atrium, tx: &mut Tx| try_hook(app, &id, tx));
+            let body = Field::new(super::TRY, words.test_body, &self.ui.body).rows(3, 12).code().on_edit(|app: &mut Snowkite| &mut kept(app).body);
+            let test = Button::new("auto-test", words.test).icon(icons::test()).on_press(move |app: &mut Snowkite, tx: &mut Tx| try_hook(app, &id, tx));
             let control = col().w_full().gap(8.0).child(body.build(self.theme)).child(row().w_full().justify_end().child(test.build(self.theme)));
             rows.push(Row::wide("test-body", words.test_body, words.test_body_hint).build(control, self.theme));
         }
@@ -662,8 +663,8 @@ impl Form<'_> {
                 open,
                 theme,
                 &mut self.layer,
-                |app: &mut Atrium, open, _| kept(app).select = open.then_some("auto-agent"),
-                |app: &mut Atrium, provider, tx| edited(app, |input| on_provider(input, provider), tx),
+                |app: &mut Snowkite, open, _| kept(app).select = open.then_some("auto-agent"),
+                |app: &mut Snowkite, provider, tx| edited(app, |input| on_provider(input, provider), tx),
             );
             rows.push(Row::new("agent", fields.agent, fields.agent_hint).build(sized(CONTROL, agent), theme));
         }
@@ -726,7 +727,7 @@ impl Form<'_> {
 
     fn model(&mut self) -> El {
         let input = self.input;
-        let choose = |app: &mut Atrium, model: &str, tx: &mut Tx| edited(app, |input| model.clone_into(&mut input.model), tx);
+        let choose = |app: &mut Snowkite, model: &str, tx: &mut Tx| edited(app, |input| model.clone_into(&mut input.model), tx);
         let Some(provider) = &input.provider else {
             let mut options: Vec<Opt> = models().into_iter().map(|(model, name)| Opt::new(model, name)).collect();
             // one the list does not have, named by another program
@@ -761,7 +762,7 @@ impl Form<'_> {
             .child(text(name.clone()).key("words").font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden())
             .child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted))
             .help_when_descendant_truncated("words", name, None);
-        menu_under("auto-account", ring(trigger, self.theme), move |app: &Atrium| {
+        menu_under("auto-account", ring(trigger, self.theme), move |app: &Snowkite| {
             let words = &t().common.accounts;
             let picked = app.editor.draft().map(|draft| draft.input.account.clone()).unwrap_or_default();
             let row = |id: &str, name: &str| {
@@ -798,7 +799,7 @@ impl Form<'_> {
         if agentic(input) {
             let shortcuts = PRESETS.map(|(name, rules)| {
                 let on = rules.iter().all(|rule| input.allowed_tools.iter().any(|each| each == rule));
-                let toggle = move |app: &mut Atrium, tx: &mut Tx| {
+                let toggle = move |app: &mut Snowkite, tx: &mut Tx| {
                     edited(
                         app,
                         |input| {
@@ -823,7 +824,7 @@ impl Form<'_> {
             let others: Vec<El> = others
                 .map(|other| {
                     let id = other.id.clone();
-                    let toggle = move |app: &mut Atrium, tx: &mut Tx| edited(app, |input| toggled(&mut input.may_start, &id), tx);
+                    let toggle = move |app: &mut Snowkite, tx: &mut Tx| edited(app, |input| toggled(&mut input.may_start, &id), tx);
                     let button = Button::new(format!("auto-may-start-{}", other.id), &*other.input.name).small().icon(kind_icon(&other.input.kind));
                     button.pressed(input.may_start.contains(&other.id)).on_press(toggle).build(theme)
                 })
@@ -867,7 +868,7 @@ impl Form<'_> {
         if !bots.is_empty() {
             let buttons = bots.iter().map(|bot| {
                 let id = bot.id.clone();
-                let toggle = move |app: &mut Atrium, tx: &mut Tx| edited(app, |input| toggled(&mut input.messengers, &id), tx);
+                let toggle = move |app: &mut Snowkite, tx: &mut Tx| edited(app, |input| toggled(&mut input.messengers, &id), tx);
                 let button = Button::new(format!("auto-bot-{}", bot.id), &*bot.name).small().icon(chat_app(ChatApp::Telegram, sizes::ICON_SM));
                 button.pressed(input.messengers.contains(&bot.id)).on_press(toggle).build(theme)
             });
@@ -890,7 +891,7 @@ impl Form<'_> {
         let words = &t().automata.triggers;
         let sure = self.ui.removing;
         let id = id.to_owned();
-        let press = move |app: &mut Atrium, tx: &mut Tx| {
+        let press = move |app: &mut Snowkite, tx: &mut Tx| {
             if sure {
                 send(app, &ClientMessage::DeleteTrigger { id: id.clone() }, tx);
             } else {
@@ -898,7 +899,7 @@ impl Form<'_> {
             }
         };
         let button = Button::new("auto-remove", if sure { words.confirm_remove } else { words.remove }).icon(icons::remove()).tone(Tone::Danger).on_press(press);
-        let button = button.build(self.theme).on_focus_lost(|app: &mut Atrium, _: &mut Tx| kept(app).removing = false);
+        let button = button.build(self.theme).on_focus_lost(|app: &mut Snowkite, _: &mut Tx| kept(app).removing = false);
         let said = text(words.remove_text).font(sizes::SMALL).color(c.text_muted).wrap().grow(1.0).min_w(0.0);
         row().key("auto-danger").w_full().mt(12.0).pt(12.0).gap(12.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2).child(said).child(button)
     }
@@ -968,11 +969,11 @@ impl Form<'_> {
     }
 }
 
-fn own_folder(app: &mut Atrium) -> &mut TextEdit {
+fn own_folder(app: &mut Snowkite) -> &mut TextEdit {
     &mut kept(app).folder
 }
 
-fn script_folder(app: &mut Atrium) -> &mut TextEdit {
+fn script_folder(app: &mut Snowkite) -> &mut TextEdit {
     &mut kept(app).script_folder
 }
 

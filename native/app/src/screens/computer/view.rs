@@ -4,12 +4,12 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use atrium_core::protocol::{ClientMessage, ComputerAsked, ComputerCommand, ComputerPhase, ComputerState, Session};
-use atrium_core::state::store::Connection;
-use atrium_core::state::workspace::computer::{ComputerView, computer_view, shows_picture};
-use atrium_core::state::workspace::picture::{Seen, Source, Watch, watch};
-use atrium_core::words::t;
 use rune::{Cx, El, LiveRegion, Pixels, ScrollSpec, Shadow, SurfaceFit, Tx, col, el, row, text};
+use snowkite_core::protocol::{ClientMessage, ComputerAsked, ComputerCommand, ComputerPhase, ComputerState, Session};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::workspace::computer::{ComputerView, computer_view, shows_picture};
+use snowkite_core::state::workspace::picture::{Seen, Source, Watch, watch};
+use snowkite_core::words::t;
 
 use super::card::{ask_head, foot};
 use super::icon::tile;
@@ -18,7 +18,7 @@ use crate::kit::frames::{empty, view_bar};
 use crate::kit::{Tone, icon_button};
 use crate::screens::decoration::ground::{Halo, empty_in_halo};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// One picture being followed (`/computer/<session>/view`), from the moment it shows until it no longer does.
 #[derive(Default)]
@@ -45,7 +45,7 @@ impl Live {
 
 /// Follows what is on screen while the server is there. One that ended is asked for again with the next app, or once the
 /// server is back.
-pub(super) fn follow(app: &mut Atrium) {
+pub(super) fn follow(app: &mut Snowkite) {
     let there = app.state.store.connection() == Connection::Live;
     let spots: Vec<Spot> = app.computer.pictures.keys().cloned().collect();
     for spot in spots {
@@ -61,7 +61,7 @@ pub(super) fn follow(app: &mut Atrium) {
     }
 }
 
-fn start(app: &Atrium, session: &str, used: String) -> Live {
+fn start(app: &Snowkite, session: &str, used: String) -> Live {
     let mut live = Live { app: used, ..Live::default() };
     let Some(link) = app.link.clone() else { return live };
     let (drawn, ended, waker) = (live.pixels.clone(), live.ended.clone(), app.waker.clone());
@@ -80,7 +80,7 @@ fn start(app: &Atrium, session: &str, used: String) -> Live {
     live
 }
 
-pub(super) fn poll(app: &mut Atrium) -> bool {
+pub(super) fn poll(app: &mut Snowkite) -> bool {
     let ended = app.computer.pictures.values_mut().filter(|live| !live.broken && live.ended.load(Ordering::Acquire)).fold(false, |_, live| {
         live.broken = true;
         true
@@ -122,7 +122,7 @@ fn click_mark(asked: &ComputerAsked, area: (f32, f32), theme: &Theme) -> Option<
     Some(mark.child(ring(radius + around, around, c.shade_3)).child(ring(radius, 2.0, c.permission).key("computer-click")))
 }
 
-fn picture(app: &Atrium, session: &Session, state: &ComputerState, view: ComputerView, cx: &mut Cx<Atrium>) -> El {
+fn picture(app: &Snowkite, session: &Session, state: &ComputerState, view: ComputerView, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().computer);
     let c = &theme.colors;
     let used = state.app.as_ref().map(|app| app.name.as_str()).unwrap_or_default();
@@ -156,7 +156,7 @@ fn picture(app: &Atrium, session: &Session, state: &ComputerState, view: Compute
         let page = if view == ComputerView::Paused { page.opacity(0.45) } else { page };
         let mark = state.card.as_ref().filter(|card| card.once).and_then(|card| click_mark(card.asked.as_ref()?, area, theme));
         let inside = el().key("computer-area").w_full().h_full().child(page).children(mark);
-        let inside = inside.on_layout_tx(move |app: &mut Atrium, [_, _, width, height], _| {
+        let inside = inside.on_layout_tx(move |app: &mut Snowkite, [_, _, width, height], _| {
             if let Some(live) = app.computer.pictures.get_mut(&sized) {
                 live.area = (width, height);
             }
@@ -168,16 +168,16 @@ fn picture(app: &Atrium, session: &Session, state: &ComputerState, view: Compute
         .key("computer-screen")
         .w_full()
         .h_full()
-        .on_mount(move |app: &mut Atrium, _: &mut Tx| {
+        .on_mount(move |app: &mut Snowkite, _: &mut Tx| {
             app.computer.pictures.insert(spot.clone(), Live::default());
             follow(app);
         })
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| drop(app.computer.pictures.remove(&left)))
+        .on_unmount(move |app: &mut Snowkite, _: &mut Tx| drop(app.computer.pictures.remove(&left)))
         .child(shown)
 }
 
 /// Why there is no picture: off, not ready, another session's turn, withheld, failed.
-fn note(app: &Atrium, session: &Session, view: ComputerView, state: Option<&ComputerState>, cx: &mut Cx<Atrium>) -> El {
+fn note(app: &Snowkite, session: &Session, view: ComputerView, state: Option<&ComputerState>, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().computer);
     let c = &theme.colors;
     let failure = state.and_then(|state| state.failure.as_deref());
@@ -227,7 +227,7 @@ fn note(app: &Atrium, session: &Session, view: ComputerView, state: Option<&Comp
 }
 
 /// The bar of the view: the app and where the agent stands, or the title of the guide, then off and Stop.
-fn head(session: &Session, state: &ComputerState, guided: bool, app: &Atrium, cx: &Cx<Atrium>) -> El {
+fn head(session: &Session, state: &ComputerState, guided: bool, app: &Snowkite, cx: &Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().computer);
     let strong = |said: &str| text(said.to_owned()).font(sizes::STRONG).color(theme.colors.text).truncate().min_w(0.0).shrink();
     let mut bar = vec![];
@@ -242,7 +242,7 @@ fn head(session: &Session, state: &ComputerState, guided: bool, app: &Atrium, cx
     bar.push(row().grow(1.0));
     if !on_device(app) {
         let (id, off) = (session.id.clone(), ComputerCommand::Off);
-        let off = icon_button("computer-off", words.turn_off, icons::power()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let off = icon_button("computer-off", words.turn_off, icons::power()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             send(app, &ClientMessage::Computer { session_id: id.clone(), action: off.clone() }, tx);
         });
         bar.push(off.build(theme).shrink_by(0.0));
@@ -254,7 +254,7 @@ fn head(session: &Session, state: &ComputerState, guided: bool, app: &Atrium, cx
 }
 
 /// The user is in that app: the agent waits, and goes on alone.
-fn paused(state: &ComputerState, app: &Atrium) -> El {
+fn paused(state: &ComputerState, app: &Snowkite) -> El {
     let (theme, words) = (&app.look.theme, &t().computer);
     let hand = tile(app, icons::sized(icons::hand(), sizes::ICON_MD).color(theme.colors.text_secondary), IconSize::Medium);
     let used = state.app.as_ref().map_or("", |app| app.name.as_str());
@@ -262,7 +262,7 @@ fn paused(state: &ComputerState, app: &Atrium) -> El {
     foot(col().key("computer-paused").role("status").live_region(LiveRegion::Polite).child(said), theme)
 }
 
-pub(super) fn view(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn view(app: &Snowkite, session: &Session, cx: &mut Cx<Snowkite>) -> El {
     let c = &app.look.theme.colors;
     let state = state_of(app, &session.id);
     let shown = computer_view(app.state.workspace.computers.support(), state);

@@ -11,7 +11,7 @@ describe('how far a launch is', () => {
     assert.deepEqual(launchProgress({ since: 0, usual }, 130_000), { elapsed: 130_000, left: null, share: 0.97, late: true });
   });
 
-  it('is not made up without one, as from an older Atrium', () => {
+  it('is not made up without one, as from an older Snowkite', () => {
     for (const none of [null, undefined]) assert.deepEqual(launchProgress({ since: 0, usual: none }, 25_000), { elapsed: 25_000, left: null, share: null, late: false });
   });
 

@@ -3,14 +3,14 @@
 
 use std::borrow::Cow;
 
-use atrium_core::help::format::{folder_name, without_trailing_separator};
-use atrium_core::protocol::{FileAction, Session};
-use atrium_core::state::store::Connection;
-use atrium_core::state::workspace::files::{FileKind, TreeRow, file_kind, join_path, parent_of, tree_rows};
-use atrium_core::state::workspace::reach_of;
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::help::format::{folder_name, without_trailing_separator};
+use snowkite_core::protocol::{FileAction, Session};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::workspace::files::{FileKind, TreeRow, file_kind, join_path, parent_of, tree_rows};
+use snowkite_core::state::workspace::reach_of;
+use snowkite_core::words::t;
 
 use super::{View, act, explorer, may, moved, open, put_aside, reveal, view};
 use crate::kit::over::Dialog;
@@ -19,7 +19,7 @@ use crate::kit::{Button, Tone, icon_button};
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::shared::marks::away_note;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const ROW: f32 = 28.0;
 const INDENT: f32 = 14.0;
@@ -64,7 +64,7 @@ fn naming_key(id: &str) -> String {
 }
 
 /// The lines as they are to be drawn, from what is listed, unfolded and being named.
-pub(super) fn list(app: &mut Atrium, id: &str) {
+pub(super) fn list(app: &mut Snowkite, id: &str) {
     let rows = tree_rows(explorer(app, id));
     let view = view(app, id);
     let named = view.naming.as_ref().map(|naming| naming.of.clone());
@@ -93,7 +93,7 @@ impl View {
     }
 }
 
-fn start(app: &mut Atrium, id: &str, of: Named, tx: &mut Tx) {
+fn start(app: &mut Snowkite, id: &str, of: Named, tx: &mut Tx) {
     let name = if let Named::Rename { path, .. } = &of { path.rsplit('/').next().unwrap_or(path) } else { "" };
     let mut edit = TextEdit::new(name);
     edit.set_max_len(Some(255));
@@ -113,13 +113,13 @@ fn start(app: &mut Atrium, id: &str, of: Named, tx: &mut Tx) {
     tx.focus_when_shown(naming_key(id), false);
 }
 
-fn give_up(app: &mut Atrium, id: &str) {
+fn give_up(app: &mut Snowkite, id: &str) {
     view(app, id).naming = None;
     list(app, id);
 }
 
 /// Enter in the field: the name is given.
-fn name(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn name(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(Naming { of, edit }) = view(app, id).naming.take() else { return };
     list(app, id);
     tx.focus(tree_key(id), false);
@@ -148,7 +148,7 @@ fn name(app: &mut Atrium, id: &str, tx: &mut Tx) {
     act(app, tx, |files, store, effects| files.act(id, action, store, effects));
 }
 
-fn pick(app: &mut Atrium, id: &str, row: &TreeRow, tx: &mut Tx) {
+fn pick(app: &mut Snowkite, id: &str, row: &TreeRow, tx: &mut Tx) {
     view(app, id).cursor = Some(row.path.clone());
     if row.folder {
         act(app, tx, |files, store, effects| files.toggle(id, &row.path, store, effects));
@@ -158,7 +158,7 @@ fn pick(app: &mut Atrium, id: &str, row: &TreeRow, tx: &mut Tx) {
 }
 
 /// A folder of the path above the file: shown in the tree, its line with the keyboard.
-pub(super) fn show(app: &mut Atrium, id: &str, folder: &str, tx: &mut Tx) {
+pub(super) fn show(app: &mut Snowkite, id: &str, folder: &str, tx: &mut Tx) {
     act(app, tx, |files, store, effects| files.reveal(id, folder, store, effects));
     let view = view(app, id);
     view.file_side = false;
@@ -167,11 +167,11 @@ pub(super) fn show(app: &mut Atrium, id: &str, folder: &str, tx: &mut Tx) {
     tx.focus_when_shown(tree_key(id), false);
 }
 
-fn remove(app: &mut Atrium, id: &str, row: TreeRow, tx: &Tx) {
+fn remove(app: &mut Snowkite, id: &str, row: TreeRow, tx: &Tx) {
     app.files.removing = Some(Removing { session: id.to_owned(), row, window: tx.window_key().map(str::to_owned) });
 }
 
-fn key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn key(app: &mut Snowkite, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     let view = view(app, id);
     let rows: Vec<TreeRow> = view.rows().cloned().collect();
     let at = view.cursor.as_ref().and_then(|cursor| rows.iter().position(|row| row.path == *cursor));
@@ -203,7 +203,7 @@ fn key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-fn go(app: &mut Atrium, id: &str, row: Option<&TreeRow>, tx: &mut Tx) -> bool {
+fn go(app: &mut Snowkite, id: &str, row: Option<&TreeRow>, tx: &mut Tx) -> bool {
     let Some(row) = row else { return false };
     view(app, id).cursor = Some(row.path.clone());
     tx.scroll_into_view(key_of(id, &row.path));
@@ -242,7 +242,7 @@ pub(super) fn dirty_dot(theme: &Theme) -> El {
     el().role("img").label(words).help(words).size(7.2, 7.2).radius(3.6).fill(c.permission).box_shadow(halo)
 }
 
-fn menu(app: &Atrium, id: &str, path: Option<&str>) -> MenuItems {
+fn menu(app: &Snowkite, id: &str, path: Option<&str>) -> MenuItems {
     let words = &t().session.explorer;
     let row = path.and_then(|path| app.files.views.get(id)?.row(path)).cloned();
     let mut items = MenuItems::new(row.as_ref().map_or(words.tree, |row| &row.name));
@@ -285,11 +285,11 @@ pub(super) fn reveal_words() -> &'static str {
 }
 
 /// A small button of the head or of a line.
-fn tool(key: String, words: String, icon: El, theme: &Theme, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+fn tool(key: String, words: String, icon: El, theme: &Theme, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     icon_button(key, words, icon).small().on_press(press).build(theme)
 }
 
-pub(super) fn pane(app: &Atrium, session: &Session, view: &View) -> El {
+pub(super) fn pane(app: &Snowkite, session: &Session, view: &View) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.explorer;
@@ -325,17 +325,17 @@ pub(super) fn pane(app: &Atrium, session: &Session, view: &View) -> El {
     let lines = col().w_full().growth(GrowthSpec::default()).virtual_rows(
         view.lines.len(),
         ROW,
-        move |app: &Atrium, at| match app.files.views.get(&of).and_then(|view| view.lines.get(at)) {
+        move |app: &Snowkite, at| match app.files.views.get(&of).and_then(|view| view.lines.get(at)) {
             Some(Line::Row(row)) => Cow::Owned(key_of(&of, &row.path)),
             Some(Line::Naming { .. }) => Cow::Owned(format!("{}-row", naming_key(&of))),
             None => Cow::Borrowed(""),
         },
-        move |app: &Atrium, at| line(app, &drawn, at),
+        move |app: &Snowkite, at| line(app, &drawn, at),
     );
     let mut rows = col().key(tree_key(id)).role("tree").label(words.tree).busy(!listed).w_full().focusable(true).no_focus_ring();
     let of = id.to_owned();
-    rows = rows.on_focus_change(move |app: &mut Atrium, on, _| self::view(app, &of).focused = on);
-    rows = rows.on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| key(app, &pressed, event, tx));
+    rows = rows.on_focus_change(move |app: &mut Snowkite, on, _| self::view(app, &of).focused = on);
+    rows = rows.on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| key(app, &pressed, event, tx));
     if let Some(cursor) = view.cursor.as_ref().filter(|cursor| view.row(cursor).is_some()) {
         rows = rows.active_descendant(key_of(id, cursor));
     }
@@ -355,7 +355,7 @@ fn guides(depth: usize, theme: &Theme) -> Vec<El> {
     (0..depth).map(|level| el().absolute(4.0 + level as f32 * INDENT + 7.5, 0.0).w(1.0).h_full().fill(theme.colors.tint_2).group_fill(theme.colors.tint_3).inert()).collect()
 }
 
-fn line(app: &Atrium, id: &str, at: usize) -> El {
+fn line(app: &Snowkite, id: &str, at: usize) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.explorer;
@@ -418,13 +418,13 @@ fn line(app: &Atrium, id: &str, at: usize) -> El {
         }
         let (of, renamed) = (id.to_owned(), Named::Rename { path: row.path.clone(), folder: row.folder });
         let rename = icon_button(format!("{key}-rename"), (words.rename)(&row.name), icons::pencil()).small().help(format!("{} (F2)", (words.rename)(&row.name)));
-        tools = tools.child(rename.on_press(move |app: &mut Atrium, tx: &mut Tx| start(app, &of, renamed.clone(), tx)).build(theme).focusable(false));
+        tools = tools.child(rename.on_press(move |app: &mut Snowkite, tx: &mut Tx| start(app, &of, renamed.clone(), tx)).build(theme).focusable(false));
         let (of, gone) = (id.to_owned(), row.clone());
         tools = tools.child(tool(format!("{key}-remove"), (words.remove)(&row.name), icons::remove(), theme, move |app, tx| remove(app, &of, gone.clone(), tx)).focusable(false));
         body = body.child(tools);
     }
     let (of, pointed) = (id.to_owned(), row.path.clone());
-    let body = body.on_hover_change(move |app: &mut Atrium, on, _| {
+    let body = body.on_hover_change(move |app: &mut Snowkite, on, _| {
         let at = &mut self::view(app, &of).pointed;
         if on {
             *at = Some(pointed.clone());
@@ -433,7 +433,7 @@ fn line(app: &Atrium, id: &str, at: usize) -> El {
         }
     });
     let (of, picked) = (id.to_owned(), row.clone());
-    let body = body.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let body = body.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         pick(app, &of, &picked, tx);
         tx.focus(tree_key(&of), false);
     });
@@ -454,13 +454,13 @@ fn field(id: &str, view: &View, theme: &Theme) -> El {
         .key(naming_key(id))
         .label(words.name_field)
         .placeholder(if folder { words.new_folder } else { words.new_file }, c.text_faint)
-        .on_edit(move |app: &mut Atrium| match app.files.views.get_mut(&edited).and_then(|view| view.naming.as_mut()) {
+        .on_edit(move |app: &mut Snowkite| match app.files.views.get_mut(&edited).and_then(|view| view.naming.as_mut()) {
             Some(naming) => &mut naming.edit,
             None => &mut app.files.blank,
         })
-        .on_submit(move |app: &mut Atrium, tx: &mut Tx| name(app, &given, tx))
-        .on_blur(move |app: &mut Atrium, _: &mut Tx| give_up(app, &left))
-        .on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        .on_submit(move |app: &mut Snowkite, tx: &mut Tx| name(app, &given, tx))
+        .on_blur(move |app: &mut Snowkite, _: &mut Tx| give_up(app, &left))
+        .on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             if event.key != Key::Escape {
                 return false;
             }
@@ -478,13 +478,13 @@ fn field(id: &str, view: &View, theme: &Theme) -> El {
 }
 
 /// Asked before anything goes to the Trash.
-pub(super) fn removal(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn removal(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let Removing { session, row, .. } = app.files.removing.as_ref().filter(|removing| removing.window.as_deref() == cx.window_key())?;
     let theme = &app.look.theme;
     let words = &t().session.explorer;
-    let close = |app: &mut Atrium, _: &mut Tx| app.files.removing = None;
+    let close = |app: &mut Snowkite, _: &mut Tx| app.files.removing = None;
     let (id, path) = (session.clone(), row.path.clone());
-    let go = move |app: &mut Atrium, tx: &mut Tx| {
+    let go = move |app: &mut Snowkite, tx: &mut Tx| {
         app.files.removing = None;
         moved(&mut view(app, &id).aside, &path, None);
         act(app, tx, |files, store, effects| files.act(&id, FileAction::Delete { path: path.clone() }, store, effects));

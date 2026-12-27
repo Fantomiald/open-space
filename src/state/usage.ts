@@ -5,7 +5,7 @@ import {
   addTokens, cacheSavingsOf, costOf, costParts, dayOf, HOUR_MS, NO_TOKENS, RECENT_HOURS, totalTokens, type CostReport, type ModelHour, type Tokens,
 } from '../../shared/usage.ts';
 
-/** The other agents' turns in a period, from what Open Space itself saw of its sessions on them (shared/agent-usage.ts). */
+/** The other agents' turns in a period, from what Snowkite itself saw of its sessions on them (shared/agent-usage.ts). */
 export function agentUsageIn(report: CostReport, period: Period): AgentRow[] {
   const buckets = report.agents ?? [];
   if (period === '24h') return agentRows(buckets, (hour) => hour > report.generatedAt - RECENT_HOURS * HOUR_MS);

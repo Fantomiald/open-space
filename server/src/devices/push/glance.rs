@@ -100,7 +100,7 @@ fn line_of(session: &SessionInfo, detail: &PushDetail, now: i64, zone: &TimeZone
 
 /// Nothing of the sessions: only that one waits, or that some work.
 fn discreet_focus(asking: usize, working: usize) -> Option<GlanceFocus> {
-    let focus = |what: &str, tone| GlanceFocus { name: "Atrium".to_owned(), what: what.to_owned(), detail: String::new(), tone };
+    let focus = |what: &str, tone| GlanceFocus { name: "Snowkite".to_owned(), what: what.to_owned(), detail: String::new(), tone };
     if asking > 0 {
         return Some(focus(st().push.discreet, FocusTone::Permission));
     }

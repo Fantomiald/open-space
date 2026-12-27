@@ -203,7 +203,7 @@ pub enum AccessNews {
 
 /// The news of the access to tell the desktop (a notification), from what it was last told and the state just seen: it went
 /// down or came back, once each. 'starting' is only on the way to another state: nothing is told of it. At the start, a state
-/// that is not ready is told only once ACCESS_GRACE_MS have gone by (Tailscale launched after Atrium in the morning);
+/// that is not ready is told only once ACCESS_GRACE_MS have gone by (Tailscale launched after Snowkite in the morning);
 /// switched off, nothing is told and the watch starts again.
 pub fn access_news(watch: &AccessWatch, state: &AccessState, now: f64) -> (AccessWatch, Option<AccessNews>) {
     let known = |known| AccessWatch { known, since: watch.since };

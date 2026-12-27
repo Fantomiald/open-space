@@ -1,17 +1,17 @@
 //! One row of a conversation, of every kind: the words it shows, which are what a search reads, and how they are drawn.
 
-use atrium_core::help::format;
-use atrium_core::protocol::{ClientMessage, Compacting, TimeFormat};
-use atrium_core::rules::machines::machine_of;
-use atrium_core::state::list::labels::{self, permission_title};
-use atrium_core::state::thread::feed::{
-    Call, Notice, Permission, PermissionStatus, Shell, Subagent, SubagentStatus, action_name, author_name, current_turn, last_turn_of, page_copy, turn_phase, turn_word,
-};
-use atrium_core::state::thread::search::{Found, Search};
-use atrium_core::state::{Item, Kind, Row};
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{Cursor, Cx, El, ScrollSpec, Shadow, TextHighlight, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format;
+use snowkite_core::protocol::{ClientMessage, Compacting, TimeFormat};
+use snowkite_core::rules::machines::machine_of;
+use snowkite_core::state::list::labels::{self, permission_title};
+use snowkite_core::state::thread::feed::{
+    Call, Notice, Permission, PermissionStatus, Shell, Subagent, SubagentStatus, action_name, author_name, current_turn, last_turn_of, page_copy, turn_phase, turn_word,
+};
+use snowkite_core::state::thread::search::{Found, Search};
+use snowkite_core::state::{Item, Kind, Row};
+use snowkite_core::words::t;
 
 use super::list::{At, End, Plan};
 use super::{Spot, back, card, entries, files, list, session, speaker};
@@ -22,7 +22,7 @@ use crate::screens::conversation::{blocks, result};
 use crate::screens::shared::marks::can_now;
 use crate::screens::shared::media::{self, Mark, Prose};
 use crate::theme::{Colors, sizes};
-use crate::{Atrium, Panel, icons};
+use crate::{Panel, Snowkite, icons};
 
 /// What a call shows: its verb, its target, the lines it added and removed, what it gave.
 const CALL: usize = 5;
@@ -68,7 +68,7 @@ fn call_of(item: &Item) -> Option<&Call> {
     }
 }
 
-fn what<'a>(app: &'a Atrium, spot: &Spot, plan: &Plan, index: usize) -> Option<What<'a>> {
+fn what<'a>(app: &'a Snowkite, spot: &Spot, plan: &Plan, index: usize) -> Option<What<'a>> {
     let agent = || card(app, &spot.session, spot.agent.as_deref()?);
     let line = match plan.at(index)? {
         At::Brief => return agent().map(What::Brief),
@@ -95,7 +95,7 @@ fn what<'a>(app: &'a Atrium, spot: &Spot, plan: &Plan, index: usize) -> Option<W
 }
 
 /// The Markdown of a message, for the links copied from it.
-pub(super) fn source<'a>(app: &'a Atrium, spot: &Spot, plan: &Plan, index: usize) -> Option<&'a str> {
+pub(super) fn source<'a>(app: &'a Snowkite, spot: &Spot, plan: &Plan, index: usize) -> Option<&'a str> {
     let source = match what(app, spot, plan, index)? {
         What::Draft(text) => text,
         What::Report(card) => &card.report,
@@ -156,19 +156,19 @@ fn call_pieces(call: &Call) -> [Piece; CALL] {
 }
 
 /// "14:05" or "02:05 PM", as the user wants it written.
-fn clock(app: &Atrium, at: f64) -> String {
+fn clock(app: &Snowkite, at: f64) -> String {
     let time = LocalTime::at(at as i64);
     let format = app.state.store.preferences().and_then(|preferences| preferences.time_format.clone());
     let half = match format {
         Some(TimeFormat::H12) => true,
         Some(TimeFormat::H24) => false,
-        _ => atrium_core::words::language() != "fr",
+        _ => snowkite_core::words::language() != "fr",
     };
     if half { format!("{:02}:{:02} {}", (time.hour + 11) % 12 + 1, time.minute, if time.hour < 12 { "AM" } else { "PM" }) } else { format!("{:02}:{:02}", time.hour, time.minute) }
 }
 
 /// When a message was written, when the settings show it.
-fn stamp(app: &Atrium, at: f64) -> String {
+fn stamp(app: &Snowkite, at: f64) -> String {
     let shown = app.state.store.preferences().and_then(|preferences| preferences.timestamps).unwrap_or(false);
     if shown { clock(app, at) } else { String::new() }
 }
@@ -177,23 +177,23 @@ fn lasted(ms: f64) -> String {
     format::duration(&labels::Words, ms as i64)
 }
 
-fn is_open(app: &Atrium, spot: &Spot, item: u64) -> bool {
+fn is_open(app: &Snowkite, spot: &Spot, item: u64) -> bool {
     app.thread.open.contains(&(spot.session.clone(), item))
 }
 
 /// The key of the words of a message: their sections stay open by it.
-fn prose_key(spot: &Spot, plan: &Plan, app: &Atrium, index: usize) -> String {
+fn prose_key(spot: &Spot, plan: &Plan, app: &Snowkite, index: usize) -> String {
     format!("{}-{}", spot.list(), plan.key(app, spot, index))
 }
 
-fn author_and_time(app: &Atrium, author: Option<&str>, at: f64) -> [Piece; 2] {
+fn author_and_time(app: &Snowkite, author: Option<&str>, at: f64) -> [Piece; 2] {
     match author_name(author) {
         Some(name) => [words(name), words(stamp(app, at))],
         None => [none(), none()],
     }
 }
 
-fn item_pieces(app: &Atrium, spot: &Spot, item: &Item, key: String) -> Vec<Piece> {
+fn item_pieces(app: &Snowkite, spot: &Spot, item: &Item, key: String) -> Vec<Piece> {
     let feed = &t().session.feed;
     match &item.kind {
         Kind::User { text, files, .. } => {
@@ -284,7 +284,7 @@ fn ended(shell: &Shell) -> String {
     }
 }
 
-fn pieces(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, what: &What) -> Vec<Piece> {
+fn pieces(app: &Snowkite, spot: &Spot, plan: &Plan, index: usize, what: &What) -> Vec<Piece> {
     let feed = &t().session.feed;
     let key = prose_key(spot, plan, app, index);
     match what {
@@ -313,7 +313,7 @@ fn pieces(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, what: &What) -> 
 }
 
 /// The texts of a row, for the search.
-pub(super) fn texts(app: &Atrium, spot: &Spot, plan: &Plan, index: usize) -> Vec<String> {
+pub(super) fn texts(app: &Snowkite, spot: &Spot, plan: &Plan, index: usize) -> Vec<String> {
     let Some(what) = what(app, spot, plan, index) else { return vec![] };
     pieces(app, spot, plan, index, &what)
         .into_iter()
@@ -325,7 +325,7 @@ pub(super) fn texts(app: &Atrium, spot: &Spot, plan: &Plan, index: usize) -> Vec
 }
 
 /// The item to unfold for a match to be seen, when it is in what is folded.
-pub(super) fn folded_at(app: &Atrium, spot: &Spot, plan: &Plan, found: &Found) -> Option<u64> {
+pub(super) fn folded_at(app: &Snowkite, spot: &Spot, plan: &Plan, found: &Found) -> Option<u64> {
     let What::Item(item) = what(app, spot, plan, found.row)? else { return None };
     let folds_from = match &item.kind {
         Kind::Subagent(_) => AGENT,
@@ -337,7 +337,7 @@ pub(super) fn folded_at(app: &Atrium, spot: &Spot, plan: &Plan, found: &Found) -
 
 /// Draws the texts of one row, with what a search marks in them.
 struct Pen<'a> {
-    app: &'a Atrium,
+    app: &'a Snowkite,
     spot: &'a Spot,
     pieces: Vec<Piece>,
     /// the first text of each piece, when something is marked
@@ -347,7 +347,7 @@ struct Pen<'a> {
 }
 
 impl<'a> Pen<'a> {
-    fn new(app: &'a Atrium, spot: &'a Spot, index: usize, pieces: Vec<Piece>) -> Self {
+    fn new(app: &'a Snowkite, spot: &'a Spot, index: usize, pieces: Vec<Piece>) -> Self {
         let search = app.thread.find(spot).map(|find| &find.search);
         let found = search.map_or(&[][..], |search| search.in_row(index));
         let mut starts = vec![];
@@ -416,17 +416,17 @@ impl<'a> Pen<'a> {
 }
 
 /// The tile of an agent.
-pub fn agent_face(app: &Atrium) -> El {
+pub fn agent_face(app: &Snowkite) -> El {
     let c = &app.look.theme.colors;
     row().size(22.0, 22.0).radius(sizes::RADIUS_SM).items_center().justify_center().fill(c.tint_1).child(icons::sized(icons::agent(), sizes::ICON_XS).color(c.text_secondary))
 }
 
 /// The name of an agent, and what it was asked when that says more.
-pub fn agent_title(app: &Atrium, card: &Subagent) -> El {
+pub fn agent_title(app: &Snowkite, card: &Subagent) -> El {
     named(app, text(card.name.clone()), (!card.task.is_empty()).then(|| text(card.task.clone())))
 }
 
-fn named(app: &Atrium, name: El, task: Option<El>) -> El {
+fn named(app: &Snowkite, name: El, task: Option<El>) -> El {
     let c = &app.look.theme.colors;
     let name = name.font(sizes::STRONG).color(c.text).truncate();
     let name = if task.is_some() { name } else { name.shrink().min_w(0.0) };
@@ -503,9 +503,9 @@ fn call_name(pen: &Pen, at: usize) -> String {
 }
 
 /// Opens or folds what an item hides, and keeps its line in view.
-fn toggle(spot: &Spot, item: u64, key: String) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+fn toggle(spot: &Spot, item: u64, key: String) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     let spot = spot.clone();
-    move |app: &mut Atrium, tx: &mut Tx| {
+    move |app: &mut Snowkite, tx: &mut Tx| {
         let place = (spot.session.clone(), item);
         if !app.thread.open.remove(&place) {
             app.thread.open.insert(place);
@@ -582,12 +582,12 @@ fn fold(pen: &Pen, key: &str, item: u64, at: usize, preview: Option<usize>, pros
     col().w_full().min_w(0.0).child(ring(head, &pen.app.look.theme)).children(inside)
 }
 
-fn is_terminal(app: &Atrium) -> bool {
+fn is_terminal(app: &Snowkite) -> bool {
     app.look.choice().terminal_thread
 }
 
 /// The dot a line starts with in the terminal look, beside what it is of.
-fn dotted(app: &Atrium, inside: El, room: f32) -> El {
+fn dotted(app: &Snowkite, inside: El, room: f32) -> El {
     let c = &app.look.theme.colors;
     let dot = row().w(room).h(app.look.choice().thread_text().line_height).pl(5.0).items_center().child(el().size(6.0, 6.0).radius(3.0).fill(c.text));
     row().w_full().min_w(0.0).items_start().child(dot).child(inside.grow(1.0).min_w(0.0))
@@ -607,7 +607,7 @@ pub(super) fn spoken<'a>(spot: &'a Spot, speaker: &'a str) -> Source<'a> {
 }
 
 /// Draws the row at `index`, with the menu of its message. Its key is given by the list.
-pub(super) fn draw(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn draw(app: &Snowkite, spot: &Spot, plan: &Plan, index: usize, cx: &mut Cx<Snowkite>) -> El {
     let Some(what) = what(app, spot, plan, index) else { return col() };
     let body = drawn(app, spot, plan, index, &what, cx);
     let name = speaker(app, &spot.session);
@@ -636,14 +636,14 @@ pub(super) fn draw(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, cx: &mu
 }
 
 /// The end of the turn that comes right after this row.
-fn turn_after(app: &Atrium, spot: &Spot, plan: &Plan, index: usize) -> Option<u64> {
+fn turn_after(app: &Snowkite, spot: &Spot, plan: &Plan, index: usize) -> Option<u64> {
     match what(app, spot, plan, index + 1)? {
         What::Item(Item { id, kind: Kind::Turn { .. }, .. }) => Some(*id),
         _ => None,
     }
 }
 
-fn drawn(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, what: &What, cx: &mut Cx<Atrium>) -> El {
+fn drawn(app: &Snowkite, spot: &Spot, plan: &Plan, index: usize, what: &What, cx: &mut Cx<Snowkite>) -> El {
     let pen = Pen::new(app, spot, index, pieces(app, spot, plan, index, what));
     if app.thread.find(spot).is_some_and(|find| find.read_otherwise(index, || texts(app, spot, plan, index))) {
         app.thread.reread.borrow_mut().insert((spot.clone(), index));
@@ -661,7 +661,7 @@ fn drawn(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, what: &What, cx: 
         What::Report(_) => article(pen.said(0).to_owned()).gap(sizes::SPACE_1).children(pen.who()).child(pen.prose(2, false)),
         What::Draft(_) => {
             let grown = spot.clone();
-            let said = answer(&pen, true).on_layout_tx(move |app: &mut Atrium, rect, tx| list::grew(app, &grown, rect[3], tx));
+            let said = answer(&pen, true).on_layout_tx(move |app: &mut Snowkite, rect, tx| list::grew(app, &grown, rect[3], tx));
             article(writer(app, spot)).busy(true).child(said)
         }
         What::Tools(_, calls) if calls.len() == 1 => article(call_name(&pen, 0)).child(call_line(&pen, 0, calls[0])),
@@ -679,7 +679,7 @@ fn drawn(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, what: &What, cx: 
 }
 
 /// Who says what is said in this list.
-fn writer(app: &Atrium, spot: &Spot) -> String {
+fn writer(app: &Snowkite, spot: &Spot) -> String {
     match &spot.agent {
         Some(agent) => card(app, &spot.session, agent).map(|card| card.name.clone()).unwrap_or_default(),
         None => speaker(app, &spot.session),
@@ -693,7 +693,7 @@ fn answer(pen: &Pen, writing: bool) -> El {
     col().w_full().min_w(0.0).gap(sizes::SPACE_1).children(pen.who()).child(prose)
 }
 
-fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Atrium>) -> El {
+fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Snowkite>) -> El {
     let (app, spot, c) = (pen.app, pen.spot, pen.colors());
     match &item.kind {
         Kind::User { images, files, text, .. } => user(pen, key, item, images, files, !text.is_empty(), cx),
@@ -791,7 +791,7 @@ fn number(key: &str) -> &str {
     key.strip_prefix("row-").unwrap_or(key)
 }
 
-fn branches_news(app: &Atrium, spot: &Spot, item: u64, cx: &mut Cx<Atrium>) -> El {
+fn branches_news(app: &Snowkite, spot: &Spot, item: u64, cx: &mut Cx<Snowkite>) -> El {
     branches::news_item(app, &spot.session, item, cx)
 }
 
@@ -809,7 +809,7 @@ fn attached(pen: &Pen, inside: El) -> El {
 }
 
 /// The user's own message: its pictures, its files, its words in a bubble at the right.
-fn user(pen: &Pen, key: &str, item: &Item, images: &[String], given: &[atrium_core::protocol::UploadedFile], says: bool, cx: &mut Cx<Atrium>) -> El {
+fn user(pen: &Pen, key: &str, item: &Item, images: &[String], given: &[snowkite_core::protocol::UploadedFile], says: bool, cx: &mut Cx<Snowkite>) -> El {
     let (app, spot, c) = (pen.app, pen.spot, pen.colors());
     let terminal = is_terminal(app);
     let pictures = (!images.is_empty()).then(|| media::user_pictures(app, &format!("{}-{key}-pictures", spot.list()), &spot.session, images));
@@ -877,7 +877,7 @@ fn agent_line(pen: &Pen, key: &str, item: u64, card: &Subagent) -> El {
         .shrink()
         .radius(sizes::RADIUS_SM)
         .hover_fill(c.tint_2)
-        .on_press(move |app: &mut Atrium, _: &mut Tx| super::show_agent(app, &of, Some(&agent)))
+        .on_press(move |app: &mut Snowkite, _: &mut Tx| super::show_agent(app, &of, Some(&agent)))
         .child(agent_face(app))
         .child(named(app, pen.words(0).unwrap_or_else(el), pen.words(1)));
     let state = pen.words(2).map(|state| if card.status == SubagentStatus::Failed { failed_pill(state, false, c) } else { digits(state.font(sizes::CAPTION).color(c.text_muted)) });
@@ -890,7 +890,7 @@ fn agent_line(pen: &Pen, key: &str, item: u64, card: &Subagent) -> El {
 }
 
 /// Files a session sent, under what it says of them.
-fn sent(pen: &Pen, key: &str, sent: &[atrium_core::protocol::SentFile], caption: &str) -> El {
+fn sent(pen: &Pen, key: &str, sent: &[snowkite_core::protocol::SentFile], caption: &str) -> El {
     let (app, spot, c) = (pen.app, pen.spot, pen.colors());
     let many = sent.iter().filter(|file| file.image && file.stored.is_some()).count() > 1;
     let cards = sent.iter().enumerate().map(|(n, file)| {
@@ -923,7 +923,7 @@ fn shell_block(pen: &Pen, key: &str, shell: &Shell) -> El {
         let message = ClientMessage::StopShell { session_id: spot.session.clone(), shell_id: shell.shell_id.clone() };
         icon_button(format!("{key}-stop"), words.stop, icons::pause())
             .small()
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 // refused when the server is away, and said
                 app.act(tx, |desk| desk.send(&message));
             })
@@ -952,7 +952,7 @@ fn shell_block(pen: &Pen, key: &str, shell: &Shell) -> El {
 }
 
 /// The end of a working session's thread: its word of the turn, how long it has been at it, and what it is doing.
-fn working(app: &Atrium, spot: &Spot) -> El {
+fn working(app: &Snowkite, spot: &Spot) -> El {
     let c = &app.look.theme.colors;
     let feed = &t().session.feed;
     let name = speaker(app, &spot.session);

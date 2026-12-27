@@ -4,11 +4,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use atrium_core::net::files::Answer;
-use atrium_core::net::link::Link;
 use rune::{Image, ImageCache, Tx};
+use snowkite_core::net::files::Answer;
+use snowkite_core::net::link::Link;
 
-use crate::Atrium;
+use crate::Snowkite;
 
 /// How often an answer is looked for while one is awaited.
 const LOOK: Duration = Duration::from_millis(30);
@@ -136,8 +136,8 @@ pub(in crate::screens) enum Fetch {
 }
 
 impl Fetch {
-    /// Asks the server for `path`, one of the addresses of `atrium_core::net::files`.
-    pub fn start(app: &Atrium, path: &str) -> Self {
+    /// Asks the server for `path`, one of the addresses of `snowkite_core::net::files`.
+    pub fn start(app: &Snowkite, path: &str) -> Self {
         // the window looks for the answer from its `poll`
         if let Some(wake) = &app.waker {
             wake();
@@ -149,7 +149,7 @@ impl Fetch {
     }
 
     /// The same, in its turn: see [`Shelved::fetch`].
-    pub fn queue(app: &Atrium, path: &str) -> Self {
+    pub fn queue(app: &Snowkite, path: &str) -> Self {
         if let Some(wake) = &app.waker {
             wake();
         }
@@ -229,7 +229,7 @@ pub(super) enum Shown {
 
 impl Pictures {
     /// The picture at `path`, asked for the first time it is drawn.
-    pub fn get(&mut self, app: &Atrium, path: &str) -> Shown {
+    pub fn get(&mut self, app: &Snowkite, path: &str) -> Shown {
         let kept = self.kept.draw(path, || Kept { fetch: Fetch::queue(app, path), image: None });
         match &kept.fetch {
             Fetch::Queued(_) | Fetch::Waiting(_) => Shown::Waiting,

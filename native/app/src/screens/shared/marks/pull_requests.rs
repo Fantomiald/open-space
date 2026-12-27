@@ -2,10 +2,10 @@
 
 use std::rc::Rc;
 
-use atrium_core::protocol::{ChecksState, PullRequestLink, PullRequestState};
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, Tx, col, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{ChecksState, PullRequestLink, PullRequestState};
+use snowkite_core::words::t;
 
 use crate::icons;
 use crate::kit::icon_button;

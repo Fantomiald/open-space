@@ -1,10 +1,10 @@
 # The server in Rust, measured
 
-The server of Atrium moved from TypeScript on Node to a program in Rust. This page compares the two, before and after, on the same made up data.
+The server of Snowkite moved from TypeScript on Node to a program in Rust. This page compares the two, before and after, on the same made up data.
 
 ## What is worse than before
 
-- **The Mac app.** 24 MB more to download and 67 MB more installed. It still holds Electron, with the Node inside it, and now ships the server's program (29 MB) beside it. The two sides are also not the same Atrium: the default branch went from 2.7.1 to 2.14.3 in between, and its dictation engine alone is 35 MB.
+- **The Mac app.** 24 MB more to download and 67 MB more installed. It still holds Electron, with the Node inside it, and now ships the server's program (29 MB) beside it. The two sides are also not the same Snowkite: the default branch went from 2.7.1 to 2.14.3 in between, and its dictation engine alone is 35 MB.
 - **What `npm run speed` shows of the page.** The size of what ships is called slower, 13.5 to 41.4 MB, the server's program being part of it. The page itself is a little worse: typing (p50 about 2 ms later), its processor (50.9 to 53.5 %), its start (426 to 437 ms), its memory (1416 to 1454 MB) and its longest pause (124.1 to 131.2 ms). All stay within the limits of that test, except the longest pause, which has none. The page is the newer one of 2.14.3; why it differs was not looked for.
 
 ## Figures
@@ -97,7 +97,7 @@ The computer ran nothing else heavy meanwhile.
 
 The sizes (`scripts/bench/ship-size.ts`):
 
-- **app download, app installed**: the `.dmg` of the Mac app built on each side, and the `Atrium.app` in it;
+- **app download, app installed**: the `.dmg` of the Mac app built on each side, and the `Snowkite.app` in it;
 - **server download**, for a computer without the app: before, the Node archive, the packages `npm ci` downloads and the sources; after, the archive of the server;
 - **server installed**: before, Node and the folder after `npm ci` and `npm run build`; after, the archive unpacked.
 
@@ -114,22 +114,22 @@ The older server is the last commit where it is TypeScript: `66f7d6e5`.
 On a Mac, with both sides installed and built:
 
 ```bash
-git worktree add ../atrium-before 66f7d6e5
-(cd ../atrium-before && npm ci && npm run build)
+git worktree add ../snowkite-before 66f7d6e5
+(cd ../snowkite-before && npm ci && npm run build)
 npm ci && npm run build && node scripts/server.ts app
-node scripts/bench/server-measures.ts --base ../atrium-before --json scripts/bench/results/server-macos-arm64.json
+node scripts/bench/server-measures.ts --base ../snowkite-before --json scripts/bench/results/server-macos-arm64.json
 ```
 
 The sizes of the app, built for this processor on both sides:
 
 ```bash
-(cd ../atrium-before && npm run app -- --arm64)
+(cd ../snowkite-before && npm run app -- --arm64)
 npm run app -- --arm64
 node scripts/bench/ship-size.ts scripts/bench/results/size-macos-arm64.json \
-  "base:app download=$(echo ../atrium-before/release/*-arm64.dmg)" \
+  "base:app download=$(echo ../snowkite-before/release/*-arm64.dmg)" \
   "branch:app download=$(echo release/*-arm64.dmg)" \
-  "base:app installed=../atrium-before/release/mac-arm64/Atrium.app" \
-  "branch:app installed=release/mac-arm64/Atrium.app"
+  "base:app installed=../snowkite-before/release/mac-arm64/Snowkite.app" \
+  "branch:app installed=release/mac-arm64/Snowkite.app"
 ```
 
 With the page in front of the server (it needs Chrome):

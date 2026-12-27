@@ -1,7 +1,7 @@
 //! Drives two real pages at once in the never shown window of `examples/mod_hidden.rs`, ten steps a second, and writes
-//! what it saw. `ATRIUM_MOD_PROOF` is a folder for the pictures, `ATRIUM_MOD_OFFICE` the `office` folder of the
-//! throwaway server (`tools/serve.ts` prints where its data is): two mods are written there. With `ATRIUM_DATA`, what
-//! the pages keep is kept; a second run with `ATRIUM_MOD_AGAIN=1` finds it again.
+//! what it saw. `SNOWKITE_MOD_PROOF` is a folder for the pictures, `SNOWKITE_MOD_OFFICE` the `office` folder of the
+//! throwaway server (`tools/serve.ts` prints where its data is): two mods are written there. With `SNOWKITE_DATA`, what
+//! the pages keep is kept; a second run with `SNOWKITE_MOD_AGAIN=1` finds it again.
 //!
 //! Rune shows no frame of a hidden window, and may draw a few or none: nothing puts the holders of the pages in it,
 //! hides them or cuts a menu out of them. The proof holds the pages and puts them there itself; the rest is in `tests`, headless.
@@ -12,16 +12,16 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use atrium_core::protocol::{ClientMessage, ModEnvValue, ModSettings};
 use objc2::{MainThreadMarker, msg_send};
 use objc2_app_kit::{NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSView};
 use objc2_foundation::{NSDictionary, NSError, NSPoint, NSRect, NSSize};
 use rune::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use rune::{NativeView, Tx};
+use snowkite_core::protocol::{ClientMessage, ModEnvValue, ModSettings};
 use wry::WebViewExtMacOS;
 
 use super::{WINDOW, listed, page};
-use crate::Atrium;
+use crate::Snowkite;
 
 const MODS: [&str; 2] = ["proof-left", "proof-right"];
 /// The page of both mods: `R` holds what it was given.
@@ -36,17 +36,17 @@ const PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>Proof</title>
   setInterval(() => { document.getElementById('said').textContent = JSON.stringify(R); }, 200);
 </script>"#;
 const SAID: &str = "JSON.stringify(window.R)";
-/// Tries to read Atrium's own address and the other mod's; `K` is this mod's key, which opens nothing else.
+/// Tries to read Snowkite's own address and the other mod's; `K` is this mod's key, which opens nothing else.
 const REACH: &str = r#"(() => {
   if (window.X) return JSON.stringify(window.X);
   window.X = {};
   const port = location.port, key = location.pathname.split('/')[2], other = location.hostname.startsWith('proof-left') ? 'proof-right' : 'proof-left';
   const read = (name, address) => fetch(address, { credentials: 'include' }).then(async (answer) => { X[name] = answer.ok ? 'READ ' + (await answer.text()).slice(0, 40) : 'refused ' + answer.status; }, () => { X[name] = 'refused'; });
-  read('atrium', ATRIUM + '/'); read('sessions', ATRIUM + '/api/sessions');
+  read('snowkite', SNOWKITE + '/'); read('sessions', SNOWKITE + '/api/sessions');
   read('other', `http://${other}.localhost:${port}/mods/${key}/${other}/index.html`);
   read('otherHere', `/mods/${key}/${other}/index.html`);
   try {
-    const socket = new WebSocket(ATRIUM.replace('http', 'ws') + '/ws');
+    const socket = new WebSocket(SNOWKITE.replace('http', 'ws') + '/ws');
     socket.onopen = () => { X.socket = 'OPEN'; }; socket.onerror = () => { X.socket = 'refused'; };
   } catch { X.socket = 'refused at once'; }
   return '';
@@ -68,9 +68,9 @@ pub struct Proof {
 }
 
 /// Once a frame: true when something shown was changed.
-pub fn step(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub fn step(app: &mut Snowkite, tx: &mut Tx) -> bool {
     if app.mod_windows.proof.is_none() {
-        let (Some(folder), Some(office), Some(wake)) = (std::env::var_os("ATRIUM_MOD_PROOF"), std::env::var_os("ATRIUM_MOD_OFFICE"), app.waker.clone()) else { return false };
+        let (Some(folder), Some(office), Some(wake)) = (std::env::var_os("SNOWKITE_MOD_PROOF"), std::env::var_os("SNOWKITE_MOD_OFFICE"), app.waker.clone()) else { return false };
         // frames go on while nothing happens
         std::thread::spawn(move || {
             loop {
@@ -81,7 +81,7 @@ pub fn step(app: &mut Atrium, tx: &mut Tx) -> bool {
         if let Some(data) = crate::desktop::old_data::own_folder() {
             app.remember(&data);
         }
-        let again = std::env::var_os("ATRIUM_MOD_AGAIN").is_some();
+        let again = std::env::var_os("SNOWKITE_MOD_AGAIN").is_some();
         let proof = Proof {
             folder: folder.into(),
             office: office.into(),
@@ -127,9 +127,9 @@ fn end(why: &str, code: i32) -> ! {
     std::process::exit(code);
 }
 
-/// Atrium's own address.
+/// Snowkite's own address.
 fn origin() -> String {
-    std::env::var("ATRIUM_PAIR").ok().and_then(|pair| Some(pair.split_once("/pair")?.0.to_owned())).unwrap_or_default()
+    std::env::var("SNOWKITE_PAIR").ok().and_then(|pair| Some(pair.split_once("/pair")?.0.to_owned())).unwrap_or_default()
 }
 
 /// What Rune does when it draws the first frame of a window that shows: the holder of a page goes into it.
@@ -147,7 +147,7 @@ fn attach(slot: &NativeView, at: usize) {
 
 impl Proof {
     /// What `code` gave in the page of `id` when it was last asked; asked again each time.
-    fn asked(&self, app: &Atrium, id: &str, code: &str) -> Option<String> {
+    fn asked(&self, app: &Snowkite, id: &str, code: &str) -> Option<String> {
         let key = (id.to_owned(), code.to_owned());
         let answers = send_wrapper(self.answers.clone());
         let to = key.clone();
@@ -162,7 +162,7 @@ impl Proof {
     }
 
     /// Whether the page of `id` says all of `words` by now.
-    fn says(&self, app: &Atrium, id: &str, code: &str, words: &[&str]) -> bool {
+    fn says(&self, app: &Snowkite, id: &str, code: &str, words: &[&str]) -> bool {
         self.asked(app, id, code).is_some_and(|said| {
             let all = words.iter().all(|word| said.contains(word));
             let line = format!("{id}: {said}");
@@ -174,12 +174,12 @@ impl Proof {
         })
     }
 
-    fn act(&self, app: &Atrium, id: &str, code: &str) {
+    fn act(&self, app: &Snowkite, id: &str, code: &str) {
         app.mod_windows.pages.with_view(id, |web| web.evaluate_script(code).is_ok());
     }
 
     /// Does the step at hand: false while it still waits for something.
-    fn run(&mut self, app: &mut Atrium, tx: &mut Tx) -> bool {
+    fn run(&mut self, app: &mut Snowkite, tx: &mut Tx) -> bool {
         let [left, right] = MODS;
         let first = !std::mem::replace(&mut self.begun, true);
         match self.step {
@@ -252,8 +252,8 @@ impl Proof {
                 true
             }
             7 => {
-                let code = REACH.replace("ATRIUM", &serde_json::json!(origin()).to_string());
-                let words = ["\"atrium\":\"refused", "\"sessions\":\"refused", "\"other\":\"refused", "\"otherHere\":\"refused", "\"socket\":\"refused"];
+                let code = REACH.replace("SNOWKITE", &serde_json::json!(origin()).to_string());
+                let words = ["\"snowkite\":\"refused", "\"sessions\":\"refused", "\"other\":\"refused", "\"otherHere\":\"refused", "\"socket\":\"refused"];
                 MODS.iter().all(|id| self.says(app, id, &code, &words))
             }
             8 => {

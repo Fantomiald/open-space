@@ -1,16 +1,16 @@
 //! The tools of a session (what it changed, its files, its browsers, a simulator, the Mac's apps, its pages, its run)
 //! and the tabs of those open, over the panel (`src/command/useToolTabs.tsx`, `SessionTabs.tsx`).
 
-use atrium_core::protocol::{ComputerPhase, Session, TeamRun};
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::state::desk::{PanelView, TeamView};
-use atrium_core::state::list::labels::is_running;
-use atrium_core::state::thread::feed::published_pages;
-use atrium_core::state::workspace::computer::has_computer_tab;
-use atrium_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, accounts_lanes, browser_lanes, drives_browser, testers_at_work};
-use atrium_core::words::t;
 use rune::{Cursor, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Placement, headless};
+use snowkite_core::protocol::{ComputerPhase, Session, TeamRun};
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::state::desk::{PanelView, TeamView};
+use snowkite_core::state::list::labels::is_running;
+use snowkite_core::state::thread::feed::published_pages;
+use snowkite_core::state::workspace::computer::has_computer_tab;
+use snowkite_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, accounts_lanes, browser_lanes, drives_browser, testers_at_work};
+use snowkite_core::words::t;
 
 use super::head::{large, zoom};
 use super::{ROOMY, Shown, find, has_simulator, run_of, tools};
@@ -21,7 +21,7 @@ use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::pipelines::room;
 use crate::screens::shared::marks::can;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// What the page counts to tell how many tabs fit: a letter, the padding of a tab, its count, its dot; then the padding
 /// of the bar, the button of the others, and the gap before each control beside the tabs.
@@ -108,12 +108,12 @@ pub(super) struct Tools {
 }
 
 /// The browser of the session that is looked at.
-fn chosen_lane(app: &Atrium, id: &str) -> u64 {
+fn chosen_lane(app: &Snowkite, id: &str) -> u64 {
     app.state.desk.ui().lanes.get(id).copied().unwrap_or(0)
 }
 
 /// What the tool of this view is kept under; none for the conversation, and for the run, which is always there.
-pub(super) fn key_of(app: &Atrium, id: &str, view: &PanelView) -> Option<String> {
+pub(super) fn key_of(app: &Snowkite, id: &str, view: &PanelView) -> Option<String> {
     match view {
         PanelView::Thread | PanelView::Inspect(_) | PanelView::Flow => None,
         PanelView::Browser => Some(format!("browser-{}", chosen_lane(app, id))),
@@ -122,7 +122,7 @@ pub(super) fn key_of(app: &Atrium, id: &str, view: &PanelView) -> Option<String>
 }
 
 impl Tools {
-    pub fn of(app: &Atrium, session: &Session) -> Self {
+    pub fn of(app: &Snowkite, session: &Session) -> Self {
         let (id, all, view) = (&session.id, all(app, session), super::asked_view(app, session));
         // in the room of its run, that is what is beside the conversation when nothing else is
         let view = if room_of(app, session).is_some() && !all.iter().any(|tool| tool.view == view) { PanelView::Flow } else { view };
@@ -158,12 +158,12 @@ impl Tools {
 }
 
 /// The run whose room is what shows of this session.
-fn room_of<'a>(app: &'a Atrium, session: &Session) -> Option<&'a TeamRun> {
+fn room_of<'a>(app: &'a Snowkite, session: &Session) -> Option<&'a TeamRun> {
     run_of(app, session).filter(|run| app.state.desk.ui().team_view(&run.id) == TeamView::Salon)
 }
 
 /// The tools of a session, in their order. Its run comes first in the conversation of its group, last in its own.
-pub(super) fn all(app: &Atrium, session: &Session) -> Vec<Tool> {
+pub(super) fn all(app: &Snowkite, session: &Session) -> Vec<Tool> {
     let (store, id) = (&app.state.store, &session.id);
     let (short, words) = (&t().focus.tabs, &t().session.browser);
     let machine = session.machine.as_deref();
@@ -220,7 +220,7 @@ pub(super) fn all(app: &Atrium, session: &Session) -> Vec<Tool> {
 }
 
 /// Shows a tool in the panel, in a tab of its own.
-pub(super) fn open(app: &mut Atrium, id: &str, view: PanelView, lane: Option<u64>, tx: &mut Tx) {
+pub(super) fn open(app: &mut Snowkite, id: &str, view: PanelView, lane: Option<u64>, tx: &mut Tx) {
     app.act(tx, |desk| {
         if let Some(lane) = lane {
             desk.show_lane(id, lane);
@@ -233,7 +233,7 @@ pub(super) fn open(app: &mut Atrium, id: &str, view: PanelView, lane: Option<u64
 }
 
 /// Closes the tab of a tool: the last of the others is shown in its place, and the panel closes with the last one.
-fn close(app: &mut Atrium, id: &str, key: &str, tx: &mut Tx) {
+fn close(app: &mut Snowkite, id: &str, key: &str, tx: &mut Tx) {
     let Some(tools) = find(app, id).map(|session| Tools::of(app, session)) else { return };
     let current = tools.all.iter().any(|tool| tool.key == key && tools.is_current(tool));
     if current {
@@ -248,7 +248,7 @@ fn close(app: &mut Atrium, id: &str, key: &str, tx: &mut Tx) {
 
 /// The bar over the panel, `width` wide: the way back to the conversation when the panel is in its place, the tabs, the
 /// others behind a plus, then expanding it and closing it.
-pub(super) fn bar(app: &Atrium, shown: &Shown, width: f32) -> El {
+pub(super) fn bar(app: &Snowkite, shown: &Shown, width: f32) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
     let (c, words) = (&theme.colors, &t().focus);
     let split = shown.split();
@@ -268,7 +268,7 @@ pub(super) fn bar(app: &Atrium, shown: &Shown, width: f32) -> El {
         let body = row().key(format!("panel-back-{id}")).h(HEIGHT).ml(-4.0).mr(6.0).pl(4.0).pr(8.0).gap(4.0).items_center().radius(sizes::RADIUS_SM);
         let body = body.hover_group().hover_fill(c.tint_2).cursor(Cursor::Pointer).focus_ring(2.0, 0.0, c.focus).child(chevron).child(name);
         let owned = id.to_owned();
-        bar = bar.child(headless::Button::new(body).label(words.panel_chat).on_press(move |app: &mut Atrium, tx: &mut Tx| close_panel(app, &owned, tx)).build());
+        bar = bar.child(headless::Button::new(body).label(words.panel_chat).on_press(move |app: &mut Snowkite, tx: &mut Tx| close_panel(app, &owned, tx)).build());
     }
     bar = bar.child(list);
     if !hidden.is_empty() || !rest.is_empty() {
@@ -282,7 +282,7 @@ pub(super) fn bar(app: &Atrium, shown: &Shown, width: f32) -> El {
         let icon = if on { icons::minimize() } else { icons::maximize() };
         let (owned, several) = (id.to_owned(), shown.several);
         let button = icon_button(format!("panel-expand-{id}"), if on { words.panel_reduce } else { words.panel_expand }, large(icon, theme));
-        let button = button.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let button = button.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             if several {
                 zoom(app, &owned, tx);
             } else if let Some(window) = app.session_window.window(&owned) {
@@ -294,13 +294,13 @@ pub(super) fn bar(app: &Atrium, shown: &Shown, width: f32) -> El {
     if split && !shown.room {
         let owned = id.to_owned();
         let cross = icon_button(format!("panel-close-{id}"), words.panel_close, large(icons::close(), theme));
-        bar = bar.child(cross.on_press(move |app: &mut Atrium, tx: &mut Tx| close_panel(app, &owned, tx)).build(theme));
+        bar = bar.child(cross.on_press(move |app: &mut Snowkite, tx: &mut Tx| close_panel(app, &owned, tx)).build(theme));
     }
     col().w_full().child(bar).child(el().w_full().h(1.0).fill(c.tint_2))
 }
 
 /// Back to the conversation alone; the tabs are there again the next time.
-pub(super) fn close_panel(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn close_panel(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     if let Some(window) = app.session_window.window(id) {
         window.full = false;
     }
@@ -321,7 +321,7 @@ fn tab(shown: &Shown, tool: &Tool, current: bool, theme: &Theme) -> El {
         face = face.child(digits(text(tool.count.to_string()).font(TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR))).color(c.text_muted));
     }
     let (id, view, lane) = (shown.id.to_owned(), tool.view.clone(), tool.lane);
-    let face = headless::Button::new(face).label(tool.said()).on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, &id, view.clone(), lane, tx));
+    let face = headless::Button::new(face).label(tool.said()).on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, &id, view.clone(), lane, tx));
     let around = row().items_center().radius(sizes::RADIUS_SM).hover_group().child(face.build().role("tab").a11y_selected(current));
     let around = if current { around.fill(c.tint_2) } else { around };
     if tool.fixed() {
@@ -333,7 +333,7 @@ fn tab(shown: &Shown, tool: &Tool, current: bool, theme: &Theme) -> El {
     let whole = format!("{key}-tab");
     let light = |by_focus: bool| {
         let (id, tool, whole) = (shown.id.to_owned(), tool.key.clone(), whole.clone());
-        move |app: &mut Atrium, on: bool, tx: &mut Tx| {
+        move |app: &mut Snowkite, on: bool, tx: &mut Tx| {
             let Some(window) = app.session_window.window(&id) else { return };
             if on && (!by_focus || tx.focus_visible()) {
                 window.lit = Some(tool.clone());
@@ -348,10 +348,10 @@ fn tab(shown: &Shown, tool: &Tool, current: bool, theme: &Theme) -> El {
     // no wider than nothing until it is seen: the names of the tabs do not leave it a place
     let body = row().key(format!("{key}-close")).h(16.0).w(if lit { 16.0 } else { 0.0 }).center().clip_x().radius(4.0).cursor(Cursor::Pointer).hover_fill(c.text.alpha(0.16));
     let body = if lit { body.ml(-3.0).mr(5.0) } else { body.opacity(0.0) }.focus_ring(2.0, 0.0, c.focus).child(icon.opacity(0.7));
-    let cross = headless::Button::new(body).label((t().focus.close_tab)(&tool.label)).on_press(move |app: &mut Atrium, tx: &mut Tx| close(app, &closed, &cross, tx));
+    let cross = headless::Button::new(body).label((t().focus.close_tab)(&tool.label)).on_press(move |app: &mut Snowkite, tx: &mut Tx| close(app, &closed, &cross, tx));
     around
         .child(cross.build().focus_group_item(false))
-        .on_middle_press(move |app: &mut Atrium, tx: &mut Tx| close(app, &left, &wheel, tx))
+        .on_middle_press(move |app: &mut Snowkite, tx: &mut Tx| close(app, &left, &wheel, tx))
         .key(whole.clone())
         .on_hover_change(light(false))
         .on_focus_within_change(light(true))
@@ -374,13 +374,13 @@ fn others(id: &str, room: f32, live: bool, theme: &Theme) -> El {
         hidden.into_iter().chain(rest).enumerate().fold(menu, |menu, (at, tool)| {
             let (id, view, lane) = (owned.clone(), tool.view.clone(), tool.lane);
             let item = Item::new(tool.label.clone()).key(tool.key.clone()).icon(tool.icon.clone()).apart(at > 0 && at == apart);
-            menu.item(item.on_select(move |app: &mut Atrium, tx: &mut Tx| open(app, &id, view.clone(), lane, tx)))
+            menu.item(item.on_select(move |app: &mut Snowkite, tx: &mut Tx| open(app, &id, view.clone(), lane, tx)))
         })
     })
 }
 
 /// The address of the page a browser shows, as it is said in a list: none for a blank one.
-pub(super) fn address(app: &Atrium, id: &str, lane: u64) -> Option<String> {
+pub(super) fn address(app: &Snowkite, id: &str, lane: u64) -> Option<String> {
     let browser = app.state.workspace.browsers.get(id, lane)?;
     let url = &browser.tabs.iter().find(|tab| Some(&tab.id) == browser.active.as_ref())?.url;
     if url.is_empty() || url == "about:blank" {

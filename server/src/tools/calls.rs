@@ -1,4 +1,4 @@
-//! Atrium's own calls to a connected tool (server/tool-calls.ts), as an MCP client (Streamable HTTP): what the mods show
+//! Snowkite's own calls to a connected tool (server/tool-calls.ts), as an MCP client (Streamable HTTP): what the mods show
 //! of it and the name of a connection go through here, with the connection the user already made, so no key is pasted.
 //! A session with the tool is opened at the first call and kept for the next ones; the tool ending it opens another.
 

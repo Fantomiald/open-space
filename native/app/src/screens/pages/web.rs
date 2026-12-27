@@ -4,7 +4,7 @@ use std::sync::mpsc::Receiver;
 
 use rune::{Cx, El, Tx};
 
-use crate::Atrium;
+use crate::Snowkite;
 #[cfg(not(test))]
 use crate::desktop::claude_pages as real;
 
@@ -18,34 +18,34 @@ pub(super) struct At<'a> {
 
 /// The page; None where it cannot be shown, and it opens in the browser.
 #[cfg(not(test))]
-pub(super) fn page(app: &Atrium, at: At, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn page(app: &Snowkite, at: At, cx: &mut Cx<Snowkite>) -> Option<El> {
     real::page_for(app, at.panel, at.store, at.url, cx)
 }
 
 #[cfg(not(test))]
-pub(super) fn problem(app: &Atrium, at: At, cx: &mut Cx<Atrium>) -> Option<String> {
+pub(super) fn problem(app: &Snowkite, at: At, cx: &mut Cx<Snowkite>) -> Option<String> {
     real::problem(app, at.panel, at.store, at.url, cx)
 }
 
 #[cfg(not(test))]
-pub(super) fn again(app: &mut Atrium, at: At, tx: &mut Tx) {
+pub(super) fn again(app: &mut Snowkite, at: At, tx: &mut Tx) {
     real::retry(app, at.panel, at.store, at.url, tx);
 }
 
 #[cfg(not(test))]
-pub(super) fn sign_out(app: &mut Atrium, store: &str, tx: &mut Tx) {
+pub(super) fn sign_out(app: &mut Snowkite, store: &str, tx: &mut Tx) {
     real::sign_out(app, store, tx);
 }
 
 /// Runs `script` in the page: its answer comes later, as JSON. None while there is no page to ask.
 #[cfg(not(test))]
-pub(super) fn ask(app: &Atrium, at: At, script: &'static str, tx: &Tx) -> Option<Receiver<String>> {
+pub(super) fn ask(app: &Snowkite, at: At, script: &'static str, tx: &Tx) -> Option<Receiver<String>> {
     real::ask(app, at.panel, at.store, at.url, script, tx)
 }
 
 /// Back to the page's own address, after a sign-in that ended elsewhere.
 #[cfg(not(test))]
-pub(super) fn go_back(app: &Atrium, at: At, tx: &Tx) {
+pub(super) fn go_back(app: &Snowkite, at: At, tx: &Tx) {
     real::go_back(app, at.panel, at.store, at.url, tx);
 }
 
@@ -79,7 +79,7 @@ pub(super) mod stand_in {
         CLAUDE.with_borrow_mut(with)
     }
 
-    pub fn page(_: &Atrium, at: At, _: &mut Cx<Atrium>) -> Option<El> {
+    pub fn page(_: &Snowkite, at: At, _: &mut Cx<Snowkite>) -> Option<El> {
         claude(|claude| {
             let broken = claude.broken.is_some();
             if broken {
@@ -89,24 +89,24 @@ pub(super) mod stand_in {
         })
     }
 
-    pub fn problem(_: &Atrium, _: At, _: &mut Cx<Atrium>) -> Option<String> {
+    pub fn problem(_: &Snowkite, _: At, _: &mut Cx<Snowkite>) -> Option<String> {
         claude(|claude| claude.broken.map(str::to_owned))
     }
 
-    pub fn again(_: &mut Atrium, at: At, _: &mut Tx) {
+    pub fn again(_: &mut Snowkite, at: At, _: &mut Tx) {
         claude(|claude| claude.done.push(format!("again {}", at.store)));
     }
 
-    pub fn sign_out(_: &mut Atrium, store: &str, _: &mut Tx) {
+    pub fn sign_out(_: &mut Snowkite, store: &str, _: &mut Tx) {
         claude(|claude| claude.done.push(format!("out {store}")));
     }
 
-    pub fn go_back(_: &Atrium, at: At, _: &Tx) {
+    pub fn go_back(_: &Snowkite, at: At, _: &Tx) {
         claude(|claude| claude.done.push(format!("back {}", at.store)));
     }
 
     /// An account nothing is said of does not answer, as a page that is still coming.
-    pub fn ask(_: &Atrium, at: At, script: &'static str, _: &Tx) -> Option<Receiver<String>> {
+    pub fn ask(_: &Snowkite, at: At, script: &'static str, _: &Tx) -> Option<Receiver<String>> {
         assert!(script.contains("frame-slot") && at.panel.starts_with("pages-"));
         let (state, org, title) = claude(|claude| claude.says.get(at.store).copied())?;
         let (send, answer) = channel();

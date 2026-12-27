@@ -1,4 +1,4 @@
-//! A Playwright connected to a Chrome through Atrium, which sees each of its commands on the way.
+//! A Playwright connected to a Chrome through Snowkite, which sees each of its commands on the way.
 
 use std::time::Duration;
 
@@ -61,7 +61,7 @@ async fn write<S: AsyncRead + AsyncWrite + Unpin>(mut sink: SplitSink<WebSocketS
     let _ = sink.close().await;
 }
 
-/// `client`, Playwright's WebSocket on Atrium's server, relayed to `upstream_url` until either side closes, which closes
+/// `client`, Playwright's WebSocket on Snowkite's server, relayed to `upstream_url` until either side closes, which closes
 /// the other: a Playwright whose browser went away connects again at its next call. `on_command` sees what reaches Chrome.
 pub async fn relay<S>(client: WebSocketStream<S>, upstream_url: &str, filter: Option<Box<dyn CdpFilter>>, on_command: impl Fn(&Json))
 where

@@ -1,4 +1,4 @@
-//! An agent's program: the version it says, and its own update command (Settings > About). Only the programs Atrium knows
+//! An agent's program: the version it says, and its own update command (Settings > About). Only the programs Snowkite knows
 //! are asked anything: a command of the user's own is never run for it.
 
 use std::path::{Path, PathBuf};

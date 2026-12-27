@@ -14,7 +14,7 @@ fn user_rules() -> String {
 async fn lets_only_the_external_program_choose_what_becomes_of_spawned_sessions() {
     let (_, server) = made();
     let hiding = json!({ "name": "Night", "prompt": "Go", "kind": "cron", "cwd": "/work/app", "spawned": "hide" });
-    assert!(refused(&server, &s1(), "create_trigger", hiding.clone()).await.contains("Atrium"), "a session would hide from the user what its runs start");
+    assert!(refused(&server, &s1(), "create_trigger", hiding.clone()).await.contains("Snowkite"), "a session would hide from the user what its runs start");
     refused(&server, &s1(), "create_pipeline", json!({ "name": "P", "lead": { "name": "Nora" }, "spawned": "keep" })).await;
     ok(&server, &EXTERNAL, "create_trigger", hiding).await;
 }
@@ -33,7 +33,7 @@ async fn lets_a_session_set_what_runs_start_without() {
     let listed = parsed(&ok(&server, &s1(), "list_triggers", json!({ "ids": [TRIGGER] })).await);
     assert_eq!(listed[0]["restrict"]["plugins"][0], "*");
     let own = refused(&server, &s1(), "update_trigger", json!({ "id": TRIGGER, "restrict": { "mcpServers": ["open-space"] } })).await;
-    assert!(own.contains("Atrium"), "never a server Atrium gives its sessions: {own}");
+    assert!(own.contains("Snowkite"), "never a server Snowkite gives its sessions: {own}");
     // a key it does not know is refused, not ignored
     refused(&server, &s1(), "update_trigger", json!({ "id": TRIGGER, "restrict": { "plugin": ["x@y"] } })).await;
 }
@@ -296,7 +296,7 @@ async fn keeps_the_agent_of_a_trigger_from_a_session() {
 async fn lets_only_the_user_chain_triggers() {
     let (api, server) = made();
     let chained = json!({ "name": "Coordinator", "prompt": "Dispatch the work.", "kind": "cron", "mayStart": ["worker0001"] });
-    assert!(refused(&server, &s1(), "create_trigger", chained.clone()).await.contains("Atrium"), "a session never draws a chain of automatons");
+    assert!(refused(&server, &s1(), "create_trigger", chained.clone()).await.contains("Snowkite"), "a session never draws a chain of automatons");
     let mut outside = chained;
     outside["cwd"] = json!("/work/app");
     ok(&server, &EXTERNAL, "create_trigger", outside).await;

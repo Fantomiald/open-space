@@ -128,7 +128,7 @@ pub enum TeamView {
     Agent,
 }
 
-/// The pages of what is added to Atrium.
+/// The pages of what is added to Snowkite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AddonsPage {
     /// the MCP servers

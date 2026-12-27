@@ -50,7 +50,7 @@ fn counts_a_session_on_a_branch_in_the_folder_it_was_asked_for() {
     assert_eq!(counts(&of(&[session("a", "/code/app", json!({})), branch], json!([]))), [("app", 2)]);
 }
 
-/// counts a session in a worktree made outside Atrium in its main checkout
+/// counts a session in a worktree made outside Snowkite in its main checkout
 #[test]
 fn counts_a_session_in_an_outside_worktree_in_its_main_checkout() {
     let outside = session("c", "/code/app-feature", json!({ "checkout": "/code/app" }));

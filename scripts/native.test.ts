@@ -39,11 +39,11 @@ test('without Rust, a continuous integration run fails instead of passing unchec
   assert.equal(run('test', folderWith(t), { CI: 'true' }).status, 1);
 });
 
-test('ATRIUM_NATIVE=skip runs nothing and says nothing', unix, (t) => {
+test('SNOWKITE_NATIVE=skip runs nothing and says nothing', unix, (t) => {
   const folder = folderWith(t, 'echo ran >> "$SAID"; exit 1');
   const said = path.join(folder, 'said');
   for (const step of ['check', 'lint', 'test']) {
-    const result = run(step, folder, { ATRIUM_NATIVE: 'skip', SAID: said, CI: 'true' });
+    const result = run(step, folder, { SNOWKITE_NATIVE: 'skip', SAID: said, CI: 'true' });
     assert.equal(result.status, 0);
     assert.equal(result.stdout + result.stderr, '');
   }

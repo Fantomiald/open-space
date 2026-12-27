@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use atrium_core::state::desk::Ui;
-use atrium_core::state::layout::docking::{dock, dock_at, mod_of_slot};
-use atrium_core::state::layout::stack::{Columns, DropSlot, FOCUS_TILING as TILING, Placed, add_to, max_columns, move_in};
-use atrium_core::state::layout::windows::{FOCUS_GAP, Guide, clamp_box, grid_boxes, snap_move, zone_at, zone_box};
-use atrium_core::state::layout::{Point, Rect, Size};
+use snowkite_core::state::desk::Ui;
+use snowkite_core::state::layout::docking::{dock, dock_at, mod_of_slot};
+use snowkite_core::state::layout::stack::{Columns, DropSlot, FOCUS_TILING as TILING, Placed, add_to, max_columns, move_in};
+use snowkite_core::state::layout::windows::{FOCUS_GAP, Guide, clamp_box, grid_boxes, snap_move, zone_at, zone_box};
+use snowkite_core::state::layout::{Point, Rect, Size};
 
-use crate::Atrium;
+use crate::Snowkite;
 
 /// The launcher's place in the grid, among the sessions' ids.
 pub const LAUNCHER: &str = "launcher";
@@ -63,12 +63,12 @@ fn with_launcher(ui: &Ui, tabbed: bool, columns: &Columns, max: usize) -> Option
 }
 
 /// In tabs, the session in whose window a new one is being asked for.
-pub fn asking(app: &Atrium) -> Option<&str> {
+pub fn asking(app: &Snowkite) -> Option<&str> {
     app.state.opened().filter(|_| app.state.desk.ui().launcher_open && in_a_tab(app))
 }
 
 /// Whether a new session is asked for in a tab. With only mods docked there is no bar to hold one: it is beside them.
-pub fn in_a_tab(app: &Atrium) -> bool {
+pub fn in_a_tab(app: &Snowkite) -> bool {
     app.state.desk.tabbed() && app.state.opened().is_some()
 }
 
@@ -77,18 +77,18 @@ pub fn is_docked(ui: &Ui, id: &str) -> bool {
 }
 
 /// Whether the window is wide enough for several sessions, moved by hand.
-pub fn wide(app: &Atrium) -> bool {
+pub fn wide(app: &Snowkite) -> bool {
     app.stack.width() >= WIDE
 }
 
 /// Whether windows can be carried and resized: on a wide window, with none shown alone.
-pub fn movable(app: &Atrium) -> bool {
+pub fn movable(app: &Snowkite) -> bool {
     let ui = app.state.desk.ui();
     wide(app) && ui.zoomed.is_none() && (!ui.launcher_open || in_a_tab(app) || with_launcher(ui, false, &ui.columns, max_columns(app.stack.width(), TILING)).is_some())
 }
 
 impl Scene {
-    pub fn of(app: &Atrium) -> Self {
+    pub fn of(app: &Snowkite) -> Self {
         let (ui, area, tabbed) = (app.state.desk.ui(), app.stack.area(), in_a_tab(app));
         let max = max_columns(app.stack.width(), TILING);
         let size = area_size(area);

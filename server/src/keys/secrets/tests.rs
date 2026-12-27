@@ -8,7 +8,7 @@ use std::fs;
 
 type Answer<'a> = Box<dyn Fn(&SecretStore, &[String], &KeysCard) + 'a>;
 
-/// A stand-in for Atrium: the store, a user who plays `answer` on every box (none: refuses), and a browser that records
+/// A stand-in for Snowkite: the store, a user who plays `answer` on every box (none: refuses), and a browser that records
 /// cookies, logins and what is typed.
 pub(crate) struct Fake<'a> {
     store: &'a SecretStore,
@@ -725,9 +725,9 @@ mod the_os_secret_command {
         .await;
     }
 
-    /// fails outside Atrium and on a refused request
+    /// fails outside Snowkite and on a refused request
     #[tokio::test]
-    async fn fails_outside_atrium() {
+    async fn fails_outside_snowkite() {
         local(async {
             let office = office().await;
             let outside = tokio::process::Command::new("bash").arg(&office.bin).arg("list").env_clear().env("PATH", std::env::var_os("PATH").unwrap()).output().await.unwrap();

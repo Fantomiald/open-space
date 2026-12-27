@@ -3,13 +3,13 @@
 
 use std::time::Duration;
 
-use atrium_core::words::t;
 use rune::{Cursor, Easing, El, Path, Shape, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::words::t;
 
 use super::look;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, sound};
+use crate::{Snowkite, sound};
 
 /// When each part starts, in seconds, and how long the last takes.
 const DRAW: f64 = 1.48;
@@ -22,13 +22,13 @@ const LEAVES: f64 = 0.7;
 const STILL: f64 = 5.5;
 const STILL_FOR: f64 = 1.5;
 
-const ARCHES: [&str; 2] = [
-    "M14 57.2V24A18 18 0 0 1 26.859 6.75C28.186 6.44 28.733 7.044 28.299 8.338C26.12 15.368 24 27.358 24 40V57.2A0.8 0.8 0 0 1 23.2 58H14.8A0.8 0.8 0 0 1 14 57.2Z",
-    "M50 57.2V24A18 18 0 0 0 37.141 6.75C35.814 6.44 35.267 7.044 35.701 8.338C37.88 15.368 40 27.358 40 40V57.2A0.8 0.8 0 0 0 40.8 58H49.2A0.8 0.8 0 0 0 50 57.2Z",
+const SAILS: [&str; 2] = [
+    "M11.626 12.982C11.231 13.01 11.071 13.317 11.103 13.678C11.956 23.352 12.946 33.015 13.579 42.707C13.79 45.944 13.963 49.184 14.084 52.426C14.125 53.519 14.159 54.613 14.187 55.707C14.203 56.3 14.198 56.899 14.228 57.492C14.291 58.028 14.945 58.18 15.251 57.742C18.34 53.304 21.29 48.773 24.067 44.133C25.415 41.881 26.712 39.593 27.937 37.271C29.479 34.347 30.932 31.385 32.283 28.368C33.752 25.087 35.033 21.724 36.185 18.319C36.981 15.966 37.684 13.57 38.274 11.157C38.526 10.128 38.765 9.096 38.993 8.061C39.075 7.687 39.214 7.069 39.286 6.626C39.329 6.174 38.865 5.861 38.462 6.072C34.075 8.551 29.401 10.474 24.508 11.679C21.997 12.298 19.432 12.669 16.856 12.872C15.633 12.969 14.406 13 13.18 13.005C12.662 13.008 12.144 12.979 11.626 12.982Z",
+    "M18.822 55.091C18.503 55.617 19.103 56.188 19.613 55.844C26.68 50.719 33.961 45.903 41.295 41.171C43.826 39.539 46.363 37.914 48.895 36.284C49.717 35.755 50.539 35.226 51.359 34.695C51.8 34.41 52.254 34.135 52.684 33.835C52.935 33.635 52.976 33.29 52.781 33.037C49.151 28.634 46.233 23.658 44.343 18.264C43.995 17.271 43.668 16.271 43.376 15.26C43.201 14.657 43.057 14.045 42.883 13.443C42.7 12.935 42.014 12.933 41.828 13.44C40.686 16.907 39.386 20.313 37.909 23.652C35.029 30.157 31.55 36.383 27.71 42.367C25.843 45.277 23.889 48.132 21.872 50.94C21.19 51.889 20.501 52.832 19.806 53.771C19.512 54.167 19.124 54.66 18.822 55.091Z",
 ];
 /// Where the feet of the mark are, of 64, and the side their threads come from.
-const FEET: [(f32, f32); 2] = [(14.0, -1.0), (50.0, 1.0)];
-const FOOT: f32 = 58.0;
+const FEET: [(f32, f32); 2] = [(14.8, -1.0), (19.2, 1.0)];
+const FOOT: f32 = 57.0;
 const STRANDS: u8 = 5;
 const MARK: f32 = 104.0;
 const SCALE: f32 = MARK / 64.0;
@@ -98,7 +98,7 @@ impl Opening {
     }
 
     /// `skip` is what a press on it does.
-    pub fn draw(&self, skip: fn(&mut Atrium, &mut Tx), theme: &Theme, window: (f32, f32)) -> El {
+    pub fn draw(&self, skip: fn(&mut Snowkite, &mut Tx), theme: &Theme, window: (f32, f32)) -> El {
         let words = &t().onboarding.intro;
         let now = if self.still { STILL } else { self.now };
         // how far along what starts at `from` and lasts `seconds` is
@@ -156,8 +156,8 @@ impl Opening {
         let traced = TRACED.eval(part(DRAW, 1.0));
         let filled = sizes::EASING.eval(part(DRAW + 0.85, 0.8));
         let mut shape = Shape::new();
-        for arch in ARCHES {
-            let path = Path::from_svg(arch);
+        for sail in SAILS {
+            let path = Path::from_svg(sail);
             shape = shape.fill_path(&scaled(&path), look::MARK.color().alpha(filled));
             if traced > 0.0 {
                 let line = stretch(&path, 0.0, 160.0 * traced).into_iter().map(|[x, y]| [x * SCALE, y * SCALE]).collect::<Vec<_>>();

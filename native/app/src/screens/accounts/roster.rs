@@ -1,9 +1,9 @@
 //! Accounts and agents in one list (`src/command/Roster.tsx`): rank, usage, who takes over, in the order they do.
 
-use atrium_core::help::format::capitalized;
-use atrium_core::rules::providers::{Relay, agent_clis, is_worker_cli};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, DragPayload, El, PayloadDragOutcome, PayloadHover, Tx, col, el, row, text};
+use snowkite_core::help::format::capitalized;
+use snowkite_core::rules::providers::{Relay, agent_clis, is_worker_cli};
+use snowkite_core::words::t;
 
 use super::agents;
 use super::claude::relay::{self, Order, Standing};
@@ -12,7 +12,7 @@ use super::claude::{panel, read};
 use crate::kit::{digits, switch};
 use crate::screens::settings::main::look;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const LIST: &str = "roster";
 /// Under these widths the windows are narrower, then under the name.
@@ -77,18 +77,18 @@ pub struct Entry {
 }
 
 /// Whether there is more than one to take over.
-fn several(app: &Atrium) -> bool {
+fn several(app: &Snowkite) -> bool {
     let agents = agent_clis(read::preferences(app).agents.as_deref().unwrap_or_default());
     app.state.accounts.accounts().len() > 1 || agents.iter().any(|cli| read::is_ready(app, cli))
 }
 
 /// Where it stands, for the menu of its row; none with nobody else to take over.
-pub fn standing(app: &Atrium, relay: &str) -> Option<Standing> {
+pub fn standing(app: &Snowkite, relay: &str) -> Option<Standing> {
     several(app).then(|| relay::order(app).standing(app, relay)).flatten()
 }
 
 /// The list, one row for each account and agent, in the order they take over.
-pub fn list(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn list(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().common.accounts;
     let phone = cx.window_width() <= look::PHONE;
@@ -152,7 +152,7 @@ fn head(columns: Columns, theme: &Theme) -> El {
         .child(el().w(MENU))
 }
 
-fn line(app: &Atrium, order: &Order, relay: &str, entry: Entry, columns: Columns) -> El {
+fn line(app: &Snowkite, order: &Order, relay: &str, entry: Entry, columns: Columns) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let Entry { key, name, badge, title, meta, used, note, menu, under } = entry;
@@ -175,7 +175,7 @@ fn line(app: &Atrium, order: &Order, relay: &str, entry: Entry, columns: Columns
     let toggle = standing.map(|standing| {
         let turned = relay.to_owned();
         let toggle = switch(format!("relay-{relay}-use"), (t().common.accounts.agents.relay_use)(&name), standing.on);
-        toggle.on_change(move |app: &mut Atrium, on, tx| relay::turn(app, &turned, on, tx)).build(theme)
+        toggle.on_change(move |app: &mut Snowkite, on, tx| relay::turn(app, &turned, on, tx)).build(theme)
     });
 
     let menu = el().size(MENU, MENU).center().shrink_by(0.0).child(menu);
@@ -202,7 +202,7 @@ fn line(app: &Atrium, order: &Order, relay: &str, entry: Entry, columns: Columns
 }
 
 /// The row of one that may take over: what is carried is dropped on it, and it is carried when it can move.
-fn carried(app: &Atrium, relay: &str, movable: bool, line: El) -> El {
+fn carried(app: &Snowkite, relay: &str, movable: bool, line: El) -> El {
     let carry = &app.claude.carry;
     let mut line = if carry.relay.as_deref() == Some(relay) { line.opacity(0.4) } else { line };
     if let Some((_, after)) = carry.over.as_ref().filter(|(over, _)| over == relay && carry.relay.as_deref() != Some(relay)) {
@@ -211,8 +211,8 @@ fn carried(app: &Atrium, relay: &str, movable: bool, line: El) -> El {
     }
     let (hovered, target) = (relay.to_owned(), relay.to_owned());
     line = line
-        .accepts_payload(|_: &Atrium, payload: &DragPayload| payload.is::<Carried>())
-        .on_payload_hover(move |app: &mut Atrium, hover: &PayloadHover, _: &mut Tx| {
+        .accepts_payload(|_: &Snowkite, payload: &DragPayload| payload.is::<Carried>())
+        .on_payload_hover(move |app: &mut Snowkite, hover: &PayloadHover, _: &mut Tx| {
             let first = relay::order(app).first == hovered;
             if let Some(at) = hover.point() {
                 app.claude.carry.over = Some((hovered.clone(), first || at.y > at.h / 2.0));
@@ -220,7 +220,7 @@ fn carried(app: &Atrium, relay: &str, movable: bool, line: El) -> El {
                 app.claude.carry.over = None;
             }
         })
-        .on_payload_drop(move |app: &mut Atrium, payload: &DragPayload, at, tx: &mut Tx| {
+        .on_payload_drop(move |app: &mut Snowkite, payload: &DragPayload, at, tx: &mut Tx| {
             if let Some(Carried(relay)) = payload.downcast_ref::<Carried>().filter(|_| app.claude.carry.relay.is_some()) {
                 relay::put(app, relay, &target, at.y > at.h / 2.0, tx);
             }
@@ -231,12 +231,12 @@ fn carried(app: &Atrium, relay: &str, movable: bool, line: El) -> El {
     let start = relay.to_owned();
     line.cursor(Cursor::Grab)
         .drag_payload(Carried(relay.to_owned()))
-        .on_payload_drag_start(move |app: &mut Atrium, _, _: &mut Tx| app.claude.carry.relay = Some(start.clone()))
-        .on_payload_drag_end(|app: &mut Atrium, _: PayloadDragOutcome, _: &mut Tx| app.claude.carry = Carry::default())
+        .on_payload_drag_start(move |app: &mut Snowkite, _, _: &mut Tx| app.claude.carry.relay = Some(start.clone()))
+        .on_payload_drag_end(|app: &mut Snowkite, _: PayloadDragOutcome, _: &mut Tx| app.claude.carry = Carry::default())
 }
 
 /// What was carried cannot move any more: the end of its drag is never heard.
-pub fn poll(app: &mut Atrium) -> bool {
+pub fn poll(app: &mut Snowkite) -> bool {
     let gone = app.claude.carry.relay.as_ref().is_some_and(|relay| !standing(app, relay).is_some_and(|standing| standing.movable));
     if gone {
         app.claude.carry = Carry::default();

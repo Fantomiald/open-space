@@ -1,4 +1,4 @@
-// The phones (and any other browser) linked to this computer (server/src/devices/linked/devices.rs), and the other computers running Atrium,
+// The phones (and any other browser) linked to this computer (server/src/devices/linked/devices.rs), and the other computers running Snowkite,
 // through Tailscale (shared/access.ts): what the desktop's Settings > Devices shows, and the verification code both screens compute
 // during a pairing. Each device has a token of its own, never the master secret, and a key of its own kept by its
 // browser (WebCrypto, not extractable).
@@ -24,7 +24,7 @@ export type DeviceVia = 'tailscale';
 export const DEVICE_VIAS: readonly DeviceVia[] = ['tailscale'];
 
 /**
- * What a linked device is: a phone (or any browser) showing the page, or another computer's Atrium. Set by the offer it
+ * What a linked device is: a phone (or any browser) showing the page, or another computer's Snowkite. Set by the offer it
  * was linked with, each kind through its own address, and kept in devices.json (`scope`).
  */
 export type DeviceKind = 'mobile' | 'computer';

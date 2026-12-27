@@ -1,22 +1,22 @@
 //! The frame: its areas, the line that says whether the server is there, sessions side by side and windows of their own.
 
-use crate::{Atrium, app};
-use atrium_core::Part;
-use atrium_core::net::link::{self, Link, News};
-use atrium_core::protocol;
-use atrium_core::state::desk::{self, AddonsPage, SettingsSection};
-use atrium_core::state::store::Connection;
-use atrium_core::words::t;
+use crate::{Snowkite, app};
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
+use snowkite_core::Part;
+use snowkite_core::net::link::{self, Link, News};
+use snowkite_core::protocol;
+use snowkite_core::state::desk::{self, AddonsPage, SettingsSection};
+use snowkite_core::state::store::Connection;
+use snowkite_core::words::t;
 use std::time::{Duration, Instant};
 
 /// The window on news the test gives, with a server that is not there behind the way out.
-fn window(part: Option<Part>) -> (Runtime<Atrium>, UnboundedSender<News>) {
+fn window(part: Option<Part>) -> (Runtime<Snowkite>, UnboundedSender<News>) {
     let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
     let (send, news) = unbounded();
-    let mut rt = app(Atrium::new(outbox, news, None, part)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+    let mut rt = app(Snowkite::new(outbox, news, None, part)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
     rt.frame(0.0);
     (rt, send)
 }
@@ -26,7 +26,7 @@ fn message(value: serde_json::Value) -> News {
 }
 
 /// Frames until `done`: news comes from a thread of its own.
-fn until(rt: &mut Runtime<Atrium>, what: &str, done: impl Fn(&Runtime<Atrium>) -> bool) {
+fn until(rt: &mut Runtime<Snowkite>, what: &str, done: impl Fn(&Runtime<Snowkite>) -> bool) {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
         rt.frame(1.0 / 60.0);
@@ -39,7 +39,7 @@ fn until(rt: &mut Runtime<Atrium>, what: &str, done: impl Fn(&Runtime<Atrium>) -
 }
 
 /// Frames until the accessibility tree says `words`.
-fn says(rt: &mut Runtime<Atrium>, words: &str) {
+fn says(rt: &mut Runtime<Snowkite>, words: &str) {
     until(rt, words, |rt| rt.accessibility_json().to_string().contains(words));
 }
 
@@ -61,7 +61,7 @@ fn the_window_has_four_places() {
 fn a_mark_says_that_the_server_is_not_there() {
     let (mut rt, send) = window(None);
     let away = t().common.header.disconnected;
-    let is_back = |rt: &mut Runtime<Atrium>| until(rt, "no mark", |rt| !rt.accessibility_json().to_string().contains(away));
+    let is_back = |rt: &mut Runtime<Snowkite>| until(rt, "no mark", |rt| !rt.accessibility_json().to_string().contains(away));
     says(&mut rt, away);
     send.unbounded_send(message(json!({ "t": "hello", "sessions": [{ "id": "a", "name": "A", "title": null, "state": "wait" }] }))).unwrap();
     is_back(&mut rt);
@@ -99,20 +99,20 @@ fn log(id: &str) -> serde_json::Value {
 }
 
 /// Enough frames for measures, springs and glides to come to rest.
-fn draw(rt: &mut Runtime<Atrium>) {
+fn draw(rt: &mut Runtime<Snowkite>) {
     for _ in 0..90 {
         rt.frame(1.0 / 60.0);
     }
 }
 
-fn hears(rt: &mut Runtime<Atrium>, value: serde_json::Value) {
+fn hears(rt: &mut Runtime<Snowkite>, value: serde_json::Value) {
     let news = message(value);
     rt.update(|app, tx| app.hear(news, tx));
     draw(rt);
 }
 
 /// Sessions "a" and "b" side by side, each with a long conversation.
-fn side_by_side() -> Runtime<Atrium> {
+fn side_by_side() -> Runtime<Snowkite> {
     let (mut rt, _send) = window(None);
     hears(&mut rt, json!({ "t": "hello", "sessions": [session("a"), session("b")] }));
     rt.update(|app, tx| app.show_beside("b", tx));
@@ -121,7 +121,7 @@ fn side_by_side() -> Runtime<Atrium> {
     rt
 }
 
-fn types(rt: &mut Runtime<Atrium>, box_: &str, words: &str) {
+fn types(rt: &mut Runtime<Snowkite>, box_: &str, words: &str) {
     let (x, y) = rt.find(box_).unwrap_or_else(|| panic!("{box_} is not drawn"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -143,7 +143,7 @@ fn two_sessions_side_by_side_each_have_their_draft_and_their_scroll() {
     types(&mut rt, "s-b/composer/scroll/message", "for b");
     assert_eq!((rt.state.message_box.text("a"), rt.state.message_box.text("b")), ("for a", "for b"));
 
-    let at_end = |rt: &Runtime<Atrium>| (rt.scroll_at_bottom("feed-a"), rt.scroll_at_bottom("feed-b"));
+    let at_end = |rt: &Runtime<Snowkite>| (rt.scroll_at_bottom("feed-a"), rt.scroll_at_bottom("feed-b"));
     assert_eq!(at_end(&rt), (Some(true), Some(true)));
     rt.set_wheel_glide(false);
     rt.wheel(right[0] + right[2] / 2.0, right[1] + right[3] / 2.0, 900.0);
@@ -188,7 +188,7 @@ fn a_second_window_shows_the_same_state_as_the_first() {
     rt.update(|_, tx| crate::screens::window::out::open("a", tx));
     draw(&mut rt);
     assert_eq!(rt.shared_window_keys(), ["session:a"]);
-    let there = |rt: &mut Runtime<Atrium>, act: &dyn Fn(&mut Runtime<Atrium>)| rt.with_window("session:a", |other| act(other)).expect("the second window");
+    let there = |rt: &mut Runtime<Snowkite>, act: &dyn Fn(&mut Runtime<Snowkite>)| rt.with_window("session:a", |other| act(other)).expect("the second window");
 
     // typed there, it is in the box here
     there(&mut rt, &|other| {
@@ -227,7 +227,7 @@ fn conversations_too_short_to_scroll_side_by_side_are_drawn() {
     }
 }
 
-fn opened(rt: &Runtime<Atrium>) -> Option<&str> {
+fn opened(rt: &Runtime<Snowkite>) -> Option<&str> {
     rt.state.state.opened()
 }
 
@@ -286,7 +286,7 @@ fn a_window_of_its_own_leaves_the_main_one_its_keyboard() {
 
 #[test]
 fn closed_and_opened_again_the_window_comes_back_as_it_was_left() {
-    let folder = std::env::temp_dir().join(format!("atrium-remembers-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-remembers-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let start = || {
         let (mut rt, _send) = window(None);
@@ -329,7 +329,7 @@ fn each_page_takes_the_place_of_the_one_before() {
 
 #[test]
 fn what_was_left_on_a_view_and_a_section_that_are_no_more_opens_on_the_conversation_and_on_the_devices() {
-    let folder = std::env::temp_dir().join(format!("atrium-old-layout-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-old-layout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(
@@ -351,10 +351,10 @@ fn what_was_left_on_a_view_and_a_section_that_are_no_more_opens_on_the_conversat
 #[test]
 fn a_test_that_chooses_english_leaves_the_others_in_french() {
     std::thread::spawn(|| {
-        atrium_core::words::follow(Some("en"));
-        assert_eq!(atrium_core::words::language(), "en");
+        snowkite_core::words::follow(Some("en"));
+        assert_eq!(snowkite_core::words::language(), "en");
     })
     .join()
     .unwrap();
-    assert_eq!(atrium_core::words::language(), "fr");
+    assert_eq!(snowkite_core::words::language(), "fr");
 }

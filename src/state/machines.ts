@@ -100,7 +100,7 @@ export function listed(machines: readonly (Omit<MachineKnown, 'address' | 'sessi
 /** The machines on a new connection to this computer: none has spoken to it yet, so nothing is asked of one. */
 export const unheard = (machines: Machines): Record<string, Machine> => Object.fromEntries(Object.entries(machines).map(([id, { heard: _heard, ...machine }]) => [id, machine]));
 
-/** Whether nothing of this machine is shown: its Atrium does not speak what this one does, or it no longer knows this computer. */
+/** Whether nothing of this machine is shown: its Snowkite does not speak what this one does, or it no longer knows this computer. */
 export const isShut = ({ state }: Pick<Machine, 'state'>) => state === 'older' || state === 'newer' || state === 'revoked';
 
 /** Since when a machine out of reach was last there, with the day once that is not today; '' when it never was, null while it is not offline. */

@@ -89,7 +89,7 @@ async fn lists_each_caller_the_tools_of_the_contract_word_for_word() {
 #[tokio::test]
 async fn speaks_mcp() {
     let (_, server) = made();
-    let instructions = "Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, here or on a linked computer, messages between sessions, forks and rewinds, the crew, the mods and their dashboards, the Mac's apps and the tools to connect, the pull requests a session links, and a few display settings.";
+    let instructions = "Drives Snowkite, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, here or on a linked computer, messages between sessions, forks and rewinds, the crew, the mods and their dashboards, the Mac's apps and the tools to connect, the pull requests a session links, and a few display settings.";
     for (wanted, given) in
         [(json!("2025-03-26"), "2025-03-26"), (json!("2024-11-05"), "2024-11-05"), (json!("2099-01-01"), "2025-06-18"), (Value::Null, "2025-06-18"), (json!(3), "2025-06-18")]
     {

@@ -1,18 +1,18 @@
 //! What the mods' web view needs on Windows and Linux.
 //!
 //! Windows: the panel makes the WebView2 itself, as on macOS; here is what WebView2 does differently. Linux: the page is
-//! drawn by `atrium-webview` (`bin/`), a process of its own put in the window through X11. Atrium therefore starts
+//! drawn by `snowkite-webview` (`bin/`), a process of its own put in the window through X11. Snowkite therefore starts
 //! without WebKitGTK and can say that it is missing, a page that dies takes nothing with it, and no loop of GTK has to
 //! be turned beside the window's.
 
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 #[derive(Default)]
 pub struct WebView;
 
 impl Place for WebView {
     /// The first frame comes after the window has chosen how it is drawn.
-    fn poll(_: &mut Atrium, _: f64, _: &mut rune::Tx) -> bool {
+    fn poll(_: &mut Snowkite, _: f64, _: &mut rune::Tx) -> bool {
         #[cfg(any(target_os = "linux", test))]
         give_back();
         false
@@ -95,7 +95,7 @@ fn system_why_not() -> Option<String> {
     static WHY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     WHY.get_or_init(|| {
         if !has_variable("DISPLAY") {
-            return Some("Mods need X11 or XWayland, and this desktop gives Atrium neither.".to_owned());
+            return Some("Mods need X11 or XWayland, and this desktop gives Snowkite neither.".to_owned());
         }
         helper::probe(&helper::program(), std::time::Duration::from_secs(5))
     })
@@ -134,7 +134,7 @@ pub fn top_only(script: &str) -> String {
 /// Where WebView2 keeps its files: beside the program, its default, an installed app may not write.
 #[cfg(target_os = "windows")]
 pub fn context() -> wry::WebContext {
-    wry::WebContext::new(std::env::var_os("LOCALAPPDATA").map(|folder| std::path::Path::new(&folder).join("Atrium").join("WebView2")))
+    wry::WebContext::new(std::env::var_os("LOCALAPPDATA").map(|folder| std::path::Path::new(&folder).join("Snowkite").join("WebView2")))
 }
 
 /// Says when the process that draws the page is gone: wry tells it on Apple's systems only.
@@ -192,9 +192,9 @@ pub mod helper {
                 Ok(RawWindowHandle::Xcb(window)) => window.window.get().into(),
                 _ => return Err("this window is not drawn with X11".to_owned()),
             };
-            let own = atrium_core::state::workspace::modview::base(url);
+            let own = snowkite_core::state::workspace::modview::base(url);
             let secret = secret();
-            let scripts = [atrium_core::state::workspace::modview::bridge(own), super::PRESS.to_owned()].map(|script| super::signed(&script, &secret));
+            let scripts = [snowkite_core::state::workspace::modview::bridge(own), super::PRESS.to_owned()].map(|script| super::signed(&script, &secret));
             // on its input and not among its arguments, which anyone on the computer reads: the address holds a key
             let first = json!({ "parent": parent, "url": url, "scripts": scripts, "size": [size.0, size.1] });
             Self::start(&program(), &first, secret, move || {
@@ -209,7 +209,7 @@ pub mod helper {
         /// begins with `secret` is heard.
         pub fn start(program: &Path, first: &Value, secret: String, wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
             let mut command = Command::new(program);
-            command.stdin(Stdio::piped()).stdout(Stdio::piped()).env("GDK_BACKEND", "x11").env_remove("ATRIUM_PAIR");
+            command.stdin(Stdio::piped()).stdout(Stdio::piped()).env("GDK_BACKEND", "x11").env_remove("SNOWKITE_PAIR");
             // WebKitGTK's DMA-BUF renderer leaves black what a menu covered, in the window wry puts the page in
             command.env("WEBKIT_DISABLE_DMABUF_RENDERER", "1").env_remove("WAYLAND_DISPLAY");
             let mut child = command.spawn()?;
@@ -293,17 +293,17 @@ pub mod helper {
         }
     }
 
-    /// `atrium-webview`, installed beside Atrium.
+    /// `snowkite-webview`, installed beside Snowkite.
     #[cfg(target_os = "linux")]
     pub fn program() -> std::path::PathBuf {
-        std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("atrium-webview"))).unwrap_or_else(|| "atrium-webview".into())
+        std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("snowkite-webview"))).unwrap_or_else(|| "snowkite-webview".into())
     }
 
     /// Why `program` cannot draw a page here, in words for the user.
     pub fn probe(program: &Path, patience: Duration) -> Option<String> {
         let spawned =
             Command::new(program).arg("--probe").env("GDK_BACKEND", "x11").env_remove("WAYLAND_DISPLAY").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn();
-        let Ok(mut child) = spawned else { return Some("Mods cannot be shown: atrium-webview is not beside Atrium.".to_owned()) };
+        let Ok(mut child) = spawned else { return Some("Mods cannot be shown: snowkite-webview is not beside Snowkite.".to_owned()) };
         let end = Instant::now() + patience;
         let status = loop {
             match child.try_wait() {
@@ -312,7 +312,7 @@ pub mod helper {
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Some("Mods' web view does not answer. Start Atrium again.".to_owned());
+                    return Some("Mods' web view does not answer. Start Snowkite again.".to_owned());
                 }
             }
         };
@@ -323,7 +323,7 @@ pub mod helper {
         Some(match said.split_once("error while loading shared libraries: ") {
             Some((_, rest)) => {
                 let library = rest.split(':').next().unwrap_or_default();
-                format!("Mods need the system's web view (WebKitGTK 4.1): {library} is missing. Install it and start Atrium again.")
+                format!("Mods need the system's web view (WebKitGTK 4.1): {library} is missing. Install it and start Snowkite again.")
             }
             None => format!("Mods' web view does not start: {}", said.lines().last().unwrap_or("it said nothing")),
         })
@@ -332,14 +332,14 @@ pub mod helper {
 
 #[cfg(test)]
 mod tests {
-    use atrium_core::Part;
-    use atrium_core::net::link::{self, Link};
-    use atrium_core::state::workspace::modview::bridge;
     use futures::channel::mpsc::unbounded;
     use rune::Env;
+    use snowkite_core::Part;
+    use snowkite_core::net::link::{self, Link};
+    use snowkite_core::state::workspace::modview::bridge;
 
     use super::{PRESS, set_aside, signed, top_only, wants_xwayland};
-    use crate::{Atrium, app};
+    use crate::{Snowkite, app};
 
     #[test]
     fn a_wayland_desktop_with_x11_beside_goes_through_it() {
@@ -363,14 +363,14 @@ mod tests {
     #[test]
     fn the_desktops_variable_is_given_back_once_the_window_is_drawn() {
         // no other test reads this name
-        const NAME: &str = "ATRIUM_TEST_SET_ASIDE";
+        const NAME: &str = "SNOWKITE_TEST_SET_ASIDE";
         // SAFETY: a name of its own, and Rust's own reads of the environment take the same lock
         unsafe { std::env::set_var(NAME, "wayland-7") };
         set_aside(NAME);
         assert_eq!(std::env::var(NAME).as_deref(), Ok(""), "blank while the window chooses");
         let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
         let (_send, news) = unbounded();
-        let mut rt = app(Atrium::new(outbox, news, None, None::<Part>)).headless_runtime((800., 600.), Env { system_dark: true, scale: 1.0 });
+        let mut rt = app(Snowkite::new(outbox, news, None, None::<Part>)).headless_runtime((800., 600.), Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);
         rt.frame(1.0 / 60.0);
         assert_eq!(std::env::var(NAME).as_deref(), Ok("wayland-7"), "a program started from here has it");
@@ -396,7 +396,7 @@ mod helper_tests {
     use super::helper::{Heard, Web, probe};
 
     fn script(name: &str, body: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("atrium-webview-{}-{name}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("snowkite-webview-{}-{name}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let file = folder.join("helper");
         fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -434,7 +434,7 @@ mod helper_tests {
 
     #[test]
     fn it_is_started_to_draw_on_x11_without_what_it_has_no_use_for() {
-        let program = script("env", r#"printf '{"said":"k1%s %s %s %s"}\n' "$GDK_BACKEND" "$WEBKIT_DISABLE_DMABUF_RENDERER" "${ATRIUM_PAIR-none}" "${WAYLAND_DISPLAY-none}""#);
+        let program = script("env", r#"printf '{"said":"k1%s %s %s %s"}\n' "$GDK_BACKEND" "$WEBKIT_DISABLE_DMABUF_RENDERER" "${SNOWKITE_PAIR-none}" "${WAYLAND_DISPLAY-none}""#);
         let (web, wakes) = start(&program);
         assert_eq!(next(&web, &wakes), Heard::Said("x11 1 none none".to_owned()));
     }
@@ -490,12 +490,12 @@ printf '{"left":%s}\n' "$(printf '%s' "$first" | sed 's/.*"url":\("[^"]*"\).*/\1
         assert_eq!(probe(&script("fine", "exit 0"), patience), None);
         let library = script(
             "library",
-            "echo 'atrium-webview: error while loading shared libraries: libwebkit2gtk-4.1.so.0: cannot open shared object file: No such file or directory' >&2; exit 127",
+            "echo 'snowkite-webview: error while loading shared libraries: libwebkit2gtk-4.1.so.0: cannot open shared object file: No such file or directory' >&2; exit 127",
         );
-        assert_eq!(probe(&library, patience).unwrap(), "Mods need the system's web view (WebKitGTK 4.1): libwebkit2gtk-4.1.so.0 is missing. Install it and start Atrium again.");
+        assert_eq!(probe(&library, patience).unwrap(), "Mods need the system's web view (WebKitGTK 4.1): libwebkit2gtk-4.1.so.0 is missing. Install it and start Snowkite again.");
         let broken = script("broken", "echo first >&2; echo 'cannot open display' >&2; exit 1");
         assert_eq!(probe(&broken, patience).unwrap(), "Mods' web view does not start: cannot open display");
-        assert_eq!(probe(&script("mute", "exec sleep 30"), Duration::from_millis(200)).unwrap(), "Mods' web view does not answer. Start Atrium again.");
-        assert_eq!(probe(&PathBuf::from("/nowhere/atrium-webview"), patience).unwrap(), "Mods cannot be shown: atrium-webview is not beside Atrium.");
+        assert_eq!(probe(&script("mute", "exec sleep 30"), Duration::from_millis(200)).unwrap(), "Mods' web view does not answer. Start Snowkite again.");
+        assert_eq!(probe(&PathBuf::from("/nowhere/snowkite-webview"), patience).unwrap(), "Mods cannot be shown: snowkite-webview is not beside Snowkite.");
     }
 }

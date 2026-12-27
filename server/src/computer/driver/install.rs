@@ -206,7 +206,7 @@ pub(super) async fn fetch<S: AsyncRead + AsyncWrite + Unpin + 'static>(stream: S
     let (mut sender, connection) = timeout(SILENCE, http1::handshake(TokioIo::new(stream))).await.map_err(silent)?.map_err(unreachable)?;
     // it ends with the answer
     tokio::task::spawn_local(connection);
-    let request = hyper::Request::get(path).header(header::HOST, host).header(header::USER_AGENT, "atrium").body(Empty::<Bytes>::new()).map_err(failed)?;
+    let request = hyper::Request::get(path).header(header::HOST, host).header(header::USER_AGENT, "snowkite").body(Empty::<Bytes>::new()).map_err(failed)?;
     let mut response = timeout(SILENCE, sender.send_request(request)).await.map_err(silent)?.map_err(unreachable)?;
     let status = response.status();
     if status.is_redirection()

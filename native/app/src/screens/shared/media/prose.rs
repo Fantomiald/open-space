@@ -3,21 +3,21 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use atrium_core::help::links::{Link, is_safe_url, with_links};
-use atrium_core::help::markdown::{self, Callout, callout};
-use atrium_core::help::shell_code::{command_of, is_shell_language};
-use atrium_core::rules::file_mentions::find_path_mentions;
-use atrium_core::rules::js;
-use atrium_core::rules::mentions::{Named as Session, Names, mention_names};
-use atrium_core::rules::tools::{Served, named_tools, tools_not_sessions};
-use atrium_core::words::t;
 use rune::{Color, Cursor, El, InlineAlign, InlineBox, LiveRegion, Shadow, Span, TextHighlight, TextSelection, TextStyle, Tx, col, el, row, text};
 use rune_kit::markdown::{Block, Dialect, Highlight, Inline, InlineTextCtx, MissingImage, Rendered, Style, parse_cached_with};
 use rune_kit::syntax::Syntax;
 use rune_kit::{InlineBoxItem, InlineDecorations, Kit, Markdown, MarkdownStyle};
+use snowkite_core::help::links::{Link, is_safe_url, with_links};
+use snowkite_core::help::markdown::{self, Callout, callout};
+use snowkite_core::help::shell_code::{command_of, is_shell_language};
+use snowkite_core::rules::file_mentions::find_path_mentions;
+use snowkite_core::rules::js;
+use snowkite_core::rules::mentions::{Named as Session, Names, mention_names};
+use snowkite_core::rules::tools::{Served, named_tools, tools_not_sessions};
+use snowkite_core::words::t;
 
 use super::Paste;
-use crate::Atrium;
+use crate::Snowkite;
 use crate::icons::{self, tools};
 use crate::screens::pages;
 use crate::theme::{Colors, sizes};
@@ -107,7 +107,7 @@ impl<'a> Prose<'a> {
         self
     }
 
-    pub fn build(self, app: &Atrium) -> El {
+    pub fn build(self, app: &Snowkite) -> El {
         // a message without "@" names no one
         let (names, tools) = if self.source.contains('@') {
             let sessions = app.state.sessions();
@@ -130,7 +130,7 @@ impl<'a> Prose<'a> {
 }
 
 /// The tools this text names by an "@", in lowercase, each with its logo: those whose name no session has.
-fn tools_of(app: &Atrium, source: &str) -> Vec<(String, String)> {
+fn tools_of(app: &Snowkite, source: &str) -> Vec<(String, String)> {
     let preferences = app.state.store.preferences();
     let served: Vec<Served> = app
         .state
@@ -162,13 +162,13 @@ fn tools_of(app: &Atrium, source: &str) -> Vec<(String, String)> {
 
 /// The texts a message shows, in the order they are read: what is searched. One that is not on screen (a diagram, what
 /// is in a closed section) keeps its place, empty: a match is marked by its place.
-pub fn texts(app: &Atrium, key: &str, source: &str) -> Vec<String> {
+pub fn texts(app: &Snowkite, key: &str, source: &str) -> Vec<String> {
     let mut found = vec![];
     collect(app, key, &markdown::blocks(source), true, &mut 0, &mut found);
     found
 }
 
-fn collect(app: &Atrium, key: &str, blocks: &[markdown::Block], shown: bool, sections: &mut usize, found: &mut Vec<String>) {
+fn collect(app: &Snowkite, key: &str, blocks: &[markdown::Block], shown: bool, sections: &mut usize, found: &mut Vec<String>) {
     let add = |found: &mut Vec<String>, source: &str| found.extend(texts_of(source).into_iter().map(|text| if shown { text } else { String::new() }));
     for block in blocks {
         match block {
@@ -515,9 +515,9 @@ impl Corner {
         let done = self.copied.contains(&key);
         let code = source.strip_suffix('\n').unwrap_or(source).to_owned();
         let icon = if done { icons::check() } else { icons::copy() };
-        let copy = corner(key.clone(), words.copy, words.copy_title, icon, done, &self.colors).on_press(move |_: &mut Atrium, tx: &mut Tx| {
+        let copy = corner(key.clone(), words.copy, words.copy_title, icon, done, &self.colors).on_press(move |_: &mut Snowkite, tx: &mut Tx| {
             let key = key.clone();
-            tx.copy_then(code.clone(), move |app: &mut Atrium, copied, tx: &mut Tx| {
+            tx.copy_then(code.clone(), move |app: &mut Snowkite, copied, tx: &mut Tx| {
                 // refused: nothing copied, the button stays as it is
                 if copied.is_ok() {
                     app.media.copies.entry(key).or_default().trigger_tx(1.5, tx);
@@ -527,7 +527,7 @@ impl Corner {
         });
         let run = self.run_in.as_ref().zip(language.filter(|language| is_shell_language(language))).map(|(session, language)| {
             let (session, command) = (session.clone(), command_of(source, language));
-            corner(format!("{}-{kind}-{index}-run", self.prefix), words.run, words.run_title, icons::run(), false, &self.colors).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            corner(format!("{}-{kind}-{index}-run", self.prefix), words.run, words.run_title, icons::run(), false, &self.colors).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 if !command.is_empty() {
                     app.media.paste = Some(Paste { session: session.clone(), text: command.clone(), run: tx.mods().shift });
                 }
@@ -542,7 +542,7 @@ impl Corner {
 }
 
 struct Draw<'a> {
-    app: &'a Atrium,
+    app: &'a Snowkite,
     prose: &'a Prose<'a>,
     names: Vec<String>,
     /// the tools "@" can name, in lowercase, each with its logo
@@ -605,7 +605,7 @@ impl Draw<'_> {
             .radius(sizes::RADIUS_MD)
             .hover_fill(c.tint_1)
             .focus_ring(2.0, 0.0, c.focus)
-            .on_press(move |app: &mut Atrium, _: &mut Tx| {
+            .on_press(move |app: &mut Snowkite, _: &mut Tx| {
                 if !app.media.sections.remove(&toggle) {
                     app.media.sections.insert(toggle.clone());
                 }
@@ -713,7 +713,7 @@ impl Draw<'_> {
             // its menu would open an address this filter refuses
             .link_menu(false)
             .link_targets(is_safe_url)
-            .on_link_tx(move |app: &mut Atrium, url, tx| {
+            .on_link_tx(move |app: &mut Snowkite, url, tx| {
                 if let Some(session) = &session {
                     pages::open_link(app, session, url, tx);
                 } else if is_safe_url(url) {

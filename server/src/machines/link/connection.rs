@@ -98,7 +98,7 @@ impl Default for Timing {
 pub struct LinkOptions {
     pub machines: Rc<Machines>,
     pub id: String,
-    /// the version of Atrium here, to say which side is behind
+    /// the version of Snowkite here, to say which side is behind
     pub version: String,
     /// this computer's home folder, for the folders a machine's settings write with `~`
     pub home: String,
@@ -174,7 +174,7 @@ impl MachineLink {
         self.inner.state.borrow().clone()
     }
 
-    /// the version of Atrium on the machine, once it said one
+    /// the version of Snowkite on the machine, once it said one
     pub fn version(&self) -> Option<String> {
         self.inner.version.borrow().clone()
     }
@@ -272,7 +272,7 @@ impl Inner {
             if let Ok(challenge) = post(&**dial, &address, "/device/challenge", None, Some(&cookie), timing.dead).await {
                 if challenge.status == 401 {
                     if let Err(error) = machines.revoke(id) {
-                        eprintln!("Atrium: machines.json cannot be saved: {error}");
+                        eprintln!("Snowkite: machines.json cannot be saved: {error}");
                     }
                     return self.revoked();
                 }

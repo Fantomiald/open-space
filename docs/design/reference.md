@@ -1,4 +1,4 @@
-# Référence des valeurs, interface d'Atrium (mode Focus flottant, bureau)
+# Référence des valeurs, interface de Snowkite (mode Focus flottant, bureau)
 
 Section 0 revue le 20/12. Sections 1 à 13: relevé du 18/12/2026, avant le nettoyage du 19/12 (alphas `.06`/`.075`/`.11` devenus `--tint-2`/`--tint-3`, rayons 7 et 10 devenus 8 et 12, graisses 550 et 650 devenues 500 et 600, badge d’état devenu point + texte, accent neutre, tokens `--tint-*` et `--shade-*`, rayons 6, 8, 12 px, texte 11 à 20 px, Geist, plus de pixel art ni de salle): en cas de doute, `DESIGN.md` (section 4) et le CSS font foi. Les numéros de ligne vieillissent: chercher le sélecteur. Lire `../DESIGN.md` d'abord.
 

@@ -8,15 +8,15 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use atrium_core::protocol::{ClientMessage, WorkerSignIn};
-use atrium_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
-use atrium_core::rules::js;
-use atrium_core::state::accounts::agents::{agent_default, agent_name};
-use atrium_core::state::accounts::catalog::{AgentOffer, OfferState, agent_offers, catalog_agent, few_offers, offer_state, own_agent_id, with_agent};
-use atrium_core::state::accounts::setup::{install_command, sign_in_line};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{ClientMessage, WorkerSignIn};
+use snowkite_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
+use snowkite_core::rules::js;
+use snowkite_core::state::accounts::agents::{agent_default, agent_name};
+use snowkite_core::state::accounts::catalog::{AgentOffer, OfferState, agent_offers, catalog_agent, few_offers, offer_state, own_agent_id, with_agent};
+use snowkite_core::state::accounts::setup::{install_command, sign_in_line};
+use snowkite_core::words::t;
 
 use super::{actions, command_error, hold, make_default, muted, node_text, preferences, set, stack, status, tag, tell};
 use crate::desktop::files::open_link;
@@ -27,7 +27,7 @@ use crate::kit::shown::{copy_button, copyable};
 use crate::kit::{Button, Field, Tone, ring};
 use crate::screens::menus::Action;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const MAX_NAME: usize = 30;
 /// How long an answer is waited for before the agents can be looked for again, in seconds.
@@ -61,43 +61,43 @@ pub(super) struct Offers {
 
 /// Shows the catalogue in a dialog of its own.
 #[cfg(test)]
-pub(super) fn open_catalog(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn open_catalog(app: &mut Snowkite, tx: &mut Tx) {
     start_catalog(app, close, tx);
     app.agents.offers.open = true;
 }
 
 #[cfg(test)]
-fn close(app: &mut Atrium, _: &mut Tx) {
+fn close(app: &mut Snowkite, _: &mut Tx) {
     app.agents.offers = Offers::default();
 }
 
 /// The catalogue from its start, for a dialog that draws it; `done` is told when it is over.
-pub fn start_catalog(app: &mut Atrium, done: impl Fn(&mut Atrium, &mut Tx) + 'static, tx: &mut Tx) {
+pub fn start_catalog(app: &mut Snowkite, done: impl Fn(&mut Snowkite, &mut Tx) + 'static, tx: &mut Tx) {
     app.agents.offers = Offers { done: Some(Rc::new(done)), ..Offers::default() };
     ask(app);
     tx.focus_when_shown("agent-search", false);
 }
 
 /// Which agents are here: the server says it when it is asked, and what it says as it starts is not heard by a screen.
-pub(super) fn ask(app: &Atrium) {
+pub(super) fn ask(app: &Snowkite) {
     if app.agents.found.is_none() && app.agents.offers.done.is_some() {
         tell(app, &ClientMessage::CheckSetup);
     }
 }
 
-fn done(app: &mut Atrium, tx: &mut Tx) {
+fn done(app: &mut Snowkite, tx: &mut Tx) {
     if let Some(done) = app.agents.offers.done.clone() {
         done(app, tx);
     }
     go(app, Step::Grid);
 }
 
-fn go(app: &mut Atrium, step: Step) {
+fn go(app: &mut Snowkite, step: Step) {
     app.agents.offers.step = step;
     app.agents.offers.checking = None;
 }
 
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let over = app.agents.offers.checking.is_some_and(|until| tx.clock() >= until);
     if over {
         app.agents.offers.checking = None;
@@ -106,18 +106,18 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 #[cfg(test)]
-pub(super) fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let body = app.agents.offers.open.then(|| catalog(app, cx))?;
     Some(Dialog::new("agent-offers", t().common.accounts.agents.others).child(body).on_close(close).build(&app.look.theme, cx.window_size()))
 }
 
 /// The catalogue: the search and the grid, then the page of the agent picked.
-pub fn catalog(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+pub fn catalog(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
     step(app).unwrap_or_else(|| stack(16.0).child(search(app)).child(grid(app)))
 }
 
 /// What replaces the grid: the page of an agent, or the form for a command. None while the grid is shown.
-pub fn step(app: &Atrium) -> Option<El> {
+pub fn step(app: &Snowkite) -> Option<El> {
     match &app.agents.offers.step {
         Step::Grid => None,
         Step::Agent(cli) => Some(offer(app, cli)),
@@ -126,14 +126,14 @@ pub fn step(app: &Atrium) -> Option<El> {
 }
 
 /// What is typed in the search, for a dialog that offers something else before it.
-pub fn search(app: &Atrium) -> El {
+pub fn search(app: &Snowkite) -> El {
     let label = t().common.accounts.agents.search;
     let field = Field::new("agent-search", label, &app.agents.offers.query).placeholder(label).icon(icons::search()).tall();
-    field.on_edit(|app: &mut Atrium| &mut app.agents.offers.query).build(&app.look.theme)
+    field.on_edit(|app: &mut Snowkite| &mut app.agents.offers.query).build(&app.look.theme)
 }
 
 /// The agents on offer, a few of them until all are asked for or something is searched.
-pub fn grid(app: &Atrium) -> El {
+pub fn grid(app: &Snowkite) -> El {
     let theme = &app.look.theme;
     let words = &t().common.accounts.agents;
     let offers = &app.agents.offers;
@@ -147,10 +147,10 @@ pub fn grid(app: &Atrium) -> El {
         row().key(format!("offers-{at}")).w_full().gap(8.0).children(two.iter().map(|offer| tile(offer, theme))).children(empty)
     });
     let all = (!whole).then(|| {
-        let press = |app: &mut Atrium, _: &mut Tx| app.agents.offers.all = true;
+        let press = |app: &mut Snowkite, _: &mut Tx| app.agents.offers.all = true;
         Button::new("offer-all", (words.see_all)(count as f64)).tone(Tone::Quiet).on_press(press).build(theme)
     });
-    let press = |app: &mut Atrium, tx: &mut Tx| {
+    let press = |app: &mut Snowkite, tx: &mut Tx| {
         go(app, Step::Own);
         tx.focus_when_shown("own-name", false);
     };
@@ -176,7 +176,7 @@ fn tile(offer: &AgentOffer, theme: &Theme) -> El {
         None => body.help_when_descendant_truncated("name", offer.name.clone(), None),
     };
     let cli = offer.cli.clone();
-    let tile = headless::Button::new(ring(body, theme)).label(offer.name.clone()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let tile = headless::Button::new(ring(body, theme)).label(offer.name.clone()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         go(app, Step::Agent(cli.clone()));
         tx.focus_when_shown("offer-back", false);
     });
@@ -188,14 +188,14 @@ fn tile(offer: &AgentOffer, theme: &Theme) -> El {
 }
 
 /// A line to copy, under what it does. `slot`: which of the two says it was copied.
-fn copied(app: &Atrium, slot: usize, title: &str, line: &str) -> El {
+fn copied(app: &Snowkite, slot: usize, title: &str, line: &str) -> El {
     let theme = &app.look.theme;
-    let button = copy_button(&format!("offer-copy-{slot}"), line, &app.agents.copied[slot], move |app: &mut Atrium| &mut app.agents.copied[slot]);
+    let button = copy_button(&format!("offer-copy-{slot}"), line, &app.agents.copied[slot], move |app: &mut Snowkite| &mut app.agents.copied[slot]);
     stack(8.0).child(muted(title, NOTE, theme)).child(copyable(line, false, button, theme))
 }
 
 /// One agent of the grid: how to install it, the button that adds it, or how it stands once it is in the list.
-fn offer(app: &Atrium, cli: &str) -> El {
+fn offer(app: &Snowkite, cli: &str) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts.agents;
@@ -230,7 +230,7 @@ fn offer(app: &Atrium, cli: &str) -> El {
         let words = text(words.site).font(NOTE).color(c.text_muted).group_color(c.text).a11y_hidden();
         let icon = icons::sized(icons::external_link(), sizes::ICON_XS).color(c.text_muted).group_color(c.text);
         let body = row().key("offer-site").gap(4.0).items_center().radius(sizes::RADIUS_XS).hover_group().cursor(Cursor::Pointer).child(words).child(icon);
-        let open = move |_: &mut Atrium, tx: &mut Tx| {
+        let open = move |_: &mut Snowkite, tx: &mut Tx| {
             open_link(&site, tx);
         };
         headless::Button::new(ring(body, theme)).label(t().common.accounts.agents.site).on_press(open).build().role("link")
@@ -259,12 +259,12 @@ fn offer(app: &Atrium, cli: &str) -> El {
     } else if state == OfferState::Here {
         let id = cli.to_owned();
         let add = Button::new("offer-add", (words.add_named)(&name)).tone(Tone::Primary);
-        buttons.push(add.on_press(move |app: &mut Atrium, tx: &mut Tx| add_agent(app, &id, tx)).build(theme));
+        buttons.push(add.on_press(move |app: &mut Snowkite, tx: &mut Tx| add_agent(app, &id, tx)).build(theme));
     } else {
         if agent_default(known, statuses).as_deref() != Some(cli) {
             let id = cli.to_owned();
             let first = Button::new("offer-default", t().common.accounts.make_default);
-            buttons.push(first.on_press(move |app: &mut Atrium, tx: &mut Tx| make_default(app, &id, tx)).build(theme));
+            buttons.push(first.on_press(move |app: &mut Snowkite, tx: &mut Tx| make_default(app, &id, tx)).build(theme));
         }
         buttons.push(Button::new("offer-done", words.done).tone(Tone::Primary).on_press(done).build(theme));
     }
@@ -272,7 +272,7 @@ fn offer(app: &Atrium, cli: &str) -> El {
 }
 
 fn back(theme: &Theme) -> El {
-    let press = |app: &mut Atrium, tx: &mut Tx| {
+    let press = |app: &mut Snowkite, tx: &mut Tx| {
         go(app, Step::Grid);
         tx.focus_when_shown("agent-search", false);
     };
@@ -280,7 +280,7 @@ fn back(theme: &Theme) -> El {
 }
 
 /// The button that looks for the agents again, held until the server answers.
-pub fn recheck(app: &Atrium, key: &str) -> Button {
+pub fn recheck(app: &Snowkite, key: &str) -> Button {
     let words = &t().common.accounts.agents;
     let checking = app.agents.offers.checking.is_some();
     let button = Button::new(key, if checking { words.checking } else { words.recheck }).icon(icons::refresh());
@@ -288,7 +288,7 @@ pub fn recheck(app: &Atrium, key: &str) -> Button {
 }
 
 /// Looks for the agents again, one installed or signed in to since included.
-fn look_again(app: &mut Atrium, tx: &mut Tx) {
+fn look_again(app: &mut Snowkite, tx: &mut Tx) {
     if app.act(tx, |desk| desk.send(&ClientMessage::CheckSetup)) {
         let until = tx.clock() + WAIT;
         app.agents.offers.checking = Some(until);
@@ -296,13 +296,13 @@ fn look_again(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn add_agent(app: &mut Atrium, cli: &str, tx: &mut Tx) {
+fn add_agent(app: &mut Snowkite, cli: &str, tx: &mut Tx) {
     if let Some(entry) = catalog_agent(cli) {
         set(app, with_agent(preferences(app), cli, &entry.name, &entry.command), tx);
     }
 }
 
-fn add_own(app: &mut Atrium, tx: &mut Tx) {
+fn add_own(app: &mut Snowkite, tx: &mut Tx) {
     let offers = &app.agents.offers;
     let (name, line) = (js::trim(&offers.name.text), js::trim(&offers.command.text));
     let Ok(command) = parse_custom_command(line) else { return };
@@ -315,7 +315,7 @@ fn add_own(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// A command of the user's own.
-fn own(app: &Atrium) -> El {
+fn own(app: &Snowkite) -> El {
     let theme = &app.look.theme;
     let words = &t().common.accounts.agents;
     let offers = &app.agents.offers;
@@ -325,15 +325,15 @@ fn own(app: &Atrium) -> El {
     let name = Field::new("own-name", words.name, &offers.name)
         .placeholder(words.name_placeholder)
         .tall()
-        .on_edit(|app: &mut Atrium| &mut app.agents.offers.name)
-        .on_change(|app: &mut Atrium, _| hold(&mut app.agents.offers.name, MAX_NAME))
+        .on_edit(|app: &mut Snowkite| &mut app.agents.offers.name)
+        .on_change(|app: &mut Snowkite, _| hold(&mut app.agents.offers.name, MAX_NAME))
         .on_submit(add_own);
     let command = Field::new("own-command", words.command, &offers.command)
         .placeholder(words.command_placeholder)
         .code()
         .tall()
-        .on_edit(|app: &mut Atrium| &mut app.agents.offers.command)
-        .on_change(|app: &mut Atrium, _| hold(&mut app.agents.offers.command, MAX_CUSTOM_COMMAND))
+        .on_edit(|app: &mut Snowkite| &mut app.agents.offers.command)
+        .on_change(|app: &mut Snowkite, _| hold(&mut app.agents.offers.command, MAX_CUSTOM_COMMAND))
         .on_submit(add_own);
     let note = muted(error.unwrap_or(words.command_hint), NOTE, theme).key("own-note");
     let note = if error.is_some() { note.role("alert") } else { note };

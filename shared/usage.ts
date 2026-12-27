@@ -39,7 +39,7 @@ export interface CostReport {
   conversations: ConversationSpan[];
   /** the cache rebuilds; always sent by the server, optional only for reports written by hand in the page's tests */
   rebuilds?: RebuildDay[];
-  /** the turns Open Space saw on sessions run on another agent than Claude Code (shared/agent-usage.ts); absent from a server older than this field */
+  /** the turns Snowkite saw on sessions run on another agent than Claude Code (shared/agent-usage.ts); absent from a server older than this field */
   agents?: AgentBucket[];
 }
 

@@ -14,7 +14,7 @@ fn session(more: Value) -> Session {
 }
 
 fn on() -> ComputerState {
-    ComputerState { on: true, phase: ComputerPhase::Ready, host: "Atrium".into(), ..ComputerState::default() }
+    ComputerState { on: true, phase: ComputerPhase::Ready, host: "Snowkite".into(), ..ComputerState::default() }
 }
 
 fn phase(phase: ComputerPhase) -> ComputerState {

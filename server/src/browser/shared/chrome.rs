@@ -2,9 +2,9 @@
 //! tester drives, each in tabs of its own.
 //!
 //! A login cannot be moved from one browser to another: Google refuses copied cookies and signs the first browser out too.
-//! So the accounts stay in this one Chrome, under a profile of its own that Atrium never deletes, and the user signs in to
+//! So the accounts stay in this one Chrome, under a profile of its own that Snowkite never deletes, and the user signs in to
 //! it by hand from a session's browser view. What an owner (a session's own lane, or one of its testers') may see of it is
-//! its own tabs only: those it created, which come back with the address Atrium gave them, and the popups they open.
+//! its own tabs only: those it created, which come back with the address Snowkite gave them, and the popups they open.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -126,7 +126,7 @@ impl SharedBrowser {
             }
             return Err(error);
         }
-        // logins to apps left by an Atrium that stopped, or a Chrome that idled out, before their owner went: only the kept
+        // logins to apps left by a Snowkite that stopped, or a Chrome that idled out, before their owner went: only the kept
         // accounts last (every other cookie, and the data of the sites visited, in local storage too)
         for site in read_sites(&self.sites_file()) {
             self.remember(site);
@@ -148,7 +148,7 @@ impl SharedBrowser {
     }
 
     /// An event of the shared Chrome, to the view of the session owning its tab: the tabs nobody owns (the one Chrome opens
-    /// with) are in no view. Pictures and the cut of Atrium's own session go to the view following that tab.
+    /// with) are in no view. Pictures and the cut of Snowkite's own session go to the view following that tab.
     fn on_event(self: &Rc<Self>, method: &str, params: &Json, session: Option<&str>) {
         let (Some(running), Some(browsers)) = (self.running(), self.browsers.upgrade()) else {
             return;
@@ -211,7 +211,7 @@ impl SharedBrowser {
         }
     }
 
-    /// The shared Chrome's /json/version, launching it if needed (its WebSocket is replaced by Atrium's, by the server).
+    /// The shared Chrome's /json/version, launching it if needed (its WebSocket is replaced by Snowkite's, by the server).
     pub async fn version(self: &Rc<Self>) -> Result<Value, String> {
         version_at(self.ensure().await?.chrome.port).await
     }
@@ -260,7 +260,7 @@ impl SharedBrowser {
         }
     }
 
-    /// A site (origin) an owner's tab went to, kept on disk until the next launch clears it (Atrium may stop before its owner
+    /// A site (origin) an owner's tab went to, kept on disk until the next launch clears it (Snowkite may stop before its owner
     /// goes).
     pub(super) fn visited(&self, origin: Option<String>) {
         if origin.is_some_and(|origin| self.remember(origin)) {
@@ -318,7 +318,7 @@ impl SharedBrowser {
         cleared
     }
 
-    /// The shared Chrome stopped (idle, gone or Atrium closing), its views with it; its profile stays.
+    /// The shared Chrome stopped (idle, gone or Snowkite closing), its views with it; its profile stays.
     fn stop(&self) -> LocalBoxFuture<'static, ()> {
         let Some(running) = self.running.take() else {
             return std::future::ready(()).boxed_local();

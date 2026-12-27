@@ -371,7 +371,7 @@ impl App {
         self.terminal.shutdown().await;
         self.dictation.stop();
         self.computer.shutdown().await;
-        // its builds and Metros, then the devices Atrium turned on
+        // its builds and Metros, then the devices Snowkite turned on
         self.simulator.shutdown().await;
         self.browser.shutdown().await;
         self.messengers.shutdown().await;

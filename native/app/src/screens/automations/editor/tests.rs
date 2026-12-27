@@ -2,23 +2,23 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::words::{self, t};
 
 use super::{Editor, Section, TRY, script_result};
 use crate::screens::automations::board::{self, Editing};
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(Editor::view, app, cx)
 }
 
 struct Page {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -66,12 +66,12 @@ impl Page {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Automation", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Automation", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = crate::theme::sizes::FONTS;
         spec.families = crate::theme::sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         let mut page = Self { rt, up, sent };
         page.hello();
@@ -591,7 +591,7 @@ fn a_narrow_window_has_the_parts_over_the_form_and_no_preview() {
 
 #[test]
 fn the_result_of_a_script_says_how_it_ended() {
-    fn result(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn result(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         script_result(app, "run", "dev", cx)
     }
     let mut page = Page::new(TALL);
@@ -599,7 +599,7 @@ fn the_result_of_a_script_says_how_it_ended() {
     let run = json!({ "id": "run", "teamId": "team00000001", "teamName": "Release", "at": 1, "members": [{ "memberId": "dev", "step": "failed", "script": script }] });
     page.hears(&json!({ "t": "teams", "state": { "teams": [], "runs": [run] } }));
     let state = page.rt.state;
-    let mut rt = AppSpec::<Atrium>::without_init("Script", (600.0, 400.0), result).with_state(state).headless_runtime((600.0, 400.0), Env { system_dark: true, scale: 1.0 });
+    let mut rt = AppSpec::<Snowkite>::without_init("Script", (600.0, 400.0), result).with_state(state).headless_runtime((600.0, 400.0), Env { system_dark: true, scale: 1.0 });
     rt.frame(1.0 / 60.0);
     let tree = rt.accessibility_json().to_string();
     assert!(tree.contains(&(t().common.script.exit_code)(2.0)) && tree.contains("**not** Markdown"));

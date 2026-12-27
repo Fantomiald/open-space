@@ -19,7 +19,7 @@ function run(step: string, folder: string, env: Record<string, string> = {}) {
 }
 
 function folderWith(t: import('node:test').TestContext, cargo?: string): string {
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'atrium-server-test-'));
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'snowkite-server-test-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   if (cargo !== undefined) {
     const file = path.join(folder, 'cargo');
@@ -67,7 +67,7 @@ function building(t: import('node:test').TestContext) {
     'echo "$MACOSX_DEPLOYMENT_TARGET $@" >> "$SAID"',
     'while [ "$1" != "--target" ]; do shift; done',
     'mkdir -p "$CARGO_TARGET_DIR/$2/release"',
-    'name=atrium-server; case "$2" in *windows*) name=atrium-server.exe;; esac',
+    'name=snowkite-server; case "$2" in *windows*) name=snowkite-server.exe;; esac',
     'echo "built for $2" > "$CARGO_TARGET_DIR/$2/release/$name"',
   ].join('\n'));
   const set = { CARGO: path.join(root, 'cargo'), CARGO_TARGET_DIR: path.join(root, 'target'), SAID: path.join(root, 'said'), CI: '' };
@@ -85,7 +85,7 @@ function building(t: import('node:test').TestContext) {
 test('the program of a system is built in release and laid where the app is packaged from', unix, (t) => {
   const { root, said } = building(t);
   const built = buildProgram('darwin-x64', root);
-  assert.equal(built, path.join(root, 'out', 'native', 'darwin-x64', 'atrium-server'));
+  assert.equal(built, path.join(root, 'out', 'native', 'darwin-x64', 'snowkite-server'));
   assert.equal(readFileSync(built, 'utf8'), 'built for x86_64-apple-darwin\n');
   // Rust's own default is older than any Mac the app runs on
   assert.match(said()[0], /^12\.0 build --release --locked --manifest-path \S+Cargo\.toml --target x86_64-apple-darwin$/);
@@ -93,7 +93,7 @@ test('the program of a system is built in release and laid where the app is pack
 
 test('the Windows program is built through cargo-xwin away from Windows', unix, (t) => {
   const { root, said } = building(t);
-  assert.equal(path.basename(buildProgram('win32-x64', root)), 'atrium-server.exe');
+  assert.equal(path.basename(buildProgram('win32-x64', root)), 'snowkite-server.exe');
   assert.match(said()[0], /^ ?xwin build .*--target x86_64-pc-windows-msvc$/);
 });
 
@@ -125,11 +125,11 @@ test('the archive of the server alone holds the program, the pages, the adapter 
   put('node_modules/@agentclientprotocol/codex-acp/LICENSE', 'the adapter licence');
   for (const file of ['native/package/dictation-host.mjs', 'native/package/licenses/sherpa-onnx.LICENSE', 'node_modules/sherpa-onnx-node/package.json', 'node_modules/sherpa-onnx-linux-arm64/package.json']) put(file, 'x');
   const file = archive('linux-arm64', root);
-  assert.equal(file, path.join(root, 'release', 'atrium-server-9.8.7-linux-arm64.tar.gz'));
+  assert.equal(file, path.join(root, 'release', 'snowkite-server-9.8.7-linux-arm64.tar.gz'));
   const listed = spawnSync('/usr/bin/tar', ['-tzf', file], { encoding: 'utf8' }).stdout.split('\n').map((name) => name.replace(/\/$/, '')).filter(Boolean).sort();
-  const top = 'atrium-server-9.8.7-linux-arm64';
-  assert.deepEqual(listed, ['', 'LICENSE', 'atrium-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dictation-host.mjs', 'dist', 'dist/index.html', 'dist/mod-kit', 'dist/mod-kit/GUIDE.md',
-    'node_modules', 'node_modules/sherpa-onnx-linux-arm64', 'node_modules/sherpa-onnx-linux-arm64/package.json', 'node_modules/sherpa-onnx-node', 'node_modules/sherpa-onnx-node/package.json', 'sherpa-onnx.LICENSE']
+  const top = 'snowkite-server-9.8.7-linux-arm64';
+  assert.deepEqual(listed, ['', 'LICENSE', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dictation-host.mjs', 'dist', 'dist/index.html', 'dist/mod-kit', 'dist/mod-kit/GUIDE.md',
+    'node_modules', 'node_modules/sherpa-onnx-linux-arm64', 'node_modules/sherpa-onnx-linux-arm64/package.json', 'node_modules/sherpa-onnx-node', 'node_modules/sherpa-onnx-node/package.json', 'sherpa-onnx.LICENSE', 'snowkite-server']
     .map((name) => (name ? `${top}/${name}` : top)));
 });
 
@@ -176,7 +176,7 @@ function serving(t: import('node:test').TestContext, then: string) {
     '[ -e "$FAIL" ] && exit 101',
     'profile=debug; case "$*" in *--release*) profile=release;; esac',
     'mkdir -p "$CARGO_TARGET_DIR/$profile"',
-    `cp '${path.join(root, 'server.sh')}' "$CARGO_TARGET_DIR/$profile/atrium-server"`,
+    `cp '${path.join(root, 'server.sh')}' "$CARGO_TARGET_DIR/$profile/snowkite-server"`,
   ].join('\n'));
   writeFileSync(path.join(root, 'server.sh'), `#!/bin/sh\nPATH=/usr/bin:/bin\necho "started $$ $*" >> "$SAID"\n${then}\n`);
   chmodSync(path.join(root, 'server.sh'), 0o755);

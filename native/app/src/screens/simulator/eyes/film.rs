@@ -5,12 +5,12 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atrium_core::help::format::{Locale, size};
-use atrium_core::net::files::Answer;
-use atrium_core::protocol::{FilmPhase, SimulatorAction, SimulatorVideo};
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, NativeView, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::{Locale, size};
+use snowkite_core::net::files::Answer;
+use snowkite_core::protocol::{FilmPhase, SimulatorAction, SimulatorVideo};
+use snowkite_core::words::t;
 
 use super::{Attach, Draft, act};
 use crate::desktop::files::save_as;
@@ -21,7 +21,7 @@ use crate::screens::menus::Item;
 use crate::screens::shared::marks::can;
 use crate::screens::shared::media::{Fetch, Holds, Shelf, Web, What};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// What the page around the film says when Escape is pressed in it (`shared/media/shelf.rs`).
 const ESCAPE: &str = "\"open-space:escape\"";
@@ -61,7 +61,7 @@ const LOOK: Duration = Duration::from_millis(30);
 /// again when its message changes computer.
 fn write(bytes: &[u8], name: &str) -> std::io::Result<PathBuf> {
     let unique = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_nanos());
-    let folder = std::env::temp_dir().join(format!("atrium-film-{}-{unique}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-film-{}-{unique}", std::process::id()));
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
@@ -76,7 +76,7 @@ fn write(bytes: &[u8], name: &str) -> std::io::Result<PathBuf> {
     Ok(file)
 }
 
-fn attach(app: &mut Atrium, id: &str, video: &SimulatorVideo, draft: (&str, Attach), tx: &mut Tx) {
+fn attach(app: &mut Snowkite, id: &str, video: &SimulatorVideo, draft: (&str, Attach), tx: &mut Tx) {
     let Some(link) = &app.link else {
         app.warn(t().session.simulator.film.failed, tx);
         return;
@@ -87,7 +87,7 @@ fn attach(app: &mut Atrium, id: &str, video: &SimulatorVideo, draft: (&str, Atta
 }
 
 /// Hands over the films that came; true when one did, or could not be read.
-pub(super) fn take_attached(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn take_attached(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let mut over = vec![];
     app.simulator_eyes.attaching.retain(|_, film| {
         if let Step::Coming(answer) = &mut film.step {
@@ -128,11 +128,11 @@ pub(super) fn take_attached(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// Films the screen of the device `id`.
-pub(super) fn start(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn start(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     act(app, id, SimulatorAction::Film, tx);
 }
 
-pub(super) fn item(app: &Atrium, id: &str) -> Option<Item> {
+pub(super) fn item(app: &Snowkite, id: &str) -> Option<Item> {
     app.state.simulators.all().get(id).filter(|device| device.film.is_none())?;
     let of = id.to_owned();
     Some(Item::new(t().session.simulator.film.start).key("simulator-film-start").icon(icons::film()).on_select(move |app, tx| start(app, &of, tx)))
@@ -177,7 +177,7 @@ fn play_key(id: &str) -> String {
     format!("simulator-film-play-{id}")
 }
 
-fn play(app: &mut Atrium, id: &str, video: &SimulatorVideo, tx: &mut Tx) {
+fn play(app: &mut Snowkite, id: &str, video: &SimulatorVideo, tx: &mut Tx) {
     let player = Player {
         window: tx.window_key().map(str::to_owned),
         video: video.id.clone(),
@@ -193,19 +193,19 @@ fn play(app: &mut Atrium, id: &str, video: &SimulatorVideo, tx: &mut Tx) {
     tx.focus_when_shown(CLOSE, tx.by_keys());
 }
 
-fn close(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn close(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     if app.simulator_eyes.players.remove(id).is_some() {
         tx.focus_when_shown(play_key(id), tx.by_keys());
     }
 }
 
 /// The film being played, while it is still the last one of its device.
-fn playing<'a>(app: &'a Atrium, id: &str) -> Option<&'a Player> {
+fn playing<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Player> {
     let video = app.state.simulators.all().get(id)?.video.as_ref()?;
     app.simulator_eyes.players.get(id).filter(|player| player.video == video.id)
 }
 
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let window = tx.window_key().map(str::to_owned);
     let ids: Vec<String> = app.simulator_eyes.players.iter().filter(|(_, player)| player.window == window).map(|(id, _)| id.clone()).collect();
     let mut changed = false;
@@ -229,7 +229,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
             } else if !std::mem::replace(&mut player.awaited, true) {
                 // its holder is in the window once a frame was drawn, which wakes nobody
                 let of = id.clone();
-                tx.after_presented(move |app: &mut Atrium, _, _| {
+                tx.after_presented(move |app: &mut Snowkite, _, _| {
                     if let Some(player) = app.simulator_eyes.players.get_mut(&of) {
                         player.awaited = false;
                         if player.slot.in_window()
@@ -258,7 +258,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// Over the screen while it is filmed: for how long, and its end. `width`: of the place it is in the middle of.
-pub(super) fn filming(app: &Atrium, id: &str, width: f32, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn filming(app: &Snowkite, id: &str, width: f32, cx: &mut Cx<Snowkite>) -> Option<El> {
     let film = app.state.simulators.all().get(id)?.film.as_ref().filter(|_| can(&app.state.store, "simulator", None) && playing(app, id).is_none())?;
     let (theme, words) = (&app.look.theme, &t().session.simulator.film);
     let c = &theme.colors;
@@ -272,7 +272,7 @@ pub(super) fn filming(app: &Atrium, id: &str, width: f32, cx: &mut Cx<Atrium>) -
         words.phases.get(film.phase.as_str()).unwrap_or_default().to_owned()
     };
     let of = id.to_owned();
-    let stop = Button::new("simulator-film-stop", words.stop_short).icon(icons::square_stop()).help(words.stop).disabled(!on).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let stop = Button::new("simulator-film-stop", words.stop_short).icon(icons::square_stop()).help(words.stop).disabled(!on).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         act(app, &of, SimulatorAction::Cut, tx);
         tx.focus_when_shown(film_key(&of), tx.by_keys());
     });
@@ -290,26 +290,26 @@ pub(super) fn filming(app: &Atrium, id: &str, width: f32, cx: &mut Cx<Atrium>) -
 }
 
 /// The film just made: played, given to the next message, saved, or thrown away.
-pub(super) fn card(app: &Atrium, id: &str, draft: Option<Draft>) -> Option<El> {
+pub(super) fn card(app: &Snowkite, id: &str, draft: Option<Draft>) -> Option<El> {
     let video = app.state.simulators.all().get(id)?.video.as_ref()?;
     let (theme, words) = (&app.look.theme, &t().session.simulator.film);
     let c = &theme.colors;
-    let locale = if atrium_core::words::locale() == "fr-FR" { Locale::Fr } else { Locale::En };
+    let locale = if snowkite_core::words::locale() == "fr-FR" { Locale::Fr } else { Locale::En };
     let (of, played) = (id.to_owned(), video.clone());
     let body = row().key(play_key(id)).size(36.0, 36.0).shrink_by(0.0).center().radius(sizes::RADIUS_MD).fill(c.tint_2).hover_fill(c.tint_3).focus_ring(2.0, 2.0, c.focus);
     let body = body.help(words.play).child(icons::sized(icons::play(), sizes::ICON_MD).color(c.text));
-    let play = headless::Button::new(body).label(words.play).on_press(move |app: &mut Atrium, tx: &mut Tx| play(app, &of, &played, tx)).build();
+    let play = headless::Button::new(body).label(words.play).on_press(move |app: &mut Snowkite, tx: &mut Tx| play(app, &of, &played, tx)).build();
     let about = digits(text(format!("{} · {}", film_time(video.ms), size(locale, video.size))).font(sizes::SMALL)).color(c.text_muted).nowrap();
     let named = col().grow(1.0).flex_basis(96.0).min_w(0.0).gap(2.0).child(text(words.title).font(sizes::BODY).color(c.text).truncate()).child(about);
     let attach = draft.map(|draft| {
         let (of, film, to, how) = (id.to_owned(), video.clone(), draft.id.to_owned(), draft.attach);
         let button = Button::new("simulator-film-attach", words.attach).icon(icons::paperclip()).tone(Tone::Primary).disabled(app.simulator_eyes.attaching.contains_key(id));
-        button.on_press(move |app: &mut Atrium, tx: &mut Tx| attach(app, &of, &film, (&to, how), tx)).build(theme)
+        button.on_press(move |app: &mut Snowkite, tx: &mut Tx| attach(app, &of, &film, (&to, how), tx)).build(theme)
     });
     let from = address(id, video);
-    let save = Button::new("simulator-film-save", words.save).icon(icons::download()).on_press(move |_: &mut Atrium, tx: &mut Tx| save_as(from.clone(), &file_name(), tx));
+    let save = Button::new("simulator-film-save", words.save).icon(icons::download()).on_press(move |_: &mut Snowkite, tx: &mut Tx| save_as(from.clone(), &file_name(), tx));
     let of = id.to_owned();
-    let drop = icon_button("simulator-film-drop", words.drop, icons::remove()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let drop = icon_button("simulator-film-drop", words.drop, icons::remove()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         act(app, &of, SimulatorAction::DropVideo, tx);
         tx.focus_when_shown(film_key(&of), tx.by_keys());
     });
@@ -317,19 +317,19 @@ pub(super) fn card(app: &Atrium, id: &str, draft: Option<Draft>) -> Option<El> {
     Some(col().key("simulator-film").w_full().shrink_by(0.0).role("region").label(words.title).child(line(theme)).child(body))
 }
 
-pub(super) fn player(app: &Atrium, id: &str) -> Option<El> {
+pub(super) fn player(app: &Snowkite, id: &str) -> Option<El> {
     let player = playing(app, id)?;
     let (theme, words) = (&app.look.theme, &t().session.simulator.film);
     let c = &theme.colors;
     let (crossed, escaped, left, laid) = (id.to_owned(), id.to_owned(), id.to_owned(), id.to_owned());
-    let cross = icon_button(CLOSE, words.close, icons::close()).on_press(move |app: &mut Atrium, tx: &mut Tx| close(app, &crossed, tx));
+    let cross = icon_button(CLOSE, words.close, icons::close()).on_press(move |app: &mut Snowkite, tx: &mut Tx| close(app, &crossed, tx));
     let place = el().key("simulator-player-film").w_full().grow(1.0).min_h(0.0).radius(sizes::RADIUS_MD);
     let film = if player.failed {
         place.center().role("status").label(words.failed).child(text(words.failed).font(sizes::BODY).color(c.text_muted).wrap())
     } else if !matches!(player.fetch, Fetch::Here(_)) {
         place.center().child(icons::sized(icons::starting(), sizes::ICON_LG).color(c.text_muted))
     } else {
-        place.role("document").label(words.title).native_view(&player.slot).on_layout_tx(move |app: &mut Atrium, [_, _, width, height], tx| {
+        place.role("document").label(words.title).native_view(&player.slot).on_layout_tx(move |app: &mut Snowkite, [_, _, width, height], tx| {
             let pixels = |points: f32| ((points * tx.scale()).round() as u32).max(1);
             if let Some(player) = app.simulator_eyes.players.get_mut(&laid) {
                 player.size = (pixels(width), pixels(height));
@@ -342,7 +342,7 @@ pub(super) fn player(app: &Atrium, id: &str) -> Option<El> {
     crate::keys::modal_drawn();
     let body = col().key(format!("simulator-player-{id}")).absolute(0.0, 0.0).w_full().h_full().padding(8.0).gap(8.0).fill(c.canvas).role("dialog").label(words.title);
     let body = body
-        .on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        .on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             let escape = event.key == Key::Escape;
             if escape {
                 close(app, &escaped, tx);
@@ -350,7 +350,7 @@ pub(super) fn player(app: &Atrium, id: &str) -> Option<El> {
             escape
         })
         // it does not start again by itself once its panel comes back
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| drop(app.simulator_eyes.players.remove(&left)));
+        .on_unmount(move |app: &mut Snowkite, _: &mut Tx| drop(app.simulator_eyes.players.remove(&left)));
     Some(body.child(row().w_full().justify_end().child(cross.build(theme))).child(film))
 }
 

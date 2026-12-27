@@ -42,7 +42,7 @@ impl SessionManager {
             return None;
         }
         let said = |path: &Path| path.to_string_lossy().into_owned();
-        let env = [("ATRIUM_MAIN_ROOT", said(main_root)), ("ATRIUM_WORKTREE", said(root)), ("ATRIUM_BRANCH", branch.to_owned())];
+        let env = [("SNOWKITE_MAIN_ROOT", said(main_root)), ("SNOWKITE_WORKTREE", said(root)), ("SNOWKITE_BRANCH", branch.to_owned())];
         let timeout = Some(if which == Script::Setup { SETUP_LIMIT } else { ARCHIVE_LIMIT });
         let options = ShellOptions { input: None, timeout, env: env.into_iter().map(|(name, value)| (name.to_owned(), value)).collect() };
         let result = runner.run(&command, root, Vec::new(), Some(options)).await;
@@ -82,7 +82,7 @@ impl SessionManager {
         }
     }
 
-    /// Removes the worktrees Atrium made that nothing needs any more: untouched for the days the user chose, nothing
+    /// Removes the worktrees Snowkite made that nothing needs any more: untouched for the days the user chose, nothing
     /// uncommitted, and all their commits already in the base. Any doubt keeps them.
     pub async fn clean_old_worktrees(&self, now: f64) -> usize {
         let days = self.deps.worktree_choices().clean_days;

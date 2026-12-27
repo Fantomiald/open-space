@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{self, Link, News, Outbox};
-use atrium_core::state::desk::PanelView;
-use atrium_core::words::t;
 use rune::Key;
 use serde_json::{Value, json};
+use snowkite_core::net::link::{self, Link, News, Outbox};
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::words::t;
 
 use crate::testing::Window;
 
@@ -506,7 +506,7 @@ fn the_app_its_version_and_running_again_are_chosen_in_a_menu_that_stays_open() 
 
 /// An app of 1 MB, or a folder that is none.
 fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("atrium-drop-{}", std::process::id())).join(name);
+    let folder = std::env::temp_dir().join(format!("snowkite-drop-{}", std::process::id())).join(name);
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("Info.plist"), "made up").unwrap();
     folder

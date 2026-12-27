@@ -1,20 +1,20 @@
 //! The step "changes": the files not committed or those of a commit, what the base gained since, the branch's commits,
 //! and what goes in the next one.
 
-use atrium_core::help::format::{home_relative, split_path};
-use atrium_core::protocol::{GitAction, GitFile, GitFileStatus, GitRange, GitRepo};
-use atrium_core::state::git::places::{Tone, is_ticked, path_key};
-use atrium_core::state::git::{OpenFile, Source};
-use atrium_core::words::t;
 use rune::{Cursor, El, TextStyle, Tx, col, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::{home_relative, split_path};
+use snowkite_core::protocol::{GitAction, GitFile, GitFileStatus, GitRange, GitRepo};
+use snowkite_core::state::git::places::{Tone, is_ticked, path_key};
+use snowkite_core::state::git::{OpenFile, Source};
+use snowkite_core::words::t;
 
 use super::parts::{Choice, StateRow, choice_menu, confirm_button, file_counts, file_path, fold, is_open, note, notice, quiet, say_failure, tick, toast_failure, toggle};
 use super::{On, Want, act, commit, following};
 use crate::kit::{Button, Tone as Kind};
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Past one more than this many, the files are shown a few at a time.
 const FEW: usize = 6;
@@ -27,7 +27,7 @@ pub(super) enum Update {
     Failed { why: String, conflict: Option<Vec<String>> },
 }
 
-pub(super) fn view(app: &Atrium, on: &On, repo: &GitRepo) -> El {
+pub(super) fn view(app: &Snowkite, on: &On, repo: &GitRepo) -> El {
     let id = &on.session.id;
     if on.can_act {
         commit::view(app, on, repo);
@@ -38,7 +38,7 @@ pub(super) fn view(app: &Atrium, on: &On, repo: &GitRepo) -> El {
 }
 
 /// Which files are listed, unless the commit picked is no longer there or everything is committed.
-fn range_of(app: &Atrium, id: &str, repo: &GitRepo, sent: bool) -> Source {
+fn range_of(app: &Snowkite, id: &str, repo: &GitRepo, sent: bool) -> Source {
     match &app.state.git.view(id).range {
         Source::Range(GitRange::Commit { sha }) if !repo.commits.iter().any(|commit| commit.sha == *sha) => Source::Work,
         Source::Work if sent => Source::Range(GitRange::Branch),
@@ -51,7 +51,7 @@ fn is_sent(repo: &GitRepo) -> bool {
     !repo.on_base && !repo.commits.is_empty() && !repo.files.iter().any(|file| file.mine)
 }
 
-fn ranges(app: &Atrium, id: &str) -> Vec<Choice> {
+fn ranges(app: &Snowkite, id: &str) -> Vec<Choice> {
     let Some(on) = super::on(app, id) else { return vec![] };
     let Some(repo) = on.place.repo else { return vec![] };
     let words = &t().git.work.ranges;
@@ -67,7 +67,7 @@ fn ranges(app: &Atrium, id: &str) -> Vec<Choice> {
     work.into_iter().chain(branch).chain(commits).collect()
 }
 
-fn files(app: &Atrium, on: &On, repo: &GitRepo) -> Vec<El> {
+fn files(app: &Snowkite, on: &On, repo: &GitRepo) -> Vec<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.work;
@@ -111,7 +111,7 @@ fn files(app: &Atrium, on: &On, repo: &GitRepo) -> Vec<El> {
 
 /// Files with their lines, each opened by a press. `list` tells it from the others of the session; `ticks`: with a box to
 /// put each in the commit, and a button that undoes its changes.
-pub fn file_list(app: &Atrium, id: &str, list: &str, root: &str, files: &[&GitFile], source: &Source, ticks: bool) -> El {
+pub fn file_list(app: &Snowkite, id: &str, list: &str, root: &str, files: &[&GitFile], source: &Source, ticks: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.work;
@@ -131,7 +131,7 @@ pub fn file_list(app: &Atrium, id: &str, list: &str, root: &str, files: &[&GitFi
     if let Some((path, undo)) = app.git_panel.undone.get(&of) {
         let said = text((words.discarded)(split_path(path).1)).font(sizes::BODY).color(c.text_muted).wrap().grow(1.0).min_w(0.0);
         let (id, root, undo) = (id.to_owned(), root.to_owned(), undo.clone());
-        let back = Button::new("git-restore", words.restore).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let back = Button::new("git-restore", words.restore).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             app.git_panel.undone.remove(&of);
             act(app, &id, GitAction::Restore { root: root.clone(), undo: undo.clone() }, tx, say_failure);
         });
@@ -149,7 +149,7 @@ fn stay(kept: &mut Option<String>, key: &str, on: bool) {
     }
 }
 
-fn file_row(app: &Atrium, id: &str, of: &str, root: &str, file: &GitFile, source: &Source, ticks: bool) -> El {
+fn file_row(app: &Snowkite, id: &str, of: &str, root: &str, file: &GitFile, source: &Source, ticks: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.work;
@@ -163,12 +163,12 @@ fn file_row(app: &Atrium, id: &str, of: &str, root: &str, file: &GitFile, source
     let (pointed, within) = (row_key.clone(), row_key);
     // its ground goes a little past its words, on both sides
     let mut line = row().min_h(32.0).mx(-8.0).px(sizes::SPACE_2).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).role("listitem");
-    line = line.on_hover_change(move |app: &mut Atrium, over, _: &mut Tx| stay(&mut app.git_panel.pointed, &pointed, over));
-    line = line.on_focus_within_change(move |app: &mut Atrium, over, _: &mut Tx| stay(&mut app.git_panel.within, &within, over));
+    line = line.on_hover_change(move |app: &mut Snowkite, over, _: &mut Tx| stay(&mut app.git_panel.pointed, &pointed, over));
+    line = line.on_focus_within_change(move |app: &mut Snowkite, over, _: &mut Tx| stay(&mut app.git_panel.within, &within, over));
     line = if open { line.fill(c.tint_2) } else { line.hover_fill(c.tint_1) };
     if ticks {
         let (whose, key) = (id.to_owned(), path_key(root, path));
-        let change = move |app: &mut Atrium, on, _: &mut Tx| app.state.git.tick(&whose, &key, on);
+        let change = move |app: &mut Snowkite, on, _: &mut Tx| app.state.git.tick(&whose, &key, on);
         line = line.child(tick(format!("git-tick-{path}"), ticked, (words.tick)(path), conflict, theme, change));
     }
     // left out, all its words step back
@@ -180,7 +180,7 @@ fn file_row(app: &Atrium, id: &str, of: &str, root: &str, file: &GitFile, source
     let look = row().key(format!("git-open-{path}")).grow(1.0).min_w(0.0).py(6.0).gap(sizes::SPACE_2).items_center().cursor(Cursor::Pointer);
     let look = look.focus_ring(2.0, 0.0, c.focus).child(file_path(path, &ink)).children(who);
     let (whose, file_open) = (id.to_owned(), OpenFile { root: root.to_owned(), path: path.clone(), source: source.clone(), line: None });
-    let press = move |app: &mut Atrium, _: &mut Tx| app.state.git.open_file(&whose, Some(file_open.clone()));
+    let press = move |app: &mut Snowkite, _: &mut Tx| app.state.git.open_file(&whose, Some(file_open.clone()));
     line = line.child(headless::Button::new(look).label((words.open_file)(path)).on_press(press).build()).child(file_counts(file, &ink));
     if ticks && !conflict {
         let key = format!("git-undo-{path}");
@@ -204,7 +204,7 @@ fn file_row(app: &Atrium, id: &str, of: &str, root: &str, file: &GitFile, source
 
 /// The commits the base has and this branch has not: taken in here, or handed to the session when both changed the same
 /// lines.
-fn update_from_base(app: &Atrium, id: &str, repo: &GitRepo) -> Option<El> {
+fn update_from_base(app: &Snowkite, id: &str, repo: &GitRepo) -> Option<El> {
     let base = repo.base.as_deref().filter(|_| repo.behind > 0 && repo.operation.is_none())?;
     let theme = &app.look.theme;
     let words = &t().git;
@@ -214,19 +214,19 @@ fn update_from_base(app: &Atrium, id: &str, repo: &GitRepo) -> Option<El> {
         let mut end = vec![];
         if let Some(files) = conflict.clone() {
             let of = of.clone();
-            end.push(Button::new("git-settle", words.commit.settle).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            end.push(Button::new("git-settle", words.commit.settle).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 app.git_panel.updates.remove(&of);
                 let action = GitAction::Settle { root: of.1.clone(), files: files.clone(), own: false };
                 act(app, &of.0, action, tx, say_failure);
             }));
         }
-        end.push(Button::new("git-update-close", words.close).tone(Kind::Quiet).small().on_press(move |app: &mut Atrium, _: &mut Tx| drop(app.git_panel.updates.remove(&of))));
+        end.push(Button::new("git-update-close", words.close).tone(Kind::Quiet).small().on_press(move |app: &mut Snowkite, _: &mut Tx| drop(app.git_panel.updates.remove(&of))));
         let named = conflict.iter().map(|files| format!(" {}", files.iter().take(5).cloned().collect::<Vec<_>>().join(", "))).collect::<String>();
         return Some(notice(Tone::Warn, &(words.commit.conflict)(base), Some(format!("{why}{named}")), None, end.into_iter().map(|button| button.build(theme)).collect(), theme));
     }
     let behind = repo.behind as f64;
     let update = Button::new("git-update", words.update).small().busy(now.is_some()).help((words.update_title)(base, behind));
-    let update = update.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let update = update.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         app.git_panel.updates.insert(of.clone(), Update::Busy);
         let ended = of.clone();
         act(app, &of.0, GitAction::Update { root: of.1.clone(), own: false }, tx, move |app, outcome, _| {
@@ -240,7 +240,7 @@ fn update_from_base(app: &Atrium, id: &str, repo: &GitRepo) -> Option<El> {
     Some(StateRow::new(icons::download(), (words.pr.behind)(base, behind)).end(update.build(theme)).build(app))
 }
 
-fn commits(app: &Atrium, id: &str, repo: &GitRepo) -> El {
+fn commits(app: &Snowkite, id: &str, repo: &GitRepo) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.work;
@@ -254,7 +254,7 @@ fn commits(app: &Atrium, id: &str, repo: &GitRepo) -> El {
             let look = look.child(small(commit.sha.chars().take(7).collect(), sizes::CAPTION.mono()));
             let said = if commit.pushed { commit.subject.clone() } else { format!("{}, {}", commit.subject, words.local) };
             let (id, sha) = (id.to_owned(), commit.sha.clone());
-            let press = move |app: &mut Atrium, _: &mut Tx| app.state.git.show_range(&id, Source::Range(GitRange::Commit { sha: sha.clone() }));
+            let press = move |app: &mut Snowkite, _: &mut Tx| app.state.git.show_range(&id, Source::Range(GitRange::Commit { sha: sha.clone() }));
             row().w_full().role("listitem").child(headless::Button::new(look).label(said).on_press(press).build())
         });
         col().w_full().role("list").children(lines.collect::<Vec<_>>())
@@ -262,7 +262,7 @@ fn commits(app: &Atrium, id: &str, repo: &GitRepo) -> El {
 }
 
 /// The files written outside any repository.
-pub(super) fn outside(app: &Atrium, files: &[String]) -> Option<El> {
+pub(super) fn outside(app: &Snowkite, files: &[String]) -> Option<El> {
     let theme = &app.look.theme;
     let words = &t().git.work;
     (!files.is_empty()).then(|| {
@@ -274,7 +274,7 @@ pub(super) fn outside(app: &Atrium, files: &[String]) -> Option<El> {
 }
 
 /// Who wrote what is under review, for the step beside this one.
-pub(super) fn from(path: &str, line: Option<u64>, app: &Atrium) -> El {
+pub(super) fn from(path: &str, line: Option<u64>, app: &Snowkite) -> El {
     let theme = &app.look.theme;
     row().w_full().gap(6.0).items_center().child(file_path(path, &theme.colors)).children(line.map(|line| quiet(line.to_string(), theme)))
 }

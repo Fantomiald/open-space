@@ -1,24 +1,24 @@
 //! What the page shows that is easy to lose: the notice at the top, the days of the star, the shape of the choices.
 
-use atrium_core::state::desk::ToastKind;
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{ElementInfo, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::state::desk::ToastKind;
+use snowkite_core::words::t;
 
 use super::test_help::{a11y, live, runtime};
 use super::{Notices, ask_switch_off, wall_now};
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
-fn window() -> Runtime<Atrium> {
+fn window() -> Runtime<Snowkite> {
     runtime(|app, cx| Notices::overlay(app, cx).unwrap_or_else(rune::el), 1200.0, 800.0)
 }
 
-fn found(rt: &Runtime<Atrium>, key: &str) -> Option<ElementInfo> {
+fn found(rt: &Runtime<Snowkite>, key: &str) -> Option<ElementInfo> {
     rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key) && !one.exiting)
 }
 
-fn said(rt: &Runtime<Atrium>) -> Option<String> {
+fn said(rt: &Runtime<Snowkite>) -> Option<String> {
     found(rt, "connection-notice").map(|_| a11y(rt, "connection-notice")["name"].as_str().unwrap_or_default().to_owned())
 }
 
@@ -72,7 +72,7 @@ fn a_computer_without_claude_code_says_what_sessions_run_on() {
 }
 
 #[test]
-fn the_star_counts_the_day_atrium_is_opened_once() {
+fn the_star_counts_the_day_snowkite_is_opened_once() {
     let mut rt = window();
     let LocalTime { year, month, day, .. } = LocalTime::at(wall_now() as i64);
     live(&mut rt, hello(true, true, json!({})));

@@ -1,5 +1,5 @@
 //! The keys of each trigger (handed to its runs' `os-secret` when they start) or each mod (given to its
-//! page), when there is no vault (Atrium without its desktop app): written in OFFICE_DIR/trigger-keys.json and
+//! page), when there is no vault (Snowkite without its desktop app): written in OFFICE_DIR/trigger-keys.json and
 //! mods-env.json, readable by the user's account only, never sent to the page but their names. The sessions' file tools
 //! cannot read them either (files/guard/hidden.rs). With a vault, they move there at start (`migrate_shelf`).
 
@@ -157,7 +157,7 @@ mod tests {
         assert_eq!(kept.count(), 1);
     }
 
-    /// keeps the sessions’ file tools off Atrium’s key files
+    /// keeps the sessions’ file tools off Snowkite’s key files
     #[test]
     fn keeps_the_file_tools_off_the_key_files() {
         let file = "/Users/me/.open-space/trigger-keys.json".to_owned();

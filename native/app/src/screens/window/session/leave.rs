@@ -1,14 +1,14 @@
 //! Putting a session to rest and switching it off: asked first when something would stop or be lost.
 
-use atrium_core::protocol::ClientMessage;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::list::labels::background_work;
-use atrium_core::state::list::worktrees::asks_before_switching_off;
-use atrium_core::state::teams::agents::agent_name;
-use atrium_core::words::t;
 use rune::{Cx, El, Tx, text};
+use snowkite_core::protocol::ClientMessage;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::list::labels::background_work;
+use snowkite_core::state::list::worktrees::asks_before_switching_off;
+use snowkite_core::state::teams::agents::agent_name;
+use snowkite_core::words::t;
 
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::buttons::{Button, Tone};
 use crate::kit::over::Dialog;
 use crate::screens::menus::Leaving;
@@ -22,7 +22,7 @@ pub struct Asked {
     leaving: Leaving,
 }
 
-pub fn leave(app: &mut Atrium, id: &str, leaving: Leaving, tx: &mut Tx) {
+pub fn leave(app: &mut Snowkite, id: &str, leaving: Leaving, tx: &mut Tx) {
     let Some(session) = super::find(app, id) else { return };
     if leaving == Leaving::Rest && background_work(session).is_empty() {
         send(app, id, &leaving.message(id), tx);
@@ -35,7 +35,7 @@ pub fn leave(app: &mut Atrium, id: &str, leaving: Leaving, tx: &mut Tx) {
 }
 
 /// Sends it, and the window closes; not sent, it is said, and everything stays.
-fn send(app: &mut Atrium, id: &str, message: &ClientMessage, tx: &mut Tx) {
+fn send(app: &mut Snowkite, id: &str, message: &ClientMessage, tx: &mut Tx) {
     if !app.act(tx, |desk| desk.send(message)) {
         return;
     }
@@ -43,7 +43,7 @@ fn send(app: &mut Atrium, id: &str, message: &ClientMessage, tx: &mut Tx) {
     super::hide(app, id, tx);
 }
 
-pub(super) fn dialog(app: &Atrium, asked: &Asked, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn dialog(app: &Snowkite, asked: &Asked, cx: &mut Cx<Snowkite>) -> Option<El> {
     let session = super::find(app, &asked.session)?;
     let theme = &app.look.theme;
     let words = &t().session.detail;
@@ -51,7 +51,7 @@ pub(super) fn dialog(app: &Atrium, asked: &Asked, cx: &mut Cx<Atrium>) -> Option
     let work = background_work(session);
     let off = asked.leaving == Leaving::Off;
     let title = (if off { words.switch_off_question } else { words.rest_question })(name);
-    let mut dialog = Dialog::new("leave", &title).on_close(|app: &mut Atrium, _: &mut Tx| app.session_window.leaving = None);
+    let mut dialog = Dialog::new("leave", &title).on_close(|app: &mut Snowkite, _: &mut Tx| app.session_window.leaving = None);
     let says = |said: String| text(said).font(sizes::BODY).color(theme.colors.text_muted).wrap().w_full();
     if off {
         let agent = |provider: &str| agent_name(provider, app.state.store.home(session.machine.as_deref()).preferences.as_deref().or(app.state.store.preferences()));
@@ -68,9 +68,9 @@ pub(super) fn dialog(app: &Atrium, asked: &Asked, cx: &mut Cx<Atrium>) -> Option
         dialog = dialog.child(says(t().branches.switch_off.desktop.to_owned()));
     }
     let id = &asked.session;
-    let cancel = Button::new("leave-cancel", words.cancel).on_press(|app: &mut Atrium, _: &mut Tx| app.session_window.leaving = None).build(theme);
+    let cancel = Button::new("leave-cancel", words.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.session_window.leaving = None).build(theme);
     let (left, message) = (id.clone(), asked.leaving.message(id));
     let confirm = Button::new("leave-confirm", if off { words.switch_off } else { words.rest }).tone(Tone::Danger);
-    let confirm = confirm.on_press(move |app: &mut Atrium, tx: &mut Tx| send(app, &left, &message, tx)).build(theme).autofocus();
+    let confirm = confirm.on_press(move |app: &mut Snowkite, tx: &mut Tx| send(app, &left, &message, tx)).build(theme).autofocus();
     Some(dialog.actions([cancel, confirm]).build(theme, cx.window_size()))
 }

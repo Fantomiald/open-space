@@ -199,7 +199,7 @@ export const useTerminals = create<TerminalsState>((set, get) => ({
 
 /**
  * The room's screen, Ctrl/Cmd+Alt+T, the palette and a session's menu open a terminal: the session's panel (its first
- * tab made if it has none, closed if open) when the settings put the terminal in Open Space and it can, or when the
+ * tab made if it has none, closed if open) when the settings put the terminal in Snowkite and it can, or when the
  * session is on a machine (no window of this computer reaches it), else a window
  * of the computer in the session's folder, as before (`sessionId` null: the default folder). `panelFor`: the session
  * whose panel opens, when it is not the one whose folder the window opens in (the room's screen is the user's own).

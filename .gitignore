@@ -6,7 +6,7 @@ coverage/
 .vite/
 .cache/
 
-# Secrets and local environment. Open Space's own data (pairing secret, sessions, crew) lives in
+# Secrets and local environment. Snowkite's own data (pairing secret, sessions, crew) lives in
 # ~/.open-space, outside the project; keep it there. The lines after .env catch it if OFFICE_DIR ever points inside.
 .env
 .env.*

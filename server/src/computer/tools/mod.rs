@@ -29,7 +29,7 @@ use super::driver::{Button, Direction};
 use super::sessions::{ClickAt, ComputerOutcome, ComputerRequest, Control, WaitingFor};
 
 pub const COMPUTER_SERVER: &str = "computer";
-/// The rule that lets the server's tools run without a permission of Claude Code: Atrium checks each action itself.
+/// The rule that lets the server's tools run without a permission of Claude Code: Snowkite checks each action itself.
 pub const COMPUTER_TOOLS: &str = "mcp__computer";
 /// The protocol versions known; another asked for gets the newest.
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];

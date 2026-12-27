@@ -31,10 +31,10 @@ tar -xzmf /src/branch.tar.gz -C /work/branch
 (cd /work/branch && npm ci --ignore-scripts --no-audit --no-fund && npm run build && node scripts/server.ts archive)
 curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v$version/node-v$version-linux-$processor.tar.xz"
 tar -xf /tmp/node.tar.xz -C /tmp/node
-tar -xzf /work/branch/release/atrium-server-*.tar.gz -C /tmp/server
+tar -xzf /work/branch/release/snowkite-server-*.tar.gz -C /tmp/server
 node /work/branch/scripts/bench/ship-size.ts "/out/size-linux-$processor.json" \
   "base:server download=/tmp/node.tar.xz+/tmp/npm-base/_cacache+/src/base.tar.gz" \
-  "branch:server download=$(echo /work/branch/release/atrium-server-*.tar.gz)" \
+  "branch:server download=$(echo /work/branch/release/snowkite-server-*.tar.gz)" \
   "base:server installed=/tmp/node+/work/base" \
   "branch:server installed=/tmp/server"
 node /work/branch/scripts/bench/server-measures.ts --base /work/base --branch /work/branch --rounds ${rounds} --json "/out/server-linux-$processor.json"
@@ -54,15 +54,15 @@ function main() {
   if (!values.base || !Number.isInteger(rounds) || rounds < 1) throw new Error('usage: node scripts/bench/server-measures-linux.ts --base <ref> [--rounds 3]');
   const commits = { base: values.base, branch: 'HEAD' };
   const docker = process.env.DOCKER || 'docker';
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'atrium-measures-'));
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'snowkite-measures-'));
   try {
     const src = path.join(folder, 'src'), out = path.join(folder, 'out');
     for (const each of [src, out]) mkdirSync(each);
     for (const [side, ref] of Object.entries(commits)) run('/usr/bin/git', ['archive', '--format=tar.gz', '--output', path.join(src, `${side}.tar.gz`), ref]);
-    run(docker, ['build', '--tag', 'atrium-server-measures', '-'], IMAGE);
+    run(docker, ['build', '--tag', 'snowkite-server-measures', '-'], IMAGE);
     run(docker, ['run', '--rm', '--init', '--volume', `${src}:/src:ro`, '--volume', `${out}:/out`,
-      '--volume', 'atrium-server-measures-cargo:/usr/local/cargo/registry', '--volume', 'atrium-server-measures-target:/target',
-      '--env', 'CARGO_TARGET_DIR=/target', 'atrium-server-measures', ...interruptible(measures(rounds))]);
+      '--volume', 'snowkite-server-measures-cargo:/usr/local/cargo/registry', '--volume', 'snowkite-server-measures-target:/target',
+      '--env', 'CARGO_TARGET_DIR=/target', 'snowkite-server-measures', ...interruptible(measures(rounds))]);
     const processor = process.arch;
     const file = path.join(out, `server-linux-${processor}.json`);
     const result = JSON.parse(readFileSync(file, 'utf8')) as { base: object; branch: object; machine: object };

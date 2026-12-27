@@ -4,21 +4,21 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::desk::{AddonsPage, NewSessionDraft, PanelView, SettingsSection, View};
-use atrium_core::words::{language, t};
 use futures::channel::mpsc::unbounded;
 use rune::time::LocalTime;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::state::desk::{AddonsPage, NewSessionDraft, PanelView, SettingsSection, View};
+use snowkite_core::words::{language, t};
 
 use super::{AWAY, INPUT_EVERY, open_link};
-use crate::{Atrium, app};
+use crate::{Snowkite, app};
 
 const WIDTHS: [f32; 4] = [380.0, 640.0, 900.0, 1440.0];
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     _up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -27,7 +27,7 @@ impl Bench {
     fn new(width: f32) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, none) = unbounded();
-        let rt = app(Atrium::new(outbox, none, None, None)).headless_runtime((width, 700.), Env { system_dark: true, scale: 1.0 });
+        let rt = app(Snowkite::new(outbox, none, None, None)).headless_runtime((width, 700.), Env { system_dark: true, scale: 1.0 });
         let mut bench = Self { rt, _up: up, sent };
         bench.draw();
         bench
@@ -59,7 +59,7 @@ impl Bench {
         self.draw();
     }
 
-    fn act<R>(&mut self, click: impl FnOnce(&mut atrium_core::state::desk::Click) -> R) -> R {
+    fn act<R>(&mut self, click: impl FnOnce(&mut snowkite_core::state::desk::Click) -> R) -> R {
         let mut click = Some(click);
         let mut answer = None;
         self.rt.update(|app, tx| answer = click.take().map(|click| app.act(tx, click)));
@@ -231,7 +231,7 @@ fn nothing_is_out_of_reach_at_any_width() {
 
 #[test]
 fn every_page_takes_the_place_of_the_sessions_and_gives_it_back() {
-    type Open = fn(&mut atrium_core::state::desk::Click);
+    type Open = fn(&mut snowkite_core::state::desk::Click);
     let pages: [(&str, Open, Open); 6] = [
         ("pipelines", |desk| desk.open_teams(true, None), |desk| desk.open_teams(false, None)),
         ("automations", |desk| desk.open_automata(true, None, None, false), |desk| desk.open_automata(false, None, None, false)),
@@ -333,7 +333,7 @@ fn the_button_at_the_top_hides_the_list_and_shows_it_again() {
 fn the_list_can_only_be_hidden_where_it_has_its_place() {
     let mut bench = Bench::started(1440.0);
     bench.click("list-hide");
-    type Open = fn(&mut atrium_core::state::desk::Click);
+    type Open = fn(&mut snowkite_core::state::desk::Click);
     let pages: [Open; 7] = [
         |desk| desk.open_teams(true, None),
         |desk| desk.open_automata(true, None, None, false),
@@ -373,7 +373,7 @@ fn in_full_screen_the_button_is_only_there_to_show_the_list_again() {
 
 #[test]
 fn a_hidden_list_is_hidden_at_the_next_start() {
-    let folder = std::env::temp_dir().join(format!("atrium-hidden-list-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-hidden-list-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let start = || {
         let mut bench = Bench::new(1440.0);

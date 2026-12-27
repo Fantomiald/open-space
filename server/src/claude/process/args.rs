@@ -45,7 +45,7 @@ pub struct LaunchOptions {
     pub ways: Option<Ways>,
     /// without the folder's own settings (see trust)
     pub untrusted: bool,
-    /// the Claude Code settings the user chose for Atrium's sessions
+    /// the Claude Code settings the user chose for Snowkite's sessions
     pub settings: Option<ClaudeSettings>,
     /// a duplicate's first launch: the conversation it goes on from, copied under `session_id`
     pub fork_of: Option<String>,
@@ -53,13 +53,13 @@ pub struct LaunchOptions {
     pub fork_at: Option<String>,
     /// folders the session may read besides its own (--add-dir): where the files the user sends are kept
     pub add_dirs: Vec<String>,
-    /// its Playwright server, pointed at the browser Atrium shows
+    /// its Playwright server, pointed at the browser Snowkite shows
     pub mcp_config: Option<String>,
     /// its sub-agents with a browser of their own
     pub agents: Option<String>,
     /// the open-space MCP server, a second --mcp-config apart from the browser's
     pub open_space_mcp: Option<String>,
-    /// the tools Atrium is signed in to (tools/relay.rs), a third one
+    /// the tools Snowkite is signed in to (tools/relay.rs), a third one
     pub tools_mcp: Option<String>,
     /// the MCP servers its account does not see, denied with those of `restrict`
     pub hidden_servers: Vec<String>,
@@ -78,7 +78,7 @@ pub struct LaunchOptions {
     pub restrict: Option<TriggerRestrict>,
     /// the user's home, whose settings say which plugins a restriction's ALL_PLUGINS turns off; None is theirs
     pub home: Option<PathBuf>,
-    /// files it may not read nor change (Atrium's keys), --disallowedTools
+    /// files it may not read nor change (Snowkite's keys), --disallowedTools
     pub hidden: Vec<String>,
     /// the user's own Chrome through the Claude in Chrome extension, for their accounts
     pub chrome: bool,
@@ -149,7 +149,7 @@ pub fn asked_tools(hold_pushes: bool) -> Vec<&'static str> {
     ALWAYS_ASKED_TOOLS.iter().chain(held).copied().collect()
 }
 
-/// Every session with Atrium's server is asked to say what it leaves pending at the end of a turn, and to link the pull
+/// Every session with Snowkite's server is asked to say what it leaves pending at the end of a turn, and to link the pull
 /// requests it opens: never a permission prompt for that.
 pub fn session_tools() -> Vec<String> {
     let tools = [
@@ -322,7 +322,7 @@ fn settings_argument(options: &LaunchOptions, mcp_configs: &[&str]) -> Json {
         _ => Json::new(),
     };
     if let Some(restrict) = without_servers(options.restrict.as_ref(), &options.hidden_servers) {
-        // a server the session is given under a name keeps it: a tool of Atrium's takes the place of Claude Code's own
+        // a server the session is given under a name keeps it: a tool of Snowkite's takes the place of Claude Code's own
         settings.extend(restriction_settings(&restrict, options.home.as_deref(), &config_servers(mcp_configs)));
     }
     // ultracode is a settings key of its own, so that it holds at any effort (`--effort ultracode` would replace the level)
@@ -400,9 +400,9 @@ mod tests {
         assert_eq!(denied(hidden(&[])), None, "nothing hidden, nothing denied");
     }
 
-    /// the tools Atrium is signed in to come in a configuration of their own, after the others
+    /// the tools Snowkite is signed in to come in a configuration of their own, after the others
     #[test]
-    fn gives_the_tools_atrium_is_signed_in_to_in_a_third_configuration() {
+    fn gives_the_tools_snowkite_is_signed_in_to_in_a_third_configuration() {
         let tools = r#"{"mcpServers":{"linear":{"type":"http","url":"http://127.0.0.1:1/relay/s/c/k"}}}"#;
         let options = LaunchOptions {
             mcp_config: Some("{}".to_owned()),
@@ -414,7 +414,7 @@ mod tests {
         let args = build_claude_args(&options);
         let at = args.iter().position(|arg| arg == "--mcp-config").unwrap();
         assert_eq!(args[at + 1..at + 4], ["{}".to_owned(), "{}".to_owned(), tools.to_owned()]);
-        assert_eq!(settings_of(&args).get("deniedMcpServers"), None, "a server of the same name here is Atrium's own");
+        assert_eq!(settings_of(&args).get("deniedMcpServers"), None, "a server of the same name here is Snowkite's own");
     }
 
     fn told(name: &str) -> Identity<'_> {
@@ -472,7 +472,7 @@ mod tests {
         assert!(after(&with_tools, "--append-system-prompt").contains("set_pending"));
         assert!(prompt.contains("sois concis"));
         let noted = identity_prompt(&Identity { user: "Max", note: "tutoie-moi", ..told("Iris") });
-        assert!(noted.contains("Atrium de Max") && noted.ends_with("Ce que Max demande à tous ses agents: tutoie-moi"), "{noted}");
+        assert!(noted.contains("Snowkite de Max") && noted.ends_with("Ce que Max demande à tous ses agents: tutoie-moi"), "{noted}");
         assert!(!identity_prompt(&Identity { user: "Max", ..told("Iris") }).contains("demande à tous"));
     }
 
@@ -614,7 +614,7 @@ mod tests {
         Some(serde_json::from_value(value).unwrap())
     }
 
-    /// hands the Claude Code settings chosen in Atrium over as --settings, with ultracode
+    /// hands the Claude Code settings chosen in Snowkite over as --settings, with ultracode
     #[test]
     fn hands_the_settings_over() {
         let args = build_claude_args(&LaunchOptions { ultracode: true, settings: chosen(json!({ "alwaysThinkingEnabled": false, "outputStyle": "Concis" })), ..base() });
@@ -658,7 +658,7 @@ mod tests {
         home
     }
 
-    /// merges what they turn off into the --settings Atrium already gives, keeping its keys
+    /// merges what they turn off into the --settings Snowkite already gives, keeping its keys
     #[test]
     fn merges_what_a_trigger_turns_off() {
         let home = home();

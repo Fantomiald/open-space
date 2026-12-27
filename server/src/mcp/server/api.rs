@@ -1,4 +1,4 @@
-//! What the tools reach of Atrium, and the values only they exchange. The server is
+//! What the tools reach of Snowkite, and the values only they exchange. The server is
 //! given one by the part that plugs it in; a test gives it `fake::FakeApi`.
 
 use std::rc::Rc;
@@ -213,7 +213,7 @@ pub trait SimulatorApi {
     fn settings_read(&self, id: &str) -> LocalBoxFuture<'static, Result<SimulatorSettings, String>>;
 }
 
-/// What the tools reach of Atrium (index.ts). A method that answers a `Result` fails where today's throws, such as for a
+/// What the tools reach of Snowkite (index.ts). A method that answers a `Result` fails where today's throws, such as for a
 /// session that is unknown.
 pub trait OpenSpaceApi {
     fn triggers(&self) -> Vec<Trigger>;
@@ -260,7 +260,7 @@ pub trait OpenSpaceApi {
     /// `answers`: question text to the label of the option chosen, strings only
     fn reply(&self, session_id: &str, request_id: &str, answers: Json) -> Result<(), String>;
     fn interrupt(&self, session_id: &str) -> Result<(), String>;
-    /// puts the session to rest (like Rest in Atrium): its process and browser go, it no longer counts among the live ones
+    /// puts the session to rest (like Rest in Snowkite): its process and browser go, it no longer counts among the live ones
     fn rest<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, ()>;
     fn remote(&self, session_id: &str, enabled: bool) -> Result<(), String>;
     fn rename(&self, session_id: &str, name: &str) -> Result<(), String>;
@@ -270,7 +270,7 @@ pub trait OpenSpaceApi {
     fn rename_tag<'a>(&'a self, from: &'a str, to: &'a str) -> ApiFuture<'a, ()>;
     /// changes the model, effort or permission mode of a session, at once if its process runs
     fn tune<'a>(&'a self, session_id: &'a str, change: TuneChange) -> ApiFuture<'a, ()>;
-    /// a copy of the session's conversation, as Duplicate in Atrium
+    /// a copy of the session's conversation, as Duplicate in Snowkite
     fn duplicate<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, SessionInfo>;
     /// replaces what the session leaves pending with these lines, untrusted (shared pending tidies them); returns those
     /// the user removed before, left out

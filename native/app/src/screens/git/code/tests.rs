@@ -5,31 +5,31 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::protocol::GitRange;
-use atrium_core::state::git::{OpenFile, Source};
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{A11yAuditRule, AppSpec, Cx, El, Env, Ime, Key, KeyEvent, Mods, Runtime, col, row};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::protocol::GitRange;
+use snowkite_core::state::git::{OpenFile, Source};
+use snowkite_core::words::t;
 
 use super::comments::KEPT;
 use crate::screens::git::panel::{GitPanel, beside};
 use crate::testing::inks;
-use crate::{Atrium, Panel};
+use crate::{Panel, Snowkite};
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
 
-fn panels(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn panels(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let ids = app.state.desk.held().to_vec();
     row().w_full().h_full().children(ids.iter().map(|id| col().key(format!("slot-{id}")).grow(1.0).min_w(0.0).h_full().child(GitPanel::of(app, id, cx))).collect::<Vec<_>>())
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(panels, app, cx)
 }
 
@@ -96,12 +96,12 @@ impl Bench {
     fn with(kept: Option<Value>) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, waiting) = unbounded();
-        let mut app = Atrium::new(outbox, waiting, None, None);
+        let mut app = Snowkite::new(outbox, waiting, None, None);
         if let Some(kept) = kept {
             app.state.restore([(KEPT.to_owned(), kept)].into());
         }
         // with the keys of the window, which the shortcuts have too
-        let mut spec = AppSpec::<Atrium>::without_init("Atrium", (1000., 800.), view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Snowkite", (1000., 800.), view);
         spec.on_key = Some(crate::key);
         let mut rt = spec.with_state(app).headless_runtime((1000., 800.), Env::new(true, 1.0));
         rt.window_focus(true);
@@ -266,7 +266,7 @@ fn no_control_is_without_a_name() {
 
 #[test]
 fn what_has_no_line_says_why_and_a_cut_diff_that_it_is_cut() {
-    atrium_core::words::follow(Some("en"));
+    snowkite_core::words::follow(Some("en"));
     let marked = |file: Value, key: &str| with(file, json!({ key: true }));
     let words = &t().session.changes;
     let bench = Bench::on(&[marked(file("logo.png", "modified", 0, 0, ""), "binary")]);
@@ -555,7 +555,7 @@ fn the_comments_wait_at_the_foot_of_the_panel_once_the_file_is_closed() {
 
 #[test]
 fn beside_the_file_the_panel_says_nothing_of_the_comments() {
-    fn both(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn both(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         row().w_full().h_full().child(col().w(500.0).h_full().child(GitPanel::of(app, "a", cx))).child(col().w(400.0).h_full().child(beside(app, "a", cx)))
     }
     let mut bench = Bench::on(&[billing()]);
@@ -565,9 +565,9 @@ fn beside_the_file_the_panel_says_nothing_of_the_comments() {
     let kept = bench.kept();
     let (outbox, _, _sent) = Outbox::kept();
     let (_, waiting) = unbounded();
-    let mut app = Atrium::new(outbox, waiting, None, None);
+    let mut app = Snowkite::new(outbox, waiting, None, None);
     app.state.restore([(KEPT.to_owned(), kept)].into());
-    let mut rt = Runtime::new(app, |app: &Atrium, cx: &mut Cx<Atrium>| crate::frame(both, app, cx), (1000., 800.), Env::new(true, 1.0));
+    let mut rt = Runtime::new(app, |app: &Snowkite, cx: &mut Cx<Snowkite>| crate::frame(both, app, cx), (1000., 800.), Env::new(true, 1.0));
     for message in [hello(&[session("a", json!({}))]), state("a", &[billing()])] {
         rt.update(|app, tx| news(&message.to_string()).for_each(|one| app.hear(one, tx)));
     }
@@ -833,7 +833,7 @@ fn the_file_takes_the_place_of_the_conversation_and_gives_it_back_where_it_was()
     assert!(!tree(&window).contains("sum += item.price;"));
 }
 
-/// Run in release: `cargo test --release -p atrium-rune`.
+/// Run in release: `cargo test --release -p snowkite-rune`.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "timed in a release build")]
 fn five_thousand_lines_open_and_scroll_without_waiting() {

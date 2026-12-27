@@ -209,7 +209,7 @@ fn link(text: &'static str, href: &'static str) -> Link<'static> {
     Link { text, href, label: None, before: "" }
 }
 
-const PR: &str = "https://github.com/Fantomiald/open-space/pull/52";
+const PR: &str = "https://github.com/Fantomiald/snowkite/pull/52";
 
 /// leaves a copy without links as it is
 #[test]
@@ -606,7 +606,7 @@ fn widths_and_shortcuts() {
 struct Folder(std::path::PathBuf);
 impl Folder {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("atrium-preferences-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("snowkite-preferences-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         Self(path)
     }

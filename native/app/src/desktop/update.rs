@@ -19,12 +19,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha512};
 
 use crate::desktop::server;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 #[cfg(test)]
 mod tests;
 
-const RELEASES: &str = "https://github.com/Fantomiald/open-space/releases";
+const RELEASES: &str = "https://github.com/Fantomiald/snowkite/releases";
 const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
 /// how often the clock is read: a computer that slept is not an hour late
 const TICK: Duration = Duration::from_secs(60);
@@ -71,7 +71,7 @@ impl Updater {
 }
 
 impl Place for Updater {
-    fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, _: &mut Tx) -> bool {
         if !app.updater.started
             && let Some(waker) = app.waker.clone()
         {
@@ -100,17 +100,17 @@ pub enum Status {
     Ready(String),
 }
 
-pub fn status(app: &Atrium) -> Option<Status> {
+pub fn status(app: &Snowkite) -> Option<Status> {
     app.updater.status()
 }
 
 /// The same, with what [`check`] came to, as the server's `appUpdate` message says it to the pages.
-pub fn told(app: &Atrium) -> Option<Value> {
+pub fn told(app: &Snowkite) -> Option<Value> {
     app.updater.told()
 }
 
 /// Looks now, as the settings ask; [`told`] says what came of it.
-pub fn check(app: &mut Atrium) {
+pub fn check(app: &mut Snowkite) {
     ask(&app.updater.news, || app.updater.ask.as_ref().is_some_and(|ask| ask.send(()).is_ok()));
     if let Some(waker) = &app.waker {
         waker();
@@ -134,7 +134,7 @@ fn ask(news: &Shared, send: impl FnOnce() -> bool) {
 }
 
 /// Restarts into the new version.
-pub fn install(app: &mut Atrium, tx: &mut Tx) {
+pub fn install(app: &mut Snowkite, tx: &mut Tx) {
     if !matches!(app.updater.news(), Some(News::Ready { .. })) {
         return;
     }
@@ -198,13 +198,13 @@ impl Config {
         let (version, cache, app) = if cfg!(target_os = "macos") {
             let app = exe.ancestors().nth(3).filter(|app| app.extension().is_some_and(|end| end == "app"))?;
             (bundle_version(app)?, home("HOME")?.join("Library/Caches"), Some(app.to_path_buf()))
-        } else if cfg!(windows) && exe.with_file_name("Uninstall Atrium.exe").exists() {
-            (option_env!("ATRIUM_VERSION")?.to_owned(), home("LOCALAPPDATA")?, None)
+        } else if cfg!(windows) && exe.with_file_name("Uninstall Snowkite.exe").exists() {
+            (option_env!("SNOWKITE_VERSION")?.to_owned(), home("LOCALAPPDATA")?, None)
         } else {
             return None;
         };
-        let feed = feed(std::env::var("ATRIUM_UPDATE_FEED").ok().as_deref());
-        Some(Self { version, feed, cache: cache.join("atrium-updater"), app, stall: STALL, settings: None, system: system_version() })
+        let feed = feed(std::env::var("SNOWKITE_UPDATE_FEED").ok().as_deref());
+        Some(Self { version, feed, cache: cache.join("snowkite-updater"), app, stall: STALL, settings: None, system: system_version() })
     }
 }
 
@@ -524,12 +524,12 @@ fn staging(app: &Path) -> PathBuf {
 fn unpack(app: &Path, zip: &Path, version: &str) -> Result<Staged, String> {
     // the swap at quit moves the app itself, which asks for the right to write in it: said now, not after "ready"
     if said("/bin/test", &["-w".as_ref(), app.as_os_str()]).is_err() {
-        return Err("Atrium cannot be replaced: it belongs to another account of this Mac, install it again from this one".into());
+        return Err("Snowkite cannot be replaced: it belongs to another account of this Mac, install it again from this one".into());
     }
     let folder = staging(app);
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir(&folder)
-        .map_err(|why| format!("Atrium cannot be replaced where it is ({why}): this account must be able to write there, as in its own Applications folder"))?;
+        .map_err(|why| format!("Snowkite cannot be replaced where it is ({why}): this account must be able to write there, as in its own Applications folder"))?;
     let unpacked = (|| {
         said("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), zip.as_os_str(), folder.as_os_str()]).map_err(|why| format!("the update cannot be unpacked: {why}"))?;
         let entries = std::fs::read_dir(&folder).map_err(|why| why.to_string())?;
@@ -555,7 +555,7 @@ fn signed_alike(app: &Path, new: &Path) -> Result<(), String> {
     let requirement = requirements
         .ok()
         .and_then(|text| text.lines().find_map(|line| line.trim_start_matches("# ").strip_prefix("designated => ").map(str::to_owned)))
-        .ok_or("this Atrium has no signature to check against: install it again by hand")?;
+        .ok_or("this Snowkite has no signature to check against: install it again by hand")?;
     let test = format!("--test-requirement=={requirement}");
     said("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), test.as_ref(), new.as_os_str()])
         .map(drop)

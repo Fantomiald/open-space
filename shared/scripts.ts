@@ -1,4 +1,4 @@
-// A script: a command Atrium runs itself, without the model, for a step of a pipeline or for a trigger. What is saved, what
+// A script: a command Snowkite runs itself, without the model, for a step of a pipeline or for a trigger. What is saved, what
 // a run of it gives back, and what its exit code means. server/src/scripts/ runs it.
 import { isSecretName } from './secrets.ts';
 

@@ -1,9 +1,9 @@
 ---
 name: checking-design-system
-description: Use before opening or merging an Atrium PR that touches the interface (src/command, src/design, src/i18n) or docs/DESIGN.md. Checks that the code follows the design system (tokens, families, tones, grid, icons, texts) and that DESIGN.md still tells the truth.
+description: Use before opening or merging a Snowkite PR that touches the interface (src/command, src/design, src/i18n) or docs/DESIGN.md. Checks that the code follows the design system (tokens, families, tones, grid, icons, texts) and that DESIGN.md still tells the truth.
 ---
 
-# Atrium design system review
+# Snowkite design system review
 
 `docs/DESIGN.md` is the reference: read it whole before judging, then the tokens of `src/design/tokens.css`. Read the branch's diff (`git diff origin/main...HEAD -- src docs/DESIGN.md`).
 
@@ -53,7 +53,7 @@ When the PR changes a behaviour DESIGN.md describes, it updates DESIGN.md in the
 
 ## 7. Look for real
 
-Open every screen touched in your own browser, on a test copy, never in the running Atrium:
+Open every screen touched in your own browser, on a test copy, never in the running Snowkite:
 
 - its own port (not 4848) and a temporary `OFFICE_DIR`;
 - at 1440 × 900 and at 390 × 844;

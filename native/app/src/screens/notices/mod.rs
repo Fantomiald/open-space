@@ -3,24 +3,24 @@
 use std::collections::HashSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atrium_core::help::format::{self, home_relative};
-use atrium_core::protocol::{AccountInfo, AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, SwitchOff, Trust, WorkerSignIn};
-use atrium_core::rules::providers::agent_clis;
-use atrium_core::state::Change;
-use atrium_core::state::accounts;
-use atrium_core::state::accounts::agents::{agent_default, agent_name};
-use atrium_core::state::accounts::notices::{Notice, NoticeFacts, notice_shown};
-use atrium_core::state::accounts::star::{DAYS_NEEDED, StarPrompt, ended, parse_prompt, postponed, star_due, with_finished};
-use atrium_core::state::desk::{self, SettingsSection, Toast as ToastState, ToastKind};
-use atrium_core::state::list::labels::{Words, background_work};
-use atrium_core::state::list::queue::{AttentionKind, agent_on, attention_kind, attention_queue, display_name, is_working};
-use atrium_core::state::list::status::not_hidden;
-use atrium_core::state::store::{self, Connection, scope};
-use atrium_core::state::thread::cache::{CacheAlert, CacheAlertKind, CachePrefs, due_cache_alerts};
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{Color, Cx, El, LiveRegion, Shadow, Span, Transition, Tx, TxHandler, col, el, rich, row, text};
 use rune_kit::headless::{self, Toast};
+use snowkite_core::help::format::{self, home_relative};
+use snowkite_core::protocol::{AccountInfo, AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, SwitchOff, Trust, WorkerSignIn};
+use snowkite_core::rules::providers::agent_clis;
+use snowkite_core::state::Change;
+use snowkite_core::state::accounts;
+use snowkite_core::state::accounts::agents::{agent_default, agent_name};
+use snowkite_core::state::accounts::notices::{Notice, NoticeFacts, notice_shown};
+use snowkite_core::state::accounts::star::{DAYS_NEEDED, StarPrompt, ended, parse_prompt, postponed, star_due, with_finished};
+use snowkite_core::state::desk::{self, SettingsSection, Toast as ToastState, ToastKind};
+use snowkite_core::state::list::labels::{Words, background_work};
+use snowkite_core::state::list::queue::{AttentionKind, agent_on, attention_kind, attention_queue, display_name, is_working};
+use snowkite_core::state::list::status::not_hidden;
+use snowkite_core::state::store::{self, Connection, scope};
+use snowkite_core::state::thread::cache::{CacheAlert, CacheAlertKind, CachePrefs, due_cache_alerts};
+use snowkite_core::words::t;
 
 use crate::desktop::update as updater;
 use crate::kit::shown::progress;
@@ -28,7 +28,7 @@ use crate::kit::{Button, Dialog, Tone, icon_button};
 use crate::screens::accounts::claude::sign_in_button;
 use crate::screens::questions::{first_limit, limit_card};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, MAIN, Place, icons};
+use crate::{MAIN, Place, Snowkite, icons};
 
 #[cfg(test)]
 mod card_tests;
@@ -73,7 +73,7 @@ pub struct Notices {
 }
 
 impl Place for Notices {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let layers: Vec<El> = [attention_announcer(app), trust_dialog(app, cx), switch_off_dialog(app, cx), notice_cards(app, cx), restart_warning(app, cx), toasts(app, cx)]
             .into_iter()
             .flatten()
@@ -81,7 +81,7 @@ impl Place for Notices {
         (!layers.is_empty()).then(|| el().absolute(0.0, 0.0).w_full().h_full().children(layers))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         // `poll` gives a new toast its time, and starts or stops looking at the caches
         if matches!(change, Change::Desk(desk::Change::Toasts) | Change::Store(store::Change::Preferences)) {
             tx.wake_after(Duration::ZERO);
@@ -119,7 +119,7 @@ impl Place for Notices {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let before = shown_toasts(app);
         if tx.window_key() == Some(MAIN) {
             tick_at(app, wall_now(), tx);
@@ -134,7 +134,7 @@ fn lifetime(kind: ToastKind) -> f64 {
     if kind == ToastKind::Error { 8000.0 } else { 4500.0 }
 }
 
-fn shown_toasts(app: &Atrium) -> Vec<ToastState> {
+fn shown_toasts(app: &Snowkite) -> Vec<ToastState> {
     let mut shown = app.state.desk.ui().toasts.clone();
     if let Some(held) = &app.notices.held
         && !shown.iter().any(|toast| toast.id == held.id)
@@ -146,7 +146,7 @@ fn shown_toasts(app: &Atrium) -> Vec<ToastState> {
 }
 
 /// A window nobody touches draws nothing and polls nothing: it is woken for the next toast to go or look at the caches.
-fn wake_for_next(app: &Atrium, tx: &mut Tx) {
+fn wake_for_next(app: &Snowkite, tx: &mut Tx) {
     let toasts = app.state.desk.ui().toasts.iter().filter_map(|toast| toast.until);
     let held = app.notices.held.as_ref().and_then(|held| held.until);
     if let Some(due) = toasts.chain(held).chain(app.notices.cache_next).reduce(f64::min) {
@@ -154,7 +154,7 @@ fn wake_for_next(app: &Atrium, tx: &mut Tx) {
     }
 }
 
-fn hover(app: &mut Atrium, id: u64, over: bool, tx: &mut Tx) {
+fn hover(app: &mut Snowkite, id: u64, over: bool, tx: &mut Tx) {
     let now = wall_now();
     if over {
         let Some(toast) = shown_toasts(app).into_iter().find(|toast| toast.id == id) else { return };
@@ -176,7 +176,7 @@ fn hover(app: &mut Atrium, id: u64, over: bool, tx: &mut Tx) {
     }
 }
 
-fn tick_at(app: &mut Atrium, now: f64, tx: &mut Tx) {
+fn tick_at(app: &mut Snowkite, now: f64, tx: &mut Tx) {
     let effects = app.state.tick(now);
     app.apply(effects, tx);
     let current = app.notices.held.as_ref().and_then(|held| app.state.desk.ui().toasts.iter().find(|toast| toast.kind == held.kind && toast.text == held.text).cloned());
@@ -193,7 +193,7 @@ fn tick_at(app: &mut Atrium, now: f64, tx: &mut Tx) {
     }
 }
 
-fn announce_attention(app: &mut Atrium) {
+fn announce_attention(app: &mut Snowkite) {
     let queue = attention_queue(app.state.sessions().iter().filter(|session| not_hidden(session)), app.state.store.seen());
     let ids: HashSet<String> = queue.iter().map(|item| item.session.id.clone()).collect();
     if let Some(known) = &app.notices.attention_known {
@@ -210,12 +210,12 @@ fn announce_attention(app: &mut Atrium) {
 }
 
 /// Says which session came up by itself, once another was answered.
-pub fn went_on(app: &mut Atrium, session: &str) {
+pub fn went_on(app: &mut Snowkite, session: &str) {
     let Some(session) = app.state.sessions().iter().find(|each| each.id == session) else { return };
     app.notices.announcement = (t().common.notices.went_on)(display_name(&session.name, session.title.as_deref()));
 }
 
-fn attention_announcer(app: &Atrium) -> Option<El> {
+fn attention_announcer(app: &Snowkite) -> Option<El> {
     app.notices.attention_known.as_ref()?;
     Some(el().key("attention-announcer").size(1.0, 1.0).role("status").label(app.notices.announcement.clone()).live_region(LiveRegion::Polite))
 }
@@ -224,11 +224,11 @@ pub fn wall_now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0
 }
 
-fn cache_poll(app: &mut Atrium, tx: &mut Tx) {
+fn cache_poll(app: &mut Snowkite, tx: &mut Tx) {
     cache_poll_at(app, wall_now(), tx);
 }
 
-fn cache_poll_at(app: &mut Atrium, now: f64, tx: &mut Tx) {
+fn cache_poll_at(app: &mut Snowkite, now: f64, tx: &mut Tx) {
     let enabled = app.state.store.preferences().is_some_and(|preferences| preferences.cache_timer == Some(true));
     if enabled != app.notices.cache_enabled {
         app.notices.cache_enabled = enabled;
@@ -277,13 +277,13 @@ fn cache_text(alert: &CacheAlert) -> String {
     }
 }
 
-fn answer(app: &mut Atrium, choice: Option<Trust>, tx: &mut Tx) {
+fn answer(app: &mut Snowkite, choice: Option<Trust>, tx: &mut Tx) {
     let effects = app.state.answer_trust(choice);
     app.apply(effects, tx);
 }
 
 /// The folder's own code, shown before anything in it is allowed to run.
-fn trust_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+fn trust_dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let request = app.state.desk.ui().trust.as_ref()?;
     let theme = &app.look.theme;
     let colors = &theme.colors;
@@ -338,22 +338,22 @@ fn trust_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let without = format!("{}{}", words.without_settings, if request.code.instructions { words.instructions_read } else { "" });
     body = body.child(text(without).font(sizes::READING).color(colors.text_muted).wrap_anywhere());
 
-    let cancel = Button::new("trust-cancel", words.cancel).on_press(|app: &mut Atrium, tx: &mut Tx| answer(app, None, tx)).build(theme);
+    let cancel = Button::new("trust-cancel", words.cancel).on_press(|app: &mut Snowkite, tx: &mut Tx| answer(app, None, tx)).build(theme);
     let restricted = Button::new("trust-restricted", if agent.is_some() { words.start_on_claude } else { words.start_restricted })
         .tone(Tone::Primary)
-        .on_press(|app: &mut Atrium, tx: &mut Tx| answer(app, Some(Trust::Restricted), tx))
+        .on_press(|app: &mut Snowkite, tx: &mut Tx| answer(app, Some(Trust::Restricted), tx))
         .build(theme)
         .autofocus();
     let mut actions = vec![cancel];
     if trusts {
-        actions.push(Button::new("trust-folder", words.trust_folder).on_press(|app: &mut Atrium, tx: &mut Tx| answer(app, Some(Trust::Folder), tx)).build(theme));
+        actions.push(Button::new("trust-folder", words.trust_folder).on_press(|app: &mut Snowkite, tx: &mut Tx| answer(app, Some(Trust::Folder), tx)).build(theme));
     }
     actions.push(restricted);
-    Some(Dialog::new("trust", words.title).wide().child(body).actions(actions).on_close(|app: &mut Atrium, tx: &mut Tx| answer(app, None, tx)).build(theme, cx.window_size()))
+    Some(Dialog::new("trust", words.title).wide().child(body).actions(actions).on_close(|app: &mut Snowkite, tx: &mut Tx| answer(app, None, tx)).build(theme, cx.window_size()))
 }
 
 /// What stays at the top while it is true: the server is not there, or this computer has no Claude Code.
-fn connection_words(app: &Atrium) -> Option<(String, Color)> {
+fn connection_words(app: &Snowkite) -> Option<(String, Color)> {
     let words = &t().common.notices;
     let colors = &app.look.theme.colors;
     let store = &app.state.store;
@@ -398,7 +398,7 @@ fn notice(key: &str, said: &str, dot: Color, theme: &Theme) -> El {
 }
 
 /// The messages at the top, each a button that dismisses itself but the first, which stays while it is true.
-fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+fn toasts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let shown = shown_toasts(app);
     // a refused window says it in a toast too: not twice at once
     let standing = connection_words(app).filter(|(said, _)| !shown.iter().any(|toast| toast.text == *said));
@@ -418,7 +418,7 @@ fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             ToastKind::Success => colors.reply,
             ToastKind::Info => colors.text_muted,
         };
-        let content = notice(&key, &said, dot, theme).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let content = notice(&key, &said, dot, theme).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             app.act(tx, |desk| desk.dismiss_toast(id));
             if app.notices.held.as_ref().is_some_and(|held| held.id == id) {
                 app.notices.held = None;
@@ -428,7 +428,7 @@ fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             }
         });
         let builder = if toast.kind == ToastKind::Error { Toast::alert(key) } else { Toast::new(key) };
-        builder.label(said).content(content).on_hover_change(move |app: &mut Atrium, over: bool, tx: &mut Tx| hover(app, id, over, tx)).build()
+        builder.label(said).content(content).on_hover_change(move |app: &mut Snowkite, over: bool, tx: &mut Tx| hover(app, id, over, tx)).build()
     });
     let stack = col().w(width).gap(sizes::SPACE_2).items_center().children(standing).children(toasts);
     // in tabs, under them
@@ -436,7 +436,7 @@ fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     Some(row().absolute(0.0, top).w_full().justify_center().child(stack))
 }
 
-fn star_prompt(app: &Atrium) -> StarPrompt {
+fn star_prompt(app: &Snowkite) -> StarPrompt {
     parse_prompt(app.state.desk.kept("star-prompt").unwrap_or(&serde_json::Value::Null))
 }
 
@@ -450,17 +450,17 @@ fn with_today(mut prompt: StarPrompt) -> StarPrompt {
     prompt
 }
 
-fn keep_star(app: &mut Atrium, prompt: &StarPrompt, tx: &mut Tx) {
+fn keep_star(app: &mut Snowkite, prompt: &StarPrompt, tx: &mut Tx) {
     let value = serde_json::to_value(prompt).unwrap_or(serde_json::Value::Null);
     app.act(tx, |desk| desk.keep("star-prompt", value));
 }
 
-fn looked(app: &Atrium) -> bool {
+fn looked(app: &Snowkite) -> bool {
     let Some(id) = app.notices.armed.as_deref() else { return false };
     app.state.sessions().iter().find(|session| session.id == id).is_none_or(|session| attention_kind(session, app.state.store.seen()) != Some(AttentionKind::Finished))
 }
 
-fn notice_cards(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+fn notice_cards(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let ready = match updater::status(app) {
         Some(updater::Status::Ready(version)) => Some(version),
         _ => None,
@@ -468,12 +468,12 @@ fn notice_cards(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     cards_with_ready(app, ready, cx)
 }
 
-fn switch_off_session(app: &Atrium) -> Option<&Session> {
+fn switch_off_session(app: &Snowkite) -> Option<&Session> {
     let id = app.notices.switch_off.as_deref()?;
     app.state.sessions().iter().find(|session| session.id == id && session.worktree.is_some())
 }
 
-fn cards_with_ready(app: &Atrium, ready: Option<String>, cx: &mut Cx<Atrium>) -> Option<El> {
+fn cards_with_ready(app: &Snowkite, ready: Option<String>, cx: &mut Cx<Snowkite>) -> Option<El> {
     let ui = app.state.desk.ui();
     if ui.settings_open || ui.whats_new_open || ui.trust.is_some() || switch_off_session(app).is_some() {
         return None;
@@ -507,14 +507,14 @@ fn cards_with_ready(app: &Atrium, ready: Option<String>, cx: &mut Cx<Atrium>) ->
 }
 
 /// An account Claude refuses: how many sessions it stopped, and its sign-in.
-fn signed_out_card(app: &Atrium, account: &AccountInfo, cx: &mut Cx<Atrium>) -> El {
+fn signed_out_card(app: &Snowkite, account: &AccountInfo, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().common.signed_out_card;
     let name = if account.name.is_empty() { t().common.accounts.main } else { &account.name };
     let on_it = |session: &&Session| session.machine.is_none() && session.signed_out && session.account.as_deref().unwrap_or_default() == account.id;
     let stopped = app.state.sessions().iter().filter(on_it).count();
     let id = account.id.clone();
-    let later = TxHandler::new(move |app: &mut Atrium, _: &mut Tx| {
+    let later = TxHandler::new(move |app: &mut Snowkite, _: &mut Tx| {
         app.notices.put_off.insert(id.clone());
     });
     notice_card(
@@ -530,16 +530,16 @@ fn signed_out_card(app: &Atrium, account: &AccountInfo, cx: &mut Cx<Atrium>) -> 
     )
 }
 
-fn end_phone(app: &mut Atrium, tx: &mut Tx) {
+fn end_phone(app: &mut Snowkite, tx: &mut Tx) {
     app.act(tx, |desk| desk.keep("phone-card", serde_json::Value::Bool(true)));
     app.notices.armed = None;
 }
 
 /// Offers to drive the sessions from a phone, while none is linked.
-fn phone_card(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn phone_card(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().common.phone_card;
-    let open = Button::new("phone-card-open", words.link).tone(Tone::Primary).icon(icons::phone()).on_press(|app: &mut Atrium, tx: &mut Tx| {
+    let open = Button::new("phone-card-open", words.link).tone(Tone::Primary).icon(icons::phone()).on_press(|app: &mut Snowkite, tx: &mut Tx| {
         end_phone(app, tx);
         app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Devices), None));
     });
@@ -556,21 +556,21 @@ fn phone_card(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     )
 }
 
-fn dismiss_update(app: &mut Atrium, version: &str, tx: &mut Tx) {
+fn dismiss_update(app: &mut Snowkite, version: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.keep("update-card", serde_json::Value::String(version.to_owned())));
     app.notices.armed = None;
 }
 
-fn answer_star(app: &mut Atrium, prompt: StarPrompt, tx: &mut Tx) {
+fn answer_star(app: &mut Snowkite, prompt: StarPrompt, tx: &mut Tx) {
     keep_star(app, &prompt, tx);
     app.notices.armed = None;
 }
 
-fn update_card(app: &Atrium, version: &str, cx: &mut Cx<Atrium>) -> El {
+fn update_card(app: &Snowkite, version: &str, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().common.app_card;
     let dismissed = version.to_owned();
-    let close = TxHandler::new(move |app: &mut Atrium, tx: &mut Tx| dismiss_update(app, &dismissed, tx));
+    let close = TxHandler::new(move |app: &mut Snowkite, tx: &mut Tx| dismiss_update(app, &dismissed, tx));
     let later = Button::new("update-card-later", words.later).on_press(close.clone()).build(theme);
     notice_card(
         app,
@@ -585,26 +585,26 @@ fn update_card(app: &Atrium, version: &str, cx: &mut Cx<Atrium>) -> El {
     )
 }
 
-const REPOSITORY: &str = "https://github.com/Fantomiald/open-space";
+const REPOSITORY: &str = "https://github.com/Fantomiald/snowkite";
 
-fn star_card(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn star_card(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().common.star;
     let prompt = star_prompt(app);
     let closing = prompt.clone();
-    let close = TxHandler::new(move |app: &mut Atrium, tx: &mut Tx| answer_star(app, ended(closing.clone()), tx));
+    let close = TxHandler::new(move |app: &mut Snowkite, tx: &mut Tx| answer_star(app, ended(closing.clone()), tx));
     let opening = prompt.clone();
     let open = Button::new("star-card-open", words.star)
         .tone(Tone::Primary)
         .icon(icons::star())
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             answer_star(app, ended(opening.clone()), tx);
             let _ = tx.open_url(REPOSITORY);
         })
         .build(theme);
     let waiting = prompt.clone();
     let later =
-        Button::new("star-card-later", words.later).on_press(move |app: &mut Atrium, tx: &mut Tx| answer_star(app, postponed(waiting.clone(), wall_now()), tx)).build(theme);
+        Button::new("star-card-later", words.later).on_press(move |app: &mut Snowkite, tx: &mut Tx| answer_star(app, postponed(waiting.clone(), wall_now()), tx)).build(theme);
     notice_card(
         app,
         "star-card",
@@ -619,7 +619,7 @@ fn star_card(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn notice_card(app: &Atrium, key: &str, icon: El, title: &str, said: String, close: Option<(&str, TxHandler)>, actions: Vec<El>, note: Option<El>, cx: &mut Cx<Atrium>) -> El {
+fn notice_card(app: &Snowkite, key: &str, icon: El, title: &str, said: String, close: Option<(&str, TxHandler)>, actions: Vec<El>, note: Option<El>, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let title_key = format!("{key}-title");
     let mut head = row()
@@ -643,7 +643,7 @@ fn notice_card(app: &Atrium, key: &str, icon: El, title: &str, said: String, clo
 }
 
 /// A notice with what it asks in it, for the screen that owns the answer.
-pub fn card(app: &Atrium, content: El, cx: &mut Cx<Atrium>) -> El {
+pub fn card(app: &Snowkite, content: El, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let width = cx.window_size().0;
     let narrow = width < 40.0 * 16.0;
@@ -661,11 +661,11 @@ pub fn card(app: &Atrium, content: El, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// Asks what to do with a session's branch before switching it off.
-pub fn ask_switch_off(app: &mut Atrium, session: &str) {
+pub fn ask_switch_off(app: &mut Snowkite, session: &str) {
     app.notices.switch_off = Some(session.to_owned());
 }
 
-fn answer_switch_off(app: &mut Atrium, session: &str, choice: SwitchOff, tx: &mut Tx) {
+fn answer_switch_off(app: &mut Snowkite, session: &str, choice: SwitchOff, tx: &mut Tx) {
     let merge = choice == SwitchOff::Merge;
     let message = ClientMessage::Forget { session_id: session.to_owned(), branch: Some(choice) };
     let sent = app.act(tx, |desk| desk.send(&message));
@@ -707,10 +707,10 @@ fn switch_choice(key: &str, icon: El, title: &str, detail: String, tone: Tone, s
         .child(tile)
         .child(words)
         .child(icons::sized(icons::chevron_right(), sizes::ICON_XS).color(colors.text_muted));
-    headless::Button::new(content).label(title).on_press(move |app: &mut Atrium, tx: &mut Tx| answer_switch_off(app, &session, choice.clone(), tx)).build()
+    headless::Button::new(content).label(title).on_press(move |app: &mut Snowkite, tx: &mut Tx| answer_switch_off(app, &session, choice.clone(), tx)).build()
 }
 
-fn switch_off_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+fn switch_off_dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let session = switch_off_session(app)?.clone();
     let id = session.id.clone();
     let worktree = session.worktree.clone()?;
@@ -747,17 +747,17 @@ fn switch_off_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         choices.push(switch_choice("switch-off-discard", icons::remove(), words.discard, words.discard_text.to_owned(), Tone::Danger, id, SwitchOff::Discard, theme));
     }
     body = body.child(col().mx(-8.0).mt(-8.0).gap(2.0).children(choices));
-    let cancel = Button::new("switch-off-cancel", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Atrium, _: &mut Tx| app.notices.switch_off = None).build(theme);
+    let cancel = Button::new("switch-off-cancel", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Snowkite, _: &mut Tx| app.notices.switch_off = None).build(theme);
     Some(
         Dialog::new("switch-off", &(words.title)(name))
             .child(body)
             .actions([cancel])
-            .on_close(|app: &mut Atrium, _: &mut Tx| app.notices.switch_off = None)
+            .on_close(|app: &mut Snowkite, _: &mut Tx| app.notices.switch_off = None)
             .build(theme, cx.window_size()),
     )
 }
 
-fn told_update(app: &Atrium) -> Option<AppUpdate> {
+fn told_update(app: &Snowkite) -> Option<AppUpdate> {
     updater::told(app).and_then(|told| serde_json::from_value(told).ok()).or_else(|| app.state.store.app_update().cloned())
 }
 
@@ -768,7 +768,7 @@ fn busy(session: &Session) -> bool {
         || session.scheduled.is_some_and(|at| at != 0)
 }
 
-fn busy_names(app: &Atrium) -> Vec<String> {
+fn busy_names(app: &Snowkite) -> Vec<String> {
     app.state.sessions().iter().filter(|session| busy(session)).map(|session| display_name(&session.name, session.title.as_deref()).to_owned()).collect()
 }
 
@@ -777,18 +777,18 @@ fn joined(names: &[String]) -> String {
     if first.is_empty() {
         return last.clone();
     }
-    let conjunction = if atrium_core::words::language() == "fr" { "et" } else { "and" };
+    let conjunction = if snowkite_core::words::language() == "fr" { "et" } else { "and" };
     let before = first.join(", ");
-    if atrium_core::words::language() == "fr" || first.len() == 1 { format!("{before} {conjunction} {last}") } else { format!("{before}, {conjunction} {last}") }
+    if snowkite_core::words::language() == "fr" || first.len() == 1 { format!("{before} {conjunction} {last}") } else { format!("{before}, {conjunction} {last}") }
 }
 
-fn restart(app: &mut Atrium, tx: &mut Tx) {
+fn restart(app: &mut Snowkite, tx: &mut Tx) {
     app.notices.restart_warning = false;
     updater::install(app, tx);
     app.notices.restarting = matches!(updater::status(app), Some(updater::Status::Ready(_)));
 }
 
-fn ask_restart(app: &mut Atrium, tx: &mut Tx) {
+fn ask_restart(app: &mut Snowkite, tx: &mut Tx) {
     if busy_names(app).is_empty() {
         restart(app, tx);
     } else {
@@ -796,18 +796,18 @@ fn ask_restart(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn restart_button(app: &Atrium, theme: &Theme) -> El {
+fn restart_button(app: &Snowkite, theme: &Theme) -> El {
     let words = &t().settings.prefs.update;
     let button = Button::new("update-restart", words.app_restart)
         .tone(Tone::Primary)
         .disabled(app.notices.restarting)
         .busy(app.notices.restarting)
-        .on_press(|app: &mut Atrium, tx: &mut Tx| ask_restart(app, tx));
+        .on_press(|app: &mut Snowkite, tx: &mut Tx| ask_restart(app, tx));
     let button = if app.notices.restarting { button.icon(icons::starting()) } else { button };
     button.build(theme)
 }
 
-fn restart_warning(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+fn restart_warning(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     if !app.notices.restart_warning {
         return None;
     }
@@ -815,19 +815,20 @@ fn restart_warning(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let words = &t().settings.prefs.update;
     let names = busy_names(app);
     let said = (words.restart_busy)(names.len() as f64, &joined(&names));
-    let cancel = Button::new("update-warning-cancel", words.cancel).on_press(|app: &mut Atrium, _: &mut Tx| app.notices.restart_warning = false).build(theme);
-    let anyway = Button::new("update-warning-anyway", words.restart_anyway).tone(Tone::Primary).on_press(|app: &mut Atrium, tx: &mut Tx| restart(app, tx)).build(theme).autofocus();
+    let cancel = Button::new("update-warning-cancel", words.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.notices.restart_warning = false).build(theme);
+    let anyway =
+        Button::new("update-warning-anyway", words.restart_anyway).tone(Tone::Primary).on_press(|app: &mut Snowkite, tx: &mut Tx| restart(app, tx)).build(theme).autofocus();
     Some(
         Dialog::new("update-warning", words.restart_question)
             .child(text(said).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere())
             .actions([cancel, anyway])
-            .on_close(|app: &mut Atrium, _: &mut Tx| app.notices.restart_warning = false)
+            .on_close(|app: &mut Snowkite, _: &mut Tx| app.notices.restart_warning = false)
             .build(theme, cx.window_size()),
     )
 }
 
 /// The new version and its button, for the settings.
-pub fn update_action(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+pub fn update_action(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().settings.prefs.update;
     match told_update(app) {
@@ -852,7 +853,7 @@ pub fn update_action(app: &Atrium, _: &mut Cx<Atrium>) -> El {
                 Some(reason) => button.help((words.failed)(&reason)),
                 None => button,
             };
-            button.on_press(|app: &mut Atrium, _: &mut Tx| updater::check(app)).build(theme)
+            button.on_press(|app: &mut Snowkite, _: &mut Tx| updater::check(app)).build(theme)
         }
     }
 }

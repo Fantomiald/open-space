@@ -4,10 +4,10 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use atrium_core::state::Row;
-use atrium_core::words::t;
 use rune::{Cx, El, GrowthSpec, Key, KeyEvent, PointerEvent, ScrollSpec, SelectedText, SelectionChange, TextSelection, Tx, col, el, row, text};
 use rune_kit::{Kit, scroll_bar};
+use snowkite_core::state::Row;
+use snowkite_core::words::t;
 
 use super::{Copied, Spot, back, card, entries, find, rows, session, speaker, working};
 use crate::kit::shown::skeleton;
@@ -16,7 +16,7 @@ use crate::screens::conversation::message::{self, Message};
 use crate::screens::shared::media;
 use crate::screens::window::out;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// What a row not built yet counts for in the scroll bar, until it is.
 const GUESS: f32 = 60.0;
@@ -74,13 +74,13 @@ impl Plan {
         if index < self.lines { Some(At::Line(index)) } else { self.ends.get(index - self.lines).map(|&end| At::End(end)) }
     }
 
-    pub fn key(&self, app: &Atrium, spot: &Spot, index: usize) -> String {
+    pub fn key(&self, app: &Snowkite, spot: &Spot, index: usize) -> String {
         let mut key = String::new();
         self.with_key(app, spot, index, &mut |given| given.clone_into(&mut key));
         key
     }
 
-    fn with_key(&self, app: &Atrium, spot: &Spot, index: usize, give: &mut dyn FnMut(&str)) {
+    fn with_key(&self, app: &Snowkite, spot: &Spot, index: usize, give: &mut dyn FnMut(&str)) {
         let view = app.thread.view(spot);
         let name = match self.at(index) {
             Some(At::Line(at)) => view.and_then(|view| view.lines.get(at)).map(|line| line.name),
@@ -98,7 +98,7 @@ impl Plan {
     }
 }
 
-pub(super) fn plan(app: &Atrium, spot: &Spot) -> Plan {
+pub(super) fn plan(app: &Snowkite, spot: &Spot) -> Plan {
     let lines = app.thread.view(spot).map_or(0, |view| view.lines.len());
     let writing = app.state.store.writing_by(&spot.session, spot.who()).is_some_and(|text| !text.is_empty());
     let mut ends = vec![];
@@ -142,13 +142,13 @@ pub fn copied_across(selection: &TextSelection, sources: &Sources) -> Option<Str
 
 /// Copied at once, as in a terminal, when the settings say so: a small "Copied" shows by the pointer. The message box
 /// calls it with what was selected in it.
-pub fn copy_selected(app: &mut Atrium, words: &str, tx: &mut Tx) {
+pub fn copy_selected(app: &mut Snowkite, words: &str, tx: &mut Tx) {
     let asked = app.state.store.preferences().and_then(|preferences| preferences.copy_on_select).unwrap_or(false);
     if !asked || words.trim().is_empty() {
         return;
     }
     let (at, window) = (app.thread.pointer, tx.window_key().map(str::to_owned));
-    tx.copy_then(words.to_owned(), move |app: &mut Atrium, copied, tx: &mut Tx| {
+    tx.copy_then(words.to_owned(), move |app: &mut Snowkite, copied, tx: &mut Tx| {
         // the clipboard refused: nothing to tell
         if copied.is_ok() {
             app.thread.copied = Some(Copied { at, window: window.clone(), until: tx.clock() + COPIED });
@@ -166,7 +166,7 @@ pub fn one_author(selection: &TextSelection, author: impl Fn(&SelectedText) -> O
     Some(if first.0 == last.0 { first.1 } else { String::new() })
 }
 
-fn said_by(app: &Atrium, spot: &Spot, selection: &TextSelection) -> Option<String> {
+fn said_by(app: &Snowkite, spot: &Spot, selection: &TextSelection) -> Option<String> {
     let name = speaker(app, &spot.session);
     one_author(selection, |text| {
         let row = text.path().split('/').find_map(|part| part.strip_prefix("row-")?.parse::<u32>().ok())?;
@@ -176,17 +176,17 @@ fn said_by(app: &Atrium, spot: &Spot, selection: &TextSelection) -> Option<Strin
     })
 }
 
-fn selected(app: &mut Atrium, spot: &Spot, change: &SelectionChange, sources: &Sources, tx: &mut Tx) {
+fn selected(app: &mut Snowkite, spot: &Spot, change: &SelectionChange, sources: &Sources, tx: &mut Tx) {
     let name = speaker(app, &spot.session);
     heard(app, rows::spoken(spot, &name), &spot.list(), |app, selection| said_by(app, spot, selection), change, sources, tx);
 }
 
 /// Hears the selection made in `list`: once the pointer is let go, what can be done with it shows over it.
 pub fn heard(
-    app: &mut Atrium,
+    app: &mut Snowkite,
     of: message::Source,
     list: &str,
-    said_by: impl Fn(&Atrium, &TextSelection) -> Option<String>,
+    said_by: impl Fn(&Snowkite, &TextSelection) -> Option<String>,
     change: &SelectionChange,
     sources: &Sources,
     tx: &mut Tx,
@@ -213,7 +213,7 @@ pub fn heard(
 }
 
 /// "Copied", by the pointer.
-pub(super) fn copied(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
+pub(super) fn copied(app: &Snowkite, cx: &Cx<Snowkite>) -> Option<El> {
     let copied = app.thread.copied.as_ref().filter(|copied| copied.window.as_deref() == cx.window_key())?;
     let c = &app.look.theme.colors;
     let words = t().common.copied;
@@ -232,15 +232,15 @@ pub(super) fn copied(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
 }
 
 /// The way back from the thread of an agent to the conversation.
-pub(super) fn back(app: &Atrium, session: &str) -> El {
+pub(super) fn back(app: &Snowkite, session: &str) -> El {
     let of = session.to_owned();
     let back = Button::new("thread-back", t().focus.panel_chat).tone(Tone::Quiet).icon(icons::back());
-    let back = back.on_press(move |app: &mut Atrium, _: &mut Tx| super::show_agent(app, &of, None));
+    let back = back.on_press(move |app: &mut Snowkite, _: &mut Tx| super::show_agent(app, &of, None));
     row().px(sizes::SPACE_3).pt(sizes::SPACE_2).child(back.build(&app.look.theme))
 }
 
 /// The keys that scroll the conversation when it has the keyboard, as a page does.
-pub fn scroll_key(app: &mut Atrium, list: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub fn scroll_key(app: &mut Snowkite, list: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
         // to what is offered for the passage selected
         Key::Tab => return !event.mods.shift && tx.focused() == Some(list) && message::into_bubble(app, list, tx),
@@ -255,7 +255,7 @@ pub fn scroll_key(app: &mut Atrium, list: &str, event: &KeyEvent, tx: &mut Tx) -
 }
 
 /// To the end, which it then follows.
-fn to_bottom(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
+fn to_bottom(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
     if let Some(view) = app.thread.views.get_mut(spot) {
         view.unread.clear();
     }
@@ -267,14 +267,14 @@ fn to_bottom(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
 }
 
 /// The button to go down: what came since, or a round one when there is only more below.
-fn latest(app: &Atrium, spot: &Spot) -> Option<El> {
+fn latest(app: &Snowkite, spot: &Spot) -> Option<El> {
     let view = app.thread.view(spot).filter(|view| view.below)?;
     let spot = spot.clone();
     Some(to_end(app, view.unread.len(), move |app, tx| to_bottom(app, &spot, tx)))
 }
 
 /// The same, which does `press`: `unread` messages came since.
-pub fn to_end(app: &Atrium, unread: usize, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+pub fn to_end(app: &Snowkite, unread: usize, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.feed;
@@ -306,7 +306,7 @@ pub fn to_end(app: &Atrium, unread: usize, press: impl Fn(&mut Atrium, &mut Tx) 
 }
 
 /// Turns to come: the user's bubble, then lines of an answer.
-fn loading(app: &Atrium) -> El {
+fn loading(app: &Snowkite) -> El {
     let theme = &app.look.theme;
     let turn = || {
         let line = |width: f32| skeleton(width, 9.0, sizes::RADIUS_XS, theme);
@@ -318,7 +318,7 @@ fn loading(app: &Atrium) -> El {
 
 /// What the list says of itself comes while it is drawn. The view changes at the next frame (`Thread::poll`), never in
 /// that one: Rune fails when the button to go down leaves as the list changes the rows it has built.
-pub fn noted(app: &mut Atrium, window: &Option<String>, changed: bool) -> bool {
+pub fn noted(app: &mut Snowkite, window: &Option<String>, changed: bool) -> bool {
     if changed {
         app.thread.moved.insert(window.clone());
         if let Some(waker) = &app.waker {
@@ -329,7 +329,7 @@ pub fn noted(app: &mut Atrium, window: &Option<String>, changed: bool) -> bool {
 }
 
 /// The list, its search bar and its button to go down.
-pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn feed(app: &Snowkite, spot: &Spot, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.feed;
@@ -348,7 +348,7 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
     let sources = Sources::default();
     // what a row draws is told of the window by its own copy: a picture being drawn rests when the window does
     let (_, _) = (cx.window_focused(), cx.is_reduced_motion());
-    let window = RefCell::new(cx.retype::<Atrium>());
+    let window = RefCell::new(cx.retype::<Snowkite>());
     let version = app.thread.view(spot).map_or(0, |view| view.version);
     let draft = app.thread.view(spot).and_then(|view| view.draft);
     let (named, drawn, kept) = ((spot.clone(), plan.clone()), (spot.clone(), plan.clone()), sources.clone());
@@ -362,13 +362,13 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
         .gap(GAP)
         .selection_group(true)
         .selection_copy(move |selection| copied_across(selection, &across))
-        .on_selection_change(move |app: &mut Atrium, change, tx| selected(app, &selecting, change, &sources, tx))
+        .on_selection_change(move |app: &mut Snowkite, change, tx| selected(app, &selecting, change, &sources, tx))
         .growth(GrowthSpec::default())
         .virtual_rows_key_with(
             plan.count(),
             GUESS,
-            move |app: &Atrium, index, give| named.1.with_key(app, &named.0, index, give),
-            move |app: &Atrium, index| {
+            move |app: &Snowkite, index, give| named.1.with_key(app, &named.0, index, give),
+            move |app: &Snowkite, index| {
                 let (spot, plan) = &drawn;
                 if let Some(source) = rows::source(app, spot, plan, index) {
                     kept.borrow_mut().insert(plan.key(app, spot, index), (index, source.to_owned()));
@@ -388,8 +388,8 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
         .scroll(ScrollSpec::stick_bottom())
         .focusable(true)
         .focus_ring(2.0, -2.0, c.focus)
-        .on_key(move |app: &mut Atrium, event, tx| scroll_key(app, &keys, event, tx))
-        .on_at_bottom_if(move |app: &mut Atrium, at| {
+        .on_key(move |app: &mut Snowkite, event, tx| scroll_key(app, &keys, event, tx))
+        .on_at_bottom_if(move |app: &mut Snowkite, at| {
             let Some(view) = app.thread.views.get_mut(&bottom) else { return false };
             let changed = view.away == at;
             view.away = !at;
@@ -398,11 +398,11 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
             }
             noted(app, &here, changed)
         })
-        .on_scroll_tail_gap_if(BELOW, move |app: &mut Atrium, far| {
+        .on_scroll_tail_gap_if(BELOW, move |app: &mut Snowkite, far| {
             let changed = app.thread.views.get_mut(&below).is_some_and(|view| std::mem::replace(&mut view.below, far) != far);
             noted(app, &there, changed)
         })
-        .on_layout_tx(move |app: &mut Atrium, rect, tx| {
+        .on_layout_tx(move |app: &mut Snowkite, rect, tx| {
             if let Some(view) = app.thread.views.get_mut(&sized) {
                 view.height = rect[3];
                 if view.returning.is_some() {
@@ -411,7 +411,7 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
             }
             tx.live_only();
         })
-        .on_pointer_move_local(|app: &mut Atrium, at: PointerEvent, tx: &mut Tx| {
+        .on_pointer_move_local(|app: &mut Snowkite, at: PointerEvent, tx: &mut Tx| {
             let at = at.window();
             app.thread.pointer = (at.x, at.y);
             tx.live_only();
@@ -438,7 +438,7 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
 
 /// The message being written took more room: once it no longer fits, its top is put at the top and the list stops
 /// following, so that a long answer reads at the user's pace as it grows. A short one keeps the end in view.
-pub(super) fn grew(app: &mut Atrium, spot: &Spot, height: f32, tx: &mut Tx) {
+pub(super) fn grew(app: &mut Snowkite, spot: &Spot, height: f32, tx: &mut Tx) {
     let Some(view) = app.thread.views.get_mut(spot) else { return tx.live_only() };
     let Some(name) = view.draft.filter(|name| view.height > 0.0 && view.held != Some(*name) && height + EDGE.0 > view.height) else { return tx.live_only() };
     if view.away {

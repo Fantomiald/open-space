@@ -2,19 +2,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{Link, News, Outbox};
-use atrium_core::protocol;
-use atrium_core::state::desk::PanelView;
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{Link, News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::words::t;
 
-use crate::{Atrium, app as app_of};
+use crate::{Snowkite, app as app_of};
 
 /// The whole window with the simulator of the session `a` open, on news the test gives. Its clock goes by the frames.
 pub(in crate::screens::simulator) struct Desk {
-    pub rt: Runtime<Atrium>,
+    pub rt: Runtime<Snowkite>,
     pub up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -32,7 +32,7 @@ impl Desk {
     pub fn new(link: Option<Link>, device: Value) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut rt = app_of(Atrium::new(outbox, news, link, None)).headless_runtime((1600., 1000.), Env { system_dark: true, scale: 1.0 });
+        let mut rt = app_of(Snowkite::new(outbox, news, link, None)).headless_runtime((1600., 1000.), Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
         let mut desk = Self { rt, up, sent };

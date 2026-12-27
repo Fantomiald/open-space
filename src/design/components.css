@@ -1,5 +1,5 @@
 /*
- * Layout and component styles of Open Space. Raw colours, font sizes and spacings do not appear here:
+ * Layout and component styles of Snowkite. Raw colours, font sizes and spacings do not appear here:
  * everything comes from tokens.css, so the whole look can change without touching this file or the React code.
  * Class names are prefixed cp-; state colours are selected with data-tone.
  */
@@ -542,7 +542,7 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-browser__tab-close:hover { background: var(--color-surface); color: var(--color-text); }
 .cp-browser__tab-close .cp-icon { width: 0.75rem; height: 0.75rem; }
 .cp-browser__screen { position: relative; flex: 1 1 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: var(--color-surface-sunken); outline: none; overflow: hidden; }
-/* a page published on claude.ai (PagesView): Open Space's copy of it, and the link to claude.ai */
+/* a page published on claude.ai (PagesView): Snowkite's copy of it, and the link to claude.ai */
 .cp-pages-view__picker { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; height: var(--badge-height); padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--color-text); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .cp-pages-view__picker[data-kind='page'] { flex: 1 1 auto; }
 .cp-pages-view__picker:has(select):hover { background: var(--color-surface); color: var(--color-text); }
@@ -2135,7 +2135,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
   .cp-prefs__banner { grid-template-columns: auto minmax(0, 1fr); }
   .cp-prefs__banner > .cp-button { grid-column: 1 / -1; }
 }
-/* a new Open Space: its download as a bar, a turning icon while the app looks for it or restarts (AppUpdateAction.tsx) */
+/* a new Snowkite: its download as a bar, a turning icon while the app looks for it or restarts (AppUpdateAction.tsx) */
 .cp-app-update__progress { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
 .cp-app-update__progress .cp-meter { width: 8rem; }
 .cp-button[aria-busy='true'] .cp-icon { animation: cp-spin 0.9s linear infinite; }
@@ -3040,7 +3040,7 @@ a.cp-button { text-decoration: none; }
 .cp-modal[data-look='sheet'][data-wide] { width: min(46rem, calc(100vw - 2 * var(--gutter))); }
 .cp-secrets__hint { grid-column: 1 / -1; margin-top: calc(-1 * var(--space-1)); font-size: var(--text-xs); color: var(--color-text-muted); }
 
-/* ── A window taken out of Open Space (OutApp.tsx): what it shows fills it, without the room behind ── */
+/* ── A window taken out of Snowkite (OutApp.tsx): what it shows fills it, without the room behind ── */
 .cp-out { height: 100%; display: flex; flex-direction: column; background: var(--color-bg); }
 .cp-out > :is(.cp-detail, .cp-mod, .cp-pip) {
   position: relative; flex: 1 1 auto; translate: none; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none;
@@ -3174,7 +3174,7 @@ a.cp-button { text-decoration: none; }
 }
 /* edge to edge like a native app: no gutter, the blocks square and parted by a line; small controls keep their rounding */
 /* the status bar and the home bar are filled by the header and the bottom block, not left showing the sky */
-/* no room on a phone, so no theme sky (a dungeon's lava): Open Space's own night blue, also under Safari's bars */
+/* no room on a phone, so no theme sky (a dungeon's lava): Snowkite's own night blue, also under Safari's bars */
 /* no blurred room behind the panes either: a plain tint over the night */
 /* the state beside the name, on the controls' line */
 

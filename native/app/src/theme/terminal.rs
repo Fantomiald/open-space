@@ -1,7 +1,7 @@
 //! The colours of a terminal (`src/design/terminal-palette.ts`): the surface of code, and the sixteen ANSI colours
 //! made for a dark ground or for a light one. On a dark one the tones of the style take over five of them.
 
-use atrium_core::state::workspace::terminal::Palette;
+use snowkite_core::state::workspace::terminal::Palette;
 
 use super::Colors;
 use super::style::Rgb;

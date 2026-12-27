@@ -1,4 +1,4 @@
-// The teams: a lead and agents prepared ahead, started together on one task. Each one is an ordinary Open Space
+// The teams: a lead and agents prepared ahead, started together on one task. Each one is an ordinary Snowkite
 // session; an agent starts at launch, or once the agents it waits for are done (and the user's go, when it asks for
 // it). The lead hears when each agent starts and finishes, and answers the user (server/src/automation/teams/).
 import { findMentions } from './mentions.ts';
@@ -86,7 +86,7 @@ export interface TeamMember {
   role?: string;
   /** its own project folder, for a member on another provider or repository; absent: the team's */
   cwd?: string;
-  /** makes it a script step: a command Atrium runs itself, with no session (shared/scripts.ts) */
+  /** makes it a script step: a command Snowkite runs itself, with no session (shared/scripts.ts) */
   script?: Script;
   /** permission rules it uses without asking, as a trigger's allowedTools: set from the page or the external program, never by a session */
   allowedTools?: string[];

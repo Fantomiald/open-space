@@ -1,13 +1,13 @@
 //! A picture of every shared control in every state, in one style, to be looked at beside the page. No window is opened:
 //!
-//!   cargo run -p atrium-rune --example kit_plate -- <style> <file.png> [<script.json> [<what is open: dialog, popover, select>]]
+//!   cargo run -p snowkite-rune --example kit_plate -- <style> <file.png> [<script.json> [<what is open: dialog, popover, select>]]
 //!
 //! The script is Rune's (`{"t": 0.2, "type": "move", "key": "name"}`), to point at a control or to give it the keyboard.
 
 #[cfg(debug_assertions)]
 fn main() -> Result<(), String> {
-    use atrium_rune::theme::{Choice, sizes, style};
     use rune::AppSpec;
+    use snowkite_rune::theme::{Choice, sizes, style};
 
     const USAGE: &str = "kit_plate <style> <file.png> [<script.json> [dialog|popover|select]]";
     let mut given = std::env::args().skip(1);
@@ -37,15 +37,15 @@ fn main() -> Result<(), String> {
 
 #[cfg(debug_assertions)]
 mod plate {
-    use atrium_rune::icons;
-    use atrium_rune::kit::autosave::Status;
-    use atrium_rune::kit::chart::{Bar, BarChart};
-    use atrium_rune::kit::frames::{Column, PageHead, PanelFrame, Setting, Tab, card, empty, line, table, tabs};
-    use atrium_rune::kit::qr::qr_code;
-    use atrium_rune::kit::shown::{badge, copy_button, copyable, count, kbd, meter, progress, save_note, scrolling_name, skeleton_rows};
-    use atrium_rune::kit::{Button, Choice, Copied, Dialog, Field, NumberField, Opt, Popover, Slider, Tone, Typed, dress, icon_button, over, segmented, select, switch};
-    use atrium_rune::theme::{Theme, sizes};
     use rune::{Cx, El, TextEdit, col, row, text};
+    use snowkite_rune::icons;
+    use snowkite_rune::kit::autosave::Status;
+    use snowkite_rune::kit::chart::{Bar, BarChart};
+    use snowkite_rune::kit::frames::{Column, PageHead, PanelFrame, Setting, Tab, card, empty, line, table, tabs};
+    use snowkite_rune::kit::qr::qr_code;
+    use snowkite_rune::kit::shown::{badge, copy_button, copyable, count, kbd, meter, progress, save_note, scrolling_name, skeleton_rows};
+    use snowkite_rune::kit::{Button, Choice, Copied, Dialog, Field, NumberField, Opt, Popover, Slider, Tone, Typed, dress, icon_button, over, segmented, select, switch};
+    use snowkite_rune::theme::{Theme, sizes};
 
     pub const SIZE: (f32, f32) = (1440.0, 1000.0);
 

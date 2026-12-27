@@ -1,12 +1,12 @@
 //! /mcp: the servers of the session, those that need the user first, and what can be done with each.
 
-use atrium_core::help::format::home_relative;
-use atrium_core::protocol::{ClientMessage, InspectView, Inspection, McpAction, McpServer, McpState, Session};
-use atrium_core::words::t;
 use rune::{Color, Cx, El, LoopSpec, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format::home_relative;
+use snowkite_core::protocol::{ClientMessage, InspectView, Inspection, McpAction, McpServer, McpState, Session};
+use snowkite_core::words::t;
 
 use super::{Asked, heading, note, silent};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::frames::line;
 use crate::kit::{Button, Tone};
 use crate::screens::shared::marks::can;
@@ -44,7 +44,7 @@ fn name_of(server: &McpServer) -> (&str, Option<&str>) {
     }
 }
 
-fn act(app: &mut Atrium, id: &str, server: &str, action: McpAction, tx: &mut Tx) {
+fn act(app: &mut Snowkite, id: &str, server: &str, action: McpAction, tx: &mut Tx) {
     let message = ClientMessage::McpAction { session_id: id.to_owned(), server: server.to_owned(), action: action.clone() };
     if !app.act(tx, |desk| desk.send(&message)) {
         return;
@@ -60,7 +60,7 @@ fn act(app: &mut Atrium, id: &str, server: &str, action: McpAction, tx: &mut Tx)
 }
 
 /// The line that sums the servers up, and the servers.
-pub(super) fn draw(app: &Atrium, session: &Session, servers: &[McpServer], cx: &Cx<Atrium>) -> (String, El) {
+pub(super) fn draw(app: &Snowkite, session: &Session, servers: &[McpServer], cx: &Cx<Snowkite>) -> (String, El) {
     let theme = &app.look.theme;
     let words = &t().session.mcp;
     if servers.is_empty() {
@@ -99,7 +99,7 @@ fn dot(state: &McpState, theme: &Theme) -> El {
     }
 }
 
-fn one(app: &Atrium, session: &Session, server: &McpServer, narrow: bool) -> El {
+fn one(app: &Snowkite, session: &Session, server: &McpServer, narrow: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.mcp;
@@ -129,7 +129,7 @@ fn one(app: &Atrium, session: &Session, server: &McpServer, narrow: bool) -> El 
         // the one pressed keeps the keyboard
         let mine = working == Some(&action);
         let button = Button::new(format!("mcp-{id}-{}-{of}", action.as_str()), label).small().tone(tone).busy(mine).disabled(working.is_some() && !mine);
-        button.on_press(move |app: &mut Atrium, tx: &mut Tx| act(app, &id, &of, asked.clone(), tx)).build(theme)
+        button.on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, &of, asked.clone(), tx)).build(theme)
     };
     let mut actions = vec![];
     if can(&app.state.store, "mcpAction", session.machine.as_deref()) {

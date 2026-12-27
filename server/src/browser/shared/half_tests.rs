@@ -21,14 +21,14 @@ use super::*;
 use crate::browser::session::{Browsers, HELPER_TAB, IDLE, Options, SharedHalf};
 use crate::keys::secrets::{Cookie, Login, TypeInput};
 
-/// What Atrium asked Chrome: the method, its parameters, the session.
+/// What Snowkite asked Chrome: the method, its parameters, the session.
 type Call = (String, Value, Option<String>);
 type Peer = mpsc::UnboundedSender<Message>;
 
 #[derive(Clone, Default)]
 struct Fake {
     calls: Rc<RefCell<Vec<Call>>>,
-    /// one per connection, the first Atrium's own
+    /// one per connection, the first Snowkite's own
     peers: Rc<RefCell<Vec<Peer>>>,
     open: Rc<Cell<usize>>,
     targets: Rc<Cell<u32>>,
@@ -46,7 +46,7 @@ fn say(peer: &Peer, message: Value) {
 }
 
 impl Fake {
-    /// An event, on Atrium's own connection.
+    /// An event, on Snowkite's own connection.
     fn emit(&self, method: &str, params: Value) {
         say(&self.peers.borrow()[0], json!({ "method": method, "params": params }));
     }
@@ -284,7 +284,7 @@ fn keeps_the_sites_it_could_not_clear_for_the_next_launch() {
         let shared = rig.shared.clone();
         let asked = spawn_local(async move { shared.socket().await });
         until(|| rig.fake.count("Storage.getCookies") == 1).await;
-        // Atrium stops while the Chrome does not answer
+        // Snowkite stops while the Chrome does not answer
         rig.browsers.shutdown().await;
         assert!(asked.await.unwrap().is_err());
         assert_eq!(rig.sites(), ["https://left.example"]);

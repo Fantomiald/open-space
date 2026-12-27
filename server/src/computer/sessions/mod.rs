@@ -263,10 +263,10 @@ impl Watcher for ComputerWatch {
 /// What Computers asks of the server around it.
 pub trait ComputerServer {
     fn plan_mode(&self, session_id: &str) -> bool;
-    /// a page of Atrium is open in a web browser of this computer, on screen or not
-    fn atrium_in_browser(&self) -> bool;
-    /// this address is Atrium's
-    fn is_atrium_page(&self, url: &str) -> bool;
+    /// a page of Snowkite is open in a web browser of this computer, on screen or not
+    fn snowkite_in_browser(&self) -> bool;
+    /// this address is Snowkite's
+    fn is_snowkite_page(&self, url: &str) -> bool;
     /// the session's turn is under way: nothing left behind by an earlier one acts
     fn in_turn(&self, session_id: &str) -> bool;
     /// the apps macOS knows under a bundle id, for the card: the name each shows, then its file's

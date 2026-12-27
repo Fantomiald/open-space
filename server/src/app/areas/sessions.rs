@@ -67,7 +67,7 @@ pub struct Sessions {
 
 impl Sessions {
     /// The show_result tool: each file must be one the session may send (of an allowed folder, its own, what the user sent or
-    /// a temporary one), never one Atrium keeps to itself.
+    /// a temporary one), never one Snowkite keeps to itself.
     pub async fn show_result(&self, session_id: &str, request: ResultRequest) -> Result<Vec<ResultCheck>, NotShown> {
         let session = self.manager.session(session_id).map_err(NotShown::Gone)?;
         let config = self.hub.config();
@@ -747,10 +747,10 @@ mod tests {
             let folder = pictures.path().join("folder.png");
             std::fs::create_dir(&folder).unwrap();
             let outside = Path::new(env!("CARGO_MANIFEST_DIR")).join("../public/icon-192.png");
-            let kept_by_atrium = app.hub.config().data_dir.join("private.png");
-            std::fs::write(&kept_by_atrium, "png").unwrap();
+            let kept_by_snowkite = app.hub.config().data_dir.join("private.png");
+            std::fs::write(&kept_by_snowkite, "png").unwrap();
             let card = |paths: &[&Path]| json!({ "title": "Page", "items": paths.iter().map(|path| json!({ "path": path, "label": "After" })).collect::<Vec<_>>() });
-            for wrong in [outside.as_path(), Path::new("after.png"), &folder, &pictures.path().join("missing.png"), &kept_by_atrium] {
+            for wrong in [outside.as_path(), Path::new("after.png"), &folder, &pictures.path().join("missing.png"), &kept_by_snowkite] {
                 let refused = show(&app, card(&[&shot, wrong])).await;
                 assert_eq!(refused, Err(NotShown::Missing(vec![wrong.to_string_lossy().into_owned()])), "{wrong:?}");
             }

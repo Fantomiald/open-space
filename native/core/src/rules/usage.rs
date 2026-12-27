@@ -69,7 +69,7 @@ const PRICES: &[(&str, Price)] = &[
     ("mistral-5-nano", price(0.105, 0.3, 0.0125)),
 ];
 
-/// The list prices Atrium ships for the models it has none of its own for, by model key: input, output, cache read. Read
+/// The list prices Snowkite ships for the models it has none of its own for, by model key: input, output, cache read. Read
 /// from the file scripts/update-model-prices.ts writes, so that there is one copy of them.
 pub fn model_prices() -> &'static HashMap<String, [f64; 3]> {
     static SHIPPED: LazyLock<HashMap<String, [f64; 3]>> =

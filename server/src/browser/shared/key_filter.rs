@@ -1,4 +1,4 @@
-//! The filter Atrium puts around each Playwright server it gives a session, `atrium-server playwright-filter COMMAND
+//! The filter Snowkite puts around each Playwright server it gives a session, `snowkite-server playwright-filter COMMAND
 //! ARGS`: the server's answers, and the text files it writes, with the session's keys replaced by <secret>NAME</secret>. A
 //! key typed into a page (`os-secret type`) is in its snapshots (Playwright writes out every field's value, passwords
 //! included), and Playwright's own --secrets reads its keys once, at its start, before the session asks for any.
@@ -48,8 +48,8 @@ impl Keys {
         }
     }
 
-    /// The session's keys, asked for each answer (one call to Atrium on this machine): a key given meanwhile is hidden too.
-    /// Atrium unreachable: the keys already seen.
+    /// The session's keys, asked for each answer (one call to Snowkite on this machine): a key given meanwhile is hidden too.
+    /// Snowkite unreachable: the keys already seen.
     async fn ask(&mut self, endpoint: &str) {
         let Ok(Some(body)) = tokio::time::timeout(ASK_TIMEOUT, post(&format!("{endpoint}/values"))).await else {
             return;
@@ -150,7 +150,7 @@ fn links(node: &Value, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// The body of a 200 answer to a POST with nothing in it, to Atrium on this machine.
+/// The body of a 200 answer to a POST with nothing in it, to Snowkite on this machine.
 async fn post(address: &str) -> Option<String> {
     let url = Url::parse(address).ok()?;
     let host = format!("{}:{}", url.host_str()?, url.port_or_known_default()?);
@@ -220,7 +220,7 @@ fn asked_to_stop() -> mpsc::UnboundedReceiver<i32> {
     signals
 }
 
-/// `atrium-server playwright-filter COMMAND ARGS`, `args` being what follows the name: the exit code. In a `LocalSet`.
+/// `snowkite-server playwright-filter COMMAND ARGS`, `args` being what follows the name: the exit code. In a `LocalSet`.
 pub async fn playwright_filter(args: &[String]) -> i32 {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     run(args, &environment::current(), &cwd, Stdio::inherit(), &mut tokio::io::stdout(), asked_to_stop()).await
@@ -228,7 +228,7 @@ pub async fn playwright_filter(args: &[String]) -> i32 {
 
 pub(super) async fn run(args: &[String], env: &Environment, cwd: &Path, input: Stdio, output: &mut (impl AsyncWrite + Unpin), mut signals: mpsc::UnboundedReceiver<i32>) -> i32 {
     let Some((command, given)) = args.split_first() else {
-        eprintln!("usage: atrium-server playwright-filter COMMAND [ARGS...]");
+        eprintln!("usage: snowkite-server playwright-filter COMMAND [ARGS...]");
         return 2;
     };
     let endpoint = env.get("OPEN_SPACE_SECRETS").filter(|endpoint| !endpoint.is_empty());

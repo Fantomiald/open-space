@@ -4,7 +4,7 @@
 //! there. This lists them, makes the folder of a new one, watches their files, and remembers when the user last saw each
 //! one's data (OFFICE_DIR/mods-seen.json). The variables the user gives a mod in its settings are kept apart from its
 //! folder, which its session reads (in the vault, else OFFICE_DIR/mods-env.json: see `keys`), and go only to its page when
-//! it asks. The folder's CLAUDE.md, the rules a session writing a mod reads, is Atrium's own (the kit's GUIDE.md): written
+//! it asks. The folder's CLAUDE.md, the rules a session writing a mod reads, is Snowkite's own (the kit's GUIDE.md): written
 //! again whenever it differs.
 
 pub mod actions;
@@ -84,7 +84,7 @@ pub struct ModsOptions {
     pub port: u16,
     pub on_change: OnChange,
     pub log: Box<dyn Fn(&str)>,
-    /// where the mods Atrium ships are (one folder each: mod.json, index.html); none without it
+    /// where the mods Snowkite ships are (one folder each: mod.json, index.html); none without it
     pub catalog_dir: Option<PathBuf>,
     /// the connection of the Tools page the user gave a mod
     pub uses: Uses,
@@ -480,7 +480,7 @@ impl Mods {
     }
 
     /// Puts a mod's folder in the Trash. Its variables stay while it can be put back (`check_trash`), and go at once when it
-    /// was deleted or sent to the Recycle Bin, where Atrium cannot tell when it goes. Runs to its end even when nobody waits
+    /// was deleted or sent to the Recycle Bin, where Snowkite cannot tell when it goes. Runs to its end even when nobody waits
     /// for it any more: a folder moved is always recorded.
     pub async fn remove(&self, id: &str) -> io::Result<()> {
         let Some(mods) = self.me.upgrade() else { return Ok(()) };

@@ -5,12 +5,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, MagnifyEvent, Mods, Runtime, WheelEvent};
 use rune_kit::headless::node_graph::{PortEndpoint, node_el_key};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
 
 use super::*;
 use crate::testing::inks;
@@ -24,7 +24,7 @@ thread_local! {
     static SHOWN: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let shown = SHOWN.with_borrow(Clone::clone);
     match shown.as_str() {
         "" => el(),
@@ -38,20 +38,20 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// A text field of the page over the canvas. Its text is kept with that of the search, not on screen here.
-fn page_field(app: &Atrium) -> El {
+fn page_field(app: &Snowkite) -> El {
     let typed = app.graph.boards.get(T).and_then(|board| board.ui.texts.get(&fields::Text::Search)).map(|typing| typing.edit.clone());
-    fn kept(app: &mut Atrium) -> &mut rune::TextEdit {
+    fn kept(app: &mut Snowkite) -> &mut rune::TextEdit {
         &mut app.graph.board(T).ui.texts.entry(fields::Text::Search).or_default().edit
     }
     crate::kit::Field::new("prompt", "Prompt", &typed.unwrap_or_default()).on_edit(kept).build(&app.look.theme)
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
     up: Arc<AtomicBool>,
     shown: String,
@@ -84,14 +84,14 @@ impl Desk {
     }
 
     fn sized(shown: &str, news: &[Value], size: (f32, f32)) -> Self {
-        atrium_core::words::follow(Some("en"));
+        snowkite_core::words::follow(Some("en"));
         SHOWN.set(shown.to_owned());
         let (outbox, up, sent) = Outbox::kept();
         let (_, news_in) = unbounded();
-        let mut spec = rune::AppSpec::<Atrium>::without_init("Atrium", size, view);
+        let mut spec = rune::AppSpec::<Snowkite>::without_init("Snowkite", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
-        let rt = spec.with_state(Atrium::new(outbox, news_in, None, None)).headless_runtime(size, Env::new(true, 1.0));
+        let rt = spec.with_state(Snowkite::new(outbox, news_in, None, None)).headless_runtime(size, Env::new(true, 1.0));
         let mut desk = Self { rt, sent, up, shown: shown.to_owned() };
         desk.rt.window_focus(true);
         desk.hears(json!({ "t": "hello", "sessions": [], "roots": ["/work"], "preferences": { "language": "en", "permissionMode": "auto" } }));
@@ -152,7 +152,7 @@ impl Desk {
         &self.board().draft.as_ref().expect("a draft").input
     }
 
-    fn own(&self, id: &str) -> &atrium_core::protocol::TeamMember {
+    fn own(&self, id: &str) -> &snowkite_core::protocol::TeamMember {
         self.draft().members.iter().find(|member| member.id == id).unwrap_or_else(|| panic!("no step {id}"))
     }
 

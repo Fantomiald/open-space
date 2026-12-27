@@ -528,7 +528,7 @@ fn is_interrupted_after_a_reload() {
     });
 }
 
-/// leaves a script cut by Atrium quitting as it was, to be interrupted at the next load
+/// leaves a script cut by Snowkite quitting as it was, to be interrupted at the next load
 #[test]
 fn leaves_a_script_cut_by_quitting_as_it_was() {
     local(async {
@@ -560,7 +560,7 @@ fn has_no_name_to_tag() {
         let (made, team, run) = launched_scripts(pipeline_loop(json!({}))).await;
         let lead = made.asked("Nora").prompt;
         assert!(!lead.contains("@Tests"));
-        assert!(lead.contains("- Tests: a script Atrium runs, not someone to write to; starts after Dev"));
+        assert!(lead.contains("- Tests: a script Snowkite runs, not someone to write to; starts after Dev"));
         assert!(!made.asked("Dev").prompt.contains("@Tests"));
         assert_eq!(made.teams.names_of(&id_of(&run)), ["Nora", "Dev", "Review"]);
         assert_eq!(made.teams.lost_tags(&id_of(&run), "@Tests run"), ["@Tests"]);
@@ -932,7 +932,7 @@ fn keeps_the_whole_output_of_a_script_in_its_post() {
     });
 }
 
-/// an agent's last words reach a script as they reach an agent: nothing that claims to come from Atrium, and cut short
+/// an agent's last words reach a script as they reach an agent: nothing that claims to come from Snowkite, and cut short
 #[test]
 fn a_script_gets_the_words_before_it_as_an_agent_would() {
     local(async {

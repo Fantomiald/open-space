@@ -1,17 +1,17 @@
 //! The open file: where it is, what can be done with it, then its text, its preview or why there is none.
 
-use atrium_core::help::format::{Locale, size};
-use atrium_core::protocol::Unreadable;
-use atrium_core::state::workspace::files::{Keep, OpenFile, Preview as Kind, preview_of};
-use atrium_core::words::t;
 use rune::{Cx, El, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format::{Locale, size};
+use snowkite_core::protocol::Unreadable;
+use snowkite_core::state::workspace::files::{Keep, OpenFile, Preview as Kind, preview_of};
+use snowkite_core::words::t;
 
 use super::tree::{dirty_dot, kind_icon, reveal_words, show};
 use super::{View, act, editor, explorer, may, reveal};
 use crate::kit::shown::{kbd, skeleton};
 use crate::kit::{Button, Tone, digits, icon_button};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// "⌘S", or "Ctrl+S" (`shortcut`, src/lib/platform.ts).
 fn shortcut(letter: &str) -> String {
@@ -19,7 +19,7 @@ fn shortcut(letter: &str) -> String {
 }
 
 pub(super) fn weigh(bytes: u64) -> String {
-    size(if atrium_core::words::language() == "fr" { Locale::Fr } else { Locale::En }, bytes)
+    size(if snowkite_core::words::language() == "fr" { Locale::Fr } else { Locale::En }, bytes)
 }
 
 /// The tile above a line of words, in an empty place.
@@ -43,23 +43,23 @@ fn loading(theme: &Theme) -> El {
     col().key("files-loading").role("status").label(t().session.explorer.loading).w_full().grow(1.0).gap(16.0).pt(sizes::SPACE_4).pr(sizes::SPACE_4).pl(52.0).children(lines)
 }
 
-fn reveal_press(id: &str, path: &str) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+fn reveal_press(id: &str, path: &str) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     let (id, path) = (id.to_owned(), path.to_owned());
-    move |app: &mut Atrium, tx: &mut Tx| reveal(app, &id, &path, tx)
+    move |app: &mut Snowkite, tx: &mut Tx| reveal(app, &id, &path, tx)
 }
 
-fn save(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn save(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     act(app, tx, |files, store, effects| files.save(id, store, effects));
 }
 
 /// Cmd+S in the editor.
-pub(super) fn save_typed(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn save_typed(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     if may(app, id, "writeFile") {
         save(app, id, tx);
     }
 }
 
-fn head(app: &Atrium, id: &str, file: &OpenFile, svg: bool, as_code: bool, narrow: bool) -> El {
+fn head(app: &Snowkite, id: &str, file: &OpenFile, svg: bool, as_code: bool, narrow: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.explorer;
@@ -88,7 +88,7 @@ fn head(app: &Atrium, id: &str, file: &OpenFile, svg: bool, as_code: bool, narro
             .cursor(rune::Cursor::Pointer)
             .focusable(true)
             .focus_ring(1.5, -1.5, c.accent)
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| show(app, &of, &folder, tx))
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| show(app, &of, &folder, tx))
             .press_on_return()
             .child(word.a11y_hidden());
         crumbs = crumbs.child(crumb).child(icons::sized(icons::chevron_right(), sizes::ICON_XS).color(c.text_muted).opacity(0.6));
@@ -105,14 +105,14 @@ fn head(app: &Atrium, id: &str, file: &OpenFile, svg: bool, as_code: bool, narro
     if narrow {
         let of = id.to_owned();
         let back = icon_button(format!("files-{id}-back"), words.back_to_tree, icons::back()).small();
-        line = line.child(back.on_press(move |app: &mut Atrium, _: &mut Tx| super::view(app, &of).file_side = false).build(theme));
+        line = line.child(back.on_press(move |app: &mut Snowkite, _: &mut Tx| super::view(app, &of).file_side = false).build(theme));
     }
     line = line.child(crumbs);
     if svg {
         let (words, icon) = if as_code { (words.show_preview, icons::preview()) } else { (words.show_code, icons::code()) };
         let (of, next) = (id.to_owned(), (!as_code).then(|| path.clone()));
         let button = icon_button(format!("files-{id}-code"), words, icon).small().pressed(as_code).disabled(dirty);
-        line = line.child(button.on_press(move |app: &mut Atrium, _: &mut Tx| super::view(app, &of).code_of = next.clone()).build(theme));
+        line = line.child(button.on_press(move |app: &mut Snowkite, _: &mut Tx| super::view(app, &of).code_of = next.clone()).build(theme));
     }
     if may(app, id, "revealFile") && file.disk.text.is_none() && file.disk.unreadable != Some(Unreadable::Missing) && !file.loading {
         line = line.child(icon_button(format!("files-{id}-reveal"), reveal_words(), icons::reveal()).small().on_press(reveal_press(id, path)).build(theme));
@@ -124,7 +124,7 @@ fn head(app: &Atrium, id: &str, file: &OpenFile, svg: bool, as_code: bool, narro
         let of = id.to_owned();
         let button = Button::new(format!("files-{id}-save"), words.save).tone(Tone::Primary).icon(icons::save()).help((words.save_title)(&shortcut("S")));
         let button = if narrow { button } else { button.after(kbd(&shortcut("S"), true, theme)) };
-        line = line.child(button.on_press(move |app: &mut Atrium, tx: &mut Tx| save(app, &of, tx)).build(theme));
+        line = line.child(button.on_press(move |app: &mut Snowkite, tx: &mut Tx| save(app, &of, tx)).build(theme));
     }
     line
 }
@@ -137,7 +137,7 @@ fn conflict(id: &str, narrow: bool, theme: &Theme) -> El {
         let of = id.to_owned();
         Button::new(format!("files-{id}-{key}"), words)
             .tone(tone)
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| act(app, tx, |files, store, effects| files.settle(&of, keep, store, effects)))
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, tx, |files, store, effects| files.settle(&of, keep, store, effects)))
             .build(theme)
     };
     let choices = row().gap(sizes::SPACE_1).child(choice("disk", words.take_disk, Tone::Quiet, Keep::Disk)).child(choice("mine", words.keep_mine, Tone::Primary, Keep::Mine));
@@ -149,7 +149,7 @@ fn conflict(id: &str, narrow: bool, theme: &Theme) -> El {
 }
 
 /// Why there is no text, and how large the file is.
-pub(super) fn unreadable(app: &Atrium, id: &str, file: &OpenFile) -> El {
+pub(super) fn unreadable(app: &Snowkite, id: &str, file: &OpenFile) -> El {
     let theme = &app.look.theme;
     let words = &t().session.explorer;
     let why = file.disk.unreadable.as_ref();
@@ -176,7 +176,7 @@ pub(super) fn pictured(view: &View, file: &OpenFile) -> bool {
     view.preview.is_some() && !as_code
 }
 
-pub(super) fn pane(app: &Atrium, id: &str, view: &View, narrow: bool, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn pane(app: &Snowkite, id: &str, view: &View, narrow: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let whole = col().key(format!("files-{id}-file")).w_full().h_full().min_h(0.0);
     let Some(file) = &explorer(app, id).file else { return whole };

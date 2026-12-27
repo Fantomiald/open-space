@@ -1,14 +1,14 @@
 //! A rule being written: when it applies, what it does, the sentence it makes, and the sessions it touches now.
 
-use atrium_core::protocol::{RuleAction, RuleActionKind, RuleCondition, RulePrState, RulePrTarget, RuleRunState, RuleTextField, TagRule, TagRules};
-use atrium_core::rules::js;
-use atrium_core::rules::list_sections::MAX_SECTION_NAME;
-use atrium_core::rules::tag_rules::{MAX_RULE_TEXT, RULE_ACTION_KINDS, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, RULE_TEXT_FIELDS, Reach, rule_id, rule_reach};
-use atrium_core::rules::tags::MAX_TAG;
-use atrium_core::words::t;
 use rune::{Cursor, El, Key, KeyEvent, LiveRegion, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::protocol::{RuleAction, RuleActionKind, RuleCondition, RulePrState, RulePrTarget, RuleRunState, RuleTextField, TagRule, TagRules};
+use snowkite_core::rules::js;
+use snowkite_core::rules::list_sections::MAX_SECTION_NAME;
+use snowkite_core::rules::tag_rules::{MAX_RULE_TEXT, RULE_ACTION_KINDS, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, RULE_TEXT_FIELDS, Reach, rule_id, rule_reach};
+use snowkite_core::rules::tags::MAX_TAG;
+use snowkite_core::words::t;
 
 use super::rules::{Page, keep, tick, title_of};
 use super::sentence::sentence;
@@ -17,7 +17,7 @@ use crate::kit::frames::line;
 use crate::kit::{Button, Field, Opt, Tone, digits, icon_button};
 use crate::screens::rail::saved_tags;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const KINDS: [&str; 4] = ["repo", "text", "pr", "run"];
 /// The option that writes a new name.
@@ -113,7 +113,7 @@ impl Editing {
 }
 
 /// Opens a rule, in place of whatever was being written.
-pub fn open(app: &mut Atrium, editing: Editing, tx: &mut Tx) {
+pub fn open(app: &mut Snowkite, editing: Editing, tx: &mut Tx) {
     app.tags.editing = Some(editing);
     (app.tags.open, app.tags.asking, app.tags.template) = (None, None, None);
     // Escape and Tab are the editor's from the start
@@ -121,7 +121,7 @@ pub fn open(app: &mut Atrium, editing: Editing, tx: &mut Tx) {
 }
 
 /// Closes it, and gives the keyboard back to what it was opened from.
-fn close(app: &mut Atrium, tx: &mut Tx) {
+fn close(app: &mut Snowkite, tx: &mut Tx) {
     app.tags.open = None;
     if let Some(editing) = app.tags.editing.take() {
         let from = match editing.at {
@@ -132,7 +132,7 @@ fn close(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn save(app: &mut Atrium, tx: &mut Tx) {
+fn save(app: &mut Snowkite, tx: &mut Tx) {
     let Some(editing) = app.tags.editing.as_ref().filter(|editing| editing.is_ready()) else { return };
     let (at, when, actions) = (editing.at.clone(), editing.when(), editing.actions.clone());
     keep(app, tx, &actions.clone(), |kept| {
@@ -151,13 +151,13 @@ fn save(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Changes what is written.
-fn edit(app: &mut Atrium, edit: impl FnOnce(&mut Editing)) {
+fn edit(app: &mut Snowkite, edit: impl FnOnce(&mut Editing)) {
     if let Some(editing) = &mut app.tags.editing {
         edit(editing);
     }
 }
 
-fn set(app: &mut Atrium, at: usize, set: impl FnOnce(&mut Condition)) {
+fn set(app: &mut Snowkite, at: usize, set: impl FnOnce(&mut Condition)) {
     edit(app, |editing| {
         if let Some(condition) = editing.when.get_mut(at) {
             set(condition);
@@ -171,8 +171,8 @@ type Toggle = Box<dyn Fn(&mut Vec<String>)>;
 /// One of the texts of a condition.
 type Of = fn(&mut Condition) -> &mut TextEdit;
 
-fn typed(at: usize, of: Of) -> impl for<'a> Fn(&'a mut Atrium) -> &'a mut TextEdit + 'static {
-    move |app: &mut Atrium| match app.tags.editing.as_mut().and_then(|editing| editing.when.get_mut(at)) {
+fn typed(at: usize, of: Of) -> impl for<'a> Fn(&'a mut Snowkite) -> &'a mut TextEdit + 'static {
+    move |app: &mut Snowkite| match app.tags.editing.as_mut().and_then(|editing| editing.when.get_mut(at)) {
         Some(condition) => of(condition),
         None => &mut app.tags.spare,
     }
@@ -204,7 +204,7 @@ fn repos(page: &Page, at: usize, condition: &Condition, chosen: &[String]) -> El
         let body = row().key(format!("rule-repo-{at}-{path}")).w_full().h(30.0).pl(if parent { 8.0 } else { 30.0 }).pr(8.0).gap(8.0).items_center().radius(sizes::RADIUS_SM);
         let body = body.hover_fill(c.tint_2).cursor(Cursor::Pointer).child(tick(on, covered, theme));
         let body = body.child(row().grow(1.0).min_w(0.0).gap(6.0).items_center().child(name.truncate().shrink()).children(note)).children(count);
-        let button = headless::Button::new(body.focus_ring(2.0, -2.0, c.focus)).label(label).on_press(move |app: &mut Atrium, _: &mut Tx| {
+        let button = headless::Button::new(body.focus_ring(2.0, -2.0, c.focus)).label(label).on_press(move |app: &mut Snowkite, _: &mut Tx| {
             set(app, at, |condition| {
                 if let RuleCondition::Repo { repos } = &mut condition.is {
                     press(repos);
@@ -259,7 +259,7 @@ fn repos(page: &Page, at: usize, condition: &Condition, chosen: &[String]) -> El
         .on_key(escape);
     let search = search.build().color(c.text).no_focus_ring().grow(1.0).min_w(0.0);
     let search = row().w_full().h(34.0).px(10.0).gap(8.0).items_center().child(icons::sized(icons::search(), sizes::ICON_SM).color(c.text_muted)).child(search);
-    let add = move |app: &mut Atrium, _: &mut Tx| {
+    let add = move |app: &mut Snowkite, _: &mut Tx| {
         set(app, at, |condition| {
             let path = js::trim(&condition.other.text).to_owned();
             condition.other.clear();
@@ -303,7 +303,7 @@ fn condition(page: &mut Page, at: usize, condition: &Condition, alone: bool) -> 
     match &condition.is {
         RuleCondition::Text { fields, .. } => {
             let field = Field::new(format!("rule-text-{at}"), words.contains, &condition.text).placeholder(words.text_placeholder).code().on_key(escape);
-            let field = field.on_edit(typed(at, |condition| &mut condition.text)).on_change(move |app: &mut Atrium, _| {
+            let field = field.on_edit(typed(at, |condition| &mut condition.text)).on_change(move |app: &mut Snowkite, _| {
                 set(app, at, |condition| {
                     let said = cut(&mut condition.text, MAX_RULE_TEXT);
                     if let RuleCondition::Text { text, .. } = &mut condition.is {
@@ -352,7 +352,7 @@ fn condition(page: &mut Page, at: usize, condition: &Condition, alone: bool) -> 
         RuleCondition::Other => {}
     }
     let remove = (!alone).then(|| {
-        let remove = move |app: &mut Atrium, _: &mut Tx| {
+        let remove = move |app: &mut Snowkite, _: &mut Tx| {
             edit(app, |editing| {
                 if at < editing.when.len() {
                     editing.when.remove(at);
@@ -377,7 +377,7 @@ fn place(at: usize, field: &RuleTextField, on: bool, theme: &Theme) -> El {
     }
     let body = body.hover_group().child(text(name).font(sizes::LABEL).color(ink).group_color(c.text).truncate().shrink().a11y_hidden());
     let field = field.clone();
-    let press = move |app: &mut Atrium, _: &mut Tx| {
+    let press = move |app: &mut Snowkite, _: &mut Tx| {
         set(app, at, |condition| {
             if let RuleCondition::Text { fields, .. } = &mut condition.is {
                 if fields.contains(&field) {
@@ -392,7 +392,7 @@ fn place(at: usize, field: &RuleTextField, on: bool, theme: &Theme) -> El {
 }
 
 /// The new name of a tag or of a section is typed: it is the action's, unless it is empty.
-fn named(app: &mut Atrium, tx: &mut Tx) {
+fn named(app: &mut Snowkite, tx: &mut Tx) {
     edit(app, |editing| {
         let Some((at, typed)) = editing.naming.take() else { return };
         let Some(action) = editing.actions.get_mut(at) else { return };
@@ -419,20 +419,20 @@ fn action(page: &mut Page, at: usize, action: &RuleAction, naming: Option<&TextE
     });
     let value = if let Some(typed) = naming {
         let name = if section { words.section_name } else { words.tag_name };
-        let field = Field::new(format!("rule-name-{at}"), name, typed).placeholder(name).on_edit(|app: &mut Atrium| {
+        let field = Field::new(format!("rule-name-{at}"), name, typed).placeholder(name).on_edit(|app: &mut Snowkite| {
             match app.tags.editing.as_mut().and_then(|editing| editing.naming.as_mut()) {
                 Some((_, typed)) => typed,
                 None => &mut app.tags.spare,
             }
         });
-        let field = field.on_change(move |app: &mut Atrium, _| {
+        let field = field.on_change(move |app: &mut Snowkite, _| {
             edit(app, |editing| {
                 if let Some((_, typed)) = &mut editing.naming {
                     cut(typed, if section { MAX_SECTION_NAME } else { MAX_TAG });
                 }
             });
         });
-        let field = field.on_submit(named).on_blur(named).on_key(move |app: &mut Atrium, event: &KeyEvent, tx| {
+        let field = field.on_submit(named).on_blur(named).on_key(move |app: &mut Snowkite, event: &KeyEvent, tx| {
             let leaves = event.key == Key::Escape;
             if leaves {
                 edit(app, |editing| editing.naming = None);
@@ -476,7 +476,7 @@ fn action(page: &mut Page, at: usize, action: &RuleAction, naming: Option<&TextE
         })
     };
     let remove = (!alone).then(|| {
-        let remove = move |app: &mut Atrium, _: &mut Tx| {
+        let remove = move |app: &mut Snowkite, _: &mut Tx| {
             edit(app, |editing| {
                 editing.naming = None;
                 if at < editing.actions.len() {
@@ -577,7 +577,7 @@ pub fn editor(page: &mut Page, editing: &Editing, title: &str, saves: &str) -> E
         }
         when = when.child(condition(page, at, one, editing.when.len() == 1));
     }
-    let add = Button::new("rule-add-condition", words.add_condition).tone(Tone::Quiet).icon(icons::plus()).on_press(|app: &mut Atrium, _: &mut Tx| {
+    let add = Button::new("rule-add-condition", words.add_condition).tone(Tone::Quiet).icon(icons::plus()).on_press(|app: &mut Snowkite, _: &mut Tx| {
         edit(app, |editing| {
             let next = ["pr", "text", "repo", "run"].into_iter().find(|kind| !editing.when.iter().any(|condition| kind_of(&condition.is) == *kind));
             editing.when.push(blank(next.unwrap_or("text")).into());
@@ -589,7 +589,7 @@ pub fn editor(page: &mut Page, editing: &Editing, title: &str, saves: &str) -> E
         let naming = editing.naming.as_ref().filter(|(named, _)| *named == at).map(|(_, typed)| typed);
         then = then.child(action(page, at, one, naming, editing.actions.len() == 1));
     }
-    let add = Button::new("rule-add-action", words.add_action).tone(Tone::Quiet).icon(icons::plus()).on_press(|app: &mut Atrium, _: &mut Tx| {
+    let add = Button::new("rule-add-action", words.add_action).tone(Tone::Quiet).icon(icons::plus()).on_press(|app: &mut Snowkite, _: &mut Tx| {
         edit(app, |editing| editing.actions.push(RuleAction { kind: RuleActionKind::Add, value: String::new() }));
     });
     let then = col().w_full().gap(8.0).child(step("2.", words.outcome)).child(then).child(row().child(add.build(theme)));
@@ -606,7 +606,7 @@ pub fn editor(page: &mut Page, editing: &Editing, title: &str, saves: &str) -> E
 }
 
 /// Escape leaves the rule as it was; from a text that is written, that text first. The fields ask here before they take it.
-fn escape(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn escape(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.key != Key::Escape {
         return false;
     }

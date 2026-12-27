@@ -1,25 +1,25 @@
 //! The launcher as it is drawn: its title, the box, what is said under it, and the conversations to go on with.
 
-use atrium_core::help::format::{age, folder_name, home_relative};
-use atrium_core::help::platform::{modifier, option};
-use atrium_core::protocol::{Conversation, FolderRepo, MachineState};
-use atrium_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
-use atrium_core::rules::worktrees::{BRANCH_PREFIX, work_slug};
-use atrium_core::state::accounts::agents::agent_name;
-use atrium_core::state::desk::NewSessionDraft;
-use atrium_core::state::list::labels::Words;
-use atrium_core::state::list::machines::on_computer;
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Shadow, TextDecoration, TextStyle, Tx, col, el, row, text, text_input};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::help::format::{age, folder_name, home_relative};
+use snowkite_core::help::platform::{modifier, option};
+use snowkite_core::protocol::{Conversation, FolderRepo, MachineState};
+use snowkite_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
+use snowkite_core::rules::worktrees::{BRANCH_PREFIX, work_slug};
+use snowkite_core::state::accounts::agents::agent_name;
+use snowkite_core::state::desk::NewSessionDraft;
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::state::list::machines::on_computer;
+use snowkite_core::words::t;
 
 use super::choice::{self, Choice};
-use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
+use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
 
 use super::{FIELD, choose_machine, choose_who, dictated, insert, keep, pick_conversation, start, tune};
 use crate::icons::fibre::fibre;
-use crate::icons::marks::atrium;
+use crate::icons::marks::snowkite;
 use crate::kit::shown::{kbd, skeleton_rows};
 use crate::kit::{Button, Tone, digits, icon_button, ring, switch};
 use crate::screens::composer::r#box::{self as message_box, drop_overlay};
@@ -30,7 +30,7 @@ use crate::screens::rail::saved_tags;
 use crate::screens::shared::marks::{snippet, tag_chips};
 use crate::screens::window::stack;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const RESUME_SHOWN: usize = 6;
 /// The branches are to be cleaned from this many merged ones on.
@@ -44,7 +44,7 @@ const MONO: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM).lh(sizes::
 
 /// A new session, in the place of the sessions or in a slot beside them. `replacing`: the name of the session whose
 /// place it will take, when there is no room for one more.
-pub fn launcher(app: &Atrium, replacing: Option<&str>, cx: &mut Cx<Atrium>) -> El {
+pub fn launcher(app: &Snowkite, replacing: Option<&str>, cx: &mut Cx<Snowkite>) -> El {
     if !app.new_session.drawn.replace(true)
         && let Some(waker) = &app.waker
     {
@@ -82,14 +82,14 @@ pub fn launcher(app: &Atrium, replacing: Option<&str>, cx: &mut Cx<Atrium>) -> E
     card = card.on_key_preview(escape).linear_gradient(std::f32::consts::PI, theme.work_fill()).border(sizes::BORDER, c.border).child(body);
     // in tabs, its tab has the cross
     if app.state.desk.ui().launcher_open && !stack::in_a_tab(app) {
-        let close = icon_button("launcher-close", words.close, icons::close()).on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.close_launcher()));
+        let close = icon_button("launcher-close", words.close, icons::close()).on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.close_launcher()));
         card = card.child(row().key("launcher-corner").pin(None, Some(if frame.compact { 9.0 } else { 12.0 }), Some(12.0), None).child(close.build(theme)));
     }
     card.child(drop_overlay(app, LAUNCHER_DRAFT, cx).key("launcher-drop"))
 }
 
 /// Escape is for the window, but in the middle of a composition: a field would keep it for itself.
-fn escape(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn escape(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let composing = [&app.new_session.edit, &app.new_session.find].iter().any(|edit| edit.preedit().is_some());
     // with a list open over the field, Escape closes the list
     let listed = message_box::suggesting(app, LAUNCHER_DRAFT).is_some();
@@ -114,7 +114,7 @@ fn intro(replacing: Option<&str>, frame: Frame, theme: &Theme) -> El {
     let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
     let shade = Shadow { y: 8.0, blur: 24.0, spread: -8.0, color: c.shade_3, inset: false, ..edge };
     let mark =
-        el().size(side, side).center().radius(radius).fill(c.tint_1).box_shadow(shade).box_shadow(edge).child(atrium(mark).color(c.text)).child(fibre(&light, 1.0, radius, 4.0));
+        el().size(side, side).center().radius(radius).fill(c.tint_1).box_shadow(shade).box_shadow(edge).child(snowkite(mark).color(c.text)).child(fibre(&light, 1.0, radius, 4.0));
     let size = if frame.compact || frame.low { sizes::TEXT_XL } else { 28.0 };
     let title = text(words.title).font(TextStyle::new(size, sizes::SEMIBOLD).lh(size * 1.2).tracking(size * -0.025)).color(c.text).wrap();
     let title = el().role("heading").label(words.title).child(title.a11y_hidden());
@@ -132,7 +132,7 @@ fn intro(replacing: Option<&str>, frame: Frame, theme: &Theme) -> El {
     intro.child(title).children(replacing.map(|name| text((words.replaces)(name)).font(sizes::BODY).color(c.text_muted).wrap()))
 }
 
-fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> El {
+fn field_box(app: &Snowkite, now: &Choice, frame: Frame, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.launcher;
@@ -151,8 +151,8 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
         .spellcheck(true)
         .no_focus_ring()
         .w_full()
-        .on_edit(|app: &mut Atrium| &mut app.new_session.edit)
-        .on_input_change(|app: &mut Atrium, tx: &mut Tx| {
+        .on_edit(|app: &mut Snowkite| &mut app.new_session.edit)
+        .on_input_change(|app: &mut Snowkite, tx: &mut Tx| {
             message_box::typed(app, LAUNCHER_DRAFT);
             keep(app, tx);
         })
@@ -166,7 +166,7 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
         (most, f32::INFINITY),
         cx,
     ));
-    let field = field.on_key_preview(|app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+    let field = field.on_key_preview(|app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
         let sends = message_box::sends(app, LAUNCHER_DRAFT, event);
         if sends {
             start(app, tx);
@@ -174,7 +174,7 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
         sends
     });
     // under the words too, a press is for the field
-    let field = field.cursor(Cursor::Text).on_press(|_: &mut Atrium, tx: &mut Tx| tx.focus(FIELD, false)).focusable(false).role("presentation");
+    let field = field.cursor(Cursor::Text).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.focus(FIELD, false)).focusable(false).role("presentation");
 
     let mut options = row().key("launcher-options").w_full().items_center().gap(4.0).pt(12.0).px(10.0).pb(10.0);
     if now.team.is_none() {
@@ -190,7 +190,7 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
     let bare = frame.compact;
     let people = PersonPickerProps { agents: agents.to_vec(), teams: teams(app, now), chosen: choice::who(now), bare, ..PersonPickerProps::default() };
     if others && now.machine.is_none() && !(people.agents.is_empty() && people.teams.is_empty()) {
-        let fresh = move |app: &Atrium| {
+        let fresh = move |app: &Snowkite| {
             let now = Choice::of(app);
             PersonPickerProps { agents: app.state.teams.agents().to_vec(), teams: teams(app, &now), chosen: choice::who(&now), bare, ..PersonPickerProps::default() }
         };
@@ -219,7 +219,7 @@ fn field_box(app: &Atrium, now: &Choice, frame: Frame, cx: &mut Cx<Atrium>) -> E
         .child(options)
 }
 
-fn teams(app: &Atrium, now: &Choice) -> Vec<atrium_core::protocol::Team> {
+fn teams(app: &Snowkite, now: &Choice) -> Vec<snowkite_core::protocol::Team> {
     if now.machine.is_none() && crate::screens::shared::marks::can_now(&app.state.store, "launchTeam", None) { app.state.teams.pipelines().teams.clone() } else { vec![] }
 }
 
@@ -229,9 +229,9 @@ fn add_menu(theme: &Theme) -> El {
     menu_under("launcher-add", icon_button("launcher-add-trigger", words.add, icons::plus()).build(theme), |_| {
         let words = &t().composer.attachments;
         MenuItems::new(words.add)
-            .item(Item::new(words.attach).key("launcher-add-files").icon(icons::paperclip()).on_select(|_: &mut Atrium, tx| message_box::choose_files(LAUNCHER_DRAFT, tx)))
-            .item(Item::new(words.commands).key("launcher-add-command").icon(icons::slash_command()).shortcut("/").on_select(|app: &mut Atrium, tx| insert(app, '/', tx)))
-            .item(Item::new(words.mention).key("launcher-add-mention").icon(icons::at()).shortcut("@").on_select(|app: &mut Atrium, tx| insert(app, '@', tx)))
+            .item(Item::new(words.attach).key("launcher-add-files").icon(icons::paperclip()).on_select(|_: &mut Snowkite, tx| message_box::choose_files(LAUNCHER_DRAFT, tx)))
+            .item(Item::new(words.commands).key("launcher-add-command").icon(icons::slash_command()).shortcut("/").on_select(|app: &mut Snowkite, tx| insert(app, '/', tx)))
+            .item(Item::new(words.mention).key("launcher-add-mention").icon(icons::at()).shortcut("@").on_select(|app: &mut Snowkite, tx| insert(app, '@', tx)))
     })
 }
 
@@ -251,7 +251,7 @@ fn send(now: &Choice, theme: &Theme) -> El {
 }
 
 /// The computers to choose from, once one is linked.
-fn machine_menu(app: &Atrium, now: &Choice) -> Option<El> {
+fn machine_menu(app: &Snowkite, now: &Choice) -> Option<El> {
     app.state.store.machines().next()?;
     let words = &t().composer.launcher;
     let name = now.on().map_or(words.this_computer, |machine| machine.listed.name.as_str());
@@ -260,10 +260,10 @@ fn machine_menu(app: &Atrium, now: &Choice) -> Option<El> {
         trigger = trigger.help(now.why_away());
     }
     let trigger = trigger.build(&app.look.theme).label(format!("{}: {name}", words.computer)).max_w(176.0);
-    let items = |app: &Atrium| {
+    let items = |app: &Snowkite| {
         let words = &t().composer.launcher;
         let now = Choice::of(app).machine.map(str::to_owned);
-        let here = Item::new(words.this_computer).key("launcher-machine-here").radio(now.is_none()).on_select(|app: &mut Atrium, tx| choose_machine(app, "", tx));
+        let here = Item::new(words.this_computer).key("launcher-machine-here").radio(now.is_none()).on_select(|app: &mut Snowkite, tx| choose_machine(app, "", tx));
         app.state.store.machines().fold(MenuItems::new(words.computer).item(here), |menu, machine| {
             let (id, on) = (machine.listed.id.clone(), now.as_ref() == Some(&machine.listed.id));
             let state = &machine.listed.state;
@@ -272,14 +272,14 @@ fn machine_menu(app: &Atrium, now: &Choice) -> Option<El> {
                 _ => machine.listed.name.clone(),
             };
             let item = Item::new(name).key(format!("launcher-machine-{id}")).radio(on).disabled(*state != MachineState::Online && !on);
-            menu.item(item.on_select(move |app: &mut Atrium, tx| choose_machine(app, &id, tx)))
+            menu.item(item.on_select(move |app: &mut Snowkite, tx| choose_machine(app, &id, tx)))
         })
     };
     // its whole name: the folder beside it is cut first
     Some(menu_under("launcher-machine", trigger, items).shrink_by(0.0))
 }
 
-fn quick_keys(app: &Atrium) -> String {
+fn quick_keys(app: &Snowkite) -> String {
     let mac = cfg!(target_os = "macos");
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
     let names = KeyNames { r#mod: modifier(mac).into(), alt: option(mac).into(), shift: "⇧".into(), mac };
@@ -288,11 +288,11 @@ fn quick_keys(app: &Atrium) -> String {
 }
 
 /// The folder, none to show for a machine not heard from.
-fn folder(app: &Atrium, now: &Choice, bare: bool) -> Option<El> {
+fn folder(app: &Snowkite, now: &Choice, bare: bool) -> Option<El> {
     if now.machine.is_some() && now.cwd.is_empty() {
         return None;
     }
-    let props = move |app: &Atrium| {
+    let props = move |app: &Snowkite| {
         let now = Choice::of(app);
         let words = &t().composer.launcher;
         let mut theirs = on_computer(app.state.sessions(), now.machine);
@@ -322,7 +322,7 @@ fn folder(app: &Atrium, now: &Choice, bare: bool) -> Option<El> {
 }
 
 /// Where it works, in a line under the box.
-fn under(app: &Atrium, now: &Choice, frame: Frame) -> Option<El> {
+fn under(app: &Snowkite, now: &Choice, frame: Frame) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.launcher;
@@ -359,14 +359,14 @@ fn under(app: &Atrium, now: &Choice, frame: Frame) -> Option<El> {
 }
 
 /// The section of the list it will be filed in: a press files it nowhere.
-fn section(app: &Atrium, theme: &Theme) -> Option<El> {
+fn section(app: &Snowkite, theme: &Theme) -> Option<El> {
     let id = app.state.desk.ui().new_session_section.as_ref()?;
     let section = app.state.store.preferences()?.list_sections.as_ref()?.sections.iter().find(|section| &section.id == id)?;
     let words = &t().composer.launcher;
     let close = icons::sized(icons::close(), sizes::ICON_XS).color(theme.colors.text_secondary);
     let chip = Button::new("launcher-section", section.name.clone()).icon(icons::inbox()).after(close).small().help(words.leave_section);
     // a request for no section, taken like any other
-    let chip = chip.on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default())))).build(theme);
+    let chip = chip.on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default())))).build(theme);
     Some(chip.max_w(224.0).label(format!("{}, {}", (words.in_section)(&section.name), words.leave_section)))
 }
 
@@ -392,7 +392,7 @@ fn isolate(now: &Choice, repo: &FolderRepo, frame: Frame, theme: &Theme) -> El {
     let words = &t().branches.launcher;
     let folder = folder_name(&repo.root);
     let small = |words: String| text(words).font(sizes::SMALL).color(c.text_muted);
-    let toggle = switch("launcher-isolate", words.title, now.isolated).on_change(|app: &mut Atrium, on, _| tune(app, crate::screens::menus::Tuned::Isolated(on))).build(theme);
+    let toggle = switch("launcher-isolate", words.title, now.isolated).on_change(|app: &mut Snowkite, on, _| tune(app, crate::screens::menus::Tuned::Isolated(on))).build(theme);
     let title = text(words.title).font(sizes::LABEL).color(c.text_secondary).a11y_hidden();
     let pill = col().key("launcher-isolation").role("region").label(words.title).px(8.0).py(5.0).gap(4.0).radius(sizes::RADIUS_MD).border(sizes::BORDER, c.tint_3);
     let pill = if now.isolated || frame.compact { pill.w_full() } else { pill.w_fit() };
@@ -423,7 +423,7 @@ fn isolate(now: &Choice, repo: &FolderRepo, frame: Frame, theme: &Theme) -> El {
             now.repo.map_or(&[][..], |repo| &repo.branches).iter().fold(MenuItems::new(t().branches.launcher.base), |menu, branch| {
                 let (picked, place) = (branch.clone(), place.clone());
                 let item = Item::new(branch.clone()).key(format!("launcher-base-{branch}")).radio(branch == base);
-                menu.item(item.on_select(move |app: &mut Atrium, _| app.new_session.chosen.base = Some((place.clone(), picked.clone()))))
+                menu.item(item.on_select(move |app: &mut Snowkite, _| app.new_session.chosen.base = Some((place.clone(), picked.clone()))))
             })
         }));
     }
@@ -444,13 +444,13 @@ fn tidy(now: &Choice, repo: &FolderRepo, theme: &Theme) -> El {
     let action = link("launcher-tidy", words.tidy_action, theme);
     let action = headless::Button::new(action)
         .label(words.tidy_action)
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_branches(Some(&cwd), machine.as_deref())));
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_branches(Some(&cwd), machine.as_deref())));
     let line = row().key("launcher-to-tidy").w_full().px(8.0).gap(8.0).items_center().child(icons::sized(icons::clean(), sizes::ICON_XS).color(c.text_muted));
     line.child(text((words.tidy)(repo.merged as f64, folder_name(&repo.root))).font(sizes::SMALL).color(c.text_muted).wrap().shrink()).child(action.build())
 }
 
 /// The conversations of the folder, to go on with one.
-fn resume(app: &Atrium, now: &Choice, frame: Frame, cx: &Cx<Atrium>) -> El {
+fn resume(app: &Snowkite, now: &Choice, frame: Frame, cx: &Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.launcher;
@@ -468,7 +468,7 @@ fn resume(app: &Atrium, now: &Choice, frame: Frame, cx: &Cx<Atrium>) -> El {
         el().key("launcher-resume-status").role("status").label(words).w_full().px(4.0).py(12.0).child(line)
     };
     if !now.lists_conversations() {
-        let none = atrium_core::protocol::Preferences::default();
+        let none = snowkite_core::protocol::Preferences::default();
         let name = agent_name(&now.provider, now.preferences().unwrap_or(&none));
         let section = section.label(words.resume).child(head.child(title)).child(said((words.resume_on_agent)(&name)));
         // as tall as the list it takes the place of: the launcher, centred, does not jump under the settings
@@ -494,11 +494,12 @@ fn resume(app: &Atrium, now: &Choice, frame: Frame, cx: &Cx<Atrium>) -> El {
     let others = (words.see_others)((found.len() - shown) as f64);
     let body = row().h(sizes::HEIGHT).mt(4.0).px(4.0).items_center().radius(sizes::RADIUS_MD).hover_fill(c.tint_1).cursor(Cursor::Pointer).hover_group();
     let body = body.child(text(others.clone()).font(sizes::SMALL).color(c.text_muted).group_color(c.text).a11y_hidden());
-    let more = headless::Button::new(ring(body, theme).key("launcher-resume-more")).label(others).on_press(|app: &mut Atrium, _: &mut Tx| app.new_session.chosen.all_shown = true);
+    let more =
+        headless::Button::new(ring(body, theme).key("launcher-resume-more")).label(others).on_press(|app: &mut Snowkite, _: &mut Tx| app.new_session.chosen.all_shown = true);
     section.child(row().w_full().child(more.build()))
 }
 
-fn find(app: &Atrium, frame: Frame) -> El {
+fn find(app: &Snowkite, frame: Frame) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.launcher;
@@ -509,8 +510,8 @@ fn find(app: &Atrium, frame: Frame) -> El {
         .key("launcher-find")
         .label(words.search_conversations)
         .placeholder(words.search_messages, if closed { Color::TRANSPARENT } else { c.text_muted })
-        .on_edit(|app: &mut Atrium| &mut app.new_session.find)
-        .on_change(|app: &mut Atrium, _: &mut Tx| app.new_session.followed = false);
+        .on_edit(|app: &mut Snowkite| &mut app.new_session.find)
+        .on_change(|app: &mut Snowkite, _: &mut Tx| app.new_session.followed = false);
     let input = input.build().role("searchbox").color(c.text).no_focus_ring().spellcheck(false).grow(1.0).min_w(0.0);
     let ground = row()
         .key("launcher-find-box")
@@ -521,11 +522,11 @@ fn find(app: &Atrium, frame: Frame) -> El {
         .items_center()
         .radius(sizes::RADIUS_MD)
         .focus_within_ring(1.0, -1.0, c.tint_3)
-        .on_focus_within_change(|app: &mut Atrium, on, _: &mut Tx| app.new_session.finding = on);
+        .on_focus_within_change(|app: &mut Snowkite, on, _: &mut Tx| app.new_session.finding = on);
     let ground = if used {
         ground.w(288.0).fill(c.tint_1)
     } else if closed {
-        ground.w(sizes::HEIGHT).clip_x().cursor(Cursor::Text).on_press(|_: &mut Atrium, tx: &mut Tx| tx.focus("launcher-find", false)).focusable(false).hover_fill(c.tint_1)
+        ground.w(sizes::HEIGHT).clip_x().cursor(Cursor::Text).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.focus("launcher-find", false)).focusable(false).hover_fill(c.tint_1)
     } else {
         ground.w(208.0).hover_fill(c.tint_1)
     };
@@ -538,7 +539,7 @@ pub(super) fn heading(conversation: &Conversation) -> &str {
     name.and_then(|name| conversation.title.strip_prefix(name)).and_then(|rest| rest.strip_prefix(" · ")).unwrap_or(&conversation.title)
 }
 
-fn conversation_row(app: &Atrium, conversation: &Conversation, frame: Frame) -> El {
+fn conversation_row(app: &Snowkite, conversation: &Conversation, frame: Frame) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.launcher;
@@ -570,5 +571,5 @@ fn conversation_row(app: &Atrium, conversation: &Conversation, frame: Frame) -> 
     body = if on { body.fill(c.tint_2).box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_3, inset: true }) } else { body.hover_fill(c.tint_1) };
     let press = id.clone();
     let button = headless::Button::new(ring(body, theme).key(format!("launcher-resume-{id}"))).label(said.join(", ")).pressed(on);
-    el().role("listitem").w_full().child(button.on_press(move |app: &mut Atrium, tx: &mut Tx| pick_conversation(app, &press, tx)).build())
+    el().role("listitem").w_full().child(button.on_press(move |app: &mut Snowkite, tx: &mut Tx| pick_conversation(app, &press, tx)).build())
 }

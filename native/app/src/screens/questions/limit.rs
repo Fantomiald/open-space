@@ -4,23 +4,23 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use atrium_core::help::format::{Locale, TimeWords};
-use atrium_core::protocol::{AccountInfo, ClientMessage, LimitDirection, LimitQuestion, Message, Preferences, Session};
-use atrium_core::rules::providers::account_relay;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::list::labels::{Words, locale};
-use atrium_core::state::list::queue::{LimitQuestionLine, claude_can_resume, limit_question_lines, relay_off};
-use atrium_core::state::teams::agents::agent_name;
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
+use snowkite_core::help::format::{Locale, TimeWords};
+use snowkite_core::protocol::{AccountInfo, ClientMessage, LimitDirection, LimitQuestion, Message, Preferences, Session};
+use snowkite_core::rules::providers::account_relay;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::list::labels::{Words, locale};
+use snowkite_core::state::list::queue::{LimitQuestionLine, claude_can_resume, limit_question_lines, relay_off};
+use snowkite_core::state::teams::agents::agent_name;
+use snowkite_core::words::t;
 
 use super::now;
 use crate::kit::{Button, Tone, ring};
 use crate::screens::accounts::claude::relays;
 use crate::screens::notices::card;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Past this many sessions their list scrolls.
 const MANY: usize = 5;
@@ -37,7 +37,7 @@ pub(super) struct Limits {
 
 /// What the server says of the usage limits. The shared state reads these messages and keeps none of them: whoever hears
 /// them first gives them here.
-pub fn hear_limits(app: &mut Atrium, message: &Message) {
+pub fn hear_limits(app: &mut Snowkite, message: &Message) {
     match message {
         Message::Hello { limit_questions, .. } => app.questions.limits.questions = limit_questions.clone().unwrap_or_default(),
         Message::LimitQuestions { questions, .. } => app.questions.limits.questions.clone_from(questions),
@@ -45,16 +45,16 @@ pub fn hear_limits(app: &mut Atrium, message: &Message) {
     }
 }
 
-fn lines(app: &Atrium) -> Vec<LimitQuestionLine<'_>> {
+fn lines(app: &Snowkite) -> Vec<LimitQuestionLine<'_>> {
     limit_question_lines(&app.questions.limits.questions, app.state.sessions())
 }
 
 /// The question to show, for [`limit_card`].
-pub fn first_limit(app: &Atrium) -> Option<String> {
+pub fn first_limit(app: &Snowkite) -> Option<String> {
     lines(app).first().map(|line| line.question.id.clone())
 }
 
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     if app.questions.limits.questions.is_empty() {
         return false;
     }
@@ -65,7 +65,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// The Claude accounts that could go on: signed in, not switched off, and paid by key or with room left.
-fn accounts<'a>(app: &'a Atrium, question: &LimitQuestion, preferences: Option<&Preferences>, now: f64) -> Vec<&'a AccountInfo> {
+fn accounts<'a>(app: &'a Snowkite, question: &LimitQuestion, preferences: Option<&Preferences>, now: f64) -> Vec<&'a AccountInfo> {
     if question.agent.is_some() {
         return vec![];
     }
@@ -106,12 +106,12 @@ fn weekday(time: LocalTime) -> &'static str {
     }
 }
 
-fn left_out<'a>(app: &'a Atrium, question: &str) -> Option<&'a BTreeSet<String>> {
+fn left_out<'a>(app: &'a Snowkite, question: &str) -> Option<&'a BTreeSet<String>> {
     let (of, waiting) = &app.questions.limits.waiting;
     (of == question).then_some(waiting)
 }
 
-fn toggle(app: &mut Atrium, question: &str, session: &str) {
+fn toggle(app: &mut Snowkite, question: &str, session: &str) {
     let (of, waiting) = &mut app.questions.limits.waiting;
     if of != question {
         (*of, *waiting) = (question.to_owned(), BTreeSet::new());
@@ -121,7 +121,7 @@ fn toggle(app: &mut Atrium, question: &str, session: &str) {
     }
 }
 
-fn answer(app: &mut Atrium, id: &str, choice: &str, tx: &mut Tx) {
+fn answer(app: &mut Snowkite, id: &str, choice: &str, tx: &mut Tx) {
     // who goes on is read now: a session may have left since the button was drawn
     let sessions = lines(app).into_iter().find(|line| line.question.id == id).and_then(|line| {
         let away = line.question.direction == LimitDirection::Away && line.sessions.len() > 1 && choice != "wait";
@@ -138,7 +138,7 @@ fn answer(app: &mut Atrium, id: &str, choice: &str, tx: &mut Tx) {
 
 fn button(id: &str, choice: &str, name: impl Into<String>) -> Button {
     let (question, answered) = (id.to_owned(), choice.to_owned());
-    Button::new(format!("limit-{choice}"), name).on_press(move |app: &mut Atrium, tx: &mut Tx| answer(app, &question, &answered, tx))
+    Button::new(format!("limit-{choice}"), name).on_press(move |app: &mut Snowkite, tx: &mut Tx| answer(app, &question, &answered, tx))
 }
 
 fn logo(agent: &str) -> El {
@@ -146,14 +146,14 @@ fn logo(agent: &str) -> El {
 }
 
 /// What to do at a limit, as a notice. Nothing when nobody could take over.
-pub fn limit_card(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn limit_card(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let Some(line) = lines(app).into_iter().find(|line| line.question.id == id) else { return el() };
     let machine = line.sessions[0].machine.as_deref();
     let preferences = app.state.store.home(machine).preferences.as_deref().or(app.state.store.preferences());
     if line.question.direction == LimitDirection::Back { back(app, &line, preferences, cx) } else { away(app, &line, preferences, cx) }
 }
 
-fn away(app: &Atrium, line: &LimitQuestionLine, preferences: Option<&Preferences>, cx: &mut Cx<Atrium>) -> El {
+fn away(app: &Snowkite, line: &LimitQuestionLine, preferences: Option<&Preferences>, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let said = &t().session.status;
     let LimitQuestionLine { question, sessions } = line;
@@ -207,10 +207,10 @@ fn stopped(question: &str, session: &Session, goes: bool, theme: &Theme) -> El {
     let line = row().w_full().h(sizes::HEIGHT).px(sizes::SPACE_2).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).hover_fill(c.tint_1).cursor(rune::Cursor::Pointer);
     let line = line.child(tick).child(text(name.to_owned()).font(sizes::SMALL).color(if goes { c.text } else { c.text_muted }).truncate().shrink().a11y_hidden());
     let line = ring(line, theme).key(format!("limit-session-{}", session.id)).role("checkbox").label(name).checked(goes).focusable(true);
-    line.on_press(move |app: &mut Atrium, _: &mut Tx| toggle(app, &of, &id))
+    line.on_press(move |app: &mut Snowkite, _: &mut Tx| toggle(app, &of, &id))
 }
 
-fn back(app: &Atrium, line: &LimitQuestionLine, preferences: Option<&Preferences>, cx: &mut Cx<Atrium>) -> El {
+fn back(app: &Snowkite, line: &LimitQuestionLine, preferences: Option<&Preferences>, cx: &mut Cx<Snowkite>) -> El {
     let said = &t().session.status;
     let LimitQuestionLine { question, sessions } = line;
     let id = question.id.as_str();
@@ -229,7 +229,7 @@ fn back(app: &Atrium, line: &LimitQuestionLine, preferences: Option<&Preferences
     notice(app, icons::refresh(), (said.limit_back_title)(&name), (said.limit_back_text)(&running, sessions.len() as f64, alone), None, buttons, cx)
 }
 
-fn notice(app: &Atrium, icon: El, title: String, said: String, list: Option<El>, buttons: Vec<Button>, cx: &mut Cx<Atrium>) -> El {
+fn notice(app: &Snowkite, icon: El, title: String, said: String, list: Option<El>, buttons: Vec<Button>, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let head = row().w_full().min_h(sizes::HEIGHT_SMALL).gap(sizes::SPACE_2).items_center().child(icons::sized(icon, sizes::ICON_SM).color(c.permission));
@@ -247,8 +247,8 @@ fn notice(app: &Atrium, icon: El, title: String, said: String, list: Option<El>,
 
 #[cfg(test)]
 mod tests {
-    use atrium_core::words;
     use rune::time::LocalTime;
+    use snowkite_core::words;
 
     use super::until;
 
@@ -261,6 +261,6 @@ mod tests {
         assert_eq!(at(9), "19:00");
         assert_eq!(at(22), "tomorrow at 08:00");
         assert_eq!(at(48), "Saturday at 10:00");
-        assert_eq!(at(24 * 10), atrium_core::help::format::TimeWords::at(&super::Words, &atrium_core::help::format::TimeWords::on_date(&super::Words, 3, "01"), "10:00"));
+        assert_eq!(at(24 * 10), snowkite_core::help::format::TimeWords::at(&super::Words, &snowkite_core::help::format::TimeWords::on_date(&super::Words, 3, "01"), "10:00"));
     }
 }

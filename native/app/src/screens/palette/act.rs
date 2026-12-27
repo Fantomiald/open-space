@@ -1,19 +1,19 @@
 //! What choosing a result does.
 
-use atrium_core::protocol::ClientMessage;
-use atrium_core::rules::folders::default_folder;
-use atrium_core::rules::js;
-use atrium_core::state::desk::{AddonsPage, NewSessionDraft, PanelView, SettingsSection, View};
-use atrium_core::state::list::search::Found;
-use atrium_core::state::list::settings_index::SettingsSection as Listed;
-use atrium_core::state::list::worktrees::shown_folder;
-use atrium_core::state::thread::commands::{native_view, own_command, typed_name};
-use atrium_core::state::workspace::mods::{mod_opening, opening_key};
 use rune::Tx;
+use snowkite_core::protocol::ClientMessage;
+use snowkite_core::rules::folders::default_folder;
+use snowkite_core::rules::js;
+use snowkite_core::state::desk::{AddonsPage, NewSessionDraft, PanelView, SettingsSection, View};
+use snowkite_core::state::list::search::Found;
+use snowkite_core::state::list::settings_index::SettingsSection as Listed;
+use snowkite_core::state::list::worktrees::shown_folder;
+use snowkite_core::state::thread::commands::{native_view, own_command, typed_name};
+use snowkite_core::state::workspace::mods::{mod_opening, opening_key};
 
 use super::find::{MOD_ACTION, RAIL_ACTION, SNIPPET_ACTION, hidden_pages, selected, target, with};
 use super::{close, write};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::composer::r#box::{fill, run_own_command};
 use crate::screens::rail::toggle_rail_page;
 
@@ -28,7 +28,7 @@ enum Pick {
 }
 
 /// Chooses the result at `at` in the list. `keyed`: with Enter, which starts a pipeline only with Command.
-pub fn pick(app: &mut Atrium, at: usize, keyed: bool, tx: &mut Tx) {
+pub fn pick(app: &mut Snowkite, at: usize, keyed: bool, tx: &mut Tx) {
     let found = with(app, |found| {
         let result = found.groups.iter().flat_map(|group| &group.results).nth(at)?;
         Some(match &result.found {
@@ -84,8 +84,8 @@ pub fn pick(app: &mut Atrium, at: usize, keyed: bool, tx: &mut Tx) {
     }
 }
 
-/// Sends a command where the palette says, or does it when it is one of Atrium's own.
-pub fn run_command(app: &mut Atrium, text: &str, tx: &mut Tx) {
+/// Sends a command where the palette says, or does it when it is one of Snowkite's own.
+pub fn run_command(app: &mut Snowkite, text: &str, tx: &mut Tx) {
     let session = target(app).map(|session| (session.id.clone(), session.provider.clone()));
     let provider = session.as_ref().and_then(|(_, provider)| provider.as_deref());
     // never sent to a session, nor to a new one
@@ -117,7 +117,7 @@ pub fn run_command(app: &mut Atrium, text: &str, tx: &mut Tx) {
 
 /// Puts a saved prompt in the box of the open session, else in a new session's: the user reads it again and sends it
 /// (`src/command/writeSnippet.ts`).
-pub fn write_snippet(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub fn write_snippet(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let kept = app.state.store.preferences().and_then(|preferences| preferences.snippets.as_deref()).unwrap_or_default();
     let Some(text) = kept.iter().find(|snippet| snippet.id == id).map(|snippet| snippet.text.clone()).filter(|text| !text.is_empty()) else { return };
     match selected(app).map(|session| session.id.clone()) {
@@ -129,7 +129,7 @@ pub fn write_snippet(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
-pub fn run_action(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub fn run_action(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     close(app, tx);
     if let Some(id) = id.strip_prefix(MOD_ACTION) {
         let how = mod_opening(app.state.desk.kept(&opening_key(id)).and_then(|kept| kept.as_str()));

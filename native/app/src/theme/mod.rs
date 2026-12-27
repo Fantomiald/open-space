@@ -13,16 +13,16 @@ mod tests;
 
 use std::sync::{Arc, OnceLock};
 
-use atrium_core::state::workspace::terminal::Palette;
-use atrium_core::state::{Change, store};
 use rune::tok::{Family, TextStyle};
 use rune::{App, AppHandle, Color, ColorScheme, Cx, Shadow, Tx};
 use serde_json::Value;
+use snowkite_core::state::workspace::terminal::Palette;
+use snowkite_core::state::{Change, store};
 
 pub use colors::Colors;
 use style::{Rgb, Style, built_in};
 
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 const CLASSIC: &str = "classic";
 
@@ -197,7 +197,7 @@ pub struct Look {
     /// steps from the natural size
     zoom: i32,
     /// the app once it exists: its menus, title bars and system panels go light or dark with the style
-    chrome: Arc<OnceLock<AppHandle<Atrium>>>,
+    chrome: Arc<OnceLock<AppHandle<Snowkite>>>,
 }
 
 impl Look {
@@ -239,7 +239,7 @@ impl Look {
 }
 
 impl Place for Look {
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         if *change != Change::Store(store::Change::Preferences) {
             return;
         }
@@ -251,9 +251,9 @@ impl Place for Look {
 }
 
 /// Makes the app of a state: its windows' menus and title bars follow the style of its `look`.
-pub fn dressed(atrium: Atrium, make: impl FnOnce(Atrium) -> App<Atrium>) -> App<Atrium> {
-    let chrome = atrium.look.chrome.clone();
-    let app = make(atrium);
+pub fn dressed(snowkite: Snowkite, make: impl FnOnce(Snowkite) -> App<Snowkite>) -> App<Snowkite> {
+    let chrome = snowkite.look.chrome.clone();
+    let app = make(snowkite);
     let handle = app.handle();
     // the style the state was made with
     handle.set_color_scheme(ColorScheme::Dark);
@@ -263,7 +263,7 @@ pub fn dressed(atrium: Atrium, make: impl FnOnce(Atrium) -> App<Atrium>) -> App<
 }
 
 /// What every window does before it draws: its size, its motion, and what the controls share.
-pub fn dress(app: &Atrium, cx: &mut Cx<Atrium>) {
+pub fn dress(app: &Snowkite, cx: &mut Cx<Snowkite>) {
     crate::kit::dress(&app.look.theme, cx);
     cx.zoom(app.look.zoom() * cx.system_text_scale());
     // off, the system still decides

@@ -25,7 +25,7 @@ export interface Config {
   roots: string[];
   /** set by OFFICE_ROOTS: the page cannot change them */
   rootsLocked: boolean;
-  /** Open Space's own folders where sessions may run too, never offered among the user's (the mods, server/src/mods/) */
+  /** Snowkite's own folders where sessions may run too, never offered among the user's (the mods, server/src/mods/) */
   ownRoots?: string[];
   dataDir: string;
   /** read each time: index.ts changes it with the settings unless OFFICE_MAX_LIVE locks it */

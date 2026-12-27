@@ -2,19 +2,19 @@
 
 use std::collections::BTreeMap;
 
-use atrium_core::help::format::{self, ClockFormat, Locale, TimeZone};
-use atrium_core::protocol::{TimeFormat, Tokens};
-use atrium_core::rules::usage::{model_name, total_tokens};
-use atrium_core::state::accounts::usage::{Metric, OTHERS, SERIES_SLOTS, Spending, measure};
-use atrium_core::state::list::labels::{Words, locale};
-use atrium_core::words::t;
 use rune::{Color, Cx, El, Shadow, TextStyle, col, el, row, text};
+use snowkite_core::help::format::{self, ClockFormat, Locale, TimeZone};
+use snowkite_core::protocol::{TimeFormat, Tokens};
+use snowkite_core::rules::usage::{model_name, total_tokens};
+use snowkite_core::state::accounts::usage::{Metric, OTHERS, SERIES_SLOTS, Spending, measure};
+use snowkite_core::state::list::labels::{Words, locale};
+use snowkite_core::words::t;
 
 use crate::kit::chart::{Bar, BarChart};
 use crate::kit::digits;
 use crate::kit::frames::line;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The widest window where everything goes one under the other.
 const NARROW: f32 = 960.0;
@@ -22,7 +22,7 @@ const NARROW: f32 = 960.0;
 const PHONE: f32 = 640.0;
 
 pub struct Look<'a> {
-    pub app: &'a Atrium,
+    pub app: &'a Snowkite,
     pub theme: &'a Theme,
     pub locale: Locale,
     pub clock: ClockFormat,
@@ -34,7 +34,7 @@ pub struct Look<'a> {
 }
 
 impl<'a> Look<'a> {
-    pub fn of(app: &'a Atrium, cx: &Cx<Atrium>) -> Self {
+    pub fn of(app: &'a Snowkite, cx: &Cx<Snowkite>) -> Self {
         let clock = match app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()) {
             Some(TimeFormat::H12) => ClockFormat::H12,
             Some(TimeFormat::H24) => ClockFormat::H24,
@@ -194,7 +194,7 @@ impl<'a> Look<'a> {
     }
 
     /// A chart of what was spent, by model. A column says it in its card, and when it is read out.
-    pub fn spent(&self, chart: Chart, columns: Vec<(String, String, &BTreeMap<String, Spending>)>, series: &[String], metric: Metric, cx: &Cx<Atrium>) -> El {
+    pub fn spent(&self, chart: Chart, columns: Vec<(String, String, &BTreeMap<String, Spending>)>, series: &[String], metric: Metric, cx: &Cx<Snowkite>) -> El {
         let colors = self.colors(series);
         let slots = slots(series);
         let columns = columns.into_iter().map(|(title, label, spent)| {
@@ -213,7 +213,7 @@ impl<'a> Look<'a> {
         self.columns(chart, columns.collect(), &colors, axis, cx)
     }
 
-    pub fn columns(&self, chart: Chart, columns: Vec<Column>, colors: &[Color], axis: impl Fn(f64) -> String, cx: &Cx<Atrium>) -> El {
+    pub fn columns(&self, chart: Chart, columns: Vec<Column>, colors: &[Color], axis: impl Fn(f64) -> String, cx: &Cx<Snowkite>) -> El {
         let Chart { key, name, label_width } = chart;
         let bars = columns.iter().map(|column| Bar::new(column.label.clone(), column.values.clone())).collect();
         let pointed = self.app.usage.chosen.column.filter(|(at, _)| *at == key).map(|(_, column)| column);
@@ -221,7 +221,7 @@ impl<'a> Look<'a> {
             let lines: Vec<String> = columns[at].lines.iter().map(|(_, name, value)| format!("{name} {value}")).collect();
             format!("{}: {}", columns[at].title, lines.join(", "))
         };
-        let pointing = move |app: &mut Atrium, column: Option<usize>| app.usage.chosen.column = column.map(|column| (key, column));
+        let pointing = move |app: &mut Snowkite, column: Option<usize>| app.usage.chosen.column = column.map(|column| (key, column));
         let chart = BarChart::new(key, name, bars, colors, pointed).label_width(label_width).format(axis);
         chart.describe(|at| self.told(&columns[at])).said(said).on_hover(pointing).build(self.theme, cx)
     }

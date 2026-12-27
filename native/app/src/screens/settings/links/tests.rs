@@ -6,21 +6,21 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::words::{self, t};
 
 use super::clock;
 use super::entries::parse_block;
 use super::tiles::{last_there, sessions};
 use crate::screens::settings::main::Settings;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 /// The settings as the window shows them; what other programs and bots go through on its own, wherever its groups are.
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let ui = app.state.desk.ui();
     if ui.settings_open && ui.settings_section == SettingsSection::Connections {
         let groups = ["bots", "access", "forges"].map(|which| super::section(app, which, cx));
@@ -29,12 +29,12 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     col().w_full().h_full().children(app.state.desk.ui().settings_open.then(|| Settings::view(app, cx)))
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -44,12 +44,12 @@ impl Desk {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, inbox) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Links", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Links", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = crate::theme::sizes::FONTS;
         spec.families = crate::theme::sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, inbox, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, inbox, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         let mut desk = Self { rt, up, sent };
         desk.hears(&hello);
@@ -458,7 +458,7 @@ fn a_computer_is_linked_by_its_address_and_the_digits_of_both_sides() {
     let mut desk = Desk::at(SettingsSection::Devices);
     let words = &t().settings.machines;
     desk.click("ghost-computer-link");
-    assert!(desk.reads(words.steps.open) && desk.reads("~/atrium/current/atrium-server machine link"));
+    assert!(desk.reads(words.steps.open) && desk.reads("~/snowkite/current/snowkite-server machine link"));
     // the keyboard is in the field
     desk.key(Key::Enter);
     assert!(desk.said().is_empty());
@@ -531,7 +531,7 @@ fn a_machine_is_tried_again_renamed_and_removed() {
     let words = &t().settings.machines;
     let tile = format!("machine-{ONE}");
     desk.hears(&machines(&[machine(ONE, "offline")], Value::Null));
-    assert!(desk.reads("Atrium 1.2.3") && !desk.there("ghost-computer"));
+    assert!(desk.reads("Snowkite 1.2.3") && !desk.there("ghost-computer"));
     desk.click(&format!("{tile}-retry"));
     asked(&mut desk, &tile, "device-rename");
     desk.types(" 2");
@@ -557,10 +557,10 @@ fn a_machine_cut_then_back_keeps_its_sessions_and_says_since_when() {
     let theirs = session(&format!("{ONE}_s1"), Some(ONE), json!({}));
     desk.hears(&machines(&[machine(ONE, "online")], Value::Null));
     desk.hears(&spoke(ONE, std::slice::from_ref(&theirs)));
-    assert!(desk.reads(words.states.online) && desk.reads("Atrium 1.2.3 · 1 session"));
+    assert!(desk.reads(words.states.online) && desk.reads("Snowkite 1.2.3 · 1 session"));
     desk.hears(&machines(&[machine(ONE, "offline")], Value::Null));
     let since = (words.offline_since)("");
-    assert!(desk.reads(since.trim_end()) && desk.reads("Atrium 1.2.3 · 1 session"));
+    assert!(desk.reads(since.trim_end()) && desk.reads("Snowkite 1.2.3 · 1 session"));
     desk.hears(&spoke(ONE, &[theirs]));
     assert!(desk.reads(words.states.online) && !desk.reads(since.trim_end()));
 }
@@ -568,7 +568,7 @@ fn a_machine_cut_then_back_keeps_its_sessions_and_says_since_when() {
 /// A screen shows the first five sessions of its own computer, as the list has them.
 #[test]
 fn a_screen_shows_where_the_first_sessions_of_its_computer_are() {
-    use atrium_core::state::list::status::Status;
+    use snowkite_core::state::list::status::Status;
     let mut desk = Desk::at(SettingsSection::Devices);
     let mut own: Vec<Value> = (0..5).map(|at| session(&format!("s{at}"), None, json!({ "createdAt": at }))).collect();
     own.push(session("asks", None, json!({ "state": "work", "permissions": [{ "id": "p", "tool": "Bash", "input": {} }] })));
@@ -609,9 +609,9 @@ fn the_tiles_hold_in_the_window_with_none_and_with_six() {
 /// The language itself is one for all the tests: here it is given.
 #[test]
 fn dates_and_times_are_written_as_the_language_does() {
-    use atrium_core::help::format::Locale::{En, Fr};
-    use atrium_core::protocol::TimeFormat;
     use rune::time::LocalTime;
+    use snowkite_core::help::format::Locale::{En, Fr};
+    use snowkite_core::protocol::TimeFormat;
 
     let at = |ms: f64| LocalTime::at_offset(ms as i64, 0);
     let (afternoon, hour) = (1_797_343_500_000.0, 3_600_000.0);
@@ -750,7 +750,7 @@ fn a_token_is_never_drawn_read_nor_written() {
     assert!(hidden(&desk), "typed");
     desk.key(Key::Enter);
     assert!(hidden(&desk), "sent");
-    let sent = atrium_core::protocol::MessengerInput { token: Some(atrium_core::protocol::Secret(TOKEN.to_owned())), ..Default::default() };
+    let sent = snowkite_core::protocol::MessengerInput { token: Some(snowkite_core::protocol::Secret(TOKEN.to_owned())), ..Default::default() };
     assert!(!format!("{sent:?}").contains(TOKEN), "nor in what a log would have of it");
     // left without a word: nothing of it is there again
     desk.key(Key::Escape);
@@ -965,7 +965,7 @@ fn a_forge_says_where_it_stands_once_it_is_on() {
 }
 
 #[test]
-fn other_programs_reach_atrium_in_one_of_three_ways() {
+fn other_programs_reach_snowkite_in_one_of_three_ways() {
     let mut desk = Desk::at(SettingsSection::Connections);
     let words = &t().automata.access;
     let url = "http://127.0.0.1:1/mcp/external/made-up";
@@ -978,7 +978,7 @@ fn other_programs_reach_atrium_in_one_of_three_ways() {
     desk.hears(&triggers(&[], json!(url)));
     assert!(desk.reads(words.secret));
     let command = format!("claude mcp add --transport http open-space {url}");
-    for (way, value) in [("command", command), ("config", atrium_core::state::teams::triggers::external_mcp_config(url)), ("url", url.to_owned())] {
+    for (way, value) in [("command", command), ("config", snowkite_core::state::teams::triggers::external_mcp_config(url)), ("url", url.to_owned())] {
         desk.click(&format!("access-way-{way}"));
         assert!(desk.reads(&value), "{way}");
         desk.click(&format!("access-{way}-copy"));

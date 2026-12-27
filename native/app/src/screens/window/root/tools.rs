@@ -1,14 +1,14 @@
 //! The header's tools, at the foot of the rail (`src/command/Header.tsx`): the search, the usage, the account,
 //! the phone that cannot reach this computer, the settings.
 
-use atrium_core::protocol::{AppUpdate, WorkerSignIn};
-use atrium_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::store::scope::is_device;
-use atrium_core::words::{language, t};
 use rune::time::LocalTime;
 use rune::{Color, Cursor, Cx, El, Shadow, Tx, col, el, row};
 use rune_kit::headless;
+use snowkite_core::protocol::{AppUpdate, WorkerSignIn};
+use snowkite_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::store::scope::is_device;
+use snowkite_core::words::{language, t};
 
 use super::presence::now_of;
 use crate::desktop::update as updater;
@@ -17,7 +17,7 @@ use crate::kit::ring;
 use crate::screens::accounts::claude;
 use crate::screens::shared::marks::{agent_choices, is_limited, quota_meter};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// How often the usage is worked out again, in milliseconds.
 const EVERY: f64 = 60_000.0;
@@ -34,7 +34,7 @@ struct Tool {
 }
 
 impl Tool {
-    fn build(self, app: &Atrium, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+    fn build(self, app: &Snowkite, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
         let theme = &app.look.theme;
         let c = &theme.colors;
         let pressed = self.pressed == Some(true);
@@ -60,7 +60,7 @@ impl Tool {
 }
 
 /// The keys of a shortcut as the user set it, for a tooltip.
-fn keys(app: &Atrium, action: ShortcutAction) -> String {
+fn keys(app: &Snowkite, action: ShortcutAction) -> String {
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
     let mac = cfg!(target_os = "macos");
     let name = |here: &str, there: &str| if mac { here } else { there }.to_owned();
@@ -69,7 +69,7 @@ fn keys(app: &Atrium, action: ShortcutAction) -> String {
 }
 
 /// Whether new sessions have more than one account or agent to start on: their switcher then carries the usage.
-fn several_accounts(app: &Atrium) -> bool {
+fn several_accounts(app: &Snowkite) -> bool {
     let store = &app.state.store;
     let ready = |cli: &String| store.home(None).worker_status.get(cli) == Some(&WorkerSignIn::Ready);
     let agents = if is_limited(store) { 0 } else { agent_choices(store, None, None).iter().filter(|cli| ready(cli)).count() };
@@ -78,7 +78,7 @@ fn several_accounts(app: &Atrium) -> bool {
 }
 
 /// The usage, and what is open over the window when it is pointed at.
-fn usage(app: &Atrium, cx: &Cx<Atrium>, layer: &mut Vec<El>) -> Option<El> {
+fn usage(app: &Snowkite, cx: &Cx<Snowkite>, layer: &mut Vec<El>) -> Option<El> {
     if several_accounts(app) {
         return None;
     }
@@ -88,11 +88,13 @@ fn usage(app: &Atrium, cx: &Cx<Atrium>, layer: &mut Vec<El>) -> Option<El> {
         let at = if at < 1e12 { at * 1000.0 } else { at };
         reset_label(&LocalTime::at(at as i64), &LocalTime::at(now as i64))
     };
-    quota_meter("quota", store.home(None).quota.as_ref(), store, now_of(app), app.root.quota, &app.look.theme, cx, layer, reset, |app: &mut Atrium, open, _| app.root.quota = open)
+    quota_meter("quota", store.home(None).quota.as_ref(), store, now_of(app), app.root.quota, &app.look.theme, cx, layer, reset, |app: &mut Snowkite, open, _| {
+        app.root.quota = open
+    })
 }
 
 /// The details of the usage, over the window.
-pub(super) fn usage_open(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
+pub(super) fn usage_open(app: &Snowkite, cx: &Cx<Snowkite>) -> Option<El> {
     if !app.root.quota || app.part.is_some() {
         return None;
     }
@@ -102,7 +104,7 @@ pub(super) fn usage_open(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
 }
 
 /// True when the usage shown is a minute old: a window empties by itself.
-pub(super) fn follow_usage(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+pub(super) fn follow_usage(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     if app.state.store.home(None).quota.is_none() {
         return false;
     }
@@ -114,7 +116,7 @@ pub(super) fn follow_usage(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
     late
 }
 
-pub(super) fn tools(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn tools(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let c = &app.look.theme.colors;
     let words = &t().common.header;
     let ui = app.state.desk.ui();
@@ -152,7 +154,7 @@ pub(super) fn tools(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// Only while the phone's access is on and does not work: nothing while it starts, nor on a linked phone.
-fn phone(app: &Atrium) -> Option<String> {
+fn phone(app: &Snowkite) -> Option<String> {
     let store = &app.state.store;
     let on = store.preferences().and_then(|preferences| preferences.phone_access).unwrap_or(false);
     let reason = app.root.phone.as_deref().filter(|reason| on && *reason != "starting" && !is_device(store.scope()))?;

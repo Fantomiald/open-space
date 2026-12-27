@@ -13,15 +13,15 @@ use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use atrium_core::help::preferences::{Preferences, Problem};
 use rusty_leveldb::{DB, LdbIterator, Options};
 use serde_json::Value;
+use snowkite_core::help::preferences::{Preferences, Problem};
 
 use crate::Place;
 
 /// The installed app's folder has its package's name, not the one under its icon.
 const OLD: &str = "open-space";
-const NEW: &str = "Atrium";
+const NEW: &str = "Snowkite";
 const FILES: [&str; 2] = ["window.json", "out-windows.json"];
 const DATABASE: &str = "Local Storage/leveldb";
 /// Held by the start that is carrying, in this app's folder.
@@ -37,14 +37,14 @@ pub struct OldData;
 
 impl Place for OldData {}
 
-/// This app's own folder, where `preferences.json`, `window.json` and `out-windows.json` are. `ATRIUM_DATA` names
+/// This app's own folder, where `preferences.json`, `window.json` and `out-windows.json` are. `SNOWKITE_DATA` names
 /// another one, to try the app on made up data.
 pub fn folder() -> Option<PathBuf> {
     let var = |name: &str| std::env::var_os(name);
-    given(&var, "ATRIUM_DATA").or_else(|| Some(system(&var)?.join(NEW)))
+    given(&var, "SNOWKITE_DATA").or_else(|| Some(system(&var)?.join(NEW)))
 }
 
-/// Where this run remembers what is open: the app's folder once installed, `ATRIUM_DATA` when it names one; none
+/// Where this run remembers what is open: the app's folder once installed, `SNOWKITE_DATA` when it names one; none
 /// for a build run from its sources without it, which touches nothing of this computer's.
 pub fn own_folder() -> Option<PathBuf> {
     let var = |name: &str| std::env::var_os(name);
@@ -52,17 +52,17 @@ pub fn own_folder() -> Option<PathBuf> {
 }
 
 fn own(exe: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    given(var, "ATRIUM_DATA").or_else(|| installed(exe).then(|| system(var)).flatten().map(|system| system.join(NEW)))
+    given(var, "SNOWKITE_DATA").or_else(|| installed(exe).then(|| system(var)).flatten().map(|system| system.join(NEW)))
 }
 
 fn installed(exe: &Path) -> bool {
     if cfg!(target_os = "macos") {
         exe.ancestors().nth(3).is_some_and(|app| app.extension().is_some_and(|end| end == "app"))
     } else if cfg!(windows) {
-        exe.with_file_name("Uninstall Atrium.exe").exists()
+        exe.with_file_name("Uninstall Snowkite.exe").exists()
     } else {
         // a deb or an AppImage has no uninstaller beside it: the server it was packaged with (desktop/server.rs)
-        exe.with_file_name("resources").join("atrium-server").is_file()
+        exe.with_file_name("resources").join("snowkite-server").is_file()
     }
 }
 
@@ -100,9 +100,9 @@ pub fn forget_sign_in(old: &Path, partition: &str) -> Result<(), String> {
 }
 
 /// Where to read and where to write. A build run from its sources touches neither folder of this computer: it takes
-/// both from `ATRIUM_OLD_DATA` and `ATRIUM_DATA`, or does nothing.
+/// both from `SNOWKITE_OLD_DATA` and `SNOWKITE_DATA`, or does nothing.
 fn places(exe: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Option<(PathBuf, PathBuf)> {
-    let old = given(var, "ATRIUM_OLD_DATA").or_else(|| installed(exe).then(|| system(var)).flatten().map(|system| system.join(OLD)))?;
+    let old = given(var, "SNOWKITE_OLD_DATA").or_else(|| installed(exe).then(|| system(var)).flatten().map(|system| system.join(OLD)))?;
     Some((old, own(exe, var)?))
 }
 

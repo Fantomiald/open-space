@@ -10,15 +10,15 @@ mod view;
 
 use std::cell::Cell;
 
-use atrium_core::rules::js;
-use atrium_core::rules::shortcuts::ShortcutAction;
-use atrium_core::state::list::search::{Filter, Found, is_command_query};
-use atrium_core::state::store::Connection;
-use atrium_core::state::thread::commands::typed_name;
-use atrium_core::state::{Change, desk, store};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
+use snowkite_core::rules::js;
+use snowkite_core::rules::shortcuts::ShortcutAction;
+use snowkite_core::state::list::search::{Filter, Found, is_command_query};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::thread::commands::typed_name;
+use snowkite_core::state::{Change, desk, store};
 
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 pub use act::write_snippet;
 pub use keys::{GROUPS, group_name, shortcuts};
@@ -49,19 +49,19 @@ pub struct Palette {
     problem: Option<(ShortcutAction, String)>,
 }
 
-fn close(app: &mut Atrium, tx: &mut Tx) {
+fn close(app: &mut Snowkite, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_palette(None));
 }
 
 /// Other words in the field, which has the keyboard.
-fn write(app: &mut Atrium, words: &str, tx: &mut Tx) {
+fn write(app: &mut Snowkite, words: &str, tx: &mut Tx) {
     app.palette.query.replace_text(words);
     typed(app, tx);
     tx.focus(view::FIELD, false);
 }
 
 /// What is searched changed: from its first result, and in the threads once the typing pauses.
-fn typed(app: &mut Atrium, tx: &mut Tx) {
+fn typed(app: &mut Snowkite, tx: &mut Tx) {
     from_the_top(app, tx);
     let palette = &mut app.palette;
     let wanted = find::thread_query(&palette.query.text);
@@ -74,18 +74,18 @@ fn typed(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn from_the_top(app: &mut Atrium, tx: &mut Tx) {
+fn from_the_top(app: &mut Snowkite, tx: &mut Tx) {
     app.palette.active = 0;
     tx.scroll_to_instant(view::LIST, 0.0, 0.0);
 }
 
-fn choose_filter(app: &mut Atrium, filter: Filter, tx: &mut Tx) {
+fn choose_filter(app: &mut Snowkite, filter: Filter, tx: &mut Tx) {
     app.palette.filter = filter;
     from_the_top(app, tx);
 }
 
 /// The keys of the field, before it reads them.
-fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     // an input method writes: its keys are its own
     if app.palette.query.preedit().is_some() {
         return false;
@@ -135,7 +135,7 @@ fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// The palette was opened with these words, or closed.
-fn turned(app: &mut Atrium, tx: &mut Tx) {
+fn turned(app: &mut Snowkite, tx: &mut Tx) {
     let asked = app.state.desk.ui().palette.clone();
     if asked.is_some() == app.palette.open {
         return;
@@ -152,13 +152,13 @@ fn turned(app: &mut Atrium, tx: &mut Tx) {
 }
 
 impl Place for Palette {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         app.palette.width.set(f64::from(cx.window_width()));
         let here = app.palette.open && cx.window_key().is_none_or(|key| key == MAIN);
         here.then(|| view::palette(app, cx))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Dialogs) => {
                 // the settings closed, or show another section
@@ -174,7 +174,7 @@ impl Place for Palette {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let due = app.palette.ask_at.is_some_and(|at| tx.clock() >= at);
         if due {
             app.palette.ask_at = None;

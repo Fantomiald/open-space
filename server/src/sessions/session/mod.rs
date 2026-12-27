@@ -256,7 +256,7 @@ pub struct LastAsk {
     pub quiet: bool,
 }
 
-/// Open Space compacts the conversation on its own: how the session was before, to go back to it.
+/// Snowkite compacts the conversation on its own: how the session was before, to go back to it.
 #[derive(Debug, Clone, Copy)]
 pub struct AutoCompaction {
     pub resting: bool,
@@ -375,7 +375,7 @@ pub struct Inner {
     pub auto_compaction: Option<AutoCompaction>,
     /// its worktree is being made or moved: messages wait in the queue
     pub preparing: bool,
-    /// the main checkout's folder when its own is in a worktree made outside Open Space
+    /// the main checkout's folder when its own is in a worktree made outside Snowkite
     pub checkout: Option<String>,
     /// what the agent said its running turn used, for the usage ledger
     pub agent_tokens: f64,

@@ -7,23 +7,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use atrium_core::net::link::{Link, News, Outbox};
-use atrium_core::protocol;
 use futures::channel::mpsc::unbounded;
 use rune::{Color, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::Value;
+use snowkite_core::net::link::{Link, News, Outbox};
+use snowkite_core::protocol;
 
-use crate::{Atrium, app};
+use crate::{Snowkite, app};
 
 /// The whole window on news the test gives, with `outbox` as its way out.
 pub struct Window {
-    pub rt: Runtime<Atrium>,
+    pub rt: Runtime<Snowkite>,
 }
 
 impl Window {
     pub fn new(outbox: Outbox) -> Self {
         let (_, news) = unbounded();
-        let mut rt = app(Atrium::new(outbox, news, None, None)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+        let mut rt = app(Snowkite::new(outbox, news, None, None)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);
         Self { rt }
     }
@@ -74,7 +74,7 @@ impl Window {
 
 /// An outbox with no server behind it.
 pub fn nowhere() -> (Outbox, futures::channel::mpsc::UnboundedReceiver<News>) {
-    atrium_core::net::link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"))
+    snowkite_core::net::link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"))
 }
 
 /// A stand-in server that takes uploads: under what name and how many bytes each had. It answers once told to.
@@ -110,7 +110,7 @@ pub fn takes_uploads(status: &'static str) -> (Link, Receiver<(String, usize)>, 
 }
 
 /// The colour each text that reads `words` is drawn in, and how opaque it is with all that is around it.
-pub fn inks(rt: &Runtime<Atrium>, words: &str) -> Vec<(Color, f32)> {
+pub fn inks(rt: &Runtime<Snowkite>, words: &str) -> Vec<(Color, f32)> {
     let found: Vec<_> = rt.elements().into_iter().filter(|one| !one.exiting && one.text.as_deref() == Some(words)).filter_map(|one| Some((one.text_color?, one.opacity))).collect();
     assert!(!found.is_empty(), "nothing reads {words:?}");
     found

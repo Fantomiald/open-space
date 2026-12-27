@@ -63,7 +63,7 @@ async fn run(cli: &Path, args: &[&str]) -> Result<String, String> {
 pub(super) async fn run_within(cli: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
     let mut command = Command::new(cli);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    // the Mac app's binary only acts as the CLI when it sees a terminal (TERM): launched from the Dock, Atrium has none
+    // the Mac app's binary only acts as the CLI when it sees a terminal (TERM): launched from the Dock, Snowkite has none
     if std::env::var_os("TERM").is_none_or(|term| term.is_empty()) {
         command.env("TERM", "dumb");
     }

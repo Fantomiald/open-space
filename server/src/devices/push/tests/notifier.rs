@@ -44,7 +44,7 @@ async fn forwards_notifications_to_the_app() {
     .await;
 }
 
-/// gives a notice of Atrium to the page in front, else to the desktop, never to neither
+/// gives a notice of Snowkite to the page in front, else to the desktop, never to neither
 #[test]
 fn gives_a_notice_to_the_page_in_front_else_to_the_desktop() {
     let told = RefCell::new(Vec::new());

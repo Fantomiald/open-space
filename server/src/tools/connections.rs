@@ -1,4 +1,4 @@
-//! The tools Atrium is signed in to (server/connections.ts), for every agent: it signs in once (sign_in.rs), keeps the
+//! The tools Snowkite is signed in to (server/connections.ts), for every agent: it signs in once (sign_in.rs), keeps the
 //! tokens, renews them, and hands the sessions an address of its own that reaches the tool (relay.rs). No agent ever
 //! gets a token. A tool can have several connections (two companies' Jira).
 //! The tokens are on a key shelf (the vault, else a file); what is not secret is in OFFICE_DIR/connections.json. The page
@@ -119,7 +119,7 @@ pub struct ConnectionsDeps {
     pub file: PathBuf,
     /// the tokens, by connection id
     pub keys: Rc<dyn KeyShelf>,
-    /// where the browser comes back: Atrium's own address
+    /// where the browser comes back: Snowkite's own address
     pub redirect: String,
     pub open_browser: Box<dyn Fn(&str)>,
     pub changed: Box<dyn Fn()>,

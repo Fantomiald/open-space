@@ -13,7 +13,7 @@ words!(RunSource { Cron = "cron", Webhook = "webhook", Manual = "manual", Agent 
 words!(RunOutcome { Started = "started", Queued = "queued", Seat = "seat", Script = "script", Cancelled = "cancelled", Skipped = "skipped", Failed = "failed", Missed = "missed" });
 words!(RunEnd { Succeeded = "succeeded", Errored = "errored", Limited = "limited", Capped = "capped", Unfinished = "unfinished" });
 
-/// A command Atrium runs itself, without the model.
+/// A command Snowkite runs itself, without the model.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Script {

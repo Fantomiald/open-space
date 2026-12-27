@@ -6,7 +6,7 @@ use super::autosave::Status;
 use super::{Button, digits};
 use crate::icons;
 use crate::theme::{Theme, sizes};
-use atrium_core::words::t;
+use snowkite_core::words::t;
 
 /// A few words set apart, in the colour of what they say (`theme.colors.reply`, `error`...) or in grey.
 pub fn badge(words: &str, tone: Option<Color>, theme: &Theme) -> El {
@@ -45,7 +45,7 @@ fn gauge(key: &str, part: f32, ink: Color, theme: &Theme) -> El {
 pub fn meter(key: &str, name: &str, used: f32, theme: &Theme) -> El {
     let c = &theme.colors;
     let used = if used.is_finite() { used.clamp(0.0, 1.0) } else { 0.0 };
-    let ink = match atrium_core::help::format::usage_level(f64::from(used)) {
+    let ink = match snowkite_core::help::format::usage_level(f64::from(used)) {
         "high" => c.error,
         "rising" => c.permission,
         _ => c.working,

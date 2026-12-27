@@ -20,7 +20,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       # the native window has a job of its own
-      ATRIUM_NATIVE: skip
+      SNOWKITE_NATIVE: skip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,7 +52,7 @@ jobs:
         if: runner.os == 'Windows'
         run: node --test "contract/**/*.test.ts"
         env:
-          ATRIUM_SERVER_CMD: ${{ github.workspace }}\server\target\debug\atrium-server.exe
+          SNOWKITE_SERVER_CMD: ${{ github.workspace }}\server\target\debug\snowkite-server.exe
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
 
@@ -86,9 +86,9 @@ jobs:
           key: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock', 'server/Cargo.lock') }}
           restore-keys: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: npm run app
-      # Windows: the installer just made goes silently over the last published Atrium, with made up data. One command
+      # Windows: the installer just made goes silently over the last published Snowkite, with made up data. One command
       # a step, so that a red run names what failed (native/package/ci/windows.ts)
-      - name: Windows, the published Atrium installed and run with made up data
+      - name: Windows, the published Snowkite installed and run with made up data
         if: runner.os == 'Windows'
         run: node native/package/ci/windows.ts old
         # longer than all it waits for, so that a failure is told and pictured by the step itself

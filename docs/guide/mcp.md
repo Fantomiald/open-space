@@ -2,7 +2,7 @@
 
 [Français](mcp.fr.md) · [Guide index](README.md)
 
-Atrium serves an MCP server named `open-space` (Streamable HTTP). Through it an agent can manage triggers, start sessions, add someone to the crew, make mods and dashboards, and change a few display settings. It never reaches keys, secrets, the allowed folders, security settings or folder trust, and never writes a [script](#scripts).
+Snowkite serves an MCP server named `open-space` (Streamable HTTP). Through it an agent can manage triggers, start sessions, add someone to the crew, make mods and dashboards, and change a few display settings. It never reaches keys, secrets, the allowed folders, security settings or folder trust, and never writes a [script](#scripts).
 
 ## Who uses it
 
@@ -56,9 +56,9 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `get_settings` | All | Reads the settings listed below, and the [places](#places) of the live sessions. |
 | `update_settings` | All | Changes some of those settings. Any other key refuses the whole request. |
 | `list_sessions` | All | Lists the sessions: state and what kind of answer they wait for, and in whole ones what exactly they wait for and what they said last. A session does not see the hidden ones that ask nothing. Optional: `ids`, `name`, `cwd`, `state`. See [Short answers](#short-answers). |
-| `send_message` | All | Sends a message to a session. It waits for the end of a turn under way. From outside or a bot, as if typed in Atrium. From a session, it says who writes and that it is not you; refused to a session in a freer permission mode, unless it started it. A run or a pipeline's agent only writes to the sessions it started. |
-| `stop_session` | External, bot | Interrupts what a session is doing, like Interrupt in Atrium. The session stays open and keeps its place. |
-| `rest_session` | All | Puts a session to rest, like Rest in Atrium: its process and browser stop, which frees its place. A turn under way is cut short, without asking. Its next message wakes it up. A session may only rest the ones it started itself with `create_session`; any other is refused. |
+| `send_message` | All | Sends a message to a session. It waits for the end of a turn under way. From outside or a bot, as if typed in Snowkite. From a session, it says who writes and that it is not you; refused to a session in a freer permission mode, unless it started it. A run or a pipeline's agent only writes to the sessions it started. |
+| `stop_session` | External, bot | Interrupts what a session is doing, like Interrupt in Snowkite. The session stays open and keeps its place. |
+| `rest_session` | All | Puts a session to rest, like Rest in Snowkite: its process and browser stop, which frees its place. A turn under way is cut short, without asking. Its next message wakes it up. A session may only rest the ones it started itself with `create_session`; any other is refused. |
 | `set_remote` | External, bot | Turns Remote Control on or off for a session. |
 | `tag_session` | Session, external | Puts a tag on the calling session, or takes it off with `remove: true`. `sessionId` tags another one: from a session, only one it started with `create_session`; from outside, any. `dismissSuggested: true` drops the suggested tag. |
 | `list_tag_rules` | Session, external | Lists the rules of Settings > Tags and sections (the PR status group and the others, in order), the repositories already seen with their sessions and working copies, your tags and sections. |
@@ -84,20 +84,20 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `list_machines` | Session, external | Lists the other computers you linked, with their state and sessions. |
 | `start_on_machine` | Session, external | Starts a session on a linked computer: `machine`, `cwd` (a folder there) and `prompt` are required. Never in a freer permission mode than the calling session's. |
 | `install_mod` | All but a bot | Installs a mod of the catalogue (`entry`), or lists the catalogue when `entry` is left out. |
-| `use_mac_apps` | Session | Asks you to turn on the Mac's apps for the session. Your yes only counts when given in Atrium, at the Mac: not from a phone, Telegram or the Claude app. The session is then relaunched with those tools and goes on by itself. Each app is still asked for. Not offered to a run, a pipeline or a session on another agent. |
+| `use_mac_apps` | Session | Asks you to turn on the Mac's apps for the session. Your yes only counts when given in Snowkite, at the Mac: not from a phone, Telegram or the Claude app. The session is then relaunched with those tools and goes on by itself. Each app is still asked for. Not offered to a run, a pipeline or a session on another agent. |
 | `connect_tool` | Session | Asks you to connect a tool of the Tools page (Notion, Linear, Sentry...). Once you say yes, its sign-in opens in your browser; the session never sees a key. It is then relaunched with the tool. Figma and GitHub are connected from the Tools page. |
 | `pin_session` | All | Pins a session (`sessionId`, else the caller's own) or a pipeline run (`runId`) at the top of the list, or unpins it (`pinned`). |
 | `manage_section` | All | Renames (`rename`), moves (`move`: `up` or `down`) or deletes (`delete: true`) a section of the list, found by name. Its sessions go back to "To sort". |
 | `pipeline_run` | All but a pipeline's own agents | Acts on a pipeline run: `action` is `stop`, `halt`, `continue` or `reopen`; `name` renames it. |
 | `configure_mod` | All | Changes a mod's `name`, `icon`, `refresh` (seconds) or `refreshTrigger`. Its variables are never touched from here. |
-| `answer_permission` | External | Answers what a session waits for: a permission with `allow`, `deny` or `always` (when offered), or a question with its answers. A request for keys can only be answered in Atrium. |
+| `answer_permission` | External | Answers what a session waits for: a permission with `allow`, `deny` or `always` (when offered), or a question with its answers. A request for keys can only be answered in Snowkite. |
 | `send_file` | Session, bot | Sends a file to your Telegram chat by its absolute path, with an optional caption. The bot is optional when you have only one. |
 | `rename_session` | All | Renames a session (`sessionId`, else the caller's own) or a pipeline run (`runId`). |
 | `set_pending` | Session | Sets what the calling session leaves pending, one short line per item (8 at most), replacing the previous list: a PR to open, a key to provide. An empty list clears it. The lines show in the Status panel, under « Left pending ». |
-| `show_result` | Session | Shows a result card in the thread: `items`, up to 8 screenshots, videos or HTML pages in a row, opened large on a click (two pictures of the same shape can be overlaid), and `checks`, commands already run: Atrium shows how each really ended, its tests counted and its output. Without a screen, `checks` alone. One card a turn; the same `title` replaces it with a v2. Refused when there is nothing to see. |
+| `show_result` | Session | Shows a result card in the thread: `items`, up to 8 screenshots, videos or HTML pages in a row, opened large on a click (two pictures of the same shape can be overlaid), and `checks`, commands already run: Snowkite shows how each really ended, its tests counted and its output. Without a screen, `checks` alone. One card a turn; the same `title` replaces it with a v2. Refused when there is nothing to see. |
 | `finish_run` | Session | For a trigger's run only: says the task is done. The session closes at the end of the turn, and its conversation stays in Resume. Optional `quiet: true`: nothing for the user, the bots are not told this run finished (its files and an error still are). Anywhere else it returns an error. |
-| `with_approval` | Session | Runs `run_trigger`, `launch_pipeline` or `create_trigger` for a trigger or a pipeline that has rights you gave it (permission rules, your Chrome, keys, another agent) or a freer permission mode than the session's. Atrium asks for your yes each time, with its name and the arguments, whatever the mode. In an automaton's run, no answer within the delay of the settings counts as a no. |
-| `switch_browser` | Session | Switches the session to "My Chrome" (your real Chrome, the default) or to the shared browser, only when you asked for it. Claude Code always asks for your yes, whatever the mode: in Atrium, on Telegram, or in the Claude app with Remote Control. Once approved, the session is relaunched with that browser at the end of its turn and goes on by itself. |
+| `with_approval` | Session | Runs `run_trigger`, `launch_pipeline` or `create_trigger` for a trigger or a pipeline that has rights you gave it (permission rules, your Chrome, keys, another agent) or a freer permission mode than the session's. Snowkite asks for your yes each time, with its name and the arguments, whatever the mode. In an automaton's run, no answer within the delay of the settings counts as a no. |
+| `switch_browser` | Session | Switches the session to "My Chrome" (your real Chrome, the default) or to the shared browser, only when you asked for it. Claude Code always asks for your yes, whatever the mode: in Snowkite, on Telegram, or in the Claude app with Remote Control. Once approved, the session is relaunched with that browser at the end of its turn and goes on by itself. |
 
 No tool switches a session off: do that from the interface. See [Sessions](sessions.md).
 
@@ -150,7 +150,7 @@ Why: OpenCode sends the schema of every tool with each request. The first reques
 
 ## Scripts
 
-A [script](automations.md#scripts) is a command Atrium runs itself, with your user's rights and no permission prompt. No tool writes one: not a session's, not a bot's, not the external program's. Only you do, in Atrium.
+A [script](automations.md#scripts) is a command Snowkite runs itself, with your user's rights and no permission prompt. No tool writes one: not a session's, not a bot's, not the external program's. Only you do, in Snowkite.
 
 `list_triggers` and `list_pipelines`, asked for [whole](#short-answers), show the scripts there are. A tool may give one back exactly as shown, never another. A trigger's `script` left out is kept. A script step left out of a pipeline's `members` is removed, as long as no step waits for it.
 

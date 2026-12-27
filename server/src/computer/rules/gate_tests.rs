@@ -40,7 +40,7 @@ fn all_actions() -> Vec<ComputerAction> {
 }
 
 fn context() -> GateContext {
-    GateContext { now: NOW, plan_mode: false, shows_atrium: false, card_waiting: false, allowed_once: None }
+    GateContext { now: NOW, plan_mode: false, shows_snowkite: false, card_waiting: false, allowed_once: None }
 }
 fn allowed(once: &ComputerApp) -> GateContext {
     GateContext { allowed_once: Some(once.clone()), ..context() }
@@ -104,7 +104,7 @@ fn says_what_the_finder_can_do() {
 
 // --- apps that ask at each action, agreed or not
 
-/// passwords, system, terminal, code, automation, atrium: a card at each action, for this action only
+/// passwords, system, terminal, code, automation, snowkite: a card at each action, for this action only
 #[test]
 fn asks_at_each_action_for_what_holds_too_much() {
     let groups: [(ComputerReason, &str); 6] = [
@@ -119,7 +119,7 @@ fn asks_at_each_action_for_what_holds_too_much() {
         ),
         (ComputerReason::Code, "com.microsoft.VSCode com.microsoft.VSCodeInsiders com.todesktop.230313mzl4w4u92 dev.zed.Zed com.apple.dt.Xcode com.jetbrains.WebStorm"),
         (ComputerReason::Automation, "com.apple.ScriptEditor2 com.apple.Automator com.apple.shortcuts com.raycast.macos com.runningwithcrayons.Alfred"),
-        (ComputerReason::Atrium, "io.github.fantomiald.open-space com.github.Electron"),
+        (ComputerReason::Snowkite, "io.github.fantomiald.open-space com.github.Electron"),
     ];
     for (reason, ids) in groups {
         for id in ids.split_whitespace() {
@@ -141,13 +141,13 @@ fn lets_the_one_action_allowed_through() {
     assert_eq!(typed(&settings, &ComputerAction::Type), ask(&settings, true, ComputerReason::System));
 }
 
-/// takes a window that shows Atrium for Atrium, but to open another app
+/// takes a window that shows Snowkite for Snowkite, but to open another app
 #[test]
-fn takes_a_window_that_shows_atrium_for_atrium() {
-    let shows = GateContext { shows_atrium: true, ..context() };
+fn takes_a_window_that_shows_snowkite_for_snowkite() {
+    let shows = GateContext { shows_snowkite: true, ..context() };
     let in_chrome = |action: &ComputerAction, context: &GateContext| judged(Some(&chrome()), action, Some(&reading()), &[edit(), chrome()], context);
     assert_eq!(in_chrome(&ComputerAction::Click, &context()), Verdict::Allow);
-    assert_eq!(in_chrome(&ComputerAction::Click, &shows), ask(&chrome(), true, ComputerReason::Atrium));
+    assert_eq!(in_chrome(&ComputerAction::Click, &shows), ask(&chrome(), true, ComputerReason::Snowkite));
     assert_eq!(in_chrome(&ComputerAction::Open { app: edit() }, &shows), Verdict::Allow);
 }
 

@@ -124,7 +124,7 @@ pub fn browser_mcp_config(endpoint: &str, user_servers: &Json, shared_endpoint: 
 }
 
 /// The --agents of a session: its testers, sub-agents whose Playwright server drives a browser of their own
-/// (`<endpoint>/lane/<n>`), so that several test flows at once, each shown in Atrium. One agent per lane: Claude Code runs
+/// (`<endpoint>/lane/<n>`), so that several test flows at once, each shown in Snowkite. One agent per lane: Claude Code runs
 /// a single server for every run of a same agent, which would have them share a tab. The server has a name of its own, and
 /// the session's Playwright tools are kept from it, like the user's own Chrome when the session has it (`chrome`).
 pub fn tester_agents(endpoint: &str, user_servers: &Json, words: &PromptTester, shared_endpoint: Option<&str>, chrome: bool, filter: Option<&str>, npx: Option<&Npx>) -> String {

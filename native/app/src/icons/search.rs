@@ -3,9 +3,9 @@
 
 use std::sync::LazyLock;
 
-use atrium_core::rules::js;
-use atrium_core::rules::worktrees::ascii_words;
 use rune::Key;
+use snowkite_core::rules::js;
+use snowkite_core::rules::worktrees::ascii_words;
 
 use super::tools::{known_logo, names};
 

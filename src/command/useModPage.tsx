@@ -20,7 +20,7 @@ const RUN_CAP_MS = 30 * 60_000;
 /** a run still at it: the page loads again once it leaves these */
 const RUN_BUSY: readonly SessionState[] = ['starting', 'work', 'perm'];
 
-/** What Open Space tells the page of the mod `id` asking for `name`. */
+/** What Snowkite tells the page of the mod `id` asking for `name`. */
 function dataFor(name: ModData, s: CommandPostState, id: string) {
   const mod = s.mods?.find((each) => each.id === id);
   switch (name) {
@@ -39,7 +39,7 @@ const PICKS: Record<ModData, (s: CommandPostState) => unknown[]> = {
 };
 const changed = (name: ModData, s: CommandPostState, before: CommandPostState) => { const then = PICKS[name](before); return PICKS[name](s).some((value, index) => value !== then[index]); };
 
-/** The design tokens of Open Space's page as they are now: the user's window style, for the mod to dress in. */
+/** The design tokens of Snowkite's page as they are now: the user's window style, for the mod to dress in. */
 function currentTheme() {
   const style = getComputedStyle(document.documentElement);
   const s = useSessions.getState();

@@ -1,4 +1,4 @@
-// The laptop, inside its container: the Atrium of this checkout, which listens to 127.0.0.1 alone, and a door on the
+// The laptop, inside its container: the Snowkite of this checkout, which listens to 127.0.0.1 alone, and a door on the
 // container's own address for the pages of this computer, under the same port, so that the Host stays the right one.
 import net from 'node:net';
 import os from 'node:os';

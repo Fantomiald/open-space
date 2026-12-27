@@ -100,7 +100,7 @@ export type OfficeEvent =
   | { k: 'compact'; auto: boolean; before: number; after: number; idle?: true }
   /** /clear: Claude goes on in a new, empty conversation */
   | { k: 'cleared' }
-  /** a note of Open Space in the thread ("the last exchanges of the conversation it resumes") */
+  /** a note of Snowkite in the thread ("the last exchanges of the conversation it resumes") */
   | { k: 'note'; text: string }
   /**
    * what became of an isolated session's branch (see WorktreeInfo): its base moved on since it started (`behind`
@@ -161,7 +161,7 @@ export const MAIN_ACCOUNT = '';
 export const ACCOUNT_ID = /^[a-z0-9-]{0,24}$/;
 
 /**
- * A Claude account the sessions can run on: the main one (id MAIN_ACCOUNT), or one added in Open Space, signed in in a
+ * A Claude account the sessions can run on: the main one (id MAIN_ACCOUNT), or one added in Snowkite, signed in in a
  * Claude Code config folder of its own whose other files are the main one's (server/src/settings/accounts.rs). `quota`: its last usage.
  */
 export interface AccountInfo extends ClaudeAccount { /** signed in as far as Claude Code knows, but Claude refused it */ expired?: true; id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; /** models this month's `spent` misses, for want of a price */ uncounted?: string[]; pinnedEmail?: string; color?: AccountColor }
@@ -173,14 +173,14 @@ export function accountMoved(account: Pick<AccountInfo, 'loggedIn' | 'email' | '
 }
 
 /**
- * Where the Mac app is with a new Open Space: looking for one when asked (`checking`, then `upToDate` or `failed`),
+ * Where the Mac app is with a new Snowkite: looking for one when asked (`checking`, then `upToDate` or `failed`),
  * downloading the one found (`percent` 0 to 100), then ready to install by restarting the app.
  */
 export type AppUpdate = { state: 'checking' } | { state: 'upToDate' } | { state: 'failed'; text: string }
   | { state: 'downloading'; version: string; percent: number } | { state: 'ready'; version: string };
 
 /** Where `claude update` run from the page is: `text` the reason it failed. */
-/** An agent's program: its version when it says it, and whether Atrium knows the command that updates it. */
+/** An agent's program: its version when it says it, and whether Snowkite knows the command that updates it. */
 export interface AgentProgram { version?: string; updates: boolean }
 export type ClaudeUpdate = { state: 'checking' } | { state: 'upToDate'; version: string } | { state: 'updated'; from: string; version: string } | { state: 'failed'; text: string };
 
@@ -205,7 +205,7 @@ export function quotaPeak(quota: Quota, nowSeconds: number): number {
 }
 
 // ════════════════════════════════════════════════════════════════════════════════════════════
-// Open Space's protocol: N sessions, one WebSocket. Every event carries its sessionId and a
+// Snowkite's protocol: N sessions, one WebSocket. Every event carries its sessionId and a
 // per-session sequence number, so a client that reconnects can ask for what it missed.
 // ════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -371,20 +371,20 @@ export interface WorktreeInfo {
   borrowed?: true;
   /**
    * a merge under way: asked of the session (it squashes, catches up, settles the conflicts), then checked and done by
-   * Open Space at the end of its turn (`retried`: asked again once because the base moved meanwhile), or failed;
+   * Snowkite at the end of its turn (`retried`: asked again once because the base moved meanwhile), or failed;
    * `thenOff`: the session switches off once merged
    */
   merge?: { step: 'asked'; retried: boolean; thenOff?: true } | { step: 'failed'; problem: MergeProblem; thenOff?: true };
 }
 
-/** A branch of a repository in the branches panel: a worktree in .claude/worktrees (Open Space's or Claude Code's), or an os/* branch without one. */
+/** A branch of a repository in the branches panel: a worktree in .claude/worktrees (Snowkite's or Claude Code's), or an os/* branch without one. */
 export interface BranchRow {
   /** '' for a worktree on no branch */
   branch: string;
   /** its worktree, null when it has none */
   folder: string | null;
   base: string;
-  /** who it is for and the conversation that works on it, as Open Space noted them */
+  /** who it is for and the conversation that works on it, as Snowkite noted them */
   name?: string;
   conversation?: string;
   /** its last commit, ms */
@@ -396,7 +396,7 @@ export interface BranchRow {
   dirty: number;
   /** nothing on it that its base lacks: it can go without losing anything */
   merged: boolean;
-  /** made by Claude Code (claude --worktree), not by Open Space */
+  /** made by Claude Code (claude --worktree), not by Snowkite */
   claude: boolean;
   /** its worktree is locked by a program still running (Claude Code in a terminal) or by hand: it is never cleaned */
   inUse?: true;
@@ -448,10 +448,10 @@ export interface SessionInfo {
   forkAt?: string;
   /** the version of Claude Code its process runs (none without a process) */
   claudeVersion?: string;
-  /** its conversation is being compacted: on its own (Claude Code near the limit, or Open Space after a pause) or asked with /compact */
+  /** its conversation is being compacted: on its own (Claude Code near the limit, or Snowkite after a pause) or asked with /compact */
   compacting?: 'auto' | 'manual';
   /**
-   * the last event before Open Space compacted the conversation on its own, while nothing else happened since: what
+   * the last event before Snowkite compacted the conversation on its own, while nothing else happened since: what
    * came after is nothing new to read (no "read what X did" for it)
    */
   quietFrom?: number;
@@ -562,15 +562,15 @@ export interface SessionInfo {
   conversationId?: string;
   /** how full the conversation's context is, in tokens, as of the last answer (`max`: the model's window) */
   context?: { used: number; max: number };
-  /** what it spent on an agent since Open Space started, in dollars as the agent said them (a session on Claude asks Claude Code: /usage) */
+  /** what it spent on an agent since Snowkite started, in dollars as the agent said them (a session on Claude asks Claude Code: /usage) */
   agentCostUsd?: number;
   /** the prompt cache of its conversation as its agent's last answers left it (shared/cache.ts); absent: no answer yet */
   cache?: SessionCache;
   /** Remote Control is on: the session is also reachable from claude.ai/code and the Claude app, at `url` ('' until known) */
   remote?: RemoteControl;
-  /** the page its agent last had in the user's own Chrome (not kept when Open Space restarts) */
+  /** the page its agent last had in the user's own Chrome (not kept when Snowkite restarts) */
   chrome?: ChromeView;
-  /** the next message Claude Code predicts after a turn (Preferences.promptSuggestions), until one is sent (not kept when Open Space restarts) */
+  /** the next message Claude Code predicts after a turn (Preferences.promptSuggestions), until one is sent (not kept when Snowkite restarts) */
   suggestion?: string;
   /** the browser of the user's accounts it uses, chosen for it in its Browser view; absent: the one of the settings */
   accountsBrowser?: AccountsBrowser;
@@ -610,7 +610,7 @@ export interface SessionInfo {
   /** the versions of its last answer, once it was asked again (absent: only one) */
   versions?: AnswerVersions;
   /**
-   * its folder is in a worktree made outside Open Space (git worktree add): the same place in the repository's main
+   * its folder is in a worktree made outside Snowkite (git worktree add): the same place in the repository's main
    * checkout, the project it works for. Worked out from the folder, never stored.
    */
   checkout?: string;
@@ -787,7 +787,7 @@ export interface SessionOptions {
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
-/** `name`: what Open Space called its session, when it ran there (its custom title); `match`: for a search, its latest message with the words, where they are in it; `archived`: its Claude Desktop session is archived */
+/** `name`: what Snowkite called its session, when it ran there (its custom title); `match`: for a search, its latest message with the words, where they are in it; `archived`: its Claude Desktop session is archived */
 export interface Conversation { id: string; title: string; preview: string; updatedAt: number; name?: string; tags?: string[]; archived?: boolean; match?: { text: string; start: number; length: number } }
 
 export interface CrewMember { name: string; self?: boolean }
@@ -835,7 +835,7 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   tabsBySection: boolean;
   /** a tab nobody opened for that many days closes when its session has nothing to say (0: never) */
   quietTabs: number;
-  /** the tabs come back when Atrium opens, not only the sessions shown */
+  /** the tabs come back when Snowkite opens, not only the sessions shown */
   restoreTabs: boolean;
   /** once a question or a permission is answered, the next session waiting for the user opens */
   nextAfterAnswer: boolean;
@@ -869,7 +869,7 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   agentCursor: boolean;
   /** the effort a new session starts with ('' : the model's default) */
   effort: Effort | '';
-  /** Claude Code settings for Open Space's sessions only (shared/claude-settings.ts); what is left out is Claude Code's own */
+  /** Claude Code settings for Snowkite's sessions only (shared/claude-settings.ts); what is left out is Claude Code's own */
   claude: ClaudeSettings;
   /** how the page writes the time of day ('auto' : the language's way) */
   timeFormat: TimeFormat;
@@ -953,11 +953,11 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   cacheCostLimit: number;
   /** how a cost is shown: in dollars, or as how many times the warm one ('times', for a subscription that pays no dollars) */
   cacheCostStyle: CacheCostStyle;
-  /** the forges whose CLI Open Space may call (the only way it reaches GitHub or Gitea); absent or false: off */
+  /** the forges whose CLI Snowkite may call (the only way it reaches GitHub or Gitea); absent or false: off */
   forges?: Partial<Record<Forge, boolean>>;
 }
 
-/** The source-control forges Open Space follows pull requests on, each through its own CLI: gh for GitHub, gt for Forgejo / Gitea. */
+/** The source-control forges Snowkite follows pull requests on, each through its own CLI: gh for GitHub, gt for Forgejo / Gitea. */
 export const FORGES = ['github', 'gitea'] as const;
 export type Forge = (typeof FORGES)[number];
 
@@ -1027,7 +1027,7 @@ export type CacheCostStyle = (typeof CACHE_COST_STYLES)[number];
 export interface ChromeView { url: string; title: string; at: number; picture?: { name: string; url: string; at: number } }
 
 /**
- * Where the sessions reach the user's signed-in accounts: Open Space's shared browser (server/src/browser/shared/), or the
+ * Where the sessions reach the user's signed-in accounts: Snowkite's shared browser (server/src/browser/shared/), or the
  * user's own Chrome through the Claude in Chrome extension (`claude --chrome`), which reaches every account it is signed in to.
  */
 export const ACCOUNTS_BROWSERS = ['shared', 'chrome'] as const;
@@ -1238,9 +1238,9 @@ export type ClientMessage =
   | { t: 'claudeLogout' }
   /** releases the waiting sessions that run an older Claude Code than the one installed */
   | { t: 'restartOutdated' }
-  /** restarts the Mac app on the Open Space it downloaded (appUpdate ready) */
+  /** restarts the Mac app on the Snowkite it downloaded (appUpdate ready) */
   | { t: 'restartApp' }
-  /** asks the Mac app to look for a new Open Space now; the answer comes as appUpdate */
+  /** asks the Mac app to look for a new Snowkite now; the answer comes as appUpdate */
   | { t: 'checkApp' }
   /** what a session changed in its files */
   | { t: 'changes'; sessionId: string }
@@ -1447,7 +1447,7 @@ type OwnMessage =
   | MachineSnapshot
   /** this page's own link to a machine dropped: nothing passes until the next snapshot, whatever `machines` says */
   | { t: 'machineCut'; id: string }
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the agents, and 'browser', that cannot run there for want of Node; left out when none */ needsNode?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; simulators?: Record<string, SimulatorState>; simulatorApps?: Record<string, SimulatorApp>; simulatorSupport?: SimulatorSupport; androidSupport?: AndroidSupport; iosFolders?: string[]; browserAvailable: boolean; /** the machines this computer drives, each with its last sessions known */ machines?: (Omit<MachineKnown, 'address'> & { address?: string })[]; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** by sessionId (shared/computer.ts) */ computers?: Record<string, ComputerState>; computerSupport?: ComputerSupport; /** to a linked computer only: the version of Atrium here */ version?: string; /** to a linked computer only: a random id of this run of the server */ boot?: string; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the agents, and 'browser', that cannot run there for want of Node; left out when none */ needsNode?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; simulators?: Record<string, SimulatorState>; simulatorApps?: Record<string, SimulatorApp>; simulatorSupport?: SimulatorSupport; androidSupport?: AndroidSupport; iosFolders?: string[]; browserAvailable: boolean; /** the machines this computer drives, each with its last sessions known */ machines?: (Omit<MachineKnown, 'address'> & { address?: string })[]; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** by sessionId (shared/computer.ts) */ computers?: Record<string, ComputerState>; computerSupport?: ComputerSupport; /** to a linked computer only: the version of Snowkite here */ version?: string; /** to a linked computer only: a random id of this run of the server */ boot?: string; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
   | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** all of them each time, an empty list clears */ needsNode?: string[] }
   /** the questions Claude's usage limit asks now (server/src/agents/specs/limit_question.rs), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
@@ -1503,7 +1503,7 @@ type OwnMessage =
   | { t: 'claudeUpdate'; update: ClaudeUpdate }
   | { t: 'claudeAccount'; account: ClaudeAccount }
   | { t: 'accounts'; accounts: AccountInfo[] }
-  /** where the Mac app is with a new Open Space (only when the bridge runs inside it) */
+  /** where the Mac app is with a new Snowkite (only when the bridge runs inside it) */
   | { t: 'appUpdate'; update: AppUpdate }
   | { t: 'changes'; sessionId: string; changes: SessionChanges }
   | { t: 'git'; sessionId: string; state: GitState }

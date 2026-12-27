@@ -4,15 +4,15 @@
 
 use std::f32::consts::PI;
 
-use atrium_core::help::format::{Locale, ago};
-use atrium_core::protocol::{AccessState, ClientMessage, DeviceInfo, DeviceKind, Machine, MachineState, TimeFormat};
-use atrium_core::rules::js;
-use atrium_core::state::list::labels::Words;
-use atrium_core::state::list::machines::on_computer;
-use atrium_core::state::list::status::{SessionPlace, Status, session_status, state_groups};
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{Color, Cx, El, LiveRegion, Shadow, Shape, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format::{Locale, ago};
+use snowkite_core::protocol::{AccessState, ClientMessage, DeviceInfo, DeviceKind, Machine, MachineState, TimeFormat};
+use snowkite_core::rules::js;
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::state::list::machines::on_computer;
+use snowkite_core::state::list::status::{SessionPlace, Status, session_status, state_groups};
+use snowkite_core::words::t;
 
 use super::link::{self, Goal};
 use super::look::{Look, name_field};
@@ -20,7 +20,7 @@ use super::{Asked, Of, clock, locale, send, version};
 use crate::kit::{Button, Dialog, Tone, digits, icon_button};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The narrowest a tile is, and what is between two.
 const TILE: f32 = 224.0;
@@ -47,7 +47,7 @@ pub enum Light {
 }
 
 /// How many sessions of a computer the list shows, and where the first ones are; none for one that rests.
-pub fn sessions(app: &Atrium, machine: Option<&str>) -> (usize, Vec<Option<Status>>) {
+pub fn sessions(app: &Snowkite, machine: Option<&str>) -> (usize, Vec<Option<Status>>) {
     let store = &app.state.store;
     let listed: Vec<_> = state_groups(on_computer(store.sessions(), machine), store.seen(), SessionPlace::Active).concat();
     (listed.len(), listed.iter().take(ROWS).map(|session| session_status(session, store.seen())).collect())
@@ -209,12 +209,12 @@ fn menu(key: &str, name: &str, of: Of, [rename, remove]: [&'static str; 2], them
     menu_under(format!("{key}-more"), more, move |_| {
         let (renamed, removed) = (of.clone(), of.clone());
         MenuItems::new(t().session.detail.more)
-            .item(Item::new(rename).key("device-rename").icon(icons::pencil()).on_select(move |app: &mut Atrium, tx| ask(app, Asked::Rename(renamed.clone()), tx)))
-            .item(Item::new(remove).key("device-remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Atrium, tx| ask(app, Asked::Remove(removed.clone()), tx)))
+            .item(Item::new(rename).key("device-rename").icon(icons::pencil()).on_select(move |app: &mut Snowkite, tx| ask(app, Asked::Rename(renamed.clone()), tx)))
+            .item(Item::new(remove).key("device-remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Snowkite, tx| ask(app, Asked::Remove(removed.clone()), tx)))
     })
 }
 
-fn this_computer(app: &Atrium, access: &AccessState) -> El {
+fn this_computer(app: &Snowkite, access: &AccessState) -> El {
     let words = &t().settings.devices.here;
     let (count, rows) = sessions(app, None);
     let (light, state) = match access {
@@ -228,9 +228,9 @@ fn this_computer(app: &Atrium, access: &AccessState) -> El {
     Tile { key: "device-here".into(), art, name: words.name.into(), light, state: state.into(), meta, note: None, more: None, below: None }.build(theme)
 }
 
-/// "Atrium 2.14.2 · 3 sessions".
+/// "Snowkite 2.14.2 · 3 sessions".
 fn about(version: Option<&str>, count: usize) -> String {
-    let version = version.filter(|version| !version.is_empty()).map(|version| format!("Atrium {version}"));
+    let version = version.filter(|version| !version.is_empty()).map(|version| format!("Snowkite {version}"));
     let count = (count > 0).then(|| (t().settings.machines.sessions)(count as f64));
     version.into_iter().chain(count).collect::<Vec<_>>().join(" · ")
 }
@@ -247,7 +247,7 @@ pub fn last_there(at: LocalTime, now: LocalTime, locale: Locale, format: &TimeFo
     format!("{first:02}/{second:02} {time}")
 }
 
-fn machine_state(app: &Atrium, machine: &Machine) -> String {
+fn machine_state(app: &Snowkite, machine: &Machine) -> String {
     let words = &t().settings.machines;
     match (&machine.state, machine.seen_at) {
         (MachineState::Offline, Some(at)) => {
@@ -258,7 +258,7 @@ fn machine_state(app: &Atrium, machine: &Machine) -> String {
     }
 }
 
-fn machine(app: &Atrium, machine: &Machine) -> El {
+fn machine(app: &Snowkite, machine: &Machine) -> El {
     let theme = &app.look.theme;
     let words = &t().settings.machines;
     let key = format!("machine-{}", machine.id);
@@ -277,7 +277,7 @@ fn machine(app: &Atrium, machine: &Machine) -> El {
     };
     let retry = matches!(machine.state, MachineState::Offline | MachineState::Older | MachineState::Newer).then(|| {
         let id = machine.id.clone();
-        let retry = move |app: &mut Atrium, tx: &mut Tx| {
+        let retry = move |app: &mut Snowkite, tx: &mut Tx| {
             send(app, &ClientMessage::MachineRetry { id: id.clone() }, tx);
         };
         Button::new(format!("{key}-retry"), words.retry).small().icon(icons::refresh()).on_press(retry).build(theme).description(machine.name.clone())
@@ -296,7 +296,7 @@ fn machine(app: &Atrium, machine: &Machine) -> El {
     .build(theme)
 }
 
-fn device(app: &Atrium, device: &DeviceInfo) -> El {
+fn device(app: &Snowkite, device: &DeviceInfo) -> El {
     let theme = &app.look.theme;
     let words = &t().settings.devices;
     let key = format!("device-{}", device.id);
@@ -324,7 +324,7 @@ fn device(app: &Atrium, device: &DeviceInfo) -> El {
 /// A dotted tile, for what is not linked yet.
 fn ghost(key: &'static str, drawn: Drawn, [title, about, action]: [&str; 3], goal: Goal, theme: &Theme) -> El {
     let c = &theme.colors;
-    let press = move |app: &mut Atrium, tx: &mut Tx| link::open(app, Some(goal), tx);
+    let press = move |app: &mut Snowkite, tx: &mut Tx| link::open(app, Some(goal), tx);
     let button = Button::new(format!("{key}-link"), action).small().on_press(press).build(theme).label(format!("{title}: {action}"));
     let said = col().w_full().px(14.0).pt(12.0).pb(14.0).gap(4.0).items_start().child(strong(title, theme)).child(under(theme, about)).child(row().pt(8.0).child(button));
     let tile = col().key(key).w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.tint_4).border_dash(4.0, 4.0);
@@ -332,7 +332,7 @@ fn ghost(key: &'static str, drawn: Drawn, [title, about, action]: [&str; 3], goa
 }
 
 /// This computer first, then the machines it drives and what is linked to it, then what is missing.
-pub fn grid(app: &Atrium, access: &AccessState, look: Look, cx: &Cx<Atrium>) -> El {
+pub fn grid(app: &Snowkite, access: &AccessState, look: Look, cx: &Cx<Snowkite>) -> El {
     let theme = look.theme;
     let words = &t().settings.devices;
     let machines = super::machines(app);
@@ -368,7 +368,7 @@ pub fn list(key: &str, name: &str, tiles: Vec<El>, room: f32, look: Look) -> El 
 // ---- what a tile asks
 
 /// Opens a question: the keyboard goes to the name, or to the button that does nothing.
-pub fn ask(app: &mut Atrium, asked: Asked, tx: &mut Tx) {
+pub fn ask(app: &mut Snowkite, asked: Asked, tx: &mut Tx) {
     if let Asked::Rename(of) = &asked {
         let Some(name) = name_of(app, of).map(str::to_owned) else { return };
         app.links.open.devices.name.replace_text(name);
@@ -378,7 +378,7 @@ pub fn ask(app: &mut Atrium, asked: Asked, tx: &mut Tx) {
 }
 
 /// None once it is gone.
-fn name_of<'a>(app: &'a Atrium, of: &Of) -> Option<&'a str> {
+fn name_of<'a>(app: &'a Snowkite, of: &Of) -> Option<&'a str> {
     match of {
         Of::Device(id) => app.links.devices.devices.iter().find(|device| device.id == *id).map(|device| device.name.as_str()),
         Of::Machine(id) => app.state.store.machine(id).map(|machine| machine.listed.name.as_str()),
@@ -386,7 +386,7 @@ fn name_of<'a>(app: &'a Atrium, of: &Of) -> Option<&'a str> {
 }
 
 /// A question about what is gone has nothing left to ask.
-pub fn follow(app: &mut Atrium) {
+pub fn follow(app: &mut Snowkite) {
     let gone = match &app.links.open.devices.asked {
         Some(Asked::Rename(of) | Asked::Remove(of)) => name_of(app, of).is_none(),
         Some(Asked::RemoveAll) => app.links.devices.devices.is_empty(),
@@ -397,18 +397,18 @@ pub fn follow(app: &mut Atrium) {
     }
 }
 
-fn close(app: &mut Atrium, _: &mut Tx) {
+fn close(app: &mut Snowkite, _: &mut Tx) {
     app.links.open.devices.asked = None;
 }
 
 /// What could not leave is said, and the dialog stays.
-fn done(app: &mut Atrium, message: &ClientMessage, tx: &mut Tx) {
+fn done(app: &mut Snowkite, message: &ClientMessage, tx: &mut Tx) {
     if send(app, message, tx) {
         close(app, tx);
     }
 }
 
-fn save(app: &mut Atrium, tx: &mut Tx) {
+fn save(app: &mut Snowkite, tx: &mut Tx) {
     let name = js::trim(&app.links.open.devices.name.text).to_owned();
     let Some(Asked::Rename(of)) = app.links.open.devices.asked.clone() else { return };
     if !name.is_empty() {
@@ -420,7 +420,7 @@ fn save(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn remove(app: &mut Atrium, tx: &mut Tx) {
+fn remove(app: &mut Snowkite, tx: &mut Tx) {
     let message = match app.links.open.devices.asked.clone() {
         Some(Asked::Remove(Of::Device(id))) => ClientMessage::DeviceRevoke { id },
         Some(Asked::Remove(Of::Machine(id))) => ClientMessage::MachineRemove { id },
@@ -430,7 +430,7 @@ fn remove(app: &mut Atrium, tx: &mut Tx) {
     done(app, &message, tx);
 }
 
-pub fn dialog(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
+pub fn dialog(app: &Snowkite, cx: &Cx<Snowkite>) -> Option<El> {
     let theme = &app.look.theme;
     let (words, machines) = (&t().settings.devices, &t().settings.machines);
     let asked = app.links.open.devices.asked.as_ref()?;
@@ -439,7 +439,7 @@ pub fn dialog(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
             name_of(app, of)?;
             let name = &app.links.open.devices.name;
             let label = if matches!(of, Of::Machine(_)) { machines.name_label } else { words.name_label };
-            let field = name_field("device-name", label, name, |app: &mut Atrium| &mut app.links.open.devices.name).tall().on_submit(save);
+            let field = name_field("device-name", label, name, |app: &mut Snowkite| &mut app.links.open.devices.name).tall().on_submit(save);
             let above = text(label).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(theme.colors.text).a11y_hidden();
             let yes = Button::new("device-save", words.save).tone(Tone::Primary).disabled(js::trim(&name.text).is_empty()).on_press(save).build(theme);
             let body = col().w_full().gap(4.0).child(above).child(field.build(theme));
@@ -465,7 +465,7 @@ pub fn dialog(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
 }
 
 /// The question asked before what cannot be undone (`RemoveDialog`): the keyboard is put on "device-ask-no".
-pub fn removal(title: &str, action: &str, said: &[String], remove: fn(&mut Atrium, &mut Tx), close: fn(&mut Atrium, &mut Tx), theme: &Theme, cx: &Cx<Atrium>) -> El {
+pub fn removal(title: &str, action: &str, said: &[String], remove: fn(&mut Snowkite, &mut Tx), close: fn(&mut Snowkite, &mut Tx), theme: &Theme, cx: &Cx<Snowkite>) -> El {
     let said = said.iter().map(|said| text(said.clone()).font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(theme.colors.text_muted).wrap().w_full());
     let no = Button::new("device-ask-no", t().settings.devices.cancel).tone(Tone::Quiet).on_press(close).build(theme);
     let yes = Button::new("device-ask-yes", action).tone(Tone::Danger).on_press(remove).build(theme);

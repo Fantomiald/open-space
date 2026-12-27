@@ -62,7 +62,7 @@ pub type Body = Pin<Box<dyn hyper::body::Body<Data = Bytes, Error = io::Error>>>
 /// What failed, and why.
 pub type Log = Rc<dyn Fn(&str, Option<&str>)>;
 
-/// A session's file: its id, the path from its folder, and whether the one asking is kept out of Atrium's own files.
+/// A session's file: its id, the path from its folder, and whether the one asking is kept out of Snowkite's own files.
 pub type SessionFile = Box<dyn Fn(&str, &str, bool) -> Option<PathBuf>>;
 
 /// The limits of the old server's HTTP: the size of a request's head, the time it takes to arrive, then its body.

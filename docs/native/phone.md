@@ -2,7 +2,7 @@
 
 A record of a trial: no web build of the window ships, phones use the React page.
 
-The Rune window, built for the web and opened at a phone's size (390 × 844, touch, 3 pixels per point) in a headless Chrome 159 on macOS (Apple silicon), beside the React page, against the same throwaway Atrium with 200 made-up sessions. Rune at `42a2073936bd98a4bc24c3029bb7245ebdb3808e`, 22 Dec 2026. "Tried" means run here; "read" means taken from the documentation or the source. No real phone, no Safari.
+The Rune window, built for the web and opened at a phone's size (390 × 844, touch, 3 pixels per point) in a headless Chrome 159 on macOS (Apple silicon), beside the React page, against the same throwaway Snowkite with 200 made-up sessions. Rune at `42a2073936bd98a4bc24c3029bb7245ebdb3808e`, 22 Dec 2026. "Tried" means run here; "read" means taken from the documentation or the source. No real phone, no Safari.
 
 The web build, and `measure.ts` which gives the figures below again with the screen reader trees and the pictures, are in commit `21df56f7`, not in this tree.
 
@@ -22,10 +22,10 @@ Until the list shows, in MB (millions of bytes):
 | Rune, `--size` | 19.4 | 7.6 | 5.5 | 35 s |
 
 - After the walk below (a conversation opened and written to) the React page had fetched 3.3 MB raw (0.73 Brotli), the default Rune build 24.7 (7.0).
-- Slow 4G is 150 ms there and back and 1.6 Mbit/s down, on an empty cache. Both pages were served with Brotli by the bench's own server. Atrium itself compresses nothing today (read, `server/http.ts`): served as it is, it is the raw column that travels.
+- Slow 4G is 150 ms there and back and 1.6 Mbit/s down, on an empty cache. Both pages were served with Brotli by the bench's own server. Snowkite itself compresses nothing today (read, `server/http.ts`): served as it is, it is the raw column that travels.
 - Whether this Chrome slows the WebSocket too was not checked.
 - With most of Rune's features switched off (no mermaid, code colours, pictures, video, spelling) and `--size`, the program and its script are 15.3 MB raw, 4.4 Brotli, against 18.6 and 5.4 with them: about 1 MB less. The list still showed. That was a throwaway build, not one of the branch.
-- The program is one file: each new version of Atrium would download it whole again (read).
+- The program is one file: each new version of Snowkite would download it whole again (read).
 - The time a phone takes to compile 20 MB of WebAssembly, and the memory it then holds, were not measured.
 
 ## What a finger does (tried, both pages)

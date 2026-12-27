@@ -1,6 +1,6 @@
 //! What each kind of device may send and is sent, and the scopes a page is told, against fixtures/device-rules.json:
 //! the rules written down, so that a change of them shows in a review. The page's tests read the scopes there too.
-//! After a change made on purpose: `ATRIUM_RECORD=1 cargo test device_rules`, then read the diff.
+//! After a change made on purpose: `SNOWKITE_RECORD=1 cargo test device_rules`, then read the diff.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -60,7 +60,7 @@ fn device_rules_are_the_ones_written_down() {
     let scopes = json!({ "everything": device_scope(&permissions(31)), "full": device_scope(&permissions(32)) });
     let found = json!({ "scopes": scopes, "may": may, "sees": sees });
 
-    if std::env::var_os("ATRIUM_RECORD").is_some() {
+    if std::env::var_os("SNOWKITE_RECORD").is_some() {
         std::fs::write(RECORDED, format!("{}\n", serde_json::to_string_pretty(&found).unwrap())).unwrap();
     }
     let recorded: Value = serde_json::from_str(&std::fs::read_to_string(RECORDED).unwrap()).unwrap();

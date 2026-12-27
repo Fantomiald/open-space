@@ -12,10 +12,10 @@ use crate::words::t;
 
 /// Built-in commands that make no sense when Claude Code is driven from here: color changes the terminal prompt bar,
 /// heapdump is memory diagnostics, fast is "not available in the Agent SDK", agents and extra-usage were removed and
-/// renamed, workflow-launch-exec is internal. focus and rename are Atrium's own.
+/// renamed, workflow-launch-exec is internal. focus and rename are Snowkite's own.
 const UNUSABLE_HERE: [&str; 6] = ["color", "heapdump", "fast", "agents", "extra-usage", "workflow-launch-exec"];
 
-/// The view a message asks for ("/mcp" alone), which Atrium draws instead of the text Claude Code gives: only on
+/// The view a message asks for ("/mcp" alone), which Snowkite draws instead of the text Claude Code gives: only on
 /// Claude Code, which has them.
 pub fn native_view(text: &str, provider: Option<&str>) -> Option<InspectView> {
     if !provider_can(provider, Capability::Views) {
@@ -123,8 +123,8 @@ pub fn find_commands<'a>(commands: &'a [SlashCommand], query: &str) -> Vec<&'a S
     found
 }
 
-/// Atrium's own commands, done by the window instead of Claude Code: those it only takes in a terminal, and those
-/// Atrium has a button for.
+/// Snowkite's own commands, done by the window instead of Claude Code: those it only takes in a terminal, and those
+/// Snowkite has a button for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnName {
     Btw,
@@ -232,7 +232,7 @@ fn own_words(name: OwnName, search_keys: &str) -> (String, Option<&'static str>)
     (description.to_owned(), hint)
 }
 
-/// Atrium's commands (only those that need none when there is no session) before Claude Code's, which they replace.
+/// Snowkite's commands (only those that need none when there is no session) before Claude Code's, which they replace.
 pub fn with_own_commands(commands: &[SlashCommand], in_session: bool, search_keys: &str, provider: Option<&str>) -> Vec<SlashCommand> {
     let own = OWN_COMMANDS.iter().filter(|command| (in_session || !command.session) && offered_to(command, provider)).map(|command| {
         let (description, hint) = own_words(command.name, search_keys);
@@ -248,7 +248,7 @@ pub fn with_own_commands(commands: &[SlashCommand], in_session: bool, search_key
 }
 
 /// The commands of a session on an agent: the agent's own first, as a plugin's come first under Claude Code (else
-/// Atrium's own fill the suggestions and push them out), those named like one of `base` hidden by it.
+/// Snowkite's own fill the suggestions and push them out), those named like one of `base` hidden by it.
 pub fn session_commands(base: &[SlashCommand], agent: &[SlashCommand]) -> Vec<SlashCommand> {
     agent.iter().filter(|command| base.iter().all(|each| each.name != command.name)).chain(base).cloned().collect()
 }
@@ -259,7 +259,7 @@ pub struct OwnCommand {
     pub argument: String,
 }
 
-/// An Atrium command typed alone or with what it takes ("/tag front", "/focus"), else none: the text goes to Claude Code.
+/// A Snowkite command typed alone or with what it takes ("/tag front", "/focus"), else none: the text goes to Claude Code.
 pub fn own_command(text: &str, provider: Option<&str>) -> Option<OwnCommand> {
     let typed = js::trim(text).strip_prefix('/')?;
     let (name, argument) = typed.split_once(js::is_space).unwrap_or((typed, ""));
@@ -282,7 +282,7 @@ pub fn command_suggestions(commands: &[SlashCommand], text: &str) -> Vec<SlashCo
     }
 }
 
-/// What "/model <name>" or "/effort <level>" asks for: Atrium changes the session itself, so that it keeps the choice
+/// What "/model <name>" or "/effort <level>" asks for: Snowkite changes the session itself, so that it keeps the choice
 /// when its process is launched again.
 #[derive(Debug, PartialEq)]
 pub enum Tuning {

@@ -1,4 +1,4 @@
-//! The names of the branches and folders Atrium makes worktrees under (shared/worktrees.ts).
+//! The names of the branches and folders Snowkite makes worktrees under (shared/worktrees.ts).
 
 use std::borrow::Cow;
 

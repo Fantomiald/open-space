@@ -1,13 +1,13 @@
 //! The step "merge": the way chosen, the words of the commit it makes, and the button that asks before it acts.
 
-use atrium_core::protocol::{MergeMethod, PrAction, PrDetail, PrPilot, PullRequestState};
-use atrium_core::rules::js;
-use atrium_core::state::git::places::places_of;
-use atrium_core::words::t;
 use rune::{Cx, El, Tx, col};
+use snowkite_core::protocol::{MergeMethod, PrAction, PrDetail, PrPilot, PullRequestState};
+use snowkite_core::rules::js;
+use snowkite_core::state::git::places::places_of;
+use snowkite_core::words::t;
 
 use super::{field, is_busy, read, run, runs, sent, written};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::git::panel::parts::{Choice, MainAction, foot, quiet};
 use crate::theme::sizes;
 
@@ -23,7 +23,7 @@ pub(super) struct Sure {
 }
 
 /// Forgets a first press after a while: true when it did.
-pub(super) fn forget(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+pub(super) fn forget(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let until = app.pull_request.sure.as_mut().map(|sure| *sure.until.get_or_insert(now + SURE_FOR));
     match until {
         Some(until) if now < until => {
@@ -36,7 +36,7 @@ pub(super) fn forget(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
 }
 
 /// The way chosen for it, else that of the settings, else the repository's first: among those it allows.
-fn method_of(app: &Atrium, detail: &PrDetail, pilot: &PrPilot) -> Option<MergeMethod> {
+fn method_of(app: &Snowkite, detail: &PrDetail, pilot: &PrPilot) -> Option<MergeMethod> {
     let preferred = app.state.store.preferences().and_then(|all| all.git_merge.as_ref());
     let chosen = [pilot.method.as_ref(), preferred].into_iter().flatten().find(|method| detail.methods.contains(method));
     chosen.or(detail.methods.first()).cloned()
@@ -53,7 +53,7 @@ fn words_of(detail: &PrDetail, method: &MergeMethod) -> [(String, String); 2] {
     [(format!("{key} title"), title), (format!("{key} body"), body)]
 }
 
-fn press(app: &mut Atrium, id: &str, url: &str, tx: &mut Tx) {
+fn press(app: &mut Snowkite, id: &str, url: &str, tx: &mut Tx) {
     let Some(on) = read(app, id, url) else { return };
     let Some(method) = method_of(app, on.detail, on.pilot) else { return };
     let head_sha = on.detail.head_sha.clone();
@@ -74,7 +74,7 @@ fn press(app: &mut Atrium, id: &str, url: &str, tx: &mut Tx) {
 }
 
 /// The other open pull requests of the session, to be merged with this one.
-fn others(app: &Atrium, id: &str, url: &str) -> Vec<String> {
+fn others(app: &Snowkite, id: &str, url: &str) -> Vec<String> {
     let (Some(session), Some(state)) = (super::find(app, id), app.state.git.state(id)) else { return vec![] };
     let places = places_of(&state.repos, session.pull_requests.as_deref().unwrap_or_default());
     let open = places.iter().filter_map(|place| place.link).filter(|link| link.url != url && link.state == PullRequestState::Open);
@@ -83,7 +83,7 @@ fn others(app: &Atrium, id: &str, url: &str) -> Vec<String> {
 }
 
 /// The ways the repository allows, none when there is only one.
-fn choices(app: &Atrium, id: &str, url: &str) -> Vec<Choice> {
+fn choices(app: &Snowkite, id: &str, url: &str) -> Vec<Choice> {
     let Some(on) = read(app, id, url) else { return vec![] };
     let words = &t().git.pr;
     let now = method_of(app, on.detail, on.pilot);
@@ -96,7 +96,7 @@ fn choices(app: &Atrium, id: &str, url: &str) -> Vec<Choice> {
 }
 
 /// The step "merge": what blocks it, and the way chosen.
-pub fn merge(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
+pub fn merge(app: &Snowkite, id: &str, url: &str, _: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().git.pr;
     let Some(on) = read(app, id, url).filter(|on| on.detail.state != PullRequestState::Merged) else { return col() };
@@ -112,7 +112,7 @@ pub fn merge(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
         let name = words.methods.get(method.as_str()).unwrap_or_default();
         let note = if others.is_empty() { (words.merge_note)(name, &detail.base) } else { (words.also)(&others) };
         let (whose, of) = (id.to_owned(), url.to_owned());
-        let go = MainAction::new(if sure { words.merge_again } else { words.merge }, move |app: &mut Atrium, tx: &mut Tx| press(app, &whose, &of, tx));
+        let go = MainAction::new(if sure { words.merge_again } else { words.merge }, move |app: &mut Snowkite, tx: &mut Tx| press(app, &whose, &of, tx));
         let nameless = !rebases && js::trim(&written(app, &of_title, &first_title)).is_empty();
         let mut go = go.note(Some(note)).busy(is_busy(app, id, url, "merge")).disabled(nameless);
         if detail.methods.len() > 1 {

@@ -66,8 +66,8 @@ fn is_npx_when_the_user_has_none() {
 #[test]
 fn runs_through_the_filter() {
     let user = object(json!({ "web": { "command": "/usr/bin/npx", "args": ["@playwright/mcp@latest"], "env": { "PATH": "/bin" } } }));
-    let (_, server) = server_of(&browser_mcp_config(ENDPOINT, &user, None, Some("/app/atrium-server"), None));
-    assert_eq!(server["command"], "/app/atrium-server");
+    let (_, server) = server_of(&browser_mcp_config(ENDPOINT, &user, None, Some("/app/snowkite-server"), None));
+    assert_eq!(server["command"], "/app/snowkite-server");
     assert_eq!(server["args"], json!(["playwright-filter", "/usr/bin/npx", "@playwright/mcp@latest", "--cdp-endpoint", ENDPOINT]));
     assert_eq!(server["env"], json!({ "PATH": "/bin" }));
     let shared = read(&browser_mcp_config(ENDPOINT, &Json::new(), Some("http://h/shared"), Some("/f"), None));

@@ -1,10 +1,10 @@
-// Writes the folder the tests of old_data.rs read: the userData of an installed Electron app (what Atrium was before the
+// Writes the folder the tests of old_data.rs read: the userData of an installed Electron app (what Snowkite was before the
 // native one), made by the Electron it last used, with made up data. From the root of the repository:
 //
 //   npm install --no-save electron@44.5.1 && node native/app/src/desktop/old_data/fixtures/write.cjs
 //
 // It writes `electron-user-data.json` (the files of that folder, each in base64: the database as Chromium leaves it,
-// window.json, out-windows.json) and `values.json` (what must come back). No window is shown. The port is not 4848, so that an Atrium in use is never touched.
+// window.json, out-windows.json) and `values.json` (what must come back). No window is shown. The port is not 4848, so that a Snowkite in use is never touched.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -87,7 +87,7 @@ async function launch(folder, steps) {
 function write() {
   const { spawnSync } = require('node:child_process');
   const electron = require('electron');
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'atrium-fixture-'));
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'snowkite-fixture-'));
   for (const steps of LAUNCHES) {
     const stepsFile = path.join(temporary, 'steps.json');
     fs.writeFileSync(stepsFile, JSON.stringify(steps));

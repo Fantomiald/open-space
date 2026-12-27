@@ -208,8 +208,8 @@ fn a_permission_for_an_added_tool_is_titled_in_words() {
 /// puts the count in the tab title
 #[test]
 fn puts_the_count_in_the_tab_title() {
-    assert_eq!(tab_title(0, "Atrium"), "Atrium");
-    assert_eq!(tab_title(3, "Atrium"), "(3) Atrium");
+    assert_eq!(tab_title(0, "Snowkite"), "Snowkite");
+    assert_eq!(tab_title(3, "Snowkite"), "(3) Snowkite");
 }
 
 /// grades how full a context is: by its share of the window, or by its size in a very large one

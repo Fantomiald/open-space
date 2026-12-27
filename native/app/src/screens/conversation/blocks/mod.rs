@@ -4,11 +4,11 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use atrium_core::protocol::Session;
-use atrium_core::state::{Change, desk, store};
 use rune::{Cx, El, TextEdit, Tx, el};
+use snowkite_core::protocol::Session;
+use snowkite_core::state::{Change, desk, store};
 
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 mod action;
 mod aside;
@@ -29,11 +29,11 @@ pub struct Blocks {
 }
 
 impl Place for Blocks {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         tasks::overlay(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, _: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Shown) => {
                 let held = app.state.desk.held();
@@ -55,27 +55,27 @@ impl Place for Blocks {
     }
 }
 
-fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn session<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
 /// A tool call shown on its own (the "detailed actions" of the settings), with what it gave back, or its short diff when
 /// it changed a file: the item `at` of this session, its own or of one of its agents.
-pub fn action(app: &Atrium, id: &str, at: usize) -> El {
+pub fn action(app: &Snowkite, id: &str, at: usize) -> El {
     action::view(app, id, at).unwrap_or_else(el)
 }
 
 /// The commands a session left running, as a button of its head that lists them.
-pub fn tasks(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
+pub fn tasks(app: &Snowkite, id: &str, _: &mut Cx<Snowkite>) -> El {
     tasks::view(app, id).unwrap_or_else(el)
 }
 
 /// A question asked aside of a session, above its message box.
-pub fn aside(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn aside(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     aside::view(app, id, cx.window_size().1).unwrap_or_else(el)
 }
 
 /// What a session left for later, at the top of its message box.
-pub fn pending(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn pending(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     pending::view(app, id, cx.window_size().1).unwrap_or_else(el)
 }

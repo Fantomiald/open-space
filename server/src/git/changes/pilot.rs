@@ -1,5 +1,5 @@
 //! The pull request pilot: what a session thinks of each comment, the fix it makes, and when that fix leaves. The session
-//! only writes and commits; Atrium pushes, answers and settles the threads, after the user's click (manual) or by itself
+//! only writes and commits; Snowkite pushes, answers and settles the threads, after the user's click (manual) or by itself
 //! (automatic). While a manual fix is open, a push from the session's own shell asks the user first (`hold`: an ask rule of
 //! Claude Code, which wins over its automatic mode).
 //! What comes from GitHub (logs, comments) can be written by strangers: it goes to the session in a block closed by a tag
@@ -342,7 +342,7 @@ impl Pilots {
         self.pilots.borrow().keys().filter_map(|key| key.strip_prefix(&prefix).map(str::to_owned)).collect()
     }
 
-    /// Whether a manual fix of this session is under way: its pushes are Atrium's then.
+    /// Whether a manual fix of this session is under way: its pushes are Snowkite's then.
     fn open(&self, session_id: &str) -> bool {
         self.urls(session_id).iter().any(|url| {
             let pilot = self.of(session_id, url);

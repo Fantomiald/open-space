@@ -1,21 +1,21 @@
-//! What Atrium's own commands do (`src/command/ownCommands.ts`); their list and how they are typed are in
-//! `atrium_core::state::thread::commands`.
+//! What Snowkite's own commands do (`src/command/ownCommands.ts`); their list and how they are typed are in
+//! `snowkite_core::state::thread::commands`.
 
-use atrium_core::help::format::home_relative;
-use atrium_core::protocol::{ClientMessage, PermissionMode};
-use atrium_core::rules::js;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::rules::tags::parse_tags;
-use atrium_core::state::desk::{NewSessionDraft, PanelView, SettingsSection, ToastKind};
-use atrium_core::state::thread::commands::OwnName;
-use atrium_core::state::thread::feed::{Heading, answer_from_end, conversation_markdown};
-use atrium_core::words::t;
 use rune::{FileDialogOptions, Tx};
+use snowkite_core::help::format::home_relative;
+use snowkite_core::protocol::{ClientMessage, PermissionMode};
+use snowkite_core::rules::js;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::rules::tags::parse_tags;
+use snowkite_core::state::desk::{NewSessionDraft, PanelView, SettingsSection, ToastKind};
+use snowkite_core::state::thread::commands::OwnName;
+use snowkite_core::state::thread::feed::{Heading, answer_from_end, conversation_markdown};
+use snowkite_core::words::t;
 
 use super::above::clock;
 use super::send::tell;
 use super::{say, session};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::desktop::files::open_link;
 use crate::screens::shared::marks::can;
 
@@ -24,7 +24,7 @@ const MAX_NAME: usize = 40;
 
 /// Does it for the session `id` (none: from the palette without one, for the commands that need none). False when the
 /// command stays typed: "/rename" alone, or the server not there.
-pub(super) fn run(app: &mut Atrium, name: OwnName, argument: &str, id: Option<&str>, tx: &mut Tx) -> bool {
+pub(super) fn run(app: &mut Snowkite, name: OwnName, argument: &str, id: Option<&str>, tx: &mut Tx) -> bool {
     let asked = match name {
         OwnName::Login => Some("claudeLogin"),
         OwnName::RemoteControl => Some("remoteControl"),
@@ -62,7 +62,7 @@ pub(super) fn run(app: &mut Atrium, name: OwnName, argument: &str, id: Option<&s
     true
 }
 
-fn in_session(app: &mut Atrium, name: OwnName, argument: &str, session: &atrium_core::protocol::Session, tx: &mut Tx) -> bool {
+fn in_session(app: &mut Snowkite, name: OwnName, argument: &str, session: &snowkite_core::protocol::Session, tx: &mut Tx) -> bool {
     let session_id = session.id.clone();
     let words = |text: String| ClientMessage::Send { session_id: session.id.clone(), text, images: None, files: None };
     match name {
@@ -81,7 +81,7 @@ fn in_session(app: &mut Atrium, name: OwnName, argument: &str, session: &atrium_
             true
         }
         OwnName::Cost => {
-            app.act(tx, |desk| desk.set_panel(&session.id, PanelView::Inspect(atrium_core::protocol::InspectView::Usage)));
+            app.act(tx, |desk| desk.set_panel(&session.id, PanelView::Inspect(snowkite_core::protocol::InspectView::Usage)));
             true
         }
         OwnName::Fork => {
@@ -109,7 +109,7 @@ fn in_session(app: &mut Atrium, name: OwnName, argument: &str, session: &atrium_
             let markdown = conversation_markdown(app.state.items(&session.id), &heading);
             // the page downloads it; a program asks where
             let options = FileDialogOptions { file_name: Some(format!("{}.md", name.replace(['/', '\\', ':'], "-"))), ..FileDialogOptions::default() };
-            tx.save_file(options, move |app: &mut Atrium, result, tx| {
+            tx.save_file(options, move |app: &mut Snowkite, result, tx| {
                 let written = match result {
                     Ok(Some(path)) => std::fs::write(path, &markdown).map_err(|error| error.to_string()),
                     Ok(None) => Ok(()),

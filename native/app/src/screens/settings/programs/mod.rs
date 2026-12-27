@@ -6,19 +6,19 @@ pub(super) mod tests;
 
 use std::sync::LazyLock;
 
-use atrium_core::protocol::{self, ClaudeUpdate, ClientMessage, Forge, Message, Preferences};
-use atrium_core::rules::providers::CLAUDE_INSTALL;
-use atrium_core::state::accounts::agents::agent_name;
-use atrium_core::state::accounts::setup::{SetupState, setup_agents};
-use atrium_core::state::accounts::star::{ended, parse_prompt};
-use atrium_core::state::desk::{self, SettingsSection};
-use atrium_core::state::store::scope::{can, is_limited};
-use atrium_core::state::{Change, store};
-use atrium_core::words::t;
 use rune::{Color, Cx, El, LiveRegion, Shadow, TextStyle, Tx, col, el, row, text};
+use snowkite_core::protocol::{self, ClaudeUpdate, ClientMessage, Forge, Message, Preferences};
+use snowkite_core::rules::providers::CLAUDE_INSTALL;
+use snowkite_core::state::accounts::agents::agent_name;
+use snowkite_core::state::accounts::setup::{SetupState, setup_agents};
+use snowkite_core::state::accounts::star::{ended, parse_prompt};
+use snowkite_core::state::desk::{self, SettingsSection};
+use snowkite_core::state::store::scope::{can, is_limited};
+use snowkite_core::state::{Change, store};
+use snowkite_core::words::t;
 
 use crate::desktop::{files::open_link, update as updater};
-use crate::icons::marks::{agent_logo, atrium};
+use crate::icons::marks::{agent_logo, snowkite};
 use crate::kit::shown::{Copied, copy_button, copyable};
 use crate::kit::{Button, Tone};
 use crate::screens::accounts::agents::node_text;
@@ -28,9 +28,9 @@ use crate::screens::settings::main::{
 };
 use crate::screens::{notices, onboarding};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Place, icons};
+use crate::{Place, Snowkite, icons};
 
-const REPOSITORY: &str = "https://github.com/Fantomiald/open-space";
+const REPOSITORY: &str = "https://github.com/Fantomiald/snowkite";
 /// The least a tile is wide, and what is between two.
 const TILE: f32 = 320.0;
 const GAP: f32 = 8.0;
@@ -49,7 +49,7 @@ pub struct Programs {
 }
 
 /// Asks the computer when About opens, and each server that comes back meanwhile.
-fn turned(app: &mut Atrium) {
+fn turned(app: &mut Snowkite) {
     let ui = app.state.desk.ui();
     let open = app.connected && ui.settings_open && ui.settings_section == SettingsSection::About && !is_limited(app.state.store.scope());
     if open == app.programs.open {
@@ -60,20 +60,20 @@ fn turned(app: &mut Atrium) {
 }
 
 impl Place for Programs {
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, _: &mut Tx) {
         if matches!(change, Change::Desk(desk::Change::Dialogs) | Change::Store(store::Change::Server | store::Change::Device)) {
             turned(app);
         }
     }
 
-    fn heard(app: &mut Atrium, text: &str, _: &mut Tx) {
+    fn heard(app: &mut Snowkite, text: &str, _: &mut Tx) {
         // the state says only what is new: the same answer is one too
         if app.programs.asking && text.contains(r#""t":"setup""#) && matches!(protocol::parse(text), Some(Message::Setup { .. })) {
             app.programs.asking = false;
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, _: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, _: &mut Tx) -> bool {
         app.programs.copied.as_mut().is_some_and(|(_, copied)| copied.poll(now))
     }
 }
@@ -110,17 +110,17 @@ struct Program {
     name: String,
     version: Option<String>,
     update: Option<ClaudeUpdate>,
-    /// what updates it, none when Atrium cannot
+    /// what updates it, none when Snowkite cannot
     run: Option<ClientMessage>,
 }
 
 /// The settings as they are here, being changed or not.
-fn preferences(app: &Atrium) -> Option<&Preferences> {
+fn preferences(app: &Snowkite) -> Option<&Preferences> {
     settings::draft(app).or_else(|| app.state.store.preferences())
 }
 
 /// The agents there are, the ready ones first; Claude Code even when it is missing.
-fn programs(app: &Atrium) -> Vec<Program> {
+fn programs(app: &Snowkite) -> Vec<Program> {
     let (store, accounts) = (&app.state.store, &app.state.accounts);
     let (scope, home) = (store.scope(), store.home(None));
     let Some(preferences) = store.preferences() else { return vec![] };
@@ -150,18 +150,18 @@ fn programs(app: &Atrium) -> Vec<Program> {
     all
 }
 
-fn send(message: ClientMessage) -> impl Fn(&mut Atrium, &mut Tx) {
-    move |app: &mut Atrium, tx: &mut Tx| {
+fn send(message: ClientMessage) -> impl Fn(&mut Snowkite, &mut Tx) {
+    move |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.send(&message));
     }
 }
 
-fn side(cx: &Cx<Atrium>) -> f32 {
+fn side(cx: &Cx<Snowkite>) -> f32 {
     if cx.window_width() <= PHONE { PHONE_SIDE } else { 0.0 }
 }
 
 /// A group of tiles under its title, `action` at the end of it. Keyed as the groups of the settings are.
-fn group(id: &str, action: Option<El>, tiles: Vec<El>, cx: &Cx<Atrium>, theme: &Theme) -> El {
+fn group(id: &str, action: Option<El>, tiles: Vec<El>, cx: &Cx<Snowkite>, theme: &Theme) -> El {
     let name = t().settings.prefs.groups.get(id).unwrap_or_default();
     let font = TextStyle::new(sizes::TEXT_LG, sizes::SEMIBOLD).lh(24.0);
     let title = text(name).font(font).color(theme.colors.text).truncate().grow(1.0).min_w(0.0).role("heading");
@@ -198,7 +198,7 @@ struct Tile<'a> {
 }
 
 impl Tile<'_> {
-    fn build(self, app: &Atrium) -> El {
+    fn build(self, app: &Snowkite) -> El {
         let theme = &app.look.theme;
         let c = &theme.colors;
         let ready = self.health == Health::Ready;
@@ -228,14 +228,14 @@ impl Tile<'_> {
 }
 
 /// Lets a closure be known to give back what it is given.
-fn returns<F: for<'a> Fn(&'a mut Atrium) -> &'a mut Copied + Clone>(kept: F) -> F {
+fn returns<F: for<'a> Fn(&'a mut Snowkite) -> &'a mut Copied + Clone>(kept: F) -> F {
     kept
 }
 
 /// The mark of a button that copies: one at a time says that it did.
-fn copied_of(key: &str) -> impl for<'a> Fn(&'a mut Atrium) -> &'a mut Copied + Clone + 'static {
+fn copied_of(key: &str) -> impl for<'a> Fn(&'a mut Snowkite) -> &'a mut Copied + Clone + 'static {
     let key = key.to_owned();
-    move |app: &mut Atrium| {
+    move |app: &mut Snowkite| {
         let kept = &mut app.programs.copied;
         if kept.as_ref().is_some_and(|(ours, _)| *ours != key) {
             *kept = None;
@@ -251,7 +251,7 @@ fn logo(mark: El, color: Option<Color>, theme: &Theme) -> El {
     el().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(ground).border(1.0, edge).child(mark.color(color.unwrap_or(c.text))).a11y_hidden()
 }
 
-fn agent_tile(app: &Atrium, program: &Program) -> El {
+fn agent_tile(app: &Snowkite, program: &Program) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let color = match program.cli.as_str() {
@@ -267,7 +267,7 @@ fn agent_tile(app: &Atrium, program: &Program) -> El {
         Health::Missing => None,
         Health::SignedOut => {
             let login = Button::new(format!("program-{}-login", program.cli), t().common.accounts.login).small();
-            let login = login.on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Accounts), None)));
+            let login = login.on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Accounts), None)));
             Some(login.build(theme))
         }
         _ => program.run.as_ref().map(|run| update(program, run, theme)),
@@ -310,7 +310,7 @@ fn update(program: &Program, run: &ClientMessage, theme: &Theme) -> El {
     button.build(theme).label(format!("{}: {}", words.update, program.name))
 }
 
-/// The version of Atrium: the one of the project it was built from.
+/// The version of Snowkite: the one of the project it was built from.
 fn version() -> &'static str {
     static VERSION: LazyLock<String> = LazyLock::new(|| {
         let package: serde_json::Value = serde_json::from_str(include_str!("../../../../../../package.json")).unwrap_or_default();
@@ -319,12 +319,12 @@ fn version() -> &'static str {
     &VERSION
 }
 
-fn open_news(app: &mut Atrium, tx: &mut Tx) {
+fn open_news(app: &mut Snowkite, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_settings(false, None, None));
     app.act(tx, |desk| desk.open_whats_new(true));
 }
 
-fn open_repository(app: &mut Atrium, tx: &mut Tx) {
+fn open_repository(app: &mut Snowkite, tx: &mut Tx) {
     // a star is asked for no more
     let over = ended(parse_prompt(app.state.desk.kept("star-prompt").unwrap_or(&serde_json::Value::Null)));
     app.act(tx, |desk| desk.keep("star-prompt", serde_json::to_value(over).unwrap_or_default()));
@@ -332,21 +332,21 @@ fn open_repository(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The top of About: the version, what is new, the introduction and GitHub (`AboutHero`).
-pub fn hero(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn hero(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let rows = &t().settings.prefs.rows;
     let phone = cx.window_width() <= PHONE;
     let ring = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_4, inset: true };
     let mark = el().size(64.0, 64.0).center().radius(16.0).fill(c.floor).box_shadow(ring);
-    let mark = mark.box_shadow(Shadow { y: 10.0, blur: 24.0, spread: 0.0, color: c.shade_2, inset: false, ..ring }).child(atrium(32.0).color(c.text)).a11y_hidden();
+    let mark = mark.box_shadow(Shadow { y: 10.0, blur: 24.0, spread: 0.0, color: c.shade_2, inset: false, ..ring }).child(snowkite(32.0).color(c.text)).a11y_hidden();
     let name = text(rows.version.title).font(sizes::TITLE.tracking(-0.4)).color(c.text);
     let number = text(version()).key("about-version").font(HINT.mono()).color(c.text_muted);
     let said = text(rows.version.tagline).font(HINT).color(c.text_muted).wrap();
     let said = col().grow(1.0).min_w(0.0).gap(4.0).child(row().gap(10.0).items_baseline().child(name).child(number)).child(said);
 
     let quiet = |key: &str, words: &str| Button::new(key, words).tone(Tone::Quiet);
-    let intro = quiet("about-intro", rows.links.intro).on_press(|app: &mut Atrium, tx: &mut Tx| onboarding::replay(app, tx));
+    let intro = quiet("about-intro", rows.links.intro).on_press(|app: &mut Snowkite, tx: &mut Tx| onboarding::replay(app, tx));
     let source = quiet("about-github", "GitHub").icon(icons::star()).help(rows.star.hint).on_press(open_repository);
     let update = !is_limited(app.state.store.scope()) && (updater::told(app).is_some() || app.state.store.app_update().is_some());
     let actions = row().gap(4.0).flex_wrap().items_center().child(intro.build(theme)).child(quiet("about-news", rows.links.title).on_press(open_news).build(theme));
@@ -360,14 +360,14 @@ pub fn hero(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// Each agent's program: its version and state, its update alone or all of them, a failure with its reason.
-pub fn agents(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn agents(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let programs = programs(app);
     let free = |program: &&Program| matches!(program.update, None | Some(ClaudeUpdate::Failed { .. }));
     let waiting: Vec<ClientMessage> = programs.iter().filter(free).filter_map(|program| program.run.clone()).collect();
     let all = (waiting.len() > 1).then(|| {
         let all = Button::new("programs-update-all", t().settings.prefs.rows.checkup.update_all).icon(icons::download());
-        let all = all.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let all = all.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             // the first that cannot leave says why, for all
             app.act(tx, |desk| waiting.iter().all(|message| desk.send(message)));
         });
@@ -377,7 +377,7 @@ pub fn agents(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// git and gh, with the command to copy when one is missing.
-pub fn tools(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn tools(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().settings.prefs.rows.checkup;
     let setup = app.state.accounts.setup();
@@ -399,7 +399,7 @@ pub fn tools(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         _ => Health::SignedOut,
     };
     let turn_on = (gh_health == Health::Off).then(|| {
-        let press = |app: &mut Atrium, tx: &mut Tx| {
+        let press = |app: &mut Snowkite, tx: &mut Tx| {
             settings::change(app, tx, |now| {
                 now.forges.get_or_insert_default().insert("github".into(), true);
             });
@@ -442,12 +442,12 @@ pub fn tools(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The button that asks the computer again.
-pub fn check_again(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+pub fn check_again(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
     if is_limited(app.state.store.scope()) {
         return el();
     }
     let words = &t().settings.prefs.rows.checkup;
     let button = Button::new("programs-check", if app.programs.asking { words.checking } else { words.again }).icon(icons::refresh()).busy(app.programs.asking);
-    let ask = |app: &mut Atrium, tx: &mut Tx| app.programs.asking = app.act(tx, |desk| desk.send(&ClientMessage::CheckSetup));
+    let ask = |app: &mut Snowkite, tx: &mut Tx| app.programs.asking = app.act(tx, |desk| desk.send(&ClientMessage::CheckSetup));
     button.on_press(ask).build(&app.look.theme)
 }

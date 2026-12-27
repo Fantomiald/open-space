@@ -1,9 +1,9 @@
 //! A browser for each session, which its Claude drives with Playwright and the user watches and uses in the session's window.
 //!
-//! Atrium launches a headless Chrome of its own for the session (a profile under OFFICE_DIR/browsers/<session>), the first
-//! time either side needs it. The session's Playwright MCP server is given `--cdp-endpoint` on Atrium
+//! Snowkite launches a headless Chrome of its own for the session (a profile under OFFICE_DIR/browsers/<session>), the first
+//! time either side needs it. The session's Playwright MCP server is given `--cdp-endpoint` on Snowkite
 //! ([`browser_mcp_config`]): Playwright asks /browser/<session>/cdp/<key>/json/version/, which launches the browser if
-//! needed and answers with its WebSocket. Atrium keeps a CDP connection of its own to the same browser: it follows the
+//! needed and answers with its WebSocket. Snowkite keeps a CDP connection of its own to the same browser: it follows the
 //! tabs, streams the shown one as JPEG pictures (Page.startScreencast, only while a page watches) and passes on clicks and
 //! keys.
 //!

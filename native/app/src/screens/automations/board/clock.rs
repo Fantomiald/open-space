@@ -4,15 +4,15 @@
 //! `state::teams` says the last one too, for a time zone that only the core's own library reads: here it is what the
 //! system adds to the universal time at an instant, a `Zone`.
 
-use atrium_core::help::format::{Locale, capitalized};
-use atrium_core::protocol::{TimeFormat, TriggerInput, TriggerKind};
-use atrium_core::rules::cron::{Cron, parse_cron};
-use atrium_core::state::list::labels::locale;
-use atrium_core::state::teams::triggers::{Schedule, day_groups, monthly_of, schedule_of};
-use atrium_core::words::t;
 use rune::time::LocalTime;
+use snowkite_core::help::format::{Locale, capitalized};
+use snowkite_core::protocol::{TimeFormat, TriggerInput, TriggerKind};
+use snowkite_core::rules::cron::{Cron, parse_cron};
+use snowkite_core::state::list::labels::locale;
+use snowkite_core::state::teams::triggers::{Schedule, day_groups, monthly_of, schedule_of};
+use snowkite_core::words::t;
 
-use crate::Atrium;
+use crate::Snowkite;
 
 pub(super) const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -97,7 +97,7 @@ pub(super) struct Clock<'a> {
 }
 
 impl Clock<'static> {
-    pub fn of(app: &Atrium) -> Self {
+    pub fn of(app: &Snowkite) -> Self {
         let locale = locale();
         let half_days = match app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()) {
             Some(TimeFormat::H12) => true,

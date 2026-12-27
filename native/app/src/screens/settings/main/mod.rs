@@ -15,19 +15,19 @@ mod style;
 #[cfg(test)]
 mod tests;
 
-use atrium_core::protocol::{self, ClientMessage, ComputerApp, Message, PlaceWait, Preferences, TerminalChoice};
-use atrium_core::state::desk::{self, SettingsSection, ToastKind};
-use atrium_core::state::list::settings_index::{self, SettingsSection as Listed};
-use atrium_core::state::store::scope::is_limited;
-use atrium_core::state::{Change, store};
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 use rune_kit::headless::Hsv;
+use snowkite_core::protocol::{self, ClientMessage, ComputerApp, Message, PlaceWait, Preferences, TerminalChoice};
+use snowkite_core::state::desk::{self, SettingsSection, ToastKind};
+use snowkite_core::state::list::settings_index::{self, SettingsSection as Listed};
+use snowkite_core::state::store::scope::is_limited;
+use snowkite_core::state::{Change, store};
+use snowkite_core::words::t;
 
 use crate::kit::autosave::Saving;
 use crate::kit::{Copied, Typed};
 use crate::theme::Theme;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 use draft::Draft;
 
@@ -129,7 +129,7 @@ struct Places {
 
 /// What a frame of the settings is drawn from.
 struct Page<'a> {
-    app: &'a Atrium,
+    app: &'a Snowkite,
     theme: &'a Theme,
     now: &'a Preferences,
     /// the width of the window
@@ -149,12 +149,12 @@ impl Page<'_> {
 }
 
 /// The settings as they are being changed, none while they are closed.
-pub fn draft(app: &Atrium) -> Option<&Preferences> {
+pub fn draft(app: &Snowkite) -> Option<&Preferences> {
     app.settings.draft.as_ref().map(|draft| &draft.now)
 }
 
 /// Changes them: saved a moment later, with whatever else changed.
-pub fn change(app: &mut Atrium, tx: &mut Tx, edit: impl FnOnce(&mut Preferences)) {
+pub fn change(app: &mut Snowkite, tx: &mut Tx, edit: impl FnOnce(&mut Preferences)) {
     let Some(draft) = &mut app.settings.draft else { return };
     edit(&mut draft.now);
     draft.save.changed(&draft.now, tx);
@@ -172,12 +172,12 @@ fn desked(section: Listed) -> SettingsSection {
 }
 
 /// The sections this window shows.
-fn sections(app: &Atrium) -> Vec<SettingsSection> {
+fn sections(app: &Snowkite) -> Vec<SettingsSection> {
     settings_index::sections_shown(app.state.store.scope(), &Listed::ALL).into_iter().map(desked).collect()
 }
 
 /// Sends what changed. What a server that is not there cannot take stays here.
-fn save(app: &Atrium, sent: &Preferences, next: &Preferences) -> Saving {
+fn save(app: &Snowkite, sent: &Preferences, next: &Preferences) -> Saving {
     if let Some(why) = draft::refusal(next) {
         return Saving::Refused(why);
     }
@@ -191,7 +191,7 @@ fn save(app: &Atrium, sent: &Preferences, next: &Preferences) -> Saving {
 }
 
 /// Saves what is left when the settings close. What cannot be is said, and is still there when they open again.
-fn leave(app: &mut Atrium, tx: &mut Tx) {
+fn leave(app: &mut Snowkite, tx: &mut Tx) {
     let Some(mut draft) = app.settings.draft.take() else { return };
     let mut why = None;
     let sent = draft.sent.clone();
@@ -212,7 +212,7 @@ fn leave(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Asks for the logs while their section is shown, and again after a reconnection.
-fn follow_logs(app: &mut Atrium) {
+fn follow_logs(app: &mut Snowkite) {
     let ui = app.state.desk.ui();
     let wanted = ui.settings_open && ui.settings_section == SettingsSection::Logs && app.connected;
     if wanted != app.settings.logs {
@@ -224,7 +224,7 @@ fn follow_logs(app: &mut Atrium) {
 }
 
 /// The settings were opened, closed, or brought to a section or a row.
-fn turned(app: &mut Atrium, tx: &mut Tx) {
+fn turned(app: &mut Snowkite, tx: &mut Tx) {
     let ui = app.state.desk.ui();
     if !ui.settings_open {
         if app.settings.shown.take().is_some() {
@@ -268,7 +268,7 @@ fn turned(app: &mut Atrium, tx: &mut Tx) {
     follow_logs(app);
 }
 
-fn open(app: &mut Atrium, tx: &mut Tx) {
+fn open(app: &mut Snowkite, tx: &mut Tx) {
     app.settings.fields = Fields::default();
     start(app);
     if !is_limited(app.state.store.scope()) {
@@ -280,7 +280,7 @@ fn open(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// A draft from the settings, unless one waits to be saved.
-fn start(app: &mut Atrium) {
+fn start(app: &mut Snowkite) {
     if app.settings.draft.as_ref().is_none_or(Draft::is_saved) {
         app.settings.draft = Draft::new(&app.state.store);
     }
@@ -290,7 +290,7 @@ fn start(app: &mut Atrium) {
 }
 
 /// The server said its settings.
-fn told(app: &mut Atrium, tx: &mut Tx) {
+fn told(app: &mut Snowkite, tx: &mut Tx) {
     if app.settings.shown.is_some() && app.settings.draft.is_none() {
         start(app);
         return;
@@ -304,19 +304,19 @@ fn told(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-pub(super) fn close(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn close(app: &mut Snowkite, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_settings(false, None, None));
 }
 
 /// Shows a section from its top, out of the search.
-pub(super) fn go_to(app: &mut Atrium, section: SettingsSection, tx: &mut Tx) {
+pub(super) fn go_to(app: &mut Snowkite, section: SettingsSection, tx: &mut Tx) {
     app.settings.fields.query.clear();
     app.act(tx, |desk| desk.open_settings(true, Some(section), None));
     app.settings.in_section = true;
 }
 
 /// Escape and Cmd+F, wherever the keyboard is in the settings but in a field.
-fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let find = event.mods.cmd && !event.mods.shift && !event.mods.alt && matches!(event.key, Key::Command('f'));
     if event.key == Key::Escape {
         close(app, tx);
@@ -331,7 +331,7 @@ fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// Whether something else is open over the settings: its keys are its own.
-fn covered(app: &Atrium) -> bool {
+fn covered(app: &Snowkite) -> bool {
     let ui = app.state.desk.ui();
     ui.palette.is_some()
         || ui.usage_open
@@ -345,11 +345,11 @@ fn covered(app: &Atrium) -> bool {
 
 impl Place for Settings {
     /// In place of the sessions, below the header.
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         frame::view(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Dialogs) | Change::Store(store::Change::Device) => turned(app, tx),
             Change::Store(store::Change::Preferences) => told(app, tx),
@@ -362,7 +362,7 @@ impl Place for Settings {
         }
     }
 
-    fn heard(app: &mut Atrium, text: &str, _: &mut Tx) {
+    fn heard(app: &mut Snowkite, text: &str, _: &mut Tx) {
         if !["places", "terminals", "devices", "computerApps"].iter().any(|kind| text.contains(&format!("\"t\":\"{kind}\""))) {
             return;
         }
@@ -375,7 +375,7 @@ impl Place for Settings {
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         let fields = &mut app.settings.fields;
         let mut changed = fields.copied.poll(now) | fields.copied_ngrok.poll(now) | fields.copied_tunnel.poll(now);
         if app.settings.lit.as_ref().is_some_and(|(_, until)| tx.clock() >= *until) {
@@ -401,7 +401,7 @@ impl Place for Settings {
         changed
     }
 
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         app.settings.shown.is_some() && tx.window_key() == Some(crate::MAIN) && !covered(app) && key(app, event, tx)
     }
 }

@@ -1,21 +1,21 @@
-//! Windows taken out of Atrium: each draws what its key says, from the same state as the main one.
+//! Windows taken out of Snowkite: each draws what its key says, from the same state as the main one.
 //! `src/command/OutApp.tsx`, `src/command/OutControls.tsx` and `src/net/out.ts`; where they sit is `desktop::window`.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use atrium_core::protocol::{Mod, Session};
-use atrium_core::rules::machines::machine_of;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::desk;
-use atrium_core::state::layout::Size;
-use atrium_core::state::layout::out::{MOD_HEAD, OutTarget, out_key, out_size, parse_out};
-use atrium_core::state::store::Connection;
-use atrium_core::state::{Change, State};
-use atrium_core::words::t;
 use rune::{CloseResponse, Cx, El, Key, KeyEvent, SharedWindowSpec, Tx, WindowHandle, col, row, text};
 use serde_json::{Value, json};
+use snowkite_core::protocol::{Mod, Session};
+use snowkite_core::rules::machines::machine_of;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::desk;
+use snowkite_core::state::layout::Size;
+use snowkite_core::state::layout::out::{MOD_HEAD, OutTarget, out_key, out_size, parse_out};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::{Change, State};
+use snowkite_core::words::t;
 
 use crate::desktop::{old_data, window};
 use crate::keys::Shortcuts;
@@ -26,7 +26,7 @@ use crate::screens::menus::Item;
 use crate::screens::mods::windows as mods;
 use crate::screens::window::session::SessionWindow;
 use crate::theme::sizes;
-use crate::{Atrium, MAIN, Panel, Place, icons, window_spec};
+use crate::{MAIN, Panel, Place, Snowkite, icons, window_spec};
 
 #[cfg(test)]
 mod tests;
@@ -55,7 +55,7 @@ struct Opened {
 }
 
 impl Place for Out {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let Some(target) = cx.window_key().and_then(parse_out) else { return col() };
         app.out.headed.set(false);
         let body = match &target {
@@ -78,13 +78,13 @@ impl Place for Out {
             .child(col().w_full().grow(1.0).min_h(0.0).child(body))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         if let Change::Desk(desk::Change::PopOut(key)) = change {
             take_out(app, key, tx);
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         match tx.window_key().map(str::to_owned) {
             Some(key) if key != MAIN => follow(app, &key, tx),
             _ => start(app, tx),
@@ -98,12 +98,12 @@ pub fn session_of(window: Option<&str>) -> Option<&str> {
 }
 
 /// The session a window of its own shows: the one it is of, or the agent of its run it went to.
-pub fn shown_in<'a>(app: &'a Atrium, window: Option<&'a str>) -> Option<&'a str> {
+pub fn shown_in<'a>(app: &'a Snowkite, window: Option<&'a str>) -> Option<&'a str> {
     session_of(window).map(|id| app.state.desk.ui().alone(id))
 }
 
 /// A pipeline's window goes to one of its sessions, or back to what they say together (`to` none): the window `tx` is in.
-pub fn team_tab(app: &mut Atrium, run: &str, from: &str, to: Option<&str>, lead: &str, tx: &mut Tx) {
+pub fn team_tab(app: &mut Snowkite, run: &str, from: &str, to: Option<&str>, lead: &str, tx: &mut Tx) {
     let window = session_of(tx.window_key()).map(str::to_owned);
     app.act(tx, |desk| match window {
         Some(window) => desk.team_tab_alone(run, &window, to, lead),
@@ -117,9 +117,9 @@ pub fn open(session: &str, tx: &mut Tx) {
     tx.open_shared_window(spec(&target, None));
 }
 
-fn spec(target: &OutTarget, of_mod: Option<Size>) -> SharedWindowSpec<Atrium> {
+fn spec(target: &OutTarget, of_mod: Option<Size>) -> SharedWindowSpec<Snowkite> {
     let Size { width, height } = out_size(target, of_mod);
-    let mut spec = window_spec(out_key(target), "Atrium", (width.clamp(280.0, 2400.0) as f32, height.clamp(160.0, 1600.0) as f32));
+    let mut spec = window_spec(out_key(target), "Snowkite", (width.clamp(280.0, 2400.0) as f32, height.clamp(160.0, 1600.0) as f32));
     spec.on_key = Some(key);
     spec.on_focus = Some(|app, focused, tx| {
         let Some(key) = tx.window_key() else { return };
@@ -140,7 +140,7 @@ fn spec(target: &OutTarget, of_mod: Option<Size>) -> SharedWindowSpec<Atrium> {
 }
 
 /// Opens the window of this key, and what it shows leaves the main one; open already, it comes forward.
-fn take_out(app: &mut Atrium, key: &str, tx: &mut Tx) {
+fn take_out(app: &mut Snowkite, key: &str, tx: &mut Tx) {
     if app.out.open.contains_key(key) {
         tx.focus_window(key);
         return;
@@ -168,7 +168,7 @@ fn take_out(app: &mut Atrium, key: &str, tx: &mut Tx) {
 }
 
 /// The window of this key closes: what it showed is no longer out.
-fn leave(app: &mut Atrium, key: &str, tx: &mut Tx) {
+fn leave(app: &mut Snowkite, key: &str, tx: &mut Tx) {
     app.out.open.remove(key);
     if app.out.front.as_deref() == Some(key) {
         app.out.front = None;
@@ -179,14 +179,14 @@ fn leave(app: &mut Atrium, key: &str, tx: &mut Tx) {
     }
 }
 
-fn close(app: &mut Atrium, tx: &mut Tx) {
+fn close(app: &mut Snowkite, tx: &mut Tx) {
     if let Some(key) = tx.window_key().map(str::to_owned) {
         leave(app, &key, tx);
         tx.close_window();
     }
 }
 
-fn give_back(app: &mut Atrium, tx: &mut Tx) -> bool {
+fn give_back(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let Some(target) = tx.window_key().and_then(parse_out) else { return false };
     leave(app, &out_key(&target), tx);
     app.act(tx, |desk| desk.put_back(&target));
@@ -194,7 +194,7 @@ fn give_back(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// Back into the main window, opened again when it was closed.
-fn put_back(app: &mut Atrium, tx: &mut Tx) {
+fn put_back(app: &mut Snowkite, tx: &mut Tx) {
     if !give_back(app, tx) {
         return;
     }
@@ -206,16 +206,16 @@ fn put_back(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The system gave no window: what was taken out is shown where it was.
-fn failed(app: &mut Atrium, why: &str, tx: &mut Tx) {
-    eprintln!("Atrium could not open a window of its own: {why}");
+fn failed(app: &mut Snowkite, why: &str, tx: &mut Tx) {
+    eprintln!("Snowkite could not open a window of its own: {why}");
     give_back(app, tx);
 }
 
-fn on_top(app: &Atrium, key: &str) -> bool {
+fn on_top(app: &Snowkite, key: &str) -> bool {
     app.out.on_top.get(key).copied().unwrap_or(true)
 }
 
-fn toggle_on_top(app: &mut Atrium, tx: &mut Tx) {
+fn toggle_on_top(app: &mut Snowkite, tx: &mut Tx) {
     let Some(key) = tx.window_key().map(str::to_owned) else { return };
     let above = !on_top(app, &key);
     if let Some(opened) = app.out.open.get(&key) {
@@ -247,7 +247,7 @@ fn gone(state: &State, target: &OutTarget) -> bool {
 }
 
 /// Once a frame of a window out: it closes when what it shows is gone, bears its name, and marks what is seen in it.
-fn follow(app: &mut Atrium, key: &str, tx: &mut Tx) -> bool {
+fn follow(app: &mut Snowkite, key: &str, tx: &mut Tx) -> bool {
     let Some(target) = parse_out(key) else { return false };
     if gone(&app.state, &target) {
         close(app, tx);
@@ -257,7 +257,7 @@ fn follow(app: &mut Atrium, key: &str, tx: &mut Tx) -> bool {
         OutTarget::Mod { mod_id } => mod_of(&app.state, mod_id).map(|found| &found.name),
         OutTarget::Session { session_id } | OutTarget::Browser { session_id, .. } => session(&app.state, session_id).map(|session| &session.name),
     };
-    let title = name.map_or_else(|| "Atrium".to_owned(), |name| format!("{name} · Atrium"));
+    let title = name.map_or_else(|| "Snowkite".to_owned(), |name| format!("{name} · Snowkite"));
     if let Some(opened) = app.out.open.get_mut(key).filter(|opened| opened.title != title) {
         tx.set_title(title.clone());
         opened.title = title;
@@ -274,7 +274,7 @@ fn follow(app: &mut Atrium, key: &str, tx: &mut Tx) -> bool {
 }
 
 /// Once, when the server has said what there is: the windows out at the last quit open again.
-fn start(app: &mut Atrium, tx: &mut Tx) -> bool {
+fn start(app: &mut Snowkite, tx: &mut Tx) -> bool {
     if app.out.started || app.state.store.connection() != Connection::Live {
         return false;
     }
@@ -304,7 +304,7 @@ fn listed(saved: &Value) -> Vec<String> {
 }
 
 /// Writes that the window is out, or no longer. Not while the app quits: those still open are for the next start.
-fn list(app: &Atrium, key: &str, out: bool) {
+fn list(app: &Snowkite, key: &str, out: bool) {
     let Some(folder) = app.out.folder.as_deref().filter(|_| app.memory.is_some()) else { return };
     let mut saved = read(folder);
     let mut open = listed(&saved);
@@ -317,21 +317,21 @@ fn list(app: &Atrium, key: &str, out: bool) {
     }
     saved["open"] = json!(open);
     if let Err(why) = std::fs::write(folder.join(FILE), saved.to_string()) {
-        eprintln!("Atrium could not remember its windows: {why}");
+        eprintln!("Snowkite could not remember its windows: {why}");
     }
 }
 
 /// A key no element took. The shortcuts are those of the main window: here, only the places' own keys, that of the
 /// dictation and Escape.
-pub(crate) fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
-    type Hook = fn(&mut Atrium, &KeyEvent, &mut Tx) -> bool;
+pub(crate) fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
+    type Hook = fn(&mut Snowkite, &KeyEvent, &mut Tx) -> bool;
     let shortcuts: Hook = <Shortcuts as Place>::key;
     let taken = crate::PLACES.iter().filter(|place| !std::ptr::fn_addr_eq(place.key, shortcuts)).any(|place| (place.key)(app, event, tx));
     taken || (session_of(tx.window_key()).is_some() && crate::keys::dictates(app, event, tx)) || (event.key == Key::Escape && escape(app, tx))
 }
 
 /// What Escape does to the session shown, as in the main window.
-fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
+fn escape(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let Some(id) = shown_in(app, tx.window_key()).map(str::to_owned) else { return false };
     crate::keys::stop(app, &id, tx)
 }
@@ -339,7 +339,7 @@ fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
 /// What a window of its own has in its corner. The head of a session, a mod or a browser calls it when it is drawn in
 /// one (`parse_out(cx.window_key())`): a window whose place draws none gets a plain head from here. A session has
 /// only its close button there, the rest being in its menu: `rows`.
-pub fn controls(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn controls(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     app.out.headed.set(true);
     match cx.window_key().and_then(parse_out) {
         Some(target) => buttons(app, &target, !matches!(target, OutTarget::Session { .. })),
@@ -347,7 +347,7 @@ pub fn controls(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     }
 }
 
-fn buttons(app: &Atrium, target: &OutTarget, all: bool) -> El {
+fn buttons(app: &Snowkite, target: &OutTarget, all: bool) -> El {
     let (words, theme) = (&t().common.out, &app.look.theme);
     let tone = if matches!(target, OutTarget::Mod { .. }) { Tone::Secondary } else { Tone::Quiet };
     let above = on_top(app, &out_key(target));
@@ -362,14 +362,14 @@ fn buttons(app: &Atrium, target: &OutTarget, all: bool) -> El {
 }
 
 /// The rows the menu of a session has in its own window (`SessionActions::view`).
-pub fn rows(app: &Atrium, session: &str) -> Vec<Item> {
+pub fn rows(app: &Snowkite, session: &str) -> Vec<Item> {
     let words = &t().common.out;
     let (label, icon) = if on_top(app, &format!("session:{session}")) { (words.unpin, icons::unpin()) } else { (words.pin, icons::pin()) };
     vec![Item::new(label).key("out-pin").icon(icon).on_select(toggle_on_top), Item::new(words.put_back).key("out-back").icon(icons::put_back()).on_select(put_back)]
 }
 
 /// The head of a window whose place draws none: it carries the window, which has no title bar.
-fn head(app: &Atrium, target: &OutTarget) -> El {
+fn head(app: &Snowkite, target: &OutTarget) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let named = |id: &str| session(&app.state, id).map(|session| display_name(&session.name, session.title.as_deref()).to_owned());
@@ -382,7 +382,7 @@ fn head(app: &Atrium, target: &OutTarget) -> El {
         OutTarget::Session { session_id } => (named(session_id), None, MOD_HEAD as f32 - 1.0, sizes::HEADING, c.head),
         OutTarget::Browser { session_id, .. } => (named(session_id), None, 36.0, sizes::STRONG, c.field),
     };
-    let name = text(name.unwrap_or_else(|| "Atrium".to_owned())).font(font).color(c.text).truncate();
+    let name = text(name.unwrap_or_else(|| "Snowkite".to_owned())).font(font).color(c.text).truncate();
     row()
         .key("out-head")
         .w_full()

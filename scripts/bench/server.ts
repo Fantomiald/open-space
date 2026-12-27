@@ -26,7 +26,7 @@ export async function freePort() {
  */
 export function programOf(project: string): string | null {
   if (!existsSync(path.join(project, 'server/Cargo.toml'))) return null;
-  return path.join(project, 'out', 'native', `${process.platform}-${process.arch}`, 'atrium-server');
+  return path.join(project, 'out', 'native', `${process.platform}-${process.arch}`, 'snowkite-server');
 }
 
 /** Counts what the server takes from its `start` to its `read`. */

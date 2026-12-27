@@ -30,7 +30,7 @@ impl SessionManager {
     /// What a session changed in its files.
     pub async fn changes(&self, id: &str) -> Result<SessionChanges, String> {
         let info = self.session(id)?.snapshot();
-        // a session that ran on an agent has its edits in Atrium's log only
+        // a session that ran on an agent has its edits in Snowkite's log only
         let ran_on_agent = info.provider.is_some() || info.provider_conversations.is_some();
         let logged = if ran_on_agent { logged_files(&self.read_log(id, 0.0).await.events, &info.cwd) } else { Vec::new() };
         let home = self.deps.home();

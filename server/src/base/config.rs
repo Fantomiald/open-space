@@ -39,7 +39,7 @@ pub struct Config {
     pub roots: Vec<PathBuf>,
     /// set by OFFICE_ROOTS: the page cannot change them
     pub roots_locked: bool,
-    /// Atrium's own folders where sessions may run too, never offered among the user's (the mods)
+    /// Snowkite's own folders where sessions may run too, never offered among the user's (the mods)
     pub own_roots: Vec<PathBuf>,
     pub data_dir: PathBuf,
     /// changed with the settings unless OFFICE_MAX_LIVE locks it

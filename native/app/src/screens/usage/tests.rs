@@ -7,35 +7,35 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::help::format::Locale;
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::accounts::usage::days_until;
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{Cx, El, Env, Runtime, col};
 use serde_json::{Value, json};
+use snowkite_core::help::format::Locale;
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::state::accounts::usage::days_until;
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::words::t;
 
 use super::days;
 use crate::screens::settings::main::Settings;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 /// 23 December 2026, a Wednesday, noon in London: the same day nearly everywhere.
 const NOW: f64 = 1_798_027_200_000.0;
 const TODAY: &str = "2026-12-23";
 const HOUR: f64 = 3_600_000.0;
 
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let shown = app.state.desk.ui().settings_open;
     col().w_full().h_full().children(shown.then(|| Settings::view(app, cx)))
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
     up: Arc<AtomicBool>,
 }
@@ -49,7 +49,7 @@ impl Desk {
     fn sized(size: (f32, f32)) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, inbox) = unbounded();
-        let mut rt = Runtime::new(Atrium::new(outbox, inbox, None, None), view, size, Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, inbox, None, None), view, size, Env::new(true, 1.0));
         rt.window_focus(true);
         rt.frame(0.0);
         let mut desk = Self { rt, sent, up };

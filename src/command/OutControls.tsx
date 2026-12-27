@@ -4,7 +4,7 @@ import { putBack } from '../net/out.ts';
 import type { OutTarget } from '../state/out.ts';
 import { CloseIcon, PutBackIcon } from './Icons.tsx';
 
-/** The buttons of a window taken out of Open Space: back into Open Space, closed. `outlined` for a session's head, small for the title bar of a mod or a browser. */
+/** The buttons of a window taken out of Snowkite: back into Snowkite, closed. `outlined` for a session's head, small for the title bar of a mod or a browser. */
 export function OutControls({ target, variant }: { target: OutTarget; variant: 'outlined' | 'small' }) {
   const words = t.common.out;
   const look = variant === 'outlined' ? { 'data-variant': 'outlined' } : { 'data-size': 'small' };

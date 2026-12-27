@@ -2,22 +2,22 @@
 
 use std::sync::mpsc::Receiver;
 
-use atrium_core::Part;
-use atrium_core::net::link::{Outbox, news};
-use atrium_core::state::desk::{AddonsPage, Click, View};
-use atrium_core::state::layout::docking::mod_slot;
-use atrium_core::state::layout::out::{MOD_HEAD, OutTarget};
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::Part;
+use snowkite_core::net::link::{Outbox, news};
+use snowkite_core::state::desk::{AddonsPage, Click, View};
+use snowkite_core::state::layout::docking::mod_slot;
+use snowkite_core::state::layout::out::{MOD_HEAD, OutTarget};
+use snowkite_core::words::{self, t};
 
 use super::page::{Heard, PRESSED};
 use super::{Drawn, fitting};
-use crate::{Atrium, app};
+use crate::{Snowkite, app};
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
 }
 
@@ -36,9 +36,9 @@ fn hello(mods: &Value) -> Value {
     json!({ "t": "hello", "sessions": [session("a", "Ada", "/work/app"), session("w", "Writer", "/mods/draft")], "mods": mods })
 }
 
-fn started_as(atrium: Atrium, sent: Receiver<String>, size: (f32, f32)) -> Bench {
+fn started_as(snowkite: Snowkite, sent: Receiver<String>, size: (f32, f32)) -> Bench {
     words::follow(Some("en"));
-    let rt = app(atrium).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+    let rt = app(snowkite).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
     let mut bench = Bench { rt, sent };
     bench.draw();
     bench
@@ -48,7 +48,7 @@ impl Bench {
     fn sized(size: (f32, f32), mods: Value) -> Self {
         let (outbox, _, sent) = Outbox::kept();
         let (_, none) = unbounded();
-        let mut bench = started_as(Atrium::new(outbox, none, None, None::<Part>), sent, size);
+        let mut bench = started_as(Snowkite::new(outbox, none, None, None::<Part>), sent, size);
         bench.hears(&hello(&mods));
         bench.said();
         bench
@@ -235,14 +235,14 @@ fn where_the_grid_moves_nothing_a_mod_is_still_carried() {
 
 #[test]
 fn a_corner_resizes_it_and_the_size_is_kept_after_a_restart() {
-    let folder = std::env::temp_dir().join(format!("atrium-mods-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-mods-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let start = || {
         let (outbox, _, sent) = Outbox::kept();
         let (_, none) = unbounded();
-        let mut atrium = Atrium::new(outbox, none, None, None::<Part>);
-        atrium.remember(&folder);
-        let mut bench = started_as(atrium, sent, (1500.0, 900.0));
+        let mut snowkite = Snowkite::new(outbox, none, None, None::<Part>);
+        snowkite.remember(&folder);
+        let mut bench = started_as(snowkite, sent, (1500.0, 900.0));
         bench.hears(&hello(&json!([a_mod("clock", json!({})), a_mod("coins", json!({}))])));
         bench
     };
@@ -417,7 +417,7 @@ fn taken_out_it_is_in_a_window_of_its_own_no_taller_than_its_content() {
     bench.press("mod-clock-more-trigger");
     bench.press("mod-pop-out");
     let target = OutTarget::Mod { mod_id: "clock".into() };
-    assert_eq!(bench.rt.state.state.desk.ui().out, [atrium_core::state::layout::out::out_key(&target)]);
+    assert_eq!(bench.rt.state.state.desk.ui().out, [snowkite_core::state::layout::out::out_key(&target)]);
     assert!(!bench.drawn("mod-clock"), "no longer in the main window");
 }
 
@@ -446,7 +446,7 @@ fn a_page_is_told_the_whole_look_of_the_window_once_it_listens() {
     bench.kit("clock", &json!({ "openSpace": "ready" }));
     let told = bench.told("clock");
     assert_eq!((told.len(), told[0]["openSpace"].as_str(), told[0]["language"].as_str()), (1, Some("theme"), Some("fr")));
-    // every name the page of Atrium gives, and no other
+    // every name the page of Snowkite gives, and no other
     let source = include_str!("../../../../../../src/state/mods.ts");
     let list = source.split_once("MOD_TOKENS = [").expect("the names").1.split_once(']').expect("their end").0;
     let mut wanted: Vec<&str> = list.split('\'').skip(1).step_by(2).collect();
@@ -621,7 +621,7 @@ fn the_settings_send_what_was_changed_and_keep_the_variables_given() {
 fn settings_that_cannot_leave_stay_open_as_typed() {
     let mut bench = with_settings();
     bench.types("!");
-    bench.rt.update(|app, tx| app.hear(atrium_core::net::link::News::Gone, tx));
+    bench.rt.update(|app, tx| app.hear(snowkite_core::net::link::News::Gone, tx));
     bench.draw();
     bench.press("mod-set-save");
     assert_eq!(bench.rt.state.state.desk.ui().mod_settings.as_deref(), Some("clock"));

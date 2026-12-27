@@ -1,15 +1,15 @@
 //! A schedule, for those who do not write cron: a frequency from the list, the time and the days it needs, or a cron of
 //! one's own (`src/command/ScheduleField.tsx`).
 
-use atrium_core::state::teams::triggers::{Schedule, cron_of, schedule_of};
-use atrium_core::words::t;
 use rune::{Cursor, El, Shadow, Tx, col, row, text};
 use rune_kit::headless;
+use snowkite_core::state::teams::triggers::{Schedule, cron_of, schedule_of};
+use snowkite_core::words::t;
 
 use super::fields::Text;
 use super::view::Form;
 use super::{edited, kept};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::{Opt, digits, ring};
 use crate::theme::sizes;
 
@@ -59,7 +59,7 @@ fn toggled(schedule: &Schedule, day: u8) -> Option<Schedule> {
     (!days.is_empty()).then_some(Schedule::Days { days, hour, minute })
 }
 
-fn set(app: &mut Atrium, next: impl FnOnce(&Schedule) -> Option<Schedule>, tx: &mut Tx) {
+fn set(app: &mut Snowkite, next: impl FnOnce(&Schedule) -> Option<Schedule>, tx: &mut Tx) {
     edited(
         app,
         |input| {
@@ -78,7 +78,7 @@ pub fn field(form: &mut Form) -> El {
     let frequency = if form.ui.custom { "custom" } else { frequency_of(&schedule) };
     let (days, hour, minute) = at_of(&schedule);
     let options = FREQUENCIES.map(|each| Opt::new(each, words.frequencies.get(each).unwrap_or(each))).into();
-    let pick = |app: &mut Atrium, frequency: &str, tx: &mut Tx| {
+    let pick = |app: &mut Snowkite, frequency: &str, tx: &mut Tx| {
         let frequency = frequency.to_owned();
         kept(app).custom = frequency == "custom";
         set(app, |schedule| picked(schedule, &frequency), tx);
@@ -92,11 +92,11 @@ pub fn field(form: &mut Form) -> El {
             minutes.push(minute);
             minutes.sort_unstable();
         }
-        let at_hour = |app: &mut Atrium, hour: &str, tx: &mut Tx| {
+        let at_hour = |app: &mut Snowkite, hour: &str, tx: &mut Tx| {
             let Ok(hour) = hour.parse() else { return };
             set(app, |schedule| Some(at_of(schedule)).map(|(days, _, minute)| Schedule::Days { days, hour, minute }), tx);
         };
-        let at_minute = |app: &mut Atrium, minute: &str, tx: &mut Tx| {
+        let at_minute = |app: &mut Snowkite, minute: &str, tx: &mut Tx| {
             let Ok(minute) = minute.parse() else { return };
             set(app, |schedule| Some(at_of(schedule)).map(|(days, hour, _)| Schedule::Days { days, hour, minute }), tx);
         };
@@ -125,7 +125,7 @@ fn day(form: &Form, number: u8, on: bool) -> El {
     let words = text(name).font(sizes::LABEL).color(ink).group_color(if on { c.text } else { c.text_secondary }).truncate().a11y_hidden();
     let body = row().h(sizes::HEIGHT).grow(1.0).flex_basis(0.0).min_w(0.0).center().radius(sizes::RADIUS_SM).box_shadow(edge).hover_group().cursor(Cursor::Pointer);
     let body = if on { body.fill(c.tint_2) } else { body.hover_fill(c.tint_1) };
-    let toggle = move |app: &mut Atrium, tx: &mut Tx| set(app, |schedule| toggled(schedule, number), tx);
+    let toggle = move |app: &mut Snowkite, tx: &mut Tx| set(app, |schedule| toggled(schedule, number), tx);
     headless::Button::new(ring(body.child(words), form.theme).key(format!("auto-day-{number}"))).label(name).pressed(on).on_press(toggle).build()
 }
 

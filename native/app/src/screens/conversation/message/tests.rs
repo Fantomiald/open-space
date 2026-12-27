@@ -2,17 +2,17 @@
 
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol::{self, TeamPost};
-use atrium_core::state::thread::feed::{Item, Kind};
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol::{self, TeamPost};
+use snowkite_core::state::thread::feed::{Item, Kind};
 
 use super::Message;
-use crate::{Atrium, app};
+use crate::{Snowkite, app};
 
-type Window = Runtime<Atrium>;
+type Window = Runtime<Snowkite>;
 
 fn draw(rt: &mut Window) {
     for _ in 0..90 {
@@ -53,7 +53,7 @@ fn window() -> (Window, Receiver<String>) {
 fn window_of(events: Vec<Value>) -> (Window, Receiver<String>) {
     let (outbox, _, sent) = Outbox::kept();
     let (_, news) = unbounded();
-    let mut rt = app(Atrium::new(outbox, news, None, None)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+    let mut rt = app(Snowkite::new(outbox, news, None, None)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
     rt.set_wheel_glide(false);
     rt.window_focus(true);
     server(&mut rt, json!({ "t": "hello", "sessions": [session("a", "Billing", json!({ "stateSince": 1 })), session("b", "Search", json!({ "stateSince": 2 }))] }));
@@ -436,7 +436,7 @@ fn a_message_sent_to_a_new_session_keeps_what_was_typed_there() {
     tap(&mut rt, "message-to-new");
     // over the field, as in a session and as the page does: what was typed is left alone
     assert_eq!(crate::screens::new_session::field(&rt.state).text, "look at this");
-    assert_eq!(quoted(&rt, atrium_core::state::store::drafts::LAUNCHER_DRAFT), [("first answer".to_owned(), Some("Billing".to_owned()))]);
+    assert_eq!(quoted(&rt, snowkite_core::state::store::drafts::LAUNCHER_DRAFT), [("first answer".to_owned(), Some("Billing".to_owned()))]);
     assert!(drawn(&rt, "launcher-field") && tree(&mut rt).contains("Message from “Billing”"));
 }
 

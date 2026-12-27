@@ -29,7 +29,7 @@ fn launch() -> AgentLaunch {
 }
 
 fn client() -> ClientInfo {
-    ClientInfo { name: "Atrium".to_owned(), version: "test".to_owned() }
+    ClientInfo { name: "Snowkite".to_owned(), version: "test".to_owned() }
 }
 
 fn given(transport: Transport) -> Option<TransportOf> {
@@ -273,7 +273,7 @@ async fn a_real_process_that_dies_ends_the_run_with_what_it_wrote() {
     .await;
 }
 
-/// a call that names one of Atrium's key files ends the run, and nothing it read is reported
+/// a call that names one of Snowkite's key files ends the run, and nothing it read is reported
 #[tokio::test]
 async fn a_call_naming_a_key_file_ends_the_run() {
     run(async {
@@ -384,7 +384,7 @@ async fn a_task_runs_on_an_agent_without_modes() {
     run(async { assert!(offering("acp-goose", "", WorkerKind::Task).await.ok) }).await;
 }
 
-/// a task on an agent Open Space knows never runs in its default mode when it lacks the one wanted
+/// a task on an agent Snowkite knows never runs in its default mode when it lacks the one wanted
 #[tokio::test]
 async fn a_task_of_a_known_agent_needs_the_mode_wanted() {
     run(async {

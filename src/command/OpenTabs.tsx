@@ -25,7 +25,7 @@ import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { useShortcutText } from './useShortcut.ts';
 
-const TAB_TYPE = 'application/x-atrium-tab';
+const TAB_TYPE = 'application/x-snowkite-tab';
 /** a tab shrinks to this before it goes behind the button that lists the others */
 const MIN_TAB = 88;
 const MAX_TAB = 184;

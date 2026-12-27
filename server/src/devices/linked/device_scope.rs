@@ -1,6 +1,6 @@
 //! What a linked phone may do on the WebSocket: follow the sessions and their threads, answer
 //! their permissions and questions, write to them, interrupt, rename, tag, tune, rest or switch them off, and start one
-//! on Claude in a folder already allowed with a mode Atrium offers. On top of that, what the desktop switched on in
+//! on Claude in a folder already allowed with a mode Snowkite offers. On top of that, what the desktop switched on in
 //! Settings > Devices (`DevicePermissions`): the notes, reading the files, the branches, the triggers' runs, the display
 //! settings. Deny by default: a message type added later is refused to devices until it is listed here. The decisions of
 //! trust stay at the desktop: settings, trusting a folder, the roots, the devices, the phone's access and the permissions,
@@ -47,7 +47,7 @@ const ALWAYS: &[&str] = &[
     "dismissPending",
     // stopping a session's use of the Mac's apps: turning it on and agreeing to an app are the computer's (device_may)
     "computerStop",
-    // a session's name, tags, model and mode (one Atrium offers), its rest, its end (a branch's fate: `branches`), a copy
+    // a session's name, tags, model and mode (one Snowkite offers), its rest, its end (a branch's fate: `branches`), a copy
     // of it
     "rename",
     "tags",

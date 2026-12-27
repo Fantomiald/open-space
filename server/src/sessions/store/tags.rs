@@ -1,4 +1,4 @@
-//! The tags of conversations whose session left Atrium: kept under the conversation's id,
+//! The tags of conversations whose session left Snowkite: kept under the conversation's id,
 //! so that "Resume" can find a conversation by its tags, and the session gets them back when it is resumed.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -24,7 +24,7 @@ impl ConversationTags {
 
     /// Nothing from a file that is not there, or that does not read: that one is moved aside.
     pub fn load(&mut self) {
-        let Some(raw) = read_stored_json(&self.file, Value::is_object, |message| eprintln!("Atrium: {message}")) else { return };
+        let Some(raw) = read_stored_json(&self.file, Value::is_object, |message| eprintln!("Snowkite: {message}")) else { return };
         for (id, entry) in as_json(&raw["conversations"]) {
             let tags = stored_tags(entry);
             if !tags.is_empty() {

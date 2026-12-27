@@ -68,7 +68,7 @@ fn a_session_of_a_machine_signed_out_is_told_where_to_sign_in() {
 /// "a" with its files in the place of the conversation.
 fn under_a_panel(more: &Value) -> Desk {
     let mut desk = Desk::new(&[session("a", more), session("b", &json!({}))]);
-    desk.window.rt.update(|app, tx| app.act(tx, |desk| desk.set_panel("a", atrium_core::state::desk::PanelView::Inspect(atrium_core::protocol::InspectView::Usage))));
+    desk.window.rt.update(|app, tx| app.act(tx, |desk| desk.set_panel("a", snowkite_core::state::desk::PanelView::Inspect(snowkite_core::protocol::InspectView::Usage))));
     desk.window.rt.update(|_, tx| tx.blur());
     rests(&mut desk);
     desk
@@ -98,7 +98,7 @@ fn under_a_panel_the_field_is_one_line_until_it_has_the_keyboard() {
     rests(&mut desk);
     assert!(!folded(&desk), "something is written in it");
     assert_eq!(desk.text("a"), "kept");
-    desk.window.rt.update(|app, tx| app.act(tx, |desk| desk.set_panel("a", atrium_core::state::desk::PanelView::Thread)));
+    desk.window.rt.update(|app, tx| app.act(tx, |desk| desk.set_panel("a", snowkite_core::state::desk::PanelView::Thread)));
     desk.at("b");
     desk.window.frame();
     assert_eq!(desk.text("a"), "kept");

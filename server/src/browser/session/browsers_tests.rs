@@ -23,7 +23,7 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use super::*;
 use crate::base::json::Json;
 
-/// What Open Space asked Chrome: the method, its parameters, the session.
+/// What Snowkite asked Chrome: the method, its parameters, the session.
 type Call = (String, Value, Option<String>);
 
 /// What the page says has the focus.
@@ -40,14 +40,14 @@ impl Default for Focused {
 struct Fake {
     focused: Focused,
     calls: Rc<RefCell<Vec<Call>>>,
-    /// one per connection, the first Open Space's own
+    /// one per connection, the first Snowkite's own
     peers: Rc<RefCell<Vec<mpsc::UnboundedSender<Message>>>>,
     open: Rc<Cell<usize>>,
     targets: Rc<Cell<u32>>,
 }
 
 impl Fake {
-    /// An event, on Open Space's own connection.
+    /// An event, on Snowkite's own connection.
     fn emit(&self, method: &str, params: Value, session: Option<&str>) {
         let mut message = json!({ "method": method, "params": params });
         if let Some(session) = session {
@@ -345,7 +345,7 @@ fn leaves_no_chrome_when_stopped_while_it_starts() {
             assert!(starting.await.unwrap().is_err(), "{how}");
             assert!(rig.browsers.state("s1").is_none(), "{how}");
             if how == "shutdown" {
-                assert!(rig.browsers.ensure("s1").await.is_err(), "nothing is launched once Atrium stops");
+                assert!(rig.browsers.ensure("s1").await.is_err(), "nothing is launched once Snowkite stops");
                 assert_eq!(rig.pids().len(), 1);
             }
         }

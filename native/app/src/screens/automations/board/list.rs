@@ -1,14 +1,14 @@
 //! The page: its head, what to look at, and the automations as a list.
 
-use atrium_core::help::format::{self, capitalized, home_relative};
-use atrium_core::help::media;
-use atrium_core::protocol::{Session, SessionState, Trigger, TriggerAuthor, TriggerKind};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::list::labels::Words;
-use atrium_core::state::teams::board::{Busy, FILTERS, RunTone, WatchKind, last_tones, matches_filter, tone_of, watch_of};
-use atrium_core::words::t;
 use rune::{Color, Current, Cursor, Cx, El, LoopSpec, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::{self, capitalized, home_relative};
+use snowkite_core::help::media;
+use snowkite_core::protocol::{Session, SessionState, Trigger, TriggerAuthor, TriggerKind};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::state::teams::board::{Busy, FILTERS, RunTone, WatchKind, last_tones, matches_filter, tone_of, watch_of};
+use snowkite_core::words::t;
 
 use super::clock::DAY;
 use super::runs::{self, MEDIUM, outcome_words, tone_color};
@@ -24,7 +24,7 @@ use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
 use crate::screens::shared::marks::{can_set, session_face};
 use crate::theme::{Colors, sizes};
-use crate::{Atrium, Place, icons};
+use crate::{Place, Snowkite, icons};
 
 /// Under it, a row has neither its schedule nor its last runs.
 const ROOMY: f32 = 1120.0;
@@ -68,7 +68,7 @@ fn icon_size(side: f32) -> f32 {
 }
 
 /// The face of an automation (`TriggerFace`): the mark of its mod, the terminal of a script alone, or its points of light.
-fn face(app: &Atrium, trigger: &Trigger, side: f32, ink: Color) -> El {
+fn face(app: &Snowkite, trigger: &Trigger, side: f32, ink: Color) -> El {
     let mine = |id: &Option<String>| id.as_ref() == Some(&trigger.id);
     if let Some(one) = app.state.mods().iter().find(|one| mine(&one.trigger) || mine(&one.refresh_trigger)) {
         return mod_mark(one.catalog.as_ref().map(|from| from.id.as_str()), one.icon.as_str(), one.logo.as_deref(), icon_size(side), ink);
@@ -89,7 +89,7 @@ fn tile(picture: El, side: f32, live: Option<Color>, c: &Colors) -> El {
     row().size(side, side).center().radius(radius).fill(c.node).box_shadow(edge).child(picture).children(light)
 }
 
-pub fn trigger_tile(app: &Atrium, trigger: &Trigger, side: f32, ink: Color, live: Option<Color>) -> El {
+pub fn trigger_tile(app: &Snowkite, trigger: &Trigger, side: f32, ink: Color, live: Option<Color>) -> El {
     tile(face(app, trigger, side, ink), side, live, &app.look.theme.colors)
 }
 
@@ -114,13 +114,13 @@ fn since(session: &Session) -> i64 {
     if asks(session) { session.state_since as i64 } else { session.busy_since.unwrap_or(session.state_since) as i64 }
 }
 
-pub(super) fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let board = Board::of(app);
     let page = &app.automations;
     let narrow = !media::is_wide(cx.window_width());
     let inspected = board.picked(narrow).filter(|_| page.view != View::Outside && page.editing.is_none());
     let body = row().key("automations").w_full().h_full().min_h(0.0).gap(sizes::GAP).role("region").label(t().automata.title);
-    let main = |cx: &mut Cx<Atrium>| {
+    let main = |cx: &mut Cx<Snowkite>| {
         let main = col().key("auto-main").grow(1.0).min_w(0.0).h_full().min_h(0.0).gap(sizes::GAP).child(head(&board));
         if page.editing.is_some() {
             return main.child(col().key("auto-editor").w_full().grow(1.0).min_h(0.0).child(Editor::view(app, cx)));
@@ -158,7 +158,7 @@ fn head(board: &Board) -> El {
             .child(text(words.all_paused_short).font(sizes::SMALL).color(c.permission).nowrap().a11y_hidden());
         line = line.child(pill.help(words.all_paused));
         if can_set(&app.state.store, "automataPaused") {
-            let resume = Button::new("auto-resume", words.resume_all).icon(icons::play()).on_press(|app: &mut Atrium, tx: &mut Tx| pause_all(app, false, tx));
+            let resume = Button::new("auto-resume", words.resume_all).icon(icons::play()).on_press(|app: &mut Snowkite, tx: &mut Tx| pause_all(app, false, tx));
             line = line.child(resume.build(board.theme));
         }
     } else if state.triggers.is_empty() {
@@ -189,13 +189,13 @@ fn head(board: &Board) -> El {
         let chosen = keys.iter().position(|view| *view == shown);
         let choice = segmented("auto-view", t().automata.title, views, chosen).tabs();
         // what does not fit is the summary's, never a name of these
-        line = line.child(row().child(choice.on_choose(move |app: &mut Atrium, at, tx: &mut Tx| show_view(app, keys[at], tx)).build(board.theme)));
+        line = line.child(row().child(choice.on_choose(move |app: &mut Snowkite, at, tx: &mut Tx| show_view(app, keys[at], tx)).build(board.theme)));
     }
     let manages = board.can("saveTrigger");
     line.children(manages.then(|| new_button(board))).children(page_menu(board, manages))
 }
 
-fn create(app: &mut Atrium, _: &mut Tx) {
+fn create(app: &mut Snowkite, _: &mut Tx) {
     edit(app, Some(Editing { id: None, test: false }));
 }
 
@@ -221,17 +221,17 @@ pub(super) fn more_button(board: &Board, name: &str) -> El {
 fn page_menu(board: &Board, manages: bool) -> Option<El> {
     let pauses = can_set(&board.app.state.store, "automataPaused");
     (pauses || manages).then(|| {
-        menu_under("auto-page", more_button(board, t().automata.board.more), move |app: &Atrium| {
+        menu_under("auto-page", more_button(board, t().automata.board.more), move |app: &Snowkite| {
             let words = &t().automata.board;
             let paused = app.state.store.preferences().and_then(|preferences| preferences.automata_paused).unwrap_or_default();
             let mut menu = MenuItems::new(words.more);
             if pauses {
                 let all = Item::new(words.pause_all).key("auto-pause-all").icon(icons::pause()).checked(paused);
-                menu = menu.item(all.on_select(move |app: &mut Atrium, tx| pause_all(app, !paused, tx)));
+                menu = menu.item(all.on_select(move |app: &mut Snowkite, tx| pause_all(app, !paused, tx)));
             }
             if manages {
                 let settings =
-                    |section: SettingsSection, row: Option<&'static str>| move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(section), row));
+                    |section: SettingsSection, row: Option<&'static str>| move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(section), row));
                 menu = menu
                     .item(Item::new(words.account).key("auto-account").icon(icons::its_me()).on_select(settings(SettingsSection::Accounts, Some("automataAccount"))))
                     .item(Item::new(words.connections).key("auto-connections").icon(icons::message()).on_select(settings(SettingsSection::Connections, None)));
@@ -241,7 +241,7 @@ fn page_menu(board: &Board, manages: bool) -> Option<El> {
     })
 }
 
-fn dismissed(app: &Atrium) -> Vec<String> {
+fn dismissed(app: &Snowkite) -> Vec<String> {
     app.state.desk.kept(DISMISSED).and_then(|kept| serde_json::from_value(kept.clone()).ok()).unwrap_or_default()
 }
 
@@ -250,7 +250,7 @@ fn dismiss_key(board: &Board, id: &str) -> String {
     format!("{id}:{}", board.last(id).map_or_else(String::new, |run| run.at.to_string()))
 }
 
-fn dismiss(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn dismiss(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let board = Board::of(app);
     let mut keys: Vec<String> = board.state.triggers.iter().map(|trigger| dismiss_key(&board, &trigger.id)).collect();
     let before = dismissed(app);
@@ -323,7 +323,7 @@ fn watched(board: &Board, kind: WatchKind, trigger: &Trigger, alone: bool) -> El
     let small = |what: &str, name: &str| Button::new(key(what), name).small();
     let opens = |button: Button, session: &Session| {
         let id = session.id.clone();
-        button.on_press(move |app: &mut Atrium, tx: &mut Tx| follow(app, &id, tx)).build(board.theme)
+        button.on_press(move |app: &mut Snowkite, tx: &mut Tx| follow(app, &id, tx)).build(board.theme)
     };
     let mut actions = vec![];
     match (kind, busy) {
@@ -331,7 +331,7 @@ fn watched(board: &Board, kind: WatchKind, trigger: &Trigger, alone: bool) -> El
         (WatchKind::Check, _) => {
             if board.can("runTrigger") {
                 let id = id.to_owned();
-                actions.push(small("retry", words.retry).icon(icons::refresh()).on_press(move |app: &mut Atrium, tx: &mut Tx| run_now(app, &id, tx)).build(board.theme));
+                actions.push(small("retry", words.retry).icon(icons::refresh()).on_press(move |app: &mut Snowkite, tx: &mut Tx| run_now(app, &id, tx)).build(board.theme));
             }
             actions.extend(session.map(|session| opens(small("see", words.see_run).tone(Tone::Quiet), session)));
         }
@@ -340,14 +340,14 @@ fn watched(board: &Board, kind: WatchKind, trigger: &Trigger, alone: bool) -> El
             if board.can("runTrigger") {
                 let id = session.id.clone();
                 let stop = small("stop", t().automata.triggers.stop).tone(Tone::Quiet).disabled(session.state == SessionState::Starting);
-                actions.push(stop.on_press(move |app: &mut Atrium, tx: &mut Tx| interrupt(app, &id, tx)).build(board.theme));
+                actions.push(stop.on_press(move |app: &mut Snowkite, tx: &mut Tx| interrupt(app, &id, tx)).build(board.theme));
             }
         }
         _ => {}
     }
     if let Some(run) = script.filter(|_| board.can("cancelTriggerRun")) {
         let id = run.id.clone();
-        actions.push(small("stop", t().automata.triggers.stop).tone(Tone::Quiet).on_press(move |app: &mut Atrium, tx: &mut Tx| cancel(app, &id, tx)).build(board.theme));
+        actions.push(small("stop", t().automata.triggers.stop).tone(Tone::Quiet).on_press(move |app: &mut Snowkite, tx: &mut Tx| cancel(app, &id, tx)).build(board.theme));
     }
     let actions = (!actions.is_empty()).then(|| row().gap(6.0).items_center().children(actions));
 
@@ -363,7 +363,7 @@ fn watched(board: &Board, kind: WatchKind, trigger: &Trigger, alone: bool) -> El
         .child(dot(tone_color(tone, c), tone == RunTone::Live, false))
         .child(name);
     let picked = id.to_owned();
-    let name = headless::Button::new(name).label(trigger.input.name.clone()).on_press(move |app: &mut Atrium, tx: &mut Tx| pick(app, &picked, false, tx)).build();
+    let name = headless::Button::new(name).label(trigger.input.name.clone()).on_press(move |app: &mut Snowkite, tx: &mut Tx| pick(app, &picked, false, tx)).build();
     let said = digits(text(said.clone()).font(sizes::SMALL).color(c.text_muted).truncate().w_full()).help_when_truncated(said);
     let mut told = col().grow(1.0).min_w(0.0).gap(2.0).child(row().w_full().child(name)).child(said);
     let mut item = row().key(key("item")).grow(1.0).flex_basis(0.0).min_w(0.0).px(16.0).py(14.0).gap(12.0).role("listitem").label(trigger.input.name.clone()).hover_group();
@@ -377,13 +377,13 @@ fn watched(board: &Board, kind: WatchKind, trigger: &Trigger, alone: bool) -> El
     if kind == WatchKind::Check {
         let id = id.to_owned();
         let close = icon_button(key("close"), (words.dismiss)(&trigger.input.name), icons::close()).small().help(words.dismiss_title);
-        let close = close.on_press(move |app: &mut Atrium, tx: &mut Tx| dismiss(app, &id, tx)).build(board.theme);
+        let close = close.on_press(move |app: &mut Snowkite, tx: &mut Tx| dismiss(app, &id, tx)).build(board.theme);
         item = item.pr(40.0).child(row().pin(None, Some(8.0), Some(8.0), None).group_opacity(0.0, 1.0).child(close));
     }
     item
 }
 
-fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Atrium>) -> El {
+fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>) -> El {
     let roomy = cx.window_width() > ROOMY;
     let state = board.state;
     let words = &t().automata;
@@ -399,12 +399,12 @@ fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Atrium>) -> El {
         let there: Vec<usize> = (0..FILTERS.len()).filter(|&at| at == 0 || at == app.automations.filter || count(at) > 0).collect();
         let choices = there.iter().map(|&at| Choice::new(names[at].0, names[at].1).count(count(at).to_string(), at == 4 && count(at) > 0)).collect();
         let chosen = there.iter().position(|&at| at == app.automations.filter);
-        let choice = segmented("auto-filter", words.board.filters_label, choices, chosen).on_choose(move |app: &mut Atrium, at, _: &mut Tx| app.automations.filter = there[at]);
+        let choice = segmented("auto-filter", words.board.filters_label, choices, chosen).on_choose(move |app: &mut Snowkite, at, _: &mut Tx| app.automations.filter = there[at]);
         let sort = Button::new("auto-sort", if app.automations.by_name { words.board.sort.name } else { words.board.sort.next })
             .icon(icons::arrows())
             .tone(Tone::Quiet)
             .help(words.board.sort_hint);
-        let sort = sort.on_press(|app: &mut Atrium, _: &mut Tx| app.automations.by_name = !app.automations.by_name);
+        let sort = sort.on_press(|app: &mut Snowkite, _: &mut Tx| app.automations.by_name = !app.automations.by_name);
         list = list.child(filters(board).child(choice.build(board.theme)).child(el().grow(1.0)).child(sort.build(board.theme)));
     }
     let rows: Vec<El> =
@@ -508,7 +508,7 @@ fn line(board: &Board, trigger: &Trigger, on: bool, roomy: bool, manages: bool) 
     let name = text(input.name.clone()).font(MEDIUM).color(ink).truncate().a11y_hidden();
     let name = row().key(format!("{key}-name")).max_w_full().cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).child(name);
     let picked = id.clone();
-    let name = headless::Button::new(name).label(input.name.clone()).on_press(move |app: &mut Atrium, tx: &mut Tx| pick(app, &picked, false, tx)).build();
+    let name = headless::Button::new(name).label(input.name.clone()).on_press(move |app: &mut Snowkite, tx: &mut Tx| pick(app, &picked, false, tx)).build();
     let starts_line = row()
         .w_full()
         .gap(6.0)
@@ -533,18 +533,18 @@ fn line(board: &Board, trigger: &Trigger, on: bool, roomy: bool, manages: bool) 
         let id = id.clone();
         end = end.child(
             switch(format!("{key}-on"), if input.enabled { words.pause } else { words.resume }, input.enabled)
-                .on_change(move |app: &mut Atrium, _, tx: &mut Tx| toggle(app, &id, tx))
+                .on_change(move |app: &mut Snowkite, _, tx: &mut Tx| toggle(app, &id, tx))
                 .build(board.theme),
         );
     }
     let picked = id.clone();
-    let body = body.child(end).on_press(move |app: &mut Atrium, tx: &mut Tx| pick(app, &picked, false, tx));
+    let body = body.child(end).on_press(move |app: &mut Snowkite, tx: &mut Tx| pick(app, &picked, false, tx));
     let id = id.clone();
     context_menu(key, body, move |app| actions(app, &id))
 }
 
 /// The menu of a row.
-fn actions(app: &Atrium, id: &str) -> MenuItems {
+fn actions(app: &Snowkite, id: &str) -> MenuItems {
     let board = Board::of(app);
     let words = &t().automata.triggers;
     let detail = &t().automata.board.detail;
@@ -553,7 +553,7 @@ fn actions(app: &Atrium, id: &str) -> MenuItems {
     let of = || id.to_owned();
     if board.can("runTrigger") {
         let (id, busy) = (of(), !board.working(id).is_empty() || board.script(id).is_some());
-        menu = menu.item(Item::new(words.run_now).key("auto-run").icon(icons::play()).disabled(busy).on_select(move |app: &mut Atrium, tx| run_now(app, &id, tx)));
+        menu = menu.item(Item::new(words.run_now).key("auto-run").icon(icons::play()).disabled(busy).on_select(move |app: &mut Snowkite, tx| run_now(app, &id, tx)));
     }
     let manages = board.can("saveTrigger");
     if manages {
@@ -561,17 +561,20 @@ fn actions(app: &Atrium, id: &str) -> MenuItems {
         let (name, icon) = if trigger.input.enabled { (words.pause, icons::pause()) } else { (words.resume, icons::play()) };
         menu = menu
             .item(
-                Item::new(detail.edit).key("auto-edit").icon(icons::pencil()).on_select(move |app: &mut Atrium, _| edit(app, Some(Editing { id: Some(own.clone()), test: false }))),
+                Item::new(detail.edit)
+                    .key("auto-edit")
+                    .icon(icons::pencil())
+                    .on_select(move |app: &mut Snowkite, _| edit(app, Some(Editing { id: Some(own.clone()), test: false }))),
             )
-            .item(Item::new(name).key("auto-toggle").icon(icon).on_select(move |app: &mut Atrium, tx| toggle(app, &turned, tx)));
+            .item(Item::new(name).key("auto-toggle").icon(icon).on_select(move |app: &mut Snowkite, tx| toggle(app, &turned, tx)));
     }
     if trigger.input.kind == TriggerKind::Webhook {
         let id = of();
-        menu = menu.item(Item::new(detail.copy_hook).key("auto-hook").icon(icons::copy()).on_select(move |app: &mut Atrium, tx| copy_hook(app, &id, tx)));
+        menu = menu.item(Item::new(detail.copy_hook).key("auto-hook").icon(icons::copy()).on_select(move |app: &mut Snowkite, tx| copy_hook(app, &id, tx)));
     }
     if manages {
         let id = of();
-        menu = menu.item(Item::new(words.remove).key("auto-remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Atrium, tx| remove(app, &id, tx)));
+        menu = menu.item(Item::new(words.remove).key("auto-remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Snowkite, tx| remove(app, &id, tx)));
     }
     menu
 }
@@ -580,7 +583,7 @@ fn actions(app: &Atrium, id: &str) -> MenuItems {
 fn squares(board: &Board, trigger: &str) -> El {
     let c = &board.theme.colors;
     let mut five = [None; 5];
-    let own = board.runs(trigger).filter(|run| run.source != atrium_core::protocol::RunSource::Test);
+    let own = board.runs(trigger).filter(|run| run.source != snowkite_core::protocol::RunSource::Test);
     for (slot, run) in five.iter_mut().rev().zip(own) {
         *slot = Some(board.status(run));
     }
@@ -624,7 +627,7 @@ fn deleted(board: &Board) -> Option<El> {
         let said = col().grow(1.0).min_w(0.0).gap(1.0);
         let said = said.child(text(name.clone()).font(MEDIUM).color(c.text_muted).truncate()).child(text(by).font(sizes::SMALL).color(c.text_muted).truncate());
         let button = icon_button(format!("restore-{id}"), format!("{} {name}", words.restore), icons::restore()).help((words.restore_hint)(&name));
-        let button = button.on_press(move |app: &mut Atrium, tx: &mut Tx| restore(app, &id, at, tx)).build(board.theme);
+        let button = button.on_press(move |app: &mut Snowkite, tx: &mut Tx| restore(app, &id, at, tx)).build(board.theme);
         row()
             .key(format!("deleted-{}-{at}", one.trigger.id))
             .w_full()

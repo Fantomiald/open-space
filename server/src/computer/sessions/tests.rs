@@ -122,7 +122,7 @@ type Hook<T> = RefCell<Option<Rc<T>>>;
 /// The server around Computers, as a test sets it.
 struct Server {
     plan_mode: Cell<bool>,
-    atrium_in_browser: Cell<bool>,
+    snowkite_in_browser: Cell<bool>,
     turn_over: Cell<bool>,
     now: Hook<dyn Fn() -> f64>,
     names: Hook<Vec<(String, String)>>,
@@ -137,7 +137,7 @@ impl Default for Server {
     fn default() -> Self {
         Self {
             plan_mode: Cell::new(false),
-            atrium_in_browser: Cell::new(false),
+            snowkite_in_browser: Cell::new(false),
             turn_over: Cell::new(false),
             now: RefCell::new(None),
             names: RefCell::new(None),
@@ -155,11 +155,11 @@ impl ComputerServer for Server {
         self.plan_mode.get()
     }
 
-    fn atrium_in_browser(&self) -> bool {
-        self.atrium_in_browser.get()
+    fn snowkite_in_browser(&self) -> bool {
+        self.snowkite_in_browser.get()
     }
 
-    fn is_atrium_page(&self, url: &str) -> bool {
+    fn is_snowkite_page(&self, url: &str) -> bool {
         url.starts_with("http://127.0.0.1:4848/")
     }
 
@@ -191,7 +191,7 @@ impl ComputerServer for Server {
     }
 
     fn host(&self) -> String {
-        "Atrium".into()
+        "Snowkite".into()
     }
 
     fn find_app<'a>(&'a self, name: &'a str) -> LocalBoxFuture<'a, AppSearch> {
@@ -698,33 +698,33 @@ fn says_on_the_card_all_that_the_yes_covers() {
     });
 }
 
-fn atrium_page() -> Value {
-    json!({ "elements": [{ "role": "AXWebArea", "label": "Atrium", "url": "http://127.0.0.1:4848/", "actions": [] }] })
+fn snowkite_page() -> Value {
+    json!({ "elements": [{ "role": "AXWebArea", "label": "Snowkite", "url": "http://127.0.0.1:4848/", "actions": [] }] })
 }
 
-/// asks about a window that shows Atrium, and about any browser while Atrium is open in one
+/// asks about a window that shows Snowkite, and about any browser while Snowkite is open in one
 #[test]
-fn asks_about_a_window_that_shows_atrium() {
+fn asks_about_a_window_that_shows_snowkite() {
     run(async {
         for look_first in [false, true] {
             let at = computer(waits(600)).await;
             at.opened().await;
             // the page came after the agent's last look
-            at.screen(atrium_page());
+            at.screen(snowkite_page());
             if look_first {
                 at.act(ComputerRequest::Look).await;
             }
             assert_eq!(at.act(typed("x")).await, waiting(WaitingFor::Card, "a", Some(EDIT)));
-            assert_eq!(at.state().card.unwrap().reason, ComputerReason::Atrium);
+            assert_eq!(at.state().card.unwrap().reason, ComputerReason::Snowkite);
             assert_eq!(at.tools(), ["start"]);
         }
         let over = waits(600);
-        over.server.atrium_in_browser.set(true);
+        over.server.snowkite_in_browser.set(true);
         let at = computer(over).await;
         at.screen(all_open());
         at.opened_in("a", "Safari").await;
         assert_eq!(at.act(typed("x")).await, waiting(WaitingFor::Card, "a", Some(SAFARI)));
-        assert_eq!(at.state().card.unwrap().reason, ComputerReason::Atrium);
+        assert_eq!(at.state().card.unwrap().reason, ComputerReason::Snowkite);
     });
 }
 
@@ -1591,7 +1591,7 @@ fn says_the_permissions_that_are_missing() {
         at.screen(json!({}));
         at.mac.check().await;
         let state = at.state();
-        assert_eq!((state.missing, state.phase, state.host.as_str()), (Vec::new(), ComputerPhase::Ready, "Atrium"));
+        assert_eq!((state.missing, state.phase, state.host.as_str()), (Vec::new(), ComputerPhase::Ready, "Snowkite"));
     });
 }
 

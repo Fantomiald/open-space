@@ -1,15 +1,15 @@
 //! The saved prompts and the scripts in a window, with real clicks and keys, and what the server is told.
 
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::words::t;
 use rune::{Cx, El, Key};
 use serde_json::{Value, json};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::words::t;
 
 use super::super::programs::tests::{Desk, page, settings};
-use crate::Atrium;
+use crate::Snowkite;
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    let page = |app: &Atrium, cx: &mut Cx<Atrium>| page(app, || vec![super::prompts(app, cx), super::scripts(app, cx)]);
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
+    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| page(app, || vec![super::prompts(app, cx), super::scripts(app, cx)]);
     crate::frame(page, app, cx)
 }
 

@@ -3,7 +3,7 @@
 # block maps and latest*.yml: the same files, under the same names, so that the apps installed from the Electron releases
 # update themselves to this one.
 appId: io.github.fantomiald.open-space
-productName: Atrium
+productName: Snowkite
 copyright: Fantomiald
 # electron-builder reads it from an installed electron to start, even when it packs none: written here, the last one the
 # app was made with. No Electron is downloaded.
@@ -20,29 +20,29 @@ mac:
     - target: zip
       arch: [arm64, x64]
 dmg:
-  artifactName: Atrium-${version}-${arch}.${ext}
+  artifactName: Snowkite-${version}-${arch}.${ext}
 win:
   icon: native/package/icon.ico
   target:
     - target: nsis
       arch: [x64]
-  artifactName: Atrium-Setup-${version}-${arch}.${ext}
+  artifactName: Snowkite-Setup-${version}-${arch}.${ext}
 # the AppImage's own starter, static: the default one needs libz.so, which only a developer's system has
 toolsets:
   appimage: 1.0.3
 linux:
   category: Development
-  executableName: atrium
+  executableName: snowkite
   icon: native/package/icon.png
   maintainer: Fantomiald
   # what the running window calls itself (native/app/src/main.rs): X11 finds its launcher by it, Wayland by the file's name
   desktop:
     entry:
-      StartupWMClass: atrium
+      StartupWMClass: snowkite
   target:
     - AppImage
     - deb
-  artifactName: Atrium-${version}-${arch}.${ext}
+  artifactName: Snowkite-${version}-${arch}.${ext}
 # WebKitGTK draws the mods' pages
 deb:
   depends:

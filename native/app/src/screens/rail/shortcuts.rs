@@ -2,14 +2,14 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{ClientMessage, Preferences, RailShortcut, SessionExtras, SessionOptions, ShortcutKind, Snippet};
-use atrium_core::rules::folders::default_folder;
-use atrium_core::rules::rail::{MAX_RAIL_SHORTCUTS, RAIL_SHORTCUT_KINDS};
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::desk::{AddonsPage, ToastKind};
-use atrium_core::state::teams::agents::{MarkKind, mark_kind};
-use atrium_core::words::t;
 use rune::{El, Key, KeyEvent, Mods, Tx};
+use snowkite_core::protocol::{ClientMessage, Preferences, RailShortcut, SessionExtras, SessionOptions, ShortcutKind, Snippet};
+use snowkite_core::rules::folders::default_folder;
+use snowkite_core::rules::rail::{MAX_RAIL_SHORTCUTS, RAIL_SHORTCUT_KINDS};
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::desk::{AddonsPage, ToastKind};
+use snowkite_core::state::teams::agents::{MarkKind, mark_kind};
+use snowkite_core::words::t;
 
 use super::order::{List, movable};
 use super::pages::{Tab, leave_settings, may_hide, nav, page_items};
@@ -18,7 +18,7 @@ use crate::screens::menus::{Beside, Item, MenuItems, context_menu_beside};
 use crate::screens::palette::write_snippet;
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The mods the menu of the rail offers: the others are in their own window.
 const SHOWN_MODS: usize = 6;
@@ -27,12 +27,12 @@ pub(super) fn key_of(shortcut: &RailShortcut) -> String {
     format!("{}:{}", shortcut.kind.as_str(), shortcut.id)
 }
 
-pub(super) fn placed(app: &Atrium) -> &[RailShortcut] {
+pub(super) fn placed(app: &Snowkite) -> &[RailShortcut] {
     app.state.store.preferences().and_then(|preferences| preferences.rail_shortcuts.as_deref()).unwrap_or_default()
 }
 
 /// Whether this window may start one of this kind.
-fn allowed(app: &Atrium, kind: &ShortcutKind) -> bool {
+fn allowed(app: &Snowkite, kind: &ShortcutKind) -> bool {
     let message = match kind {
         ShortcutKind::Pipeline => "launchTeam",
         ShortcutKind::Trigger => "runTrigger",
@@ -43,12 +43,12 @@ fn allowed(app: &Atrium, kind: &ShortcutKind) -> bool {
 }
 
 /// The saved prompts, those without a name or a text too.
-pub(super) fn prompts(app: &Atrium) -> &[Snippet] {
+pub(super) fn prompts(app: &Snowkite) -> &[Snippet] {
     app.state.store.preferences().and_then(|preferences| preferences.snippets.as_deref()).unwrap_or_default()
 }
 
 /// What it is for, by its name; none when that is gone.
-fn name_of(app: &Atrium, shortcut: &RailShortcut) -> Option<String> {
+fn name_of(app: &Snowkite, shortcut: &RailShortcut) -> Option<String> {
     let id = &shortcut.id;
     match shortcut.kind {
         ShortcutKind::Pipeline => app.state.teams.pipelines().teams.iter().find(|team| team.id == *id).map(|team| team.input.name.clone()),
@@ -62,7 +62,7 @@ fn name_of(app: &Atrium, shortcut: &RailShortcut) -> Option<String> {
 }
 
 /// The shortcuts there is something behind, each with its name.
-pub(super) fn shown(app: &Atrium) -> Vec<(&RailShortcut, String)> {
+pub(super) fn shown(app: &Snowkite) -> Vec<(&RailShortcut, String)> {
     placed(app).iter().filter(|shortcut| allowed(app, &shortcut.kind)).filter_map(|shortcut| Some((shortcut, name_of(app, shortcut)?))).collect()
 }
 
@@ -84,7 +84,7 @@ pub(super) fn icon_of(kind: &ShortcutKind, name: &str) -> El {
     }
 }
 
-fn run(app: &mut Atrium, shortcut: &RailShortcut, name: &str, alone: bool, tx: &mut Tx) {
+fn run(app: &mut Snowkite, shortcut: &RailShortcut, name: &str, alone: bool, tx: &mut Tx) {
     let id = shortcut.id.as_str();
     match shortcut.kind {
         ShortcutKind::Pipeline => {
@@ -116,15 +116,15 @@ fn run(app: &mut Atrium, shortcut: &RailShortcut, name: &str, alone: bool, tx: &
     }
 }
 
-fn items(app: &Atrium, shortcut: &RailShortcut) -> MenuItems {
+fn items(app: &Snowkite, shortcut: &RailShortcut) -> MenuItems {
     let words = &t().mods.shortcuts;
     let Some(name) = name_of(app, shortcut) else { return MenuItems::new("") };
     let session = shortcut.kind == ShortcutKind::Session;
     let (label, icon) = if session { (words.open, icons::sessions()) } else { (words.run, icons::play()) };
     let (runs, removes) = (shortcut.clone(), shortcut.clone());
-    let mut menu = MenuItems::new(name.clone()).item(Item::new(label).key("shortcut-run").icon(icon).on_select(move |app: &mut Atrium, tx| run(app, &runs, &name, false, tx)));
+    let mut menu = MenuItems::new(name.clone()).item(Item::new(label).key("shortcut-run").icon(icon).on_select(move |app: &mut Snowkite, tx| run(app, &runs, &name, false, tx)));
     if List::Shortcuts.may_change(app) {
-        menu = menu.item(Item::new(t().mods.unpin).key("shortcut-unpin").icon(icons::unpin()).apart(true).on_select(move |app: &mut Atrium, tx| {
+        menu = menu.item(Item::new(t().mods.unpin).key("shortcut-unpin").icon(icons::unpin()).apart(true).on_select(move |app: &mut Snowkite, tx| {
             let left = placed(app).iter().filter(|each| **each != removes).cloned().collect();
             keep(app, Preferences { rail_shortcuts: Some(left), ..Preferences::default() }, tx);
         }));
@@ -132,7 +132,7 @@ fn items(app: &Atrium, shortcut: &RailShortcut) -> MenuItems {
     menu
 }
 
-pub(super) fn buttons(app: &Atrium) -> Option<El> {
+pub(super) fn buttons(app: &Snowkite) -> Option<El> {
     if placed(app).is_empty() {
         return None;
     }
@@ -156,11 +156,11 @@ pub(super) fn buttons(app: &Atrium) -> Option<El> {
         let (plain, alone, of) = (shortcut.clone(), shortcut.clone(), shortcut.clone());
         let (named, again, keyed) = (name.clone(), name.clone(), shortcut.clone());
         let button = tab.build(&app.look.theme, move |app, tx| run(app, &plain, &named, false, tx));
-        let button = button.on_press_with(Mods::SHIFT, move |app: &mut Atrium, tx: &mut Tx| {
+        let button = button.on_press_with(Mods::SHIFT, move |app: &mut Snowkite, tx: &mut Tx| {
             leave_settings(app, tx);
             run(app, &alone, &name, true, tx);
         });
-        let button = button.chain_on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        let button = button.chain_on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             let shift = event.key == Key::Enter && event.mods.shift;
             if shift {
                 leave_settings(app, tx);
@@ -174,7 +174,7 @@ pub(super) fn buttons(app: &Atrium) -> Option<El> {
 }
 
 /// The menu of the empty part of the rail: what may be added to it.
-pub(super) fn menu(app: &Atrium) -> MenuItems {
+pub(super) fn menu(app: &Snowkite) -> MenuItems {
     let words = &t().mods.shortcuts;
     let mut menu = MenuItems::new(words.menu);
     let (pins, adds) = (List::Mods.may_change(app), List::Shortcuts.may_change(app));
@@ -195,7 +195,7 @@ pub(super) fn menu(app: &Atrium) -> MenuItems {
                 Item::new(each.name.clone())
                     .key(format!("rail-add-mod-{}", each.id))
                     .icon(mods::mark(each, sizes::ICON_SM, app.look.theme.colors.text_muted))
-                    .on_select(move |app: &mut Atrium, tx| mods::pin(app, next.clone(), tx))
+                    .on_select(move |app: &mut Snowkite, tx| mods::pin(app, next.clone(), tx))
             })
             .collect();
         rows.push(
@@ -203,7 +203,7 @@ pub(super) fn menu(app: &Atrium) -> MenuItems {
                 .key("rail-all-mods")
                 .icon(icons::mods())
                 .apart(true)
-                .on_select(|app: &mut Atrium, tx| app.act(tx, |desk| desk.open_addons(Some(AddonsPage::Mods)))),
+                .on_select(|app: &mut Snowkite, tx| app.act(tx, |desk| desk.open_addons(Some(AddonsPage::Mods)))),
         );
         menu = menu.item(Item::new(words.add_mod).key("rail-add-mod").icon(icons::mods()).submenu(rows));
     }
@@ -219,7 +219,7 @@ pub(super) fn menu(app: &Atrium) -> MenuItems {
                         Item::new(pick::kind_name(&kind))
                             .key(format!("rail-add-{}", kind.as_str()))
                             .icon(kind_icon(&kind))
-                            .on_select(move |app: &mut Atrium, tx| pick::open(app, &kind, tx))
+                            .on_select(move |app: &mut Snowkite, tx| pick::open(app, &kind, tx))
                     })
                     .collect(),
             )
@@ -230,7 +230,7 @@ pub(super) fn menu(app: &Atrium) -> MenuItems {
             Item::new(t().mods.dashboards.new_mod)
                 .key("rail-new-mod")
                 .icon(icons::plus())
-                .on_select(|app: &mut Atrium, tx| app.act(tx, |desk| desk.open_addons(Some(AddonsPage::Mods)))),
+                .on_select(|app: &mut Snowkite, tx| app.act(tx, |desk| desk.open_addons(Some(AddonsPage::Mods)))),
         );
     }
     menu

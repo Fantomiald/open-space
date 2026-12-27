@@ -1,7 +1,7 @@
 export const showcase = {
   whatsNew: {
     title: 'Quoi de neuf',
-    kicker: (version: string) => `Atrium ${version}`,
+    kicker: (version: string) => `Snowkite ${version}`,
     fresh: 'Nouveau',
     history: 'Versions précédentes',
     back: 'Retour aux nouveautés',

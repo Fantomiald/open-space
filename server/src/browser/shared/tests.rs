@@ -167,9 +167,9 @@ fn reads_the_users_list_each_time_a_site_added_later_is_no_longer_recorded_for_c
     assert_eq!(tabs.visit("t1", "https://staging.example.com/").as_deref(), Some("https://staging.example.com"));
 }
 
-/// outlive Atrium: kept in a file, read back whole, nothing from a missing or broken one
+/// outlive Snowkite: kept in a file, read back whole, nothing from a missing or broken one
 #[test]
-fn outlive_atrium_kept_in_a_file_read_back_whole_nothing_from_a_missing_or_broken_one() {
+fn outlive_snowkite_kept_in_a_file_read_back_whole_nothing_from_a_missing_or_broken_one() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("sites.json");
     assert_eq!(read_sites(&file), Vec::<String>::new());

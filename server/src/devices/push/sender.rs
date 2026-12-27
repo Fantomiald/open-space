@@ -2,7 +2,7 @@
 //! one per session after PUSH_DEBOUNCE without another (the last one wins, and its tag replaces the one shown), sent only
 //! if what it says still holds (a permission answered meanwhile goes nowhere), to the devices push_recipients picks. A
 //! permission or a question that a device did not get (its push service or Apple failed) is sent to it again
-//! (PUSH_RETRY); one held back from a device for having Atrium in front goes to it once that page is gone (`page_gone`),
+//! (PUSH_RETRY); one held back from a device for having Snowkite in front goes to it once that page is gone (`page_gone`),
 //! if it still waits.
 
 use std::{cell::RefCell, collections::HashMap, io, rc::Rc, time::Duration};
@@ -90,7 +90,7 @@ struct Inner {
     tokens: Rc<ApnsTokens>,
     /// by session, the notification to send next: after the debounce, or a retry
     waiting: RefCell<HashMap<String, Waiting>>,
-    /// by device, the sessions whose permission or question it was not sent for having Atrium in front
+    /// by device, the sessions whose permission or question it was not sent for having Snowkite in front
     held_back: RefCell<HashMap<String, Vec<(String, AttentionKind)>>>,
 }
 
@@ -117,7 +117,7 @@ impl PushSender {
         }
     }
 
-    /// A notice of Atrium about a session (a pipeline member that is KO, late, or waits for a go), to the phones like its
+    /// A notice of Snowkite about a session (a pipeline member that is KO, late, or waits for a go), to the phones like its
     /// events: `brief` at the detail level `name`, `body` at `full`, neither when discreet.
     pub fn notice(&self, title: &str, body: &str, session_id: &str, kind: &AttentionKind, brief: Option<&str>) {
         if self.nobody() || !is_id(session_id, 100) {
@@ -125,7 +125,7 @@ impl PushSender {
         }
         let discreet = st().push.discreet;
         let (title, body) = match self.0.deps.detail() {
-            PushDetail::Discreet => ("Atrium", discreet),
+            PushDetail::Discreet => ("Snowkite", discreet),
             PushDetail::Name => (title, brief.unwrap_or(body)),
             _ => (title, body),
         };
@@ -135,7 +135,7 @@ impl PushSender {
     /// A usage limit asks what its stopped sessions do: one notification for the whole question, opening its first session.
     pub fn limit_question(&self, question: &LimitQuestion, title: &str, body: &str) {
         let Some(first) = question.sessions.first().filter(|_| !self.nobody()) else { return };
-        let (title, body) = if self.0.deps.detail() == PushDetail::Discreet { ("Atrium", st().push.discreet) } else { (title, body) };
+        let (title, body) = if self.0.deps.detail() == PushDetail::Discreet { ("Snowkite", st().push.discreet) } else { (title, body) };
         self.say(PushPayload { title: title.to_owned(), body: cut(body, SUMMARY), session_id: first.clone(), kind: AttentionKind::Question, request_id: None, labels: labels() });
     }
 
@@ -200,7 +200,7 @@ impl PushSender {
     }
 
     /// Sends to the recipients (those of `only`, when given); the devices it failed to reach. `held_for`: the session whose
-    /// notification a device with Atrium in front does not get now, kept for `page_gone`.
+    /// notification a device with Snowkite in front does not get now, kept for `page_gone`.
     async fn send(&self, payload: &PushPayload, kind: &AttentionKind, only: Option<&[String]>, held_for: Option<&str>) -> Vec<String> {
         let deps = &self.0.deps;
         let now = deps.now();
@@ -223,7 +223,7 @@ impl PushSender {
         missed
     }
 
-    /// Keeps the devices that did not get the session's notification only for having Atrium in front (`reachable`: those
+    /// Keeps the devices that did not get the session's notification only for having Snowkite in front (`reachable`: those
     /// that would have without their own page).
     fn hold_back(&self, session_id: &str, kind: &AttentionKind, ids: &[String], to: &[String], reachable: &[String]) {
         let mut all = self.0.held_back.borrow_mut();

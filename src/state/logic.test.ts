@@ -70,7 +70,7 @@ describe('attention queue', () => {
     assert.equal(toneOf(failed, attentionKind(failed)), 'error');
     assert.equal(stateLabel(failed, attentionKind(failed)), stateLabel(failed, null), 'seen or not, it reads as failed');
     for (const state of ['work', 'starting', 'closed', 'done'] as const) assert.equal(attentionKind(session('a', state)), null);
-    // what Open Space's own compaction wrote after a turn the user read is nothing new; one they had not read still is
+    // what Snowkite's own compaction wrote after a turn the user read is nothing new; one they had not read still is
     assert.equal(attentionKind(session('a', 'wait', { lastSeq: 9, quietFrom: 5 }), { a: 5 }), null);
     assert.equal(attentionKind(session('a', 'wait', { lastSeq: 9, quietFrom: 5 }), { a: 3 }), 'finished');
   });
@@ -158,8 +158,8 @@ describe('attention queue', () => {
   });
 
   it('puts the count in the tab title', () => {
-    assert.equal(tabTitle(0), 'Atrium');
-    assert.equal(tabTitle(3), '(3) Atrium');
+    assert.equal(tabTitle(0), 'Snowkite');
+    assert.equal(tabTitle(3), '(3) Snowkite');
   });
 });
 
@@ -514,7 +514,7 @@ describe('slash commands', () => {
   it('suggests commands only while a command name is being typed', () => {
     assert.deepEqual(commandSuggestions(commands, '/').map((c) => c.name), ['kit:new', 'kit:status', 'web-test', 'compact', 'clear']);
     assert.deepEqual(commandSuggestions(commands, '/kit').map((c) => c.name), ['kit:new', 'kit:status']);
-    assert.deepEqual(commandSuggestions(commands, '/cle').map((c) => c.name), ['clear'], '/clear works: Atrium follows the new conversation');
+    assert.deepEqual(commandSuggestions(commands, '/cle').map((c) => c.name), ['clear'], '/clear works: Snowkite follows the new conversation');
     assert.deepEqual(commandSuggestions(commands, '/kit:new mon idée'), []);
     assert.deepEqual(commandSuggestions(commands, 'kit'), []);
     assert.deepEqual(commandSuggestions(commands, ' /kit'), []);
@@ -608,13 +608,13 @@ describe('slash commands', () => {
     assert.deepEqual(ownCommand('/cost'), { name: 'cost', argument: '' });
   });
 
-  it('offers an agent\'s own commands as soon as "/" is typed, those named like one of Open Space\'s hidden by it', () => {
+  it('offers an agent\'s own commands as soon as "/" is typed, those named like one of Snowkite\'s hidden by it', () => {
     const own = withOwnCommands([], true, '⌘K', 'custom');
     const agent = [{ name: 'review', description: 'Review the changes' }, { name: 'plan', description: 'Plan before working' }];
     const shown = commandSuggestions(sessionCommands(own, agent), '/').slice(0, 8).map((c) => c.name);
-    assert.ok(shown.includes('review'), 'not pushed out by Open Space\'s own');
+    assert.ok(shown.includes('review'), 'not pushed out by Snowkite\'s own');
     assert.equal(shown.filter((name) => name === 'plan').length, 1);
-    assert.equal(sessionCommands(own, agent).find((c) => c.name === 'plan')?.description, own.find((c) => c.name === 'plan')?.description, 'Open Space\'s /plan wins');
+    assert.equal(sessionCommands(own, agent).find((c) => c.name === 'plan')?.description, own.find((c) => c.name === 'plan')?.description, 'Snowkite\'s /plan wins');
     assert.equal(sessionCommands(own, undefined), own);
   });
 });

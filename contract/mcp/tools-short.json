@@ -2,7 +2,7 @@
  "tools": [
   {
    "name": "rename_session",
-   "description": "Renames a session or a pipeline run in Atrium: a short name for what it works on, e.g. a ticket's key. From a session, sessionId left out renames your own; another one only when the user asks for it.",
+   "description": "Renames a session or a pipeline run in Snowkite: a short name for what it works on, e.g. a ticket's key. From a session, sessionId left out renames your own; another one only when the user asks for it.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -29,7 +29,7 @@
   },
   {
    "name": "tag_session",
-   "description": "Puts a tag on your own session in Atrium, as the user does by hand: one or two words naming what it is about, e.g. \"lyrics\" for a ticket on a lyrics option. Added to its tags (5 at most, 24 characters each), or taken off with remove: true; the answer lists them. sessionId tags another session instead: from a session only one it started with create_session, always given from outside a session. dismissSuggested: true drops the tag Atrium suggests for the session, without adding one.",
+   "description": "Puts a tag on your own session in Snowkite, as the user does by hand: one or two words naming what it is about, e.g. \"lyrics\" for a ticket on a lyrics option. Added to its tags (5 at most, 24 characters each), or taken off with remove: true; the answer lists them. sessionId tags another session instead: from a session only one it started with create_session, always given from outside a session. dismissSuggested: true drops the tag Snowkite suggests for the session, without adding one.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -57,7 +57,7 @@
   },
   {
    "name": "move_to_section",
-   "description": "Moves a session into one of the user's own sections of Atrium's session list (\"My sections\" grouping), e.g. \"move it to À MEP\". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section \"\" sends it back to \"To sort\". From a session, sessionId left out moves your own. A pipeline run moves as one: a session of a run, or its runId, moves the whole run. With the user's \"file by tag\" setting on, a section also takes the sessions tagged with its name, and the tag wins: the answer says heldByTag when a tag keeps the session elsewhere.",
+   "description": "Moves a session into one of the user's own sections of Snowkite's session list (\"My sections\" grouping), e.g. \"move it to À MEP\". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section \"\" sends it back to \"To sort\". From a session, sessionId left out moves your own. A pipeline run moves as one: a session of a run, or its runId, moves the whole run. With the user's \"file by tag\" setting on, a section also takes the sessions tagged with its name, and the tag wins: the answer says heldByTag when a tag keeps the session elsewhere.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -89,7 +89,7 @@
   },
   {
    "name": "list_section",
-   "description": "Lists what is placed in one of the user's own sections of Atrium's session list (\"My sections\" grouping), matched by name like move_to_section; \"\" for To sort. Each entry: id, kind (session or run: a pipeline run, placed as one), name, state, and its task (a run's task, a session's tags and branch). Give an id back to move_to_section (sessionId or runId).",
+   "description": "Lists what is placed in one of the user's own sections of Snowkite's session list (\"My sections\" grouping), matched by name like move_to_section; \"\" for To sort. Each entry: id, kind (session or run: a pipeline run, placed as one), name, state, and its task (a run's task, a session's tags and branch). Give an id back to move_to_section (sessionId or runId).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -109,7 +109,7 @@
   },
   {
    "name": "set_pending",
-   "description": "Sets what only the user can still settle for your task, replacing the previous list: a key or an access to give, a step to do by hand, a decision to make. Not the state of git (Atrium reads it itself), not what you could do next, not suggestions: when in doubt, leave it out. Call it with an empty list once all is settled. One short line per item.",
+   "description": "Sets what only the user can still settle for your task, replacing the previous list: a key or an access to give, a step to do by hand, a decision to make. Not the state of git (Snowkite reads it itself), not what you could do next, not suggestions: when in doubt, leave it out. Call it with an empty list once all is settled. One short line per item.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -181,7 +181,7 @@
         "label"
        ]
       },
-      "description": "Commands you already ran that prove it, exactly as you ran them, alone or chained with &&, without a pipe that hides their exit code (\"npm test\", a curl of the route, a dry run of the job). Atrium shows how each really ended and what it wrote, and that it failed before when it did"
+      "description": "Commands you already ran that prove it, exactly as you ran them, alone or chained with &&, without a pipe that hides their exit code (\"npm test\", a curl of the route, a dry run of the job). Snowkite shows how each really ended and what it wrote, and that it failed before when it did"
      }
     },
     "required": [
@@ -213,7 +213,7 @@
   },
   {
    "name": "link_pull_request",
-   "description": "Links a pull request to your session in Atrium, which shows it with its checks and reviews. Call it for every pull request you create or push to (GitHub through gh, Gitea / Forgejo through gt). Give `url`, or `number` alone for one of the origin repository of your folder. Watched (the default), Atrium reads it every minute and writes to you only when its checks fail or changes are requested (passing checks, an approval or a merge only update what it shows): wait for that by ending your turn, never in a loop (an automaton run that waits on it does not call finish_run yet).",
+   "description": "Links a pull request to your session in Snowkite, which shows it with its checks and reviews. Call it for every pull request you create or push to (GitHub through gh, Gitea / Forgejo through gt). Give `url`, or `number` alone for one of the origin repository of your folder. Watched (the default), Snowkite reads it every minute and writes to you only when its checks fail or changes are requested (passing checks, an approval or a merge only update what it shows): wait for that by ending your turn, never in a loop (an automaton run that waits on it does not call finish_run yet).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -238,7 +238,7 @@
   },
   {
    "name": "watch_pull_request",
-   "description": "Watches a pull request (linking it to your session if needed): when you are told to wait for its checks or a review. Atrium writes to you when its checks fail or changes are requested; end your turn meanwhile.",
+   "description": "Watches a pull request (linking it to your session if needed): when you are told to wait for its checks or a review. Snowkite writes to you when its checks fail or changes are requested; end your turn meanwhile.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -258,7 +258,7 @@
   },
   {
    "name": "unwatch_pull_request",
-   "description": "Stops watching a pull request linked to your session: Atrium no longer writes to you about it, and still shows it.",
+   "description": "Stops watching a pull request linked to your session: Snowkite no longer writes to you about it, and still shows it.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -278,7 +278,7 @@
   },
   {
    "name": "pull_request_points",
-   "description": "Only when a message of Atrium asks for it: says what you think of the points of a pull request it gave you (comments, checks, conflict), which Atrium then shows to the user. Nothing is sent to GitHub.",
+   "description": "Only when a message of Snowkite asks for it: says what you think of the points of a pull request it gave you (comments, checks, conflict), which Snowkite then shows to the user. Nothing is sent to GitHub.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -342,7 +342,7 @@
   },
   {
    "name": "review_points",
-   "description": "Only when a message of Atrium asks for a review: gives what it found, which Atrium shows to the user, who sends it or not. Nothing is sent to GitHub.",
+   "description": "Only when a message of Snowkite asks for a review: gives what it found, which Snowkite shows to the user, who sends it or not. Nothing is sent to GitHub.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -384,7 +384,7 @@
   },
   {
    "name": "find_tools",
-   "description": "Adds other Atrium tools to your tools, by name; then call them directly. The others: list_triggers, create_trigger, update_trigger, delete_trigger, run_trigger, create_session, list_accounts, switch_account, list_roles, list_agents, create_agent, list_sessions, send_message, rest_session, rename_tag, tune_session, duplicate_session, session_messages, fork_session, rewind_session, retry_session, mark_unread, list_machines, start_on_machine, pin_session, manage_section, send_file, notify, delegate, generate_image, list_workers, stop_worker, list_pipelines, pipeline_run, create_pipeline, update_pipeline, launch_pipeline, pipeline_status, pipeline_say, pipeline_rename, pipeline_tag, pipeline_verdict, start_pipeline_agent, pipeline_send_back, list_mods, create_mod, install_mod, configure_mod, update_mod, read_mod, act_on_mod, delete_mod, list_dashboards, save_dashboard, delete_dashboard, list_tag_rules, save_tag_rule, delete_tag_rule, move_tag_rule, set_status_rules, get_settings, update_settings.",
+   "description": "Adds other Snowkite tools to your tools, by name; then call them directly. The others: list_triggers, create_trigger, update_trigger, delete_trigger, run_trigger, create_session, list_accounts, switch_account, list_roles, list_agents, create_agent, list_sessions, send_message, rest_session, rename_tag, tune_session, duplicate_session, session_messages, fork_session, rewind_session, retry_session, mark_unread, list_machines, start_on_machine, pin_session, manage_section, send_file, notify, delegate, generate_image, list_workers, stop_worker, list_pipelines, pipeline_run, create_pipeline, update_pipeline, launch_pipeline, pipeline_status, pipeline_say, pipeline_rename, pipeline_tag, pipeline_verdict, start_pipeline_agent, pipeline_send_back, list_mods, create_mod, install_mod, configure_mod, update_mod, read_mod, act_on_mod, delete_mod, list_dashboards, save_dashboard, delete_dashboard, list_tag_rules, save_tag_rule, delete_tag_rule, move_tag_rule, set_status_rules, get_settings, update_settings.",
    "inputSchema": {
     "type": "object",
     "properties": {

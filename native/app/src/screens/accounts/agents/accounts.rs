@@ -1,19 +1,19 @@
 //! The agents found or added, as accounts of the settings: their rows in the list, their sheet, and who draws the images.
 
-use atrium_core::help::format::{TimeWords, capitalized};
-use atrium_core::protocol::{Preferences, WorkerDetails, WorkerLimit, WorkerSignIn};
-use atrium_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
-use atrium_core::rules::js;
-use atrium_core::rules::providers::{IMAGE_AGENTS, added_agent, agent_clis, image_order, is_built_in};
-use atrium_core::state::accounts::agents::{agent_default, agent_name, worker_limit};
-use atrium_core::state::accounts::catalog::without_agent;
-use atrium_core::state::accounts::windows::live_limits;
-use atrium_core::state::list::labels::Words;
-use atrium_core::state::list::queue::agent_on;
-use atrium_core::words::{language, t};
 use rune::time::LocalTime;
 use rune::{Cursor, Cx, El, Key, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::{TimeWords, capitalized};
+use snowkite_core::protocol::{Preferences, WorkerDetails, WorkerLimit, WorkerSignIn};
+use snowkite_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
+use snowkite_core::rules::js;
+use snowkite_core::rules::providers::{IMAGE_AGENTS, added_agent, agent_clis, image_order, is_built_in};
+use snowkite_core::state::accounts::agents::{agent_default, agent_name, worker_limit};
+use snowkite_core::state::accounts::catalog::without_agent;
+use snowkite_core::state::accounts::windows::live_limits;
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::state::list::queue::agent_on;
+use snowkite_core::words::{language, t};
 
 use super::{actions, badge, command_error, hold, make_default, muted, node_text, now, preferences, recheck, set, stack, status};
 use crate::kit::frames::line;
@@ -26,7 +26,7 @@ use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::settings::main::look;
 use crate::screens::shared::marks::account_meter;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const MAX_NAME: usize = 30;
 const MAX_MODEL: usize = 100;
@@ -145,7 +145,7 @@ fn agent_change(cli: &str, preferences: &Preferences, on: Option<bool>, model: O
 }
 
 /// Saves what was typed in a line: true when nothing is left to save.
-fn save(app: &mut Atrium, cli: &str, part: Part, tx: &mut Tx) -> bool {
+fn save(app: &mut Snowkite, cli: &str, part: Part, tx: &mut Tx) -> bool {
     let Some(line) = app.agents.sheets.get_mut(cli).map(|sheet| part.line(sheet)) else { return true };
     if !line.typed() {
         return true;
@@ -174,21 +174,21 @@ fn save(app: &mut Atrium, cli: &str, part: Part, tx: &mut Tx) -> bool {
     sent
 }
 
-fn open(app: &mut Atrium, cli: &str) {
+fn open(app: &mut Snowkite, cli: &str) {
     let fresh = Sheet::of(cli, preferences(app));
     app.agents.sheets.entry(cli.to_owned()).or_insert(fresh);
     app.agents.sheet = Some(cli.to_owned());
 }
 
 /// Closes the sheet: what is typed is saved, or kept for the next time when it cannot be.
-pub(super) fn close(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn close(app: &mut Snowkite, tx: &mut Tx) {
     let Some(cli) = app.agents.sheet.take() else { return };
     if [Part::Name, Part::Command, Part::Model].into_iter().all(|part| save(app, &cli, part, tx)) {
         app.agents.sheets.remove(&cli);
     }
 }
 
-fn remove(app: &mut Atrium, cli: &str, tx: &mut Tx) {
+fn remove(app: &mut Snowkite, cli: &str, tx: &mut Tx) {
     if set(app, without_agent(preferences(app), cli), tx) {
         app.agents.sheets.remove(cli);
         if app.agents.sheet.as_deref() == Some(cli) {
@@ -198,7 +198,7 @@ fn remove(app: &mut Atrium, cli: &str, tx: &mut Tx) {
 }
 
 /// The settings changed, here or elsewhere.
-pub(super) fn follow(app: &mut Atrium) {
+pub(super) fn follow(app: &mut Snowkite) {
     let known = preferences(app);
     let there: Vec<(String, Sheet)> = app
         .agents
@@ -222,7 +222,7 @@ pub(super) fn follow(app: &mut Atrium) {
 }
 
 /// How an agent stands: signed in, signed out and what to run, not found, or off.
-fn hint(app: &Atrium, cli: &str) -> String {
+fn hint(app: &Snowkite, cli: &str) -> String {
     let words = &t().common.accounts.agents;
     let rows = &t().settings.prefs.rows;
     let known = preferences(app);
@@ -258,15 +258,15 @@ fn hint(app: &Atrium, cli: &str) -> String {
     }
 }
 
-fn details<'a>(app: &'a Atrium, cli: &str) -> Option<&'a WorkerDetails> {
+fn details<'a>(app: &'a Snowkite, cli: &str) -> Option<&'a WorkerDetails> {
     app.state.store.home(None).worker_details.get(cli)
 }
 
-fn lacks_node(app: &Atrium, cli: &str) -> bool {
+fn lacks_node(app: &Snowkite, cli: &str) -> bool {
     app.state.store.home(None).lacks_node(cli)
 }
 
-fn ready(app: &Atrium, cli: &str) -> bool {
+fn ready(app: &Snowkite, cli: &str) -> bool {
     status(app).get(cli) == Some(&WorkerSignIn::Ready)
 }
 
@@ -299,7 +299,7 @@ fn usage(key: &str, limit: &WorkerLimit, theme: &Theme) -> El {
 }
 
 /// An agent found or added, as a row of the list; none for one not installed, which is only in the catalogue.
-pub fn entry(app: &Atrium, cli: &str) -> Option<Entry> {
+pub fn entry(app: &Snowkite, cli: &str) -> Option<Entry> {
     let known = preferences(app);
     let missing = !status(app).contains_key(cli);
     let needs_node = lacks_node(app, cli);
@@ -328,7 +328,7 @@ pub fn entry(app: &Atrium, cli: &str) -> Option<Entry> {
     })
 }
 
-fn row_menu(app: &Atrium, cli: &str) -> MenuItems {
+fn row_menu(app: &Snowkite, cli: &str) -> MenuItems {
     let words = &t().common.accounts;
     let known = preferences(app);
     let mut menu = MenuItems::new((words.more)(&agent_name(cli, known)));
@@ -341,7 +341,7 @@ fn row_menu(app: &Atrium, cli: &str) -> MenuItems {
     if let Some(standing) = roster::standing(app, cli).filter(|standing| standing.up || standing.down) {
         let step = |by: isize| {
             let id = cli.to_owned();
-            move |app: &mut Atrium, tx: &mut Tx| relay::step(app, &id, by, tx)
+            move |app: &mut Snowkite, tx: &mut Tx| relay::step(app, &id, by, tx)
         };
         menu = menu.item(Item::new(words.agents.move_up).key("up").icon(icons::chevron_up()).disabled(!standing.up).on_select(step(-1)));
         menu = menu.item(Item::new(words.agents.move_down).key("down").icon(icons::chevron_down()).disabled(!standing.down).on_select(step(1)));
@@ -354,7 +354,7 @@ fn row_menu(app: &Atrium, cli: &str) -> MenuItems {
 }
 
 /// The sheet of an agent: its usage, its switch, its model, and the name and the command of one the user added.
-pub(super) fn sheet(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let cli = app.agents.sheet.as_deref()?;
     let sheet = app.agents.sheets.get(cli)?;
     let theme = &app.look.theme;
@@ -376,7 +376,7 @@ pub(super) fn sheet(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         card = card.child(sheet_row(icons::terminal(), words.command, words.command_hint, command, true, theme)).child(line(theme));
     }
     let id = cli.to_owned();
-    let on = switch("agent-use", (words.r#use)(&name), agent_on(cli, known)).on_change(move |app: &mut Atrium, on, tx| {
+    let on = switch("agent-use", (words.r#use)(&name), agent_on(cli, known)).on_change(move |app: &mut Snowkite, on, tx| {
         let change = agent_change(&id, preferences(app), Some(on), None);
         set(app, change, tx);
     });
@@ -395,12 +395,12 @@ pub(super) fn sheet(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         select("agent-model", words.model, options, Some(&chosen), sheet.models)
             .tall()
             .list_width(CONTROL)
-            .on_open(move |app: &mut Atrium, open, _| {
+            .on_open(move |app: &mut Snowkite, open, _| {
                 if let Some(sheet) = app.agents.sheets.get_mut(&own) {
                     sheet.models = open;
                 }
             })
-            .on_choose(move |app: &mut Atrium, model, tx| {
+            .on_choose(move |app: &mut Snowkite, model, tx| {
                 let change = agent_change(&id, preferences(app), None, Some(model.to_owned()));
                 set(app, change, tx);
             })
@@ -411,12 +411,12 @@ pub(super) fn sheet(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let mut buttons = vec![];
     if command {
         let id = cli.to_owned();
-        let press = move |app: &mut Atrium, tx: &mut Tx| remove(app, &id, tx);
+        let press = move |app: &mut Snowkite, tx: &mut Tx| remove(app, &id, tx);
         buttons.push(Button::new("agent-remove", words.remove_custom).icon(icons::remove()).tone(Tone::Danger).on_press(press).build(theme));
     }
     if ready(app, cli) && agent_default(known, status(app)).as_deref() != Some(cli) {
         let id = cli.to_owned();
-        let press = move |app: &mut Atrium, tx: &mut Tx| make_default(app, &id, tx);
+        let press = move |app: &mut Snowkite, tx: &mut Tx| make_default(app, &id, tx);
         buttons.push(Button::new("agent-default", t().common.accounts.make_default).icon(icons::star()).on_press(press).build(theme));
     }
     if lacks_node(app, cli) {
@@ -436,16 +436,16 @@ fn line_field(cli: &str, key: &str, part: Part, line: &Line, name: &str, placeho
     Field::new(key, name, &line.edit)
         .placeholder(placeholder)
         .tall()
-        .on_edit(move |app: &mut Atrium| &mut part.line(app.agents.sheets.entry(edits.clone()).or_default()).edit)
-        .on_change(move |app: &mut Atrium, _| {
+        .on_edit(move |app: &mut Snowkite| &mut part.line(app.agents.sheets.entry(edits.clone()).or_default()).edit)
+        .on_change(move |app: &mut Snowkite, _| {
             if let Some(sheet) = app.agents.sheets.get_mut(&changes) {
                 hold(&mut part.line(sheet).edit, part.most());
             }
         })
-        .on_submit(move |app: &mut Atrium, tx| {
+        .on_submit(move |app: &mut Snowkite, tx| {
             save(app, &enters, part, tx);
         })
-        .on_blur(move |app: &mut Atrium, tx| {
+        .on_blur(move |app: &mut Snowkite, tx| {
             save(app, &leaves, part, tx);
         })
 }
@@ -463,7 +463,7 @@ fn sheet_row(icon: El, title: &str, hint: &str, control: El, wide: bool, theme: 
 }
 
 /// Why an agent that draws cannot be picked for the images.
-fn blocked(app: &Atrium, cli: &str) -> Option<&'static str> {
+fn blocked(app: &Snowkite, cli: &str) -> Option<&'static str> {
     let words = &t().common.accounts.agents.images;
     if lacks_node(app, cli) {
         return Some(t().onboarding.check.needs_node);
@@ -475,7 +475,7 @@ fn blocked(app: &Atrium, cli: &str) -> Option<&'static str> {
 }
 
 /// Which agent draws the pictures Claude is asked for, and whether another takes over: its rows, and its menu in `layer`.
-fn image_rows(app: &Atrium, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
+fn image_rows(app: &Snowkite, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts.agents.images;
@@ -506,7 +506,7 @@ fn image_rows(app: &Atrium, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
     let body = body.cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).child(mark(chosen));
     let body = body.child(text(name.to_owned()).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden());
     let body = body.child(icons::sized(icons::chevron_down(), sizes::ICON_SM).color(c.text_muted));
-    let toggle = move |app: &mut Atrium, _: &mut Tx| app.agents.images = !open;
+    let toggle = move |app: &mut Snowkite, _: &mut Tx| app.agents.images = !open;
     let button = headless::Button::new(body).label(said).on_press(toggle).build().expanded(open);
 
     let menu = || {
@@ -521,7 +521,7 @@ fn image_rows(app: &Atrium, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
             let body = body.children(on.then(|| icons::sized(icons::check(), sizes::ICON_MD).color(c.text)));
             let body = if on { body.fill(c.tint_2) } else { body };
             let body = if off { body } else { body.cursor(Cursor::Pointer).hover_fill(c.tint_2).focus_fill(c.tint_2) };
-            let pick = move |app: &mut Atrium, tx: &mut Tx| {
+            let pick = move |app: &mut Snowkite, tx: &mut Tx| {
                 app.agents.images = false;
                 tx.return_focus("agent-images", true);
                 set(app, Preferences { image_agent: Some(id.to_owned()), ..Preferences::default() }, tx);
@@ -550,10 +550,10 @@ fn image_rows(app: &Atrium, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
             .collect();
         if others.is_empty() { menu } else { menu.child(line()).child(heading(&(words.others)(&others))) }
     };
-    let who = Popover::new("agent-images-menu", words.who, button, open).on_close(|app: &mut Atrium, _| app.agents.images = false).content(menu).build(theme, layer);
+    let who = Popover::new("agent-images-menu", words.who, button, open).on_close(|app: &mut Snowkite, _| app.agents.images = false).content(menu).build(theme, layer);
 
     let fixed = chosen == "auto" || chosen == "off";
-    let relay = switch("agent-images-relay", words.relay, known.image_relay != Some(false)).on_change(|app: &mut Atrium, on, tx| {
+    let relay = switch("agent-images-relay", words.relay, known.image_relay != Some(false)).on_change(|app: &mut Snowkite, on, tx| {
         set(app, Preferences { image_relay: Some(on), ..Preferences::default() }, tx);
     });
     let setting = |id: &str, title: &str, hint: &str, control: El| look::Row::new(id, title).hint(hint, theme).control(control);
@@ -564,7 +564,7 @@ fn image_rows(app: &Atrium, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
 }
 
 /// The arrows go from one choice of an open menu to the next, as Tab does.
-fn arrows(_: &mut Atrium, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+fn arrows(_: &mut Snowkite, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
         Key::Down => tx.focus_next_in("agent-images-menu-content", true),
         Key::Up => tx.focus_previous_in("agent-images-menu-content", true),
@@ -574,7 +574,7 @@ fn arrows(_: &mut Atrium, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// What accounts and agents are for besides sessions, under the list of the settings: automations and images.
-pub fn signed_in(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn signed_in(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let phone = cx.window_width() <= look::PHONE;
     let mut layer = vec![];
@@ -585,8 +585,8 @@ pub fn signed_in(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 
 #[cfg(test)]
 mod tests {
-    use atrium_core::words;
     use rune::time::LocalTime;
+    use snowkite_core::words;
 
     use super::reset_label;
 

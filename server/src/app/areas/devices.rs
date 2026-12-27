@@ -232,7 +232,7 @@ impl Inner {
                 match stop_serving(&stopper, &previous, port, mods_port).await {
                     Ok(left) if !left.is_empty() => {
                         let ports = left.iter().map(u16::to_string).collect::<Vec<_>>().join(", ");
-                        self.hub.log(&format!("tailscale serve: https ports {ports} are not Atrium's, left as they are"), None);
+                        self.hub.log(&format!("tailscale serve: https ports {ports} are not Snowkite's, left as they are"), None);
                     }
                     Ok(_) => {}
                     Err(error) => self.hub.log("cannot stop tailscale serve", Some(&error)),
@@ -260,7 +260,7 @@ impl Inner {
                     };
                     *self.serve_again_times.borrow_mut() = times;
                     if serve {
-                        self.hub.log(&format!("tailscale serve no longer hands https://{name} to Atrium: served again"), None);
+                        self.hub.log(&format!("tailscale serve no longer hands https://{name} to Snowkite: served again"), None);
                         forget_phone(&mut self.hub.policy.borrow_mut(), name);
                         *self.phone_name.borrow_mut() = None;
                     } else {

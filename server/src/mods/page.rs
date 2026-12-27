@@ -31,7 +31,7 @@ pub fn is_preview(name: &str) -> bool {
     language.is_some_and(|language| !language.is_empty() && language.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
 }
 
-/// Removes a link a mod's session left where Atrium is about to write, so that nothing outside the folder is written.
+/// Removes a link a mod's session left where Snowkite is about to write, so that nothing outside the folder is written.
 pub fn unlink(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(info) if info.is_symlink() => fs::remove_file(path),

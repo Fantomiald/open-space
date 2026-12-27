@@ -1,10 +1,10 @@
-// The messengers: a chat app (Telegram for now) where the user follows and drives Open Space from the phone. A bot the
+// The messengers: a chat app (Telegram for now) where the user follows and drives Snowkite from the phone. A bot the
 // user made sends what the sessions wait for (with buttons to answer), what they finished and the files they send;
-// the user answers, writes to a session, or asks in plain words a small agent that drives Open Space (server/src/messengers/).
+// the user answers, writes to a session, or asks in plain words a small agent that drives Snowkite (server/src/messengers/).
 
 export const MESSENGER_KINDS = ['telegram'] as const;
 export type MessengerKind = (typeof MESSENGER_KINDS)[number];
-/** The chat apps that can come next: they reach Open Space without a public address (an outgoing connection), like Telegram. */
+/** The chat apps that can come next: they reach Snowkite without a public address (an outgoing connection), like Telegram. */
 export const SOON_MESSENGERS = ['slack', 'discord'] as const;
 export type SoonMessenger = (typeof SOON_MESSENGERS)[number];
 
@@ -39,7 +39,7 @@ export const MAX_MESSENGERS = 10;
 export const MAX_MESSENGER_NAME = 40;
 /** The token @BotFather gives: the bot's number, a colon, then its secret. */
 export const TELEGRAM_TOKEN = /^\d{5,16}:[\w-]{30,80}$/;
-/** The agent's model by default: quick and cheap, enough to understand a request and call Open Space's tools. */
+/** The agent's model by default: quick and cheap, enough to understand a request and call Snowkite's tools. */
 export const MESSENGER_MODEL = 'haiku';
 /** The models its agent switches to when asked (set_model). */
 export const MESSENGER_MODELS = ['haiku', 'sonnet', 'opus'] as const;

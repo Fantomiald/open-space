@@ -70,13 +70,13 @@ test('publishing needs the token, and a Windows certificate its password', () =>
 
 const yml = (arch: string) => `version: 9.0.0
 files:
-  - url: Atrium-9.0.0${arch}-mac.zip
+  - url: Snowkite-9.0.0${arch}-mac.zip
     sha512: zip${arch}==
     size: 1
-  - url: Atrium-9.0.0-${arch === '' ? 'x64' : 'arm64'}.dmg
+  - url: Snowkite-9.0.0-${arch === '' ? 'x64' : 'arm64'}.dmg
     sha512: dmg${arch}==
     size: 2
-path: Atrium-9.0.0${arch}-mac.zip
+path: Snowkite-9.0.0${arch}-mac.zip
 sha512: zip${arch}==
 releaseDate: '2026-12-24T00:00:00.000Z'
 `;
@@ -84,19 +84,19 @@ releaseDate: '2026-12-24T00:00:00.000Z'
 test('the two chips of macOS make one latest-mac.yml in the shape of today, zips first', () => {
   assert.equal(mergeUpdates([yml(''), yml('-arm64')]), `version: 9.0.0
 files:
-  - url: Atrium-9.0.0-mac.zip
+  - url: Snowkite-9.0.0-mac.zip
     sha512: zip==
     size: 1
-  - url: Atrium-9.0.0-arm64-mac.zip
+  - url: Snowkite-9.0.0-arm64-mac.zip
     sha512: zip-arm64==
     size: 1
-  - url: Atrium-9.0.0-x64.dmg
+  - url: Snowkite-9.0.0-x64.dmg
     sha512: dmg==
     size: 2
-  - url: Atrium-9.0.0-arm64.dmg
+  - url: Snowkite-9.0.0-arm64.dmg
     sha512: dmg-arm64==
     size: 2
-path: Atrium-9.0.0-mac.zip
+path: Snowkite-9.0.0-mac.zip
 sha512: zip==
 releaseDate: '2026-12-24T00:00:00.000Z'
 minimumSystemVersion: 22.6.0
@@ -115,12 +115,12 @@ test('the Info.plist keeps the names, the identity and the texts of the app of t
   assert.equal(id, 'io.github.fantomiald.open-space');
   assert.ok(plist.includes(`<key>CFBundleIdentifier</key>\n  <string>${id}</string>`));
   const texts = {
-    NSAppleEventsUsageDescription: 'Atrium ouvre ton terminal.',
-    NSMicrophoneUsageDescription: 'Atrium écoute ta voix quand tu dictes un message, et la transcrit sur ton Mac.',
+    NSAppleEventsUsageDescription: 'Snowkite ouvre ton terminal.',
+    NSMicrophoneUsageDescription: 'Snowkite écoute ta voix quand tu dictes un message, et la transcrit sur ton Mac.',
   };
   for (const [key, words] of Object.entries(texts)) assert.ok(plist.includes(`<key>${key}</key>\n  <string>${words}</string>`), key);
   assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>9\.0\.0<\/string>/);
-  assert.match(plist, /<key>CFBundleExecutable<\/key>\s*<string>Atrium<\/string>/);
+  assert.match(plist, /<key>CFBundleExecutable<\/key>\s*<string>Snowkite<\/string>/);
   assert.match(plist, /<key>LSMinimumSystemVersion<\/key>\s*<string>13\.5<\/string>/);
 });
 
@@ -138,13 +138,13 @@ test('the program is built for the macOS the app asks for, and for a Windows wit
   assert.match(infoPlist('9.0.0'), /<key>LSMinimumSystemVersion<\/key>\s*<string>13\.5<\/string>/);
   assert.equal(buildEnv('win', '9.0.0', { RUSTFLAGS: '-C debuginfo=0' }).RUSTFLAGS, '-C debuginfo=0 -C target-feature=+crt-static');
   // the Windows updater knows its version from the build
-  assert.equal(buildEnv('win', '9.0.0', {}).ATRIUM_VERSION, '9.0.0');
+  assert.equal(buildEnv('win', '9.0.0', {}).SNOWKITE_VERSION, '9.0.0');
   assert.equal(buildEnv('linux', '9.0.0', {}).RUSTFLAGS, undefined);
 });
 
 /** A repository as the page's build and `npm ci` leave it, with made up files, and a server already built. */
 function built(root: string) {
-  for (const file of ['out/dist/index.html', 'atrium-server']) write(root, file);
+  for (const file of ['out/dist/index.html', 'snowkite-server']) write(root, file);
   for (const file of ['dist/index.js', 'LICENSE']) write(root, `node_modules/@agentclientprotocol/codex-acp/${file}`);
   for (const file of ['simulator-host.mjs', 'dictation-host.mjs', 'licenses/serve-sim.LICENSE', 'licenses/sherpa-onnx.LICENSE']) write(root, `native/package/${file}`);
   for (const file of ['package.json', 'README.md', 'dist/middleware.js', 'dist/serve-sim.js', 'dist/native/serve-sim-native.node', 'dist/simduo/serve-sim-duo-hid']) write(root, `node_modules/serve-sim/${file}`);
@@ -159,9 +159,9 @@ test('the server and what it looks for are laid beside the program, and neither 
   const root = folder(t);
   built(root);
   const resources = path.join(root, 'stage', 'Resources');
-  layOut(root, resources, path.join(root, 'atrium-server'), 'darwin', 'arm64');
+  layOut(root, resources, path.join(root, 'snowkite-server'), 'darwin', 'arm64');
   assert.deepEqual(tree(resources), [
-    'atrium-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dictation-host.mjs', 'dist/index.html',
+    'snowkite-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dictation-host.mjs', 'dist/index.html',
     'node_modules/serve-sim/dist/middleware.js', 'node_modules/serve-sim/dist/native/serve-sim-native.node',
     'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/serve-sim/package.json',
     'node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node',
@@ -170,14 +170,14 @@ test('the server and what it looks for are laid beside the program, and neither 
     'serve-sim.LICENSE', 'sherpa-onnx.LICENSE', 'simulator-host.mjs',
   ].sort());
   // what was built may come from a file system that lost it
-  if (process.platform !== 'win32') assert.equal(statSync(path.join(resources, 'atrium-server')).mode & 0o111, 0o111);
+  if (process.platform !== 'win32') assert.equal(statSync(path.join(resources, 'snowkite-server')).mode & 0o111, 0o111);
 });
 
 test('only a Mac with Apple Silicon has the simulators, and each package has the dictation engine of its own system and chip', (t) => {
   const root = folder(t);
   built(root);
-  write(root, 'atrium-server.exe');
-  for (const [platform, engine, program] of [['win32', 'win-x64', 'atrium-server.exe'], ['linux', 'linux-x64', 'atrium-server'], ['darwin', 'darwin-x64', 'atrium-server']]) {
+  write(root, 'snowkite-server.exe');
+  for (const [platform, engine, program] of [['win32', 'win-x64', 'snowkite-server.exe'], ['linux', 'linux-x64', 'snowkite-server'], ['darwin', 'darwin-x64', 'snowkite-server']]) {
     const resources = path.join(root, platform);
     layOut(root, resources, path.join(root, program), platform, 'x64');
     const laid = tree(resources);
@@ -191,18 +191,18 @@ test('only a Mac with Apple Silicon has the simulators, and each package has the
 test('a build with no dictation engine for its system and chip is refused', (t) => {
   const root = folder(t);
   built(root);
-  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'atrium-server'), 'linux', 'arm64'), /speech engine of linux-arm64/);
+  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'snowkite-server'), 'linux', 'arm64'), /speech engine of linux-arm64/);
 });
 
 test('a build without the built page is refused', (t) => {
   const root = folder(t);
   built(root);
   rmSync(path.join(root, 'out/dist'), { recursive: true });
-  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'atrium-server'), 'linux', 'x64'), /dist/);
+  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'snowkite-server'), 'linux', 'x64'), /dist/);
 });
 
 test('what the system runs inside the app is signed, the server and the helpers of the foldable included', () => {
-  const resources = ['atrium-server', 'node_modules/serve-sim/dist/native/serve-sim-native.node',
+  const resources = ['snowkite-server', 'node_modules/serve-sim/dist/native/serve-sim-native.node',
     'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/serve-sim/dist/simduo/serve-sim-duo-render',
     'node_modules/sherpa-onnx-darwin-x64/libonnxruntime.dylib'];
   assert.deepEqual(resources.filter(isCode), resources);
@@ -212,7 +212,7 @@ test('what the system runs inside the app is signed, the server and the helpers 
 test('the Rust steps of the Mac are in its own workflow, the others keep Linux and Windows', () => {
   const read = (name: string) => readFileSync(path.join(repository, '.github', 'workflows', name), 'utf8');
   const [mac, others] = [read('mac.yml'), read('ci.yml')];
-  for (const step of ['node scripts/native.ts lint', 'node scripts/native.ts test', 'npm run app', 'ATRIUM_NATIVE: skip', 'rustup toolchain install']) {
+  for (const step of ['node scripts/native.ts lint', 'node scripts/native.ts test', 'npm run app', 'SNOWKITE_NATIVE: skip', 'rustup toolchain install']) {
     assert.ok(mac.includes(step), step);
     assert.ok(others.includes(step), step);
   }
@@ -227,7 +227,7 @@ function published(release: { isDraft: boolean } | null) {
     if (args[1] === 'view') return release ? { status: 0, stdout: JSON.stringify(release) } : { status: 1, stdout: '' };
     return { status: 0, stdout: '' };
   };
-  publish('9.0.0', ['Atrium-9.0.0-mac.zip', 'latest-mac.yml', 'latest.yml', 'Atrium-Setup-9.0.0-x64.exe'], gh);
+  publish('9.0.0', ['Snowkite-9.0.0-mac.zip', 'latest-mac.yml', 'latest.yml', 'Snowkite-Setup-9.0.0-x64.exe'], gh);
   return asked;
 }
 
@@ -235,7 +235,7 @@ test('a release is made as a draft, and its update files go up last', () => {
   const asked = published(null);
   assert.deepEqual(asked[1], ['release', 'create', 'v9.0.0', '--draft', '--title', '9.0.0', '--notes', '']);
   assert.deepEqual(asked.slice(2), [
-    ['release', 'upload', 'v9.0.0', 'Atrium-9.0.0-mac.zip', 'Atrium-Setup-9.0.0-x64.exe', '--clobber'],
+    ['release', 'upload', 'v9.0.0', 'Snowkite-9.0.0-mac.zip', 'Snowkite-Setup-9.0.0-x64.exe', '--clobber'],
     ['release', 'upload', 'v9.0.0', 'latest-mac.yml', 'latest.yml', '--clobber'],
   ]);
 });
@@ -290,9 +290,9 @@ test('the app run from the sources is for this computer', () => {
 test('the program run from the sources is laid out in a folder of its own, as desktop/server.rs looks for it', () => {
   // in debug/ or release/, the server's files would make every later build of the window act as the installed app
   const app = path.join('target', 'dev-app');
-  assert.deepEqual(devLayout('target', 'darwin'), { program: path.join(app, 'MacOS', 'atrium-rune'), resources: path.join(app, 'Resources') });
-  assert.deepEqual(devLayout('target', 'linux'), { program: path.join(app, 'atrium-rune'), resources: path.join(app, 'resources') });
-  assert.deepEqual(devLayout('target', 'win32'), { program: path.join(app, 'atrium-rune.exe'), resources: path.join(app, 'resources') });
+  assert.deepEqual(devLayout('target', 'darwin'), { program: path.join(app, 'MacOS', 'snowkite-rune'), resources: path.join(app, 'Resources') });
+  assert.deepEqual(devLayout('target', 'linux'), { program: path.join(app, 'snowkite-rune'), resources: path.join(app, 'resources') });
+  assert.deepEqual(devLayout('target', 'win32'), { program: path.join(app, 'snowkite-rune.exe'), resources: path.join(app, 'resources') });
 });
 
 test('nothing run from the sources or packed for this computer asks the keychain for a certificate', () => {

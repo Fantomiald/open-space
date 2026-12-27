@@ -60,5 +60,5 @@ Tried against a made up server, not a real simulator: Xcode is needed for one.
 cd native && cargo test --workspace
 npm ci && npm run build && node native/tools/serve.ts    # from the root; prints a pair link
 # in another terminal, from native/, with a Chrome installed (it is run headless, on made up pages of this computer)
-ATRIUM_PAIR='<the pair link>' cargo test --release -p atrium-rune --features tooling --lib real_browser -- --ignored --nocapture --test-threads=1
+SNOWKITE_PAIR='<the pair link>' cargo test --release -p snowkite-rune --features tooling --lib real_browser -- --ignored --nocapture --test-threads=1
 ```

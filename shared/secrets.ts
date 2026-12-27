@@ -1,11 +1,11 @@
-// The keys the user hands a session through Open Space (a token, an API key) without the agent ever reading them:
+// The keys the user hands a session through Snowkite (a token, an API key) without the agent ever reading them:
 // the agent only knows their names and uses them through the `os-secret` command (see server/src/keys/secrets.rs).
 
 /** A name usable as an environment variable: what the agent and `.env` files call the key. */
 export const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
 export const isSecretName = (name: string) => SECRET_NAME.test(name);
 
-/** How long a key given to one session only is kept in memory (it also goes when the session is switched off or Open Space stops). */
+/** How long a key given to one session only is kept in memory (it also goes when the session is switched off or Snowkite stops). */
 export const SECRET_TTL_MS = 12 * 60 * 60 * 1000;
 export const MAX_SECRET_LENGTH = 20_000;
 export const MAX_SECRETS = 50;

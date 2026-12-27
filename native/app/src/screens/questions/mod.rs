@@ -7,13 +7,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{PermissionDecision, PermissionPrompt, Session};
-use atrium_core::state::{Change, desk, store};
 use rune::{Cx, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, text};
+use snowkite_core::protocol::{PermissionDecision, PermissionPrompt, Session};
+use snowkite_core::state::{Change, desk, store};
 
 use crate::screens::composer::dictation::Field;
 use crate::theme::sizes;
-use crate::{Atrium, Panel, Place};
+use crate::{Panel, Place, Snowkite};
 
 mod choices;
 mod keys;
@@ -62,11 +62,11 @@ struct Asked {
 }
 
 impl Place for Questions {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         keys::dialog(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Store(store::Change::Sessions | store::Change::Session(_)) => forget_answered(app),
             Change::Desk(desk::Change::Dialogs) => keys::follow_dialog(app, tx),
@@ -74,7 +74,7 @@ impl Place for Questions {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let now = clock();
         let mut changed = limit::poll(app, tx);
         let window = tx.window_key().map(str::to_owned);
@@ -97,7 +97,7 @@ impl Place for Questions {
 
 impl Panel for Questions {
     /// What this session waits to be answered.
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let Some(session) = session(app, id) else { return el() };
         let Some(prompt) = session.permissions.first() else { return el() };
         let card = if prompt.secrets.is_some() {
@@ -112,7 +112,7 @@ impl Panel for Questions {
 }
 
 /// What this session asks, for the card of its row: without the frame nor the name, which are the card's. None for keys.
-pub fn in_card(app: &Atrium, session: &Session) -> Option<El> {
+pub fn in_card(app: &Snowkite, session: &Session) -> Option<El> {
     let prompt = session.permissions.first().filter(|prompt| prompt.secrets.is_none())?;
     let asked = if prompt.questions.is_some() { choices::prompt(app, session, prompt, true) } else { permission::prompt(app, session, prompt, true) };
     // it never takes the keyboard by itself
@@ -121,17 +121,17 @@ pub fn in_card(app: &Atrium, session: &Session) -> Option<El> {
 }
 
 /// The answer of one's own to the question this session shows, for dictation.
-pub fn answer(app: &Atrium, id: &str) -> Option<Field> {
+pub fn answer(app: &Snowkite, id: &str) -> Option<Field> {
     let prompt = session(app, id)?.permissions.first()?;
     choices::answer(app, id, &prompt.request_id)
 }
 
-fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn session<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
 /// The request a session shows, while it is still this one.
-fn prompt<'a>(app: &'a Atrium, id: &str, request: &str) -> Option<&'a PermissionPrompt> {
+fn prompt<'a>(app: &'a Snowkite, id: &str, request: &str) -> Option<&'a PermissionPrompt> {
     session(app, id)?.permissions.first().filter(|prompt| prompt.request_id == request)
 }
 
@@ -153,21 +153,21 @@ pub fn key(id: &str) -> String {
 }
 
 /// What was done with this request, none before its first frame.
-fn asked<'a>(app: &'a Atrium, id: &str, request: &str) -> Option<&'a Asked> {
+fn asked<'a>(app: &'a Snowkite, id: &str, request: &str) -> Option<&'a Asked> {
     app.questions.asked.get(id).filter(|asked| asked.request == request)
 }
 
-fn asked_mut<'a>(app: &'a mut Atrium, id: &str, request: &str) -> Option<&'a mut Asked> {
+fn asked_mut<'a>(app: &'a mut Snowkite, id: &str, request: &str) -> Option<&'a mut Asked> {
     app.questions.asked.get_mut(id).filter(|asked| asked.request == request)
 }
 
 /// Whether the buttons of this request answer nothing now.
-fn held(app: &Atrium, id: &str, request: &str) -> bool {
+fn held(app: &Snowkite, id: &str, request: &str) -> bool {
     asked(app, id, request).is_none_or(|asked| asked.hold.is_some())
 }
 
 /// The request comes on screen in its session, for the first time or again.
-fn appeared(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
+fn appeared(app: &mut Snowkite, id: &str, request: &str, tx: &mut Tx) {
     arrived(app, id, request, tx);
     // its digits and arrows answer at once, unless the keyboard is somewhere already
     if prompt(app, id, request).is_some_and(|prompt| prompt.questions.is_some()) && tx.focused().is_none() {
@@ -176,7 +176,7 @@ fn appeared(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
 }
 
 /// Its buttons answer once it could be read.
-fn arrived(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
+fn arrived(app: &mut Snowkite, id: &str, request: &str, tx: &mut Tx) {
     let Some(prompt) = prompt(app, id, request) else { return };
     let rows = KeyRows::asked(prompt);
     if asked(app, id, request).is_none() {
@@ -195,7 +195,7 @@ fn arrived(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
 }
 
 /// Answers a request, unless its buttons are held: they are again until the request goes, or the server had its time.
-fn give(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx, send: impl FnOnce(&mut desk::Click) -> bool) {
+fn give(app: &mut Snowkite, id: &str, request: &str, tx: &mut Tx, send: impl FnOnce(&mut desk::Click) -> bool) {
     if held(app, id, request) || prompt(app, id, request).is_none() || !app.act(tx, send) {
         return;
     }
@@ -205,18 +205,18 @@ fn give(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx, send: impl FnOnc
     }
 }
 
-fn decide(app: &mut Atrium, id: &str, request: &str, decision: PermissionDecision, tx: &mut Tx) {
+fn decide(app: &mut Snowkite, id: &str, request: &str, decision: PermissionDecision, tx: &mut Tx) {
     give(app, id, request, tx, |desk| desk.answer_permission(id, request, decision, now()));
 }
 
 /// What a button does with the request it was drawn for.
-fn on(id: &str, request: &str, act: impl Fn(&mut Atrium, &str, &str, &mut Tx) + 'static) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+fn on(id: &str, request: &str, act: impl Fn(&mut Snowkite, &str, &str, &mut Tx) + 'static) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     let (id, request) = (id.to_owned(), request.to_owned());
-    move |app: &mut Atrium, tx: &mut Tx| act(app, &id, &request, tx)
+    move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, &request, tx)
 }
 
 /// Lets go of the requests that are no longer asked, and of the keys typed for them.
-fn forget_answered(app: &mut Atrium) {
+fn forget_answered(app: &mut Snowkite) {
     let mut asked = std::mem::take(&mut app.questions.asked);
     asked.retain(|id, asked| {
         let still = prompt(app, id, &asked.request).is_some();
@@ -229,7 +229,7 @@ fn forget_answered(app: &mut Atrium) {
 }
 
 /// The card of a request, on top of the message box it is attached to: it scrolls past half the window.
-fn framed(app: &Atrium, id: &str, request: &str, card: El, cx: &mut Cx<Atrium>) -> El {
+fn framed(app: &Snowkite, id: &str, request: &str, card: El, cx: &mut Cx<Snowkite>) -> El {
     let c = &app.look.theme.colors;
     let radii = [sizes::RADIUS_LG, sizes::RADIUS_LG, 0.0, 0.0];
     let light = el().absolute(0.0, 0.0).w_full().h(64.0).linear_gradient(std::f32::consts::PI, [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))]);
@@ -245,6 +245,6 @@ fn words(said: impl Into<String>, font: TextStyle, color: rune::Color) -> El {
 }
 
 /// Says that a closure gives a field of what it is given.
-fn lens_of<F: for<'a> Fn(&'a mut Atrium) -> Option<&'a mut TextEdit>>(lens: F) -> F {
+fn lens_of<F: for<'a> Fn(&'a mut Snowkite) -> Option<&'a mut TextEdit>>(lens: F) -> F {
     lens
 }

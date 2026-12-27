@@ -45,7 +45,7 @@ export function adoptSeen(seen: SeenSequences, sessions: readonly Pick<SessionIn
   return raised.length ? { ...seen, ...Object.fromEntries(raised.map((session) => [session.id, session.seenSeq as number])) } : seen;
 }
 
-/** What came after `quietFrom` was Open Space compacting the conversation on its own: nothing new to read. */
+/** What came after `quietFrom` was Snowkite compacting the conversation on its own: nothing new to read. */
 const unseen = (session: SessionInfo, seen: SeenSequences) => session.unread === true || (session.quietFrom ?? session.lastSeq) > (seen[session.id] ?? 0);
 
 /** The reason a session needs the user, or null. A question is an AskUserQuestion call waiting for its answers, or keys asked by os-secret. */
@@ -107,7 +107,7 @@ export function newlyWaiting(before: Readonly<Record<string, SessionInfo>>, afte
   });
 }
 
-export function tabTitle(count: number, base = 'Atrium'): string {
+export function tabTitle(count: number, base = 'Snowkite'): string {
   return count > 0 ? `(${count}) ${base}` : base;
 }
 

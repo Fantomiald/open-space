@@ -3,14 +3,14 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use atrium_core::help::format;
-use atrium_core::net::link::Link;
-use atrium_core::words::t;
 use rune::{Cursor, El, MediaStream, Player, PlayerState, TextStyle, Tx, col, row, text};
+use snowkite_core::help::format;
+use snowkite_core::net::link::Link;
+use snowkite_core::words::t;
 
 use super::load::{Fetch, Shelved};
 use super::locale;
-use crate::Atrium;
+use crate::Snowkite;
 use crate::desktop::files::save_as;
 use crate::icons;
 use crate::kit::{Slider, Tone, digits, icon_button};
@@ -58,7 +58,7 @@ impl Sound {
 impl Sounds {
     // ponytail: the whole file is fetched when its player is first drawn, to say how long it lasts; ask for its head
     // only if long recordings become common
-    fn get(&mut self, app: &Atrium, path: &str) -> &Sound {
+    fn get(&mut self, app: &Snowkite, path: &str) -> &Sound {
         self.kept.draw(path, || Sound { fetch: Fetch::queue(app, path), player: None, wanted: false, drawn: None })
     }
 
@@ -125,8 +125,8 @@ fn clock(seconds: f64) -> String {
     if hours > 0 { format!("{hours}:{minutes:02}:{rest:02}") } else { format!("{minutes}:{rest:02}") }
 }
 
-/// The sound at `path`, kept under its `title` from `download` (both addresses of `atrium_core::net::files`).
-pub fn audio_player(app: &Atrium, key: &str, path: &str, download: &str, title: &str, size: u64) -> El {
+/// The sound at `path`, kept under its `title` from `download` (both addresses of `snowkite_core::net::files`).
+pub fn audio_player(app: &Snowkite, key: &str, path: &str, download: &str, title: &str, size: u64) -> El {
     let words = &t().session.feed.files;
     let c = &app.look.theme.colors;
     let mut sounds = app.media.sounds.borrow_mut();
@@ -144,7 +144,7 @@ pub fn audio_player(app: &Atrium, key: &str, path: &str, download: &str, title: 
             .focusable(true)
             .cursor(Cursor::Pointer)
             .hover_brightness(1.1)
-            .on_press(move |app: &mut Atrium, _: &mut Tx| app.media.sounds.get_mut().toggle(&path))
+            .on_press(move |app: &mut Snowkite, _: &mut Tx| app.media.sounds.get_mut().toggle(&path))
     };
     let said = if failed { words.unplayable.to_owned() } else { format!("{} / {} · {}", clock(time), duration.map_or("-".to_owned(), clock), format::size(locale(), size)) };
     let sought = path.to_owned();
@@ -153,11 +153,11 @@ pub fn audio_player(app: &Atrium, key: &str, path: &str, download: &str, title: 
         .said(clock(time))
         .disabled(duration.is_none() || failed)
         .wide()
-        .on_change(move |app: &mut Atrium, value, _| app.media.sounds.get_mut().seek(&sought, f64::from(value)))
+        .on_change(move |app: &mut Snowkite, value, _| app.media.sounds.get_mut().seek(&sought, f64::from(value)))
         .build(&app.look.theme);
     let (from, name) = (download.to_owned(), title.to_owned());
     let keep =
-        icon_button(format!("{key}-download"), words.download, icons::download()).tone(Tone::Quiet).on_press(move |_: &mut Atrium, tx: &mut Tx| save_as(from.clone(), &name, tx));
+        icon_button(format!("{key}-download"), words.download, icons::download()).tone(Tone::Quiet).on_press(move |_: &mut Snowkite, tx: &mut Tx| save_as(from.clone(), &name, tx));
     let body = col()
         .grow(1.0)
         .min_w(0.0)
@@ -186,7 +186,7 @@ pub fn audio_player(app: &Atrium, key: &str, path: &str, download: &str, title: 
 
 #[cfg(test)]
 mod tests {
-    use atrium_core::words::t;
+    use snowkite_core::words::t;
 
     use super::{audio_player, clock};
     use crate::screens::shared::media::testing::{Server, all_come, click, draw, until, window};
@@ -213,9 +213,9 @@ mod tests {
         let server = Server::start(&[("/attachments/a.wav", &wav), ("/attachments/b.wav", &wav)]);
         let mut rt =
             window(Some(server.link()), |app, _| rune::col().children(["a", "b"].map(|name| audio_player(app, name, &format!("/attachments/{name}.wav"), "/x", name, 16_044))));
-        let ready = |app: &crate::Atrium| app.media.sounds.borrow().kept.values().filter(|sound| sound.player.is_some()).count() == 2;
+        let ready = |app: &crate::Snowkite| app.media.sounds.borrow().kept.values().filter(|sound| sound.player.is_some()).count() == 2;
         until(&mut rt, "both sounds", ready);
-        let playing = |rt: &rune::Runtime<crate::Atrium>, path: &str| rt.state.media.sounds.borrow().kept.get(path).unwrap().playing();
+        let playing = |rt: &rune::Runtime<crate::Snowkite>, path: &str| rt.state.media.sounds.borrow().kept.get(path).unwrap().playing();
         click(&mut rt, "a-play");
         assert!(playing(&rt, "/attachments/a.wav"));
         click(&mut rt, "b-play");

@@ -244,7 +244,7 @@ async fn no_checkpoint_of_the_home_folder_nor_around_the_data_folder() {
     let root = repository(&folder);
     let guarded = async |cwd: PathBuf, guard: Guard| take_checkpoint(&cwd, "g", CHECKPOINT_LIMIT, &guard, async { 0 }).await.unwrap();
     assert_eq!(guarded(root.clone(), Guard { home: Some(root.clone()), data_dir: None }).await, None);
-    assert_eq!(guarded(root.join("lib"), Guard { home: None, data_dir: Some(root.join(".atrium")) }).await, None);
+    assert_eq!(guarded(root.join("lib"), Guard { home: None, data_dir: Some(root.join(".snowkite")) }).await, None);
     assert_eq!(guarded(root.clone(), Guard { home: None, data_dir: Some(root.clone()) }).await, None);
     let home = Guard { home: Some(root.clone()), data_dir: None };
     assert_eq!(restore_checkpoint(&root, "g", 1, CHECKPOINT_LIMIT, &home).await.unwrap_err(), Failure::Off);

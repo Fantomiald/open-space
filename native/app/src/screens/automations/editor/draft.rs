@@ -3,14 +3,14 @@
 
 use std::collections::HashSet;
 
-use atrium_core::protocol::{PermissionMode, TriggerInput};
-use atrium_core::rules::folders::default_folder;
-use atrium_core::rules::triggers::{default_trigger, parse_trigger_input};
-use atrium_core::state::teams::{NotSaved, Teams};
-use atrium_core::state::{Effects, State};
-use atrium_core::words::t;
 use rune::Tx;
 use serde_json::json;
+use snowkite_core::protocol::{PermissionMode, TriggerInput};
+use snowkite_core::rules::folders::default_folder;
+use snowkite_core::rules::triggers::{default_trigger, parse_trigger_input};
+use snowkite_core::state::teams::{NotSaved, Teams};
+use snowkite_core::state::{Effects, State};
+use snowkite_core::words::t;
 
 use crate::kit::autosave::{Autosave, Saving, Status};
 

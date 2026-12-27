@@ -15,7 +15,7 @@ use crate::state::store::{MAIN, Store};
 /// The lane of a session's view of the shared browser: the one signed in to the user's own accounts. Lane 0 is the
 /// session's own browser, lane n the one of its nth tester.
 pub const SHARED_LANE: u64 = 99;
-/// The lane of the user's own Chrome: no browser of Atrium's, what the agent last saw there.
+/// The lane of the user's own Chrome: no browser of Snowkite's, what the agent last saw there.
 pub const CHROME_LANE: u64 = 98;
 const MAX_ZOOM: f64 = 5.0;
 
@@ -58,7 +58,7 @@ pub fn modifiers_of(alt: bool, ctrl: bool, meta: bool, shift: bool) -> u8 {
     u8::from(alt) | u8::from(ctrl) << 1 | u8::from(meta) << 2 | u8::from(shift) << 3
 }
 
-/// The lanes of the browsers of the user's accounts a session's view offers: the shared browser when Atrium can run
+/// The lanes of the browsers of the user's accounts a session's view offers: the shared browser when Snowkite can run
 /// one, and their own Chrome; none for a folder not trusted, which reaches neither.
 pub fn accounts_lanes(untrusted: bool, available: bool) -> Vec<u64> {
     match (untrusted, available) {

@@ -6,14 +6,14 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 
-use atrium_core::protocol::{DiffSide, GitFile, PrDetail};
-use atrium_core::state::git::places::threads_at;
-use atrium_core::state::git::{OpenFile, Source};
-use atrium_core::state::thread::diff::{DiffRow, Kind, LineComment, LineSide, line_key, row_target, rows};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, GrowthSpec, ScrollSpec, TextStyle, Tx, col, row, text};
 use rune_kit::headless;
 use rune_kit::syntax::{Highlight, Highlighter, lang_for_path};
+use snowkite_core::protocol::{DiffSide, GitFile, PrDetail};
+use snowkite_core::state::git::places::threads_at;
+use snowkite_core::state::git::{OpenFile, Source};
+use snowkite_core::state::thread::diff::{DiffRow, Kind, LineComment, LineSide, line_key, row_target, rows};
+use snowkite_core::words::t;
 
 use super::card::{CARD, card};
 use super::comments::{editing, open_field};
@@ -21,7 +21,7 @@ use super::threads::thread_card;
 use super::{commentable, panel, pull_request, reading};
 use crate::screens::changes::short::{CELL, CODE, SIGN, coloured, edge, ink, sign};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The number of a line, and the button that comments it, at both ends.
 const NUMBER: f32 = 52.0;
@@ -98,7 +98,7 @@ fn columns(text: &str) -> usize {
 }
 
 /// Goes to the line asked for, once: again only when the file changed or another line is asked for.
-pub(super) fn go_to(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn go_to(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(open) = app.state.git.opened(id).filter(|open| open.line.is_some()).cloned() else { return };
     let Some(reading) = reading(app, id) else { return };
     let line = open.line.and_then(|line| u32::try_from(line).ok()).unwrap_or_default();
@@ -113,7 +113,7 @@ pub(super) fn empty(words: &str, theme: &Theme) -> El {
     text(words.to_owned()).font(sizes::BODY).color(theme.colors.text_muted).wrap().w_full().padding(sizes::SPACE_4)
 }
 
-pub(super) fn view(app: &Atrium, id: &str, open: &OpenFile, file: &GitFile, detail: Option<&PrDetail>, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn view(app: &Snowkite, id: &str, open: &OpenFile, file: &GitFile, detail: Option<&PrDetail>, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().session.changes;
     if file.binary {
@@ -145,10 +145,10 @@ pub(super) fn view(app: &Atrium, id: &str, open: &OpenFile, file: &GitFile, deta
         .virtual_rows(
             reading.rows.len(),
             LINE,
-            move |_: &Atrium, at| Cow::Owned(of_key.rows.get(at).map(row_key).unwrap_or_default()),
-            move |app: &Atrium, at| shown(app, &whose, &of_row, at, &said),
+            move |_: &Snowkite, at| Cow::Owned(of_key.rows.get(at).map(row_key).unwrap_or_default()),
+            move |app: &Snowkite, at| shown(app, &whose, &of_row, at, &said),
         )
-        .virtual_row_estimates(move |_: &Atrium, at| {
+        .virtual_row_estimates(move |_: &Snowkite, at| {
             let hunk = of_guess.rows.get(at)?.kind == Kind::Hunk;
             Some(if hunk { LINE + 8.0 } else { LINE * of_guess.columns[at].div_ceil(cells).max(1) as f32 })
         });
@@ -158,7 +158,7 @@ pub(super) fn view(app: &Atrium, id: &str, open: &OpenFile, file: &GitFile, deta
 }
 
 /// A line, and under it what is said of it.
-fn shown(app: &Atrium, id: &str, reading: &Reading, at: usize, said: &HashSet<String>) -> El {
+fn shown(app: &Snowkite, id: &str, reading: &Reading, at: usize, said: &HashSet<String>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let (Some(line), Some(open)) = (reading.rows.get(at), app.state.git.opened(id)) else { return row() };
@@ -184,7 +184,7 @@ fn shown(app: &Atrium, id: &str, reading: &Reading, at: usize, said: &HashSet<St
 }
 
 /// Pressed, it takes a comment, unless the press was to select its words.
-fn code_line(app: &Atrium, id: &str, reading: &Reading, at: usize, target: &LineComment, takes: bool, hot: bool) -> El {
+fn code_line(app: &Snowkite, id: &str, reading: &Reading, at: usize, target: &LineComment, takes: bool, hot: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let line = &reading.rows[at];
@@ -213,7 +213,7 @@ fn code_line(app: &Atrium, id: &str, reading: &Reading, at: usize, target: &Line
         }
         let press = {
             let (id, target) = (id.to_owned(), target.clone());
-            move |app: &mut Atrium, tx: &mut Tx| open_field(app, &id, target.clone(), tx)
+            move |app: &mut Snowkite, tx: &mut Tx| open_field(app, &id, target.clone(), tx)
         };
         code = code.cursor(Cursor::Pointer).on_press(press.clone());
         let button = row().key(format!("comment-{}", reading.keys[at])).size(20.0, 20.0).items_center().justify_center().radius(sizes::RADIUS_SM);

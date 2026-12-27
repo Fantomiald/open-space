@@ -1,4 +1,4 @@
-//! Whether a call of an agent names one of Atrium's key files.
+//! Whether a call of an agent names one of Snowkite's key files.
 
 use std::path::Path;
 
@@ -56,7 +56,7 @@ fn home_expanded(said: &str, home: &str) -> String {
     out.replace("file://", "")
 }
 
-/// Whether a call names one of Atrium's key files (LaunchOptions::hidden, a folder's path standing for all it holds): by
+/// Whether a call names one of Snowkite's key files (LaunchOptions::hidden, a folder's path standing for all it holds): by
 /// its paths, or by a word of its title or its input that resolves to one from the folder, `~` and `$HOME` written out,
 /// case aside. A heuristic: a file reached without being named (a glob, a variable, a script) is not seen, see
 /// docs/ARCHITECTURE.md.

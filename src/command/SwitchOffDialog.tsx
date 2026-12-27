@@ -10,7 +10,7 @@ import { displayName } from '../state/queue.ts';
 
 /**
  * Switching off a session whose branch has work on it: what is there, and three ways out. Merge then switch off (the
- * session does its part, then Open Space merges and it switches off), keep the branch (its work committed as wip, its
+ * session does its part, then Snowkite merges and it switches off), keep the branch (its work committed as wip, its
  * folder removed), or throw it all away. Nothing is lost without one of them.
  */
 export function SwitchOffDialog({ session, onClose }: { session: SessionInfo; onClose: () => void }) {

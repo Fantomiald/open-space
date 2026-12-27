@@ -2,12 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use atrium_core::rules::shortcuts::{KeyNames, ShortcutAction, ShortcutProblem, combo_keys, default_shortcuts, resolve_shortcuts, shortcut_problem, with_shortcut};
-use atrium_core::words::{SettingsPrefsShortcuts, t};
 use rune::{Cursor, Cx, El, Key, KeyEvent, LiveRegion, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::rules::shortcuts::{KeyNames, ShortcutAction, ShortcutProblem, combo_keys, default_shortcuts, resolve_shortcuts, shortcut_problem, with_shortcut};
+use snowkite_core::words::{SettingsPrefsShortcuts, t};
 
-use crate::Atrium;
+use crate::Snowkite;
 use crate::icons;
 use crate::keys::combo;
 use crate::kit::shown::kbd;
@@ -21,7 +21,7 @@ const MODIFIER: &str = if MAC { "⌘" } else { "Ctrl" };
 const SHIFT: &str = if MAC { "⇧" } else { "Shift" };
 
 /// The user's own combos: as they are being changed in the settings, else as the server says.
-fn own(app: &Atrium) -> BTreeMap<String, String> {
+fn own(app: &Snowkite) -> BTreeMap<String, String> {
     draft(app).or_else(|| app.state.store.preferences()).and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default()
 }
 
@@ -34,7 +34,7 @@ fn in_one_piece(keys: &[String]) -> String {
 }
 
 /// The keys the user gave an action (its default when they did not), in one piece.
-pub fn keys_of(app: &Atrium, action: ShortcutAction) -> String {
+pub fn keys_of(app: &Snowkite, action: ShortcutAction) -> String {
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
     resolve_shortcuts(&own).get(action.as_str()).map(|combo| in_one_piece(&shown(combo))).unwrap_or_default()
 }
@@ -59,12 +59,12 @@ fn label(action: ShortcutAction) -> &'static str {
     }
 }
 
-fn save(app: &mut Atrium, next: BTreeMap<String, String>, tx: &mut Tx) {
+fn save(app: &mut Snowkite, next: BTreeMap<String, String>, tx: &mut Tx) {
     change(app, tx, |preferences| preferences.shortcuts = Some(next));
 }
 
 /// While a row listens the next keys are for it alone: none reaches the window.
-fn heard(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn heard(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(action) = app.palette.listening else { return false };
     if event.key == Key::Escape {
         (app.palette.listening, app.palette.problem) = (None, None);
@@ -102,12 +102,12 @@ enum Row {
     Kept(&'static str, Vec<&'static str>),
 }
 
-fn caps(app: &Atrium, keys: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<El> {
+fn caps(app: &Snowkite, keys: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<El> {
     keys.into_iter().map(|key| kbd(key.as_ref(), false, &app.look.theme)).collect()
 }
 
 /// The keys of a shortcut, a button that listens for others.
-fn combo_button(app: &Atrium, action: ShortcutAction, combo: &str) -> El {
+fn combo_button(app: &Snowkite, action: ShortcutAction, combo: &str) -> El {
     let (theme, words) = (&app.look.theme, &t().settings.prefs.shortcuts);
     let c = &theme.colors;
     let key = format!("shortcut-{}", action.as_str());
@@ -119,20 +119,20 @@ fn combo_button(app: &Atrium, action: ShortcutAction, combo: &str) -> El {
     } else {
         body.px(4.0).border(1.0, rune::Color::TRANSPARENT).hover_border(c.tint_4).children(caps(app, &keys).into_iter().map(El::a11y_hidden))
     };
-    let listen = move |app: &mut Atrium, tx: &mut Tx| {
+    let listen = move |app: &mut Snowkite, tx: &mut Tx| {
         app.palette.problem = None;
         app.palette.listening = (app.palette.listening != Some(action)).then_some(action);
         tx.focus(key.clone(), false);
     };
     let button = headless::Button::new(ring(body.border_dash(3.0, 3.0), theme)).label((words.change)(label(action), &in_one_piece(&keys))).pressed(on).on_press(listen).build();
-    button.on_key(heard).on_focus_change(move |app: &mut Atrium, focused, _: &mut Tx| {
+    button.on_key(heard).on_focus_change(move |app: &mut Snowkite, focused, _: &mut Tx| {
         if !focused && app.palette.listening == Some(action) {
             (app.palette.listening, app.palette.problem) = (None, None);
         }
     })
 }
 
-fn line(app: &Atrium, item: Row, current: &BTreeMap<String, String>, phone: bool) -> El {
+fn line(app: &Snowkite, item: Row, current: &BTreeMap<String, String>, phone: bool) -> El {
     let (theme, words) = (&app.look.theme, &t().settings.prefs.shortcuts);
     let c = &theme.colors;
     let mut right = row().flex_wrap().items_center().justify_end().gap(4.0);
@@ -148,7 +148,7 @@ fn line(app: &Atrium, item: Row, current: &BTreeMap<String, String>, phone: bool
             }
             right = right.child(combo_button(app, action, combo));
             if default_shortcuts().get(action.as_str()).is_some_and(|usual| usual != combo) {
-                let reset = move |app: &mut Atrium, tx: &mut Tx| save(app, with_shortcut(&own(app), &action, None), tx);
+                let reset = move |app: &mut Snowkite, tx: &mut Tx| save(app, with_shortcut(&own(app), &action, None), tx);
                 right = right.child(icon_button(format!("shortcut-{}-reset", action.as_str()), (words.reset)(label(action)), icons::undo()).small().on_press(reset).build(theme));
             }
             // its cap is under those of the rows that do not change
@@ -161,7 +161,7 @@ fn line(app: &Atrium, item: Row, current: &BTreeMap<String, String>, phone: bool
 }
 
 /// The keyboard shortcuts, as the window listens to them: a section of the settings.
-pub fn shortcuts(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn shortcuts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().settings.prefs.shortcuts);
     let own = own(app);
     let current = resolve_shortcuts(&own);
@@ -200,7 +200,7 @@ pub fn shortcuts(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         body = body.child(look::group(id, group_name(id), look::rows(rows, theme, phone), false, theme, phone));
     }
     if !own.is_empty() {
-        let reset = |app: &mut Atrium, tx: &mut Tx| {
+        let reset = |app: &mut Snowkite, tx: &mut Tx| {
             app.palette.problem = None;
             save(app, BTreeMap::new(), tx);
         };
@@ -215,7 +215,7 @@ pub fn shortcuts(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// A key of the palette's foot, or one that is an icon.
-pub fn cap(app: &Atrium, icon: El) -> El {
+pub fn cap(app: &Snowkite, icon: El) -> El {
     let c = &app.look.theme.colors;
     let icon = icons::sized(icon, sizes::ICON_XS).color(c.text_secondary);
     kbd("", false, &app.look.theme).child(icon)

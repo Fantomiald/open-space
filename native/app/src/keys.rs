@@ -3,24 +3,24 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
-use atrium_core::help::platform;
-use atrium_core::protocol::{ClientMessage, SessionExtras, SessionOptions, SessionState};
-use atrium_core::rules::folders::default_folder;
-use atrium_core::rules::shortcuts::{KeyNames, KeyPress, ShortcutAction, action_of, combo_keys, combo_of, resolve_shortcuts};
-use atrium_core::state::desk::{NewSessionDraft, PanelView, TeamView, ToastKind, View};
-use atrium_core::state::layout::docking::shift_slot;
-use atrium_core::state::layout::stack::Beside;
-use atrium_core::state::list::projects::{Project, active_project, projects_of};
-use atrium_core::state::store::scope;
-use atrium_core::state::thread::feed::{running_drawings, running_shells};
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, Mods, Tx, el};
+use snowkite_core::help::platform;
+use snowkite_core::protocol::{ClientMessage, SessionExtras, SessionOptions, SessionState};
+use snowkite_core::rules::folders::default_folder;
+use snowkite_core::rules::shortcuts::{KeyNames, KeyPress, ShortcutAction, action_of, combo_keys, combo_of, resolve_shortcuts};
+use snowkite_core::state::desk::{NewSessionDraft, PanelView, TeamView, ToastKind, View};
+use snowkite_core::state::layout::docking::shift_slot;
+use snowkite_core::state::layout::stack::Beside;
+use snowkite_core::state::list::projects::{Project, active_project, projects_of};
+use snowkite_core::state::store::scope;
+use snowkite_core::state::thread::feed::{running_drawings, running_shells};
+use snowkite_core::words::t;
 
 use crate::screens::composer::dictation;
 use crate::screens::conversation::thread::Thread;
 use crate::screens::sessions::card;
 use crate::screens::window::{out, tabs};
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 #[derive(Default)]
 pub struct Shortcuts {
@@ -41,7 +41,7 @@ pub fn modal_drawn() {
 }
 
 /// Around the drawing of a window: [`dialog`] then knows what that window shows.
-pub(crate) fn noting_modals(app: &Atrium, window: &str, draw: impl FnOnce() -> El) -> El {
+pub(crate) fn noting_modals(app: &Snowkite, window: &str, draw: impl FnOnce() -> El) -> El {
     MODAL.set(false);
     let drawn = draw();
     let mut modals = app.shortcuts.modals.borrow_mut();
@@ -83,7 +83,7 @@ pub(crate) fn combo(event: &KeyEvent, tx: &Tx) -> Option<String> {
 }
 
 /// A real dialog, not the launcher or a page that replaces the sessions.
-pub fn dialog(app: &Atrium) -> bool {
+pub fn dialog(app: &Snowkite) -> bool {
     let ui = app.state.desk.ui();
     app.shortcuts.modals.borrow().contains(MAIN)
         || ui.palette.is_some()
@@ -100,7 +100,7 @@ pub fn dialog(app: &Atrium) -> bool {
 }
 
 /// A dialog over this window: most are over the main one alone.
-pub fn dialog_in(app: &Atrium, window: Option<&str>) -> bool {
+pub fn dialog_in(app: &Snowkite, window: Option<&str>) -> bool {
     if out::session_of(window).is_none() {
         return dialog(app);
     }
@@ -110,7 +110,7 @@ pub fn dialog_in(app: &Atrium, window: Option<&str>) -> bool {
 }
 
 /// The keys of a shortcut as the user set them, empty when it has none.
-pub fn keys_of(app: &Atrium, action: ShortcutAction) -> String {
+pub fn keys_of(app: &Snowkite, action: ShortcutAction) -> String {
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
     let mac = cfg!(target_os = "macos");
     let names = KeyNames { r#mod: platform::modifier(mac).into(), alt: platform::option(mac).into(), shift: platform::shift(mac).into(), mac };
@@ -118,29 +118,29 @@ pub fn keys_of(app: &Atrium, action: ShortcutAction) -> String {
     keys.join(if mac { "" } else { "+" })
 }
 
-fn selected(app: &Atrium, tx: &Tx) -> Option<String> {
+fn selected(app: &Snowkite, tx: &Tx) -> Option<String> {
     out::shown_in(app, tx.window_key()).map(str::to_owned).or_else(|| app.state.opened().map(str::to_owned))
 }
 
-fn focus_opened(app: &Atrium, tx: &mut Tx) {
+fn focus_opened(app: &Snowkite, tx: &mut Tx) {
     if let Some(id) = app.state.opened() {
         tabs::focus_session(app, id, tx);
     }
 }
 
-fn projects(app: &Atrium) -> Vec<Project> {
+fn projects(app: &Snowkite) -> Vec<Project> {
     let store = &app.state.store;
     projects_of(store.sessions(), store.seen(), &app.state.teams.pipelines().runs, |id| store.machine(id).map(|machine| machine.listed.name.as_str()))
 }
 
-fn resolved(app: &Atrium, event: &KeyEvent, tx: &Tx) -> Option<(ShortcutAction, bool)> {
+fn resolved(app: &Snowkite, event: &KeyEvent, tx: &Tx) -> Option<(ShortcutAction, bool)> {
     let combo = combo(event, tx)?;
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
     let action = action_of(&combo, &resolve_shortcuts(&own))?;
     Some((action, !combo.starts_with("Mod+")))
 }
 
-fn quick_options(app: &Atrium) -> (SessionOptions, Option<String>) {
+fn quick_options(app: &Snowkite) -> (SessionOptions, Option<String>) {
     let preferences = app.state.store.preferences();
     let roots = preferences.and_then(|preferences| preferences.roots.clone()).unwrap_or_default();
     let chosen = preferences.and_then(|preferences| preferences.default_folder.clone()).unwrap_or_default();
@@ -164,7 +164,7 @@ fn quick_options(app: &Atrium) -> (SessionOptions, Option<String>) {
 }
 
 #[allow(clippy::too_many_lines)]
-fn run(app: &mut Atrium, action: ShortcutAction, tx: &mut Tx) -> bool {
+fn run(app: &mut Snowkite, action: ShortcutAction, tx: &mut Tx) -> bool {
     match action {
         ShortcutAction::Search => {
             let open = app.state.desk.ui().palette.is_none();
@@ -262,7 +262,7 @@ fn run(app: &mut Atrium, action: ShortcutAction, tx: &mut Tx) -> bool {
     true
 }
 
-fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
+fn escape(app: &mut Snowkite, tx: &mut Tx) -> bool {
     if app.shortcuts.tag.take().is_some() || card::escape(app, tx) {
         return true;
     }
@@ -300,7 +300,7 @@ fn escape(app: &mut Atrium, tx: &mut Tx) -> bool {
 /// What Escape does in a session, in the main window or in one of its own (`src/command/stopOnEscape.ts`): closes the
 /// side question, then a panel, then stops what is under way.
 #[allow(clippy::too_many_lines)]
-pub fn stop(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
+pub fn stop(app: &mut Snowkite, id: &str, tx: &mut Tx) -> bool {
     let id = id.to_owned();
     if app.state.store.aside(&id).is_some() {
         app.act(tx, |desk| {
@@ -366,7 +366,7 @@ pub fn stop(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
 }
 
 /// The arrows of a shortcut while a field has the keyboard: it would keep them to move in what is typed.
-pub fn over_field(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub fn over_field(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     if !matches!(event.key, Key::Left | Key::Right | Key::Up | Key::Down) || !event.mods.cmd || !tx.text_focused() {
         return false;
     }
@@ -378,11 +378,11 @@ pub fn over_field(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// The one shortcut of a session in its own window: its dictation.
-pub fn dictates(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub fn dictates(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     resolved(app, event, tx).is_some_and(|(action, _)| action == ShortcutAction::Dictate && run(app, action, tx))
 }
 
-fn project_digit(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn project_digit(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let mods = event.mods;
     if !mods.alt || mods.cmd || mods.ctrl || mods.shift || tx.text_focused() || dialog(app) {
         return false;
@@ -397,12 +397,12 @@ fn project_digit(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 impl Place for Shortcuts {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let id = app.shortcuts.tag.as_deref()?;
         Some(el().key("tag-editor").child(crate::screens::rail::tag_editor(app, id, cx)))
     }
 
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         if cfg!(target_os = "macos") && event.mods.cmd && matches!(event.key, Key::Command('q' | 'w' | 'h' | 'm')) {
             return false;
         }
@@ -431,14 +431,14 @@ mod tests {
     use std::sync::mpsc::Receiver;
 
     use crate::testing::{Window, nowhere};
-    use crate::{Atrium, app};
-    use atrium_core::Part;
-    use atrium_core::net::link::{News, Outbox};
-    use atrium_core::protocol;
-    use atrium_core::state::desk::PanelView;
+    use crate::{Snowkite, app};
     use futures::channel::mpsc::unbounded;
     use rune::{Env, Key, KeyEvent, Mods, PhysicalKeyCode};
     use serde_json::{Value, json};
+    use snowkite_core::Part;
+    use snowkite_core::net::link::{News, Outbox};
+    use snowkite_core::protocol;
+    use snowkite_core::state::desk::PanelView;
 
     fn hears(window: &mut Window, value: Value) {
         let message = protocol::parse(&value.to_string()).expect("a message");
@@ -468,14 +468,14 @@ mod tests {
 
     fn raw_hears(window: &mut Window, value: Value) {
         let text = value.to_string();
-        window.rt.update(|app, tx| atrium_core::net::link::news(&text).for_each(|one| app.hear(one, tx)));
+        window.rt.update(|app, tx| snowkite_core::net::link::news(&text).for_each(|one| app.hear(one, tx)));
         window.frame();
     }
 
     fn terminal_window() -> (Window, Receiver<String>) {
         let (outbox, _, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut rt = app(Atrium::new(outbox, news, None, Some(Part::Terminal))).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+        let mut rt = app(Snowkite::new(outbox, news, None, Some(Part::Terminal))).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);
         let mut window = Window { rt };
         raw_hears(&mut window, json!({ "t": "hello", "sessions": [session("a", "wait")] }));
@@ -718,7 +718,7 @@ mod tests {
     #[test]
     fn plain_keys_do_nothing_behind_any_dialog() {
         use crate::screens::shared::media::{self, Kind, Original, Source, Viewed};
-        type Opens = fn(&mut Atrium, &mut rune::Tx);
+        type Opens = fn(&mut Snowkite, &mut rune::Tx);
         let dialogs: [(&str, Opens); 2] = [
             ("switching a session off", |app, _| crate::screens::notices::ask_switch_off(app, "a")),
             ("a picture", |app, tx| {

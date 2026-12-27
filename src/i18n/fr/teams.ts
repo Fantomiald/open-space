@@ -25,8 +25,8 @@ export const teams = {
     asking: 'Claude attend ta réponse',
     follow: 'Voir ce que fait Claude',
     prompt: (description: string, teamId: string | null) => (teamId
-      ? `Change le pipeline Atrium ${teamId} (outils d’open-space: list_pipelines avec ids: ["${teamId}"], puis update_pipeline) selon ce que je décris. Garde ce qui n’est pas concerné. Prends les agents de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, et les skills qui existent vraiment ici.\n\n${description}`
-      : `Crée un pipeline Atrium avec l’outil create_pipeline d’open-space, d’après ce que je décris. Un lead qui découpe et me répond, puis des agents avec chacun une part courte: prends ceux de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, sinon crée-les avec create_agent (nom, métier, façon de travailler, skills). Pour chacun, une skill qui existe vraiment ici quand l’une colle, et quand il démarre: au lancement, après d’autres agents, ou après mon go. Ne le lance pas.\n\n${description}`),
+      ? `Change le pipeline Snowkite ${teamId} (outils d’open-space: list_pipelines avec ids: ["${teamId}"], puis update_pipeline) selon ce que je décris. Garde ce qui n’est pas concerné. Prends les agents de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, et les skills qui existent vraiment ici.\n\n${description}`
+      : `Crée un pipeline Snowkite avec l’outil create_pipeline d’open-space, d’après ce que je décris. Un lead qui découpe et me répond, puis des agents avec chacun une part courte: prends ceux de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, sinon crée-les avec create_agent (nom, métier, façon de travailler, skills). Pour chacun, une skill qui existe vraiment ici quand l’une colle, et quand il démarre: au lancement, après d’autres agents, ou après mon go. Ne le lance pas.\n\n${description}`),
   },
   settings: 'Réglages du pipeline',
   agentsCount: (count: number) => `${count} agent${count > 1 ? 's' : ''}`,
@@ -144,7 +144,7 @@ export const teams = {
     editFlow: 'Modifier le déroulé',
     restTitle: 'Met ses agents en veille et libère leurs places. Le groupe peut être rouvert.',
     switchOffQuestion: (name: string) => `Éteindre ${name} ?`,
-    switchOffText: 'Ses agents s’arrêtent et leurs conversations quittent Atrium. Le groupe ne pourra plus être rouvert.',
+    switchOffText: 'Ses agents s’arrêtent et leurs conversations quittent Snowkite. Le groupe ne pourra plus être rouvert.',
     send: 'Envoyer',
     mention: 'À qui',
   },
@@ -261,7 +261,7 @@ export const teams = {
     minutes: 'Minutes',
     waitNotes: {
       you: (name: string) => `${name} attend que tu dises « C’est bon ». Pour une correction, écris-la dans la conversation.`,
-      pullRequest: (name: string) => `${name} démarre automatiquement quand la PR atteint cet état. Atrium la suit.`,
+      pullRequest: (name: string) => `${name} démarre automatiquement quand la PR atteint cet état. Snowkite la suit.`,
       delay: (name: string) => `${name} démarre automatiquement une fois ce délai passé.`,
       lead: (name: string) => `${name} démarre quand le lead le lance.`,
     },

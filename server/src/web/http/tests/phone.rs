@@ -176,7 +176,7 @@ async fn phone() -> Phone {
         for (file, content) in [
             ("photo.png", "png"),
             ("sw.js", "self.addEventListener(\"fetch\", () => {});"),
-            ("manifest.webmanifest", "{\"name\":\"Atrium\"}"),
+            ("manifest.webmanifest", "{\"name\":\"Snowkite\"}"),
             ("link.html", "<!doctype html>link"),
         ] {
             put(base.join("dist").join(file), content);
@@ -558,7 +558,7 @@ async fn lets_a_linked_computer_read_the_files() {
             phone.permissions.borrow_mut().full = full;
             assert_eq!(phone.request("GET", "/files/s1/photo.png", &[("Cookie", &cookie)], "").await.status, 200);
         }
-        assert_eq!(*phone.explorers.borrow(), [true, true], "never Atrium’s own files, the phones’ full access or not");
+        assert_eq!(*phone.explorers.borrow(), [true, true], "never Snowkite’s own files, the phones’ full access or not");
         // no chains: a linked computer reaches none of this computer's machines
         assert_eq!(phone.request("GET", "/machines/abcd1234/files/s1/photo.png", &[("Cookie", &cookie)], "").await.status, 404);
         phone.phones.asking.borrow_mut().push(("s1".into(), "r1".into(), true, true));

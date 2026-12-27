@@ -7,18 +7,18 @@
 
 use std::cell::Cell;
 
-use atrium_core::Part;
-use atrium_core::help::media::{is_small, is_split_home, is_wide};
-use atrium_core::protocol::{self, AccessState, Message};
-use atrium_core::rules::machines::machine_of;
-use atrium_core::state::desk::{self, AddonsPage, PanelView, ToastKind, View};
-use atrium_core::state::layout::out::{OutTarget, out_key, parse_back_hash};
-use atrium_core::state::store::Connection;
-use atrium_core::state::workspace::computer::bar_session;
-use atrium_core::state::{Change, store};
-use atrium_core::words::{language, t};
 use rune::{Cursor, Cx, El, Key, KeyEvent, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::Part;
+use snowkite_core::help::media::{is_small, is_split_home, is_wide};
+use snowkite_core::protocol::{self, AccessState, Message};
+use snowkite_core::rules::machines::machine_of;
+use snowkite_core::state::desk::{self, AddonsPage, PanelView, ToastKind, View};
+use snowkite_core::state::layout::out::{OutTarget, out_key, parse_back_hash};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::workspace::computer::bar_session;
+use snowkite_core::state::{Change, store};
+use snowkite_core::words::{language, t};
 
 use crate::kit::{icon_button, ring};
 use crate::screens::automations::board::Automations;
@@ -42,7 +42,7 @@ use crate::screens::window::stack::Stack;
 use crate::screens::window::tabs;
 use crate::theme::sizes;
 use crate::{
-    Atrium, MAIN, Panel, Place,
+    MAIN, Panel, Place, Snowkite,
     desktop::window::{TitleBar, title_bar},
     icons,
 };
@@ -86,7 +86,7 @@ pub struct Root {
 }
 
 impl Place for Root {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         presence::look(app, cx);
         let session = app.state.opened().unwrap_or_default();
         let whole = col().w_full().h_full().children(app.part.map(|_| connection(app)));
@@ -99,14 +99,14 @@ impl Place for Root {
         }
     }
 
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         if cx.window_key().is_some_and(|key| key != MAIN) {
             return None;
         }
         tools::usage_open(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Store(store::Change::Server) => app.root.presence.forget_told(),
             Change::Desk(desk::Change::Dialogs) => app.root.unfolded |= app.state.desk.ui().new_session.is_some(),
@@ -125,7 +125,7 @@ impl Place for Root {
         }
     }
 
-    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
+    fn heard(app: &mut Snowkite, message: &str, _: &mut Tx) {
         if message.contains(r#""t":"devices""#)
             && let Some(Message::Devices { state }) = protocol::parse(message)
         {
@@ -136,7 +136,7 @@ impl Place for Root {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let now = presence::follow(app, tx);
         if tx.window_key().is_some_and(|key| key != MAIN) {
             return false;
@@ -147,7 +147,7 @@ impl Place for Root {
         follow_link(app, now, tx) | tools::follow_usage(app, now, tx)
     }
 
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         let folds = event.key == Key::Escape && tx.window_key().is_none_or(|key| key == MAIN) && app.root.launching.get();
         if folds {
             app.root.unfolded = false;
@@ -157,9 +157,9 @@ impl Place for Root {
 }
 
 /// Over a piece shown alone, for who tries it: whether the server is there.
-fn connection(app: &Atrium) -> El {
+fn connection(app: &Snowkite) -> El {
     let words = if app.state.gone() {
-        "The Atrium server is gone. Trying again."
+        "The Snowkite server is gone. Trying again."
     } else if app.connected {
         "connected"
     } else {
@@ -168,7 +168,7 @@ fn connection(app: &Atrium) -> El {
     row().key("connection").role("status").label(words).w_full().px(12.0).py(4.0).child(text(words).font(sizes::LABEL).color(app.look.theme.colors.text_secondary))
 }
 
-fn frame(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn frame(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     app.root.launching.set(false);
     let width = cx.window_width();
     let tools = tools::tools(app, cx);
@@ -197,13 +197,13 @@ fn frame(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The list of sessions is hidden: only where a button shows it again.
-fn list_hidden(app: &Atrium, width: f32, bar: Option<TitleBar>) -> bool {
+fn list_hidden(app: &Snowkite, width: f32, bar: Option<TitleBar>) -> bool {
     app.state.desk.ui().list_hidden && bar.is_some() && is_wide(width)
 }
 
 /// The button that hides the list and shows it again, where the list has its place: not on a page, nor in a narrow
 /// window. In full screen there is no bar for it, but to show the list again.
-fn hides_list(app: &Atrium, width: f32, bar: Option<TitleBar>) -> Option<El> {
+fn hides_list(app: &Snowkite, width: f32, bar: Option<TitleBar>) -> Option<El> {
     let (store, ui) = (&app.state.store, app.state.desk.ui());
     let hidden = list_hidden(app, width, bar);
     let left = match bar? {
@@ -221,19 +221,19 @@ fn hides_list(app: &Atrium, width: f32, bar: Option<TitleBar>) -> Option<El> {
     let (name, icon) = if hidden { (words.show_list, icons::unfold_list()) } else { (words.hide_list, icons::fold_list()) };
     let body = row().key("list-hide").size(28.0, 24.0).center().radius(sizes::RADIUS_SM).hover_group().hover_fill(c.tint_2).cursor(Cursor::Pointer);
     let body = body.child(icons::sized(icon, sizes::ICON_MD).color(c.text_muted).group_color(c.text));
-    let button = headless::Button::new(ring(body, theme).help(name)).label(name).on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.hide_list(!hidden)));
+    let button = headless::Button::new(ring(body, theme).help(name)).label(name).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.hide_list(!hidden)));
     Some(button.build().absolute(left, 2.0))
 }
 
 /// The view of the Mac apps of this session is in sight, with a Stop of its own.
-fn sees_computer(app: &Atrium, id: &str) -> bool {
+fn sees_computer(app: &Snowkite, id: &str) -> bool {
     let ui = app.state.desk.ui();
     ui.escape_reaches_sessions() && app.state.opened() == Some(id) && ui.panel(id) == PanelView::Computer
 }
 
 /// What is at the right of the rail: a page, or the list and the sessions. These stay behind a page, where they were
 /// scrolled to.
-fn page(app: &Atrium, width: f32, cx: &mut Cx<Atrium>) -> El {
+fn page(app: &Snowkite, width: f32, cx: &mut Cx<Snowkite>) -> El {
     let ui = app.state.desk.ui();
     let shown = if ui.settings_open {
         // it has margins of its own
@@ -270,7 +270,7 @@ fn behind(kept: El) -> El {
 }
 
 /// The list and the sessions, or the launcher when none is open: side by side, or one at a time in a narrow window.
-fn sessions(app: &Atrium, width: f32, cx: &mut Cx<Atrium>) -> El {
+fn sessions(app: &Snowkite, width: f32, cx: &mut Cx<Snowkite>) -> El {
     let open = app.state.opened().is_some();
     let docked = !app.state.desk.shown().is_empty() || !app.state.desk.ui().columns.is_empty();
     let small = !is_split_home(width) && !open;
@@ -300,23 +300,23 @@ fn sessions(app: &Atrium, width: f32, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The launcher, when no session is open, and the tabs closed lately in its corner.
-fn none_open(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn none_open(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let closed = tabs::closed(app, cx).map(|closed| row().pin(None, Some(12.0), Some(16.0), None).child(closed));
     el().w_full().h_full().child(NewSession::view(app, cx)).children(closed)
 }
 
 /// Over the launcher in a small window: back to the list.
-fn folded_bar(app: &Atrium) -> El {
+fn folded_bar(app: &Snowkite) -> El {
     let theme = &app.look.theme;
     let words = &t().composer.launcher;
-    let close = icon_button("launcher-fold", words.close, icons::close()).on_press(|app: &mut Atrium, _: &mut Tx| app.root.unfolded = false).build(theme);
+    let close = icon_button("launcher-fold", words.close, icons::close()).on_press(|app: &mut Snowkite, _: &mut Tx| app.root.unfolded = false).build(theme);
     let title = text(words.label).font(sizes::STRONG).color(theme.colors.text).role("heading").truncate();
     // as wide as the button, for the title to be in the middle
     row().w_full().pb(12.0).items_center().child(close).child(row().grow(1.0).min_w(0.0).justify_center().child(title)).child(el().w(sizes::CONTROL))
 }
 
 /// Under the list in a small window: what opens the launcher, dressed as its field.
-fn unfold(app: &Atrium) -> El {
+fn unfold(app: &Snowkite) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.launcher;
@@ -324,15 +324,15 @@ fn unfold(app: &Atrium) -> El {
     let (said, ink) = if draft.is_empty() { (words.placeholder.to_owned(), c.text_muted) } else { (draft, c.text) };
     let field = row().key("launcher-unfold").w_full().h(48.0).px(12.0).items_center().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line).cursor(Cursor::Text);
     let field = field.child(text(said).font(sizes::BODY).color(ink).truncate().min_w(0.0));
-    headless::Button::new(ring(field, theme)).label(words.label).on_press(|app: &mut Atrium, _: &mut Tx| app.root.unfolded = true).build()
+    headless::Button::new(ring(field, theme)).label(words.label).on_press(|app: &mut Snowkite, _: &mut Tx| app.root.unfolded = true).build()
 }
 
-fn shown(app: &Atrium) -> (Option<String>, Vec<String>) {
+fn shown(app: &Snowkite) -> (Option<String>, Vec<String>) {
     (app.state.opened().map(str::to_owned), app.state.desk.ui().open_mods.clone())
 }
 
 /// A session or a mod opened from the dashboards shows beside the list. What the last start left open is not.
-fn leave_dashboards(app: &mut Atrium, tx: &mut Tx) {
+fn leave_dashboards(app: &mut Snowkite, tx: &mut Tx) {
     let Some(before) = app.root.before.take() else { return };
     let now = shown(app);
     let opened = now.0.is_some() && now.0 != before.0 || now.1.iter().any(|id| !before.1.contains(id));
@@ -344,14 +344,14 @@ fn leave_dashboards(app: &mut Atrium, tx: &mut Tx) {
 
 /// Follows a link of the app: `#session=<id>`, `#mod=<id>` or `#browser=<id>:<lane>`, alone or at the end of an
 /// address. Before the server has spoken, or while the session's machine has not, it waits for them.
-pub fn open_link(app: &mut Atrium, link: &str, tx: &mut Tx) {
+pub fn open_link(app: &mut Snowkite, link: &str, tx: &mut Tx) {
     let Some(target) = link.split_once('#').and_then(|(_, hash)| parse_back_hash(hash)) else { return };
     let now = app.root.presence.now();
     app.root.link = Some((target, now));
     follow_link(app, now, tx);
 }
 
-fn follow_link(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+fn follow_link(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let Some((target, since)) = app.root.link.take() else { return false };
     let there = match is_there(app, &target) {
         None if now - since < PATIENCE => {
@@ -390,7 +390,7 @@ fn follow_link(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
 }
 
 /// Whether what a link names is there; none while that cannot be known.
-fn is_there(app: &Atrium, target: &OutTarget) -> Option<bool> {
+fn is_there(app: &Snowkite, target: &OutTarget) -> Option<bool> {
     let store = &app.state.store;
     if store.connection() != Connection::Live {
         return None;

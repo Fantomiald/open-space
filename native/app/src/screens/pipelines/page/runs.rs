@@ -1,23 +1,23 @@
 //! The last runs of a pipeline: where each stands, and what can be done with it.
 
-use atrium_core::help::format;
-use atrium_core::protocol::{ClientMessage, MemberStep, TeamRun, TeamRunMember};
-use atrium_core::state::list::labels::Words;
-use atrium_core::state::teams::runs::{RunState, failed_member, run_state};
-use atrium_core::words::t;
 use rune::{Color, Cx, El, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format;
+use snowkite_core::protocol::{ClientMessage, MemberStep, TeamRun, TeamRunMember};
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::state::teams::runs::{RunState, failed_member, run_state};
+use snowkite_core::words::t;
 
 use super::list::dot;
 use super::{allowed, follow};
 use crate::kit::{Button, Tone, frames, icon_button};
 use crate::screens::pipelines::room;
 use crate::theme::{Colors, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const SHOWN: usize = 5;
 const TASK: usize = 120;
 
-pub(super) fn draw(app: &Atrium, team: &str, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn draw(app: &Snowkite, team: &str, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let mut runs: Vec<&TeamRun> = app.state.teams.pipelines().runs.iter().filter(|run| run.team_id == team).collect();
     runs.sort_by(|a, b| b.at.total_cmp(&a.at));
@@ -65,7 +65,7 @@ fn step_color(step: &MemberStep, c: &Colors) -> Color {
     }
 }
 
-fn draw_run(app: &Atrium, run: &TeamRun, cx: &mut Cx<Atrium>) -> El {
+fn draw_run(app: &Snowkite, run: &TeamRun, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams.run;
@@ -114,14 +114,14 @@ fn draw_run(app: &Atrium, run: &TeamRun, cx: &mut Cx<Atrium>) -> El {
     }
     if !over && allowed(app, "stopTeamRun") {
         let id = run.id.clone();
-        let close = icon_button(key("close"), words.close, icons::check()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let close = icon_button(key("close"), words.close, icons::check()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             app.act(tx, |desk| desk.send(&ClientMessage::StopTeamRun { run_id: id.clone() }));
         });
         actions = actions.child(close.build(theme));
     }
     if over && run.error.is_none() && allowed(app, "reopenTeamRun") {
         let id = run.id.clone();
-        let reopen = Button::new(key("reopen"), words.reopen).icon(icons::reset()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let reopen = Button::new(key("reopen"), words.reopen).icon(icons::reset()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             app.act(tx, |desk| desk.send(&ClientMessage::ReopenTeamRun { run_id: id.clone() }));
         });
         actions = actions.child(reopen.build(theme));
@@ -129,7 +129,7 @@ fn draw_run(app: &Atrium, run: &TeamRun, cx: &mut Cx<Atrium>) -> El {
     let lead = run.lead_session_id.clone().filter(|lead| app.state.sessions().iter().any(|session| session.id == *lead));
     if let Some(lead) = lead {
         let (said, look) = if waiting.is_some() { (words.answer, Tone::Primary) } else { (words.conversation, Tone::Secondary) };
-        let talk = Button::new(key("talk"), said).icon(icons::message()).small().tone(look).on_press(move |app: &mut Atrium, tx: &mut Tx| follow(app, &lead, tx));
+        let talk = Button::new(key("talk"), said).icon(icons::message()).small().tone(look).on_press(move |app: &mut Snowkite, tx: &mut Tx| follow(app, &lead, tx));
         actions = actions.child(talk.build(theme));
     }
     let said = col().w_full().gap(2.0).children(head).child(task).children(steps).child(when);

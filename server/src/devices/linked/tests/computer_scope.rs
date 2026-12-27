@@ -327,7 +327,7 @@ fn neither_links_nor_hears_of_a_machine() {
 /// hears nothing of the Mac apps: where they stand, nor whether this computer has them
 #[test]
 fn hears_nothing_of_the_mac_apps() {
-    let state = json!({ "on": true, "phase": "ready", "app": { "id": "com.example.draw", "name": "Drawer" }, "card": null, "holder": null, "hidden": null, "missing": [], "host": "Atrium" });
+    let state = json!({ "on": true, "phase": "ready", "app": { "id": "com.example.draw", "name": "Drawer" }, "card": null, "holder": null, "hidden": null, "missing": [], "host": "Snowkite" });
     let shown = shown(&server_sample("hello", json!({ "computers": { "s1": state }, "computerSupport": "yes" }))).to_string();
     assert!(!shown.contains("Drawer") && !shown.contains("computerSupport"), "{shown}");
 }

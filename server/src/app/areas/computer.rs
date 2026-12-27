@@ -227,11 +227,11 @@ impl ComputerServer for Server {
     }
 
     // a page of this computer: a phone's web browser says nothing of this screen
-    fn atrium_in_browser(&self) -> bool {
+    fn snowkite_in_browser(&self) -> bool {
         self.hub.pages().iter().any(|page| page.is_master() && page.in_browser.get())
     }
 
-    fn is_atrium_page(&self, url: &str) -> bool {
+    fn is_snowkite_page(&self, url: &str) -> bool {
         let port = self.hub.config().port;
         ["127.0.0.1", "localhost"].iter().any(|host| url.starts_with(&format!("http://{host}:{port}/")))
     }
@@ -464,7 +464,7 @@ mod tests {
     }
 
     /// does nothing for a session whose turn is over, and takes a page of this computer's web browser for one that may show
-    /// Atrium
+    /// Snowkite
     #[tokio::test]
     async fn an_apps_call_outside_a_turn_does_nothing() {
         on_a_mac(|app| async move {
@@ -474,19 +474,19 @@ mod tests {
             let answer = web.handle("kept".to_owned(), call.to_string()).await.json.unwrap();
             assert_eq!(answer["result"]["content"][0]["text"], (st().computer.failed.turn_ended));
             let server = Server { hub: app.hub.clone(), on: RefCell::default(), cards: RefCell::default() };
-            assert!(!server.atrium_in_browser());
+            assert!(!server.snowkite_in_browser());
             say(&app, &page, json!({ "t": "presence", "active": false, "inBrowser": true }));
             // heard in its turn
             timeout(Duration::from_secs(5), async {
-                while !server.atrium_in_browser() {
+                while !server.snowkite_in_browser() {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
             })
             .await
             .expect("a page in a web browser");
             let port = app.hub.config().port;
-            assert!(server.is_atrium_page(&format!("http://localhost:{port}/")) && server.is_atrium_page(&format!("http://127.0.0.1:{port}/x")));
-            assert!(!server.is_atrium_page(&format!("http://example.com:{port}/")));
+            assert!(server.is_snowkite_page(&format!("http://localhost:{port}/")) && server.is_snowkite_page(&format!("http://127.0.0.1:{port}/x")));
+            assert!(!server.is_snowkite_page(&format!("http://example.com:{port}/")));
         })
         .await;
     }

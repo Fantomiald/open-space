@@ -1,12 +1,12 @@
 //! A mod an agent is making (`src/command/MakingMod.tsx`): its page as it is so far, its steps, its time, its agent.
 
-use atrium_core::help::format::{elapsed, rounded_minutes};
-use atrium_core::protocol::{ClientMessage, Mod};
-use atrium_core::rules::js;
-use atrium_core::state::list::labels::Words;
-use atrium_core::state::workspace::making::{Made, Pace, Progress, asked_by, pace_of};
-use atrium_core::words::t;
 use rune::{Current, Cx, El, LoopSpec, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format::{elapsed, rounded_minutes};
+use snowkite_core::protocol::{ClientMessage, Mod};
+use snowkite_core::rules::js;
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::state::workspace::making::{Made, Pace, Progress, asked_by, pace_of};
+use snowkite_core::words::t;
 
 use super::describe::follow;
 use super::{ask, asked, looks_elsewhere};
@@ -15,13 +15,13 @@ use crate::kit::{Button, Tone, digits, icon_button};
 use crate::screens::mods::windows;
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The page of the mod, beside the rest of the card, or over it when there is less room.
 const SHOT: (f32, f32) = (304.0, 184.0);
 const SHOT_OVER: f32 = 144.0;
 
-fn cancel(app: &mut Atrium, id: &str, session: Option<&str>, tx: &mut Tx) {
+fn cancel(app: &mut Snowkite, id: &str, session: Option<&str>, tx: &mut Tx) {
     let closed = |session: &str| ClientMessage::Close { session_id: session.to_owned() };
     // its agent first: left at work, it would write in a folder that is gone
     if session.is_none_or(|session| app.act(tx, |desk| desk.send(&closed(session)))) {
@@ -29,7 +29,7 @@ fn cancel(app: &mut Atrium, id: &str, session: Option<&str>, tx: &mut Tx) {
     }
 }
 
-pub(super) fn card(app: &Atrium, of: &Mod, made: Made, usual: Option<f64>, now: f64, narrow: bool, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn card(app: &Snowkite, of: &Mod, made: Made, usual: Option<f64>, now: f64, narrow: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().addons.mods.making;
@@ -63,10 +63,10 @@ pub(super) fn card(app: &Atrium, of: &Mod, made: Made, usual: Option<f64>, now: 
         let (id, session) = (of.id.clone(), made.session.map(|session| session.id.clone()));
         who = who.child(if asked(app, &of.id) {
             let sure = Button::new(format!("{key}-sure"), words.confirm_cancel).tone(Tone::Danger);
-            sure.on_press(move |app: &mut Atrium, tx: &mut Tx| cancel(app, &id, session.as_deref(), tx)).build(theme).shrink_by(0.0)
+            sure.on_press(move |app: &mut Snowkite, tx: &mut Tx| cancel(app, &id, session.as_deref(), tx)).build(theme).shrink_by(0.0)
         } else {
             let sure = format!("{key}-sure");
-            icon_button(format!("{key}-cancel"), words.cancel, icons::close()).on_press(move |app: &mut Atrium, tx: &mut Tx| ask(app, &id, &sure, tx)).build(theme)
+            icon_button(format!("{key}-cancel"), words.cancel, icons::close()).on_press(move |app: &mut Snowkite, tx: &mut Tx| ask(app, &id, &sure, tx)).build(theme)
         });
     }
 
@@ -102,7 +102,7 @@ pub(super) fn card(app: &Atrium, of: &Mod, made: Made, usual: Option<f64>, now: 
             Progress::Stopped => (t().addons.mods.describe.see, Tone::Secondary),
             Progress::Working => (words.follow, Tone::Secondary),
         };
-        Button::new(format!("{key}-follow"), name).tone(tone).on_press(move |app: &mut Atrium, tx: &mut Tx| follow(app, &id, tx)).build(theme).shrink_by(0.0)
+        Button::new(format!("{key}-follow"), name).tone(tone).on_press(move |app: &mut Snowkite, tx: &mut Tx| follow(app, &id, tx)).build(theme).shrink_by(0.0)
     });
     let foot = row().w_full().min_h(28.0).gap(12.0).items_center().child(time).children(button);
     let body = col().min_w(0.0).px(16.0).py(14.0).gap(16.0).justify_between().child(who).child(steps).child(foot);
@@ -120,7 +120,7 @@ pub(super) fn card(app: &Atrium, of: &Mod, made: Made, usual: Option<f64>, now: 
 }
 
 /// What stands for a page not written yet: `moves` while its agent is at it.
-fn ghost(app: &Atrium, moves: bool) -> El {
+fn ghost(app: &Snowkite, moves: bool) -> El {
     let c = app.look.theme.colors;
     let part = move |body: El, height: f32| {
         let body = body.h(height).radius(height / 2.0).clip_rounded(height / 2.0).fill(c.tint_2);

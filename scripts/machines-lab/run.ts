@@ -1,5 +1,5 @@
 // A machine to try the remote machines on, without a second computer: `node scripts/machines-lab/run.ts <command>`.
-// It needs Docker, and never touches the Tailscale or the Atrium of this computer.
+// It needs Docker, and never touches the Tailscale or the Snowkite of this computer.
 import { back, cut, down, hasDocker, link, reason, restart, up } from './bench.ts';
 import { check } from './check.ts';
 

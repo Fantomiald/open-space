@@ -6,21 +6,21 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{Link, News, Outbox};
-use atrium_core::protocol;
-use atrium_core::state::desk::{PanelView, View};
-use atrium_core::state::layout::out::OutTarget;
-use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{Link, News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::state::desk::{PanelView, View};
+use snowkite_core::state::layout::out::OutTarget;
+use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
+use snowkite_core::words::t;
 
 use super::busy;
 use crate::desktop::input::{Trouble, device};
 use crate::screens::composer::r#box::MessageBox;
 use crate::testing::nowhere;
-use crate::{Atrium, Panel};
+use crate::{Panel, Snowkite};
 
 mod fields;
 
@@ -28,14 +28,14 @@ const READY: &str = r#"{"state":"ready"}"#;
 const MISSING: &str = r#"{"state":"missing","total":671607441,"canInstall":true}"#;
 
 /// The boxes of both sessions, each with the note above its field and the microphone among its tools.
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::theme::dress(app, cx);
     let shown = app.state.desk.held().to_vec();
     row().w_full().h_full().children(shown.into_iter().map(|id| col().w_frac(0.5).h_full().key(format!("s-{id}")).child(MessageBox::of(app, &id, cx))))
 }
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     server: Server,
     /// how loud one speaks
     level: f32,
@@ -135,11 +135,12 @@ impl Desk {
     fn on(server: Server) -> Self {
         let (outbox, _news) = nowhere();
         let (_, news) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Dictation", (1200.0, 300.0), view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Dictation", (1200.0, 300.0), view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         let link = server.link.clone();
-        let app = crate::theme::dressed(Atrium::new(outbox, news, link, None), |atrium| spec.with_state(atrium).on_key_capture(super::capture).on_close(super::window_closed));
+        let app =
+            crate::theme::dressed(Snowkite::new(outbox, news, link, None), |snowkite| spec.with_state(snowkite).on_key_capture(super::capture).on_close(super::window_closed));
         let mut desk = Self { rt: app.headless_runtime((1200.0, 300.0), Env { system_dark: true, scale: 1.0 }), server, level: 0.2 };
         desk.rt.frame(0.0);
         let session = |id: &str, state: &str| json!({ "id": id, "name": id, "title": null, "state": state });
@@ -919,7 +920,7 @@ fn whole(size: (f32, f32), model: &str) -> Desk {
     let (outbox, _news) = nowhere();
     let (_, news) = unbounded();
     let server = Server::new(model);
-    let app = crate::app(Atrium::new(outbox, news, server.link.clone(), None)).on_key_capture(super::capture).on_close(super::window_closed);
+    let app = crate::app(Snowkite::new(outbox, news, server.link.clone(), None)).on_key_capture(super::capture).on_close(super::window_closed);
     let mut desk = Desk { rt: app.headless_runtime(size, Env { system_dark: true, scale: 1.0 }), server, level: 0.2 };
     desk.rt.frame(0.0);
     let session = |id: &str| json!({ "id": id, "name": id, "title": null, "state": "wait", "turns": 1, "lastSeq": 1 });

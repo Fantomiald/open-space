@@ -7,15 +7,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::protocol;
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::protocol;
 
 use super::{KeyRows, Questions, hear_limits, secret_rows};
 use crate::theme::sizes;
-use crate::{Atrium, Panel};
+use crate::{Panel, Snowkite};
 
 thread_local! {
     /// it only moves when a test says so: a slow machine changes nothing
@@ -32,7 +32,7 @@ pub(crate) fn pass(seconds: f64) {
 }
 
 /// What is written as an answer of one's own to the question at this place, of what the session asks.
-pub(crate) fn own_answer(app: &Atrium, id: &str, at: usize) -> String {
+pub(crate) fn own_answer(app: &Snowkite, id: &str, at: usize) -> String {
     let asked = &app.questions.asked[id];
     let question = &super::prompt(app, id, &asked.request).expect("a request").questions.as_ref().expect("questions")[at].question;
     asked.other.get(question).map(|edit| edit.text.clone()).unwrap_or_default()
@@ -45,7 +45,7 @@ thread_local! {
 
 const KEY: &str = "sk-made-up-1234567890";
 
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     col()
         .w_full()
         .h_full()
@@ -60,12 +60,12 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         .child(secret_rows(app, "mod", cx))
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -107,12 +107,12 @@ impl Bench {
         let (outbox, up, sent) = Outbox::kept();
         let (_, waiting) = unbounded();
         let size = (900., 1400.);
-        let mut spec = AppSpec::<Atrium>::without_init("Questions", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Questions", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = sizes::FONTS;
         spec.families = sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, waiting, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, waiting, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt, up, sent };

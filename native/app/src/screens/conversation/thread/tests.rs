@@ -1,12 +1,12 @@
 use crate::theme::sizes;
-use crate::{Atrium, app};
-use atrium_core::net::link::{self, Link, News};
-use atrium_core::protocol;
+use crate::{Snowkite, app};
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{self, Link, News};
+use snowkite_core::protocol;
 
-type Window = Runtime<Atrium>;
+type Window = Runtime<Snowkite>;
 
 mod back;
 
@@ -18,7 +18,7 @@ fn window(events: Vec<Value>) -> Window {
 
 fn window_on(outbox: link::Outbox, events: Vec<Value>) -> Window {
     let (_, news) = unbounded();
-    let mut rt = app(Atrium::new(outbox, news, None, None)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+    let mut rt = app(Snowkite::new(outbox, news, None, None)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
     rt.set_wheel_glide(false);
     let session = |id: &str| json!({ "id": id, "name": id, "title": "Work", "state": "wait" });
     server(&mut rt, json!({ "t": "hello", "sessions": [session("a"), session("b")] }));
@@ -358,7 +358,7 @@ fn inside(rt: &Window, key: &str) -> bool {
 
 /// How many times core finds `query` in texts as they read.
 fn times(read: &[String], query: &str) -> usize {
-    read.iter().map(|text| atrium_core::state::thread::search::find(text, &atrium_core::state::thread::search::fold_query(query)).len()).sum()
+    read.iter().map(|text| snowkite_core::state::thread::search::find(text, &snowkite_core::state::thread::search::fold_query(query)).len()).sum()
 }
 
 #[test]
@@ -979,7 +979,7 @@ fn a_thread_of_an_agent_opens_from_its_line_and_the_conversation_comes_back() {
     assert!(tree(&mut rt).contains("One more thing."));
     find_in(&mut rt, "one more");
     assert_eq!(count(&rt), "1 of 1");
-    assert!(tree(&mut rt).contains(atrium_core::words::t().focus.panel_chat), "the way back says what the page says");
+    assert!(tree(&mut rt).contains(snowkite_core::words::t().focus.panel_chat), "the way back says what the page says");
     tap(&mut rt, "thread-back");
     assert!(tree(&mut rt).contains("I wait for her."));
     assert_eq!(count(&rt), "No results", "the bar stays, on what is read now");
@@ -1360,7 +1360,7 @@ fn thread_time() -> std::time::Duration {
 }
 
 /// A minute of eight conversations of 10,000 rows in all being written, the first one scrolled up and down. Measures a
-/// release build: `cargo test --release -p atrium-rune --lib -- --ignored no_frame_is_long --nocapture`.
+/// release build: `cargo test --release -p snowkite-rune --lib -- --ignored no_frame_is_long --nocapture`.
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "measures a release build for a minute"]
@@ -1382,7 +1382,7 @@ fn no_frame_is_long_while_eight_sessions_write() {
     // what each took: the whole, then hearing, scrolling and drawing
     let mut frames: Vec<(Duration, [Duration; 3], usize)> = vec![];
     let mut texts = vec![String::new(); ids.len()];
-    let mut seqs: Vec<u64> = ids.iter().map(|id| rt.state.state.store.log(id).map_or(0, atrium_core::state::store::Log::last_seq)).collect();
+    let mut seqs: Vec<u64> = ids.iter().map(|id| rt.state.state.store.log(id).map_or(0, snowkite_core::state::store::Log::last_seq)).collect();
     while from.elapsed() < Duration::from_mins(1) {
         last += 1;
         let (began, started) = (Instant::now(), thread_time());

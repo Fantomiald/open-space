@@ -4,16 +4,16 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::process::Command;
 
-use atrium_core::net::link::News;
 use rune::tok::Family;
 use rune::{AppSpec, Color, Cx, El, Env, Runtime, Shadow, col, el, text};
 use serde_json::{Value, json};
+use snowkite_core::net::link::News;
 
 use super::style::{Rgb, Style, built_in, built_ins};
-use atrium_core::protocol::SavedTag;
+use snowkite_core::protocol::SavedTag;
 
 use super::{Choice, Colors, Look, Theme, sizes, tags, terminal};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::testing::{Window, nowhere};
 
 fn root() -> PathBuf {
@@ -601,7 +601,7 @@ fn a_terminal_wears_the_style() {
 /// What the server sends when a setting changed.
 fn settings(preferences: &Value) -> News {
     let message = json!({ "t": "preferences", "preferences": preferences, "roots": [], "onboarded": true });
-    News::Message(Box::new(atrium_core::protocol::parse(&message.to_string()).expect("a message")))
+    News::Message(Box::new(snowkite_core::protocol::parse(&message.to_string()).expect("a message")))
 }
 
 #[test]
@@ -614,7 +614,7 @@ fn a_saved_style_is_there_from_the_first_words_of_the_server() {
     assert_eq!(ground(&window.rt), Color::srgb(0xeeeef0));
 }
 
-fn ground(rt: &Runtime<Atrium>) -> Color {
+fn ground(rt: &Runtime<Snowkite>) -> Color {
     rt.elements()[0].fill
 }
 
@@ -655,7 +655,7 @@ fn a_style_changes_in_every_window_at_once() {
 fn what_the_screens_write_stands_out_whatever_the_system_is() {
     let mut window = Window::new(nowhere().0);
     let hello = json!({ "t": "hello", "sessions": [{ "id": "a", "name": "A name", "title": null, "state": "wait" }] });
-    let hello = atrium_core::protocol::parse(&hello.to_string()).expect("a message");
+    let hello = snowkite_core::protocol::parse(&hello.to_string()).expect("a message");
     // the server stays: the line that says it is gone has a ground of its own
     window.rt.update(|app, tx| app.hear(News::Message(Box::new(hello)), tx));
     for name in ["light", "nord"] {
@@ -675,7 +675,7 @@ fn only_the_settings_change_the_look() {
     let nord = Choice::read(&json!({ "windowStyle": "nord" }));
     window.rt.update(|app, tx| app.look.choose(nord.clone(), tx));
     for said in [r#"{"t":"toast","text":"\"preferences\" {\"windowStyle\":\"light\"}"}"#, r#"{"t":"preferences","#, "", r#"["preferences"]"#] {
-        window.rt.update(|app, tx| atrium_core::net::link::news(said).for_each(|one| app.hear(one, tx)));
+        window.rt.update(|app, tx| snowkite_core::net::link::news(said).for_each(|one| app.hear(one, tx)));
         assert_eq!(*window.rt.state.look.choice(), nord, "{said}");
     }
     // the server gone, what is shown stays
@@ -707,13 +707,13 @@ fn everything_grows_by_the_steps_of_the_page() {
 
 #[test]
 fn less_motion_is_asked_for_in_the_settings() {
-    fn says(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn says(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         super::dress(app, cx);
         el().key(if cx.is_reduced_motion() { "still" } else { "moving" }).size(10.0, 10.0)
     }
     let (_, news) = futures::channel::mpsc::unbounded();
-    let atrium = Atrium::new(nowhere().0, news, None, None);
-    let mut rt = AppSpec::<Atrium>::without_init("Motion", (100.0, 100.0), says).with_state(atrium).headless_runtime((100.0, 100.0), Env { system_dark: true, scale: 1.0 });
+    let snowkite = Snowkite::new(nowhere().0, news, None, None);
+    let mut rt = AppSpec::<Snowkite>::without_init("Motion", (100.0, 100.0), says).with_state(snowkite).headless_runtime((100.0, 100.0), Env { system_dark: true, scale: 1.0 });
     rt.frame(0.0);
     assert!(rt.find("moving").is_some());
     rt.update(|app, tx| app.look.choose(Choice::read(&json!({ "reduceMotion": true })), tx));
@@ -743,13 +743,13 @@ fn a_conversation_is_written_in_the_font_chosen() {
 
 #[test]
 fn the_font_chosen_is_the_one_drawn() {
-    fn says(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+    fn says(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
         col().child(text("Où va l’été ?").font(app.look.choice().thread_text())).child(text("Où va l’été ?").font(sizes::MARKER))
     }
-    let mut spec = AppSpec::<Atrium>::without_init("Font", (300.0, 100.0), says);
+    let mut spec = AppSpec::<Snowkite>::without_init("Font", (300.0, 100.0), says);
     (spec.fonts, spec.families) = (sizes::FONTS, sizes::FAMILIES);
     let (_, news) = futures::channel::mpsc::unbounded();
-    let mut rt = spec.with_state(Atrium::new(nowhere().0, news, None, None)).headless_runtime((300.0, 100.0), Env { system_dark: true, scale: 1.0 });
+    let mut rt = spec.with_state(Snowkite::new(nowhere().0, news, None, None)).headless_runtime((300.0, 100.0), Env { system_dark: true, scale: 1.0 });
     let mut drawn = |font: &str| {
         rt.update(|app, tx| app.look.choose(Choice::read(&json!({ "threadFont": font })), tx));
         rt.frame(1.0 / 60.0);

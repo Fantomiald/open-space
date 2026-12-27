@@ -308,11 +308,11 @@ impl ComputerServer for Server {
         false
     }
 
-    fn atrium_in_browser(&self) -> bool {
+    fn snowkite_in_browser(&self) -> bool {
         false
     }
 
-    fn is_atrium_page(&self, _: &str) -> bool {
+    fn is_snowkite_page(&self, _: &str) -> bool {
         false
     }
 
@@ -337,7 +337,7 @@ impl ComputerServer for Server {
     fn on_state(&self, _: &str, _: Option<&ComputerState>) {}
 
     fn host(&self) -> String {
-        "Atrium".into()
+        "Snowkite".into()
     }
 
     fn find_app<'a>(&'a self, _: &'a str) -> LocalBoxFuture<'a, AppSearch> {
@@ -574,7 +574,7 @@ fn is_supported_from_macos_15() {
 #[test]
 fn names_the_program_macos_gives_the_permissions_to() {
     let host = |in_app, terminal: &str| computer_host(in_app, &Environment::from([("TERM_PROGRAM".to_owned(), terminal.to_owned())]));
-    assert_eq!(host(true, "Apple_Terminal"), "Atrium");
+    assert_eq!(host(true, "Apple_Terminal"), "Snowkite");
     assert_eq!(host(false, "Apple_Terminal"), "Terminal");
     assert_eq!(host(false, "iTerm.app"), "iTerm");
     assert_eq!(host(false, "ghostty"), "ghostty");

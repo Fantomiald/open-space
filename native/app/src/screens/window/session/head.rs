@@ -3,19 +3,19 @@
 
 use std::rc::Rc;
 
-use atrium_core::help::format::Locale;
-use atrium_core::help::platform;
-use atrium_core::protocol::{Machine, MachineState, TimeFormat};
-use atrium_core::rules::js;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
-use atrium_core::state::desk::PanelView;
-use atrium_core::state::layout::out::OutTarget;
-use atrium_core::state::list::labels::{locale, state_label};
-use atrium_core::state::list::queue::{attention_kind, is_paused, is_working};
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format::Locale;
+use snowkite_core::help::platform;
+use snowkite_core::protocol::{Machine, MachineState, TimeFormat};
+use snowkite_core::rules::js;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::state::layout::out::OutTarget;
+use snowkite_core::state::list::labels::{locale, state_label};
+use snowkite_core::state::list::queue::{attention_kind, is_paused, is_working};
+use snowkite_core::words::t;
 
 use super::{NAME_MAX, Shown, chips, leave, name_of, tools};
 use crate::icons::fibre::fibre_line;
@@ -27,7 +27,7 @@ use crate::screens::rail;
 use crate::screens::shared::marks::{can, machine_badge, session_pin, session_title};
 use crate::screens::window::tabs;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Place, icons};
+use crate::{Place, Snowkite, icons};
 
 /// The name of a session in its head, smaller than a page's title.
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0);
@@ -37,7 +37,7 @@ const NARROW: f32 = 512.0;
 const CROWDED: f32 = 400.0;
 const CROWDED_BY_ONE: f32 = 352.0;
 
-pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
     let c = &theme.colors;
     // drawn without its menus: those are over the whole window
@@ -133,7 +133,7 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         head = head.window_drag();
     } else if shown.several {
         let zoomed = id.to_owned();
-        head = head.on_double_press(move |app: &mut Atrium, tx: &mut Tx| zoom(app, &zoomed, tx));
+        head = head.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| zoom(app, &zoomed, tx));
     }
     let head = session_context_menu(format!("head-{id}"), head, id, actions(shown));
     col().w_full().child(head).child(el().w_full().h(1.0).fill(c.tint_2))
@@ -169,7 +169,7 @@ pub fn machine_words(machine: &Machine, last_there: Option<String>) -> String {
 }
 
 /// Its state, then its name, which a double click writes over.
-fn title(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+fn title(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let (id, session, theme) = (shown.id, shown.session, &app.look.theme);
     let words = &t().session.detail;
     if let Some(edit) = &shown.window.rename {
@@ -186,12 +186,12 @@ fn title(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         .key(format!("name-{id}"))
         .shrink()
         .min_w(0.0)
-        .on_hover_change(move |app: &mut Atrium, on, _| {
+        .on_hover_change(move |app: &mut Snowkite, on, _| {
             if let Some(window) = app.session_window.window(&pointed) {
                 window.pointed = on;
             }
         })
-        .on_double_press(move |app: &mut Atrium, tx: &mut Tx| write_name(app, &renamed, tx))
+        .on_double_press(move |app: &mut Snowkite, tx: &mut Tx| write_name(app, &renamed, tx))
         .child(session_title(&format!("title-{id}"), session, NAME, ink, shown.window.pointed, cx).help(words.rename_hint));
     let mut title = row()
         .role("heading")
@@ -220,13 +220,13 @@ fn untrusted(shown: &Shown, theme: &Theme) -> Option<El> {
 fn name_field(id: &str, edit: &TextEdit) -> Field {
     let [edited, sent, left, keys] = [(); 4].map(|()| id.to_owned());
     Field::new(format!("rename-{id}"), t().session.detail.new_name, edit)
-        .on_edit(move |app: &mut Atrium| {
+        .on_edit(move |app: &mut Snowkite| {
             let me = &mut app.session_window;
             me.windows.get_mut(&edited).and_then(|window| window.rename.as_mut()).unwrap_or(&mut me.blank)
         })
-        .on_submit(move |app: &mut Atrium, tx: &mut Tx| send_name(app, &sent, tx))
-        .on_blur(move |app: &mut Atrium, _: &mut Tx| stop_writing(app, &left))
-        .on_key(move |app: &mut Atrium, event: &KeyEvent, _: &mut Tx| {
+        .on_submit(move |app: &mut Snowkite, tx: &mut Tx| send_name(app, &sent, tx))
+        .on_blur(move |app: &mut Snowkite, _: &mut Tx| stop_writing(app, &left))
+        .on_key(move |app: &mut Snowkite, event: &KeyEvent, _: &mut Tx| {
             // during a composition, Escape is its own
             let composing = app.session_window.window(&keys).and_then(|window| window.rename.as_ref()).is_some_and(|edit| edit.preedit().is_some());
             let leaves = event.key == Key::Escape && !composing;
@@ -238,7 +238,7 @@ fn name_field(id: &str, edit: &TextEdit) -> Field {
 }
 
 /// Its name in a field, to be written over.
-fn write_name(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn write_name(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(name) = super::find(app, id).map(name_of) else { return };
     if let Some(window) = app.session_window.window(id) {
         window.rename = Some(TextEdit::new(name));
@@ -246,13 +246,13 @@ fn write_name(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
-fn stop_writing(app: &mut Atrium, id: &str) {
+fn stop_writing(app: &mut Snowkite, id: &str) {
     if let Some(window) = app.session_window.window(id) {
         window.rename = None;
     }
 }
 
-fn send_name(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn send_name(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(typed) = app.session_window.window(id).and_then(|window| window.rename.as_ref()).map(|edit| edit.text.clone()) else { return };
     let name = js::head(js::trim(&typed), NAME_MAX);
     let same = name.is_empty() || super::find(app, id).is_none_or(|session| name_of(session) == name);
@@ -262,12 +262,12 @@ fn send_name(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
-pub(super) fn zoom(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn zoom(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let zoomed = app.state.desk.ui().zoomed.as_deref() == Some(id);
     app.act(tx, |desk| desk.zoom((!zoomed).then_some(id)));
 }
 
-fn controls(app: &Atrium, shown: &Shown) -> El {
+fn controls(app: &Snowkite, shown: &Shown) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
     let words = &t().session.detail;
     let controls = row().gap(sizes::SPACE_1);
@@ -277,7 +277,7 @@ fn controls(app: &Atrium, shown: &Shown) -> El {
     let in_tabs = app.state.desk.tabbed() && !shown.detached;
     let hides = if in_tabs { t().focus.open_tabs.close_window } else { words.hide };
     let close = icon_button(format!("close-{id}"), if shown.detached { t().common.out.close } else { hides }, large(icons::close(), theme));
-    let close = close.on_press(move |app: &mut Atrium, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
+    let close = close.on_press(move |app: &mut Snowkite, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
     let controls = controls.child(tools).child(session_menu_under(format!("more-{id}"), more, id, actions(shown)));
     // alone in tabs, a window has no cross: each tab has its own
     controls.children((!in_tabs || shown.several).then(|| close.build(theme)))
@@ -302,12 +302,12 @@ fn actions(shown: &Shown) -> SessionActions {
     }
 }
 
-fn search(app: &Atrium, id: &str) -> Item {
+fn search(app: &Snowkite, id: &str) -> Item {
     let words = &t().session.detail;
     let ui = app.state.desk.ui();
     let open = ui.search_open && app.state.desk.focused() == Some(id);
     let searched = id.to_owned();
-    Item::new(if open { words.search_close } else { words.search }).key("search").icon(icons::search()).shortcut(search_keys(app)).on_select(move |app: &mut Atrium, tx| {
+    Item::new(if open { words.search_close } else { words.search }).key("search").icon(icons::search()).shortcut(search_keys(app)).on_select(move |app: &mut Snowkite, tx| {
         super::take_keyboard(app, &searched, tx);
         if open {
             app.act(tx, |desk| desk.open_search(false, ""));
@@ -320,7 +320,7 @@ fn search(app: &Atrium, id: &str) -> Item {
 }
 
 /// The keys of the search, as the user set them.
-fn search_keys(app: &Atrium) -> String {
+fn search_keys(app: &Snowkite) -> String {
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
     let mac = cfg!(target_os = "macos");
     let names = KeyNames { r#mod: platform::modifier(mac).into(), alt: platform::option(mac).into(), shift: platform::shift(mac).into(), mac };
@@ -328,7 +328,7 @@ fn search_keys(app: &Atrium) -> String {
     keys.join(if mac { "" } else { "+" })
 }
 
-fn keys(app: &Atrium, id: &str) -> Option<Item> {
+fn keys(app: &Snowkite, id: &str) -> Option<Item> {
     if !can(&app.state.store, "secrets", None) {
         return None;
     }
@@ -339,26 +339,26 @@ fn keys(app: &Atrium, id: &str) -> Option<Item> {
     if held > 0 {
         item = item.badge(held.to_string());
     }
-    Some(item.on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.open_secrets(Some(&session), ""))))
+    Some(item.on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.open_secrets(Some(&session), ""))))
 }
 
-fn view_rows(app: &Atrium, id: &str, several: bool, detached: bool) -> Vec<Item> {
+fn view_rows(app: &Snowkite, id: &str, several: bool, detached: bool) -> Vec<Item> {
     let words = &t().session.detail;
     let mut rows = vec![];
     if several {
         let zoomed = app.state.desk.ui().zoomed.as_deref() == Some(id);
         let session = id.to_owned();
         let item = if zoomed { Item::new(words.unzoom).icon(icons::minimize()).help(words.unzoom_title) } else { Item::new(words.zoom).icon(icons::maximize()) };
-        rows.push(item.key("zoom").on_select(move |app: &mut Atrium, tx| zoom(app, &session, tx)));
+        rows.push(item.key("zoom").on_select(move |app: &mut Snowkite, tx| zoom(app, &session, tx)));
     }
     let target = OutTarget::Session { session_id: id.to_owned() };
     rows.push(if detached {
-        Item::new(t().common.out.put_back).key("put-back").icon(icons::put_back()).on_select(move |app: &mut Atrium, tx| {
+        Item::new(t().common.out.put_back).key("put-back").icon(icons::put_back()).on_select(move |app: &mut Snowkite, tx| {
             app.act(tx, |desk| desk.put_back(&target));
             tx.close_window();
         })
     } else {
-        Item::new(t().common.out.pop_out).key("pop-out").icon(icons::pop_out()).on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.pop_out(&target)))
+        Item::new(t().common.out.pop_out).key("pop-out").icon(icons::pop_out()).on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.pop_out(&target)))
     });
     rows
 }

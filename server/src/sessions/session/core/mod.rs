@@ -172,7 +172,7 @@ impl Session {
         self.note(words.next_message_continues);
     }
 
-    /// A note of Open Space in the thread, the news of its branch, or what a worker it delegated to does: in the thread,
+    /// A note of Snowkite in the thread, the news of its branch, or what a worker it delegated to does: in the thread,
     /// but neither a sub-agent nor activity of its own.
     pub fn announce(&self, ev: OfficeEvent) {
         self.record(ev);

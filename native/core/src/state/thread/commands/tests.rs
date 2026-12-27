@@ -49,7 +49,7 @@ fn every_word_is_matched_in_the_name_or_the_description() {
 fn commands_are_suggested_while_a_name_is_typed() {
     assert_eq!(suggested(&listed(), "/"), ["kit:new", "kit:status", "web-test", "compact", "clear"]);
     assert_eq!(suggested(&listed(), "/kit"), ["kit:new", "kit:status"]);
-    assert_eq!(suggested(&listed(), "/cle"), ["clear"], "/clear works: Atrium follows the new conversation");
+    assert_eq!(suggested(&listed(), "/cle"), ["clear"], "/clear works: Snowkite follows the new conversation");
     for typed in ["/kit:new mon idée", "kit", " /kit"] {
         assert!(suggested(&listed(), typed).is_empty(), "{typed}");
     }
@@ -178,17 +178,17 @@ fn what_only_claude_code_has_is_kept_out_of_other_agents() {
     assert_eq!(own("/cost", None), taken(OwnName::Cost, ""));
 }
 
-/// offers an agent's own commands as soon as "/" is typed, those named like one of Open Space's hidden by it
+/// offers an agent's own commands as soon as "/" is typed, those named like one of Snowkite's hidden by it
 #[test]
 fn an_agents_commands_are_offered_at_once() {
     let base = with_own_commands(&[], true, "⌘K", Some("custom"));
     let agent = commands(json!([{ "name": "review", "description": "Review the changes" }, { "name": "plan", "description": "Plan before working" }]));
     let all = session_commands(&base, &agent);
     let shown: Vec<String> = suggested(&all, "/").into_iter().take(8).collect();
-    assert!(shown.iter().any(|name| name == "review"), "not pushed out by Open Space's own");
+    assert!(shown.iter().any(|name| name == "review"), "not pushed out by Snowkite's own");
     assert_eq!(shown.iter().filter(|name| *name == "plan").count(), 1);
     let plan = |commands: &[SlashCommand]| commands.iter().find(|command| command.name == "plan").and_then(|command| command.description.clone());
-    assert_eq!(plan(&all), plan(&base), "Open Space's /plan wins");
+    assert_eq!(plan(&all), plan(&base), "Snowkite's /plan wins");
     assert_eq!(session_commands(&base, &[]), base);
 }
 

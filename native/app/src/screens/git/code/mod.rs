@@ -13,15 +13,15 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
 
-use atrium_core::Part;
-use atrium_core::protocol::{GitFile, GitRange, PrDetail, PullRequestState, Session};
-use atrium_core::rules::git::{PrStage, stage_of};
-use atrium_core::state::git::places::path_key;
-use atrium_core::state::git::{OpenFile, PrEntry, Source};
-use atrium_core::state::thread::diff::{Comments, LineComment};
-use atrium_core::state::{Change, desk, store};
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, LiveRegion, TextEdit, Tx, col, el, row, text};
+use snowkite_core::Part;
+use snowkite_core::protocol::{GitFile, GitRange, PrDetail, PullRequestState, Session};
+use snowkite_core::rules::git::{PrStage, stage_of};
+use snowkite_core::state::git::places::path_key;
+use snowkite_core::state::git::{OpenFile, PrEntry, Source};
+use snowkite_core::state::thread::diff::{Comments, LineComment};
+use snowkite_core::state::{Change, desk, store};
+use snowkite_core::words::t;
 
 use super::panel::parts::{file_counts, file_path, quiet};
 use super::panel::{Want, following};
@@ -29,7 +29,7 @@ use crate::kit::{self, Button, Tone, digits, icon_button, segmented};
 use crate::screens::shared::marks::can;
 use crate::screens::window::out;
 use crate::theme::sizes;
-use crate::{Atrium, Panel, Place, icons};
+use crate::{Panel, Place, Snowkite, icons};
 
 use lines::Reading;
 
@@ -51,7 +51,7 @@ pub struct GitCode {
     drawn: RefCell<BTreeMap<String, Weak<()>>>,
     /// the line last gone to, with how many the file had
     gone_to: BTreeMap<String, (OpenFile, usize)>,
-    /// the answers being written, by [`atrium_core::state::git::places::reply_key`]
+    /// the answers being written, by [`snowkite_core::state::git::places::reply_key`]
     answers: BTreeMap<String, threads::Answer>,
 }
 
@@ -60,23 +60,23 @@ fn panel(session: &str) -> String {
     format!("code-{session}")
 }
 
-fn find<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn find<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
 /// Whether the lines take comments: the session can be written to from here, and has the file.
-fn commentable(app: &Atrium, id: &str, open: &OpenFile) -> bool {
+fn commentable(app: &Snowkite, id: &str, open: &OpenFile) -> bool {
     !open.root.is_empty() && find(app, id).is_some_and(|session| can(&app.state.store, "send", session.machine.as_deref()))
 }
 
 /// The files the one open is among, and where it is there. None until they are read.
-fn files<'a>(app: &'a Atrium, id: &str, open: &OpenFile) -> Option<(&'a [GitFile], Option<usize>)> {
+fn files<'a>(app: &'a Snowkite, id: &str, open: &OpenFile) -> Option<(&'a [GitFile], Option<usize>)> {
     let files = app.state.git.listed(id, &open.root, &open.source)?;
     Some((files, files.iter().position(|file| file.path == open.path)))
 }
 
 /// The lines of the file open, worked out again when it changed.
-fn reading(app: &Atrium, id: &str) -> Option<Rc<Reading>> {
+fn reading(app: &Snowkite, id: &str) -> Option<Rc<Reading>> {
     let open = app.state.git.opened(id)?;
     let (files, at) = files(app, id, open)?;
     let file = &files[at?];
@@ -91,7 +91,7 @@ fn reading(app: &Atrium, id: &str) -> Option<Rc<Reading>> {
 }
 
 /// The pull request the file is of: the one it was opened from, else that of its branch.
-fn pull_request<'a>(app: &'a Atrium, id: &str, open: &OpenFile) -> Option<&'a PrEntry> {
+fn pull_request<'a>(app: &'a Snowkite, id: &str, open: &OpenFile) -> Option<&'a PrEntry> {
     match &open.source {
         Source::Pr(url) => app.state.git.pull_request(id, url),
         _ => app.state.git.pull_request_at(id, &open.root),
@@ -104,12 +104,12 @@ fn stamp(open: &OpenFile, file: Option<&GitFile>) -> String {
     format!("{} {:?} {} {content:?}", open.root, open.source, open.path)
 }
 
-fn close(app: &mut Atrium, id: &str) {
+fn close(app: &mut Snowkite, id: &str) {
     app.state.git.open_file(id, None);
 }
 
 /// Opens the file `step` places further.
-fn go(app: &mut Atrium, id: &str, step: isize) {
+fn go(app: &mut Snowkite, id: &str, step: isize) {
     let Some(open) = app.state.git.opened(id).cloned() else { return };
     let next = files(app, id, &open).and_then(|(files, at)| files.get(at?.checked_add_signed(step)?)).map(|file| file.path.clone());
     if let Some(path) = next {
@@ -118,7 +118,7 @@ fn go(app: &mut Atrium, id: &str, step: isize) {
 }
 
 /// Marks the file as read and goes to the next one, or takes the mark away.
-fn toggle_seen(app: &mut Atrium, id: &str) {
+fn toggle_seen(app: &mut Snowkite, id: &str) {
     let Some(open) = app.state.git.opened(id) else { return };
     let stamp = stamp(open, files(app, id, open).and_then(|(files, at)| files.get(at?)));
     let seen = app.state.git.is_seen(id, &stamp);
@@ -128,12 +128,12 @@ fn toggle_seen(app: &mut Atrium, id: &str) {
     }
 }
 
-fn is_drawn(app: &Atrium, id: &str) -> bool {
+fn is_drawn(app: &Snowkite, id: &str) -> bool {
     app.git_code.drawn.borrow().get(id).is_some_and(|mark| mark.strong_count() > 0)
 }
 
 /// A dialog is over the sessions: the keys are its own.
-fn dialog(app: &Atrium) -> bool {
+fn dialog(app: &Snowkite) -> bool {
     let ui = app.state.desk.ui();
     ui.palette.is_some()
         || ui.usage_open
@@ -150,7 +150,7 @@ fn dialog(app: &Atrium) -> bool {
 }
 
 impl Place for GitCode {
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         if app.part.is_some_and(|part| part != Part::Diff) {
             return;
         }
@@ -167,7 +167,7 @@ impl Place for GitCode {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         threads::follow(app);
         let git = &app.state.git;
         app.git_code.read.get_mut().retain(|id, _| git.opened(id).is_some());
@@ -194,7 +194,7 @@ impl Place for GitCode {
     }
 
     /// Before the shortcuts of the window, as on the page: Escape closes the file, not its session.
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         let mods = event.mods;
         if mods.cmd || mods.ctrl || mods.alt || tx.text_focused() || dialog(app) {
             return false;
@@ -213,7 +213,7 @@ impl Place for GitCode {
 
 impl Panel for GitCode {
     /// The file open in this session.
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let theme = &app.look.theme;
         let Some(open) = app.state.git.opened(id) else { return el() };
         let mark = Rc::new(());
@@ -250,12 +250,12 @@ fn fix_from<'a>(entry: Option<&'a PrEntry>, open: &OpenFile) -> Option<&'a str> 
 }
 
 /// Going back, the file's name and counts, the one before and the one after, and marking it as read.
-fn head(app: &Atrium, id: &str, open: &OpenFile, found: Option<(&[GitFile], Option<usize>)>, entry: Option<&PrEntry>) -> El {
+fn head(app: &Snowkite, id: &str, open: &OpenFile, found: Option<(&[GitFile], Option<usize>)>, entry: Option<&PrEntry>) -> El {
     let theme = &app.look.theme;
     let words = &t().git.code;
-    let on = |act: fn(&mut Atrium, &str)| {
+    let on = |act: fn(&mut Snowkite, &str)| {
         let id = id.to_owned();
-        move |app: &mut Atrium, _: &mut Tx| act(app, &id)
+        move |app: &mut Snowkite, _: &mut Tx| act(app, &id)
     };
     let file = found.and_then(|(files, at)| files.get(at?));
     let back = icon_button("code-back", words.back, icons::back()).help(format!("{} (Esc)", words.back)).on_press(on(close));
@@ -270,7 +270,7 @@ fn head(app: &Atrium, id: &str, open: &OpenFile, found: Option<(&[GitFile], Opti
         let (id, open, sha) = (id.to_owned(), open.clone(), from.to_owned());
         let choices = vec![kit::Choice::new("since", t().git.fix.only), kit::Choice::new("branch", t().git.fix.whole)];
         let picker = segmented(&format!("code-range-{id}"), t().git.work.ranges.label, choices, Some(usize::from(!alone)));
-        let picker = picker.on_choose(move |app: &mut Atrium, at, _| {
+        let picker = picker.on_choose(move |app: &mut Snowkite, at, _| {
             let range = if at == 0 { GitRange::Since { sha: sha.clone() } } else { GitRange::Branch };
             app.state.git.open_file(&id, Some(OpenFile { source: Source::Range(range), ..open.clone() }));
         });
@@ -291,7 +291,7 @@ fn head(app: &Atrium, id: &str, open: &OpenFile, found: Option<(&[GitFile], Opti
 
 /// The comments written on lines and not sent yet, with the button that sends them together: at the foot of the panel.
 /// None without any.
-pub fn pending_comments(app: &Atrium, session: &str, _: &mut Cx<Atrium>) -> Option<El> {
+pub fn pending_comments(app: &Snowkite, session: &str, _: &mut Cx<Snowkite>) -> Option<El> {
     let theme = &app.look.theme;
     let words = &t().session.changes.comments;
     let pending = app.git_code.comments.of(session);
@@ -303,8 +303,8 @@ pub fn pending_comments(app: &Atrium, session: &str, _: &mut Cx<Atrium>) -> Opti
     let said = if files > 1 { (words.count_in_files)(count, files as f64) } else { (words.count)(count) };
     let said = text(said).font(sizes::BODY).color(theme.colors.text).truncate().grow(1.0).min_w(0.0);
     let (cleared, sent) = (session.to_owned(), session.to_owned());
-    let clears = Button::new("code-clear", words.clear_all).tone(Tone::Quiet).small().on_press(move |app: &mut Atrium, tx: &mut Tx| comments::clear(app, &cleared, tx));
-    let sends = Button::new("code-send", words.send).small().help((words.together)(count)).on_press(move |app: &mut Atrium, tx: &mut Tx| comments::send_all(app, &sent, tx));
+    let clears = Button::new("code-clear", words.clear_all).tone(Tone::Quiet).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| comments::clear(app, &cleared, tx));
+    let sends = Button::new("code-send", words.send).small().help((words.together)(count)).on_press(move |app: &mut Snowkite, tx: &mut Tx| comments::send_all(app, &sent, tx));
     let bar = row().w_full().px(sizes::SPACE_4).py(sizes::SPACE_2).gap(sizes::SPACE_2).items_center().border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border);
     let bar = bar.role("status").live_region(LiveRegion::Polite).child(icons::sized(icons::message(), sizes::ICON_SM).color(theme.colors.permission));
     Some(bar.child(said).child(clears.build(theme)).child(sends.build(theme)))

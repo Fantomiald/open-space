@@ -1,4 +1,4 @@
-// The list prices Atrium ships, as scripts/update-model-prices.ts writes them from OpenRouter's catalog in
+// The list prices Snowkite ships, as scripts/update-model-prices.ts writes them from OpenRouter's catalog in
 // model-prices-data.json, which the Rust server reads too.
 import prices from './model-prices-data.json' with { type: 'json' };
 

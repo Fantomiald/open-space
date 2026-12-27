@@ -1,21 +1,21 @@
 //! The files of a conversation: those a session sent, those the user sent with a message, and the pages published on
 //! claude.ai (`SentFileView`, `UploadedFileView`, `ArtifactCard` of `src/command/Feed.tsx`).
 
-use atrium_core::help::format;
-use atrium_core::help::links::is_safe_url;
-use atrium_core::net::files::{attachment, download, uploaded};
-use atrium_core::protocol::{SentFile, UploadedFile};
-use atrium_core::state::list::labels::locale;
-use atrium_core::state::workspace::files::{Preview, preview_of};
-use atrium_core::words::t;
 use rune::{Color, Cursor, El, Shadow, SurfaceFit, TextStyle, Tx, col, el, row, text};
+use snowkite_core::help::format;
+use snowkite_core::help::links::is_safe_url;
+use snowkite_core::net::files::{attachment, download, uploaded};
+use snowkite_core::protocol::{SentFile, UploadedFile};
+use snowkite_core::state::list::labels::locale;
+use snowkite_core::state::workspace::files::{Preview, preview_of};
+use snowkite_core::words::t;
 
 use crate::desktop::files::save_as;
 use crate::kit::{digits, icon_button, ring};
 use crate::screens::pages;
 use crate::screens::shared::media::{self, Kind, Original, Source, Viewed};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// A text file bigger than this is only offered for download: the viewer would choke on it.
 const MAX_READ_BYTES: u64 = 5_000_000;
@@ -51,7 +51,7 @@ enum Press {
 }
 
 /// A file as a card: its icon, its name, its kind and size.
-fn card(app: &Atrium, key: &str, name: El, title: &str, size: Option<u64>, icon: El, press: Press) -> El {
+fn card(app: &Snowkite, key: &str, name: El, title: &str, size: Option<u64>, icon: El, press: Press) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.feed.files;
@@ -85,9 +85,9 @@ fn card(app: &Atrium, key: &str, name: El, title: &str, size: Option<u64>, icon:
     let said = format!("{title}, {meta}");
     match press {
         Press::Nothing => body.role("group").label(said).help(words.missing),
-        Press::Open(viewed) => pressed(body, theme, said, words.open).on_press(move |app: &mut Atrium, tx: &mut Tx| media::open(app, viewed.clone(), tx)),
+        Press::Open(viewed) => pressed(body, theme, said, words.open).on_press(move |app: &mut Snowkite, tx: &mut Tx| media::open(app, viewed.clone(), tx)),
         Press::Save(address, title) => pressed(body, theme, said, words.download)
-            .on_press(move |_: &mut Atrium, tx: &mut Tx| save_as(address.clone(), &title, tx))
+            .on_press(move |_: &mut Snowkite, tx: &mut Tx| save_as(address.clone(), &title, tx))
             .child(icons::sized(icons::download(), sizes::ICON_MD).color(c.text_muted).group_color(c.text)),
     }
 }
@@ -97,7 +97,7 @@ fn pressed(body: El, theme: &Theme, name: String, help: &str) -> El {
 }
 
 /// A picture in the thread, opened in large.
-fn image(app: &Atrium, key: &str, path: &str, name: &str, caption: &str, among: bool) -> El {
+fn image(app: &Snowkite, key: &str, path: &str, name: &str, caption: &str, among: bool) -> El {
     let c = &app.look.theme.colors;
     let viewed = Viewed {
         source: Source::Server(path.to_owned()),
@@ -127,13 +127,13 @@ fn image(app: &Atrium, key: &str, path: &str, name: &str, caption: &str, among: 
         .fill(c.canvas)
         .border(1.0, c.line)
         .hover_border(c.accent)
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| media::open(app, viewed.clone(), tx))
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| media::open(app, viewed.clone(), tx))
         .children(shown);
     ring(frame, &app.look.theme)
 }
 
 /// A card with a frame to open in large over a line with its name and its buttons.
-fn framed(app: &Atrium, key: &str, mark: El, help: &str, title: El, after: Vec<El>, large: Option<Viewed>) -> El {
+fn framed(app: &Snowkite, key: &str, mark: El, help: &str, title: El, after: Vec<El>, large: Option<Viewed>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let frame = large.map(|large| {
@@ -153,7 +153,7 @@ fn framed(app: &Atrium, key: &str, mark: El, help: &str, title: El, after: Vec<E
             .fill(c.canvas)
             .hover_border(c.accent)
             .border(1.0, c.tint_1)
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| media::open(app, large.clone(), tx))
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| media::open(app, large.clone(), tx))
             .child(mark);
         ring(open, theme)
     });
@@ -175,22 +175,22 @@ fn title_of(name: El, theme: &Theme) -> El {
     name.font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(theme.colors.text).truncate().grow(1.0).min_w(0.0)
 }
 
-fn save_button(app: &Atrium, key: &str, address: String, title: &str) -> El {
+fn save_button(app: &Snowkite, key: &str, address: String, title: &str) -> El {
     let title = title.to_owned();
     icon_button(format!("{key}-download"), t().session.feed.files.download, icons::download())
-        .on_press(move |_: &mut Atrium, tx: &mut Tx| save_as(address.clone(), &title, tx))
+        .on_press(move |_: &mut Snowkite, tx: &mut Tx| save_as(address.clone(), &title, tx))
         .build(&app.look.theme)
 }
 
 /// The mark in the frame of a page: what it holds shows once it is open.
 // ponytail: the page shows a live copy, scaled down. A web view of the system in a list that scrolls would be drawn over
 // everything, menus included, and cost a process each.
-fn page_mark(app: &Atrium) -> El {
+fn page_mark(app: &Snowkite) -> El {
     icons::sized(icons::pages(), 28.0).color(app.look.theme.colors.text_faint)
 }
 
 /// A video: nothing of Rune's reads a frame of it here, so its frame has the mark alone.
-fn video(app: &Atrium, key: &str, path: String, address: String, name: El, (title, caption): (&str, &str), size: u64) -> El {
+fn video(app: &Snowkite, key: &str, path: String, address: String, name: El, (title, caption): (&str, &str), size: u64) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.feed.files;
@@ -213,7 +213,7 @@ fn readable(extension: &str, size: u64) -> Option<Kind> {
 }
 
 /// A file a session sent. `name`: its name as drawn, with what a search marks in it.
-pub(super) fn sent(app: &Atrium, key: &str, session: &str, file: &SentFile, caption: &str, name: Option<El>) -> El {
+pub(super) fn sent(app: &Snowkite, key: &str, session: &str, file: &SentFile, caption: &str, name: Option<El>) -> El {
     let theme = &app.look.theme;
     let title = file.title.as_str();
     let name = name.unwrap_or_else(|| text(title.to_owned()));
@@ -251,13 +251,13 @@ pub(super) fn sent(app: &Atrium, key: &str, session: &str, file: &SentFile, capt
 }
 
 /// Pictures sent together stand side by side, smaller.
-pub(super) fn sent_among(app: &Atrium, key: &str, session: &str, file: &SentFile, caption: &str) -> Option<El> {
+pub(super) fn sent_among(app: &Snowkite, key: &str, session: &str, file: &SentFile, caption: &str) -> Option<El> {
     let stored = file.stored.as_deref().filter(|_| file.image && !file.video && !file.page)?;
     Some(image(app, key, &attachment(session, stored), &file.title, caption, true))
 }
 
 /// A file the user sent with a message.
-pub fn given(app: &Atrium, key: &str, session: &str, file: &UploadedFile, name: El) -> El {
+pub fn given(app: &Snowkite, key: &str, session: &str, file: &UploadedFile, name: El) -> El {
     let path = uploaded(session, &file.id);
     let address = format!("{path}?download");
     let title = file.name.as_str();
@@ -292,8 +292,8 @@ fn go(url: &str, tx: &mut Tx) {
     }
 }
 
-/// A page a session published on claude.ai: Atrium's copy of it to open in large, and its address there.
-pub fn published(app: &Atrium, key: &str, session: &str, copy: Option<String>, url: &str, title: &str, name: El) -> El {
+/// A page a session published on claude.ai: Snowkite's copy of it to open in large, and its address there.
+pub fn published(app: &Snowkite, key: &str, session: &str, copy: Option<String>, url: &str, title: &str, name: El) -> El {
     let theme = &app.look.theme;
     let words = &t().session.feed;
     let (session, link, there) = (session.to_owned(), url.to_owned(), url.to_owned());
@@ -314,8 +314,8 @@ pub fn published(app: &Atrium, key: &str, session: &str, copy: Option<String>, u
         .cursor(Cursor::Pointer)
         .grow(1.0)
         .min_w(0.0)
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| pages::open_link(app, &session, &link, tx))
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| pages::open_link(app, &session, &link, tx))
         .child(title_of(name, theme));
-    let open = icon_button(format!("{key}-there"), words.artifact.on_claude, icons::external_link()).on_press(move |_: &mut Atrium, tx: &mut Tx| go(&there, tx)).build(theme);
+    let open = icon_button(format!("{key}-there"), words.artifact.on_claude, icons::external_link()).on_press(move |_: &mut Snowkite, tx: &mut Tx| go(&there, tx)).build(theme);
     framed(app, key, page_mark(app), words.artifact.enlarge, ring(title, theme), vec![open], large)
 }

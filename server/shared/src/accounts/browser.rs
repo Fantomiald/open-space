@@ -20,7 +20,7 @@ pub fn browser_id(session_id: &str, lane: u32) -> String {
 
 /// The lane of a session's view of the shared browser: the one signed in to the user's own accounts.
 pub const SHARED_LANE: u32 = 99;
-/// The lane of the user's own Chrome in a session's Browser view: no browser of Atrium's, what the agent last saw there.
+/// The lane of the user's own Chrome in a session's Browser view: no browser of Snowkite's, what the agent last saw there.
 pub const CHROME_LANE: u32 = 98;
 /// The name of the server `claude --chrome` adds, on the user's own Chrome: its tools' prefix.
 pub const CHROME_SERVER: &str = "claude-in-chrome";

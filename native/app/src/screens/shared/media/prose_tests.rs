@@ -1,13 +1,13 @@
 use std::cell::RefCell;
 
-use atrium_core::help::markdown::Callout;
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, Mods, Runtime, col};
+use snowkite_core::help::markdown::Callout;
+use snowkite_core::words::t;
 
-use atrium_core::rules::mentions::Names;
+use snowkite_core::rules::mentions::Names;
 
 use super::{Mark, Mentioned, Prose, Segment, hex_color, segments, texts};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::shared::media::Paste;
 use crate::screens::shared::media::testing::{click, draw, window};
 use crate::testing::inks;
@@ -19,23 +19,23 @@ std::thread_local! {
     static MARKS: RefCell<Vec<Mark>> = const { RefCell::new(vec![]) };
 }
 
-fn view(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
     let source = SOURCE.with_borrow(Clone::clone);
     let names = ["Alpha".to_owned()];
     col().w_full().selection_group(true).child(Prose::new("m", &source).mentions(&names).run_in("s1").marks(MARKS.with_borrow(Clone::clone)).build(app))
 }
 
-fn shown(source: &str) -> Runtime<Atrium> {
+fn shown(source: &str) -> Runtime<Snowkite> {
     SOURCE.set(source.to_owned());
     MARKS.set(vec![]);
     window(None, view)
 }
 
-fn tree(rt: &Runtime<Atrium>) -> String {
+fn tree(rt: &Runtime<Snowkite>) -> String {
     rt.accessibility_json().to_string()
 }
 
-fn click_text(rt: &mut Runtime<Atrium>, words: &str) {
+fn click_text(rt: &mut Runtime<Snowkite>, words: &str) {
     let found = rt.elements().into_iter().rfind(|element| element.text.as_deref() == Some(words)).unwrap_or_else(|| panic!("no text {words}"));
     let [x, y, width, height] = found.rect;
     rt.pointer_down(x + width.min(16.0) / 2.0, y + height / 2.0);
@@ -153,13 +153,13 @@ fn a_tool_and_a_file_are_named_with_their_logo() {
 }
 
 /// Draws `source` once the server told its sessions, its tools and the preferences.
-fn told(source: &str, sessions: serde_json::Value) -> Runtime<Atrium> {
+fn told(source: &str, sessions: serde_json::Value) -> Runtime<Snowkite> {
     let mut rt = shown(source);
     let tools = serde_json::json!({ "t": "tools", "state": { "servers": [{ "name": "linear", "kind": "remote", "tool": "linear" }, { "name": "notes", "kind": "local" }] } });
     let hello = serde_json::json!({ "t": "hello", "sessions": sessions, "preferences": { "forges": { "github": true } } });
     for message in [hello, tools] {
-        let message = atrium_core::protocol::parse(&message.to_string()).expect("a message");
-        rt.update(|app, tx| app.hear(atrium_core::net::link::News::Message(Box::new(message)), tx));
+        let message = snowkite_core::protocol::parse(&message.to_string()).expect("a message");
+        rt.update(|app, tx| app.hear(snowkite_core::net::link::News::Message(Box::new(message)), tx));
     }
     draw(&mut rt);
     rt
@@ -168,7 +168,7 @@ fn told(source: &str, sessions: serde_json::Value) -> Runtime<Atrium> {
 #[test]
 fn the_tools_of_the_server_have_their_mark_unless_a_session_has_the_name() {
     let source = "ask @Linear, @GitHub, @notes and @sentry";
-    let logos = |rt: &Runtime<Atrium>| super::tools_of(&rt.state, source);
+    let logos = |rt: &Runtime<Snowkite>| super::tools_of(&rt.state, source);
     let pair = |name: &str, logo: &str| (name.to_owned(), logo.to_owned());
     let rt = told(source, serde_json::json!([]));
     assert_eq!(logos(&rt), [pair("github", "github"), pair("linear", "linear"), pair("notes", "server")]);
@@ -243,7 +243,7 @@ fn a_copied_selection_keeps_the_addresses_of_its_links() {
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
     click_text(&mut rt, "See here and");
-    let press = |rt: &mut Runtime<Atrium>, key: &str| {
+    let press = |rt: &mut Runtime<Snowkite>, key: &str| {
         rt.key(KeyEvent { key: Key::Command(key.chars().next().unwrap()), mods: Mods { cmd: true, ..Mods::default() } });
         draw(rt);
     };
@@ -281,7 +281,7 @@ fn what_a_search_finds_is_marked_where_it_is() {
     let read = texts(&rt.state, "m", source);
     assert_eq!(read, ["one word", "second word", "word title", "", "last word"]);
     // where the one looked at is, on the line it should be on
-    let on = |rt: &mut Runtime<Atrium>, block: usize, range: std::ops::Range<usize>, words: &str| {
+    let on = |rt: &mut Runtime<Snowkite>, block: usize, range: std::ops::Range<usize>, words: &str| {
         MARKS.set(vec![Mark { block: 0, range: 4..8, current: false }, Mark { block, range, current: true }]);
         rt.update(|_, _| ());
         draw(rt);

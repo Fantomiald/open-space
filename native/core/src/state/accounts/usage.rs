@@ -347,7 +347,7 @@ pub struct AgentRow {
     pub cost_usd: Option<f64>,
 }
 
-/// The other agents' turns in a period, from what Atrium itself saw of its sessions on them, the busiest first.
+/// The other agents' turns in a period, from what Snowkite itself saw of its sessions on them, the busiest first.
 pub fn agent_usage_in(report: &CostReport, span: Span, zone: &TimeZone) -> Vec<AgentRow> {
     let since = report.generated_at - RECENT_HOURS as f64 * HOUR_MS;
     let wanted = days_in(report, span, zone);

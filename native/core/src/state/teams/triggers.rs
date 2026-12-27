@@ -155,7 +155,7 @@ pub fn version_changes(version: &TriggerInput, current: &TriggerInput) -> Vec<&'
 
 const MCP_SERVER_NAME: &str = "open-space";
 
-/// What another program puts in its MCP configuration to reach Atrium.
+/// What another program puts in its MCP configuration to reach Snowkite.
 pub fn external_mcp_config(url: &str) -> String {
     format!("{:#}", json!({ "mcpServers": { MCP_SERVER_NAME: { "type": "http", "url": url } } }))
 }

@@ -3,15 +3,15 @@
 
 use std::sync::Arc;
 
-use atrium_core::help::links::is_safe_url;
-use atrium_core::net::link::Link;
-use atrium_core::words::t;
 use rune::{
     Cursor, Cx, Drag, El, Image, ImageCache, ImageMenu, Key, KeyEvent, MagnifyEvent, NativeView, Phase, PresentedOutcome, ScrollSpec, Shadow, SurfaceFit, Tx, WheelEvent, col, el,
     row, text,
 };
 use rune_kit::headless;
 use serde_json::Value;
+use snowkite_core::help::links::is_safe_url;
+use snowkite_core::net::link::Link;
+use snowkite_core::words::t;
 
 use super::load::{Decoding, Fetch, Shown};
 use super::prose::Prose;
@@ -22,7 +22,7 @@ use crate::desktop::webview::{Heard, why_not};
 use crate::kit::{Button, Tone, digits, icon_button};
 use crate::screens::window::out;
 use crate::theme::sizes;
-use crate::{Atrium, MAIN, icons};
+use crate::{MAIN, Snowkite, icons};
 
 const MAX_SCALE: f32 = 8.0;
 const CLICK_SCALE: f32 = 2.5;
@@ -48,7 +48,7 @@ pub enum Kind {
 /// Where what is shown comes from.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
-    /// an address of `atrium_core::net::files`, or `/pages/<bundle>/`
+    /// an address of `snowkite_core::net::files`, or `/pages/<bundle>/`
     Server(String),
     /// a file not sent yet
     Here(Arc<[u8]>),
@@ -139,19 +139,19 @@ fn window_of(key: Option<&str>) -> &str {
 }
 
 /// Shows it over the window of `tx`, in place of what was shown.
-pub fn open(app: &mut Atrium, viewed: Viewed, tx: &mut Tx) {
+pub fn open(app: &mut Snowkite, viewed: Viewed, tx: &mut Tx) {
     open_among(app, vec![viewed], 0, tx);
 }
 
 /// The same, for the `at`th of a `gallery`: the arrows go through it, and two pictures of the same shape can be laid one
 /// over the other.
-pub fn open_among(app: &mut Atrium, gallery: Vec<Viewed>, at: usize, tx: &mut Tx) {
+pub fn open_among(app: &mut Snowkite, gallery: Vec<Viewed>, at: usize, tx: &mut Tx) {
     let Some(back) = gallery.get(at).map(|viewed| viewed.back.clone()) else { return };
     let window = window_of(tx.window_key()).to_owned();
     show(app, gallery, at, window, back);
 }
 
-fn show(app: &mut Atrium, gallery: Vec<Viewed>, at: usize, window: String, back: String) {
+fn show(app: &mut Snowkite, gallery: Vec<Viewed>, at: usize, window: String, back: String) {
     let viewed = gallery[at].clone();
     // one of a gallery was drawn small before: it is shown at once
     let drawn = match (&viewed.source, viewed.kind) {
@@ -175,7 +175,7 @@ fn show(app: &mut Atrium, gallery: Vec<Viewed>, at: usize, window: String, back:
 }
 
 /// Shows the one before or after, when there is one.
-fn step(app: &mut Atrium, on: bool) {
+fn step(app: &mut Snowkite, on: bool) {
     let Some(viewer) = &app.media.viewer else { return };
     let to = if on { viewer.at + 1 } else { viewer.at.wrapping_sub(1) };
     if viewer.overlaid.is_some() || to >= viewer.gallery.len() {
@@ -187,7 +187,7 @@ fn step(app: &mut Atrium, on: bool) {
 }
 
 /// The arrows of the keyboard go through a gallery, but those of a video or of two pictures laid over are its own.
-pub(super) fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub(super) fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let on = match event.key {
         Key::Left => false,
         Key::Right => true,
@@ -201,7 +201,7 @@ pub(super) fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-fn close(app: &mut Atrium) {
+fn close(app: &mut Snowkite) {
     app.media.viewer = None;
 }
 
@@ -264,7 +264,7 @@ impl Viewer {
     }
 }
 
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let window = window_of(tx.window_key()).to_owned();
     let Some(viewer) = &app.media.viewer else { return false };
     if viewer.window != window {
@@ -306,7 +306,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
     changed
 }
 
-fn hear(app: &mut Atrium, heard: Heard, tx: &mut Tx) {
+fn hear(app: &mut Snowkite, heard: Heard, tx: &mut Tx) {
     let Some(viewer) = &mut app.media.viewer else { return };
     match heard {
         Heard::Said(message) if message == ESCAPE => close(app),
@@ -335,7 +335,7 @@ fn await_holder(viewer: &mut Viewer, tx: &mut Tx) {
     if std::mem::replace(&mut viewer.page.awaited, true) {
         return;
     }
-    tx.after_presented(|app: &mut Atrium, outcome, _| {
+    tx.after_presented(|app: &mut Snowkite, outcome, _| {
         let Some(viewer) = &mut app.media.viewer else { return };
         // a frame that was dropped (the window was hidden) is asked for again
         if outcome == PresentedOutcome::Discarded {
@@ -347,7 +347,7 @@ fn await_holder(viewer: &mut Viewer, tx: &mut Tx) {
     });
 }
 
-pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let viewer = app.media.viewer.as_ref().filter(|viewer| viewer.window == window_of(cx.window_key()))?;
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -373,7 +373,7 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let arrow = |on: bool| {
         let (name, icon, key) = if on { (words.next, icons::chevron_right(), "viewer-next") } else { (words.previous, icons::chevron_left(), "viewer-previous") };
         let last = if on { viewer.at + 2 == shown_with } else { viewer.at == 1 };
-        let button = icon_button(key, name, icon).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let button = icon_button(key, name, icon).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             step(app, on);
             // this arrow goes away with the last one: the keyboard does not
             if last {
@@ -384,7 +384,7 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     };
     let before = (shown_with > 1 && viewer.at > 0).then(|| arrow(false));
     let after = (viewer.at + 1 < shown_with).then(|| arrow(true));
-    let cross = icon_button("viewer-close", words.close, icons::close()).on_press(|app: &mut Atrium, _: &mut Tx| close(app)).build(theme).autofocus();
+    let cross = icon_button("viewer-close", words.close, icons::close()).on_press(|app: &mut Snowkite, _: &mut Tx| close(app)).build(theme).autofocus();
     let cross = row().radius(sizes::RADIUS_MD).fill(c.overlay_strong).child(cross);
     // the same room on both sides: what is shown is in the middle
     let side = || col().w(sizes::HEIGHT).justify_center();
@@ -401,13 +401,13 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         .label(name.clone())
         .content(figure.focus_return(viewer.back.clone()))
         .scrim(el().fill(c.overlay_strong))
-        .on_close_handler(rune::TxHandler::new(|app: &mut Atrium, _: &mut Tx| close(app)))
+        .on_close_handler(rune::TxHandler::new(|app: &mut Snowkite, _: &mut Tx| close(app)))
         .build(&mut layer);
     Some(el().key("viewer-layer").absolute(0.0, 0.0).w_full().h_full().children(layer))
 }
 
 /// The two pictures of a gallery when they are of the same proportions, and can be laid one over the other.
-fn pair(app: &Atrium, viewer: &Viewer) -> Option<[Image; 2]> {
+fn pair(app: &Snowkite, viewer: &Viewer) -> Option<[Image; 2]> {
     let [Viewed { source: Source::Server(first), kind: Kind::Picture, .. }, Viewed { source: Source::Server(second), kind: Kind::Picture, .. }] = &viewer.gallery[..] else {
         return None;
     };
@@ -430,7 +430,7 @@ fn laid(viewer: &Viewer) -> String {
 }
 
 /// The second picture over the first, from `at` to the right: the line between them is dragged, or moved by the arrows.
-fn overlay_of(app: &Atrium, viewer: &Viewer, [under, over]: &[Image; 2], at: f32, wide: f32, high: f32) -> El {
+fn overlay_of(app: &Snowkite, viewer: &Viewer, [under, over]: &[Image; 2], at: f32, wide: f32, high: f32) -> El {
     let c = &app.look.theme.colors;
     let size = under.size().unwrap_or([1, 1]).map(|side| side.max(1) as f32);
     let fit = (wide / size[0]).min(high / size[1]).min(1.0);
@@ -443,7 +443,7 @@ fn overlay_of(app: &Atrium, viewer: &Viewer, [under, over]: &[Image; 2], at: f32
     let pictures = floating(app).size(width, height).cursor(Cursor::ResizeEw).focus_ring(2.0, 2.0, c.focus).child(whole(under, 0.0)).child(over).child(line);
     let slider = headless::slider::Slider::new("viewer-overlaid", at).range(0.0..=100.0).step(1.0).knob_size(0.0).label(laid(viewer));
     slider
-        .on_change(|app: &mut Atrium, at, _| {
+        .on_change(|app: &mut Snowkite, at, _| {
             if let Some(shown) = self::viewer(app) {
                 shown.overlaid = Some(at);
             }
@@ -453,7 +453,7 @@ fn overlay_of(app: &Atrium, viewer: &Viewer, [under, over]: &[Image; 2], at: f32
 }
 
 /// Under what is shown: its caption, and what can be done with the original. `pair`: its two pictures can be laid over.
-fn bar(app: &Atrium, viewer: &Viewer, pair: bool, width: f32) -> El {
+fn bar(app: &Snowkite, viewer: &Viewer, pair: bool, width: f32) -> El {
     let viewed = &viewer.viewed;
     let overlaid = pair && viewer.overlaid.is_some();
     let theme = &app.look.theme;
@@ -474,7 +474,7 @@ fn bar(app: &Atrium, viewer: &Viewer, pair: bool, width: f32) -> El {
     let over = pair.then(|| {
         let button = Button::new("viewer-overlay", words.viewer.overlay).pressed(overlaid);
         button
-            .on_press(|app: &mut Atrium, _: &mut Tx| {
+            .on_press(|app: &mut Snowkite, _: &mut Tx| {
                 if let Some(shown) = self::viewer(app) {
                     shown.overlaid = if shown.overlaid.is_some() { None } else { Some(50.0) };
                     shown.view = FITTED;
@@ -488,20 +488,20 @@ fn bar(app: &Atrium, viewer: &Viewer, pair: bool, width: f32) -> El {
         (Source::Server(path), Kind::Picture | Kind::Video) => {
             let (path, title) = (path.clone(), saved_name(viewed, path));
             let keep = icon_button("viewer-download", words.files.download, icons::download());
-            Some(keep.on_press(move |_: &mut Atrium, tx: &mut Tx| save_as(path.clone(), &title, tx)).build(theme))
+            Some(keep.on_press(move |_: &mut Snowkite, tx: &mut Tx| save_as(path.clone(), &title, tx)).build(theme))
         }
         _ => None,
     };
     let button = |name: &str| Button::new("viewer-original", name).tone(Tone::Quiet);
     let original = match &viewed.original {
-        Original::Itself => button(words.viewer.original).on_press(|app: &mut Atrium, tx: &mut Tx| open_original(app, tx)),
+        Original::Itself => button(words.viewer.original).on_press(|app: &mut Snowkite, tx: &mut Tx| open_original(app, tx)),
         Original::Download { path, title } => {
             let (path, title) = (path.clone(), title.clone());
-            button(words.files.download).on_press(move |_: &mut Atrium, tx: &mut Tx| save_as(path.clone(), &title, tx))
+            button(words.files.download).on_press(move |_: &mut Snowkite, tx: &mut Tx| save_as(path.clone(), &title, tx))
         }
         Original::Link { href, label } => {
             let href = href.clone();
-            button(label).on_press(move |_: &mut Atrium, tx: &mut Tx| {
+            button(label).on_press(move |_: &mut Snowkite, tx: &mut Tx| {
                 if is_safe_url(&href) {
                     // refused by the system: the button stays
                     let _ = tx.open_url(&href);
@@ -540,7 +540,7 @@ fn picture_end(bytes: &[u8]) -> Option<&'static str> {
 
 /// A copy of a picture, in a new folder nobody else on the computer can read or guess.
 fn copy(bytes: &[u8], end: &str) -> std::io::Result<std::path::PathBuf> {
-    let folder = std::env::temp_dir().join(format!("atrium-{}", super::shelf::token()));
+    let folder = std::env::temp_dir().join(format!("snowkite-{}", super::shelf::token()));
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
@@ -552,7 +552,7 @@ fn copy(bytes: &[u8], end: &str) -> std::io::Result<std::path::PathBuf> {
 }
 
 /// The file itself: a picture in the system's own viewer, a page or a PDF in a window of the app, the rest to be kept.
-fn open_original(app: &mut Atrium, tx: &mut Tx) {
+fn open_original(app: &mut Snowkite, tx: &mut Tx) {
     let Some(viewer) = &app.media.viewer else { return };
     if let (Kind::Picture, Fetch::Here(bytes)) = (viewer.viewed.kind, &viewer.fetch)
         && let Some(end) = picture_end(bytes)
@@ -573,12 +573,12 @@ fn open_original(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// What is shown, raised over the window.
-fn floating(app: &Atrium) -> El {
+fn floating(app: &Snowkite) -> El {
     app.look.theme.overlay.iter().fold(el().radius(sizes::RADIUS_MD), |shown, shadow| shown.box_shadow(*shadow))
 }
 
 /// Words in the place of what cannot be shown yet, or at all.
-fn note(app: &Atrium, words: &str, width: f32) -> El {
+fn note(app: &Snowkite, words: &str, width: f32) -> El {
     let c = &app.look.theme.colors;
     row()
         .key("viewer-note")
@@ -594,18 +594,18 @@ fn note(app: &Atrium, words: &str, width: f32) -> El {
         .child(text(words.to_owned()).font(sizes::BODY).color(c.text_muted).wrap().a11y_hidden())
 }
 
-fn state(app: &Atrium, viewer: &Viewer, width: f32) -> El {
+fn state(app: &Snowkite, viewer: &Viewer, width: f32) -> El {
     let words = &t().session.feed.viewer;
     note(app, if viewer.failed() { words.unreadable } else { words.loading }, width)
 }
 
-fn viewer(app: &mut Atrium) -> Option<&mut Viewer> {
+fn viewer(app: &mut Snowkite) -> Option<&mut Viewer> {
     app.media.viewer.as_mut()
 }
 
 /// A picture that zooms where the pointer is: the wheel or a pinch zooms, a drag moves it once zoomed, a click goes from
 /// fitted to zoomed and back.
-fn picture(app: &Atrium, shown: &Viewer, wide: f32, high: f32) -> El {
+fn picture(app: &Snowkite, shown: &Viewer, wide: f32, high: f32) -> El {
     let ready = shown.image.as_ref().map(|picture| &picture.image).filter(|image| image.is_ready() && image.error().is_none());
     let Some((image, size)) = ready.and_then(|image| Some((image, image.size()?))) else { return state(app, shown, wide) };
     let (width, height) = (size[0].max(1) as f32, size[1].max(1) as f32);
@@ -631,19 +631,19 @@ fn picture(app: &Atrium, shown: &Viewer, wide: f32, high: f32) -> El {
         .pixels(image.pixels())
         .image_menu(menu)
         .cursor(cursor)
-        .on_wheel(|app: &mut Atrium, event: WheelEvent, _: &mut Tx| {
+        .on_wheel(|app: &mut Snowkite, event: WheelEvent, _: &mut Tx| {
             if let Some(shown) = viewer(app) {
                 shown.view = shown.view.zoomed([event.x, event.y], shown.view.scale * (event.dy * 0.002).exp());
             }
             true
         })
-        .on_magnify(|app: &mut Atrium, event: MagnifyEvent, _: &mut Tx| {
+        .on_magnify(|app: &mut Snowkite, event: MagnifyEvent, _: &mut Tx| {
             if let Some(shown) = viewer(app) {
                 shown.view = shown.view.zoomed([event.x, event.y], shown.view.scale * (1.0 + event.delta));
             }
             true
         })
-        .on_drag(|app: &mut Atrium, drag: &mut Drag, _: &mut Tx| {
+        .on_drag(|app: &mut Snowkite, drag: &mut Drag, _: &mut Tx| {
             let Some(shown) = viewer(app) else { return };
             match drag.phase {
                 Phase::Down => shown.grabbed = Some((shown.view, false)),
@@ -666,7 +666,7 @@ fn picture(app: &Atrium, shown: &Viewer, wide: f32, high: f32) -> El {
 }
 
 /// A page, a PDF or a video, in the system's web view.
-fn web(app: &Atrium, viewer: &Viewer, width: f32, height: f32) -> El {
+fn web(app: &Snowkite, viewer: &Viewer, width: f32, height: f32) -> El {
     if let Some(why) = &viewer.page.trouble {
         let words = t().session.feed.viewer.unreadable;
         return note(app, &if why.is_empty() { words.to_owned() } else { format!("{words} {why}") }, width);
@@ -681,7 +681,7 @@ fn web(app: &Atrium, viewer: &Viewer, width: f32, height: f32) -> El {
         .size(width, height)
         .fill(app.look.theme.colors.canvas)
         .native_view(&viewer.page.slot)
-        .on_layout_tx(|app: &mut Atrium, [_, _, width, height], tx| {
+        .on_layout_tx(|app: &mut Snowkite, [_, _, width, height], tx| {
             let pixels = |points: f32| (points * tx.scale()).round() as u32;
             if let Some(viewer) = &mut app.media.viewer {
                 viewer.page.size = (pixels(width), pixels(height));
@@ -693,7 +693,7 @@ fn web(app: &Atrium, viewer: &Viewer, width: f32, height: f32) -> El {
 }
 
 /// A text file, on a sheet that scrolls.
-fn sheet(app: &Atrium, viewer: &Viewer, width: f32, height: f32) -> El {
+fn sheet(app: &Snowkite, viewer: &Viewer, width: f32, height: f32) -> El {
     let Some(words) = &viewer.text else { return state(app, viewer, width) };
     let c = &app.look.theme.colors;
     let inside = if viewer.viewed.kind == Kind::Markdown {

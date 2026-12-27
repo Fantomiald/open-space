@@ -170,7 +170,7 @@ fn is_base64(data: &str) -> bool {
 
 fn image(raw: &Value) -> Option<ImageUpload> {
     let media_type = ImageType::from(raw["mediaType"].as_str()?);
-    // the kinds Atrium keeps are the ones it has an extension for
+    // the kinds Snowkite keeps are the ones it has an extension for
     image_extension(&media_type)?;
     let data = matching(&raw["data"], is_base64)?;
     Some(ImageUpload { media_type, data })

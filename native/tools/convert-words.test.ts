@@ -10,8 +10,8 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const READ = ['package.json', 'shared/i18n.ts', 'src/lib/platform.ts', 'src/i18n'];
 const NEEDED = [...READ, 'native/rustfmt.toml', 'native/tools/convert-words.ts', 'native/core/src/words'];
 
-/** As scripts/native.ts: ATRIUM_NATIVE=skip leaves the window out, and so does a computer without Rust, except under CI. */
-const missing = () => process.env.ATRIUM_NATIVE === 'skip' || (!process.env.CI && spawnSync(process.env.RUSTFMT || 'rustfmt', ['--version']).error !== undefined);
+/** As scripts/native.ts: SNOWKITE_NATIVE=skip leaves the window out, and so does a computer without Rust, except under CI. */
+const missing = () => process.env.SNOWKITE_NATIVE === 'skip' || (!process.env.CI && spawnSync(process.env.RUSTFMT || 'rustfmt', ['--version']).error !== undefined);
 const options = { skip: missing() && 'the native window is left out, or Rust is not installed' };
 
 const script = (root: string, ...args: string[]) => spawnSync(process.execPath, [path.join(root, 'native/tools/convert-words.ts'), ...args], { encoding: 'utf8' });

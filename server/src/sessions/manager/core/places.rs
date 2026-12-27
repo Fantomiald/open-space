@@ -43,7 +43,7 @@ impl SessionManager {
         waiting.iter().any(|(_, session)| session.release(st().sessions.stopped.for_room, None))
     }
 
-    /// Atrium stops: nothing more leaves its queue, what is sent now is kept there for the next start.
+    /// Snowkite stops: nothing more leaves its queue, what is sent now is kept there for the next start.
     pub fn hold_queue(&self, id: &str) {
         if let Some(session) = self.get(id) {
             session.hold();

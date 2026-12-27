@@ -1,41 +1,41 @@
 use std::rc::Rc;
 
-use atrium_core::net::link::News;
 use rune::{Env, Key, KeyEvent, Mods, NativeView, Runtime};
+use snowkite_core::net::link::News;
 
 use super::{Anchor, Beside, Item, MenuItems, Menus, context_menu, context_menu_beside, kit};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::testing::nowhere;
 
 fn items() -> MenuItems {
     MenuItems::new("Actions")
-        .item(Item::new("Alpha").key("alpha").on_select(|app: &mut Atrium, tx| {
+        .item(Item::new("Alpha").key("alpha").on_select(|app: &mut Snowkite, tx| {
             app.act(tx, |desk| desk.set_project("/alpha"));
         }))
-        .item(Item::new("Beta").key("beta").on_select(|app: &mut Atrium, tx| {
+        .item(Item::new("Beta").key("beta").on_select(|app: &mut Snowkite, tx| {
             app.act(tx, |desk| desk.set_project("/beta"));
         }))
-        .item(Item::new("More").key("more").submenu(vec![Item::new("Child").key("child").on_select(|app: &mut Atrium, tx| {
+        .item(Item::new("More").key("more").submenu(vec![Item::new("Child").key("child").on_select(|app: &mut Snowkite, tx| {
             app.act(tx, |desk| desk.set_project("/child"));
         })]))
 }
 
-fn body(_: &Atrium, _: &mut rune::Cx<Atrium>) -> rune::El {
+fn body(_: &Snowkite, _: &mut rune::Cx<Snowkite>) -> rune::El {
     rune::col().w_full().h_full().child(context_menu("actions", rune::el().key("area").w_full().h_full().focusable(true), |_| items()))
 }
 
-fn view(app: &Atrium, cx: &mut rune::Cx<Atrium>) -> rune::El {
+fn view(app: &Snowkite, cx: &mut rune::Cx<Snowkite>) -> rune::El {
     crate::frame(body, app, cx)
 }
 
-fn window(size: (f32, f32)) -> Runtime<Atrium> {
+fn window(size: (f32, f32)) -> Runtime<Snowkite> {
     let (outbox, news) = nowhere();
-    let mut rt = Runtime::new(Atrium::new(outbox, news, None, None), view, size, Env::new(true, 1.0));
+    let mut rt = Runtime::new(Snowkite::new(outbox, news, None, None), view, size, Env::new(true, 1.0));
     rt.frame(0.0);
     rt
 }
 
-fn key(rt: &mut Runtime<Atrium>, key: Key) {
+fn key(rt: &mut Runtime<Snowkite>, key: Key) {
     let event = KeyEvent { key, mods: Mods::default() };
     rt.key(event.clone());
     rt.update(|app, tx| {
@@ -46,7 +46,7 @@ fn key(rt: &mut Runtime<Atrium>, key: Key) {
     rt.settle_all();
 }
 
-fn open(rt: &mut Runtime<Atrium>, x: f32, y: f32) {
+fn open(rt: &mut Runtime<Snowkite>, x: f32, y: f32) {
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     rt.frame(1.0 / 60.0);
@@ -110,17 +110,17 @@ thread_local! {
     static PAGE: NativeView = NativeView::default();
 }
 
-fn mod_body(_: &Atrium, _: &mut rune::Cx<Atrium>) -> rune::El {
+fn mod_body(_: &Snowkite, _: &mut rune::Cx<Snowkite>) -> rune::El {
     PAGE.with(|page| rune::el().key("mod-page").w_full().h_full().native_view(page))
 }
 
-fn mod_view(app: &Atrium, cx: &mut rune::Cx<Atrium>) -> rune::El {
+fn mod_view(app: &Snowkite, cx: &mut rune::Cx<Snowkite>) -> rune::El {
     crate::frame(mod_body, app, cx)
 }
 
-fn mod_window() -> Runtime<Atrium> {
+fn mod_window() -> Runtime<Snowkite> {
     let (outbox, news) = nowhere();
-    let mut rt = Runtime::new(Atrium::new(outbox, news, None, None), mod_view, (400.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Snowkite::new(outbox, news, None, None), mod_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.update(|app, tx| Menus::show(app, "actions".into(), Anchor::At(180.0, 80.0), Rc::new(|_| items()), tx, false));
     rt.frame(1.0 / 60.0);
@@ -176,7 +176,7 @@ fn shift_f10_opens_the_focused_context_area() {
     assert!(rt.state.menus.is_open());
 }
 
-fn role_count(rt: &Runtime<Atrium>, role: &str) -> usize {
+fn role_count(rt: &Runtime<Snowkite>, role: &str) -> usize {
     fn walk(node: &serde_json::Value, role: &str, count: &mut usize) {
         if node["role"] == role {
             *count += 1;
@@ -220,7 +220,7 @@ fn a_danger_row_insides_a_submenu_has_its_separator() {
 #[test]
 fn what_ends_a_row_is_at_the_edge_of_the_menu_which_keeps_its_width() {
     let mut rt = window((700.0, 400.0));
-    let rows = |_: &Atrium| {
+    let rows = |_: &Snowkite| {
         MenuItems::new("Actions")
             .item(Item::new("A name far longer than the least width of this menu").key("long").shortcut("F"))
             .item(Item::new("On").key("on").checked(true))
@@ -256,7 +256,7 @@ fn several() -> Vec<Item> {
     ["one", "two"]
         .map(|name| {
             let on = PICKED.with_borrow(|picked| picked.contains(&name));
-            Item::new(name).key(name).icon(crate::icons::unread()).many(on).on_select(move |_: &mut Atrium, _| {
+            Item::new(name).key(name).icon(crate::icons::unread()).many(on).on_select(move |_: &mut Snowkite, _| {
                 PICKED.with_borrow_mut(|picked| if on { picked.retain(|each| *each != name) } else { picked.push(name) });
             })
         })
@@ -270,7 +270,7 @@ fn picked() -> Vec<&'static str> {
 #[test]
 fn a_choice_of_several_stays_open_until_escape() {
     let mut rt = window((500.0, 350.0));
-    let rows = |_: &Atrium| several().into_iter().fold(MenuItems::new("Actions"), MenuItems::item);
+    let rows = |_: &Snowkite| several().into_iter().fold(MenuItems::new("Actions"), MenuItems::item);
     rt.update(|app, tx| Menus::show(app, "actions".into(), Anchor::At(20.0, 20.0), Rc::new(rows), tx, false));
     rt.frame(1.0 / 60.0);
     rt.settle_all();
@@ -290,7 +290,7 @@ fn a_choice_of_several_stays_open_until_escape() {
 #[test]
 fn a_submenu_of_several_choices_takes_the_keyboard_and_stays_open() {
     let mut rt = window((500.0, 350.0));
-    let rows = |_: &Atrium| MenuItems::new("Actions").item(Item::new("Pages").key("pages").submenu(several()));
+    let rows = |_: &Snowkite| MenuItems::new("Actions").item(Item::new("Pages").key("pages").submenu(several()));
     rt.update(|app, tx| Menus::show(app, "actions".into(), Anchor::At(20.0, 20.0), Rc::new(rows), tx, false));
     rt.frame(1.0 / 60.0);
     rt.settle_all();
@@ -305,25 +305,25 @@ fn a_submenu_of_several_choices_takes_the_keyboard_and_stays_open() {
 }
 
 /// Two buttons in an area with a menu of its own, as the rail has.
-fn beside_body(_: &Atrium, _: &mut rune::Cx<Atrium>) -> rune::El {
+fn beside_body(_: &Snowkite, _: &mut rune::Cx<Snowkite>) -> rune::El {
     let button = |key: &str| rune::el().key(key.to_owned()).size(40.0, 40.0).focusable(true).role("button").label(key);
     let own = context_menu_beside("first", button("first"), Beside::Always, |_| items());
     let area = rune::col().w(60.0).h_full().pt(20.0).child(own).child(button("second"));
     rune::row().w_full().h_full().child(context_menu_beside("rail", area, Beside::FromKeys, |_| items()))
 }
 
-fn beside_view(app: &Atrium, cx: &mut rune::Cx<Atrium>) -> rune::El {
+fn beside_view(app: &Snowkite, cx: &mut rune::Cx<Snowkite>) -> rune::El {
     crate::frame(beside_body, app, cx)
 }
 
-fn beside_window() -> Runtime<Atrium> {
+fn beside_window() -> Runtime<Snowkite> {
     let (outbox, news) = nowhere();
-    let mut rt = Runtime::new(Atrium::new(outbox, news, None, None), beside_view, (500.0, 400.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Snowkite::new(outbox, news, None, None), beside_view, (500.0, 400.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt
 }
 
-fn menu_key(rt: &mut Runtime<Atrium>, on: &'static str) {
+fn menu_key(rt: &mut Runtime<Snowkite>, on: &'static str) {
     rt.update(move |_, tx| tx.focus(on, true));
     rt.frame(1.0 / 60.0);
     rt.key(KeyEvent { key: Key::Function(10), mods: Mods { shift: true, ..Mods::default() } });
@@ -333,7 +333,7 @@ fn menu_key(rt: &mut Runtime<Atrium>, on: &'static str) {
     }
 }
 
-fn is_beside(rt: &Runtime<Atrium>, menu: &str, button: &str) {
+fn is_beside(rt: &Runtime<Snowkite>, menu: &str, button: &str) {
     let ([left, top, ..], [x, y, w, _]) = (rt.presented(menu).expect("the menu").0, rt.presented(button).expect("the button").0);
     assert!((left - (x + w + 8.0)).abs() < 1.0 && (top - y).abs() < 1.0, "the menu is at {left}, {top}, the button ends at {}, {y}", x + w);
 }

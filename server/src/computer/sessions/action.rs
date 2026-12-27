@@ -394,7 +394,7 @@ impl Computers {
                 session.app.clone_from(&call.app);
                 session.pid = None;
                 session.view = None;
-                session.shows_atrium = false;
+                session.shows_snowkite = false;
                 session.picture = None;
                 session.hidden = None;
             }
@@ -422,8 +422,8 @@ impl Computers {
             let Some(elements) = elements.filter(|elements| !has_secure_field(Some(&elements.iter().map(|each| &each.screen).collect::<Vec<_>>()))) else {
                 return Ok(Carried::Stop(self.blocked(&call.session, Blocked::Rules(Refusal::Password))));
             };
-            if !call.session.borrow().shows_atrium && self.holds_atrium(&elements) {
-                call.session.borrow_mut().shows_atrium = true;
+            if !call.session.borrow().shows_snowkite && self.holds_snowkite(&elements) {
+                call.session.borrow_mut().shows_snowkite = true;
                 return Ok(Carried::Again);
             }
         }
@@ -476,8 +476,8 @@ impl Computers {
         }
     }
 
-    pub(super) fn holds_atrium(&self, elements: &[DriverElement]) -> bool {
-        elements.iter().any(|each| !each.url.is_empty() && self.server.is_atrium_page(&each.url))
+    pub(super) fn holds_snowkite(&self, elements: &[DriverElement]) -> bool {
+        elements.iter().any(|each| !each.url.is_empty() && self.server.is_snowkite_page(&each.url))
     }
 
     /// The window an action goes to: the one of the last picture when the action aims at something in it.

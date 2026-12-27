@@ -1,13 +1,13 @@
 //! The agent and model fields shared by triggers and pipelines.
 
-use atrium_core::protocol::{Preferences, WorkerCli, WorkerModel};
-use atrium_core::rules::providers::agent_clis;
-use atrium_core::state::list::queue::agent_on;
-use atrium_core::state::store::Store;
-use atrium_core::state::teams::agents::agent_name;
-use atrium_core::words::t;
 use rune::{El, TextEdit, Tx, col, row};
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::protocol::{Preferences, WorkerCli, WorkerModel};
+use snowkite_core::rules::providers::agent_clis;
+use snowkite_core::state::list::queue::agent_on;
+use snowkite_core::state::store::Store;
+use snowkite_core::state::teams::agents::agent_name;
+use snowkite_core::words::t;
 
 use crate::kit::{Opt, select};
 use crate::theme::{Theme, sizes};

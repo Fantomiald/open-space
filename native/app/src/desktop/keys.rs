@@ -596,7 +596,7 @@ mod tests {
     }
 
     fn folder(name: &str) -> std::path::PathBuf {
-        let folder = std::env::temp_dir().join(format!("atrium-keys-{}-{name}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("snowkite-keys-{}-{name}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         folder
     }

@@ -1,21 +1,21 @@
 //! What each account and agent used, for the menu of the header: a line each, and the rest on a card beside it.
 
-use atrium_core::help::format::{self, Locale, capitalized, usage_level};
-use atrium_core::protocol::{AccountInfo, QuotaWindow, WorkerCli, WorkerLimit};
-use atrium_core::rules::js;
-use atrium_core::state::accounts::agents::agent_name;
-use atrium_core::state::accounts::spend::{amount_text, spent_text, uncounted_mark};
-use atrium_core::state::accounts::windows::{limit_window_name, limit_window_short, live_limits, quota_window_name};
-use atrium_core::state::list::labels::{self, Words};
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{Align, Color, El, OwnedIcon, Side, TextStyle, col, el, icon, row, text};
+use snowkite_core::help::format::{self, Locale, capitalized, usage_level};
+use snowkite_core::protocol::{AccountInfo, QuotaWindow, WorkerCli, WorkerLimit};
+use snowkite_core::rules::js;
+use snowkite_core::state::accounts::agents::agent_name;
+use snowkite_core::state::accounts::spend::{amount_text, spent_text, uncounted_mark};
+use snowkite_core::state::accounts::windows::{limit_window_name, limit_window_short, live_limits, quota_window_name};
+use snowkite_core::state::list::labels::{self, Words};
+use snowkite_core::words::t;
 
 use super::{menu, read};
 use crate::kit::digits;
 use crate::screens::shared::marks::live_quota;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 pub const ROW: &str = "usage-row-";
 const STALE_MS: f64 = 3_600_000.0;
@@ -182,7 +182,7 @@ pub fn account_row(account: &AccountInfo, checked: bool, now: f64, theme: &Theme
     row
 }
 
-pub fn agent_row(app: &Atrium, cli: &str, checked: bool, now: f64) -> UsageRow {
+pub fn agent_row(app: &Snowkite, cli: &str, checked: bool, now: f64) -> UsageRow {
     let words = &t().common.accounts;
     let ready = read::is_ready(app, cli);
     let details = app.state.store.home(None).worker_details.get(cli);
@@ -216,7 +216,7 @@ pub fn agent_row(app: &Atrium, cli: &str, checked: bool, now: f64) -> UsageRow {
 }
 
 /// The one in use first, those signed out last.
-pub fn rows(app: &Atrium) -> Vec<UsageRow> {
+pub fn rows(app: &Snowkite) -> Vec<UsageRow> {
     let now = read::now();
     let (chosen, agent) = (read::default_account(app), super::agent_in_use(app));
     let accounts = read::default_first(app).into_iter().map(|account| account_row(account, agent.is_none() && account.id == chosen, now, &app.look.theme));
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn a_reset_is_said_by_its_day_where_the_user_is() {
-        atrium_core::words::follow(Some("en"));
+        snowkite_core::words::follow(Some("en"));
         // Thursday 24 December 2026, 23:30 in Paris
         let now = 1_798_151_400_000.0;
         let hour = 3_600_000.0;

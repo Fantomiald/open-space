@@ -1,24 +1,24 @@
 //! A mod's page wherever it is drawn, in a window or in a tile: a web view (wry) held by Rune's `native_view`. What it
-//! says is answered by `atrium_core::state::workspace::modpage`; here, the web views: made once their place is in a
+//! says is answered by `snowkite_core::state::workspace::modpage`; here, the web views: made once their place is in a
 //! window, made again when the page is to load again or died, and gone once they are no longer drawn.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use atrium_core::state::desk::NewSessionDraft;
-use atrium_core::state::workspace::modpage::{self, Around, Question, TimeZone, Wish};
-use atrium_core::state::workspace::modview::{ModData, answer};
-use atrium_core::state::{Change, Effects, State, accounts, desk, store, teams};
-use atrium_core::words::language;
 use rune::{Cx, El, NativeView, PresentedOutcome, Tx, col, el, row, text};
+use snowkite_core::state::desk::NewSessionDraft;
+use snowkite_core::state::workspace::modpage::{self, Around, Question, TimeZone, Wish};
+use snowkite_core::state::workspace::modview::{ModData, answer};
+use snowkite_core::state::{Change, Effects, State, accounts, desk, store, teams};
+use snowkite_core::words::language;
 
 use super::look;
 use crate::desktop::webview;
 pub(super) use crate::desktop::webview::Heard;
 use crate::screens::mods::connect;
 use crate::theme::sizes;
-use crate::{Atrium, MAIN, PLACES};
+use crate::{MAIN, PLACES, Snowkite};
 
 /// how long a page has to load before its window says it is not coming
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -131,7 +131,7 @@ fn window_of(key: Option<&str>) -> String {
 
 /// The page of a mod in `place`, a name of the caller's own: the same page from one frame to the next for as long as it
 /// is drawn. Under an element that is `hidden` it stays loaded; `shown` says whether it is not.
-pub fn page(app: &Atrium, place: &str, id: &str, shown: bool, cx: &mut Cx<Atrium>) -> El {
+pub fn page(app: &Snowkite, place: &str, id: &str, shown: bool, cx: &mut Cx<Snowkite>) -> El {
     let me = &app.mod_windows.pages;
     me.reduced.set(cx.system_reduced_motion());
     let window = window_of(cx.window_key());
@@ -152,7 +152,7 @@ pub fn page(app: &Atrium, place: &str, id: &str, shown: bool, cx: &mut Cx<Atrium
     if let Some(trouble) = &page.trouble {
         return line(app, &said(trouble));
     }
-    let slot = el().key(format!("mod-page-{id}")).w_full().grow(1.0).min_h(0.0).native_view(&page.slot).on_layout_tx(move |app: &mut Atrium, [_, _, width, height], tx| {
+    let slot = el().key(format!("mod-page-{id}")).w_full().grow(1.0).min_h(0.0).native_view(&page.slot).on_layout_tx(move |app: &mut Snowkite, [_, _, width, height], tx| {
         let pixels = |points: f32| (points * tx.scale()).round() as u32;
         if let Some(page) = app.mod_windows.pages.open.get_mut().get_mut(&key) {
             page.size = (pixels(width), pixels(height));
@@ -170,17 +170,17 @@ pub fn page(app: &Atrium, place: &str, id: &str, shown: bool, cx: &mut Cx<Atrium
 
 /// The page of a mod being made, as it is so far: made smaller to show whole in its place when its own window is wider
 /// (`own`), and only looked at.
-pub fn preview(app: &Atrium, id: &str, own: f32, cx: &mut Cx<Atrium>) -> El {
+pub fn preview(app: &Snowkite, id: &str, own: f32, cx: &mut Cx<Snowkite>) -> El {
     let key = (window_of(cx.window_key()), PREVIEW.to_owned(), id.to_owned());
     let (sized, seen) = (key.clone(), key);
     let page = page(app, PREVIEW, id, true, cx);
-    let place = col().w_full().h_full().child(page).on_layout_tx(move |app: &mut Atrium, [_, _, width, _], _| {
+    let place = col().w_full().h_full().child(page).on_layout_tx(move |app: &mut Snowkite, [_, _, width, _], _| {
         if let Some(page) = app.mod_windows.pages.open.get_mut().get_mut(&sized) {
             page.shrunk = Some((width / own.max(1.0)).min(1.0));
         }
     });
     // out of sight, its holder may have missed the frame it asked about
-    let place = place.on_visible(move |app: &mut Atrium, on, _| {
+    let place = place.on_visible(move |app: &mut Snowkite, on, _| {
         if let Some(page) = app.mod_windows.pages.open.get_mut().get_mut(&seen) {
             page.awaited &= !on;
         }
@@ -196,7 +196,7 @@ fn said(trouble: &Trouble) -> String {
     }
 }
 
-fn line(app: &Atrium, said: &str) -> El {
+fn line(app: &Snowkite, said: &str) -> El {
     let words = text(said.to_owned()).font(sizes::BODY).color(app.look.theme.colors.text_muted).wrap().grow(1.0).min_w(0.0).a11y_hidden();
     row().key("mod-line").w_full().padding(sizes::SPACE_3).role("status").label(said.to_owned()).child(words)
 }
@@ -209,7 +209,7 @@ pub struct Shown {
     pub refreshing: bool,
 }
 
-pub fn shown(app: &Atrium, place: &str, id: &str, window: Option<&str>) -> Shown {
+pub fn shown(app: &Snowkite, place: &str, id: &str, window: Option<&str>) -> Shown {
     let open = app.mod_windows.pages.open.borrow();
     let number = open.get(&(window_of(window), place.to_owned(), id.to_owned())).and_then(|page| page.number);
     let Some(page) = number.and_then(|number| app.state.workspace.pages.get(number)) else { return Shown::default() };
@@ -217,7 +217,7 @@ pub fn shown(app: &Atrium, place: &str, id: &str, window: Option<&str>) -> Shown
 }
 
 /// The refresh button of a page.
-pub fn refresh(app: &mut Atrium, place: &str, id: &str, tx: &mut Tx) {
+pub fn refresh(app: &mut Snowkite, place: &str, id: &str, tx: &mut Tx) {
     let key = (window_of(tx.window_key()), place.to_owned(), id.to_owned());
     let Some(page) = app.mod_windows.pages.open.get_mut().get_mut(&key) else { return };
     if page.trouble.is_some() || page.late {
@@ -234,7 +234,7 @@ pub fn refresh(app: &mut Atrium, place: &str, id: &str, tx: &mut Tx) {
 }
 
 /// The first question of a page of this window: the page's number, the name of its mod.
-pub(super) fn question<'a>(app: &'a Atrium, window: Option<&str>) -> Option<(u64, &'a str, &'a Question)> {
+pub(super) fn question<'a>(app: &'a Snowkite, window: Option<&str>) -> Option<(u64, &'a str, &'a Question)> {
     let window = window_of(window);
     let open = app.mod_windows.pages.open.borrow();
     // one that is only looked at asks nothing
@@ -245,7 +245,7 @@ pub(super) fn question<'a>(app: &'a Atrium, window: Option<&str>) -> Option<(u64
     })
 }
 
-pub(super) fn answer_question(app: &mut Atrium, number: u64, yes: bool, tx: &mut Tx) {
+pub(super) fn answer_question(app: &mut Snowkite, number: u64, yes: bool, tx: &mut Tx) {
     tell(app, tx, |pages, around, effects| {
         if let Some(page) = pages.get_mut(number) {
             page.answer(yes, around.store, effects);
@@ -254,7 +254,7 @@ pub(super) fn answer_question(app: &mut Atrium, number: u64, yes: bool, tx: &mut
 }
 
 /// Calls the pages of the state with what they need of the rest.
-fn tell(app: &mut Atrium, tx: &mut Tx, act: impl FnOnce(&mut modpage::Pages, &Around, &mut Effects)) {
+fn tell(app: &mut Snowkite, tx: &mut Tx, act: impl FnOnce(&mut modpage::Pages, &Around, &mut Effects)) {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0;
     let ((), effects) = app.state.edit(|state, effects| {
         let State { store, teams, accounts, workspace, desk, .. } = state;
@@ -272,7 +272,7 @@ fn tell(app: &mut Atrium, tx: &mut Tx, act: impl FnOnce(&mut modpage::Pages, &Ar
     app.apply(effects, tx);
 }
 
-pub(super) fn changed(app: &mut Atrium, change: &Change) {
+pub(super) fn changed(app: &mut Snowkite, change: &Change) {
     let me = &mut app.mod_windows.pages;
     let data = match change {
         Change::Store(store::Change::Sessions | store::Change::Session(_)) => ModData::Sessions,
@@ -298,12 +298,12 @@ pub(super) fn changed(app: &mut Atrium, change: &Change) {
 }
 
 /// The window was drawn whole.
-pub(super) fn window_drawn(app: &Atrium, window: Option<&str>) {
+pub(super) fn window_drawn(app: &Snowkite, window: Option<&str>) {
     *app.mod_windows.pages.drawn.borrow_mut().entry(window_of(window)).or_default() += 1;
 }
 
 /// The pages of every window have their turn at each frame of any: true when what is shown of one changed.
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let window = window_of(tx.window_key());
     let drawn = app.mod_windows.pages.drawn.get_mut().get(&window).copied().unwrap_or(0);
     // nothing draws until it is put back
@@ -423,7 +423,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// Gives a page what it lacks: its number, its web view once its holder is in a window, a new one to load it again.
-fn follow(app: &mut Atrium, id: &str, page: &mut Page, fresh: &mut Vec<u64>, clock: Instant) -> bool {
+fn follow(app: &mut Snowkite, id: &str, page: &mut Page, fresh: &mut Vec<u64>, clock: Instant) -> bool {
     if page.trouble.is_some() {
         return false;
     }
@@ -468,7 +468,7 @@ fn await_holders(open: &mut BTreeMap<Key, Page>, window: &str, tx: &mut Tx) {
     for (key, page) in open.iter_mut().filter(|((of, ..), page)| of == window && page.web.is_none() && page.trouble.is_none() && page.shown && !page.awaited) {
         page.awaited = true;
         let key = key.clone();
-        tx.after_presented(move |app: &mut Atrium, outcome, _| {
+        tx.after_presented(move |app: &mut Snowkite, outcome, _| {
             let Some(page) = app.mod_windows.pages.open.get_mut().get_mut(&key) else { return };
             let in_window = page.slot.in_window();
             if page.presented(outcome != PresentedOutcome::Discarded, in_window)
@@ -515,8 +515,8 @@ mod web {
 mod web {
     use std::sync::mpsc::{Receiver, channel};
 
-    use atrium_core::state::workspace::modview::{base, bridge, leaving, stays};
     use rune::{NativeView, Waker};
+    use snowkite_core::state::workspace::modview::{base, bridge, leaving, stays};
 
     #[cfg(target_os = "windows")]
     use crate::desktop::webview;
@@ -525,7 +525,7 @@ mod web {
     /// Where macOS keeps what the pages save in their own storage, apart from the pages of claude.ai. Each mod has an
     /// address of its own, so its own part of it.
     #[cfg(target_os = "macos")]
-    const STORE: [u8; 16] = *b"atrium-mods-page";
+    const STORE: [u8; 16] = *b"snowkite-mods-pg";
 
     pub struct Web {
         pub view: wry::WebView,

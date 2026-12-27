@@ -1,7 +1,7 @@
 //! Keeps a Mac awake with its lid closed while a session works. Only root may turn that sleep off (pmset disablesleep),
 //! so the user types their password once, in macOS's own dialog: it writes a sudo rule for these exact commands and
 //! nothing else, removed with the setting. A small process of its own holds it, and gives the sleep back whatever ends
-//! Atrium.
+//! Snowkite.
 
 use std::cell::{Cell, RefCell};
 use std::fs;
@@ -16,7 +16,7 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::Mutex;
 use tokio::task::spawn_local;
 
-const RULE_FILE: &str = "/private/etc/sudoers.d/atrium-lid";
+const RULE_FILE: &str = "/private/etc/sudoers.d/snowkite-lid";
 const PMSET: &str = "/usr/bin/pmset";
 const LOW_BATTERY: u32 = 20;
 const LOOK_EVERY_MS: f64 = 60_000.0;
@@ -36,7 +36,7 @@ fn install(rule: &str) -> String {
     )
 }
 
-/// Lasts as long as its input stays open: until the hold is released, or the end of Atrium however it comes.
+/// Lasts as long as its input stays open: until the hold is released, or the end of Snowkite however it comes.
 fn hold_script(sudo: &str) -> String {
     format!("trap '' HUP INT TERM; {sudo} {} || {{ rm -f \"$1\"; exit 1; }}; cat > /dev/null; {sudo} {} && rm -f \"$1\"", sleep_off(true), sleep_off(false))
 }
@@ -81,7 +81,7 @@ impl Hold for Held {
 fn start_hold(mark: &Path, sudo: &str) -> Option<Held> {
     fs::write(mark, "").ok()?;
     let mut command = Command::new("/bin/sh");
-    command.args(["-c", &hold_script(sudo), "atrium-lid"]).arg(mark).env_clear().env("PATH", "/usr/bin:/bin");
+    command.args(["-c", &hold_script(sudo), "snowkite-lid"]).arg(mark).env_clear().env("PATH", "/usr/bin:/bin");
     command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(unix)]
     command.process_group(0);
@@ -193,7 +193,7 @@ impl Lid {
         lid
     }
 
-    /// Whether the user let Atrium do it: asks for their password when not yet.
+    /// Whether the user let Snowkite do it: asks for their password when not yet.
     pub async fn allow(&self, prompt: &str) -> bool {
         let Some(system) = &self.system else { return false };
         system.allowed() || system.ask(prompt.to_owned()).await

@@ -47,7 +47,7 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// Nothing of it is shown: its Atrium does not speak what this one does, or it no longer knows this computer.
+    /// Nothing of it is shown: its Snowkite does not speak what this one does, or it no longer knows this computer.
     pub fn shut(&self) -> bool {
         matches!(self.listed.state, MachineState::Older | MachineState::Newer | MachineState::Revoked)
     }

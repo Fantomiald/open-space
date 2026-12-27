@@ -185,7 +185,7 @@ pub static FR: Words = Words {
     triage_shown: |number, count| if count == 1 { format!("Trie le commentaire de la PR #{number}") } else { format!("Trie les {count} commentaires de la PR #{number}") },
     triage: |number, repo, url, tag, threads| {
         format!(
-            "L’utilisateur veut ton avis sur les commentaires de la pull request #{number} ({repo}, {url}). Vérifie chacun dans le code, sans rien modifier, puis appelle une seule fois l’outil pull_request_points d’open-space avec un avis par identifiant: {}\n\n{}\n\n{threads}\n\nTermine par une phrase, sans répéter la liste: Atrium l’affiche.",
+            "L’utilisateur veut ton avis sur les commentaires de la pull request #{number} ({repo}, {url}). Vérifie chacun dans le code, sans rien modifier, puis appelle une seule fois l’outil pull_request_points d’open-space avec un avis par identifiant: {}\n\n{}\n\n{threads}\n\nTermine par une phrase, sans répéter la liste: Snowkite l’affiche.",
             verdicts_fr!(),
             data_fr(tag)
         )
@@ -196,7 +196,7 @@ pub static FR: Words = Words {
     },
     fix: |number, repo, url, head, tag, parts| {
         format!(
-            "L’utilisateur te confie ce qui suit sur la pull request #{number} ({repo}, {url}), branche {head}. Corrige la cause, au plus petit, et vérifie avec les tests ou le lint concernés. Commite ton travail (un ou plusieurs commits clairs, sans signature ajoutée). Ne pousse rien, ne réponds à personne et ne marque aucun fil comme résolu sur GitHub: Atrium s’en charge ensuite.\n\n{}\n\n{parts}\n\nQuand c’est fini, dis en deux phrases ce que tu as fait.",
+            "L’utilisateur te confie ce qui suit sur la pull request #{number} ({repo}, {url}), branche {head}. Corrige la cause, au plus petit, et vérifie avec les tests ou le lint concernés. Commite ton travail (un ou plusieurs commits clairs, sans signature ajoutée). Ne pousse rien, ne réponds à personne et ne marque aucun fil comme résolu sur GitHub: Snowkite s’en charge ensuite.\n\n{}\n\n{parts}\n\nQuand c’est fini, dis en deux phrases ce que tu as fait.",
             data_fr(tag)
         )
     },
@@ -231,7 +231,7 @@ pub static FR: Words = Words {
     fix_points: |root, points| {
         let list: Vec<String> = points.iter().map(|point| format!("- {point}")).collect();
         format!(
-            "Dans {root}, corrige ce que la relecture a trouvé, au plus petit, et vérifie avec les tests ou le lint concernés. Si un point est faux, laisse le code et dis pourquoi. Ne commite pas et ne pousse pas: Atrium s’en charge.\n\n{}",
+            "Dans {root}, corrige ce que la relecture a trouvé, au plus petit, et vérifie avec les tests ou le lint concernés. Si un point est faux, laisse le code et dis pourquoi. Ne commite pas et ne pousse pas: Snowkite s’en charge.\n\n{}",
             list.join("\n")
         )
     },
@@ -260,7 +260,7 @@ pub static FR: Words = Words {
         )
     },
     points: Points {
-        kept: |count| format!("{count} gardés, Atrium les montre."),
+        kept: |count| format!("{count} gardés, Snowkite les montre."),
         none: "Aucun identifiant connu: relis ceux du message.",
         no_url: "Donne `url`, l’adresse de la pull request.",
     },
@@ -309,7 +309,7 @@ pub static EN: Words = Words {
     triage_shown: |number, count| if count == 1 { format!("Sort the comment on PR #{number}") } else { format!("Sort the {count} comments on PR #{number}") },
     triage: |number, repo, url, tag, threads| {
         format!(
-            "The user wants your view of the comments on pull request #{number} ({repo}, {url}). Check each one in the code, change nothing, then call open-space’s pull_request_points tool once with a verdict per id: {}\n\n{}\n\n{threads}\n\nEnd with one sentence, without repeating the list: Atrium shows it.",
+            "The user wants your view of the comments on pull request #{number} ({repo}, {url}). Check each one in the code, change nothing, then call open-space’s pull_request_points tool once with a verdict per id: {}\n\n{}\n\n{threads}\n\nEnd with one sentence, without repeating the list: Snowkite shows it.",
             verdicts_en!(),
             data_en(tag)
         )
@@ -320,7 +320,7 @@ pub static EN: Words = Words {
     },
     fix: |number, repo, url, head, tag, parts| {
         format!(
-            "The user hands you what follows on pull request #{number} ({repo}, {url}), branch {head}. Fix the cause, as small as possible, and check with the tests or the lint concerned. Commit your work (one or more clear commits, no added signature). Push nothing, answer nobody and resolve no thread on GitHub: Atrium does it next.\n\n{}\n\n{parts}\n\nOnce done, say in two sentences what you did.",
+            "The user hands you what follows on pull request #{number} ({repo}, {url}), branch {head}. Fix the cause, as small as possible, and check with the tests or the lint concerned. Commit your work (one or more clear commits, no added signature). Push nothing, answer nobody and resolve no thread on GitHub: Snowkite does it next.\n\n{}\n\n{parts}\n\nOnce done, say in two sentences what you did.",
             data_en(tag)
         )
     },
@@ -355,7 +355,7 @@ pub static EN: Words = Words {
     fix_points: |root, points| {
         let list: Vec<String> = points.iter().map(|point| format!("- {point}")).collect();
         format!(
-            "In {root}, fix what the review found, as small as possible, and check with the tests or the lint concerned. If a point is wrong, leave the code and say why. Do not commit nor push: Atrium does it.\n\n{}",
+            "In {root}, fix what the review found, as small as possible, and check with the tests or the lint concerned. If a point is wrong, leave the code and say why. Do not commit nor push: Snowkite does it.\n\n{}",
             list.join("\n")
         )
     },
@@ -384,7 +384,7 @@ pub static EN: Words = Words {
         )
     },
     points: Points {
-        kept: |count| format!("{count} kept, Atrium shows them."),
+        kept: |count| format!("{count} kept, Snowkite shows them."),
         none: "No id known: read those of the message again.",
         no_url: "Give `url`, the pull request’s address.",
     },

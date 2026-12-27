@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use atrium_core::words::t;
 use rune::Key;
 use serde_json::{Value, json};
+use snowkite_core::words::t;
 
 use super::tests::{Desk, device};
 use crate::screens::shared::media::testing::Server;
@@ -132,7 +132,7 @@ fn a_film_is_saved_where_the_user_says() {
     desk.tap("simulator-film-save");
     let (_, options) = desk.rt.file_dialog().expect("a dialog");
     assert_eq!(options.file_name, Some(format!("{}.mp4", words.name)));
-    let file: PathBuf = std::env::temp_dir().join(format!("atrium-film-{}.mp4", std::process::id()));
+    let file: PathBuf = std::env::temp_dir().join(format!("snowkite-film-{}.mp4", std::process::id()));
     desk.rt.resolve_file_dialog(Some(file.clone())).unwrap();
     let end = Instant::now() + Duration::from_secs(20);
     while std::fs::read(&file).ok().as_deref() != Some(b"the film") {

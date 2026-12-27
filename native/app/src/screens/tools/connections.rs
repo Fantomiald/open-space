@@ -1,9 +1,9 @@
 //! The sign-ins to a tool, and who uses which (`src/command/ToolConnections.tsx`).
 
-use atrium_core::protocol::{ClientMessage, ConnectedTool, ConnectionDo, ConnectionProblem, Preferences, ToolConnection, ToolStatus};
-use atrium_core::rules::js;
-use atrium_core::rules::tools::{MAX_LABEL, NO_CONNECTION, choose_connection, connection_for};
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
+use snowkite_core::protocol::{ClientMessage, ConnectedTool, ConnectionDo, ConnectionProblem, Preferences, ToolConnection, ToolStatus};
+use snowkite_core::rules::js;
+use snowkite_core::rules::tools::{MAX_LABEL, NO_CONNECTION, choose_connection, connection_for};
 
 use super::panel::{full, section, starts};
 use super::read::{Page, preferences};
@@ -13,7 +13,7 @@ use crate::icons::tools::tool_mark;
 use crate::kit::shown::copy_button;
 use crate::kit::{Button, Field, Opt, Tone, icon_button, select, switch};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Words under what they are about, after a shield when they say what is safe.
 pub fn note(icon: Option<El>, said: &str, theme: &Theme) -> El {
@@ -35,10 +35,10 @@ pub fn trouble(said: &str, theme: &Theme) -> El {
 pub fn copies(key: &str, value: &str, page: &Page) -> Button {
     let id = key.to_owned();
     let copied = page.app.tools_page.copied.get(key).cloned().unwrap_or_default();
-    copy_button(key, value, &copied, move |app: &mut Atrium| app.tools_page.copied.entry(id.clone()).or_default())
+    copy_button(key, value, &copied, move |app: &mut Snowkite| app.tools_page.copied.entry(id.clone()).or_default())
 }
 
-fn use_it(app: &mut Atrium, runner: &str, tool: &str, connection: Option<&str>, tx: &mut Tx) {
+fn use_it(app: &mut Snowkite, runner: &str, tool: &str, connection: Option<&str>, tx: &mut Tx) {
     let uses = choose_connection(preferences(app).tool_uses.as_ref(), runner, tool, connection);
     keep(app, Preferences { tool_uses: Some(uses), ..Preferences::default() }, tx);
 }
@@ -53,7 +53,7 @@ pub fn connections(page: &Page, tool: &ConnectedTool, name: &str, layer: &mut Ve
     let only = <&[_; 1]>::try_from(&tool.connections[..]).ok().map(|[only]| only);
     let signs_in = tool.connections.iter().any(|one| one.waiting.is_some());
     let mut another = tool.tool.clone().filter(|_| !signs_in).map(|id| {
-        let add = move |app: &mut Atrium, tx: &mut Tx| {
+        let add = move |app: &mut Snowkite, tx: &mut Tx| {
             tell(app, &ClientMessage::AddTool { tool: id.clone(), account: None }, tx);
         };
         row().key("another").child(Button::new("panel-another", said.another).icon(icons::plus()).on_press(add).build(page.theme))
@@ -88,7 +88,7 @@ fn runner(page: &Page, tool: &ConnectedTool, single: bool, name: &str, at: usize
     let used = connection_for(tool, page.preferences.tool_uses.as_ref(), &runner.id);
     let (id, held, key) = (runner.id.clone(), tool.name.clone(), format!("use-{at}"));
     let control = if single {
-        let change = move |app: &mut Atrium, on: bool, tx: &mut Tx| use_it(app, &id, &held, (!on).then_some(NO_CONNECTION), tx);
+        let change = move |app: &mut Snowkite, on: bool, tx: &mut Tx| use_it(app, &id, &held, (!on).then_some(NO_CONNECTION), tx);
         switch(key, (said.sees)(&runner.name, name), used.is_some()).on_change(change).build(page.theme)
     } else {
         let mut choices: Vec<Opt> = tool.connections.iter().enumerate().map(|(at, each)| Opt::new(each.id.clone(), shown_label(each, at))).collect();
@@ -96,8 +96,8 @@ fn runner(page: &Page, tool: &ConnectedTool, single: bool, name: &str, at: usize
         let open = page.app.tools_page.choosing.as_deref() == Some(&runner.id);
         let choosing = id.clone();
         let menu = select(&key, &(said.opens)(&runner.name), choices, Some(used.map_or(NO_CONNECTION, |one| &one.id)), open).list_width(200.0);
-        let menu = menu.on_open(move |app: &mut Atrium, open, _| app.tools_page.choosing = open.then(|| choosing.clone()));
-        row().w(144.0).shrink_by(0.0).child(menu.on_choose(move |app: &mut Atrium, chosen, tx| use_it(app, &id, &held, Some(chosen), tx)).build(page.theme, layer))
+        let menu = menu.on_open(move |app: &mut Snowkite, open, _| app.tools_page.choosing = open.then(|| choosing.clone()));
+        row().w(144.0).shrink_by(0.0).child(menu.on_choose(move |app: &mut Snowkite, chosen, tx| use_it(app, &id, &held, Some(chosen), tx)).build(page.theme, layer))
     };
     let badge = runner.badge(28.0, 14.0, page.theme);
     let badge = if used.is_some() { badge } else { badge.opacity(0.45) };
@@ -134,7 +134,7 @@ fn sign_in(page: &Page, connection: &ToolConnection, name: &str) -> Vec<El> {
     let said = &words().panel;
     let does = |what: ConnectionDo| {
         let id = connection.id.clone();
-        move |app: &mut Atrium, tx: &mut Tx| connect(app, &id, what.clone(), tx)
+        move |app: &mut Snowkite, tx: &mut Tx| connect(app, &id, what.clone(), tx)
     };
     if connection.waiting.is_some() {
         let wait = Button::new("panel-connect", said.waiting).tone(Tone::Primary).busy(true);
@@ -159,13 +159,13 @@ fn sign_in(page: &Page, connection: &ToolConnection, name: &str) -> Vec<El> {
 
 /// Has every tool looked at once more.
 pub fn again(key: &str) -> Button {
-    let ask = |app: &mut Atrium, tx: &mut Tx| {
+    let ask = |app: &mut Snowkite, tx: &mut Tx| {
         tell(app, &ClientMessage::Tools { again: true, list: false }, tx);
     };
     Button::new(key, words().panel.retry).icon(icons::refresh()).on_press(ask)
 }
 
-fn rename(app: &mut Atrium, connection: &ToolConnection, tx: &mut Tx) {
+fn rename(app: &mut Snowkite, connection: &ToolConnection, tx: &mut Tx) {
     let mut edit = TextEdit::new(connection.label.clone());
     edit.set_selection(0, edit.text.len());
     app.tools_page.renaming = Some((connection.id.clone(), edit));
@@ -173,7 +173,7 @@ fn rename(app: &mut Atrium, connection: &ToolConnection, tx: &mut Tx) {
 }
 
 /// Keeps the name typed; one that cannot leave stays in its field.
-fn renamed(app: &mut Atrium, tx: &mut Tx) -> bool {
+fn renamed(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let Some((id, typed)) = app.tools_page.renaming.take() else { return false };
     let before = app.state.tools.state().into_iter().flat_map(|state| &state.connected).flat_map(|tool| &tool.connections).find(|one| one.id == id).map(|one| one.label.clone());
     if before.as_deref() != Some(js::trim(&typed.text)) && !tell(app, &ClientMessage::NameConnection { id: id.clone(), label: typed.text.clone() }, tx) {
@@ -187,21 +187,21 @@ fn name_field(page: &Page, connection: &ToolConnection, edit: &TextEdit, at: usi
     let back = format!("connection-{}-rename", connection.id);
     let kept = back.clone();
     let field = Field::new("connection-name", words().panel.connection_name, edit).placeholder((words().panel.unnamed)((at + 1) as f64));
-    let field = field.on_edit(|app: &mut Atrium| &mut app.tools_page.renaming.get_or_insert_default().1).on_change(|app: &mut Atrium, _| {
+    let field = field.on_edit(|app: &mut Snowkite| &mut app.tools_page.renaming.get_or_insert_default().1).on_change(|app: &mut Snowkite, _| {
         let Some((_, edit)) = &mut app.tools_page.renaming else { return };
         if edit.preedit().is_none() && js::len(&edit.text) > MAX_LABEL {
             edit.replace_text(js::head(&edit.text, MAX_LABEL));
         }
     });
-    let field = field.on_blur(|app: &mut Atrium, tx| {
+    let field = field.on_blur(|app: &mut Snowkite, tx| {
         renamed(app, tx);
     });
-    let field = field.on_submit(move |app: &mut Atrium, tx| {
+    let field = field.on_submit(move |app: &mut Snowkite, tx| {
         if renamed(app, tx) {
             tx.focus_when_shown(kept.clone(), true);
         }
     });
-    let field = field.on_key(move |app: &mut Atrium, event: &KeyEvent, tx| {
+    let field = field.on_key(move |app: &mut Snowkite, event: &KeyEvent, tx| {
         let leaves = event.key == Key::Escape && app.tools_page.renaming.as_ref().is_some_and(|(_, edit)| edit.preedit().is_none());
         if leaves {
             app.tools_page.renaming = None;
@@ -221,9 +221,9 @@ fn connection(page: &Page, tool: &ConnectedTool, each: &ToolConnection, name: &s
     let key = |end: &str| format!("connection-{}-{end}", each.id);
     let does = |what: ConnectionDo| {
         let id = each.id.clone();
-        move |app: &mut Atrium, tx: &mut Tx| connect(app, &id, what.clone(), tx)
+        move |app: &mut Snowkite, tx: &mut Tx| connect(app, &id, what.clone(), tx)
     };
-    let one = atrium_core::state::tools::ShownTool { key: String::new(), tool: None, server: None, connected: Some(tool) };
+    let one = snowkite_core::state::tools::ShownTool { key: String::new(), tool: None, server: None, connected: Some(tool) };
     let mark = tool.tool.as_deref().or_else(|| page.mark(&one)).unwrap_or("server");
     let logo = el().size(28.0, 28.0).center().radius(14.0).border(1.0, c.tint_3).child(tool_mark(mark, 14.0, false, c.text)).a11y_hidden();
     let line = row().key("line").w_full().gap(10.0).items_center().child(logo);
@@ -246,7 +246,7 @@ fn connection(page: &Page, tool: &ConnectedTool, each: &ToolConnection, name: &s
                 let signed_out = each.status == ToolStatus::SignedOut;
                 let sign = signed_out.then(|| Button::new(key("connect"), words().tools.connect).on_press(does(ConnectionDo::Login)).build(theme));
                 let own = each.clone();
-                let name = icon_button(key("rename"), (said.rename)(&label), icons::pencil()).on_press(move |app: &mut Atrium, tx: &mut Tx| rename(app, &own, tx)).build(theme);
+                let name = icon_button(key("rename"), (said.rename)(&label), icons::pencil()).on_press(move |app: &mut Snowkite, tx: &mut Tx| rename(app, &own, tx)).build(theme);
                 let icon = if signed_out { icons::close() } else { icons::logout() };
                 let forget = icon_button(key("forget"), (said.forget)(&label), icon).on_press(does(ConnectionDo::Remove)).build(theme);
                 line.children(sign).child(row().gap(4.0).child(name).child(forget))

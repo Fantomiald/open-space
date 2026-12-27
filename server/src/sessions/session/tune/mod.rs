@@ -1,4 +1,4 @@
-//! Settings, name, remote control: what the user changes of a session or asks of it beside its turns, and what Atrium
+//! Settings, name, remote control: what the user changes of a session or asks of it beside its turns, and what Snowkite
 //! keeps on it.
 
 mod branch;

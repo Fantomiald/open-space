@@ -1,5 +1,5 @@
 //! The sessions side by side: each docked in its place of the grid, or floating where it was placed by hand. What goes
-//! where is in `atrium_core::state::layout`; here, the pointer that carries a window, the handles, and what is drawn.
+//! where is in `snowkite_core::state::layout`; here, the pointer that carries a window, the handles, and what is drawn.
 //!
 //! The mods docked in the grid draw themselves (`mods::windows`) over the slot kept for them here, published in
 //! `state.layout`: a mod is carried, docked and undocked like a session's window.
@@ -12,15 +12,15 @@ mod tests;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use atrium_core::state::desk::{self, PanelView};
-use atrium_core::state::layout::docking::{mod_of_slot, mod_slot, within};
-use atrium_core::state::layout::out::MOD_HEAD;
-use atrium_core::state::layout::stack::{FOCUS_TILING as TILING, max_columns};
-use atrium_core::state::layout::windows::{Axis, Edge, Guide, clamp_box, resize_box, snap_resize};
-use atrium_core::state::layout::{Point, Rect, starts_drag};
-use atrium_core::state::{Change, layout};
 use rune::{Anim, Cursor, Curve, Cx, Drag, Easing, El, Phase, PointerButton, PointerEvent, Shadow, Tx, col, el, row};
 use serde_json::{Value, json};
+use snowkite_core::state::desk::{self, PanelView};
+use snowkite_core::state::layout::docking::{mod_of_slot, mod_slot, within};
+use snowkite_core::state::layout::out::MOD_HEAD;
+use snowkite_core::state::layout::stack::{FOCUS_TILING as TILING, max_columns};
+use snowkite_core::state::layout::windows::{Axis, Edge, Guide, clamp_box, resize_box, snap_resize};
+use snowkite_core::state::layout::{Point, Rect, starts_drag};
+use snowkite_core::state::{Change, layout};
 
 pub use self::handles::handles;
 use self::scene::{Carry, LAUNCHER, Scene, asking, is_docked, to_fractions, wide};
@@ -29,7 +29,7 @@ use crate::screens::new_session::NewSession;
 use crate::screens::window::session::SessionWindow;
 use crate::screens::window::tabs;
 use crate::theme::sizes;
-use crate::{Atrium, Panel, Place};
+use crate::{Panel, Place, Snowkite};
 
 /// A window placed by hand lower than this takes the small layout, so that its thread keeps some height.
 const COMPACT_BELOW: f64 = 520.0;
@@ -97,7 +97,7 @@ fn placed(el: El, rect: Rect) -> El {
 
 /// Whether the window of this session is small, several being open or this one placed by hand at a small size: a
 /// message field of one line, a tighter head.
-pub fn compact(app: &Atrium, id: &str) -> bool {
+pub fn compact(app: &Snowkite, id: &str) -> bool {
     let scene = Scene::of(app);
     if scene.zoomed.as_deref() == Some(id) {
         return false;
@@ -112,25 +112,25 @@ pub fn compact(app: &Atrium, id: &str) -> bool {
 /// buttons and fields in it keep their click.
 pub fn title_bar(bar: El, id: &str) -> El {
     let id = id.to_owned();
-    bar.on_drag(move |app: &mut Atrium, held: &mut Drag, tx| carry(app, &id, held, tx))
+    bar.on_drag(move |app: &mut Snowkite, held: &mut Drag, tx| carry(app, &id, held, tx))
 }
 
 /// The handles around a session's window left free, keyed `key`: the session's id. What else floats has its own rules
 /// for its size: `handles`.
-pub fn free_handles(key: &str, _: &mut Cx<Atrium>) -> El {
+pub fn free_handles(key: &str, _: &mut Cx<Snowkite>) -> El {
     let id = key.to_owned();
     handles(&format!("free-{key}"), move |app, edge, held, tx| pull(app, &id, edge, held, tx))
 }
 
 /// Where a window is, in the stack: a floating mod says itself where it is.
-fn box_of(app: &Atrium, scene: &Scene, id: &str) -> Option<Rect> {
+fn box_of(app: &Snowkite, scene: &Scene, id: &str) -> Option<Rect> {
     scene.rect(id).or_else(|| {
         let rect = app.state.layout.floating().get(mod_of_slot(id)?)?;
         Some(Rect { left: rect.left - scene.area.left, top: rect.top - scene.area.top, ..*rect })
     })
 }
 
-fn carry(app: &mut Atrium, id: &str, drag: &mut Drag, tx: &mut Tx) {
+fn carry(app: &mut Snowkite, id: &str, drag: &mut Drag, tx: &mut Tx) {
     let hold = match drag.phase {
         Phase::Down => Hold::Taken,
         Phase::Up if drag.cancelled() => Hold::GivenUp,
@@ -152,7 +152,7 @@ enum Hold {
 }
 
 /// `x`, `y`: where the pointer is in the window.
-fn held(app: &mut Atrium, id: &str, hold: Hold, (x, y): (f64, f64), tx: &mut Tx) {
+fn held(app: &mut Snowkite, id: &str, hold: Hold, (x, y): (f64, f64), tx: &mut Tx) {
     if hold == Hold::Taken {
         let scene = Scene::of(app);
         let start = box_of(app, &scene, id).filter(|_| movable(app));
@@ -188,7 +188,7 @@ fn held(app: &mut Atrium, id: &str, hold: Hold, (x, y): (f64, f64), tx: &mut Tx)
 }
 
 /// The window carried is let go: docked in a place of the grid, or left floating where it is.
-fn drop_carried(app: &mut Atrium, tx: &mut Tx) {
+fn drop_carried(app: &mut Snowkite, tx: &mut Tx) {
     let scene = Scene::of(app);
     let Some(Carry { id, start, .. }) = app.stack.carry.take().filter(|carry| carry.pointer.is_some()) else { return };
     let docked = is_docked(app.state.desk.ui(), &id);
@@ -225,7 +225,7 @@ fn drop_carried(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// A side or a corner of a floating session's window, pulled.
-fn pull(app: &mut Atrium, id: &str, edge: Edge, held: &mut Drag, tx: &mut Tx) {
+fn pull(app: &mut Snowkite, id: &str, edge: Edge, held: &mut Drag, tx: &mut Tx) {
     let scene = Scene::of(app);
     if held.phase == Phase::Down {
         app.stack.pull = scene.floating.get(id).filter(|_| movable(app)).map(|&start| Pull { id: id.to_owned(), start, rect: start, guides: vec![] });
@@ -258,7 +258,7 @@ fn pull(app: &mut Atrium, id: &str, edge: Edge, held: &mut Drag, tx: &mut Tx) {
 }
 
 /// Tells the mods where their slots are, and where the one carried is.
-fn publish(app: &mut Atrium, tx: &mut Tx) {
+fn publish(app: &mut Snowkite, tx: &mut Tx) {
     let scene = Scene::of(app);
     let slots = scene.grid.iter().filter(|_| wide(app)).filter_map(|(id, rect)| Some((mod_of_slot(id)?.to_owned(), scene.in_window(*rect))));
     let slots: BTreeMap<String, Rect> = slots.collect();
@@ -284,7 +284,7 @@ fn publish(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The window of a session under this point of the stack, the front one; none under a mod's.
-fn session_at(app: &Atrium, point: Point) -> Option<String> {
+fn session_at(app: &Snowkite, point: Point) -> Option<String> {
     let scene = Scene::of(app);
     let ui = app.state.desk.ui();
     let under = |rect: Rect| within(rect, point, 0.0);
@@ -304,7 +304,7 @@ fn session_at(app: &Atrium, point: Point) -> Option<String> {
 }
 
 /// Heard before the windows hear the press.
-fn press_starts(app: &mut Atrium, _: PointerButton, _: PointerEvent, _: &mut Tx) {
+fn press_starts(app: &mut Snowkite, _: PointerButton, _: PointerEvent, _: &mut Tx) {
     let focused = app.state.opened().map(str::to_owned);
     let panel = focused.as_deref().map(|id| app.state.desk.ui().panel(id)).unwrap_or_default();
     app.stack.pressed = Some(Before { focused, panel });
@@ -312,7 +312,7 @@ fn press_starts(app: &mut Atrium, _: PointerButton, _: PointerEvent, _: &mut Tx)
 
 /// Heard after them: only the window in front has the keyboard, and a floating one comes over the others. A window
 /// under it heard the press too, and may have taken the keyboard for a moment.
-fn press_ends(app: &mut Atrium, _: PointerButton, at: PointerEvent, tx: &mut Tx) {
+fn press_ends(app: &mut Snowkite, _: PointerButton, at: PointerEvent, tx: &mut Tx) {
     let Some(before) = app.stack.pressed.take() else { return };
     if at.x < 0.0 || at.y < 0.0 || at.x >= at.w || at.y >= at.h {
         return;
@@ -337,7 +337,7 @@ fn glide(held: bool) -> Anim {
 
 impl Stack {
     /// The window of a session, or the launcher, at its place. `alone`: over the whole stack.
-    fn slot(app: &Atrium, scene: &Scene, id: &str, alone: bool, cx: &mut Cx<Atrium>) -> El {
+    fn slot(app: &Snowkite, scene: &Scene, id: &str, alone: bool, cx: &mut Cx<Snowkite>) -> El {
         let theme = &app.look.theme;
         let (c, me) = (&theme.colors, &app.stack);
         let ui = app.state.desk.ui();
@@ -390,7 +390,7 @@ impl Stack {
         if floating {
             // what is only painted lets the pointer through: behind what the window holds, this keeps it from the ones under
             let back = el().key("back").a11y_hidden().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).hit().cursor(Cursor::Default);
-            slot = slot.child(back.on_press(|_: &mut Atrium, _: &mut Tx| {}).focusable(false));
+            slot = slot.child(back.on_press(|_: &mut Snowkite, _: &mut Tx| {}).focusable(false));
         }
         slot = slot.child(window);
         if id == LAUNCHER || id.is_empty() || !movable(app) {
@@ -410,7 +410,7 @@ impl Stack {
 
 impl Stack {
     /// In tabs, a new session is asked for in the window in use, in a tab of its own: over that window, with its bar.
-    fn asked_in(app: &Atrium, scene: &Scene, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn asked_in(app: &Snowkite, scene: &Scene, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let c = &app.look.theme.colors;
         let bar = row().w_full().h(48.0).pl(8.0).pr(10.0).items_center().child(tabs::bar(app, id, true, cx));
         let bar = col().key("asked-in-bar").w_full().h(49.0).fill(c.work).child(bar).child(el().w_full().h(1.0).fill(c.tint_2));
@@ -423,7 +423,7 @@ impl Stack {
 }
 
 impl Place for Stack {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let me = &app.stack;
         let size = cx.window_size();
         // the state is told by `poll`, which ran before this frame
@@ -443,7 +443,7 @@ impl Place for Stack {
         }
         let wide = wide(app);
         let front = if wide { scene.zoomed.as_deref() } else { launcher.then_some(LAUNCHER).or(app.state.opened()) };
-        let mut stack = el().key("stack").grow(1.0).min_w(0.0).h_full().on_layout_tx(|app: &mut Atrium, [left, top, width, height], tx| {
+        let mut stack = el().key("stack").grow(1.0).min_w(0.0).h_full().on_layout_tx(|app: &mut Snowkite, [left, top, width, height], tx| {
             let [left, top, width, height] = [left, top, width, height].map(f64::from);
             app.stack.area = Some(Rect { left, top, width, height }).filter(|area| area.width > 0.0 && area.height > 0.0);
             tx.instant();
@@ -487,7 +487,7 @@ impl Place for Stack {
         stack.on_any_press(press_ends).child(el().key("press").a11y_hidden().size(0.0, 0.0).pin(Some(0.0), Some(0.0), None, None).on_any_press(press_starts))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         if !matches!(change, Change::Desk(desk::Change::Shown | desk::Change::Grid | desk::Change::Dialogs | desk::Change::Mods | desk::Change::Out)) {
             return;
         }
@@ -507,7 +507,7 @@ impl Place for Stack {
         publish(app, tx);
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         // the windows side by side are in the main one
         if tx.window_key().is_some_and(|key| key != crate::MAIN) {
             return false;
@@ -528,7 +528,7 @@ impl Place for Stack {
 }
 
 /// The window is this wide: what no longer fits closes. At the start, what fits stays as it was left.
-fn fit(app: &mut Atrium, width: f64, first: bool, tx: &mut Tx) {
+fn fit(app: &mut Snowkite, width: f64, first: bool, tx: &mut Tx) {
     let ui = app.state.desk.ui();
     let (columns, free, sizes) = (ui.columns.clone(), ui.free.clone(), ui.grid_sizes.clone());
     let fits = columns.len() <= max_columns(width, TILING) && columns.iter().all(|column| column.len() <= TILING.per_column);

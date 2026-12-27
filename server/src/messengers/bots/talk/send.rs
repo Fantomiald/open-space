@@ -231,7 +231,7 @@ impl Messengers {
     /// A request, in one series: its text whole, in numbered messages with the buttons under the last, each sent once the
     /// one before is there; past MAX_PARTS, a file and the buttons under a message after it. `shown` is filled as they
     /// arrive. One refused after the first, or the file: no more of it goes, `refused` takes the buttons back and a last
-    /// message says to answer in Atrium.
+    /// message says to answer in Snowkite.
     async fn write_request(&self, series: &Series, draft: &Draft, shown: &ShownRef, refused: impl FnOnce()) -> Result<(), Failed> {
         let title = draft.text.split('\n').next().unwrap_or_default();
         let parts = parts_of(&draft.text);

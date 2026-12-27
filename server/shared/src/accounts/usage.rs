@@ -1,4 +1,4 @@
-//! shared/usage.ts and agent-usage.ts: what the sessions cost, priced at public list prices, and what Atrium saw of the
+//! shared/usage.ts and agent-usage.ts: what the sessions cost, priced at public list prices, and what Snowkite saw of the
 //! other agents.
 
 use std::cmp::Ordering;
@@ -70,7 +70,7 @@ const PRICES: &[(&str, Price)] = &[
     ("mistral-5-nano", price(0.105, 0.3, 0.0125)),
 ];
 
-/// The list prices Atrium ships for the models it has none of its own for, by model key: input, output, cache read. The
+/// The list prices Snowkite ships for the models it has none of its own for, by model key: input, output, cache read. The
 /// file scripts/update-model-prices.ts writes.
 pub fn model_prices() -> &'static HashMap<String, [f64; 3]> {
     static SHIPPED: LazyLock<HashMap<String, [f64; 3]>> =
@@ -226,7 +226,7 @@ pub fn day_of(time: f64, zone: &TimeZone) -> String {
     time_of(time).map(|time| time.to_zoned_datetime(zone.clone()).strftime("%Y-%m-%d").to_string()).unwrap_or_default()
 }
 
-// ── What Atrium saw of the other agents (agent-usage.ts) ────────────────────
+// ── What Snowkite saw of the other agents (agent-usage.ts) ────────────────────
 
 /// The buckets with `turn` added to its hour's (a new list: the old one is left as it was).
 pub fn add_agent_turn(buckets: &[AgentBucket], turn: &AgentTurn) -> Vec<AgentBucket> {

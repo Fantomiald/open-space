@@ -434,7 +434,7 @@ fn moves_an_unreadable_file_aside() {
     assert_eq!(fs::read_to_string(&aside[0]).unwrap(), "{\"devices\": [{\"id\": \"abc");
 }
 
-/// A file as another version of Atrium may write it: what this one does not know stays.
+/// A file as another version of Snowkite may write it: what this one does not know stays.
 #[test]
 fn keeps_the_fields_it_does_not_know() {
     let (_folder, file) = devices_file();

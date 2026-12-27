@@ -64,7 +64,7 @@ export const modifiersOf = (event: { altKey: boolean; ctrlKey: boolean; metaKey:
 
 /**
  * The lanes of the browsers of the user's accounts a session's view offers, to look at and to switch to: the shared
- * browser when Open Space can run one, and their own Chrome; none for a folder not trusted, which reaches neither.
+ * browser when Snowkite can run one, and their own Chrome; none for a folder not trusted, which reaches neither.
  */
 export function accountsLanes(untrusted: boolean, available: boolean): number[] {
   if (untrusted) return [];

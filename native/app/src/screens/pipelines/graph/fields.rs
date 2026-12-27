@@ -1,11 +1,11 @@
 //! What is typed in the panels: each text of a pipeline by its name, read from the draft and written back in it as the
 //! page does (the `onChange` of `TeamFlow.tsx` and `ScriptFields.tsx`).
 
-use atrium_core::protocol::{LateAction, TeamInput, TeamLimit, TeamMember, TeamWait, TriggerRestrict};
-use atrium_core::rules::js;
-use atrium_core::rules::scripts::{DEFAULT_SCRIPT_MINUTES, MAX_SCRIPT_COMMAND, MAX_SCRIPT_MINUTES};
-use atrium_core::state::teams::graph::LEAD;
 use rune::TextEdit;
+use snowkite_core::protocol::{LateAction, TeamInput, TeamLimit, TeamMember, TeamWait, TriggerRestrict};
+use snowkite_core::rules::js;
+use snowkite_core::rules::scripts::{DEFAULT_SCRIPT_MINUTES, MAX_SCRIPT_COMMAND, MAX_SCRIPT_MINUTES};
+use snowkite_core::state::teams::graph::LEAD;
 
 use super::draft::with_member;
 

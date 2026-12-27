@@ -1,14 +1,14 @@
 //! A point of a pull request: a conflict, a check that fails, or what someone wrote, with what the session thinks of it,
 //! the choice it leaves to the user and the answer to it.
 
-use atrium_core::protocol::{GitRange, PilotMode, PointVerdict, PrAction, PrDetail, PrThread};
-use atrium_core::rules::git::{PointKind, PrPoint};
-use atrium_core::rules::js;
-use atrium_core::state::git::places::{first_words, reply_key};
-use atrium_core::state::git::{OpenFile, Source};
-use atrium_core::words::t;
 use rune::{Align, Color, Cursor, El, ScrollSpec, TextStyle, Tx, col, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{GitRange, PilotMode, PointVerdict, PrAction, PrDetail, PrThread};
+use snowkite_core::rules::git::{PointKind, PrPoint};
+use snowkite_core::rules::js;
+use snowkite_core::state::git::places::{first_words, reply_key};
+use snowkite_core::state::git::{OpenFile, Source};
+use snowkite_core::words::t;
 
 use super::{ANSWER, On, field, is_busy, is_set, opens, read, run, runs, sent, set, written};
 use crate::desktop::files::open_link;
@@ -16,7 +16,7 @@ use crate::kit::{Button, Tone, icon_button};
 use crate::screens::git::panel::parts::{face, tick};
 use crate::screens::shared::media::Prose;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const CHOICE: usize = 1000;
 /// The longest title made of a comment.
@@ -35,7 +35,7 @@ pub(super) fn title_of(point: &PrPoint) -> String {
 }
 
 /// Who wrote it, and on what.
-fn from(app: &Atrium, thread: &PrThread) -> Option<El> {
+fn from(app: &Snowkite, thread: &PrThread) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.pr;
@@ -51,7 +51,7 @@ fn from(app: &Atrium, thread: &PrThread) -> Option<El> {
 }
 
 /// All that was said, once it is open.
-fn said(app: &Atrium, id: &str, thread: &PrThread) -> El {
+fn said(app: &Snowkite, id: &str, thread: &PrThread) -> El {
     let c = &app.look.theme.colors;
     let comments = thread.comments.iter().enumerate().map(|(at, comment)| {
         let who = (at > 0).then(|| text(comment.author.clone()).font(sizes::LABEL).color(c.text_secondary));
@@ -62,19 +62,19 @@ fn said(app: &Atrium, id: &str, thread: &PrThread) -> El {
 }
 
 /// Opens what someone wrote with its line in the code, and closes it.
-fn press_thread(app: &mut Atrium, id: &str, detail_root: Option<&str>, url: &str, thread: &PrThread, key: &str, open: bool) {
+fn press_thread(app: &mut Snowkite, id: &str, detail_root: Option<&str>, url: &str, thread: &PrThread, key: &str, open: bool) {
     set(app, key, !open);
     if open || thread.path.is_empty() {
         return;
     }
     let source = if detail_root.is_some() { Source::Range(GitRange::Branch) } else { Source::Pr(url.to_owned()) };
-    let line = thread.line.filter(|line| *line > 0 && thread.side == atrium_core::protocol::DiffSide::New);
+    let line = thread.line.filter(|line| *line > 0 && thread.side == snowkite_core::protocol::DiffSide::New);
     app.state.git.open_file(id, Some(OpenFile { root: detail_root.unwrap_or_default().to_owned(), path: thread.path.clone(), source, line }));
 }
 
 /// `alone`: it is the only choice left, made at the foot of the panel. `ticked`: none without a box, and what its ticks
 /// are kept under.
-pub(super) fn point(app: &Atrium, on: &On, point: &PrPoint, alone: bool, ticked: Option<(bool, String)>) -> El {
+pub(super) fn point(app: &Snowkite, on: &On, point: &PrPoint, alone: bool, ticked: Option<(bool, String)>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.pr;
@@ -105,7 +105,7 @@ pub(super) fn point(app: &Atrium, on: &On, point: &PrPoint, alone: bool, ticked:
         let button = if thread.is_some() { button.expanded(open) } else { button };
         let (whose, of, thread, root) = (id.clone(), url.clone(), thread.clone(), on.detail.root.clone());
         button
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| match (&thread, &page) {
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| match (&thread, &page) {
                 (Some(thread), _) => press_thread(app, &whose, root.as_deref(), &of, thread, &open_key, open),
                 (None, Some(page)) => drop(open_link(page, tx)),
                 _ => {}
@@ -147,13 +147,13 @@ pub(super) fn point(app: &Atrium, on: &On, point: &PrPoint, alone: bool, ticked:
 }
 
 /// Runs a check again: it says so until the check is no longer red.
-pub(super) fn rerun(app: &Atrium, id: &str, url: &str, name: &str) -> El {
+pub(super) fn rerun(app: &Snowkite, id: &str, url: &str, name: &str) -> El {
     let words = &t().git.pr;
     let key = (url.to_owned(), name.to_owned());
     let again = app.pull_request.again.contains(&key);
     let id = id.to_owned();
     let button = Button::new(format!("pr-rerun-{name}"), if again { words.rerunning } else { words.rerun }).tone(Tone::Quiet).small().disabled(again).help(name);
-    let press = move |app: &mut Atrium, tx: &mut Tx| {
+    let press = move |app: &mut Snowkite, tx: &mut Tx| {
         app.pull_request.again.insert(key.clone());
         let of = key.clone();
         run(app, &id, &key.0, PrAction::Rerun { check: key.1.clone() }, tx, move |app, ok, _| {
@@ -166,7 +166,7 @@ pub(super) fn rerun(app: &Atrium, id: &str, url: &str, name: &str) -> El {
 }
 
 /// Tells the session what was chosen; once it is known, the point is fixed.
-fn chose(app: &mut Atrium, id: &str, url: &str, item: &str, choice: &str, tx: &mut Tx) {
+fn chose(app: &mut Snowkite, id: &str, url: &str, item: &str, choice: &str, tx: &mut Tx) {
     let choice = js::trim(choice).to_owned();
     if choice.is_empty() {
         return;
@@ -189,7 +189,7 @@ fn choice_key(url: &str, item: &str) -> String {
 }
 
 /// The answers the session proposes to choose from, or another. `wide`: at the foot of the panel.
-pub(super) fn choose(app: &Atrium, on: &On, point: &PrPoint, wide: bool) -> El {
+pub(super) fn choose(app: &Snowkite, on: &On, point: &PrPoint, wide: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.pr;
@@ -198,7 +198,7 @@ pub(super) fn choose(app: &Atrium, on: &On, point: &PrPoint, wide: bool) -> El {
     let options = point.verdict.as_ref().and_then(|verdict| verdict.options.as_deref());
     let chosen = |choice: String| {
         let (id, url, item) = (id.clone(), url.clone(), item.clone());
-        move |app: &mut Atrium, tx: &mut Tx| chose(app, &id, &url, &item, &choice, tx)
+        move |app: &mut Snowkite, tx: &mut Tx| chose(app, &id, &url, &item, &choice, tx)
     };
     let buttons = options.unwrap_or_default().iter().enumerate().map(|(at, option)| {
         let key = format!("pr-option-{item}-{at}");
@@ -217,7 +217,7 @@ pub(super) fn choose(app: &Atrium, on: &On, point: &PrPoint, wide: bool) -> El {
         let draft = choice_key(url, item);
         let sends = {
             let (id, url, item, draft) = (id.clone(), url.clone(), item.clone(), draft.clone());
-            move |app: &mut Atrium, tx: &mut Tx| {
+            move |app: &mut Snowkite, tx: &mut Tx| {
                 let choice = written(app, &draft, "");
                 chose(app, &id, &url, &item, &choice, tx);
             }
@@ -227,7 +227,7 @@ pub(super) fn choose(app: &Atrium, on: &On, point: &PrPoint, wide: bool) -> El {
         inline(input.build(theme), vec![send.build(theme)])
     } else {
         let (panel, field) = (crate::screens::git::panel::panel(id), format!("pr-choice-{item}"));
-        let press = move |app: &mut Atrium, tx: &mut Tx| {
+        let press = move |app: &mut Snowkite, tx: &mut Tx| {
             set(app, &other, true);
             tx.focus_when_shown_in(panel.clone(), field.clone(), false);
         };
@@ -243,14 +243,14 @@ pub(super) fn inline(field: El, after: Vec<El>) -> El {
 }
 
 /// The answer to what someone wrote. `ready`: the one the session proposes.
-fn reply(app: &Atrium, id: &str, detail: &PrDetail, thread: &PrThread, ready: &str) -> El {
+fn reply(app: &Snowkite, id: &str, detail: &PrDetail, thread: &PrThread, ready: &str) -> El {
     let theme = &app.look.theme;
     let words = &t().git.pr;
     let draft = reply_key(&detail.url, &thread.id);
     let busy = is_busy(app, id, &detail.url, &format!("reply {}", thread.id));
     let sends = |resolve: bool| {
         let (id, url, thread, draft, ready) = (id.to_owned(), detail.url.clone(), thread.id.clone(), draft.clone(), ready.to_owned());
-        move |app: &mut Atrium, tx: &mut Tx| {
+        move |app: &mut Snowkite, tx: &mut Tx| {
             let text = written(app, &draft, &ready);
             // settled without a word it may be, sent it says something
             if !resolve && js::trim(&text).is_empty() {
@@ -272,7 +272,7 @@ fn reply(app: &Atrium, id: &str, detail: &PrDetail, thread: &PrThread, ready: &s
 }
 
 /// A check whose page a press opens.
-pub(super) fn check_link(app: &Atrium, name: &str, url: &str) -> El {
+pub(super) fn check_link(app: &Snowkite, name: &str, url: &str) -> El {
     let c = &app.look.theme.colors;
     let words = text(name.to_owned()).font(sizes::BODY).color(c.text_secondary).group_color(c.text).truncate().shrink().min_w(0.0).a11y_hidden();
     let look = row().key(format!("pr-check-{name}")).grow(1.0).min_w(0.0).hover_group().cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).child(words);

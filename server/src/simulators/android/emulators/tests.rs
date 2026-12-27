@@ -306,7 +306,7 @@ async fn starts_with_no_window_and_goes_off_with_the_session_only_if_it_was_star
 }
 
 #[tokio::test(start_paused = true)]
-async fn goes_down_with_atrium_while_it_still_starts_and_is_remembered_in_case_it_does_not() {
+async fn goes_down_with_snowkite_while_it_still_starts_and_is_remembered_in_case_it_does_not() {
     local(async {
         let made = setup(Setup { listed: false, ..Setup::default() }).await;
         let emulators = made.emulators.clone();

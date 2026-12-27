@@ -7,12 +7,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgtk-3-dev li
 COPY --from=node /usr/local /usr/local/node
 ENV PATH=/usr/local/node/bin:$PATH
 RUN rustup component add clippy rustfmt \
-  && useradd --create-home atrium && mkdir /work && chown atrium /work \
+  && useradd --create-home snowkite && mkdir /work && chown snowkite /work \
   && chmod -R a+w /usr/local/cargo
 
 # bare: a screen and nothing of what builds, so that the package has to bring what it needs
 FROM debian:bookworm-slim AS bare
 RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth openbox xdotool x11-utils imagemagick mesa-vulkan-drivers git procps \
-  && useradd --create-home atrium
+  && useradd --create-home snowkite
 # for the scripts of the checks and the stand-in agent, out of the PATH: the app is given no Node
 COPY --from=node /usr/local/bin/node /opt/tools/node

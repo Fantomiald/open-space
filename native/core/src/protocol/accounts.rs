@@ -96,7 +96,7 @@ pub enum AppUpdate {
     Other,
 }
 
-/// An agent's program: its version when it says it, and whether Atrium knows the command that updates it.
+/// An agent's program: its version when it says it, and whether Snowkite knows the command that updates it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentProgram {

@@ -1,14 +1,14 @@
 //! The pipeline being edited: its draft, the steps back, and how it saves itself (`TeamDetail` of
 //! `src/command/TeamsDialog.tsx`, `src/command/TeamFlow.tsx`).
 
-use atrium_core::protocol::{PermissionMode, TeamInput, TeamMember, TeamSpot};
-use atrium_core::rules::folders::default_folder;
-use atrium_core::rules::teams::{MAX_MEMBERS, TeamError};
-use atrium_core::state::teams::edit;
-use atrium_core::state::teams::{NotSaved, Teams};
-use atrium_core::state::{Effects, State};
-use atrium_core::words::t;
 use rune::Tx;
+use snowkite_core::protocol::{PermissionMode, TeamInput, TeamMember, TeamSpot};
+use snowkite_core::rules::folders::default_folder;
+use snowkite_core::rules::teams::{MAX_MEMBERS, TeamError};
+use snowkite_core::state::teams::edit;
+use snowkite_core::state::teams::{NotSaved, Teams};
+use snowkite_core::state::{Effects, State};
+use snowkite_core::words::t;
 
 use crate::kit::autosave::{Autosave, Saving, Status};
 use crate::kit::undo::Undo;

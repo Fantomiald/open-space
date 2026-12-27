@@ -2,19 +2,19 @@
 
 use std::borrow::Cow;
 
-use atrium_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
-use atrium_core::state::layout::below::{Below, HiddenRow, below_of};
-use atrium_core::state::list::list_groups::{ListSort, Need};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, FocusGroupAxis, GrowthSpec, ScrollPos, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use serde_json::{Value, json};
+use snowkite_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
+use snowkite_core::state::layout::below::{Below, HiddenRow, below_of};
+use snowkite_core::state::list::list_groups::{ListSort, Need};
+use snowkite_core::words::t;
 
 use super::card;
 use super::lines::Kind;
 use super::rows::{fit, guess, line, need_color, resting};
 use super::{REST, WIDTH, keep, list_menu, new_session, options_menu, part_key, rest_shown, sort, toggle_rest, width};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::icons;
 use crate::kit::frames::{ResizeHandle, empty};
 use crate::kit::shown::skeleton_rows;
@@ -28,7 +28,7 @@ const WIDE: f32 = 960.0;
 const REST_HEAD: f32 = 45.0;
 const REST_LINE: f32 = 33.0;
 
-pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.list;
@@ -49,12 +49,12 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         .virtual_rows(
             list.lines.len(),
             56.0,
-            |app: &Atrium, at| Cow::Borrowed(app.sessions.lines.get(at).map_or("", |line| line.key.as_str())),
-            move |app: &Atrium, at| line(app, at, &fitted),
+            |app: &Snowkite, at| Cow::Borrowed(app.sessions.lines.get(at).map_or("", |line| line.key.as_str())),
+            move |app: &Snowkite, at| line(app, at, &fitted),
         )
-        .virtual_row_estimates(|app: &Atrium, at| app.sessions.lines.get(at).map(guess))
+        .virtual_row_estimates(|app: &Snowkite, at| app.sessions.lines.get(at).map(guess))
         .visible_rows_inset(0.0, SHOWN)
-        .on_visible_rows_detail(|app: &mut Atrium, rows| {
+        .on_visible_rows_detail(|app: &mut Snowkite, rows| {
             let changed = app.sessions.seen != rows.overlapping;
             app.sessions.seen = rows.overlapping;
             changed
@@ -67,7 +67,7 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
             .min_h(0.0)
             .pb(12.0)
             .scroll(ScrollSpec { stick_bottom: false })
-            .on_scroll_offset_state(|app: &mut Atrium, at: ScrollPos, tx: &mut Tx| {
+            .on_scroll_offset_state(|app: &mut Snowkite, at: ScrollPos, tx: &mut Tx| {
                 if std::mem::replace(&mut app.sessions.scrolled, at.offset[1]) != at.offset[1] {
                     card::scrolled(app, tx);
                 }
@@ -79,7 +79,7 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     }
 
     let mut lists = col().key("list").w_full().grow(1.0).min_h(0.0).role("listbox").label(words.title).focusable(true).no_focus_ring();
-    lists = lists.on_key(super::key).on_focus_change(|app: &mut Atrium, focused, tx: &mut Tx| {
+    lists = lists.on_key(super::key).on_focus_change(|app: &mut Snowkite, focused, tx: &mut Tx| {
         app.sessions.focused = focused;
         if !focused {
             card::blurred(app, tx);
@@ -101,13 +101,13 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     if wide {
         let now = width(app).or_else(|| cx.layout_size("list-nav").map(|size| size[0])).unwrap_or(268.0);
         let handle = ResizeHandle::new("list-resize", words.resize, now, WIDTH)
-            .on_move(|app: &mut Atrium, width, _| app.sessions.width = Some(width.round()))
-            .on_end(|app: &mut Atrium, tx: &mut Tx| {
+            .on_move(|app: &mut Snowkite, width, _| app.sessions.width = Some(width.round()))
+            .on_end(|app: &mut Snowkite, tx: &mut Tx| {
                 if let Some(width) = app.sessions.width.take() {
                     keep(app, "listWidth", json!(width), tx);
                 }
             })
-            .on_reset(|app: &mut Atrium, tx: &mut Tx| {
+            .on_reset(|app: &mut Snowkite, tx: &mut Tx| {
                 app.sessions.width = None;
                 keep(app, "listWidth", Value::Null, tx);
             });
@@ -116,7 +116,7 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     whole
 }
 
-fn head(app: &Atrium) -> El {
+fn head(app: &Snowkite) -> El {
     let c = &app.look.theme.colors;
     let words = &t().session.list;
     let sorted = sort(app) != ListSort::State;
@@ -127,7 +127,7 @@ fn head(app: &Atrium) -> El {
     row().w_full().h(45.0).pl(16.0).pr(8.0).gap(2.0).items_center().child(title).child(el().grow(1.0)).child(menu_under("list-options", button, options_menu))
 }
 
-fn new_button(app: &Atrium, wide: bool) -> El {
+fn new_button(app: &Snowkite, wide: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
@@ -146,13 +146,13 @@ fn new_button(app: &Atrium, wide: bool) -> El {
         row().h(20.0).min_w(20.0).px(5.0).center().radius(sizes::RADIUS_SM).fill(c.tint_1).child(keys)
     };
     let button = button.child(plus).child(label).child(el().grow(1.0)).children(keys.filter(|keys| !keys.is_empty()).map(key));
-    let button = headless::Button::new(button).label(t().focus.new_session).on_press(|app: &mut Atrium, tx: &mut Tx| new_session(app, None, tx)).build();
+    let button = headless::Button::new(button).label(t().focus.new_session).on_press(|app: &mut Snowkite, tx: &mut Tx| new_session(app, None, tx)).build();
     let (top, bottom) = if wide { (0.0, 10.0) } else { (8.0, 18.0) };
     col().w_full().px(8.0).pt(top).pb(bottom).child(button)
 }
 
 /// What the end of the list hides.
-fn below(app: &Atrium) -> Option<Below<Need>> {
+fn below(app: &Snowkite) -> Option<Below<Need>> {
     let list = &app.sessions;
     if list.seen.is_empty() {
         return None;
@@ -169,7 +169,7 @@ fn hidden(kind: &Kind) -> Option<HiddenRow<Need>> {
     }
 }
 
-fn below_pill(app: &Atrium, below: Below<Need>) -> El {
+fn below_pill(app: &Snowkite, below: Below<Need>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.list;
@@ -185,7 +185,7 @@ fn below_pill(app: &Atrium, below: Below<Need>) -> El {
     let pill = pill.box_shadow(Shadow { x: 0.0, y: 6.0, blur: 18.0, spread: 0.0, color: c.shade_3, inset: false }).cursor(Cursor::Pointer);
     let lit = if below.need.is_some() { ink } else { c.text };
     let pill = pill.role("button").label(said.clone()).focusable(false).child(text(said).font(sizes::LABEL).color(ink).group_color(lit).nowrap());
-    let pill = pill.child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(ink)).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let pill = pill.child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(ink)).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         let list = &app.sessions;
         let mut lines = list.lines[list.seen.end.min(list.lines.len())..].iter().filter_map(|line| Some((line, hidden(&line.kind)?)));
         let wanted = lines.clone().find(|(_, hidden)| hidden.need == below.need).or_else(|| lines.next());
@@ -196,7 +196,7 @@ fn below_pill(app: &Atrium, below: Below<Need>) -> El {
     row().pin(Some(0.0), None, Some(0.0), Some(10.0)).justify_center().child(pill)
 }
 
-fn rest(app: &Atrium, fitted: std::collections::HashMap<String, super::rows::Fitted>, cx: &Cx<Atrium>) -> El {
+fn rest(app: &Snowkite, fitted: std::collections::HashMap<String, super::rows::Fitted>, cx: &Cx<Snowkite>) -> El {
     let c = &app.look.theme.colors;
     let list = &app.sessions;
     let words = &t().focus;
@@ -210,7 +210,7 @@ fn rest(app: &Atrium, fitted: std::collections::HashMap<String, super::rows::Fit
         .child(text((words.resting)(count as f64)).font(sizes::LABEL).color(c.text_muted).group_color(c.text))
         .child(el().grow(1.0))
         .child(icons::sized(chevron, sizes::ICON_XS).color(c.text_muted).group_color(c.text))
-        .on_press(|app: &mut Atrium, tx: &mut Tx| {
+        .on_press(|app: &mut Snowkite, tx: &mut Tx| {
             super::point_at(app, REST);
             toggle_rest(app, tx);
         });
@@ -226,10 +226,10 @@ fn rest(app: &Atrium, fitted: std::collections::HashMap<String, super::rows::Fit
             .virtual_rows(
                 count,
                 REST_LINE,
-                |app: &Atrium, at| Cow::Borrowed(app.sessions.resting.get(at).map_or("", String::as_str)),
-                move |app: &Atrium, at| resting(app, at, &fitted),
+                |app: &Snowkite, at| Cow::Borrowed(app.sessions.resting.get(at).map_or("", String::as_str)),
+                move |app: &Snowkite, at| resting(app, at, &fitted),
             )
-            .on_visible_rows(|app: &mut Atrium, rows| {
+            .on_visible_rows(|app: &mut Snowkite, rows| {
                 let changed = app.sessions.seen_resting != rows;
                 app.sessions.seen_resting = rows;
                 changed

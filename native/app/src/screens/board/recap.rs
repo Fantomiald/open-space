@@ -2,29 +2,29 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use atrium_core::help::format::{Locale, capitalized, duration};
-use atrium_core::protocol::{Absence, ClientMessage, PermissionDecision, PermissionPrompt, Question, TimeFormat, Trigger, TriggerKind};
-use atrium_core::rules::js;
-use atrium_core::state::desk::View;
-use atrium_core::state::list::labels::{Words, locale, permission_title};
-use atrium_core::state::list::queue::AttentionKind;
-use atrium_core::state::list::recap::{self, AskKind, Failure, RecapAsk, RecapFailure, RecapFinished, RecapInput, RunVerdict, last_day, recap_empty, recap_of, worth_opening};
-use atrium_core::state::list::status::{RunReason, Status};
-use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
-use atrium_core::state::teams::board::{RunTone, needs_check, tone_of};
-use atrium_core::state::teams::runs::{self, run_progress};
-use atrium_core::state::teams::triggers::{RunStatus, run_status};
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{Align, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::{Locale, capitalized, duration};
+use snowkite_core::protocol::{Absence, ClientMessage, PermissionDecision, PermissionPrompt, Question, TimeFormat, Trigger, TriggerKind};
+use snowkite_core::rules::js;
+use snowkite_core::state::desk::View;
+use snowkite_core::state::list::labels::{Words, locale, permission_title};
+use snowkite_core::state::list::queue::AttentionKind;
+use snowkite_core::state::list::recap::{self, AskKind, Failure, RecapAsk, RecapFailure, RecapFinished, RecapInput, RunVerdict, last_day, recap_empty, recap_of, worth_opening};
+use snowkite_core::state::list::status::{RunReason, Status};
+use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
+use snowkite_core::state::teams::board::{RunTone, needs_check, tone_of};
+use snowkite_core::state::teams::runs::{self, run_progress};
+use snowkite_core::state::teams::triggers::{RunStatus, run_status};
+use snowkite_core::words::t;
 
 use super::dialog;
 use crate::kit::{Button, Field, Tone, digits, frames, icon_button, ring};
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::shared::marks::{can, pull_request_mark, status_pin};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The failed runs put away, under the page's key: the alerts of the automations are there too.
 const DISMISSED: &str = "automata-dismissed";
@@ -56,7 +56,7 @@ pub struct Recap {
 }
 
 /// The page opened or closed.
-pub fn turned(app: &mut Atrium) {
+pub fn turned(app: &mut Snowkite) {
     let open = app.state.desk.ui().recap_open;
     if open != app.board.recap.open {
         let touched = app.board.recap.touched;
@@ -83,11 +83,11 @@ fn reason(run: runs::RunReason) -> RunReason {
     }
 }
 
-fn dismissed(app: &Atrium) -> Vec<String> {
+fn dismissed(app: &Snowkite) -> Vec<String> {
     app.state.desk.kept(DISMISSED).and_then(|kept| serde_json::from_value(kept.clone()).ok()).unwrap_or_default()
 }
 
-fn found<'a>(app: &'a Atrium, dismissed: &'a [String], absence: Absence) -> recap::Recap<'a> {
+fn found<'a>(app: &'a Snowkite, dismissed: &'a [String], absence: Absence) -> recap::Recap<'a> {
     let sessions = app.state.sessions();
     let seen = app.state.store.seen();
     let automations = app.state.teams.automations();
@@ -110,7 +110,7 @@ fn found<'a>(app: &'a Atrium, dismissed: &'a [String], absence: Absence) -> reca
 
 /// The server said how long the user was away: the recap opens by itself when they are back, something is worth it and
 /// they do nothing else.
-pub fn back(app: &mut Atrium, tx: &mut Tx) {
+pub fn back(app: &mut Snowkite, tx: &mut Tx) {
     let Some(absence) = app.state.desk.ui().absence.clone() else { return };
     let here = app.board.recap.touched.is_none_or(|at| tx.clock() - at <= JUST_NOW);
     if !here || !tx.window_visible() {
@@ -126,7 +126,7 @@ pub fn back(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Whether the user is in the middle of typing something. An empty message box is not: it has the keyboard by itself.
-fn writing(app: &Atrium, tx: &Tx) -> bool {
+fn writing(app: &Snowkite, tx: &Tx) -> bool {
     if !tx.text_focused() {
         return false;
     }
@@ -136,7 +136,7 @@ fn writing(app: &Atrium, tx: &Tx) -> bool {
 }
 
 /// The user marks a session as read. One marked as unread is so for the server too, which says when it no longer is.
-fn seen(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn seen(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     if let Some(session) = app.state.sessions().iter().find(|session| session.id == id && session.unread) {
         let seen = ClientMessage::Seen { session_id: id.to_owned(), seq: session.last_seq };
         app.act(tx, |desk| desk.send(&seen));
@@ -146,7 +146,7 @@ fn seen(app: &mut Atrium, id: &str, tx: &mut Tx) {
     app.apply(effects, tx);
 }
 
-pub fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let clock = tx.clock();
     if tx.input_waiting() || app.board.recap.touched.is_none() {
         app.board.recap.touched = Some(clock);
@@ -170,7 +170,7 @@ pub fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// Escape leaves the page, but for what is open over it.
-pub fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let closes = app.board.recap.open && event.key == Key::Escape && !dialog(app);
     if closes {
         close(app, tx);
@@ -178,11 +178,11 @@ pub fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     closes
 }
 
-fn close(app: &mut Atrium, tx: &mut Tx) {
+fn close(app: &mut Snowkite, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_recap(false));
 }
 
-fn open_session(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn open_session(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.set_view(View::Focus));
     app.show(id, tx);
     // shown beside others, one of them would take the keyboard
@@ -190,7 +190,7 @@ fn open_session(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Gives an answer, unless the request holds its buttons: they are held again until it goes, or the server had its time.
-fn answer(app: &mut Atrium, key: &str, tx: &mut Tx, send: impl FnOnce(&mut Atrium, &mut Tx) -> bool) -> bool {
+fn answer(app: &mut Snowkite, key: &str, tx: &mut Tx, send: impl FnOnce(&mut Snowkite, &mut Tx) -> bool) -> bool {
     let sent = !is_held(app, key) && send(app, tx);
     if sent {
         let until = tx.clock() + RETRY;
@@ -200,17 +200,17 @@ fn answer(app: &mut Atrium, key: &str, tx: &mut Tx, send: impl FnOnce(&mut Atriu
     sent
 }
 
-fn is_held(app: &Atrium, key: &str) -> bool {
+fn is_held(app: &Snowkite, key: &str) -> bool {
     app.board.recap.held.get(key).is_none_or(Option::is_some)
 }
 
-fn send_text(app: &mut Atrium, session: &str, text: &str, tx: &mut Tx) -> bool {
+fn send_text(app: &mut Snowkite, session: &str, text: &str, tx: &mut Tx) -> bool {
     let message = ClientMessage::Send { session_id: session.to_owned(), text: text.to_owned(), images: None, files: None };
     app.act(tx, |desk| desk.send(&message))
 }
 
 /// "14:05" or "02:05 PM", with the day before it when it is not today.
-fn clock_of(app: &Atrium, at: f64, now: i64) -> String {
+fn clock_of(app: &Snowkite, at: f64, now: i64) -> String {
     let (date, today) = (LocalTime::at(at as i64), LocalTime::at(now));
     let day = |time: LocalTime, at: i64| (at + i64::from(time.offset) * 1000).div_euclid(86_400_000);
     let french = locale() == Locale::Fr;
@@ -247,7 +247,7 @@ fn outcome(status: RunStatus) -> String {
     })
 }
 
-fn trigger_icon(app: &Atrium, trigger: &Trigger) -> El {
+fn trigger_icon(app: &Snowkite, trigger: &Trigger) -> El {
     let own = |id: &Option<String>| id.as_ref() == Some(&trigger.id);
     if let Some(one) = app.state.mods().iter().find(|one| own(&one.trigger) || own(&one.refresh_trigger)) {
         icons::mod_icon(one.icon.as_str())
@@ -274,13 +274,13 @@ enum Room {
 }
 
 struct Page<'a> {
-    app: &'a Atrium,
+    app: &'a Snowkite,
     theme: &'a Theme,
     now: i64,
     width: f32,
 }
 
-pub fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().recap;
@@ -304,7 +304,7 @@ pub fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     } else {
         whole.h_full().min_h(0.0)
     };
-    whole.on_mount(|app: &mut Atrium, tx: &mut Tx| app.board.recap.day = Some(last_day(tx.unix_ms() as f64)))
+    whole.on_mount(|app: &mut Snowkite, tx: &mut Tx| app.board.recap.day = Some(last_day(tx.unix_ms() as f64)))
 }
 
 impl Page<'_> {
@@ -313,7 +313,7 @@ impl Page<'_> {
         col().w_full().min_w(0.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border)
     }
 
-    fn nothing(&self, quiet: usize, cx: &mut Cx<Atrium>) -> El {
+    fn nothing(&self, quiet: usize, cx: &mut Cx<Snowkite>) -> El {
         let words = &t().recap;
         let said = if quiet > 0 { format!("{} {}.", words.empty_text, (words.quiet)(quiet as f64)) } else { words.empty_text.to_owned() };
         self.surface().grow(1.0).center().padding(24.0).child(empty_in_halo(self.app, "recap-none", icons::check(), words.empty, Some(&said), false, cx))
@@ -349,7 +349,7 @@ impl Page<'_> {
             let rows = recap.finished.iter().map(|each| self.finished(each)).collect();
             let ids: Vec<String> = recap.finished.iter().map(|each| each.session.id.clone()).collect();
             let read = Button::new("recap-read", words.mark_all_read).tone(Tone::Quiet).icon(icons::check());
-            let read = read.on_press(move |app: &mut Atrium, tx: &mut Tx| ids.iter().for_each(|id| seen(app, id, tx)));
+            let read = read.on_press(move |app: &mut Snowkite, tx: &mut Tx| ids.iter().for_each(|id| seen(app, id, tx)));
             self.card("finished", &(words.finished)(recap.finished.len() as f64), Some(read.build(self.theme)), rows, quiet, if narrow { Room::Page } else { Room::Rest })
         });
         let column = |key: &str| col().key(key.to_owned()).min_w(0.0).min_h(0.0).gap(sizes::GAP);
@@ -400,22 +400,22 @@ impl Page<'_> {
     }
 
     /// The name of a session, that opens it.
-    fn link(&self, key: &str, name: &str, font: TextStyle, color: rune::Color, open: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+    fn link(&self, key: &str, name: &str, font: TextStyle, color: rune::Color, open: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
         let name_shown = text(name.to_owned()).key("words").font(font).color(color).group_color(self.theme.colors.text).truncate().min_w(0.0).a11y_hidden();
         let body = row().key(key.to_owned()).min_w(0.0).shrink().radius(sizes::RADIUS_XS).hover_group().cursor(Cursor::Pointer);
         let body = body.help_when_descendant_truncated("words", name.to_owned(), None).child(name_shown);
         headless::Button::new(ring(body, self.theme)).label(name.to_owned()).on_press(open).build()
     }
 
-    fn opener(id: &str) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+    fn opener(id: &str) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
         let id = id.to_owned();
-        move |app: &mut Atrium, tx: &mut Tx| open_session(app, &id, tx)
+        move |app: &mut Snowkite, tx: &mut Tx| open_session(app, &id, tx)
     }
 
     /// Its buttons answer once it was in sight for a moment.
     fn guarded(&self, key: &str, line: El) -> El {
         let appeared = key.to_owned();
-        line.key(format!("recap-row-{key}")).role("listitem").on_mount(move |app: &mut Atrium, tx: &mut Tx| {
+        line.key(format!("recap-row-{key}")).role("listitem").on_mount(move |app: &mut Snowkite, tx: &mut Tx| {
             let until = tx.clock() + GUARD;
             app.board.recap.held.insert(appeared.clone(), Some(until));
             tx.wake_at(until);
@@ -459,7 +459,7 @@ impl Page<'_> {
             AskKind::Permission { prompt } => body.children(self.permission(id, &key, prompt)),
             AskKind::Pending { items } => {
                 let (done, session) = (key.clone(), id.clone());
-                let done = Button::new(format!("recap-done-{id}"), words.done).disabled(is_held(self.app, &key)).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+                let done = Button::new(format!("recap-done-{id}"), words.done).disabled(is_held(self.app, &key)).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                     answer(app, &done, tx, |app, tx| send_text(app, &session, t().recap.done_message, tx));
                 });
                 let session = id.clone();
@@ -494,7 +494,7 @@ impl Page<'_> {
         let words = &t().recap;
         let held = is_held(self.app, key);
         let (session, request, asked) = (id.to_owned(), prompt.request_id.clone(), question.question.clone());
-        let give = move |app: &mut Atrium, said: &str, tx: &mut Tx| {
+        let give = move |app: &mut Snowkite, said: &str, tx: &mut Tx| {
             let answers = BTreeMap::from([(asked.clone(), said.to_owned())]);
             let now = tx.unix_ms() as f64;
             app.act(tx, |desk| desk.answer_questions(&session, &request, answers, now))
@@ -530,7 +530,7 @@ impl Page<'_> {
         [Some(self.question(&question.question)), hint, Some(lines), Some(other)].into_iter().flatten().collect()
     }
 
-    fn option(&self, key: &str, label: &str, about: &str, held: bool, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+    fn option(&self, key: &str, label: &str, about: &str, held: bool, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
         let c = &self.theme.colors;
         let (name, recommended) = without_advice(label);
         let mut said = name.to_owned();
@@ -556,7 +556,7 @@ impl Page<'_> {
         let held = is_held(self.app, key);
         let decide = |name: &str, words: &str, decision: PermissionDecision| {
             let (key, session, request) = (key.to_owned(), id.to_owned(), prompt.request_id.clone());
-            Button::new(format!("recap-{name}-{id}"), words).disabled(held).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            Button::new(format!("recap-{name}-{id}"), words).disabled(held).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 let decision = decision.clone();
                 let now = tx.unix_ms() as f64;
                 answer(app, &key, tx, |app, tx| app.act(tx, |desk| desk.answer_permission(&session, &request, decision, now)));
@@ -575,12 +575,12 @@ impl Page<'_> {
     }
 
     /// A line to answer in one's own words. `instead`: the button there is while nothing is typed.
-    fn reply(&self, id: &str, key: &str, label: &str, name: &str, instead: Option<Button>, send: impl Fn(&mut Atrium, &str, &mut Tx) -> bool + 'static) -> El {
+    fn reply(&self, id: &str, key: &str, label: &str, name: &str, instead: Option<Button>, send: impl Fn(&mut Snowkite, &str, &mut Tx) -> bool + 'static) -> El {
         let nothing = TextEdit::default();
         let edit = self.app.board.recap.replies.get(key).unwrap_or(&nothing);
         let typed = !js::trim(&edit.text).is_empty();
         let [edited, sent] = [(); 2].map(|()| key.to_owned());
-        let submit = std::rc::Rc::new(move |app: &mut Atrium, tx: &mut Tx| {
+        let submit = std::rc::Rc::new(move |app: &mut Snowkite, tx: &mut Tx| {
             let text = app.board.recap.replies.get(&sent).map(|edit| js::trim(&edit.text).to_owned()).unwrap_or_default();
             // what cannot leave stays in its field
             if !text.is_empty() && answer(app, &sent, tx, |app, tx| send(app, &text, tx)) {
@@ -589,8 +589,8 @@ impl Page<'_> {
         });
         let (enter, press) = (submit.clone(), submit);
         let field =
-            Field::new(format!("recap-reply-{id}"), name, edit).placeholder(label).on_edit(move |app: &mut Atrium| app.board.recap.replies.entry(edited.clone()).or_default());
-        let field = field.on_submit(move |app: &mut Atrium, tx: &mut Tx| enter(app, tx)).on_key(|app: &mut Atrium, event, tx| {
+            Field::new(format!("recap-reply-{id}"), name, edit).placeholder(label).on_edit(move |app: &mut Snowkite| app.board.recap.replies.entry(edited.clone()).or_default());
+        let field = field.on_submit(move |app: &mut Snowkite, tx: &mut Tx| enter(app, tx)).on_key(|app: &mut Snowkite, event, tx| {
             // during a composition, Escape is its own
             let leaves = event.key == Key::Escape && app.board.recap.replies.values().all(|edit| edit.preedit().is_none());
             if leaves {
@@ -602,7 +602,7 @@ impl Page<'_> {
         let under = instead.is_none();
         let button = if typed {
             let send = Button::new(format!("recap-send-{id}"), t().recap.send).tone(Tone::Primary).icon(icons::send_up()).disabled(is_held(self.app, key));
-            Some(send.on_press(move |app: &mut Atrium, tx: &mut Tx| press(app, tx)))
+            Some(send.on_press(move |app: &mut Snowkite, tx: &mut Tx| press(app, tx)))
         } else {
             instead
         };
@@ -637,13 +637,13 @@ impl Page<'_> {
         let (own, held_key) = (id.clone(), key.clone());
         let again = match &failure.what {
             Failure::Run { .. } => can(&self.app.state.store, "runTrigger", None).then(|| {
-                Button::new(again, words.retry).icon(icons::refresh()).disabled(held).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+                Button::new(again, words.retry).icon(icons::refresh()).disabled(held).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                     let run = ClientMessage::RunTrigger { id: own.clone(), test: None, body: None };
                     answer(app, &held_key, tx, |app, tx| app.act(tx, |desk| desk.send(&run)));
                 })
             }),
             Failure::Session(session) if session.team.is_some() => Some(Button::new(again, words.open).on_press(Self::opener(id))),
-            Failure::Session(_) => Some(Button::new(again, words.resume).icon(icons::refresh()).disabled(held).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            Failure::Session(_) => Some(Button::new(again, words.resume).icon(icons::refresh()).disabled(held).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 answer(app, &held_key, tx, |app, tx| send_text(app, &own, t().recap.resume_message, tx));
             })),
         };
@@ -652,7 +652,7 @@ impl Page<'_> {
             Failure::Session(session) => (session.id.clone(), None),
             Failure::Run { run, .. } => (String::new(), Some(recap::run_key(run))),
         };
-        let dismiss = icon_button(format!("recap-dismiss-{id}"), put_away, icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| match &run {
+        let dismiss = icon_button(format!("recap-dismiss-{id}"), put_away, icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| match &run {
             Some(run) => {
                 let mut all = dismissed(app);
                 all.push(run.clone());

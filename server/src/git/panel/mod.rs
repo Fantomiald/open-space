@@ -75,7 +75,7 @@ pub trait PanelDeps {
     fn shell_runs<'a>(&'a self, session_id: &'a str) -> LocalBoxFuture<'a, Vec<ShellRun>>;
     /// inside the folders the user chose
     fn allows(&self, folder: &str) -> bool;
-    /// starts a turn on a prompt of Atrium's own, shown in the thread as `shown`; why the session cannot take one now
+    /// starts a turn on a prompt of Snowkite's own, shown in the thread as `shown`; why the session cannot take one now
     fn instruct(&self, session_id: &str, prompt: &str, shown: &str) -> Result<(), String>;
     /// whether GitHub is reached for a remote on this host (turned on in the settings)
     fn reaches(&self, host: &str) -> bool;

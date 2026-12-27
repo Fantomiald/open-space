@@ -6,23 +6,23 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-use atrium_core::protocol::{ClientMessage, Session, TeamRun, TimeFormat};
-use atrium_core::rules::js;
-use atrium_core::state::desk::PanelView;
-use atrium_core::state::list::labels::locale;
-use atrium_core::state::list::machines::{reach_of, window_asks};
-use atrium_core::state::store::drafts::run_draft;
-use atrium_core::state::teams::Change as Teams;
-use atrium_core::state::teams::runs::room_pages;
-use atrium_core::state::thread::feed::{PublishedPage, published_pages};
-use atrium_core::state::thread::quotes::with_quotes;
-use atrium_core::state::thread::results::{ResultVersion, result_versions};
-use atrium_core::state::{Change, desk, store, thread as threads};
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{Cursor, Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::headless;
 use serde_json::{Value, json};
+use snowkite_core::protocol::{ClientMessage, Session, TeamRun, TimeFormat};
+use snowkite_core::rules::js;
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::state::list::labels::locale;
+use snowkite_core::state::list::machines::{reach_of, window_asks};
+use snowkite_core::state::store::drafts::run_draft;
+use snowkite_core::state::teams::Change as Teams;
+use snowkite_core::state::teams::runs::room_pages;
+use snowkite_core::state::thread::feed::{PublishedPage, published_pages};
+use snowkite_core::state::thread::quotes::with_quotes;
+use snowkite_core::state::thread::results::{ResultVersion, result_versions};
+use snowkite_core::state::{Change, desk, store, thread as threads};
+use snowkite_core::words::t;
 
 use crate::kit::frames::ResizeHandle;
 use crate::kit::{Button, Tone};
@@ -33,7 +33,7 @@ use crate::screens::simulator::view as simulator;
 use crate::screens::window::{out, session as session_window};
 use crate::screens::{browser, files as folder, git, pages as claude_pages};
 use crate::theme::sizes;
-use crate::{Atrium, Panel, Place, icons};
+use crate::{Panel, Place, Snowkite, icons};
 
 mod head;
 mod keys;
@@ -148,15 +148,15 @@ impl Room {
     }
 }
 
-fn allowed(app: &Atrium, kind: &str) -> bool {
+fn allowed(app: &Snowkite, kind: &str) -> bool {
     can(&app.state.store, kind, None)
 }
 
-fn find_run<'a>(app: &'a Atrium, id: &str) -> Option<&'a TeamRun> {
+fn find_run<'a>(app: &'a Snowkite, id: &str) -> Option<&'a TeamRun> {
     app.state.teams.pipelines().runs.iter().find(|run| run.id == id)
 }
 
-fn find_session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn find_session<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
@@ -170,10 +170,10 @@ fn name_of(run: &TeamRun) -> String {
 }
 
 /// "14:05" or "02:05 PM", on the user's clock and as they want it written.
-fn clock(app: &Atrium, at: f64) -> String {
+fn clock(app: &Snowkite, at: f64) -> String {
     let time = LocalTime::at(at as i64);
     let format = app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref());
-    let english = locale() == atrium_core::help::format::Locale::En;
+    let english = locale() == snowkite_core::help::format::Locale::En;
     if format == Some(&TimeFormat::H12) || format != Some(&TimeFormat::H24) && english {
         return format!("{:02}:{:02} {}", (time.hour + 11) % 12 + 1, time.minute, if time.hour < 12 { "AM" } else { "PM" });
     }
@@ -181,9 +181,9 @@ fn clock(app: &Atrium, at: f64) -> String {
 }
 
 /// Opens what a step has: the thread of its session in the place of the room, or what its script wrote.
-fn open_person(run: &str, person: &str) -> impl Fn(&mut Atrium, &mut Tx) + Clone + 'static {
+fn open_person(run: &str, person: &str) -> impl Fn(&mut Snowkite, &mut Tx) + Clone + 'static {
     let (run, person) = (run.to_owned(), person.to_owned());
-    move |app: &mut Atrium, tx: &mut Tx| {
+    move |app: &mut Snowkite, tx: &mut Tx| {
         let Some(found) = app.room.views.get(&run).and_then(|view| view.people.iter().find(|one| one.id == person)) else { return };
         if found.script.is_some() {
             script::open(app, &run, &person, tx);
@@ -197,23 +197,23 @@ fn open_person(run: &str, person: &str) -> impl Fn(&mut Atrium, &mut Tx) + Clone
 }
 
 /// Whether the room is what shows of this run.
-fn together(app: &Atrium, run: &str) -> bool {
+fn together(app: &Snowkite, run: &str) -> bool {
     app.state.desk.ui().team_view(run) == desk::TeamView::Salon
 }
 
 /// The pages published in the room that this session leads, while that is what shows of it.
-pub fn pages(app: &Atrium, session: &str) -> Vec<PublishedPage> {
+pub fn pages(app: &Snowkite, session: &str) -> Vec<PublishedPage> {
     let run = app.state.teams.pipelines().runs.iter().find(|run| run.lead_session_id.as_deref() == Some(session) && together(app, &run.id));
     run.and_then(|run| run.feed.as_deref()).map(room_pages).unwrap_or_default()
 }
 
 /// How many pages the room of this run and the session that leads it published.
-pub fn page_count(app: &Atrium, run: &str) -> usize {
+pub fn page_count(app: &Snowkite, run: &str) -> usize {
     app.room.views.get(run).map_or(0, |view| view.pages)
 }
 
 /// Whom "@" names in the box of this run's group: its agents at work, each with its job and its session.
-pub fn mentionable(app: &Atrium, run: &str) -> Vec<(String, String, String)> {
+pub fn mentionable(app: &Snowkite, run: &str) -> Vec<(String, String, String)> {
     let people = app.room.views.get(run).map(|view| &view.people[..]).unwrap_or_default();
     let at_work = people.iter().filter_map(|one| {
         let session = one.session.as_ref().filter(|own| find_session(app, own).is_some())?;
@@ -223,7 +223,7 @@ pub fn mentionable(app: &Atrium, run: &str) -> Vec<(String, String, String)> {
 }
 
 /// The session in whose window a room is drawn: the one taken out, else the one of the run in the main window.
-fn seat<'a>(app: &'a Atrium, run: &'a TeamRun, window: Option<&str>) -> Option<&'a str> {
+fn seat<'a>(app: &'a Snowkite, run: &'a TeamRun, window: Option<&str>) -> Option<&'a str> {
     let of_run = |id: &&str| find_session(app, id).is_some_and(|session| is_of(session, &run.id));
     let lead = run.lead_session_id.as_deref();
     if let Some(out) = out::shown_in(app, window).and_then(|out| find_session(app, out)).filter(|session| is_of(session, &run.id)) {
@@ -233,7 +233,7 @@ fn seat<'a>(app: &'a Atrium, run: &'a TeamRun, window: Option<&str>) -> Option<&
     shown().find(|id| Some(*id) == lead).or_else(|| shown().next()).or(lead)
 }
 
-fn shown<'a>(app: &'a Atrium, id: &str, window: Option<&str>) -> Option<Shown<'a>> {
+fn shown<'a>(app: &'a Snowkite, id: &str, window: Option<&str>) -> Option<Shown<'a>> {
     let run = find_run(app, id)?;
     let view = app.room.views.get(id)?;
     let from = seat(app, run, window)?;
@@ -254,20 +254,20 @@ fn shown<'a>(app: &'a Atrium, id: &str, window: Option<&str>) -> Option<Shown<'a
 }
 
 /// Closes the window a room is in.
-fn hide(app: &mut Atrium, from: &str, tx: &mut Tx) {
+fn hide(app: &mut Snowkite, from: &str, tx: &mut Tx) {
     if out::shown_in(app, tx.window_key()) == Some(from) { tx.close_window() } else { app.close(from, tx) }
 }
 
 /// Shows something over the window of `tx`, for a run.
-fn ask(app: &mut Atrium, run: &str, what: Asked, tx: &Tx) {
+fn ask(app: &mut Snowkite, run: &str, what: Asked, tx: &Tx) {
     app.room.open = None;
     app.room.asked = Some(Over { run: run.to_owned(), window: tx.window_key().map(str::to_owned), what });
 }
 
 /// Reads again the runs that have a window, and lets the others go.
-fn hold(app: &mut Atrium, tx: &mut Tx) {
+fn hold(app: &mut Snowkite, tx: &mut Tx) {
     let drawn: HashSet<String> = app.state.desk.held().iter().filter_map(|id| find_session(app, id)?.team.as_ref()).map(|team| team.run_id.clone()).collect();
-    let drawn = |app: &Atrium, id: &str| drawn.contains(id) && together(app, id);
+    let drawn = |app: &Snowkite, id: &str| drawn.contains(id) && together(app, id);
     let left: Vec<String> = app.room.views.iter().filter(|(id, view)| view.read.is_some() && !drawn(app, id)).map(|(id, _)| id.clone()).collect();
     for id in left {
         thread::leave(app, &id, tx);
@@ -314,13 +314,13 @@ fn hold(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn lead_of(app: &Atrium, id: &str) -> Option<String> {
+fn lead_of(app: &Snowkite, id: &str) -> Option<String> {
     let run = find_run(app, id)?;
     run.lead_session_id.clone().filter(|lead| find_session(app, lead).is_some()).or_else(|| seat(app, run, None).map(str::to_owned))
 }
 
 /// Asks what each run changed, as its room opens, after each turn of its lead and once its computer is back.
-fn count_changes(app: &mut Atrium, tx: &mut Tx) {
+fn count_changes(app: &mut Snowkite, tx: &mut Tx) {
     let mut asks = vec![];
     let ids: Vec<String> = app.room.views.keys().cloned().collect();
     for id in ids {
@@ -342,7 +342,7 @@ fn count_changes(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn count_pages(app: &mut Atrium, session: Option<&str>) {
+fn count_pages(app: &mut Snowkite, session: Option<&str>) {
     let ids: Vec<String> = app.room.views.keys().cloned().collect();
     for id in ids {
         let Some(lead) = lead_of(app, &id).filter(|lead| session.is_none_or(|session| session == lead)) else { continue };
@@ -356,14 +356,14 @@ fn count_pages(app: &mut Atrium, session: Option<&str>) {
 }
 
 /// The room that has the keyboard, with the session whose window it is in.
-fn with_keyboard(app: &Atrium, window: Option<&str>) -> Option<(String, String)> {
+fn with_keyboard(app: &Snowkite, window: Option<&str>) -> Option<(String, String)> {
     let session = find_session(app, out::shown_in(app, window).or(app.state.opened())?)?;
     let run = &session.team.as_ref()?.run_id;
     (together(app, run) && app.room.views.contains_key(run)).then(|| (run.clone(), session.id.clone()))
 }
 
 /// Opens the search of a room, in the place of its run if that is what is shown.
-fn find(app: &mut Atrium, run: &str, from: &str, tx: &mut Tx) {
+fn find(app: &mut Snowkite, run: &str, from: &str, tx: &mut Tx) {
     if app.room.width(run) < ROOMY {
         let lead = lead_of(app, run).unwrap_or_else(|| from.to_owned());
         app.act(tx, |desk| desk.set_panel(&lead, PanelView::Thread));
@@ -371,7 +371,7 @@ fn find(app: &mut Atrium, run: &str, from: &str, tx: &mut Tx) {
     thread::open_find(app, run, "", tx);
 }
 
-fn close_find(app: &mut Atrium, run: &str, tx: &mut Tx) {
+fn close_find(app: &mut Snowkite, run: &str, tx: &mut Tx) {
     if let Some(view) = app.room.views.get_mut(run) {
         view.find = None;
     }
@@ -381,17 +381,17 @@ fn close_find(app: &mut Atrium, run: &str, tx: &mut Tx) {
 }
 
 /// Whether there is something to send to the group, all of it there.
-fn ready(app: &Atrium, draft: &str) -> bool {
+fn ready(app: &Snowkite, draft: &str) -> bool {
     let boxes = &app.message_box;
     (!js::trim(boxes.text(draft)).is_empty() || !app.state.thread.quotes.of(draft).is_empty() || boxes.has_files(draft)) && !boxes.preparing(draft)
 }
 
 /// Sends what is written to the group, with what it quotes and its files.
-pub fn say(app: &mut Atrium, draft: &str, tx: &mut Tx) {
+pub fn say(app: &mut Snowkite, draft: &str, tx: &mut Tx) {
     let Some(run) = message_box::run_of(app, draft).filter(|_| ready(app, draft)).map(|run| run.id.clone()) else { return };
     let words = with_quotes(js::trim(app.message_box.text(draft)), app.state.thread.quotes.of(draft), false);
     if js::len(&words) > MAX_WORDS {
-        let most = if locale() == atrium_core::help::format::Locale::En { "20,000" } else { "20\u{202f}000" };
+        let most = if locale() == snowkite_core::help::format::Locale::En { "20,000" } else { "20\u{202f}000" };
         app.act(tx, |desk| desk.toast(desk::ToastKind::Error, &(t().teams.salon.too_long)(most)));
         return;
     }
@@ -408,7 +408,7 @@ pub fn say(app: &mut Atrium, draft: &str, tx: &mut Tx) {
 }
 
 impl Place for Room {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let here = cx.window_key().map(str::to_owned);
         if let Some(asked) = app.room.asked.as_ref().filter(|asked| asked.window == here) {
             let run = find_run(app, &asked.run)?;
@@ -425,7 +425,7 @@ impl Place for Room {
         Some(head::overlay(app, &shown(app, &open.run, here.as_deref())?, cx))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Shown | desk::Change::Out) => {
                 hold(app, tx);
@@ -455,7 +455,7 @@ impl Place for Room {
     }
 
     /// The search shortcut, and Escape to close its bar, for the room that has the keyboard.
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         // a dialog has the keys of its own window alone
         if app.part.is_some() || app.room.asked.as_ref().is_some_and(|asked| asked.window.as_deref() == tx.window_key()) {
             return false;
@@ -472,12 +472,12 @@ impl Place for Room {
 
 impl Panel for Room {
     /// The room of this run.
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let window = cx.window_key().map(str::to_owned);
         let sized = id.to_owned();
         // as the window of a session, by the key of its field: what is quoted there is given the keyboard
         let whole = col().key(format!("s-{}", run_draft(id))).w_full().h_full().min_h(0.0).fill(app.look.theme.colors.work).on_layout_tx(
-            move |app: &mut Atrium, [_, _, width, _]: [f32; 4], _: &mut Tx| {
+            move |app: &mut Snowkite, [_, _, width, _]: [f32; 4], _: &mut Tx| {
                 // a width of 0 is a window out of sight, not a narrow one: its panel stays beside
                 if width > 0.0 {
                     app.room.widths.insert(sized.clone(), width);
@@ -493,11 +493,11 @@ impl Panel for Room {
 }
 
 /// Whether the group can be written to.
-fn writes(app: &Atrium, run: &TeamRun) -> bool {
+fn writes(app: &Snowkite, run: &TeamRun) -> bool {
     run.ended != Some(true) && allowed(app, "teamSay")
 }
 
-fn body(app: &Atrium, shown: &Shown, whole: El, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, shown: &Shown, whole: El, cx: &mut Cx<Snowkite>) -> El {
     let id = &shown.run.id;
     if shown.split {
         return whole.child(split(app, shown, cx));
@@ -507,7 +507,7 @@ fn body(app: &Atrium, shown: &Shown, whole: El, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// What waits for the user, then the message box, in one card; or that the group has ended.
-fn foot(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+fn foot(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let id = &shown.run.id;
@@ -519,7 +519,7 @@ fn foot(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
             let reopen = Button::new(format!("reopen-{id}"), t().teams.salon.reopen).small().icon(icons::reset());
             line = line.child(
                 reopen
-                    .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+                    .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                         app.act(tx, |desk| desk.send(&ClientMessage::ReopenTeamRun { run_id: run_id.clone() }));
                     })
                     .build(theme),
@@ -549,7 +549,7 @@ fn foot(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     col().key("foot").w_full().min_h(0.0).px(16.0).pb(16.0).items_center().child(card.max_w(app.look.choice().thread_width))
 }
 
-fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.composer;
@@ -559,7 +559,7 @@ fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     let (fill, ink) = if empty { (c.text.alpha(0.08), c.text_faint) } else { (c.accent, c.accent_text) };
     let send = row().key(format!("send-{draft}")).size(sizes::HEIGHT, sizes::HEIGHT).center().radius(sizes::RADIUS_MD).fill(fill).focus_ring(2.0, 2.0, c.focus).help(words.send);
     let send = if empty { send } else { send.cursor(Cursor::Pointer) }.child(icons::sized(icons::send_up(), sizes::ICON_MD).color(ink));
-    let send = headless::Button::new(send).label(words.send).disabled(empty).on_press(move |app: &mut Atrium, tx: &mut Tx| say(app, &sent, tx)).build();
+    let send = headless::Button::new(send).label(words.send).disabled(empty).on_press(move |app: &mut Snowkite, tx: &mut Tx| say(app, &sent, tx)).build();
     let line = row().w_full().px(8.0).pt(6.0).pb(8.0).items_center().child(message_box::tools(app, &draft, vec![], cx));
     // the wave takes the room of the others
     let line = if dictation::busy(app, &draft) { line } else { line.child(send) };
@@ -569,15 +569,15 @@ fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The run as its canvas shows it, and the way to change the pipeline.
-fn flow(app: &Atrium, shown: &Shown, upright: bool, cx: &mut Cx<Atrium>) -> El {
+fn flow(app: &Snowkite, shown: &Shown, upright: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let own = &t().teams.pipes;
     let run = shown.run;
     let id = run.id.clone();
-    let open: graph::Go = Rc::new(move |app: &mut Atrium, step: &str, tx: &mut Tx| open_person(&id, step)(app, tx));
+    let open: graph::Go = Rc::new(move |app: &mut Snowkite, step: &str, tx: &mut Tx| open_person(&id, step)(app, tx));
     let approved = run.id.clone();
-    let go: graph::Go = Rc::new(move |app: &mut Atrium, step: &str, tx: &mut Tx| {
+    let go: graph::Go = Rc::new(move |app: &mut Snowkite, step: &str, tx: &mut Tx| {
         let message = ClientMessage::ApproveTeamMember { run_id: approved.clone(), member_id: step.to_owned(), go: None, words: None };
         app.act(tx, |desk| desk.send(&message));
     });
@@ -589,7 +589,7 @@ fn flow(app: &Atrium, shown: &Shown, upright: bool, cx: &mut Cx<Atrium>) -> El {
     if app.state.teams.pipelines().teams.iter().any(|each| each.id == team) {
         let edit = row().key(format!("edit-flow-{}", run.id)).radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).hover_group().focus_ring(2.0, 2.0, c.focus);
         let edit = edit.child(text(own.edit).font(sizes::SMALL).color(c.text_muted).group_color(c.accent));
-        let edit = headless::Button::new(edit).label(own.edit).on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_teams(true, Some(&team))));
+        let edit = headless::Button::new(edit).label(own.edit).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_teams(true, Some(&team))));
         foot = foot.child(edit.build());
     }
     let canvas = col().w_full().grow(1.0).min_h(0.0).child(canvas);
@@ -598,7 +598,7 @@ fn flow(app: &Atrium, shown: &Shown, upright: bool, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The tool looked at, under the tabs of those open, `width` wide: the run, or what the session that leads it has.
-fn work(app: &Atrium, shown: &Shown, width: f32, cx: &mut Cx<Atrium>) -> El {
+fn work(app: &Snowkite, shown: &Shown, width: f32, cx: &mut Cx<Snowkite>) -> El {
     let lead = &shown.lead.id;
     let panel = match shown.side {
         PanelView::Changes => git::panel::GitPanel::of(app, lead, cx),
@@ -618,7 +618,7 @@ fn work(app: &Atrium, shown: &Shown, width: f32, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The conversation, and beside it the run, or what its lead changed, browses or published.
-fn split(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+fn split(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let id = &shown.run.id;
@@ -630,21 +630,21 @@ fn split(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
 
     let beside = work(app, shown, width - taken - 1.0, cx).grow(1.0).min_w(0.0);
     let (moved, ended, reset) = (id.clone(), id.clone(), id.clone());
-    let share = |app: &mut Atrium, run: &str, share: Option<f32>| {
+    let share = |app: &mut Snowkite, run: &str, share: Option<f32>| {
         if let Some(view) = app.room.views.get_mut(run) {
             view.share = share;
         }
     };
     let handle = ResizeHandle::new(&format!("split-{id}"), t().session.detail.resize_split, taken, LEAST.0..=most)
-        .on_move(move |app: &mut Atrium, size, _| {
+        .on_move(move |app: &mut Snowkite, size, _| {
             let whole = app.room.width(&moved);
             share(app, &moved, (whole > 0.0).then(|| size / whole));
         })
-        .on_end(move |app: &mut Atrium, tx| {
+        .on_end(move |app: &mut Snowkite, tx| {
             let share = app.room.views.get(&ended).and_then(|view| view.share);
             app.act(tx, |desk| desk.keep("splitShare", json!(share)));
         })
-        .on_reset(move |app: &mut Atrium, tx| {
+        .on_reset(move |app: &mut Snowkite, tx| {
             share(app, &reset, None);
             app.act(tx, |desk| desk.keep("splitShare", Value::Null));
         });
@@ -653,7 +653,7 @@ fn split(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// Who does what in the run a session belongs to, above its conversation: the way back to its group.
-pub fn bar(app: &Atrium, session: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn bar(app: &Snowkite, session: &str, cx: &mut Cx<Snowkite>) -> El {
     let found = find_session(app, session).and_then(|session| Some((session, find_run(app, &session.team.as_ref()?.run_id)?)));
     let Some((session, run)) = found else { return el() };
     let halt = halt(app, &run.id, cx);
@@ -661,7 +661,7 @@ pub fn bar(app: &Atrium, session: &str, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The button that holds this run or lets it go on.
-pub fn halt(app: &Atrium, run: &str, _: &mut Cx<Atrium>) -> El {
+pub fn halt(app: &Snowkite, run: &str, _: &mut Cx<Snowkite>) -> El {
     let Some(run) = find_run(app, run).filter(|run| run.ended != Some(true) && allowed(app, "haltTeamRun")) else { return el() };
     let words = &t().teams.run;
     let halted = run.halted == Some(true);

@@ -53,7 +53,7 @@ impl SharedBrowser {
 
     /// `os-secret type`: the key typed into the field that has focus in a tab of the session's own browser, or of its own
     /// tabs in the shared one (its lane's and its testers', never another session's), as a paste would (Input.insertText),
-    /// on a connection of Atrium's own. The tab on the site of the address, else its only one. A password field only, unless
+    /// on a connection of Snowkite's own. The tab on the site of the address, else its only one. A password field only, unless
     /// `any_field`: another field may show the key back on the page. Answers the tab's address, shortened.
     pub async fn type_value(self: &Rc<Self>, session_id: &str, input: TypeInput) -> Result<String, String> {
         let (chrome, tabs): (Rc<Chrome>, Vec<BrowserTab>) = if input.shared {
@@ -98,7 +98,7 @@ impl SharedBrowser {
     }
 
     /// A site's basic-auth login (`os-secret auth`) in the session's own browser: never the shared one, where Chrome would
-    /// keep it after the session (no CDP call clears its login cache). A tab of Atrium's own, on a connection of its own,
+    /// keep it after the session (no CDP call clears its login cache). A tab of Snowkite's own, on a connection of its own,
     /// opens the address and answers the password prompts of the site's host only (Fetch auth, at the request stage: a 401
     /// paused at the response stage never reaches the prompt, checked with Chrome 156). Only that page loads, its scripts off:
     /// nothing of the site runs there (no tag, no analytics hit), and the login is in no address. A page that asks for no

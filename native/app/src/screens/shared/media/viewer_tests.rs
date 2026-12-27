@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use atrium_core::net::files::attachment;
-use atrium_core::words::t;
 use rune::{Key, KeyEvent, Mods, Runtime, WheelEvent, el};
+use snowkite_core::net::files::attachment;
+use snowkite_core::words::t;
 
 use super::{FITTED, Kind, Original, Source, View, Viewed, open, open_among, video_type};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::shared::media::testing::{Server, TALL, click, draw, pictures_here, until, window};
 
 /// 200 by 100 pixels.
@@ -15,18 +15,18 @@ fn viewed(name: &str, kind: Kind) -> Viewed {
     Viewed { source: Source::Server(attachment("s", name)), name: name.into(), kind, caption: "The caption".into(), original: Original::Itself, back: "opener".into() }
 }
 
-fn show(server: Option<&Server>, what: Viewed) -> Runtime<Atrium> {
+fn show(server: Option<&Server>, what: Viewed) -> Runtime<Snowkite> {
     let mut rt = window(server.map(Server::link), |_, _| el().key("opener").role("button").label("opener").focusable(true).size(10.0, 10.0));
     rt.update(|app, tx| open(app, what, tx));
     draw(&mut rt);
     rt
 }
 
-fn tree(rt: &Runtime<Atrium>) -> String {
+fn tree(rt: &Runtime<Snowkite>) -> String {
     rt.accessibility_json().to_string()
 }
 
-fn is_open(rt: &Runtime<Atrium>) -> bool {
+fn is_open(rt: &Runtime<Snowkite>) -> bool {
     rt.state.media.viewer.is_some()
 }
 
@@ -47,7 +47,7 @@ fn a_picture_opens_zooms_moves_and_closes_by_itself_escape_and_beside() {
     let mut rt = show(Some(&server), viewed("p.png", Kind::Picture));
     assert!(tree(&rt).contains("\"dialog\"") && tree(&rt).contains("The caption"));
     until(&mut rt, "the picture", |app| app.media.viewer.as_ref().is_some_and(|viewer| viewer.image.as_ref().is_some_and(|picture| picture.image.is_ready())));
-    let view = |rt: &Runtime<Atrium>| rt.state.media.viewer.as_ref().unwrap().view;
+    let view = |rt: &Runtime<Snowkite>| rt.state.media.viewer.as_ref().unwrap().view;
     click(&mut rt, "viewer-picture");
     assert_eq!(view(&rt).scale, 2.5);
     let (x, y) = rt.find("viewer-picture").unwrap();
@@ -98,7 +98,7 @@ fn a_file_that_cannot_be_had_says_so() {
 #[test]
 fn a_text_is_shown_as_it_is_and_markdown_is_drawn() {
     let server = Server::start(&[("/attachments/a.md", b"# Head\n\n<b>x</b> [bad](javascript:x)"), ("/attachments/a.txt", b"\xef\xbb\xbf# not a head \xff <b>")]);
-    let text = |app: &Atrium| app.media.viewer.as_ref().is_some_and(|viewer| viewer.text.is_some());
+    let text = |app: &Snowkite| app.media.viewer.as_ref().is_some_and(|viewer| viewer.text.is_some());
     let mut rt = show(Some(&server), viewed("a.md", Kind::Markdown));
     until(&mut rt, "the Markdown", text);
     let seen = tree(&rt);
@@ -110,20 +110,20 @@ fn a_text_is_shown_as_it_is_and_markdown_is_drawn() {
 
 /// The web view is only ever given an address of its own, which has the file and not the cookie.
 #[test]
-fn a_page_and_a_pdf_are_shown_from_an_address_that_is_not_atriums() {
+fn a_page_and_a_pdf_are_shown_from_an_address_that_is_not_snowkites() {
     let server = Server::start(&[("/attachments/a.html", b"<p>page</p>"), ("/attachments/a.pdf", b"%PDF-1.4"), ("/attachments/a.webm", b"video")]);
-    let atrium = server.address();
+    let snowkite = server.address();
     for (name, kind, begins) in [("a.html", Kind::Page, "<p>page</p>"), ("a.pdf", Kind::Pdf, "%PDF-1.4"), ("a.webm", Kind::Video, "<!doctype html>")] {
         let mut rt = show(Some(&server), viewed(name, kind));
         until(&mut rt, name, |app| matches!(app.media.viewer.as_ref().map(|viewer| &viewer.fetch), Some(super::Fetch::Here(_))));
         assert_eq!(rt.native_views().len(), 1, "{name} has a place for its web view");
         let viewer = rt.state.media.viewer.as_mut().unwrap();
         let url = viewer.address(None).expect("an address");
-        assert!(url.starts_with("http://127.0.0.1:") && !url.contains(&atrium), "{url}");
+        assert!(url.starts_with("http://127.0.0.1:") && !url.contains(&snowkite), "{url}");
         let answer = ureq::get(&url).call().unwrap();
         assert!(answer.headers().get("set-cookie").is_none());
         let policy = answer.headers()["content-security-policy"].to_str().unwrap().to_owned();
-        assert!(!policy.contains(&atrium) && !policy.contains("allow-same-origin"), "{policy}");
+        assert!(!policy.contains(&snowkite) && !policy.contains("allow-same-origin"), "{policy}");
         assert!(answer.into_body().read_to_string().unwrap().starts_with(begins), "{name}");
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
         draw(&mut rt);
@@ -135,7 +135,7 @@ fn a_page_and_a_pdf_are_shown_from_an_address_that_is_not_atriums() {
 fn escape_in_a_page_closes_it_and_what_else_it_says_does_nothing() {
     let server = Server::start(&[]);
     let mut rt = show(Some(&server), viewed("a.html", Kind::Page));
-    let say = |rt: &mut Runtime<Atrium>, words: &str| {
+    let say = |rt: &mut Runtime<Snowkite>, words: &str| {
         let heard = super::Heard::Said(words.to_owned());
         rt.update(|app, tx| super::hear(app, heard, tx));
     };
@@ -216,14 +216,14 @@ fn a_file_with_nothing_to_open_offers_nothing_and_a_page_has_a_name() {
     assert_eq!(super::saved_name(&viewed("My page", Kind::Page), "/pages/abc/"), "page.html");
 }
 
-fn show_among(server: &Server, gallery: Vec<Viewed>, at: usize) -> Runtime<Atrium> {
+fn show_among(server: &Server, gallery: Vec<Viewed>, at: usize) -> Runtime<Snowkite> {
     let mut rt = window(Some(server.link()), |_, _| el().key("opener").role("button").label("opener").focusable(true).size(10.0, 10.0));
     rt.update(|app, tx| open_among(app, gallery, at, tx));
     draw(&mut rt);
     rt
 }
 
-fn press(rt: &mut Runtime<Atrium>, key: Key) {
+fn press(rt: &mut Runtime<Snowkite>, key: Key) {
     rt.key(KeyEvent { key, mods: Mods::default() });
     draw(rt);
 }
@@ -238,7 +238,7 @@ fn the_arrows_go_through_five_pictures_and_stop_at_both_ends() {
     let paths = names.map(|name| format!("/attachments/{name}"));
     let server = Server::start(&paths.each_ref().map(|path| (path.as_str(), PNG)));
     let mut rt = show_among(&server, names.map(|name| named(name, Kind::Picture)).to_vec(), 3);
-    let is_at = |rt: &Runtime<Atrium>, at: usize| {
+    let is_at = |rt: &Runtime<Snowkite>, at: usize| {
         let seen = tree(rt);
         assert!(seen.contains(&format!("{at} / 5")) && seen.contains(&format!("Caption of {at}.png")), "{at}: {seen}");
         assert_eq!((rt.find("viewer-previous").is_some(), rt.find("viewer-next").is_some()), (at > 1, at < 5), "{at}");
@@ -301,7 +301,7 @@ fn two_pictures_of_the_same_shape_are_laid_over_one_another() {
     let seen = tree(&rt);
     let both = (t().session.feed.viewer.overlay_slide)("Caption of a.png", "Caption of b.png");
     assert!(seen.contains("\"slider\"") && seen.contains(&both) && !seen.contains("2 / 2") && rt.find("viewer-previous").is_none(), "{seen}");
-    let at = |rt: &Runtime<Atrium>| rt.state.media.viewer.as_ref().unwrap().overlaid;
+    let at = |rt: &Runtime<Snowkite>| rt.state.media.viewer.as_ref().unwrap().overlaid;
     assert_eq!(at(&rt), Some(50.0));
     // the arrows move the line, not the gallery
     rt.update(|_, tx| tx.focus("viewer-overlaid", true));

@@ -139,7 +139,7 @@ a line cut by a crash {"seq":3,
   // the mods put in the Trash
   'mods-trashed.json': '{"oldmod":{"name":"Old mod","path":"{{home}}/Trash/oldmod"}}\n',
   // the guide the server writes for the mods folder
-  'mods/CLAUDE.md': 'The guide of the mods folder, written by Atrium at each start when it has one.\n',
+  'mods/CLAUDE.md': 'The guide of the mods folder, written by Snowkite at each start when it has one.\n',
   // a mod's own store
   'mods/notes/.store/list.json': '{"items":["milk","stamps"]}\n',
   // a mod's own data

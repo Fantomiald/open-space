@@ -106,7 +106,7 @@ pub fn resolve_file_with(file: &Path, extension: &str) -> Option<PathBuf> {
 }
 
 /// The real path of an existing directory named by a full path from the settings ("~" is the home), otherwise None.
-/// For folders the user picks outside the session roots (the automatons'), which Atrium only reads.
+/// For folders the user picks outside the session roots (the automatons'), which Snowkite only reads.
 pub fn resolve_directory(directory: &str, home: &str) -> Option<PathBuf> {
     let expanded = PathBuf::from(expand_home_path(text::trim(directory), home));
     if !expanded.has_root() {

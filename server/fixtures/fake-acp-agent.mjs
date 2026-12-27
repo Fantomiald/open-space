@@ -1,4 +1,4 @@
-// A small ACP agent for tests and for trying Open Space without an account: `node server/fixtures/fake-acp-agent.mjs`.
+// A small ACP agent for tests and for trying Snowkite without an account: `node server/fixtures/fake-acp-agent.mjs`.
 // Deterministic, it answers what the last text of its prompt (the user's message) asks by the words found in it, several
 // combined at will:
 //   "plan"   sends a plan of three steps
@@ -6,7 +6,7 @@
 //   "edit"   writes notes.txt in its folder, asking first in its "default" mode, its diff in the request and the update
 // Its "plan" mode runs and writes nothing.
 //   "mcp"    calls the set_pending tool of the open-space MCP server it was given in session/new, for real (plain HTTP
-//            JSON-RPC: initialize, then tools/call; Open Space allows it without asking); given none, it only says so
+//            JSON-RPC: initialize, then tools/call; Snowkite allows it without asking); given none, it only says so
 //   "ask"    asks the user a question (an elicitation form) and says the answer
 //   "slow"   works for 5 s, or until it is cancelled
 // Every turn thinks first, says what it did, and sends its meter (cost in dollars, growing). Pictures are taken unless
@@ -59,7 +59,7 @@ const open = (sessionId, cwd, servers) => {
   return session;
 };
 
-/** One JSON-RPC request to an MCP server over HTTP (a POST per message, as Open Space serves it): its result. */
+/** One JSON-RPC request to an MCP server over HTTP (a POST per message, as Snowkite serves it): its result. */
 function mcpRequest(url, id, method, params) {
   const body = JSON.stringify({ jsonrpc: '2.0', id, method, params });
   return new Promise((resolve, reject) => {

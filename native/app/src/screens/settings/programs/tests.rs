@@ -4,27 +4,27 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, col};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::words::{self, t};
 
-use crate::Atrium;
+use crate::Snowkite;
 use crate::theme::sizes;
 
-type View = fn(&Atrium, &mut Cx<Atrium>) -> El;
+type View = fn(&Snowkite, &mut Cx<Snowkite>) -> El;
 
 /// A section of the settings, alone in its window.
 pub struct Desk {
-    pub rt: Runtime<Atrium>,
+    pub rt: Runtime<Snowkite>,
     sent: Receiver<String>,
     up: Arc<AtomicBool>,
     section: SettingsSection,
 }
 
-pub fn page(app: &Atrium, body: impl FnOnce() -> Vec<El>) -> El {
+pub fn page(app: &Snowkite, body: impl FnOnce() -> Vec<El>) -> El {
     let page = col().key("page").w_full().h_full().scroll(ScrollSpec::default());
     if app.state.desk.ui().settings_open { page.child(col().w_full().padding(24.0).gap(24.0).children(body())) } else { page }
 }
@@ -35,13 +35,13 @@ impl Desk {
         let (outbox, up, sent) = Outbox::kept();
         let (_, unheard) = unbounded();
         let size = (1100.0, 1400.0);
-        let mut spec = AppSpec::<Atrium>::without_init("Settings", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Settings", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = sizes::FONTS;
         spec.families = sizes::FAMILIES;
         words::follow(Some("en"));
-        let mut rt = spec.with_state(Atrium::new(outbox, unheard, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, unheard, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
         let mut desk = Self { rt, sent, up, section };
@@ -60,7 +60,7 @@ impl Desk {
         self.act(|app, tx| news(&value.to_string()).for_each(|one| app.hear(one, tx)));
     }
 
-    pub fn act(&mut self, click: impl FnOnce(&mut Atrium, &mut rune::Tx)) {
+    pub fn act(&mut self, click: impl FnOnce(&mut Snowkite, &mut rune::Tx)) {
         self.rt.update(click);
         self.frame();
     }
@@ -165,8 +165,8 @@ pub fn settings(more: Value) -> Value {
     with(json!({ "language": "en", "roots": ["/Users/me/code"], "journalFolder": "/Users/me/notes", "automataFolder": "", "hooksAddress": "" }), more)
 }
 
-fn about(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    let page = |app: &Atrium, cx: &mut Cx<Atrium>| page(app, || vec![super::check_again(app, cx), super::hero(app, cx), super::agents(app, cx), super::tools(app, cx)]);
+fn about(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
+    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| page(app, || vec![super::check_again(app, cx), super::hero(app, cx), super::agents(app, cx), super::tools(app, cx)]);
     crate::frame(page, app, cx)
 }
 
@@ -216,7 +216,7 @@ fn each_agent_says_its_version_or_what_it_lacks_the_ready_ones_first() {
     let names: Vec<&str> = ["Claude Code", "Codex", "Gemini CLI", "Kimi Code"].into_iter().filter(|name| said.iter().any(|tile| tile.contains(name))).collect();
     assert!(said[0].starts_with("Claude Code 2.1.0"), "{said:?}");
     assert!(said[1].contains("1.2.0") && said[1].contains(&updates("Codex")), "{said:?} {names:?}");
-    // Atrium does not know its update command
+    // Snowkite does not know its update command
     assert!(said[2].contains("0.9.1") && !said[2].contains(t().settings.prefs.rows.checkup.update), "{said:?}");
     assert!(said[3].contains(t().settings.prefs.rows.checkup.signed_out) && said[3].contains(t().common.accounts.login) && !said[3].contains("3.0.0"), "{said:?}");
     assert!(!desk.shows("program-opencode"), "one that is not there is left out");
@@ -373,7 +373,7 @@ fn the_top_of_about_says_the_version_and_leads_to_what_is_new() {
 }
 
 #[test]
-fn an_update_of_atrium_shows_its_button_at_the_top() {
+fn an_update_of_snowkite_shows_its_button_at_the_top() {
     let mut desk = four();
     desk.hears(json!({ "t": "appUpdate", "update": { "state": "upToDate" } }));
     assert!(desk.shows("update-check"));

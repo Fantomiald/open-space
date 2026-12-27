@@ -1,11 +1,11 @@
 //! What is typed in the editor: each text of an automation by its name, read from the draft and written back in it as
 //! the page does (the `onChange` of `AutomataDialog.tsx` and `ScriptFields.tsx`).
 
-use atrium_core::protocol::{TriggerInput, TriggerScript};
-use atrium_core::rules::js;
-use atrium_core::rules::scripts::{DEFAULT_SCRIPT_MINUTES, MAX_SCRIPT_COMMAND, MAX_SCRIPT_MINUTES};
-use atrium_core::rules::triggers::{MAX_RUN_COST, MAX_RUN_MINUTES, MAX_TRIGGER_NAME};
 use rune::{Key, TextEdit};
+use snowkite_core::protocol::{TriggerInput, TriggerScript};
+use snowkite_core::rules::js;
+use snowkite_core::rules::scripts::{DEFAULT_SCRIPT_MINUTES, MAX_SCRIPT_COMMAND, MAX_SCRIPT_MINUTES};
+use snowkite_core::rules::triggers::{MAX_RUN_COST, MAX_RUN_MINUTES, MAX_TRIGGER_NAME};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Text {

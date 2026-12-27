@@ -1,5 +1,5 @@
 //! Signing in to an MCP server the way its specification asks (OAuth 2.1, server/tool-sign-in.ts): the server says who
-//! signs its users in (RFC 9728, RFC 8414), Atrium registers with it (RFC 7591), the browser opens there with a one-time
+//! signs its users in (RFC 9728, RFC 8414), Snowkite registers with it (RFC 7591), the browser opens there with a one-time
 //! challenge (PKCE) and comes back with a code, exchanged here for the tokens. Nothing is kept here: connections.rs does.
 //! What a server answers is not trusted: each address it names must be https, or on this computer when the server is.
 //! With it, the first word to a server (server/mcp-client.ts), only to know how it stands.
@@ -21,10 +21,10 @@ use super::catalog::{TOOLS, tool_of_url};
 use super::http::{Answer, Web};
 use crate::base::json::{self, Json, as_array, as_string};
 
-/// How Atrium names itself to the services.
-pub const CLIENT_NAME: &str = "atrium";
-const CLIENT_TITLE: &str = "Atrium";
-/// The version of MCP Atrium speaks.
+/// How Snowkite names itself to the services.
+pub const CLIENT_NAME: &str = "snowkite";
+const CLIENT_TITLE: &str = "Snowkite";
+/// The version of MCP Snowkite speaks.
 pub const PROTOCOL: &str = "2025-06-18";
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_ANSWER: usize = 512 * 1024;
@@ -262,7 +262,7 @@ pub async fn find_sign_in(web: &Web, address: &str, challenge: &str, allowed: Op
     })
 }
 
-/// Introduces Atrium to the service, which gives it an id for this address of return.
+/// Introduces Snowkite to the service, which gives it an id for this address of return.
 pub async fn register(web: &Web, at: &SignInServer, redirect: &str) -> Result<SignInClient, SignInError> {
     let url = at.register.as_deref().ok_or_else(|| failed(ConnectionProblem::UnknownApp))?;
     let offered = [ClientAuth::None, ClientAuth::Post, ClientAuth::Basic].into_iter().find(|auth| at.methods.iter().any(|method| method == auth.word()));

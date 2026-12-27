@@ -5,7 +5,7 @@ import the server's code.
 
 ```bash
 npm run contract                                        # builds the page and server/, then runs them on it
-ATRIUM_SERVER_CMD=path/to/another-server npm run contract
+SNOWKITE_SERVER_CMD=path/to/another-server npm run contract
 ```
 
 The command is run by a shell from the repository. It must print its `/pair?secret=…` link once it listens, and it gets
@@ -25,7 +25,7 @@ and no other. On a Mac that test runs the server in a `sandbox-exec` that cannot
 ```powershell
 npm run build
 cargo build --manifest-path server/Cargo.toml --locked
-$env:ATRIUM_SERVER_CMD = "$PWD\server\target\debug\atrium-server.exe"
+$env:SNOWKITE_SERVER_CMD = "$PWD\server\target\debug\snowkite-server.exe"
 node --test "contract/**/*.test.ts"
 ```
 
@@ -47,7 +47,7 @@ It is more careful with some files, and `disk.test.ts` takes either:
 - While a `sessions.json`, `teams.json` or `mods-trashed.json` set aside is still there, it keeps what it can no longer
   name: the browser profiles of sessions, their pins and places in the list's sections, those of pipeline runs, and the
   variables of mods.
-- It writes no `bin/playwright-filter.mjs`: the program is its own filter (`atrium-server playwright-filter`).
+- It writes no `bin/playwright-filter.mjs`: the program is its own filter (`snowkite-server playwright-filter`).
 - A page is cut off past 8 MB still to read of what it did not ask for, or past 128 MB of answers it asked for. The old one
   counted both together and only when news arrived: it cut a page still receiving long threads, and held any amount
   for one that asked and did not read while nothing happened.
@@ -66,15 +66,15 @@ what users' data goes through.
 
 ## There and back
 
-`both-ways.test.ts` tries what a data folder goes through when the version of Atrium changes. With
-`ATRIUM_OLD_SERVER_CMD`, the server of a version before the one in Rust, it opens one folder, with 2,300 made up
+`both-ways.test.ts` tries what a data folder goes through when the version of Snowkite changes. With
+`SNOWKITE_OLD_SERVER_CMD`, the server of a version before the one in Rust, it opens one folder, with 2,300 made up
 sessions, with the old server, then this one, then the old one again, each making changes, and reads every file between
 two: nothing one wrote may be lost by the other. It also kills each in the middle of its writes. Without it those are left
 out; the others damage the files this server reads.
 
 ```bash
-git worktree add ../atrium-2.14 <the last tag before the server in Rust> && npm ci --prefix ../atrium-2.14 && npm run build --prefix ../atrium-2.14
-ATRIUM_OLD_SERVER_CMD="node $(cd ../atrium-2.14 && pwd)/server/index.ts" npm run contract
+git worktree add ../snowkite-2.14 <the last tag before the server in Rust> && npm ci --prefix ../snowkite-2.14 && npm run build --prefix ../snowkite-2.14
+SNOWKITE_OLD_SERVER_CMD="node $(cd ../snowkite-2.14 && pwd)/server/index.ts" npm run contract
 ```
 
 ## The MCP tools
@@ -83,7 +83,7 @@ ATRIUM_OLD_SERVER_CMD="node $(cd ../atrium-2.14 && pwd)/server/index.ts" npm run
 without both a call that works and one that is refused. When the server changes what it says on purpose:
 
 ```bash
-ATRIUM_CONTRACT_RECORD=1 node --test contract/mcp.test.ts   # writes mcp/*.json again: read the diff
+SNOWKITE_CONTRACT_RECORD=1 node --test contract/mcp.test.ts   # writes mcp/*.json again: read the diff
 ```
 
 It needs `npm run build` (a mod starts from the kit of the build), `openssl` and Node 22.21 or later: the server is
@@ -91,7 +91,7 @@ given a Telegram of its own behind a proxy named in its environment, with a `gh`
 
 ## The big files
 
-GitHub folds them in a pull request (`.gitattributes`): `samples/*.jsonl` are made-up messages (`node contract/samples.ts` writes them again), `mcp/*.json` what the MCP tools list and answer (the command above), `../server/fixtures/*.json*` cleaned outputs of the agents, recorded by hand, but `device-rules.json` (`ATRIUM_RECORD=1 cargo test --manifest-path server/Cargo.toml device_rules`), and `../server/shared/src/automation/cron-runs.json`, the next runs of 260 cron expressions as `shared/cron.ts` gives them.
+GitHub folds them in a pull request (`.gitattributes`): `samples/*.jsonl` are made-up messages (`node contract/samples.ts` writes them again), `mcp/*.json` what the MCP tools list and answer (the command above), `../server/fixtures/*.json*` cleaned outputs of the agents, recorded by hand, but `device-rules.json` (`SNOWKITE_RECORD=1 cargo test --manifest-path server/Cargo.toml device_rules`), and `../server/shared/src/automation/cron-runs.json`, the next runs of 260 cron expressions as `shared/cron.ts` gives them.
 
 ## Writing one
 

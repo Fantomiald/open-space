@@ -1,4 +1,4 @@
-// The mod kit (with kit.css): the link between a mod's page and Atrium around it, and the components a mod is
+// The mod kit (with kit.css): the link between a mod's page and Snowkite around it, and the components a mod is
 // built from. Plain custom elements in the page's own DOM (no shadow root), so kit.css and the mod's own CSS reach
 // them. Every component takes its data as a JSON attribute or as a property of the same name, and draws again when
 // either changes or when its width does. See GUIDE.md (the CLAUDE.md of the mods folder) for how to use them.
@@ -8,7 +8,7 @@
   const root = document.documentElement;
   let language = navigator.language || 'en';
 
-  // ── Open Space around the page ──
+  // ── Snowkite around the page ──
   const watchers = new Map(); // name -> Set of functions
   const latest = new Map(); // name -> last value
   const refreshers = new Set();
@@ -53,7 +53,7 @@
   // alone in a tab (opened by hand, or a test): the classic look, and no data
   if (!host) themed();
 
-  /** Calls `heard` with what Open Space knows under `name` now, and each time it changes. Returns what stops it. */
+  /** Calls `heard` with what Snowkite knows under `name` now, and each time it changes. Returns what stops it. */
   function watch(name, heard) {
     const known = watchers.get(name) ?? new Set();
     watchers.set(name, known);
@@ -62,12 +62,12 @@
     if (known.size === 1) say({ kind: 'watch', name });
     return () => { known.delete(heard); if (!known.size) { watchers.delete(name); latest.delete(name); say({ kind: 'unwatch', name }); } };
   }
-  /** What Open Space knows under `name` right now (null outside Open Space). */
+  /** What Snowkite knows under `name` right now (null outside Snowkite). */
   const data = (name) => new Promise((resolve) => {
     if (!host) { resolve(null); return; }
     const stop = watch(name, (value) => { queueMicrotask(() => stop()); resolve(value); });
   });
-  /** The variables the user gave the mod in its settings ({ NAME: value }), read again at each call ({} outside Open Space). */
+  /** The variables the user gave the mod in its settings ({ NAME: value }), read again at each call ({} outside Snowkite). */
   const env = () => new Promise((resolve) => {
     if (!host) { resolve({}); return; }
     envAsked.push(resolve);
@@ -82,28 +82,28 @@
     if (refreshers.size === 1) say({ kind: 'refreshable', on: true, replies: true });
     return () => { refreshers.delete(refresh); if (!refreshers.size) say({ kind: 'refreshable', on: false }); };
   }
-  /** Starts the trigger named in the mod's mod.json ("trigger"), once the user confirmed it in Open Space. */
+  /** Starts the trigger named in the mod's mod.json ("trigger"), once the user confirmed it in Snowkite. */
   const runTrigger = () => say({ kind: 'run-trigger' });
-  /** Launches the pipeline named in the mod's mod.json ("pipeline") on `task`, once the user confirmed it in Open Space; watch('pipeline') then follows it. */
+  /** Launches the pipeline named in the mod's mod.json ("pipeline") on `task`, once the user confirmed it in Snowkite; watch('pipeline') then follows it. */
   const launchPipeline = (task) => say({ kind: 'launch-pipeline', task: String(task) });
-  /** Opens Open Space's dialog that connects the mod to the service named in its mod.json ("connection"); watch('connection') then says it. */
+  /** Opens Snowkite's dialog that connects the mod to the service named in its mod.json ("connection"); watch('connection') then says it. */
   const connect = () => say({ kind: 'connect' });
   // the calls waiting for their answer, by number
   const calls = new Map();
   let called = 0;
   /**
-   * Asks the mod's service for `operation` through Open Space (Jira, and Sentry when `through` is 'account'). Rejects with an Error whose `reason` is
+   * Asks the mod's service for `operation` through Snowkite (Jira, and Sentry when `through` is 'account'). Rejects with an Error whose `reason` is
    * 'disconnected' (nobody is connected, or the service refuses the key) or 'failed'.
    */
   const call = (operation, args = {}) => new Promise((resolve, reject) => {
-    if (!host) { reject(Object.assign(new Error('Open Space'), { reason: 'disconnected' })); return; }
+    if (!host) { reject(Object.assign(new Error('Snowkite'), { reason: 'disconnected' })); return; }
     const id = String(++called);
     calls.set(id, { resolve, reject });
     say({ kind: 'call', call: id, operation, args });
   });
-  /** Opens Open Space's new session with `text` written in its field: the user picks the folder and sends it, or not. */
+  /** Opens Snowkite's new session with `text` written in its field: the user picks the folder and sends it, or not. */
   const draftSession = (text) => say({ kind: 'draft-session', text: String(text) });
-  // what the page saves, kept by Open Space in the mod's folder (in memory alone outside Open Space)
+  // what the page saves, kept by Snowkite in the mod's folder (in memory alone outside Snowkite)
   const storeAsked = new Map(); // name -> resolve functions
   const storeWatchers = new Map(); // name -> Set of functions
   const alone = new Map();
@@ -600,7 +600,7 @@
   });
   notice('os-empty');
   notice('os-error');
-  // <os-connect>: what to do before the mod's service answers, with the button that opens Open Space's dialog; hidden
+  // <os-connect>: what to do before the mod's service answers, with the button that opens Snowkite's dialog; hidden
   // once connected. `refused`: the service no longer takes the key, set by the page when a call says so
   const SERVICES = { jira: 'Jira', linear: 'Linear', sentry: 'Sentry', github: 'GitHub' };
   const CONNECT_WORDS = {
@@ -838,7 +838,7 @@
   const TOASTS = 4, TOAST_MS = { bad: 8000, other: 4500 };
   let toasts = null;
   /**
-   * Says `text` at the top of the mod for a moment, as Atrium does: `tone` 'good', 'bad', 'warn' or 'info', and `action`
+   * Says `text` at the top of the mod for a moment, as Snowkite does: `tone` 'good', 'bad', 'warn' or 'info', and `action`
    * ({ label, run }) for a button. A click puts it away, and it waits while the pointer is on it. Returns what puts it away.
    */
   function toast(text, { tone = null, action = null } = {}) {
@@ -907,7 +907,7 @@
   const observeAll = () => { if (!document.body) return; sizing.observe(document.body); for (const child of document.body.children) sizing.observe(child); };
   new MutationObserver(observeAll).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
   addEventListener('DOMContentLoaded', () => { observeAll(); measure(); });
-  // Escape pressed in the mod reaches Open Space's page, as in any page it frames
+  // Escape pressed in the mod reaches Snowkite's page, as in any page it frames
   addEventListener('keydown', (event) => { if (event.key === 'Escape') say({ kind: 'escape' }); });
   say({ kind: 'ready' });
 })();

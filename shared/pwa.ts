@@ -1,4 +1,4 @@
-// Open Space installed on a linked phone (a PWA): its manifest, its icons, and what its service worker (src/pwa/sw.ts)
+// Snowkite installed on a linked phone (a PWA): its manifest, its icons, and what its service worker (src/pwa/sw.ts)
 // keeps. The worker caches the app's shell and its compiled files only, so the app still opens and says the computer is
 // out of reach when it is; anything else (the WebSocket, a session's files, the uploads, the browser view, /link, the
 // pairing) goes to the network untouched, and nothing but a plain 200 is ever kept (a 401, a 403 or a redirect to /link

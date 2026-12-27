@@ -1,15 +1,15 @@
 //! A name written in its line: a session's, or a section's.
 
-use atrium_core::protocol::ClientMessage;
-use atrium_core::rules::js;
-use atrium_core::rules::list_sections::rename_section;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::words::t;
 use rune::{El, InputBudget, Key, KeyEvent, TextEdit, Tx, row};
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::protocol::ClientMessage;
+use snowkite_core::rules::js;
+use snowkite_core::rules::list_sections::rename_section;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::words::t;
 
 use super::{lines, send_sections, session};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::theme::sizes;
 
 const LONGEST: usize = 40;
@@ -28,7 +28,7 @@ pub struct Naming {
     edit: TextEdit,
 }
 
-pub fn start(app: &mut Atrium, of: Named, tx: &mut Tx) {
+pub fn start(app: &mut Snowkite, of: Named, tx: &mut Tx) {
     let name = match &of {
         Named::Session(id) => session(app, id).map(|session| display_name(&session.name, session.title.as_deref()).to_owned()),
         Named::Section(id) => lines::sections(app).sections.into_iter().find(|section| &section.id == id).map(|section| section.name),
@@ -38,14 +38,14 @@ pub fn start(app: &mut Atrium, of: Named, tx: &mut Tx) {
     tx.focus_when_shown(FIELD, true);
 }
 
-fn end(app: &mut Atrium, tx: &mut Tx) {
+fn end(app: &mut Snowkite, tx: &mut Tx) {
     if let Some(Named::Section(_)) = app.sessions.naming.of.take() {
         app.act(tx, |desk| desk.name_section(None));
     }
 }
 
 /// Keeps the name. When the server is away it says so and the field stays, with its text.
-fn save(app: &mut Atrium, tx: &mut Tx) -> bool {
+fn save(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let typed = js::trim(&app.sessions.naming.edit.text).to_owned();
     let sent = match app.sessions.naming.of.clone() {
         None => return false,
@@ -66,21 +66,21 @@ fn save(app: &mut Atrium, tx: &mut Tx) -> bool {
     sent
 }
 
-pub fn field(app: &Atrium, label: &str) -> El {
+pub fn field(app: &Snowkite, label: &str) -> El {
     let c = &app.look.theme.colors;
     let field = TextField::input(&app.sessions.naming.edit, sizes::SMALL)
         .key(FIELD)
         .label(label)
-        .on_edit(|app: &mut Atrium| &mut app.sessions.naming.edit)
-        .on_submit(|app: &mut Atrium, tx: &mut Tx| {
+        .on_edit(|app: &mut Snowkite| &mut app.sessions.naming.edit)
+        .on_submit(|app: &mut Snowkite, tx: &mut Tx| {
             if save(app, tx) {
                 tx.focus("list", true);
             }
         })
-        .on_blur(|app: &mut Atrium, tx: &mut Tx| {
+        .on_blur(|app: &mut Snowkite, tx: &mut Tx| {
             save(app, tx);
         })
-        .on_key(|app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        .on_key(|app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             if event.key != Key::Escape {
                 return false;
             }
@@ -92,10 +92,10 @@ pub fn field(app: &Atrium, label: &str) -> El {
     row().w_full().h(sizes::HEIGHT).px(12.0).items_center().radius(sizes::RADIUS_SM).fill(c.field).border(1.0, c.line).child(input.grow(1.0).min_w(0.0))
 }
 
-pub fn session_field(app: &Atrium) -> El {
+pub fn session_field(app: &Snowkite) -> El {
     field(app, t().session.detail.new_name)
 }
 
-pub fn section_field(app: &Atrium) -> El {
+pub fn section_field(app: &Snowkite) -> El {
     field(app, t().session.list.section_name)
 }

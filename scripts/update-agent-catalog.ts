@@ -1,4 +1,4 @@
-// Rewrites the list of ACP agents Atrium ships (shared/agent-catalog-data.json) and their logos (public/agents) from the
+// Rewrites the list of ACP agents Snowkite ships (shared/agent-catalog-data.json) and their logos (public/agents) from the
 // ACP registry: `node scripts/update-agent-catalog.ts`, by hand before a release. The app itself never fetches it.
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ import { parseCustomCommand } from '../shared/custom-command.ts';
 const REGISTRY = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
 const root = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
 
-/** Agents Atrium already runs its own way, under their name (shared/providers.ts). */
+/** Agents Snowkite already runs its own way, under their name (shared/providers.ts). */
 const BUILT_IN = new Set(['claude-acp', 'codex-acp', 'antigravity-acp', 'kimi', 'kimi-code', 'opencode', 'opencode-v2']);
 /** The best-known ones come first, the others follow by name. */
 const FIRST = ['cursor', 'github-copilot-cli', 'grok-build', 'goose', 'qwen-code', 'cline', 'factory-droid', 'kiro', 'mistral-vibe', 'amp-acp', 'gemini', 'auggie', 'kilo', 'pi-acp', 'junie', 'devin'];

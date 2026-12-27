@@ -1,14 +1,14 @@
 //! The field itself: its text, its colours, its hint.
 
-use atrium_core::protocol::SessionState;
-use atrium_core::rules::js;
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::rules::session_names::display_name;
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, Family, KeyEvent, Span, TextEdit, TextHighlight, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
+use snowkite_core::protocol::SessionState;
+use snowkite_core::rules::js;
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::words::t;
 
 use super::{above, edit_of, files, is_run, keep, offers, send, session};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::icons::tools;
 use crate::screens::conversation::thread::copy_selected;
 use crate::theme::sizes;
@@ -28,7 +28,7 @@ pub(super) fn over(id: &str) -> El {
 }
 
 /// What Claude Code expects the user to write next, for a field still empty.
-pub(super) fn expected<'a>(app: &'a Atrium, id: &str) -> Option<&'a str> {
+pub(super) fn expected<'a>(app: &'a Snowkite, id: &str) -> Option<&'a str> {
     let session = session(app, id)?;
     let draft = app.message_box.drafts.get(id);
     let on = app.state.store.preferences().is_some_and(|preferences| preferences.prompt_suggestions == Some(true));
@@ -37,7 +37,7 @@ pub(super) fn expected<'a>(app: &'a Atrium, id: &str) -> Option<&'a str> {
     session.suggestion.as_deref().filter(|words| on && empty && idle && !words.is_empty() && provider_can(session.provider.as_deref(), Capability::Suggestions))
 }
 
-fn hint<'a>(app: &'a Atrium, id: &str, shell: bool, cx: &Cx<Atrium>) -> &'a str {
+fn hint<'a>(app: &'a Snowkite, id: &str, shell: bool, cx: &Cx<Snowkite>) -> &'a str {
     let words = &t().composer.composer;
     if let Some((said, _)) = app.message_box.drafts.get(id).and_then(|draft| draft.said) {
         return said;
@@ -60,7 +60,7 @@ fn hint<'a>(app: &'a Atrium, id: &str, shell: bool, cx: &Cx<Atrium>) -> &'a str 
 
 /// A field for a message with this id's draft, that does `submit` on Enter: the box of a conversation, and where a
 /// session is started or a run is spoken to. The settings may ask for the modifier too.
-pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx: &mut Cx<Atrium>) -> El {
+pub fn field(app: &Snowkite, id: &str, submit: fn(&mut Snowkite, &str, &mut Tx), cx: &mut Cx<Snowkite>) -> El {
     let c = &app.look.theme.colors;
     let empty = TextEdit::default();
     let edit = app.message_box.drafts.get(id).map_or(&empty, |draft| &draft.edit);
@@ -96,17 +96,17 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
         .w_full()
         .return_inserts_newline(super::enter_breaks(app))
         .expanded(list.is_some())
-        .on_edit(move |app: &mut Atrium| &mut app.message_box.draft(&edited).edit)
-        .on_input_change(move |app: &mut Atrium, tx| {
+        .on_edit(move |app: &mut Snowkite| &mut app.message_box.draft(&edited).edit)
+        .on_input_change(move |app: &mut Snowkite, tx| {
             let draft = app.message_box.draft(&changed);
             (draft.note, draft.said) = (None, None);
             offers::typed(app, &changed);
             keep(app, &changed, tx);
         })
-        .on_input_paste(move |app: &mut Atrium, content, tx| (session(app, &pasted).is_some() || is_run(app, &pasted)) && files::paste(app, &pasted, content, tx))
-        .on_submit(move |app: &mut Atrium, tx: &mut Tx| submit(app, &sent, tx))
+        .on_input_paste(move |app: &mut Snowkite, content, tx| (session(app, &pasted).is_some() || is_run(app, &pasted)) && files::paste(app, &pasted, content, tx))
+        .on_submit(move |app: &mut Snowkite, tx: &mut Tx| submit(app, &sent, tx))
         // the pointer let go: what was selected with it is copied, when the settings say so (`CopyOnSelect.tsx`)
-        .on_pressing_change(move |app: &mut Atrium, pressing, tx| {
+        .on_pressing_change(move |app: &mut Snowkite, pressing, tx| {
             if !pressing && let Some(draft) = app.message_box.drafts.get(&chosen) {
                 let words = draft.edit.selected().to_owned();
                 copy_selected(app, &words, tx);
@@ -125,8 +125,8 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
     // under the words too, a press is for the field
     let body = col().grow(1.0).min_w(0.0).min_h(if folded { 28.0 } else { 42.0 }).pt(top).pb(bottom).pl(left).pr(side).cursor(Cursor::Text);
     let body = body.child(if shell { auto_grow(input, 1, 9).max_h(most) } else { grown(app, id, input, choice.thread_size, (9, most), cx) });
-    let body = body.on_press(move |app: &mut Atrium, tx: &mut Tx| super::focus(app, &pressed, tx)).focusable(false).role("presentation");
-    let keys = move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+    let body = body.on_press(move |app: &mut Snowkite, tx: &mut Tx| super::focus(app, &pressed, tx)).focusable(false).role("presentation");
+    let keys = move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
         if super::sends(app, &keyed, event) {
             submit(app, &keyed, tx);
             return true;
@@ -143,7 +143,7 @@ fn at_key(id: &str, at: usize) -> String {
 
 /// The field of `id`, as tall as its text up to `most` (lines, points), with what it names on its colour: a tool or a
 /// file has its logo over the "@", which keeps its place. `size`: that of its text.
-pub fn grown(app: &Atrium, id: &str, input: El, size: f32, most: (usize, f32), cx: &Cx<Atrium>) -> El {
+pub fn grown(app: &Snowkite, id: &str, input: El, size: f32, most: (usize, f32), cx: &Cx<Snowkite>) -> El {
     let c = &app.look.theme.colors;
     let marks = offers::marks(app, id, edit_of(app, id).map_or("", |edit| &edit.text));
     let (mut spans, mut grounds, mut logos) = (vec![], vec![], vec![]);
@@ -172,7 +172,7 @@ pub fn grown(app: &Atrium, id: &str, input: El, size: f32, most: (usize, f32), c
 }
 
 /// The end of the text, where a word is added with one space between.
-pub(super) fn add(app: &mut Atrium, id: &str, mark: &str, tx: &mut Tx) {
+pub(super) fn add(app: &mut Snowkite, id: &str, mark: &str, tx: &mut Tx) {
     let typed = app.message_box.text(id);
     let space = if typed.is_empty() || typed.ends_with(js::is_space) { "" } else { " " };
     let next = format!("{typed}{space}{mark}");
@@ -182,7 +182,7 @@ pub(super) fn add(app: &mut Atrium, id: &str, mark: &str, tx: &mut Tx) {
 }
 
 /// A "/" at the start of the text, for the list of the commands.
-pub(super) fn command(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn command(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let typed = app.message_box.text(id);
     let next = if typed.starts_with('/') { typed.to_owned() } else { format!("/{typed}") };
     super::write(app, id, &next, tx);

@@ -1,4 +1,4 @@
-// The browser-side state of Open Space: connection, sessions, the log of the followed session,
+// The browser-side state of Snowkite: connection, sessions, the log of the followed session,
 // slash commands and UI selection. Server messages go through `receive`; user actions through the `send` set by net/connection.ts.
 import type { Absence } from '../../shared/absence.ts';
 import { justReturned, resumeFrom, userHere } from '../lib/touch.ts';
@@ -162,7 +162,7 @@ export interface CommandPostState {
   lastNote: { note: Note; outcome: 'read' | 'saved' | 'conflict' } | null;
   /** the user's mods (shared/mods.ts), as the server last listed them; null until it did */
   mods: ModInfo[] | null;
-  /** the mods Open Space ships, to install (shared/mods.ts) */
+  /** the mods Snowkite ships, to install (shared/mods.ts) */
   modCatalog: CatalogMod[];
   /** the mods whose window is open, the last one opened or touched last (on top); kept in this browser across reloads */
   openMods: string[];
@@ -333,7 +333,7 @@ export interface CommandPostState {
   needsNode: string[];
   /** the questions of Claude's usage limit still open (server/src/agents/specs/limit_question.rs) */
   limitQuestions: LimitQuestion[];
-  /** what Claude Code runs with where Open Space sets nothing, and its output styles */
+  /** what Claude Code runs with where Snowkite sets nothing, and its output styles */
   claudeDefaults: ClaudeDefaults;
   /** where the last `claude update` asked from the page is (null: none since the page opened) */
   claudeUpdate: ClaudeUpdate | null;
@@ -343,7 +343,7 @@ export interface CommandPostState {
   claudeAccount: ClaudeAccount | null;
   /** the Claude accounts the sessions can run on, the main one first */
   accounts: AccountInfo[];
-  /** a new Open Space the Mac app found (null outside the app, or when there is none) */
+  /** a new Snowkite the Mac app found (null outside the app, or when there is none) */
   appUpdate: AppUpdate | null;
   /** folders offered at the onboarding, once asked for */
   rootSuggestions: RootSuggestion[] | null;
@@ -528,9 +528,9 @@ export interface CommandPostState {
   setSessionAccount: (sessionId: string, account: string) => void;
   /** lets the waiting sessions on an older Claude Code go, so that their next message starts the new one */
   restartOutdated: () => void;
-  /** restarts the Mac app on the new Open Space it downloaded */
+  /** restarts the Mac app on the new Snowkite it downloaded */
   restartApp: () => void;
-  /** asks the Mac app to look for a new Open Space now */
+  /** asks the Mac app to look for a new Snowkite now */
   checkApp: () => void;
   openBoard: (open: boolean) => void;
   /** opens the automatons' panel (on a run, whose thread is then asked for) or closes it */
@@ -1161,7 +1161,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   setupChecks: 0,
   terminals: [],
   forges: null,
-  // a window out stays quiet: Open Space's page rings already
+  // a window out stays quiet: Snowkite's page rings already
   sound: !outTarget && readPreference('sound', true),
   paletteOpen: false,
   usageOpen: false,
@@ -1229,7 +1229,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (message.activeAt) resumeFrom(message.activeAt);
         const seenElsewhere = adoptSeen(s.seen, Object.values(sessions));
         if (seenElsewhere !== s.seen) { writePreference('seen', seenElsewhere); set({ seen: seenElsewhere }); }
-        // a simulator does not outlive Atrium: the window it floated in goes with it
+        // a simulator does not outlive Snowkite: the window it floated in goes with it
         if (s.pip?.lane === SIMULATOR_LANE && !message.simulators?.[s.pip.sessionId]) get().closePip();
         // the browser's language becomes the setting until the user picks one: the server speaks it too (a device may not set it)
         if (!message.preferences.language && !message.device) s.send({ t: 'preferences', preferences: { language: languageOf(navigator.languages) } });

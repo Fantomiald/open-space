@@ -1,5 +1,5 @@
 // A server started and spoken to from the outside only, as a page does: nothing here knows how it is written, so the
-// same tests judge any server. ATRIUM_SERVER_CMD: the command to run instead of the program `npm run contract` builds.
+// same tests judge any server. SNOWKITE_SERVER_CMD: the command to run instead of the program `npm run contract` builds.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
@@ -19,7 +19,7 @@ export { until };
 
 const PROJECT = path.dirname(import.meta.dirname);
 /** the server under test */
-export const COMMAND = process.env.ATRIUM_SERVER_CMD || path.join(PROJECT, 'server', 'target', 'debug', 'atrium-server');
+export const COMMAND = process.env.SNOWKITE_SERVER_CMD || path.join(PROJECT, 'server', 'target', 'debug', 'snowkite-server');
 const WAIT_SECONDS = 30;
 const LINK = /http:\S+pair\?secret=\S+/;
 const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;

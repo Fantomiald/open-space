@@ -671,7 +671,7 @@ impl Messengers {
     async fn handle(self: &Rc<Self>, bot_id: &str, message: TelegramMessage) {
         let command = parse_command(message.text.as_deref().unwrap_or_default());
         let chat = self.chat_of(bot_id);
-        // a private chat is linked by the code shown in Atrium; any other chat is ignored
+        // a private chat is linked by the code shown in Snowkite; any other chat is ignored
         if chat.is_none() {
             if let Some((_, code)) = command.filter(|(name, _)| name == "start") {
                 if message.chat.kind == "private" {
@@ -896,7 +896,7 @@ impl Messengers {
                 deleted.is_ok()
             })
         };
-        // settled before anything is awaited: a tick meanwhile would say it was answered in Atrium
+        // settled before anything is awaited: a tick meanwhile would say it was answered in Snowkite
         match self.give_keys(wait_key, message) {
             KeysOutcome::Settle(outcome) => self.settle(bot_id, wait_key, &outcome).await,
             KeysOutcome::Say(said) => {
@@ -913,7 +913,7 @@ impl Messengers {
     fn give_keys(&self, wait_key: &str, message: &TelegramMessage) -> KeysOutcome {
         let words = &st().messengers;
         let say = |said: &str| KeysOutcome::Say(said.to_owned());
-        // given in Atrium or the turn over, even when the bot has not looked again yet
+        // given in Snowkite or the turn over, even when the bot has not looked again yet
         let waits = |wait: &super::KeyWait| {
             self.host.sessions().iter().any(|session| session.id == wait.session_id && session.permissions.iter().any(|each| each.request_id == wait.request_id))
         };

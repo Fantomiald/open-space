@@ -8,26 +8,26 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use atrium_core::help::images::{MAX_IMAGES, PNG_LIMIT_BYTES, fit};
-use atrium_core::net::files::{Answer, Failure, Uploaded, attachment, uploaded};
-use atrium_core::protocol::{ImageUpload, MachineState};
-use atrium_core::rules::machines::machine_of;
-use atrium_core::state::desk::ToastKind;
-use atrium_core::state::rewind::Attached;
-use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
-use atrium_core::state::workspace::files::{Preview, preview_of};
-use atrium_core::words::t;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use rune::{ClipboardContent, Cursor, Cx, El, FileDialogOptions, Image, ImageCache, LoopSpec, SurfaceFit, Tx, Waker, el, row, text};
 use rune_kit::headless;
 use serde_json::{Value, json};
+use snowkite_core::help::images::{MAX_IMAGES, PNG_LIMIT_BYTES, fit};
+use snowkite_core::net::files::{Answer, Failure, Uploaded, attachment, uploaded};
+use snowkite_core::protocol::{ImageUpload, MachineState};
+use snowkite_core::rules::machines::machine_of;
+use snowkite_core::state::desk::ToastKind;
+use snowkite_core::state::rewind::Attached;
+use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
+use snowkite_core::state::workspace::files::{Preview, preview_of};
+use snowkite_core::words::t;
 
 use crate::kit::ring;
 use crate::screens::new_session;
 use crate::screens::shared::media::{Kind, Original, Source, Viewed, open};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Files a message takes besides its pictures, as on the server (server/src/files/guard/uploads.rs).
 pub(super) const MAX_FILES: usize = 10;
@@ -211,7 +211,7 @@ fn media_type(path: &Path) -> Option<&'static str> {
     })
 }
 
-pub(super) fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
+pub(super) fn add(app: &mut Snowkite, id: &str, files: Vec<From>, tx: &mut Tx) {
     // a file added keeps its tab
     app.act(tx, |desk| desk.keep_tab(id));
     let words = &t().composer.attachments;
@@ -290,20 +290,20 @@ pub(super) fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
 }
 
 /// The computer the message of `id` is for: that of its session, or the one picked in the launcher.
-fn computer(app: &Atrium, id: &str) -> Option<String> {
+fn computer(app: &Snowkite, id: &str) -> Option<String> {
     match id {
         LAUNCHER_DRAFT => new_session::computer(app),
         _ => machine_of(id).map(str::to_owned),
     }
 }
 
-fn upload(app: &Atrium, on: Option<&str>, path: PathBuf) -> Option<Answer<Uploaded>> {
+fn upload(app: &Snowkite, on: Option<&str>, path: PathBuf) -> Option<Answer<Uploaded>> {
     Some(app.link.as_ref()?.upload(path, on))
 }
 
 /// The computer picked in the launcher changed: what another one has is sent to this one, and the message waits for it.
 /// A session never moves: what its message holds is already where it runs.
-pub fn follow_computer(app: &mut Atrium, tx: &mut Tx) {
+pub fn follow_computer(app: &mut Snowkite, tx: &mut Tx) {
     let id = LAUNCHER_DRAFT;
     let on = computer(app, id);
     if on.as_deref().is_some_and(|on| app.state.store.machine(on).is_none_or(|machine| machine.listed.state != MachineState::Online)) {
@@ -373,7 +373,7 @@ fn picture(bytes: Arc<[u8]>, media: &str) -> Option<What> {
 }
 
 /// Takes what is ready; true when something is.
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     // a tab with a file waiting is not one left alone
     let holding = app.message_box.drafts.iter().filter(|(_, draft)| !draft.files.is_empty() || draft.files.preparing());
     app.state.desk.holds_files(holding.map(|(id, _)| id.clone()).collect());
@@ -447,7 +447,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
     changed
 }
 
-fn not_taken(app: &Atrium, on: Option<&str>, name: &str, failure: Option<&Failure>) -> String {
+fn not_taken(app: &Snowkite, on: Option<&str>, name: &str, failure: Option<&Failure>) -> String {
     let words = &t().composer.attachments;
     if failure == Some(&Failure::TooBig) {
         return (words.too_big)(name);
@@ -459,7 +459,7 @@ fn not_taken(app: &Atrium, on: Option<&str>, name: &str, failure: Option<&Failur
 }
 
 /// Files copied, or a picture, are taken; anything else is for the field.
-pub(super) fn paste(app: &mut Atrium, id: &str, content: &ClipboardContent, tx: &mut Tx) -> bool {
+pub(super) fn paste(app: &mut Snowkite, id: &str, content: &ClipboardContent, tx: &mut Tx) -> bool {
     let files: Vec<From> = match (content.files(), content.image()) {
         ([], None) => return false,
         ([], Some(image)) => vec![From::Png(image.png().into())],
@@ -470,14 +470,14 @@ pub(super) fn paste(app: &mut Atrium, id: &str, content: &ClipboardContent, tx: 
 }
 
 /// Puts what was taken elsewhere in the window in the box of `id`: a PNG under its name, or a file by its path.
-pub fn attach(app: &mut Atrium, id: &str, file: impl Into<From>, tx: &mut Tx) {
+pub fn attach(app: &mut Snowkite, id: &str, file: impl Into<From>, tx: &mut Tx) {
     add(app, id, vec![file.into()], tx);
 }
 
 /// Asks which files to attach.
 pub fn choose(id: &str, tx: &mut Tx) {
     let id = id.to_owned();
-    tx.open_files(FileDialogOptions::default(), move |app: &mut Atrium, result, tx| match result {
+    tx.open_files(FileDialogOptions::default(), move |app: &mut Snowkite, result, tx| match result {
         Ok(Some(paths)) => {
             add(app, &id, paths.into_iter().map(From::Path).collect(), tx);
             super::focus(app, &id, tx);
@@ -490,21 +490,21 @@ pub fn choose(id: &str, tx: &mut Tx) {
 /// `el` takes the files dropped on it for the box of `id`.
 fn drops(el: El, id: &str, part: Over) -> El {
     let (dropped, over) = (id.to_owned(), id.to_owned());
-    el.on_drop_files(move |app: &mut Atrium, paths, tx| {
+    el.on_drop_files(move |app: &mut Snowkite, paths, tx| {
         app.message_box.draft(&dropped).files.over = None;
         add(app, &dropped, paths.iter().cloned().map(From::Path).collect(), tx);
         super::focus(app, &dropped, tx);
     })
-    .on_drop_hover(move |app: &mut Atrium, on, _| app.message_box.draft(&over).files.over = on.then_some(part))
+    .on_drop_hover(move |app: &mut Snowkite, on, _| app.message_box.draft(&over).files.over = on.then_some(part))
 }
 
 /// Where what is dragged over a box can be dropped: over the whole of what it is laid in.
-pub fn drop_overlay(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
+pub fn drop_overlay(app: &Snowkite, id: &str, _: &mut Cx<Snowkite>) -> El {
     taking(app, el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), id, Over::Window)
 }
 
 /// `el` takes the files dropped on it, and says so while some are dragged over it.
-pub(super) fn taking(app: &Atrium, el: El, id: &str, part: Over) -> El {
+pub(super) fn taking(app: &Snowkite, el: El, id: &str, part: Over) -> El {
     let over = app.message_box.drafts.get(id).and_then(|draft| draft.files.over) == Some(part);
     drops(el, id, part).children(over.then(|| drop_here(&app.look.theme)))
 }
@@ -526,7 +526,7 @@ fn drop_here(theme: &Theme) -> El {
 const SIDE: f32 = 56.0;
 
 /// The files waiting to go: the pictures as thumbnails, opened large, the others by name, each with its cross.
-pub fn strip(app: &Atrium, id: &str) -> Option<El> {
+pub fn strip(app: &Snowkite, id: &str) -> Option<El> {
     let files = &app.message_box.drafts.get(id)?.files;
     if files.items.is_empty() && files.coming.is_empty() {
         return None;
@@ -546,7 +546,7 @@ pub fn strip(app: &Atrium, id: &str) -> Option<El> {
             let body = el().size(18.0, 18.0).center().radius(sizes::RADIUS_SM).fill(c.shade_3).cursor(Cursor::Pointer);
             let body = ring(body.child(icons::sized(icons::close(), sizes::ICON_XS).color(c.text)), theme).help(words.remove).key(format!("file-off-{number}"));
             let button = headless::Button::new(body).label((words.remove_label)(&item.name));
-            button.on_press(move |app: &mut Atrium, _: &mut Tx| app.message_box.draft(&id).files.items.retain(|item| item.id != number)).build().pin(
+            button.on_press(move |app: &mut Snowkite, _: &mut Tx| app.message_box.draft(&id).files.items.retain(|item| item.id != number)).build().pin(
                 None,
                 Some(4.0),
                 Some(4.0),
@@ -587,7 +587,7 @@ fn opened(id: &str, shown: El, key: String, item: &File, theme: &Theme) -> El {
         What::Sent { path, upload, .. } => Err((path.clone(), uploaded(id, upload))),
     };
     let label = if kind == Kind::Picture { t().session.feed.image_title.to_owned() } else { item.name.clone() };
-    let press = move |app: &mut Atrium, tx: &mut Tx| {
+    let press = move |app: &mut Snowkite, tx: &mut Tx| {
         // ponytail: read whole on the drawing thread, 200 MB at most from this computer's disk; a thread if that shows
         let source = match from.clone() {
             Ok(bytes) => Source::Here(bytes),

@@ -1,4 +1,4 @@
-// Claude Code's own settings (its /config) that Open Space can set for its sessions only: kept in Open Space's
+// Claude Code's own settings (its /config) that Snowkite can set for its sessions only: kept in Snowkite's
 // settings, handed to each `claude` as --settings, so the terminal's Claude Code keeps its own. A key left out runs
 // as Claude Code's settings files say (what the page shows as "as in Claude Code").
 
@@ -27,7 +27,7 @@ export type ClaudeSettings = Partial<Record<ClaudeSwitch, boolean>> & {
 /** Claude Code's own output styles; the user's are the files of ~/.claude/output-styles. */
 export const BUILT_IN_STYLES = ['default', 'Explanatory', 'Learning'] as const;
 
-/** What Claude Code runs with when Open Space sets nothing, and the output styles there are to pick from. */
+/** What Claude Code runs with when Snowkite sets nothing, and the output styles there are to pick from. */
 export interface ClaudeDefaults { current: ClaudeSettings; outputStyles: string[] }
 
 const isJson = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);

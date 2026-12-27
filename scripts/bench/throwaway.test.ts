@@ -12,7 +12,7 @@ import { assertUnderTemporary } from './throwaway.ts';
 const home = path.resolve('/home/someone'), tmp = path.resolve('/var/tmp');
 
 test('a folder inside the temporary folder is accepted', () => {
-  assert.doesNotThrow(() => assertUnderTemporary(path.join(tmp, 'atrium-bench-x', 'office'), tmp, home));
+  assert.doesNotThrow(() => assertUnderTemporary(path.join(tmp, 'snowkite-bench-x', 'office'), tmp, home));
 });
 
 test('anything else is refused', () => {
@@ -23,7 +23,7 @@ test('anything else is refused', () => {
 
 test('a temporary folder that holds the home folder is refused', () => {
   for (const temporary of [home, path.dirname(home), path.parse(home).root, '.']) {
-    assert.throws(() => assertUnderTemporary(path.join(temporary, 'atrium-bench-x'), temporary, home), /temporary/, temporary);
+    assert.throws(() => assertUnderTemporary(path.join(temporary, 'snowkite-bench-x'), temporary, home), /temporary/, temporary);
   }
 });
 

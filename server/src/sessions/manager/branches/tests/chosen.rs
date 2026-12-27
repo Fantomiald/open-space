@@ -31,7 +31,7 @@ async fn runs_the_projects_scripts_in_the_worktree() {
         let file = told.path().join("told");
         let shown = file.display().to_string();
         let Garden { world: _world, repo: _, server, id } = garden_with(|repo, choices| {
-            choices.scripts = scripts(repo, &format!("echo \"$ATRIUM_BRANCH\" > {shown}"), &format!("echo \"$ATRIUM_WORKTREE\" >> {shown}"));
+            choices.scripts = scripts(repo, &format!("echo \"$SNOWKITE_BRANCH\" > {shown}"), &format!("echo \"$SNOWKITE_WORKTREE\" >> {shown}"));
         })
         .await;
         let worktree = server.worktree(&id);

@@ -1,19 +1,19 @@
-//! What the palette finds: everything it can search, given to `atrium_core::state::list::search`.
+//! What the palette finds: everything it can search, given to `snowkite_core::state::list::search`.
 
-use atrium_core::help::media::is_small;
-use atrium_core::protocol::{Session, SlashCommand, Team};
-use atrium_core::rules::js;
-use atrium_core::rules::search::fold_query;
-use atrium_core::rules::shortcuts::ShortcutAction;
-use atrium_core::state::list::search::{Action, Filter, Group, Pipeline, SearchInput, filter_count, is_command_query, search_results};
-use atrium_core::state::list::settings_index::setting_entries;
-use atrium_core::state::store::Store;
-use atrium_core::state::thread::commands::{find_commands, with_own_commands};
-use atrium_core::state::thread::snippets::usable_snippets;
-use atrium_core::words::t;
+use snowkite_core::help::media::is_small;
+use snowkite_core::protocol::{Session, SlashCommand, Team};
+use snowkite_core::rules::js;
+use snowkite_core::rules::search::fold_query;
+use snowkite_core::rules::shortcuts::ShortcutAction;
+use snowkite_core::state::list::search::{Action, Filter, Group, Pipeline, SearchInput, filter_count, is_command_query, search_results};
+use snowkite_core::state::list::settings_index::setting_entries;
+use snowkite_core::state::store::Store;
+use snowkite_core::state::thread::commands::{find_commands, with_own_commands};
+use snowkite_core::state::thread::snippets::usable_snippets;
+use snowkite_core::words::t;
 
 use super::keys::keys_of;
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::rail::{Page, dashboards_shown, rail_pages};
 use crate::screens::shared::marks::{can, can_set, is_limited};
 
@@ -25,7 +25,7 @@ pub const RAIL_ACTION: &str = "rail:";
 pub const SNIPPET_ACTION: &str = "snippet:";
 
 /// The pages that can be put back in the rail. A small window shows them all.
-pub fn hidden_pages(app: &Atrium) -> Vec<Page> {
+pub fn hidden_pages(app: &Snowkite) -> Vec<Page> {
     let store = &app.state.store;
     if is_small(app.palette.width.get() as f32) || !can_set(store, "railHidden") {
         return vec![];
@@ -75,7 +75,7 @@ fn allowed(store: &Store, id: &str) -> bool {
     }
 }
 
-fn actions(app: &Atrium) -> Vec<Action> {
+fn actions(app: &Snowkite) -> Vec<Action> {
     let (store, words) = (&app.state.store, &t().search);
     let notifications = store.preferences().and_then(|preferences| preferences.notifications).unwrap_or(true);
     let own = ACTIONS.into_iter().filter(|id| allowed(store, id)).map(|id| {
@@ -99,16 +99,16 @@ fn actions(app: &Atrium) -> Vec<Action> {
 }
 
 /// The session that has the keyboard, which the commands go to unless a new one is chosen.
-pub fn selected(app: &Atrium) -> Option<&Session> {
+pub fn selected(app: &Snowkite) -> Option<&Session> {
     let id = app.state.opened()?;
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
-pub fn target(app: &Atrium) -> Option<&Session> {
+pub fn target(app: &Snowkite) -> Option<&Session> {
     selected(app).filter(|_| !app.palette.for_new)
 }
 
-fn commands(app: &Atrium) -> Vec<SlashCommand> {
+fn commands(app: &Snowkite) -> Vec<SlashCommand> {
     let session = target(app);
     let theirs = app.state.store.commands_in(session.map(|session| session.cwd.as_str()), session.and_then(|session| session.machine.as_deref()));
     let keys = keys_of(app, ShortcutAction::Search);
@@ -122,7 +122,7 @@ pub fn thread_query(query: &str) -> &str {
 }
 
 /// The threads are still being searched for what is typed.
-pub fn searching(app: &Atrium) -> bool {
+pub fn searching(app: &Snowkite) -> bool {
     let wanted = thread_query(&app.palette.query.text);
     !wanted.is_empty() && app.state.desk.ui().search_results.as_ref().is_none_or(|results| results.query != wanted)
 }
@@ -145,7 +145,7 @@ impl Findings<'_> {
 }
 
 /// Searches everything for what is typed, and gives what was found to `read`.
-pub fn with<R>(app: &Atrium, read: impl FnOnce(&Findings) -> R) -> R {
+pub fn with<R>(app: &Snowkite, read: impl FnOnce(&Findings) -> R) -> R {
     let (store, query, filter) = (&app.state.store, app.palette.query.text.as_str(), app.palette.filter);
     let (commands, actions) = (commands(app), actions(app));
     let settings = setting_entries(store.scope(), cfg!(target_os = "macos"), cfg!(windows));

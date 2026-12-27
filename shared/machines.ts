@@ -1,4 +1,4 @@
-// The other computers running Atrium that this one drives ("machines"): what the page is told of each, and the only
+// The other computers running Snowkite that this one drives ("machines"): what the page is told of each, and the only
 // kind of address one is reached at, its Tailscale name over https.
 import type { DeviceScope } from './devices.ts';
 import type { ClientMessage, ServerMessage, SessionInfo } from './protocol.ts';
@@ -24,7 +24,7 @@ export function namedMachine(message: ClientMessage): string | null {
 /** What a page sends on its own: nothing is said when its machine is away. */
 export const QUIET: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['seen', 'log', 'browserInput', 'terminalResize', 'terminalDetach']);
 
-/** `older` / `newer`: its Atrium does not speak what this one does; `revoked`: it no longer knows this computer. */
+/** `older` / `newer`: its Snowkite does not speak what this one does; `revoked`: it no longer knows this computer. */
 export type MachineState = 'connecting' | 'online' | 'offline' | 'older' | 'newer' | 'revoked';
 export interface MachineInfo { id: string; name: string; address: string; state: MachineState; version?: string; seenAt?: number }
 /** A machine as `hello` tells it: with the last sessions known of it. A phone gets no `address`. */

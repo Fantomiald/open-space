@@ -45,9 +45,9 @@ export function ComputerGuide({ sessionId, state }: { sessionId: string; state: 
         {button(PERMISSIONS[id].open, words.open)}
         {state.failure && button('check', words.retry)}
       </div>
-      {/* every host but the app itself is the terminal Atrium was started in */}
-      <p className="cp-computer__spread"><AlertIcon /><span>{state.host === 'Atrium' ? words.allSessions : words.allPrograms}</span></p>
-      <p className="cp-computer__restart">{state.host === 'Atrium' ? words.restartApp : words.restartTerminal}</p>
+      {/* every host but the app itself is the terminal Snowkite was started in */}
+      <p className="cp-computer__spread"><AlertIcon /><span>{state.host === 'Snowkite' ? words.allSessions : words.allPrograms}</span></p>
+      <p className="cp-computer__restart">{state.host === 'Snowkite' ? words.restartApp : words.restartTerminal}</p>
     </>
   );
 

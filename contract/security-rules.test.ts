@@ -67,7 +67,7 @@ const SAVED = 'made-up-saved-key-value-0987654321';
 
 test('it reaches no address until a bot is added, then Telegram alone, and no key is said on the way', LIMIT, async (t) => {
   const proxy = await recorder(t);
-  const folder = mkdtempSync(path.join(tmpdir(), 'atrium-errors-'));
+  const folder = mkdtempSync(path.join(tmpdir(), 'snowkite-errors-'));
   const errors = path.join(folder, 'stderr.txt');
   const server = await start(t, { env: { ...proxy.env, CLAUDE_BIN: SPY }, errors });
   // after the server's own end, which holds the file: these run in order
@@ -140,7 +140,7 @@ test("a folder that runs code of its own is started only with the user's word, o
   for (const each of args) assert.equal(each[each.indexOf('--setting-sources') + 1], 'user');
 });
 
-/** A tool called on the MCP server's external address, as an agent outside Atrium does. */
+/** A tool called on the MCP server's external address, as an agent outside Snowkite does. */
 async function tool(server: Server, key: string, name: string, args: object) {
   const response = await fetch(`http://127.0.0.1:${server.port}/mcp/external/${key}`, {
     method: 'POST',

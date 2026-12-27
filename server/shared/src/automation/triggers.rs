@@ -230,7 +230,7 @@ shape! {
 }
 shape!(fn is_tester_server = r"^tester-(browser|shared)-[0-9]+$");
 
-/// The MCP servers Atrium gives its sessions itself (its own, their browsers, their testers'): a run needs them.
+/// The MCP servers Snowkite gives its sessions itself (its own, their browsers, their testers'): a run needs them.
 pub fn is_own_server(name: &str) -> bool {
     [MCP_SERVER_NAME, PLAYWRIGHT_SERVER, SHARED_SERVER, CHROME_SERVER].contains(&name) || is_tester_server(name)
 }
@@ -242,7 +242,7 @@ pub fn is_restricted(restrict: &TriggerRestrict) -> bool {
 }
 
 /// A trigger's restrictions from outside, over `base` for a key left out; the error when one does not fit: an unknown key,
-/// a wrong type, a name empty, malformed or too long, too many names, a server of Atrium's own.
+/// a wrong type, a name empty, malformed or too long, too many names, a server of Snowkite's own.
 pub fn parse_restrict(raw: &Value, base: &TriggerRestrict) -> Result<TriggerRestrict, TriggerError> {
     const KEYS: [&str; 5] = ["plugins", "mcpServers", "claudeMd", "skills", "autoMemoryOff"];
     let raw = raw.as_object().filter(|raw| raw.keys().all(|key| KEYS.contains(&key.as_str()))).ok_or(TriggerError::Restrict)?;
@@ -555,7 +555,7 @@ pub fn last_runs(runs: &[TriggerRun]) -> HashMap<&str, &TriggerRun> {
     last
 }
 
-/// The name of Atrium's own MCP server in a configuration: its tools are mcp__open-space__<tool>.
+/// The name of Snowkite's own MCP server in a configuration: its tools are mcp__open-space__<tool>.
 pub const MCP_SERVER_NAME: &str = "open-space";
 /// The open-space tool a session switches its browser with: Claude Code always asks the user before it runs.
 pub const SWITCH_BROWSER: &str = "switch_browser";
@@ -566,7 +566,7 @@ pub const KEEP_SIGNED_IN: &str = "keep_signed_in";
 pub const KEEP_SIGNED_IN_TOOL: &str = "mcp__open-space__keep_signed_in";
 pub const WITH_APPROVAL: &str = "with_approval";
 pub const WITH_APPROVAL_TOOL: &str = "mcp__open-space__with_approval";
-/// The open-space tool a session asks for the Mac's apps with: the yes only counts when given in Atrium, at the Mac.
+/// The open-space tool a session asks for the Mac's apps with: the yes only counts when given in Snowkite, at the Mac.
 pub const USE_MAC_APPS: &str = "use_mac_apps";
 pub const USE_MAC_APPS_TOOL: &str = "mcp__open-space__use_mac_apps";
 /// The open-space tool a session has the user sign in to a tool of the Tools page with.

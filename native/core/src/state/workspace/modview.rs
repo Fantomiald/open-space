@@ -12,7 +12,7 @@ use crate::protocol::{Preferences, Session};
 use crate::rules::mods::is_mod_call_name;
 pub use crate::rules::usage::model_name;
 
-/// What a mod may ask Atrium for (`OpenSpace.watch` in the kit), and no more.
+/// What a mod may ask Snowkite for (`OpenSpace.watch` in the kit), and no more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ModData {
     Sessions,

@@ -1,4 +1,4 @@
-//! A review must not change the folder it reads (guard.ts). Atrium takes the folder's fingerprint before and after: when it
+//! A review must not change the folder it reads (guard.ts). Snowkite takes the folder's fingerprint before and after: when it
 //! moved, the report says so first. The chef may have written meanwhile, so it is a signal to check, not a proof.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -57,7 +57,7 @@ fn file_digest(file: &Path) -> String {
 /// The files that make git or an agent run a program: git's config, hooks and info, and each agent's settings folder.
 const CONTROL_ROOTS: [&str; 7] = [".git/config", ".git/hooks", ".git/info", ".claude", ".codex", ".agents", ".gemini"];
 
-/// Folders under a control root that hold work, not settings: the worktrees Atrium keeps, installed packages.
+/// Folders under a control root that hold work, not settings: the worktrees Snowkite keeps, installed packages.
 const SKIPPED_FOLDERS: [&str; 2] = [".claude/worktrees", "node_modules"];
 
 const CONTROL_FILES_MAX: usize = 2_000;
@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(changed, [".claude/old.json", ".claude/settings.json", ".codex/config.toml", ".git/config", ".git/hooks/pre-commit"]);
     }
 
-    /// ignores a commit, an ordinary file and the worktrees Atrium keeps under .claude
+    /// ignores a commit, an ordinary file and the worktrees Snowkite keeps under .claude
     #[tokio::test]
     async fn ignores_work_and_worktrees() {
         let repo = repo_with(&[("a.txt", "one\n")]);

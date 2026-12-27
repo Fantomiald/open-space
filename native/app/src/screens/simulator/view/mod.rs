@@ -4,17 +4,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use atrium_core::net::files::Answer;
-use atrium_core::protocol::{AppPhase, BesideState, ClientMessage, DeviceFamily, SimulatorAction, SimulatorPhase};
-use atrium_core::rules::session_names::display_name;
-use atrium_core::rules::simulator::{SIMULATOR_LANE, session_of_simulator, simulators_of};
-use atrium_core::state::Change;
-use atrium_core::state::layout::out::{OutTarget, parse_out};
-use atrium_core::state::simulator::pick::{Phone, chosen_app, missing_for};
-use atrium_core::state::store::Connection;
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Ime, TextEdit, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::net::files::Answer;
+use snowkite_core::protocol::{AppPhase, BesideState, ClientMessage, DeviceFamily, SimulatorAction, SimulatorPhase};
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::rules::simulator::{SIMULATOR_LANE, session_of_simulator, simulators_of};
+use snowkite_core::state::Change;
+use snowkite_core::state::layout::out::{OutTarget, parse_out};
+use snowkite_core::state::simulator::pick::{Phone, chosen_app, missing_for};
+use snowkite_core::state::store::Connection;
+use snowkite_core::words::t;
 
 pub(super) use self::notes::{check, note};
 use self::screen::{Seat, Spot};
@@ -23,7 +23,7 @@ use crate::screens::composer::r#box as message_box;
 use crate::screens::shared::marks::can;
 use crate::screens::simulator::{app as app_bar, eyes, settings};
 use crate::theme::sizes;
-use crate::{Atrium, Panel, Place, icons};
+use crate::{Panel, Place, Snowkite, icons};
 
 mod bar;
 #[cfg(test)]
@@ -76,53 +76,53 @@ struct Open {
 }
 
 /// The devices of the session running, its own first.
-fn devices_of(app: &Atrium, session: &str) -> Vec<String> {
+fn devices_of(app: &Snowkite, session: &str) -> Vec<String> {
     let ids: Vec<&str> = app.state.simulators.all().keys().map(String::as_str).collect();
     simulators_of(&ids, session).into_iter().map(str::to_owned).collect()
 }
 
 /// How many devices run in the session of `id`.
-fn count(app: &Atrium, id: &str) -> usize {
+fn count(app: &Snowkite, id: &str) -> usize {
     devices_of(app, session_of_simulator(id)).len()
 }
 
 /// The name of a session as it is read; empty for one that is gone.
-fn name_of<'a>(app: &'a Atrium, session: &str) -> &'a str {
+fn name_of<'a>(app: &'a Snowkite, session: &str) -> &'a str {
     let session = app.state.sessions().iter().find(|each| each.id == session);
     session.map_or("", |session| display_name(&session.name, session.title.as_deref()))
 }
 
 /// The device the bars of a session's panel are about.
-fn current(app: &Atrium, session: &str) -> String {
+fn current(app: &Snowkite, session: &str) -> String {
     let chosen = app.simulator.panels.get(session).and_then(|open| open.chosen.clone());
     chosen.filter(|chosen| app.state.simulators.all().contains_key(chosen)).unwrap_or_else(|| session.to_owned())
 }
 
-fn chooses(app: &mut Atrium, id: &str) {
+fn chooses(app: &mut Snowkite, id: &str) {
     if let Some(open) = app.simulator.panels.get_mut(session_of_simulator(id)) {
         open.chosen = Some(id.to_owned());
     }
 }
 
 /// A gesture on one of the session's devices is made on all of them.
-fn together(app: &Atrium, session: &str) -> bool {
+fn together(app: &Snowkite, session: &str) -> bool {
     count(app, session) > 1 && !app.simulator.apart.contains(session)
 }
 
-fn act(app: &mut Atrium, id: &str, action: SimulatorAction, all: bool, tx: &mut Tx) {
+fn act(app: &mut Snowkite, id: &str, action: SimulatorAction, all: bool, tx: &mut Tx) {
     let message = ClientMessage::Simulator { session_id: id.to_owned(), action, all };
     app.act(tx, |desk| desk.send(&message));
 }
 
 /// Presses a button every device has: on `id`, or on all those of its session when its gestures go to all.
-pub fn press(app: &mut Atrium, id: &str, action: SimulatorAction, tx: &mut Tx) {
+pub fn press(app: &mut Snowkite, id: &str, action: SimulatorAction, tx: &mut Tx) {
     let all = together(app, session_of_simulator(id));
     act(app, id, action, all, tx);
 }
 
 /// Opens the settings of the device `id` in the place of the screens, or shows these again, the keyboard back on the
 /// button of the settings.
-pub fn show_settings(app: &mut Atrium, id: &str, shown: bool, tx: &mut Tx) {
+pub fn show_settings(app: &mut Snowkite, id: &str, shown: bool, tx: &mut Tx) {
     if let Some(open) = app.simulator.panels.get_mut(session_of_simulator(id)) {
         open.settings = shown;
         if !shown {
@@ -137,7 +137,7 @@ pub fn show_settings(app: &mut Atrium, id: &str, shown: bool, tx: &mut Tx) {
 const LOOK: Duration = Duration::from_millis(30);
 
 /// Takes a picture of the device `id`, for the message box of `draft`.
-fn shoot(app: &mut Atrium, id: &str, draft: &str, tx: &mut Tx) {
+fn shoot(app: &mut Snowkite, id: &str, draft: &str, tx: &mut Tx) {
     let Some(link) = app.link.as_ref().filter(|_| app.state.store.connection() == Connection::Live) else {
         app.warn(t().common.notices.not_connected, tx);
         return;
@@ -148,7 +148,7 @@ fn shoot(app: &mut Atrium, id: &str, draft: &str, tx: &mut Tx) {
 }
 
 /// Hands over the pictures that came; true when one did, or could not be taken.
-fn take_shots(app: &mut Atrium, tx: &mut Tx) -> bool {
+fn take_shots(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let words = &t().session.simulator;
     let mut done = vec![];
     app.simulator.shots.retain(|_, (draft, answer)| {
@@ -173,7 +173,7 @@ fn take_shots(app: &mut Atrium, tx: &mut Tx) -> bool {
     changed
 }
 
-fn follow(app: &mut Atrium, tx: &mut Tx) {
+fn follow(app: &mut Snowkite, tx: &mut Tx) {
     let live = app.state.store.connection() == Connection::Live;
     for session in app.simulator.panels.keys().cloned().collect::<Vec<_>>() {
         let ids = devices_of(app, &session);
@@ -205,23 +205,23 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
 }
 
 impl Place for Simulator {
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         if matches!(change, Change::Simulator(_) | Change::Store(_)) {
             follow(app, tx);
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         take_shots(app, tx) | screen::poll(app, tx)
     }
 
     /// What a dead key or an input method composed (`App::on_ime`).
-    fn ime(app: &mut Atrium, ime: &Ime, tx: &mut Tx) -> bool {
+    fn ime(app: &mut Snowkite, ime: &Ime, tx: &mut Tx) -> bool {
         screen::typed(app, if let Ime::Commit(words) = ime { words } else { "" }, tx)
     }
 
     /// The clipboard, pasted while the screen has the keyboard (the window's root hears it).
-    fn paste(app: &mut Atrium, words: &str, tx: &mut Tx) -> bool {
+    fn paste(app: &mut Snowkite, words: &str, tx: &mut Tx) -> bool {
         screen::typed(app, words, tx)
     }
 }
@@ -233,7 +233,7 @@ fn key_of(session: &str) -> String {
 
 impl Panel for Simulator {
     /// In the window of its session, whose message box takes the pictures.
-    fn of(app: &Atrium, session: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, session: &str, cx: &mut Cx<Snowkite>) -> El {
         panel(app, session, Some(session), cx)
     }
 }
@@ -241,7 +241,7 @@ impl Panel for Simulator {
 /// The panel of a session's simulators. `draft`: the message box the pictures taken go to, and what the session is asked
 /// about its app, which is not the session's in the room of a pipeline; none where nothing can be written: no picture is
 /// taken and nothing is asked.
-pub fn panel(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>) -> El {
+pub fn panel(app: &Snowkite, session: &str, draft: Option<&str>, cx: &mut Cx<Snowkite>) -> El {
     let (on, off) = (session.to_owned(), session.to_owned());
     col()
         .key(key_of(session))
@@ -251,12 +251,12 @@ pub fn panel(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atriu
         .min_h(0.0)
         .role("region")
         .label(t().session.simulator.label)
-        .on_mount(move |app: &mut Atrium, tx: &mut Tx| {
+        .on_mount(move |app: &mut Snowkite, tx: &mut Tx| {
             let known = devices_of(app, &on);
             app.simulator.panels.insert(on.clone(), Open { known, ..Open::default() });
             follow(app, tx);
         })
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| {
+        .on_unmount(move |app: &mut Snowkite, _: &mut Tx| {
             app.simulator.panels.remove(&off);
             app_bar::leave(app, &off);
             eyes::leave(app, &off);
@@ -264,7 +264,7 @@ pub fn panel(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atriu
         .children(inside(app, session, draft, cx))
 }
 
-fn inside(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>) -> Vec<El> {
+fn inside(app: &Snowkite, session: &str, draft: Option<&str>, cx: &mut Cx<Snowkite>) -> Vec<El> {
     // until it is mounted, nothing can be open: drawn by the next frame
     let Some(open) = app.simulator.panels.get(session) else { return vec![] };
     let simulators = &app.state.simulators;
@@ -314,7 +314,7 @@ fn inside(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>)
 
 /// The devices in a row, each with its name: the one touched, typed in or named last is the one the bars are about. One
 /// alone goes without its name, in the same row: nothing is drawn anew when another comes.
-fn side_by_side(app: &Atrium, session: &str, current: &str, cx: &mut Cx<Atrium>) -> El {
+fn side_by_side(app: &Snowkite, session: &str, current: &str, cx: &mut Cx<Snowkite>) -> El {
     let ids = devices_of(app, session);
     let alone = ids.len() < 2;
     let mut devices = vec![];
@@ -326,7 +326,7 @@ fn side_by_side(app: &Atrium, session: &str, current: &str, cx: &mut Cx<Atrium>)
     if alone { row } else { row.px(4.0).gap(4.0).scroll_x() }
 }
 
-fn beside(app: &Atrium, session: &str, id: &str, current: bool, alone: bool, cx: &mut Cx<Atrium>) -> El {
+fn beside(app: &Snowkite, session: &str, id: &str, current: bool, alone: bool, cx: &mut Cx<Snowkite>) -> El {
     let Some(simulator) = app.state.simulators.all().get(id) else { return el() };
     let drives = can(&app.state.store, "simulator", None);
     let screen = match notes::elsewhere(app, id) {
@@ -342,7 +342,7 @@ fn beside(app: &Atrium, session: &str, id: &str, current: bool, alone: bool, cx:
     let share = if simulator.family == DeviceFamily::Ipad { 1.5 } else { 1.0 };
     let of = id.to_owned();
     let place = col().key(format!("simulator-beside-{id}")).grow(share).flex_basis(0.0).min_w(if alone { 0.0 } else { 144.0 }).h_full().role("listitem");
-    let place = place.on_focus_within_change(move |app: &mut Atrium, within, _: &mut Tx| {
+    let place = place.on_focus_within_change(move |app: &mut Snowkite, within, _: &mut Tx| {
         if within {
             chooses(app, &of);
         }
@@ -351,7 +351,7 @@ fn beside(app: &Atrium, session: &str, id: &str, current: bool, alone: bool, cx:
 }
 
 /// Under a device among several: its name, how the app is on it, and taking it away.
-fn name_tag(app: &Atrium, session: &str, id: &str, current: bool, drives: bool) -> El {
+fn name_tag(app: &Snowkite, session: &str, id: &str, current: bool, drives: bool) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.several);
     let c = &theme.colors;
     let Some(simulator) = app.state.simulators.all().get(id) else { return el() };
@@ -373,10 +373,10 @@ fn name_tag(app: &Atrium, session: &str, id: &str, current: bool, drives: bool) 
     let body =
         body.hover_fill(c.tint_1).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).help(whole.clone()).child(dot).child(col().min_w(0.0).shrink().child(name).children(said));
     let of = id.to_owned();
-    let tag = headless::Button::new(body).label(whole).on_press(move |app: &mut Atrium, _: &mut Tx| chooses(app, &of)).pressed(current).build();
+    let tag = headless::Button::new(body).label(whole).on_press(move |app: &mut Snowkite, _: &mut Tx| chooses(app, &of)).pressed(current).build();
     let remove = (drives && !own).then(|| {
         let (of, session) = (id.to_owned(), session.to_owned());
-        icon_button(format!("simulator-remove-{id}"), (words.remove)(&simulator.name), icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        icon_button(format!("simulator-remove-{id}"), (words.remove)(&simulator.name), icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             act(app, &of, SimulatorAction::Stop, false, tx);
             // what had the keyboard goes: it is given to the device that stays
             tx.focus_when_shown(if count(app, &session) > 2 { format!("simulator-name-{session}") } else { bar::settings_key(&session) }, false);
@@ -387,7 +387,7 @@ fn name_tag(app: &Atrium, session: &str, id: &str, current: bool, drives: bool) 
 
 /// The screen of the device `id` alone, as the floating window and the one taken out show it: its picture, touched and
 /// typed in, or why there is none.
-pub fn stage(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn stage(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let out = matches!(cx.window_key().and_then(parse_out), Some(OutTarget::Browser { lane, .. }) if u64::from(lane) == SIMULATOR_LANE);
     screen::stage(app, &Spot::new(if out { Seat::Out } else { Seat::Pip }, id), true, cx)
 }

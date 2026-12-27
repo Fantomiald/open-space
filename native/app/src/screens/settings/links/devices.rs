@@ -1,9 +1,9 @@
 //! Settings > Devices (`src/command/DevicesPanel.tsx`): one page for the phones and the computers ([`super::tiles`]), how
 //! they reach this computer, what their notifications say and what the phones may do. Linking one is [`super::link`]'s.
 
-use atrium_core::protocol::{AccessState, AccessWait, ClientMessage, DevicePermissions, DeviceVia, DevicesState, PushDetail};
-use atrium_core::words::t;
 use rune::{Cx, El, LiveRegion, TextEdit, Tx, col, row, text};
+use snowkite_core::protocol::{AccessState, AccessWait, ClientMessage, DevicePermissions, DeviceVia, DevicesState, PushDetail};
+use snowkite_core::words::t;
 
 use super::look::Look;
 use super::{Asked, link, on_device, send, tiles};
@@ -11,7 +11,7 @@ use crate::kit::{Button, Choice, Tone, segmented, switch};
 use crate::screens::settings::main::look::Row;
 use crate::screens::settings::main::{self, draft};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const DETAILS: [PushDetail; 3] = [PushDetail::Discreet, PushDetail::Name, PushDetail::Full];
 
@@ -25,7 +25,7 @@ pub struct Open {
 
 /// The access as it is to be shown (`accessShown`, shared/access.ts): off as soon as it is not wanted, on its way until
 /// the server says more.
-pub fn access(app: &Atrium) -> (bool, AccessState) {
+pub fn access(app: &Snowkite) -> (bool, AccessState) {
     let wanted = draft(app).and_then(|all| all.phone_access).unwrap_or(false);
     let said = app.links.devices.access.get(DeviceVia::Tailscale.as_str());
     let state = match said {
@@ -36,7 +36,7 @@ pub fn access(app: &Atrium) -> (bool, AccessState) {
     (wanted, state)
 }
 
-pub fn heard(app: &mut Atrium, state: DevicesState, tx: &mut Tx) {
+pub fn heard(app: &mut Snowkite, state: DevicesState, tx: &mut Tx) {
     let link = |state: &DevicesState| state.pairing.as_ref().map(|pairing| pairing.url.clone());
     if link(&app.links.devices) != link(&state) {
         link::hide(app);
@@ -48,32 +48,32 @@ pub fn heard(app: &mut Atrium, state: DevicesState, tx: &mut Tx) {
 }
 
 /// Takes the pairing away once its time is over, whatever the server says of it: true when it just was.
-pub fn ended(app: &mut Atrium, now: f64) -> bool {
+pub fn ended(app: &mut Snowkite, now: f64) -> bool {
     app.links.devices.pairing.take_if(|pairing| pairing.expires_at <= now).is_some()
 }
 
-pub fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let look = Look::new(app, "links-devices", cx);
     let words = &t().settings.devices;
     let devices = &app.links.devices.devices;
     let (on, state) = access(app);
 
     let all = (devices.len() > 1).then(|| {
-        let ask = |app: &mut Atrium, tx: &mut Tx| tiles::ask(app, Asked::RemoveAll, tx);
+        let ask = |app: &mut Snowkite, tx: &mut Tx| tiles::ask(app, Asked::RemoveAll, tx);
         Button::new("devices-all", words.revoke_all).tone(Tone::Quiet).on_press(ask).build(look.theme)
     });
-    let link = |app: &mut Atrium, tx: &mut Tx| link::open(app, None, tx);
+    let link = |app: &mut Snowkite, tx: &mut Tx| link::open(app, None, tx);
     let link = Button::new("devices-link", words.link).icon(icons::plus()).tone(Tone::Primary).on_press(link).build(look.theme);
     let tools = row().gap(8.0).children(all).child(link);
 
     let toggle = Button::new("access-toggle", if on { words.turn_off } else { words.turn_on });
-    let toggle = toggle.on_press(move |app: &mut Atrium, tx: &mut Tx| main::change(app, tx, |all| all.phone_access = Some(!on)));
+    let toggle = toggle.on_press(move |app: &mut Snowkite, tx: &mut Tx| main::change(app, tx, |all| all.phone_access = Some(!on)));
     let reached = Row::new("device-access", words.tailscale.title).hint(words.tailscale.hint, look.theme);
     let reached = reached.extra(row().w_full().pt(6.0).child(status("access", &state, look))).control(toggle.build(look.theme));
 
     let trusted = draft(app).and_then(|all| all.tailscale_trust).unwrap_or(false);
     let trust = &t().settings.prefs.rows.tailscale_trust;
-    let set = |app: &mut Atrium, on: bool, tx: &mut Tx| main::change(app, tx, |all| all.tailscale_trust = Some(on));
+    let set = |app: &mut Snowkite, on: bool, tx: &mut Tx| main::change(app, tx, |all| all.tailscale_trust = Some(on));
     let trust = Row::new("tailscaleTrust", trust.title)
         .hint(trust.hint, look.theme)
         .beside()
@@ -122,7 +122,7 @@ pub fn status(key: &str, state: &AccessState, look: Look) -> El {
     };
     let (icon, ink) = if starting { (icons::starting(), c.text_muted) } else { (icons::alert(), c.permission) };
     let why = words.reasons.get(reason.as_str()).unwrap_or(words.reasons.failed);
-    let retry = |app: &mut Atrium, tx: &mut Tx| {
+    let retry = |app: &mut Snowkite, tx: &mut Tx| {
         send(app, &ClientMessage::AccessRetry, tx);
     };
     let detail = detail.filter(|detail| !detail.is_empty());
@@ -131,13 +131,13 @@ pub fn status(key: &str, state: &AccessState, look: Look) -> El {
     all.child(said(look.told(icon, look.body(why), ink), why.to_owned())).children(fix).children(detail).children(retry)
 }
 
-fn detail(app: &Atrium, look: Look) -> El {
+fn detail(app: &Snowkite, look: Look) -> El {
     let words = &t().settings.devices.push_detail;
     let now = draft(app).and_then(|all| all.push_detail.clone()).unwrap_or(PushDetail::Name);
     let choices = DETAILS.iter().map(|one| Choice::new(one.as_str(), words.options.get(one.as_str()).unwrap_or_default())).collect();
     let chosen = DETAILS.iter().position(|one| *one == now);
     let choice =
-        segmented("push-detail", words.level, choices, chosen).on_choose(|app: &mut Atrium, at, tx| main::change(app, tx, |all| all.push_detail = Some(DETAILS[at].clone())));
+        segmented("push-detail", words.level, choices, chosen).on_choose(|app: &mut Snowkite, at, tx| main::change(app, tx, |all| all.push_detail = Some(DETAILS[at].clone())));
     look.built(
         Row::new("device-push-detail", words.level)
             .hint(words.hint, look.theme)
@@ -152,12 +152,12 @@ fn notes_alone() -> DevicePermissions {
 }
 
 /// One switch for each thing the phones may do beyond the sessions.
-fn permissions(app: &Atrium, look: Look) -> Vec<Row> {
+fn permissions(app: &Snowkite, look: Look) -> Vec<Row> {
     let words = &t().settings.devices.permissions;
     let now = draft(app).and_then(|all| all.device_permissions.clone()).unwrap_or_else(notes_alone);
     let one = |id: &str, title: &'static str, hint: &str, part: fn(&mut DevicePermissions) -> &mut bool| {
         let on = *part(&mut now.clone());
-        let set = move |app: &mut Atrium, on: bool, tx: &mut Tx| {
+        let set = move |app: &mut Snowkite, on: bool, tx: &mut Tx| {
             main::change(app, tx, |all| *part(all.device_permissions.get_or_insert_with(notes_alone)) = on);
         };
         Row::new(&format!("device-{id}"), title).hint(hint, look.theme).beside().control(switch(format!("may-{id}"), title, on).on_change(set).build(look.theme))

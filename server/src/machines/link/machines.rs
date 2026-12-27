@@ -262,7 +262,7 @@ pub struct Machines {
 impl Machines {
     pub fn new(file: PathBuf) -> Self {
         let listed = |stored: &Value| stored.get("machines").is_some_and(Value::is_array);
-        let raw = read_stored_json(&file, listed, |message| eprintln!("Atrium: {message}"));
+        let raw = read_stored_json(&file, listed, |message| eprintln!("Snowkite: {message}"));
         let stored = raw.as_ref().and_then(|raw| raw["machines"].as_array());
         let machines = stored.into_iter().flatten().filter_map(stored_machine).take(MAX_MACHINES).collect();
         Self { file, machines: RefCell::new(machines) }

@@ -260,7 +260,7 @@ mod field {
     use super::*;
     use crate::screens::decoration::ground::{Reveal, picture_field};
     use crate::testing::nowhere;
-    use crate::{Atrium, MAIN};
+    use crate::{MAIN, Snowkite};
     use futures::channel::mpsc::unbounded;
     use rune::AppSpec;
     use std::cell::RefCell;
@@ -269,9 +269,9 @@ mod field {
 
     thread_local!(static SHOWN: RefCell<Shown> = RefCell::default());
 
-    fn window() -> Runtime<Atrium> {
+    fn window() -> Runtime<Snowkite> {
         SHOWN.with(|shown| *shown.borrow_mut() = Shown::default());
-        let mut spec = AppSpec::<Atrium>::without_init("Dots", (400., 300.), |app, cx| {
+        let mut spec = AppSpec::<Snowkite>::without_init("Dots", (400., 300.), |app, cx| {
             SHOWN.with_borrow(|shown| {
                 if shown.reduced {
                     cx.reduced_motion(true);
@@ -285,32 +285,32 @@ mod field {
         spec.poll = Some(Ground::poll);
         spec.setup = Some(|app, waker| app.waker = Some(waker));
         let (_, news) = unbounded();
-        let mut rt = spec.with_state(Atrium::new(nowhere().0, news, None, None)).headless_runtime((400., 300.), Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(nowhere().0, news, None, None)).headless_runtime((400., 300.), Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         run(&mut rt, 0.2);
         rt
     }
 
-    fn run(rt: &mut Runtime<Atrium>, seconds: f64) {
+    fn run(rt: &mut Runtime<Snowkite>, seconds: f64) {
         for _ in 0..(seconds * 60.0).round() as usize {
             rt.frame(1.0 / 60.0);
         }
     }
 
-    fn change(rt: &mut Runtime<Atrium>, change: impl FnOnce(&mut Shown)) {
+    fn change(rt: &mut Runtime<Snowkite>, change: impl FnOnce(&mut Shown)) {
         SHOWN.with_borrow_mut(change);
         rt.update(|_, _| {});
     }
 
     /// How many images are drawn over `seconds`.
-    fn images(rt: &mut Runtime<Atrium>, seconds: f64) -> u64 {
-        let rev = |rt: &Runtime<Atrium>| rt.state.ground.fields.borrow().iter().filter_map(std::rc::Weak::upgrade).map(|field| field.rev.get()).sum::<u64>();
+    fn images(rt: &mut Runtime<Snowkite>, seconds: f64) -> u64 {
+        let rev = |rt: &Runtime<Snowkite>| rt.state.ground.fields.borrow().iter().filter_map(std::rc::Weak::upgrade).map(|field| field.rev.get()).sum::<u64>();
         let before = rev(rt);
         run(rt, seconds);
         rev(rt) - before
     }
 
-    fn energy(rt: &Runtime<Atrium>) -> f64 {
+    fn energy(rt: &Runtime<Snowkite>) -> f64 {
         rt.state.ground.fields.borrow()[0].upgrade().expect("a field").state.borrow().moment.energy
     }
 
@@ -398,7 +398,7 @@ mod field {
                 count.fetch_add(1, Ordering::Relaxed);
             }))
         });
-        let mut wakes = |change: &dyn Fn(&mut Runtime<Atrium>)| {
+        let mut wakes = |change: &dyn Fn(&mut Runtime<Snowkite>)| {
             change(&mut rt);
             run(&mut rt, 0.1);
             woken.swap(0, Ordering::Relaxed)
@@ -452,7 +452,7 @@ mod halo {
     use super::*;
     use crate::screens::decoration::ground::{Halo, empty_in_halo};
     use crate::testing::nowhere;
-    use crate::{Atrium, icons};
+    use crate::{Snowkite, icons};
     use futures::channel::mpsc::unbounded;
     use rune::{AppSpec, col};
     use std::cell::Cell;
@@ -462,33 +462,33 @@ mod halo {
         static REDUCED: Cell<bool> = const { Cell::new(false) };
     }
 
-    fn window(busy: bool, reduced: bool) -> Runtime<Atrium> {
+    fn window(busy: bool, reduced: bool) -> Runtime<Snowkite> {
         BUSY.set(busy);
         REDUCED.set(reduced);
-        let mut spec = AppSpec::<Atrium>::without_init("Halo", (400., 400.), |app, cx| {
+        let mut spec = AppSpec::<Snowkite>::without_init("Halo", (400., 400.), |app, cx| {
             cx.reduced_motion(REDUCED.get());
             col().w_full().h_full().child(empty_in_halo(app, "none", icons::globe(), "Nothing here", Some("Open a page"), BUSY.get(), cx))
         });
         spec.poll = Some(Ground::poll);
         spec.setup = Some(|app, waker| app.waker = Some(waker));
         let (_, news) = unbounded();
-        let mut rt = spec.with_state(Atrium::new(nowhere().0, news, None, None)).headless_runtime((400., 400.), Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(nowhere().0, news, None, None)).headless_runtime((400., 400.), Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         run(&mut rt, 0.5);
         rt
     }
 
-    fn run(rt: &mut Runtime<Atrium>, seconds: f64) {
+    fn run(rt: &mut Runtime<Snowkite>, seconds: f64) {
         for _ in 0..(seconds * 60.0).round() as usize {
             rt.frame(1.0 / 60.0);
         }
     }
 
-    fn drawn(rt: &Runtime<Atrium>) -> String {
+    fn drawn(rt: &Runtime<Snowkite>) -> String {
         format!("{:?}", rt.instances())
     }
 
-    fn rect(rt: &Runtime<Atrium>, key: &str) -> [f32; 4] {
+    fn rect(rt: &Runtime<Snowkite>, key: &str) -> [f32; 4] {
         rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} is not drawn")).rect
     }
 
@@ -539,14 +539,14 @@ mod halo {
         thread_local!(static TONED: Cell<bool> = const { Cell::new(false) });
         let large = |toned: bool| {
             TONED.set(toned);
-            let mut spec = AppSpec::<Atrium>::without_init("Halo", (400., 400.), |app, cx| {
+            let mut spec = AppSpec::<Snowkite>::without_init("Halo", (400., 400.), |app, cx| {
                 let halo = Halo::new("app", 80.0, true).side(320.0);
                 let halo = if TONED.get() { halo.tone(app.look.theme.colors.permission) } else { halo };
                 col().items_start().child(halo.build(app, el().size(80.0, 80.0), cx))
             });
             spec.poll = Some(Ground::poll);
             let (_, news) = unbounded();
-            let mut rt = spec.with_state(Atrium::new(nowhere().0, news, None, None)).headless_runtime((400., 400.), Env { system_dark: true, scale: 1.0 });
+            let mut rt = spec.with_state(Snowkite::new(nowhere().0, news, None, None)).headless_runtime((400., 400.), Env { system_dark: true, scale: 1.0 });
             run(&mut rt, 0.1);
             assert_eq!(rect(&rt, "app-halo")[2..], [320.0, 320.0]);
             drawn(&rt)

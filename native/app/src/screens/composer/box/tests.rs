@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{self, News, Outbox};
-use atrium_core::state::thread::composer::MAX_TEXT;
-use atrium_core::words::t;
 use rune::{ClipboardContent, ClipboardImage, Ime, Key, KeyEvent, Mods};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{self, News, Outbox};
+use snowkite_core::state::thread::composer::MAX_TEXT;
+use snowkite_core::words::t;
 
 use crate::testing::{Window, takes_uploads};
 
@@ -285,7 +285,7 @@ mod drafts {
 
     #[test]
     fn a_draft_is_found_again_at_the_next_start() {
-        let folder = std::env::temp_dir().join(format!("atrium-box-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("snowkite-box-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let start = || {
             let (outbox, up, sent) = Outbox::kept();
@@ -310,7 +310,7 @@ mod drafts {
 
     #[test]
     fn what_was_typed_before_the_first_session_is_added_to_its_draft() {
-        let folder = std::env::temp_dir().join(format!("atrium-early-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("snowkite-early-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let start = || {
             let (outbox, up, sent) = Outbox::kept();
@@ -669,7 +669,7 @@ mod commands {
     }
 
     #[test]
-    fn what_atrium_does_itself_is_not_sent_as_a_message() {
+    fn what_snowkite_does_itself_is_not_sent_as_a_message() {
         let mut desk = with_commands();
         for (typed, asked) in [
             ("/rename Export", json!({ "t": "rename", "sessionId": "a", "name": "Export" })),
@@ -733,7 +733,7 @@ mod files {
     }
 
     fn folder(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("atrium-box-{}-{name}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("snowkite-box-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder
     }
@@ -1051,7 +1051,7 @@ mod files {
 mod speed {
     use super::*;
 
-    /// Run by hand, in a release build: `cargo test --release -p atrium-rune typing_stays_quick -- --ignored --nocapture`.
+    /// Run by hand, in a release build: `cargo test --release -p snowkite-rune typing_stays_quick -- --ignored --nocapture`.
     #[test]
     #[ignore = "a measure, for a release build"]
     fn typing_stays_quick_while_eight_sessions_write() {

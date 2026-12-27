@@ -169,7 +169,7 @@ async fn switched_off_while_its_folder_is_made_nothing_is_left() {
     .await;
 }
 
-/// its folder removed by hand while Atrium runs: it goes back to the main checkout when looked at
+/// its folder removed by hand while Snowkite runs: it goes back to the main checkout when looked at
 #[tokio::test]
 async fn a_folder_removed_by_hand_brings_it_home() {
     local(async {
