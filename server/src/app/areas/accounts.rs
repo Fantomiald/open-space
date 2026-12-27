@@ -2231,9 +2231,10 @@ mod tests {
                 let folder = tempfile::tempdir().unwrap();
                 let app = crate::app::tests::app(folder.path());
                 claude(&app, folder.path(), SIGNED_IN, ANSWERS);
-                // the first one of each round waits for a browser that never comes back
+                // the first one of each round waits for a browser that never comes back; it says it opened last, as it is
+                // stopped from then on
                 let script = folder.path().join("claude");
-                let waits = "\"auth login\") echo $$ >> \"$here/opened\"; [ -e \"$here/once\" ] || { touch \"$here/once\"; exec sleep 30; };;\n\"auth \"*) ;;";
+                let waits = "\"auth login\") [ -e \"$here/once\" ]; again=$?; touch \"$here/once\"; echo $$ >> \"$here/opened\"; [ $again = 0 ] || exec sleep 30;;\n\"auth \"*) ;;";
                 std::fs::write(&script, std::fs::read_to_string(&script).unwrap().replace("\"auth \"*) ;;", waits)).unwrap();
                 let (from, _screen) = asker(&app).await;
                 let from = Rc::new(from);
