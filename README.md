@@ -132,11 +132,11 @@ Requires **at least one coding agent, installed and signed in**: [Claude Code](h
 
 **Linux**: no package is published yet, so you [build it](#build-the-app): it makes a `.deb` and an AppImage. It does not update itself.
 
-**Server alone** (Linux, or a Mac without the app; no Node to install): the `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` of the [latest release](https://github.com/Fantomiald/open-space/releases/latest). Unpack it, run `./atrium-server`, and open the link it prints. [The server alone](docs/guide/server.md) covers the service, updates, going back, and moving an install made with npm. Codex, a session's browser, dictation and your own scripts that call `node` [run on your own Node](docs/guide/server.md#what-still-needs-nodejs). The Mac archive isn't signed: downloaded with a browser, allow it once in System Settings > Privacy & Security.
+**Server alone** (Linux, or a Mac without the app; no Node to install): the `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` of the [latest release](https://github.com/Fantomiald/open-space/releases/latest). Unpack it, run `./atrium-server`, and open the link it prints. [The server alone](docs/guide/server.md) covers the service, updates, going back, and moving an install made with npm. Codex, a session's browser and your own scripts that call `node` [run on your own Node](docs/guide/server.md#what-still-needs-nodejs). The Mac archive isn't signed: downloaded with a browser, allow it once in System Settings > Privacy & Security.
 
 Closing the window keeps sessions running (on Windows and Linux, Atrium stays in the tray). Quitting the app stops them, and they resume at the next launch.
 
-The app carries its own server, and no Node.js: what needs it, Codex, a session's browser, the iOS simulator and dictation, [uses the one of your computer](docs/guide/server.md#what-still-needs-nodejs). If an Atrium already runs on the port (`npm start`), the window joins it and leaves it running when you quit.
+The app carries its own server, and no Node.js: what needs it, Codex, a session's browser and the iOS simulator, [uses the one of your computer](docs/guide/server.md#what-still-needs-nodejs). If an Atrium already runs on the port (`npm start`), the window joins it and leaves it running when you quit.
 
 ### What differs between systems
 
@@ -154,7 +154,7 @@ The app carries its own server, and no Node.js: what needs it, Codex, a session'
 
 ### Run from source
 
-Requires Node.js 22.18 or later, Git, and Rust 1.91 or later ([rustup](https://rustup.rs)) to build the server, 1.99 or later for the native window (`npm run app`, `app:dev`). Node only builds the page and runs these commands: the server does not use it.
+Requires Node.js 22.18 or later, Git, and Rust 1.91 or later ([rustup](https://rustup.rs)) to build the server, 1.99 or later for the native window (`npm run app`, `app:dev`). Node only builds the page and runs these commands: the server does not use it. The first build, `npm run check` and `npm test` included, also downloads the speech libraries of the dictation, some 10 MB, from [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)'s releases on GitHub.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git

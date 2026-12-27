@@ -132,11 +132,11 @@ Prérequis: **au moins un agent de code installé et connecté**: [Claude Code](
 
 **Linux**: aucun paquet n'est encore publié, tu le [compiles](#compiler-lapp): il en sort un `.deb` et une AppImage. Il ne se met pas à jour tout seul.
 
-**Le serveur seul** (Linux, ou un Mac sans l'app; pas de Node à installer): l'archive `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest). Décompresse-la, lance `./atrium-server` et ouvre le lien qu'il affiche. [Le serveur seul](docs/guide/server.fr.md) détaille le service, les mises à jour, le retour en arrière et le passage d'une installation avec npm. Codex, le navigateur d'une session, la dictée et tes propres scripts qui appellent `node` [tournent sur ton Node](docs/guide/server.fr.md#ce-qui-demande-encore-nodejs). L'archive Mac n'est pas signée: téléchargée avec un navigateur, autorise-la une fois dans Réglages Système > Confidentialité et sécurité.
+**Le serveur seul** (Linux, ou un Mac sans l'app; pas de Node à installer): l'archive `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest). Décompresse-la, lance `./atrium-server` et ouvre le lien qu'il affiche. [Le serveur seul](docs/guide/server.fr.md) détaille le service, les mises à jour, le retour en arrière et le passage d'une installation avec npm. Codex, le navigateur d'une session et tes propres scripts qui appellent `node` [tournent sur ton Node](docs/guide/server.fr.md#ce-qui-demande-encore-nodejs). L'archive Mac n'est pas signée: téléchargée avec un navigateur, autorise-la une fois dans Réglages Système > Confidentialité et sécurité.
 
 Fermer la fenêtre laisse tourner les sessions (sous Windows et Linux, Atrium reste dans la zone de notification). Quitter l'app les arrête, et elles reprennent au lancement suivant.
 
-L'app porte son propre serveur, et pas de Node.js : ce qui en demande, Codex, le navigateur d'une session, le simulateur iOS et la dictée, [utilise celui de ton ordinateur](docs/guide/server.fr.md#ce-qui-demande-encore-nodejs). Si un Atrium tourne déjà sur le port (`npm start`), la fenêtre s'y branche et le laisse tourner quand tu la quittes.
+L'app porte son propre serveur, et pas de Node.js : ce qui en demande, Codex, le navigateur d'une session et le simulateur iOS, [utilise celui de ton ordinateur](docs/guide/server.fr.md#ce-qui-demande-encore-nodejs). Si un Atrium tourne déjà sur le port (`npm start`), la fenêtre s'y branche et le laisse tourner quand tu la quittes.
 
 ### Ce qui change d'un système à l'autre
 
@@ -154,7 +154,7 @@ L'app porte son propre serveur, et pas de Node.js : ce qui en demande, Codex, le
 
 ### Lancer depuis le code
 
-Prérequis: Node.js 22.18 ou plus récent, Git, et Rust 1.91 ou plus récent ([rustup](https://rustup.rs)) pour construire le serveur, 1.99 ou plus récent pour la fenêtre native (`npm run app`, `app:dev`). Node ne sert qu'à construire la page et à lancer ces commandes: le serveur ne l'utilise pas.
+Prérequis: Node.js 22.18 ou plus récent, Git, et Rust 1.91 ou plus récent ([rustup](https://rustup.rs)) pour construire le serveur, 1.99 ou plus récent pour la fenêtre native (`npm run app`, `app:dev`). Node ne sert qu'à construire la page et à lancer ces commandes: le serveur ne l'utilise pas. La première compilation, `npm run check` et `npm test` compris, télécharge aussi les bibliothèques de la dictée, une dizaine de Mo, depuis les versions publiées de [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) sur GitHub.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git

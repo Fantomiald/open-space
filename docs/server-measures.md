@@ -81,6 +81,19 @@ Slower on purpose: size, the server is now a program of its own shipped beside t
 
 A loaded computer changes the start and the delay, and macOS keeps less of a process in memory when it runs short: compare the two columns of one table, not figures of two tables.
 
+## Dictation without Node
+
+The dictation engine used to be Node packages run by the computer's Node. It is now `atrium-dictation` with its two libraries. Sizes before and after that change, built on a Mac with Apple silicon on 2026-12-27:
+
+| | Node packages | `atrium-dictation` |
+| --- | --- | --- |
+| app, zip | 68.1 MB | 68.1 MB |
+| app, dmg | 68.6 MB | 68.6 MB |
+| app installed | 183.0 MB | 182.8 MB |
+| server archive | 28.9 MB | 28.9 MB |
+
+The packages do not shrink: the libraries weigh what the Node modules did. These are the native app's packages, not the Electron app of the tables above, so the two do not compare.
+
 ## What is measured
 
 The server is measured from outside, by `scripts/bench/server-measures.ts`, with no page in front of it:

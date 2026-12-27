@@ -185,7 +185,7 @@ Without a service, stop `npm start` with Ctrl+C and run `~/atrium/current/atrium
 
 ## Build from source
 
-You need Git, [Rust](https://rustup.rs) 1.91 or newer for the server, a C compiler and linker (`build-essential` on Debian and Ubuntu, `xcode-select --install` on a Mac), and [Node.js](https://nodejs.org/en/download) 22.18 or newer, which only builds the page: what you end up running does not use it.
+You need Git, [Rust](https://rustup.rs) 1.91 or newer for the server, a C compiler and linker (`build-essential` on Debian and Ubuntu, `xcode-select --install` on a Mac), and [Node.js](https://nodejs.org/en/download) 22.18 or newer, which only builds the page: what you end up running does not use it. The first build also downloads the speech libraries of the dictation, some 10 MB, from [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)'s releases on GitHub.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git
@@ -213,7 +213,6 @@ The server does not. These do, and use the Node.js of the computer, with the Atr
 | Codex | Its adapter is a script for Node.js 18 or newer. The `codex` command is needed too. | Codex is not offered. |
 | The browser of a session | It runs through [Playwright's MCP server](https://github.com/microsoft/playwright-mcp), started with `npx`. Chrome or Chromium is needed too. | The session has no browser, and the server's log says why. |
 | The iOS simulator (Mac with Apple Silicon and Xcode) | [serve-sim](https://github.com/EvanBacon/serve-sim), which shows a device and touches it, is a package for Node.js 20 or newer. The app and the archive for these Macs hold it. | The device does not show, and Atrium says why. The rest works. |
-| Dictation, the microphone of a message field | Its speech engine, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), is a package for Node.js 18 or newer. The app and the archive hold it. The model is downloaded when you choose **Install**. | The model is not offered for download, what you dictate is not written, and the server's log says why. The rest works. |
 | A script of yours (of a trigger or of a pipeline step) that calls `node` or `npm` | It is your command. | It fails, with the shell's message. |
 
 The same goes for an MCP server or an agent of your own that is started with `node` or `npx`. Claude Code, installed with its own installer, needs none.
