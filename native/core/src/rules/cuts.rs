@@ -29,11 +29,6 @@ pub fn visible_events(events: &[Logged]) -> Cow<'_, [Logged]> {
     Cow::Owned(events.iter().filter(shown).cloned().collect())
 }
 
-/// Whether the event is something the user asked, not a handoff nor a report.
-pub fn is_ask(logged: &Logged) -> bool {
-    matches!(logged.ev, Event::Start { handoff: false, quiet: false, .. })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,13 +98,5 @@ mod tests {
         assert_eq!(says(&events), ["two"]);
         let first = then(&events, vec![cut(CutReason::Version, 4, 5), Event::Uncut { of: 3 }]);
         assert_eq!(says(&first), ["one"]);
-    }
-
-    #[test]
-    fn an_ask_is_what_the_user_started() {
-        let logged = |ev| Logged { seq: 1, at: 0.0, ev };
-        assert!(is_ask(&logged(ask("a"))));
-        assert!(!is_ask(&logged(Event::Start { text: "a".into(), images: None, files: None, handoff: true, quiet: false })));
-        assert!(!is_ask(&logged(say("a"))));
     }
 }

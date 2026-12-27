@@ -139,8 +139,7 @@ pub fn text_pieces(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{SimulatorKey, SimulatorOrientation};
-    use crate::rules::simulator::{upright_delta, upright_point};
+    use crate::protocol::SimulatorKey;
 
     fn device(name: &str) -> SimulatorDevice {
         SimulatorDevice { udid: name.into(), name: name.into(), version: "iOS 27.3".into(), family: DeviceFamily::Iphone, ..SimulatorDevice::default() }
@@ -191,15 +190,6 @@ mod tests {
         assert_eq!(screen_fraction((200.0, 400.0), (50.0, 200.0)), (0.25, 0.5));
         assert_eq!(screen_fraction((200.0, 400.0), (-100.0, 850.0)), (0.0, 1.0));
         assert_eq!(screen_fraction((0.0, 400.0), (0.0, 0.0)), (0.0, 0.0));
-    }
-
-    /// reads the turned screen on the upright one
-    #[test]
-    fn reads_the_turned_screen_on_the_upright_one() {
-        let turned = SimulatorOrientation::LandscapeLeft;
-        assert_eq!(upright_point(&SimulatorOrientation::Portrait, 0.2, 0.3), (0.2, 0.3));
-        assert_eq!((upright_point(&turned, 0.0, 0.0), upright_point(&turned, 1.0, 0.0)), ((0.0, 1.0), (0.0, 0.0)));
-        assert_eq!(upright_delta(&turned, 0.0, 0.5), (0.5, 0.0));
     }
 
     const NONE: Held = Held { meta: false, ctrl: false, alt: false, shift: false };

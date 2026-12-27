@@ -7,22 +7,8 @@ use super::dashboards::{DASHBOARD_COLUMNS, DASHBOARD_ROW, TILE_MIN_H, TILE_MIN_W
 use super::js::round;
 use crate::protocol::DashboardTile;
 
-/// A tile as asked for (the MCP server's save_dashboard): only the mod is needed.
-#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
-pub struct AskedTile {
-    pub r#mod: String,
-    pub x: Option<f64>,
-    pub y: Option<f64>,
-    pub w: Option<f64>,
-    pub h: Option<f64>,
-}
-
 /// The space between two tiles, in pixels.
 pub const DASHBOARD_GAP: f64 = 12.0;
-/// The title bar over a mod's page, in pixels (MOD_HEAD in src/state/mods.ts).
-const TITLE_BAR: f64 = 51.0;
-/// The grid width a mod's own size is turned into cells for, when nothing else tells (a laptop's page).
-const USUAL_WIDTH: f64 = 1400.0;
 /// The most rows a new or resized tile takes: far past any page, and near enough to be walked row by row.
 const FARTHEST_ROW: f64 = 10_000.0;
 const COLUMNS: f64 = DASHBOARD_COLUMNS as f64;
@@ -176,45 +162,6 @@ pub fn grid_height(tiles: &[DashboardTile], spare: f64) -> f64 {
     if rows == 0.0 { 0.0 } else { rows * (DASHBOARD_ROW as f64 + DASHBOARD_GAP) - DASHBOARD_GAP }
 }
 
-/// The cells (w, h) a mod's window of this size (its page, title bar aside) takes on a usual page.
-pub fn tile_size_of(width: f64, height: f64) -> (f64, f64) {
-    (cells_of(width, column_width(USUAL_WIDTH)), cells_of(height + TITLE_BAR, DASHBOARD_ROW as f64))
-}
-
-/// The tiles asked, in their order: each at its size (`size_of` its mod's when not given), where it says or else in the
-/// first free spot; the ones in the way pushed down, then all moved up as far as they go. The tiles of a row whose
-/// height was not given take the row's tallest one, so no hole is left under the shorter ones.
-pub fn arrange_tiles(asked: &[AskedTile], size_of: impl Fn(&str) -> (f64, f64)) -> Vec<DashboardTile> {
-    let mut tiles: Vec<DashboardTile> = Vec::new();
-    for each in asked {
-        if tiles.iter().any(|tile| tile.r#mod == each.r#mod) {
-            continue;
-        }
-        let (w, h) = size_of(&each.r#mod);
-        tiles = add_tile(&tiles, &each.r#mod, each.w.unwrap_or(w), each.h.unwrap_or(h));
-        if (each.x.is_some() || each.y.is_some())
-            && let Some(placed) = tiles.last()
-        {
-            let (x, y) = (each.x.unwrap_or(placed.x as f64), each.y.unwrap_or(placed.y as f64));
-            tiles = move_tile(&tiles, &each.r#mod, x, y);
-        }
-    }
-    tiles = compact(&tiles, None);
-    let order: Vec<String> = tiles.iter().map(|tile| tile.r#mod.clone()).collect();
-    for r#mod in order {
-        if asked.iter().find(|each| each.r#mod == r#mod).is_some_and(|each| each.h.is_some()) {
-            continue;
-        }
-        let Some(now) = tiles.iter().find(|each| each.r#mod == r#mod) else { continue };
-        let (w, h) = (now.w, now.h);
-        let tallest = tiles.iter().filter(|each| each.y == now.y).map(|each| each.h).fold(h, u64::max);
-        if h < tallest {
-            tiles = resize_tile(&tiles, &r#mod, w as f64, tallest as f64);
-        }
-    }
-    tiles
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
@@ -231,10 +178,6 @@ mod tests {
 
     fn at(tiles: &[DashboardTile]) -> Value {
         tiles.iter().map(|tile| (tile.r#mod.clone(), json!([tile.x, tile.y]))).collect::<serde_json::Map<_, _>>().into()
-    }
-
-    fn asked(raw: Value) -> Vec<AskedTile> {
-        serde_json::from_value(raw).expect("tiles")
     }
 
     /// lets tiles fall up into the holes above them
@@ -302,35 +245,11 @@ mod tests {
         assert_eq!(column, (1400.0 - 12.0 * 11.0) / 12.0);
         assert_eq!(tile_box(&sized("a", 1, 2, 3, 4), 100.0), TileBox { left: 112.0, top: 88.0, width: 324.0, height: 164.0 });
         assert_eq!(cells_of(164.0, 32.0), 4.0);
-        assert_eq!(tile_size_of(461.0, 301.0), (4.0, 8.0));
-    }
-
-    /// fills the rows in order when no place is given
-    #[test]
-    fn fills_the_rows_in_order() {
-        let tiles = arrange_tiles(&asked(json!([{ "mod": "a" }, { "mod": "b" }, { "mod": "c", "w": 12, "h": 4 }])), |_| (6.0, 8.0));
-        assert_eq!(at(&tiles), json!({ "a": [0, 0], "b": [6, 0], "c": [0, 8] }));
-    }
-
-    /// gives the tiles of a row the same height when none was asked
-    #[test]
-    fn gives_a_row_the_same_height() {
-        let tiles = arrange_tiles(&asked(json!([{ "mod": "a" }, { "mod": "b", "h": 4 }, { "mod": "c" }])), |r#mod| (4.0, if r#mod == "a" { 9.0 } else { 6.0 }));
-        assert_eq!(tiles.iter().map(|tile| (tile.r#mod.as_str(), tile.h)).collect::<Vec<_>>(), [("a", 9), ("b", 4), ("c", 9)]);
-    }
-
-    /// puts a tile where it is asked, the others making room, each mod once
-    #[test]
-    fn puts_a_tile_where_it_is_asked() {
-        let tiles = arrange_tiles(&asked(json!([{ "mod": "a", "w": 12 }, { "mod": "b", "x": 0, "y": 0, "w": 4, "h": 4 }, { "mod": "b" }])), |_| (6.0, 8.0));
-        assert_eq!(at(&tiles), json!({ "a": [0, 4], "b": [0, 0] }));
     }
 
     #[test]
     fn answers_at_once_when_an_agent_asks_for_a_row_out_of_reach() {
-        let tiles = arrange_tiles(&asked(json!([{ "mod": "a", "h": 1e18 }, { "mod": "b", "y": 1e300 }, { "mod": "c", "x": 0, "y": 1e18 }])), |_| (6.0, 8.0));
-        assert_eq!(at(&tiles), json!({ "a": [0, 0], "b": [6, 0], "c": [0, 10000] }), "under the tall one");
-        assert_eq!(tiles[0].h, 10000);
+        let tiles = [sized("a", 0, 0, 6, 8), sized("b", 6, 0, 6, 8)];
         assert_eq!(resize_tile(&tiles, "b", 6.0, 1e18)[1].h, 10000);
     }
 }

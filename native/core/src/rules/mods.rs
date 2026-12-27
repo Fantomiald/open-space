@@ -5,8 +5,6 @@ use crate::protocol::{CatalogMod, Mod, ModService, ModSort};
 
 /// What a mod's page may put in the launcher's field.
 pub const MAX_SESSION_DRAFT: usize = 4000;
-/// The outside services a mod may work with once the user connected it.
-pub const MOD_SERVICES: [ModService; 4] = [ModService::Jira, ModService::Linear, ModService::Sentry, ModService::Github];
 /// The connection a mod gets from `gh`, and the name of its tool.
 pub const GH_AC102: &str = "gh";
 /// The largest call a mod's page may make through the server, in bytes of JSON.
@@ -45,11 +43,6 @@ pub fn sorted_mods<'a>(mods: &'a [Mod], sort: &ModSort, now: f64) -> Vec<&'a Mod
         _ => b.added_at.total_cmp(&a.added_at),
     });
     new.into_iter().chain(rest).collect()
-}
-
-/// Whether its data changed after the user last saw it.
-pub fn has_new_data(data_at: Option<f64>, seen_at: Option<f64>) -> bool {
-    data_at.is_some_and(|data_at| seen_at.is_none_or(|seen_at| data_at > seen_at))
 }
 
 /// The mod installed from an entry of the catalogue, if any.
@@ -101,15 +94,6 @@ mod tests {
         let installed = |id: &str, from: Option<&str>| Mod { id: id.into(), catalog: from.map(|from| ModOrigin { id: from.into(), version: 1 }), ..Default::default() };
         let mods = [installed("mine", None), installed("kanban-2", Some("kanban")), installed("old", Some("gone"))];
         assert_eq!(installed_from(&mods, &entry).map(|one| one.id.as_str()), Some("kanban-2"));
-    }
-
-    /// has news when its data changed after the user last saw it
-    #[test]
-    fn has_news_when_its_data_changed() {
-        assert!(!has_new_data(None, None));
-        assert!(has_new_data(Some(10.0), None));
-        assert!(!has_new_data(Some(10.0), Some(10.0)));
-        assert!(has_new_data(Some(11.0), Some(10.0)));
     }
 
     #[test]
