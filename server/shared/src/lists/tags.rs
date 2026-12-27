@@ -10,8 +10,6 @@ use crate::types::{Num, SavedTag, TagFallback, TagsByHand};
 /// How long a tag may be, and how many a session may have.
 pub const MAX_TAG: usize = 24;
 pub const MAX_TAGS: usize = 5;
-/// The tags a name tag of the room shows before "+N".
-const ROOM_TAGS: usize = 2;
 const MAX_TAGS_BY_HAND: usize = 50;
 pub const MAX_SAVED_TAGS: usize = 30;
 pub const MAX_TAG_HINT: usize = 140;
@@ -79,11 +77,6 @@ fn tidy<'a>(tags: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     kept
 }
 
-/// The tags written in a field or after /tag, separated by commas ("Pro, PDF").
-pub fn parse_tags(text: &str) -> Vec<String> {
-    tidy(text.split(','))
-}
-
 /// `current` with the tags written in `text` added after it.
 pub fn with_tags(current: &[String], text: &str) -> Vec<String> {
     tidy(current.iter().map(String::as_str).chain(text.split(',')))
@@ -97,11 +90,6 @@ pub fn without_tag(current: &[String], tag: &str) -> Vec<String> {
 /// The tags of untrusted JSON (a stored session, a message of the page): its `tags`, or the single `tag` of older versions.
 pub fn stored_tags(raw: &Value) -> Vec<String> {
     if raw["tags"].is_array() { tidy(strings(&raw["tags"])) } else { tidy(raw["tag"].as_str()) }
-}
-
-/// What a name tag of the room shows of the tags: the first ones, and how many are left out.
-pub fn room_tags(tags: &[String]) -> (&[String], usize) {
-    (&tags[..tags.len().min(ROOM_TAGS)], tags.len().saturating_sub(ROOM_TAGS))
 }
 
 fn saved_tags<'a>(entries: impl Iterator<Item = (&'a str, &'a str, Option<Num>)>) -> Vec<SavedTag> {
@@ -136,23 +124,6 @@ pub fn renamed_tags_by_hand(held: &TagsByHand, from: &str, to: &str) -> Option<T
 pub fn is_saved_tag(saved: &[SavedTag], tag: &str) -> bool {
     let wanted = fold_tag(tag);
     saved.iter().any(|each| fold_tag(&each.name) == wanted)
-}
-
-/// The tags in use that are not saved ones, the most used first, each under the first spelling met.
-pub fn usual_tags<'a>(tag_lists: impl IntoIterator<Item = &'a [String]>, saved: &[SavedTag]) -> Vec<(String, usize)> {
-    let mut counts: Vec<(String, String, usize)> = Vec::new();
-    for tag in tag_lists.into_iter().flatten() {
-        if is_saved_tag(saved, tag) {
-            continue;
-        }
-        let folded = fold_tag(tag);
-        match counts.iter_mut().find(|(known, ..)| *known == folded) {
-            Some((.., count)) => *count += 1,
-            None => counts.push((folded, tag.clone(), 1)),
-        }
-    }
-    counts.sort_by_key(|(.., count)| std::cmp::Reverse(*count));
-    counts.into_iter().map(|(_, name, count)| (name, count)).collect()
 }
 
 /// `tags` with `from` renamed to `to`; `None` when `from` is not among them.
@@ -194,19 +165,6 @@ mod tests {
         assert_eq!(renamed_saved_tags(&kept, "a", "z")[0].hue.map(|hue| hue.0), Some(11.0));
     }
 
-    #[test]
-    fn reads_several_tags() {
-        assert_eq!(parse_tags(" Pro , PDF,,pro, Facturation "), words(&["Pro", "PDF", "Facturation"]));
-        assert_eq!(parse_tags("   "), words(&[]));
-    }
-
-    /// keeps tags short and few
-    #[test]
-    fn keeps_tags_short_and_few() {
-        assert_eq!(parse_tags(&"x".repeat(40))[0].len(), MAX_TAG);
-        assert_eq!(parse_tags("a, b, c, d, e, f, g"), words(&["a", "b", "c", "d", "e"]));
-    }
-
     /// adds after the ones already there, and takes one away whatever its case
     #[test]
     fn adds_and_takes_away() {
@@ -234,15 +192,6 @@ mod tests {
         assert_eq!(stored_tags(&json!({})), words(&[]));
     }
 
-    /// shows two tags on a name tag of the room, then how many more
-    #[test]
-    fn shows_two_tags_then_how_many_more() {
-        let many = words(&["Pro", "PDF", "Facturation", "Urgent"]);
-        assert_eq!(room_tags(&many), (&many[..2], 2));
-        let one = words(&["Pro"]);
-        assert_eq!(room_tags(&one), (&one[..], 0));
-    }
-
     #[test]
     fn remembers_what_was_added_and_taken_off_by_hand() {
         let held = tags_by_hand(None, &words(&["a", "b"]), &words(&["b", "c"]));
@@ -251,13 +200,6 @@ mod tests {
         assert_eq!(back, TagsByHand { added: Some(words(&["c"])), removed: None }, "put back: neither added nor taken off");
         assert_eq!(tags_by_hand(None, &[], &[]), TagsByHand { added: None, removed: None });
         assert_eq!(parse_tags_by_hand(&json!({ "added": [" x ", 3, "  "], "removed": "y" })), TagsByHand { added: Some(words(&["x"])), removed: None });
-    }
-
-    #[test]
-    fn counts_the_tags_in_use_that_are_not_saved() {
-        let lists = [words(&["Pro", "Zeta"]), words(&["zéta", "Bug"]), words(&["bug", "Zeta"])];
-        let usual = usual_tags(lists.iter().map(Vec::as_slice), &[saved("PRO", "")]);
-        assert_eq!(usual, vec![("Zeta".to_owned(), 3), ("Bug".to_owned(), 2)]);
     }
 
     #[test]

@@ -34,11 +34,6 @@ fn text_of(value: &Value) -> String {
     }
 }
 
-pub fn subagent_name<'a>(name: &'a str, task: &'a str) -> &'a str {
-    static FORMER: LazyLock<Regex> = LazyLock::new(|| js::regex(r"^(Bob|Lulu|Gaston|Nina|Momo|Kiki|Fifi|Riri|Loulou|Zazie|Titi|Coco|Renfort [0-9]+|Helper [0-9]+)$"));
-    if name.is_empty() || FORMER.is_match(name).unwrap_or(false) { task } else { name }
-}
-
 pub fn cut(text: &str, length: usize) -> String {
     let squeezed = js::squeeze(text);
     shortened(squeezed, length)
@@ -53,15 +48,6 @@ pub fn tail(text: &str, length: usize) -> String {
 
 fn shortened(detail: String, max: usize) -> String {
     if js::len(&detail) > max { format!("{}…", js::slice(&detail, 0, max.saturating_sub(1))) } else { detail }
-}
-
-/// A text cut at its start, started again on its next sentence.
-pub fn from_sentence(text: &str) -> &str {
-    static BOUNDARY: LazyLock<Regex> = LazyLock::new(|| js::regex(&format!(r"[.!?:][{SPACES}]+(?=[^{SPACES}])")));
-    if !text.starts_with('…') {
-        return text;
-    }
-    BOUNDARY.find(text).ok().flatten().map_or(text, |boundary| &text[boundary.end()..])
 }
 
 /// The action part of an MCP tool name: mcp__claude_ai_Gmail__search_threads -> "search threads"
@@ -228,9 +214,6 @@ mod tests {
         assert_eq!(act_detail("Grep", &json!({ "pattern": "x", "path": "src" }), "in"), "x in src");
         assert_eq!(act_detail("Grep", &json!({ "pattern": "x", "path": "" }), "in"), "x");
         assert_eq!(act_detail("WebSearch", &json!({ "query": [1.0, null, true, {}] }), "in"), "1,,true,[object Object]");
-        assert_eq!(subagent_name("Renfort 12", "the task"), "the task");
-        assert_eq!(subagent_name("", "the task"), "the task");
-        assert_eq!(subagent_name("Bobby", "the task"), "Bobby");
         assert_eq!(cut("  a \n b  ", 60), "a b");
         assert_eq!(cut("abcdef", 4), "abc…");
         assert_eq!(tail("abcdef", 4), "…def");
@@ -297,14 +280,6 @@ mod tests {
         assert_eq!(permission_detail("mcp__x__y", &json!(null), "", false), "{}");
     }
 
-    /// starts a text cut at its start on its next sentence
-    #[test]
-    fn starts_a_cut_text_on_its_next_sentence() {
-        assert_eq!(from_sentence("…s pu le tester. Regarde-le chez toi."), "Regarde-le chez toi.");
-        assert_eq!(from_sentence("…pull/1261: la CI tourne"), "la CI tourne");
-        assert_eq!(from_sentence("…sans fin de phrase"), "…sans fin de phrase");
-        assert_eq!(from_sentence("Un message entier. Deux phrases."), "Un message entier. Deux phrases.");
-    }
     /// says which tool a session asks to connect, and why it asks for the Mac's apps
     #[test]
     fn says_what_a_tool_or_the_mac_apps_are_asked_for() {

@@ -110,10 +110,6 @@ pub fn list_key(session: Listed) -> String {
     session.run_id.map_or_else(|| session.id.to_owned(), run_key)
 }
 
-pub fn is_pinned(current: &ListSections, session: Listed) -> bool {
-    current.pinned.as_ref().is_some_and(|pinned| pinned.contains(&list_key(session)))
-}
-
 pub fn pin_session(current: &ListSections, session: Listed, pinned: bool) -> ListSections {
     let key = list_key(session);
     let mut next: Vec<String> = current.pinned.iter().flatten().filter(|each| **each != key).cloned().collect();
@@ -157,12 +153,6 @@ pub fn placement_of<'a>(current: &'a ListSections, session: Listed, by_tag: bool
     }
     let of_run = session.run_id.and_then(|run_id| current.placed.get(&run_key(run_id)));
     of_run.or_else(|| current.placed.get(session.id)).map(String::as_str)
-}
-
-/// The runs that sit in a section.
-pub fn filed_runs(current: &ListSections) -> Vec<&str> {
-    let known: HashSet<&str> = current.sections.iter().map(|section| section.id.as_str()).collect();
-    current.placed.iter().filter(|(_, section)| known.contains(section.as_str())).filter_map(|(key, _)| key.strip_prefix("run:")).collect()
 }
 
 pub fn place_run(current: &ListSections, run_id: &str, member_ids: &[String], section: Option<&str>) -> ListSections {
@@ -335,8 +325,6 @@ mod tests {
     fn keeps_the_place_of_an_ended_run() {
         let kept = place_run(&add_section(&none(), "a", "À déployer"), "abcdefgh12", &["lead1".to_owned(), "m1".to_owned()], Some("a"));
         assert_eq!(keep_open_sessions(&kept, &open(&[]), &runs(&[("abcdefgh12", &["lead1", "m1"])])), kept, "no session open, the run still in the teams");
-        assert_eq!(filed_runs(&kept), ["abcdefgh12"]);
-        assert_eq!(filed_runs(&remove_section(&kept, "a")), Vec::<&str>::new(), "its section removed");
     }
 
     /// files a session under the section named like its tag, before where it was put by hand, when asked
@@ -376,7 +364,6 @@ mod tests {
         let run = member("m1", "abcdefgh12");
         let pinned = pin_session(&pin_session(&none(), alone("s1"), true), run, true);
         assert_eq!(pinned.pinned.as_deref(), Some(&["s1".to_owned(), "run:abcdefgh12".to_owned()][..]));
-        assert!(is_pinned(&pinned, member("lead1", "abcdefgh12")));
         assert_eq!(pin_session(&pin_session(&pinned, run, false), alone("s1"), false), none());
     }
 

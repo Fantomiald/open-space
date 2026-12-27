@@ -7,10 +7,6 @@ use serde_json::Value;
 use super::js;
 use crate::types::{CustomStyle, CustomStyleKey, MoreStyleKey, Record, SavedStyle};
 
-pub const CUSTOM_STYLE_KEYS: [CustomStyleKey; 6] = {
-    use CustomStyleKey::*;
-    [Bg, Surface, Border, Text, Muted, Accent]
-};
 pub const MORE_STYLE_KEYS: [MoreStyleKey; 17] = {
     use MoreStyleKey::*;
     [Floor, Nav, Work, Head, Field, Canvas, Node, Secondary, AccentText, Focus, Permission, Reply, Working, Error, Idle, Peer, Compact]

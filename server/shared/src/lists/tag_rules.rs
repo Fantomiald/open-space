@@ -10,8 +10,8 @@ use super::js;
 use super::list_sections::section_name;
 use super::tags::{MAX_TAG, fold_tag, has_tag, strings, with_tags, without_tag};
 use crate::types::{
-    CodeRepo, RuleAction, RuleActionKind, RuleCondition, RuleConditionKind, RuleOutcome, RulePrState, RulePrTarget, RuleRunState, RuleSubject, RuleTextField, SeenFolder, SeenRepo,
-    SessionState, StatusGroup, TagRule, TagRules,
+    CodeRepo, RuleAction, RuleActionKind, RuleCondition, RuleOutcome, RulePrState, RulePrTarget, RuleRunState, RuleSubject, RuleTextField, SeenFolder, SeenRepo, SessionState,
+    StatusGroup, TagRule, TagRules,
 };
 
 pub const RULE_PR_STATES: [RulePrState; 7] =
@@ -19,7 +19,6 @@ pub const RULE_PR_STATES: [RulePrState; 7] =
 pub const RULE_PR_TARGETS: [RulePrTarget; 3] = [RulePrTarget::Any, RulePrTarget::Main, RulePrTarget::Staging];
 pub const RULE_RUN_STATES: [RuleRunState; 3] = [RuleRunState::Working, RuleRunState::Waiting, RuleRunState::Idle];
 pub const RULE_TEXT_FIELDS: [RuleTextField; 3] = [RuleTextField::Title, RuleTextField::Branch, RuleTextField::Message];
-pub const RULE_CONDITION_KINDS: [RuleConditionKind; 4] = [RuleConditionKind::Repo, RuleConditionKind::Text, RuleConditionKind::Pr, RuleConditionKind::Run];
 pub const RULE_ACTION_KINDS: [RuleActionKind; 3] = [RuleActionKind::Add, RuleActionKind::Remove, RuleActionKind::Section];
 
 pub const MAX_RULES: usize = 50;
@@ -263,37 +262,6 @@ pub fn rule_outcome(rules: &TagRules, subject: &RuleSubject, tags: &[String], re
     outcome
 }
 
-/// What a rule does to a session: it applies, the user's own changes hold it back, a higher rule gives the section.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reach {
-    Yes,
-    Manual,
-    Above,
-    No,
-}
-
-fn gives_section(actions: &[RuleAction]) -> bool {
-    actions.iter().any(|action| action.kind == RuleActionKind::Section)
-}
-
-/// `id` is absent for a rule not saved yet, which comes after the others.
-pub fn rule_reach(rules: &TagRules, when: &[RuleCondition], actions: &[RuleAction], id: Option<&str>, subject: &RuleSubject, relative: &dyn Fn(&str) -> String) -> Reach {
-    if !rule_matches(when, subject, relative) {
-        return Reach::No;
-    }
-    if actions.iter().any(|action| action.kind != RuleActionKind::Section && !held_by_hand(action, subject)) {
-        return Reach::Yes;
-    }
-    if !gives_section(actions) || subject.manual.as_ref().is_some_and(|manual| manual.section) {
-        return Reach::Manual;
-    }
-    let at = rules.rules.iter().position(|each| Some(each.id.as_str()) == id).unwrap_or(rules.rules.len());
-    let status = status_row_of(rules.status.as_ref(), subject, relative);
-    let taken = status.is_some_and(|row| gives_section(&row.actions))
-        || rules.rules[..at].iter().any(|each| each.on && gives_section(&each.actions) && rule_matches(&each.when, subject, relative));
-    if taken { Reach::Above } else { Reach::Yes }
-}
-
 fn parent_of(folder: &str) -> &str {
     match folder.rfind('/') {
         Some(at) if at > 0 => &folder[..at],
@@ -443,29 +411,6 @@ mod tests {
         let mut given = status(true);
         given.status.as_mut().expect("status").repos = vec!["~/other".into()];
         assert_eq!(outcome(&given, &subject(json!({})), &[]), json!({ "tags": [] }));
-    }
-
-    /// read a PR review, leave the sessions changed by hand to them and give the section to the highest rule
-    #[test]
-    fn says_what_a_rule_reaches() {
-        let fix: TagRule = serde_json::from_value(
-            json!({ "id": "x", "on": true, "when": [{ "kind": "pr", "state": "changes", "target": "any" }], "actions": [{ "kind": "add", "value": "Fix" }] }),
-        )
-        .expect("a rule");
-        let no_rules = TagRules { rules: Vec::new(), status: None };
-        let asked = |manual: Value| subject(json!({ "pullRequests": [{ "state": "open", "review": "changes_requested" }], "manual": manual }));
-        let reach = |rules: &TagRules, rule: &TagRule, subject: &RuleSubject| rule_reach(rules, &rule.when, &rule.actions, Some(&rule.id), subject, &relative);
-        assert_eq!(reach(&no_rules, &fix, &asked(json!(null))), Reach::Yes);
-        assert_eq!(reach(&no_rules, &fix, &asked(json!({ "tags": true, "removed": ["fix"] }))), Reach::Manual);
-        assert_eq!(reach(&no_rules, &fix, &asked(json!({ "tags": true, "removed": ["Other"] }))), Reach::Yes);
-        assert_eq!(reach(&no_rules, &fix, &subject(json!({}))), Reach::No);
-        let filing = json!({ "id": "b", "on": true, "when": [{ "kind": "repo", "repos": ["~/work"] }], "actions": [{ "kind": "section", "value": "Later" }] });
-        let mut first = filing.clone();
-        first["id"] = json!("a");
-        first["actions"] = json!([{ "kind": "section", "value": "Work" }]);
-        let given = rules(json!({ "rules": [first, filing] }));
-        assert_eq!(reach(&given, &given.rules[1], &subject(json!({}))), Reach::Above, "a higher rule gives the section");
-        assert_eq!(reach(&given, &given.rules[0], &subject(json!({}))), Reach::Yes);
     }
 
     /// read saved rules, leaving out what is not valid
