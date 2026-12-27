@@ -88,7 +88,7 @@ impl Browser {
         let npx = match self.playwright(&servers) {
             Ok(npx) => npx,
             Err(program) => {
-                self.hub.log(&format!("no browser for the session: {program} was not found (npx comes with Node.js)"), None);
+                self.hub.log(&format!("no browser for the session: {program} was not found (npx comes with Node.js 20 or newer)"), None);
                 return BrowserLaunch { chrome, ..BrowserLaunch::default() };
             }
         };
@@ -102,16 +102,19 @@ impl Browser {
     /// What the Playwright server starts with: the `npx` beside the Node found when the PATH gives another or none (None:
     /// the config as it is). Err: the program that is not there.
     fn playwright(&self, servers: &Json) -> Result<Option<Npx>, String> {
-        let node = self.hub.app().and_then(|app| app.accounts.node_found());
+        let node = self.hub.app().and_then(|app| app.accounts.browser_node_found());
         let Some(node) = node.filter(|_| !has_own_playwright(servers)) else {
             // the user's own, or Node not looked for yet
             let missing = playwright_program(servers).filter(|program| find_program(program, &self.hub.env).is_none());
             return missing.map_or(Ok(None), Err);
         };
-        let name = if cfg!(windows) { "npx.cmd" } else { "npx" };
-        let npx = node.map(|node| node.with_file_name(name)).filter(|npx| npx.is_file()).ok_or("npx")?;
+        let (name, runs) = if cfg!(windows) { ("npx.cmd", "node.exe") } else { ("npx", "node") };
+        let node = node.ok_or("npx")?;
+        let npx = Some(node.with_file_name(name)).filter(|npx| npx.is_file()).ok_or("npx")?;
         let search = self.hub.env.get("PATH").or_else(|| self.hub.env.get("Path")).map(String::as_str).unwrap_or_default();
-        if std::env::split_paths(search).map(|folder| folder.join(name)).find(|file| file.is_file()).as_ref() == Some(&npx) {
+        let first = |name: &str| std::env::split_paths(search).map(|folder| folder.join(name)).find(|file| file.is_file());
+        // `npx` runs the `node` the PATH gives first: both have to be those found
+        if first(name).as_ref() == Some(&npx) && first(runs).as_ref() == Some(&node) {
             return Ok(None);
         }
         let folders = npx.parent().map(PathBuf::from).into_iter().chain(std::env::split_paths(search));
@@ -368,13 +371,51 @@ mod tests {
     async fn an_old_node_or_one_without_npx_gives_no_browser_and_says_it() {
         LocalSet::new()
             .run_until(async {
-                for (version, npx) in [("16.20.0", true), ("22.1.0", false)] {
+                // 18 starts Codex, but the Playwright server quits on it
+                for (version, npx) in [("16.20.0", true), ("18.19.0", true), ("22.1.0", false)] {
                     let home = tempfile::tempdir().unwrap();
                     let folder = nvm(home.path(), version, npx);
                     let app = looked(home.path(), &folder.to_string_lossy()).await;
                     assert_eq!(given(&app), None, "{version}");
                     assert!(app.browser.lacks_node(), "{version}");
                 }
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_node_18_first_on_the_path_gives_way_to_a_newer_one_of_a_version_manager() {
+        LocalSet::new()
+            .run_until(async {
+                let home = tempfile::tempdir().unwrap();
+                let old = home.path().join("usr/bin");
+                program(&old.join("node"), "#!/bin/sh\necho v18.20.8\n");
+                program(&old.join("npx"), "#!/bin/sh\n");
+                let folder = nvm(home.path(), "24.18.0", true);
+                let app = looked(home.path(), &old.to_string_lossy()).await;
+                let (own, tester) = given(&app).expect("a Playwright server");
+                for server in [own, tester] {
+                    assert_eq!(server["args"][1], folder.join("npx").to_string_lossy().as_ref(), "{server}");
+                    assert_eq!(server["env"]["PATH"], format!("{}:{}", folder.display(), old.display()), "{server}");
+                }
+                assert!(!app.browser.lacks_node());
+            })
+            .await;
+    }
+
+    /// `npx` runs the `node` the PATH gives first: an old one without `npx` would be it
+    #[tokio::test]
+    async fn an_old_node_ahead_of_the_newer_npx_on_the_path_has_the_newer_folder_put_before_it() {
+        LocalSet::new()
+            .run_until(async {
+                let home = tempfile::tempdir().unwrap();
+                let old = home.path().join("usr/bin");
+                program(&old.join("node"), "#!/bin/sh\necho v18.20.8\n");
+                let folder = nvm(home.path(), "22.1.0", true);
+                let search = format!("{}:{}", old.display(), folder.display());
+                let app = looked(home.path(), &search).await;
+                let (server, _) = given(&app).expect("a Playwright server");
+                assert_eq!(server["env"]["PATH"], format!("{}:{search}", folder.display()), "{server}");
             })
             .await;
     }

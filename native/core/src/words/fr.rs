@@ -1452,10 +1452,10 @@ pub static FR: Dictionary = Dictionary {
             reset_zoom: "Revenir à la taille normale",
             paste: "Coller",
             missing: "Aucun Chrome sur cet ordinateur: installe Google Chrome (ou Chromium, Edge, Brave) pour avoir le navigateur intégré.",
-            needs_node: "L’agent ne peut pas utiliser ce navigateur: il lui faut Node.js 18 ou plus récent, avec npx, sur cet ordinateur. Installe-le depuis nodejs.org, vérifie à nouveau, puis lance une nouvelle session. Tu peux quand même naviguer ici toi-même.",
+            needs_node: "L’agent ne peut pas utiliser ce navigateur: il lui faut Node.js 20 ou plus récent, avec npx, sur cet ordinateur. Installe-le depuis nodejs.org, vérifie à nouveau, puis lance une nouvelle session. Tu peux quand même naviguer ici toi-même.",
             needs_node_on: |name| {
                 format!(
-                    "L’agent ne peut pas utiliser ce navigateur: il lui faut Node.js 18 ou plus récent, avec npx, sur {name}. Installe-le là-bas depuis nodejs.org, vérifie à nouveau dans son Snowkite, puis lance une nouvelle session. Tu peux quand même naviguer ici toi-même."
+                    "L’agent ne peut pas utiliser ce navigateur: il lui faut Node.js 20 ou plus récent, avec npx, sur {name}. Installe-le là-bas depuis nodejs.org, vérifie à nouveau dans son Snowkite, puis lance une nouvelle session. Tu peux quand même naviguer ici toi-même."
                 )
             },
             actions: SessionBrowserActions {

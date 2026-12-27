@@ -212,7 +212,7 @@ The server does not. These do, and use the Node.js of the computer, with the Sno
 | What | Why | Without Node.js |
 |---|---|---|
 | Codex | Its adapter is a script for Node.js 18 or newer. The `codex` command is needed too. | Codex stays in the list and says it needs Node.js. |
-| The browser of a session | It runs through [Playwright's MCP server](https://github.com/microsoft/playwright-mcp), started with `npx`: your Node.js (18 or newer) must come with it. Chrome or Chromium is needed too. | The session has no browser for its agent, and its Browser tab says why. |
+| The browser of a session | It runs through [Playwright's MCP server](https://github.com/microsoft/playwright-mcp), started with `npx`: your Node.js (20 or newer) must come with it. Chrome or Chromium is needed too. | The session has no browser for its agent, and its Browser tab says why. |
 | The iOS simulator (Mac with Apple Silicon and Xcode) | [serve-sim](https://github.com/EvanBacon/serve-sim), which shows a device and touches it, is a package for Node.js 20 or newer. The app and the archive for these Macs hold it. | The device does not show, and Snowkite says why. The rest works. |
 | Dictation, the microphone of a message field | Its speech engine, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), is a package for Node.js 18 or newer. The app and the archive hold it. The model is downloaded when you choose **Install**. | The model is not offered for download, what you dictate is not written, and the server's log says why. The rest works. |
 | A script of yours (of a trigger or of a pipeline step) that calls `node` or `npm` | It is your command. | It fails, with the shell's message. |

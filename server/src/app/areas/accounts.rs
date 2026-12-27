@@ -30,7 +30,7 @@ use crate::agents::specs::codex_info::{codex_home, read_codex_details};
 use crate::agents::specs::labels::set_added_agents;
 use crate::agents::specs::worker_models::{ModelMemory, OptionMemory};
 use crate::agents::tasks::registry::{HostInfo, SavedImage, WorkerHost, Workers, WorkersDeps};
-use crate::agents::tasks::run::{AcpDriverOptions, codex_acp_script, create_acp_driver, find_agents, find_cli, find_node, sign_in_state};
+use crate::agents::tasks::run::{AcpDriverOptions, codex_acp_script, create_acp_driver, find_agents, find_cli, find_node, find_node_at_least, sign_in_state};
 use crate::agents::tasks::updates::{agent_file, agent_program, update_agent as run_update_agent};
 use crate::agents::tasks::worker_details::compose_worker_details;
 use crate::app::App;
@@ -60,6 +60,8 @@ const CLAUDE_CHECK: Duration = Duration::from_secs(10 * 60);
 const WORKER_DETAILS_EVERY: Duration = Duration::from_secs(60);
 /// how long after one a page connecting asks again
 const CONNECTION_CHECK: Duration = Duration::from_secs(30);
+/// the browser's Playwright server quits on an older Node, which Codex still takes
+const BROWSER_NODE_MIN: u32 = 20;
 /// how often the accounts are read again while the sign-in of one is refused
 const REFUSED_CHECK: Duration = Duration::from_secs(30);
 const WORKER_CHECK: Duration = Duration::from_secs(5 * 60);
@@ -176,6 +178,8 @@ struct Center {
     workers: RefCell<Option<Weak<Workers>>>,
     /// what the last lookup of Node gave; None until one was made
     node: RefCell<Option<Option<PathBuf>>>,
+    /// the same, of [`BROWSER_NODE_MIN`] or newer
+    browser_node: RefCell<Option<Option<PathBuf>>>,
     /// Codex is here with its adapter, and no Node to run it
     codex_lacks_node: Cell<bool>,
 }
@@ -425,8 +429,10 @@ impl Center {
     }
 
     async fn node(&self) -> Option<String> {
-        let found = find_node(&self.worker_env(), Path::new(&self.hub.home), &[]).await;
+        let (env, home) = (self.worker_env(), Path::new(&self.hub.home));
+        let (found, for_browser) = tokio::join!(find_node(&env, home, &[]), find_node_at_least(&env, home, &[], BROWSER_NODE_MIN));
         *self.node.borrow_mut() = Some(found.clone());
+        *self.browser_node.borrow_mut() = Some(for_browser);
         found.map(|node| node.to_string_lossy().into_owned())
     }
 
@@ -839,6 +845,7 @@ impl Accounts {
             option_memory: RefCell::new(OptionMemory::new(config.data_dir.join("worker-options.json"))),
             workers: RefCell::default(),
             node: RefCell::default(),
+            browser_node: RefCell::default(),
             codex_lacks_node: Cell::new(false),
         });
         let forges = Rc::new(Forges::new(Rc::new(ForgeDeps(Rc::downgrade(&center)))));
@@ -1368,10 +1375,9 @@ impl Accounts {
         self.center.ready_clis()
     }
 
-    /// The other agents found, signed in or not.
-    /// What the last lookup of Node gave; None until one was made.
-    pub fn node_found(&self) -> Option<Option<PathBuf>> {
-        self.center.node.borrow().clone()
+    /// The Node the last lookup gave the browser; None until one was made.
+    pub fn browser_node_found(&self) -> Option<Option<PathBuf>> {
+        self.center.browser_node.borrow().clone()
     }
 
     pub fn lacks_node(&self, provider: &str) -> bool {
@@ -1383,6 +1389,7 @@ impl Accounts {
         self.center.node().await;
     }
 
+    /// The other agents found, signed in or not.
     pub fn agents_found(&self) -> Vec<WorkerCli> {
         self.center.found_clis()
     }
@@ -2026,6 +2033,26 @@ mod tests {
                 let mut hello = app.hello_of_the_server();
                 app.accounts.hello(&mut hello, &from.page);
                 assert_eq!(hello.needs_node, None);
+            })
+            .await;
+    }
+
+    /// Node 18 starts Codex, but the browser's Playwright server quits on it
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn with_node_18_only_the_browser_is_named_and_codex_is_not() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let bin = folder.path().join("bin");
+                program(&bin.join("codex"), "#!/bin/sh\necho 1.0.0\n");
+                program(&bin.join("node"), "#!/bin/sh\necho v18.20.8\n");
+                program(&bin.join("npx"), "#!/bin/sh\n");
+                let env =
+                    [("OFFICE_DIR", folder.path().to_string_lossy().into_owned()), ("PATH", bin.to_string_lossy().into_owned()), ("OFFICE_CHROME", "/usr/bin/false".to_owned())];
+                let app = crate::app::tests::app_from(folder.path(), env.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(), None, Vec::new());
+                app.accounts.center.find_built_ins().await;
+                assert_eq!(app.accounts.center.needs_node(), ["browser"]);
             })
             .await;
     }

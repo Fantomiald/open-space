@@ -1425,10 +1425,10 @@ pub static EN: Dictionary = Dictionary {
             reset_zoom: "Back to normal size",
             paste: "Paste",
             missing: "No Chrome on this computer: install Google Chrome (or Chromium, Edge, Brave) to get the built-in browser.",
-            needs_node: "The agent cannot use this browser: it needs Node.js 18 or newer, with npx, on this computer. Install it from nodejs.org, check again, then start a new session. You can still browse here yourself.",
+            needs_node: "The agent cannot use this browser: it needs Node.js 20 or newer, with npx, on this computer. Install it from nodejs.org, check again, then start a new session. You can still browse here yourself.",
             needs_node_on: |name| {
                 format!(
-                    "The agent cannot use this browser: it needs Node.js 18 or newer, with npx, on {name}. Install it there from nodejs.org, check again in its Snowkite, then start a new session. You can still browse here yourself."
+                    "The agent cannot use this browser: it needs Node.js 20 or newer, with npx, on {name}. Install it there from nodejs.org, check again in its Snowkite, then start a new session. You can still browse here yourself."
                 )
             },
             actions: SessionBrowserActions {
