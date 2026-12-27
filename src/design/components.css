@@ -22,6 +22,9 @@ body {
 * { scrollbar-color: var(--color-border-strong) transparent; scrollbar-width: thin; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
+:where(summary, select, input:is([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), .cp-crew__check, .cp-rules__box, .cp-onboarding__folders label) { cursor: pointer; }
+:where([role='button'], [role='link'], [role='tab'], [role='option'], [role='switch'], [role='checkbox'], [role='radio'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']) { cursor: pointer; }
+:where(:disabled, [aria-disabled='true']) { cursor: default; }
 button:disabled { cursor: default; opacity: 0.5; }
 h1, h2, p { margin: 0; }
 :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }

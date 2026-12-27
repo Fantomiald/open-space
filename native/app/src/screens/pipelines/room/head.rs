@@ -75,7 +75,7 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
         head = head.window_drag();
     } else if shown.several {
         let zoomed = shown.from.to_owned();
-        head = head.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| zoom(app, &zoomed, tx));
+        head = head.cursor(Cursor::Default).on_double_press(move |app: &mut Snowkite, tx: &mut Tx| zoom(app, &zoomed, tx));
     }
     col().key("head").w_full().child(head).child(el().w_full().h(1.0).fill(c.tint_2))
 }
@@ -161,7 +161,7 @@ fn title(app: &Snowkite, shown: &Shown) -> El {
         .gap(8.0)
         .items_center()
         .child(dot)
-        .child(name.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| write_name(app, &renamed, tx)))
+        .child(name.cursor(Cursor::Default).on_double_press(move |app: &mut Snowkite, tx: &mut Tx| write_name(app, &renamed, tx)))
 }
 
 fn name_field(id: &str, edit: &TextEdit) -> Field {

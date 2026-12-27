@@ -45,11 +45,6 @@
   :root:not([data-motion='reduced']) .cp-describe__busy > .cp-icon { animation: cp-spin 0.9s linear infinite; }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduced']) .cp-main__content > :is(.cp-autos, .cp-pipes, .cp-dashboards, .cp-addons, .cp-list) { animation: cp-page-in 260ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards; }
-}
-@keyframes cp-page-in { from { opacity: 0; transform: translateY(6px); } }
-
 :root[data-still='away'] :not(.cp-icon, .cp-git-spin, .cp-resume__spinner, .cp-feed__typing > span, .cp-skeletons, .cp-skeleton, .cp-mod__skeleton, .cp-files__loading > span, .cp-making i),
 :root[data-still='away'] :not(.cp-feed__typing)::before,
 :root[data-still='away'] :not(.cp-files__skeleton, .cp-making i)::after,

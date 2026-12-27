@@ -5006,6 +5006,7 @@ pub struct SettingsPrefsRows {
     pub branch_prefix: SettingsPrefsRowsBranchPrefix,
     pub worktrees_folder: SettingsPrefsRowsWorktreesFolder,
     pub clean_worktrees_days: SettingsPrefsRowsCleanWorktreesDays,
+    pub clean_caches: SettingsPrefsRowsCleanCaches,
     pub project_scripts: SettingsPrefsRowsProjectScripts,
     pub snippets: SettingsPrefsRowsSnippets,
     pub auto_update: SettingsPrefsRowsAutoUpdate,
@@ -5357,6 +5358,12 @@ pub struct SettingsPrefsRowsCleanWorktreesDays {
     pub hint: &'static str,
     pub never: &'static str,
     pub after: fn(f64) -> String,
+}
+
+pub struct SettingsPrefsRowsCleanCaches {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub freed: fn(f64) -> String,
 }
 
 pub struct SettingsPrefsRowsProjectScripts {
@@ -9946,28 +9953,28 @@ pub struct ShowcaseWhatsNew {
 }
 
 pub struct ShowcaseWhatsNewReleases {
-    pub _2_14: ShowcaseWhatsNewReleases214,
+    pub _3_0: ShowcaseWhatsNewReleases30,
 }
 
-pub struct ShowcaseWhatsNewReleases214 {
+pub struct ShowcaseWhatsNewReleases30 {
     pub title: &'static str,
-    pub items: ShowcaseWhatsNewReleases214Items,
+    pub items: ShowcaseWhatsNewReleases30Items,
 }
 
-pub struct ShowcaseWhatsNewReleases214Items {
-    pub tabs: ShowcaseWhatsNewReleases214ItemsTabs,
-    pub next: ShowcaseWhatsNewReleases214ItemsNext,
-    pub rail: ShowcaseWhatsNewReleases214ItemsRail,
-    pub simulator: ShowcaseWhatsNewReleases214ItemsSimulator,
-    pub icons: ShowcaseWhatsNewReleases214ItemsIcons,
+pub struct ShowcaseWhatsNewReleases30Items {
+    pub native: ShowcaseWhatsNewReleases30ItemsNative,
+    pub dictation: ShowcaseWhatsNewReleases30ItemsDictation,
+    pub list: ShowcaseWhatsNewReleases30ItemsList,
+    pub prompts: ShowcaseWhatsNewReleases30ItemsPrompts,
+    pub settings: ShowcaseWhatsNewReleases30ItemsSettings,
 }
 
-pub struct ShowcaseWhatsNewReleases214ItemsTabs {
+pub struct ShowcaseWhatsNewReleases30ItemsNative {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases214ItemsTabs {
+impl ShowcaseWhatsNewReleases30ItemsNative {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -9978,12 +9985,12 @@ impl ShowcaseWhatsNewReleases214ItemsTabs {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases214ItemsNext {
+pub struct ShowcaseWhatsNewReleases30ItemsDictation {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases214ItemsNext {
+impl ShowcaseWhatsNewReleases30ItemsDictation {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -9994,12 +10001,12 @@ impl ShowcaseWhatsNewReleases214ItemsNext {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases214ItemsRail {
+pub struct ShowcaseWhatsNewReleases30ItemsList {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases214ItemsRail {
+impl ShowcaseWhatsNewReleases30ItemsList {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10010,12 +10017,12 @@ impl ShowcaseWhatsNewReleases214ItemsRail {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases214ItemsSimulator {
+pub struct ShowcaseWhatsNewReleases30ItemsPrompts {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases214ItemsSimulator {
+impl ShowcaseWhatsNewReleases30ItemsPrompts {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10026,12 +10033,12 @@ impl ShowcaseWhatsNewReleases214ItemsSimulator {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases214ItemsIcons {
+pub struct ShowcaseWhatsNewReleases30ItemsSettings {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases214ItemsIcons {
+impl ShowcaseWhatsNewReleases30ItemsSettings {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {

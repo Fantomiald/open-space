@@ -7,6 +7,7 @@
 //! What Snowkite remembers of a branch lives in the repository's own config (branch.<name>.openspace-*, local, never
 //! committed): who it is for, its base, the conversation that works on it. `git branch -D` takes it away with the branch.
 
+pub mod caches;
 pub mod code_repo;
 pub(crate) mod exec;
 pub mod pending_git;

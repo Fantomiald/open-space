@@ -599,6 +599,7 @@ preferences! {
         branch_prefix: String,
         worktrees_folder: String,
         clean_worktrees_days: Num,
+        clean_caches: bool,
         // by the path of each repository's main checkout
         project_scripts: Record<ProjectScripts>,
         snippets: Vec<Snippet>,
@@ -642,5 +643,7 @@ preferences! {
         tool_uses: ToolUses,
         tool_logos: ToolLogos,
         relays_off: Vec<Relay>,
+        // bytes, written by the server alone
+        caches_freed: Num,
     }
 }

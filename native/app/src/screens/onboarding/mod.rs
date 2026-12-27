@@ -7,6 +7,7 @@ use snowkite_core::state::Change;
 
 use crate::{MAIN, Place, Snowkite};
 
+mod logo_dots;
 mod look;
 mod news;
 mod opening;
@@ -70,12 +71,12 @@ impl Place for Onboarding {
         setup::drawn(app, cx.is_reduced_motion());
         if let Some(opening) = &app.onboarding.replay {
             let drawn = opening.draw(skip_replay, look::classic(), cx.window_size());
-            return Some(cover("replay", snowkite_core::words::t().onboarding.intro.name).on_key_preview(replay_key).key_layer(replay_key).child(drawn));
+            return Some(cover("replay", snowkite_core::words::t().onboarding.intro.name).on_key_preview(replay_key).key_layer(replay_key).child(drawn).animated_changes());
         }
         if setup::unknown(app) {
             return Some(col().absolute(0.0, 0.0).w_full().h_full().fill(app.look.theme.colors.floor));
         }
-        steps::view(app, cx).or_else(|| news::view(app, cx))
+        steps::view(app, cx).map(El::animated_changes).or_else(|| news::view(app, cx))
     }
 
     fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {

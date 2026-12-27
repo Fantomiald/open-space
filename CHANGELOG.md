@@ -1,5 +1,28 @@
 # Versions
 
+## 3.0.1
+
+- Correction: les mentions « @ » sont de nouveau proposées dans le champ de message. Elles disparaissaient après une réponse écrite dans la fiche d'une session.
+- Correction: une vidéo ou une image ouverte depuis la fiche d'une session passe devant elle, et se ferme normalement.
+- La fiche d'une session, au survol de la liste, est moins haute: son texte défile dedans. Elle s'ouvre aussi quand la souris est sur le titre.
+- Plus de fondu quand tu changes de page, qu'une fenêtre change de taille ou qu'un menu s'ouvre.
+- Mods sur Mac: leur page reprend la couleur de sa fenêtre, sans fond gris ni coins en double.
+- Le curseur est une main sur tout ce qui se clique.
+- Nouvelle ouverture: des points se rassemblent pour former le logo, en une seconde de moins.
+
+## 3.0.0
+
+- Atrium s'appelle maintenant Snowkite, avec un nouveau logo. Tes sessions, tes réglages, tes automates et tes clés enregistrées te suivent.
+- L'app et son serveur sont réécrits en Rust, sans Electron: deux à trois fois moins de mémoire, et des pauses à l'écran bien plus courtes. Un grand merci à JbPons, qui a tout réécrit.
+- Node.js n'est plus livré avec l'app. La dictée, le navigateur d'une session, le simulateur iOS et Codex utilisent celui de ton ordinateur: installe Node.js 20 ou plus récent s'il manque.
+- Dictée: un modèle local, installé à ta demande, écrit pendant que tu parles, dans un message, une nouvelle session ou une réponse. ⌘D (Ctrl+D) la lance, et ta voix reste sur ton ordinateur.
+- Liste des sessions: chaque ligne dit où en est la session. Survole-la pour lire sa dernière réponse et lui répondre sans l'ouvrir. La ligne elle-même ne défile plus.
+- Prompts enregistrés: tape / puis leur nom dans un message, avec n'importe quel agent.
+- Réglages refaits page par page. À propos met à jour tous tes agents, et chaque compte choisit s'il prend le relais.
+- Worktrees: des scripts par projet, lancés à la création.
+- L'ordinateur peut rester éveillé pendant qu'une session travaille, écran fermé compris.
+- Outils: 203 logos de plus.
+
 ## 2.14.3
 
 - Correction: le compteur de sessions du rail compte un pipeline pour 1, comme la liste, et plus chacun de ses agents.

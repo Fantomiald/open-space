@@ -82,6 +82,8 @@ pub fn parse_app_preferences(raw: &Value, found: &mut PartialPreferences) {
     found.confirm_quit = flag("confirmQuit");
     found.auto_update = flag("autoUpdate");
     found.git_draft = flag("gitDraft");
+    found.clean_caches = flag("cleanCaches");
+    found.caches_freed = raw["cachesFreed"].as_f64().filter(|bytes| *bytes >= 0.0).map(Num);
     found.send_key = word(&raw["sendKey"], &[SendKey::Enter, SendKey::Mod]);
     found.thread_size = word(&raw["threadSize"], &[ThreadSize::Small, ThreadSize::Medium, ThreadSize::Large, ThreadSize::Larger]);
     found.thread_width = word(&raw["threadWidth"], &[ThreadWidth::Narrow, ThreadWidth::Medium, ThreadWidth::Full]);

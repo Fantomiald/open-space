@@ -125,9 +125,7 @@ fn fitted(app: &Snowkite, key: &str, session: &Session, run: Option<&str>, resti
         // beside its machine, which gives way first
         (if resting { title } else { title.shrink_by(1.0) }, (!resting && !gone).then(|| session_line(session, app.state.store.seen())))
     };
-    // beside its card, which says it whole, it stands still
-    let slides = lit && !app.sessions.card.beside(key);
-    let said = line.filter(|line| !line.code).map(|line| sliding(&format!("{key}-says-text"), &line.text, sizes::SMALL, line_ink(line.tone, theme), slides, cx));
+    let said = line.filter(|line| !line.code).map(|line| sliding(&format!("{key}-says-text"), &line.text, sizes::SMALL, line_ink(line.tone, theme), false, cx));
     Fitted { title: Some(title), said }
 }
 

@@ -128,7 +128,7 @@ fn quitting_and_updating_are_found_on_the_computer_alone() {
 }
 
 /// Rows a search leads to, each in its section.
-const NEW: [(&str, SettingsSection); 32] = [
+const NEW: [(&str, SettingsSection); 33] = [
     ("sessionLayout", Office),
     ("tabsBySection", Office),
     ("quietTabs", Office),
@@ -155,6 +155,7 @@ const NEW: [(&str, SettingsSection); 32] = [
     ("gitDraft", SettingsSection::Git),
     ("branchPrefix", SettingsSection::Worktrees),
     ("worktreesFolder", SettingsSection::Worktrees),
+    ("cleanCaches", SettingsSection::Worktrees),
     ("cleanWorktreesDays", SettingsSection::Worktrees),
     ("projectScripts", SettingsSection::Worktrees),
     ("snippets", SettingsSection::Snippets),
@@ -224,6 +225,7 @@ fn the_new_rows_are_found_by_their_words_in_both_languages() {
                 "as a draft",
                 "branch prefix",
                 "location",
+                "caches",
                 "finished worktrees",
                 "scripts",
                 "saved prompts",
@@ -261,6 +263,7 @@ fn the_new_rows_are_found_by_their_words_in_both_languages() {
                 "brouillon",
                 "préfixe",
                 "emplacement",
+                "caches",
                 "worktrees finis",
                 "scripts",
                 "prompts enregistrés",

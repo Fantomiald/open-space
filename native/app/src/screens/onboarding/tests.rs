@@ -401,7 +401,7 @@ fn the_opening_plays_first_and_a_key_skips_it() {
     let mut desk = Desk::new(None);
     desk.hears(&hello(json!({ "preferences": still })));
     assert!(desk.shows("opening") && !desk.shows("setup-next"));
-    desk.wait(5.0);
+    desk.wait(4.0);
     assert!(desk.shows("opening"));
     desk.wait(2.0);
     assert!(!desk.shows("opening") && desk.shows("setup-next"));
@@ -439,14 +439,14 @@ fn the_news_show_once() {
         desk
     };
     let mut desk = started(&folder.0);
-    assert!(desk.shows("news-dialog") && desk.says("Your sessions in tabs") && desk.says("New"));
+    assert!(desk.shows("news-dialog") && desk.says("Snowkite, rebuilt in Rust") && desk.says("New"));
     // the first is told under the title, its own title naming the picture
     for item in [
-        "All your sessions in one bar, sorted by section. Choose between windows and tabs in the settings.",
-        "The next one waiting for you",
-        "A rail of your own",
-        "Time left on a launch",
-        "84 more icons for mods",
+        "Atrium becomes Snowkite, and the app is rewritten: it takes two to three times less memory and no longer freezes. Your sessions, settings and keys come with you.",
+        "Dictation on your computer",
+        "Answer from the list",
+        "Your saved prompts",
+        "Clearer settings",
     ] {
         assert!(desk.says(item), "{item}");
     }
@@ -465,20 +465,16 @@ fn the_news_show_once() {
     desk.click("news-history");
     assert!(desk.says("Previous versions") && desk.shows("news-version-2.14") && desk.shows("news-version-2.7"));
     desk.click("news-back");
-    // each action closes the news on the place it names, as the page does
-    for (action, opens) in [("news-action-tabs", "settings"), ("news-action-next", "settings"), ("news-action-icons", "mods")] {
-        desk.rt.update(|app, tx| {
-            app.act(tx, |desk| {
-                desk.open_settings(false, None, None);
-                desk.open_addons(None);
-                desk.open_whats_new(true);
-            })
-        });
-        desk.frame();
-        desk.click(action);
-        let ui = desk.rt.state.state.desk.ui();
-        assert_eq!((desk.shows("news-dialog"), if opens == "mods" { ui.addons.is_some() } else { ui.settings_open }), (false, true), "{action}");
-    }
+    // an action closes the news on the place it names, as the page does
+    desk.rt.update(|app, tx| {
+        app.act(tx, |desk| {
+            desk.open_settings(false, None, None);
+            desk.open_whats_new(true);
+        })
+    });
+    desk.frame();
+    desk.click("news-action-dictation");
+    assert!(!desk.shows("news-dialog") && desk.rt.state.state.desk.ui().settings_open);
 }
 
 /// What the page's own code sends at the end of the first start, for the choices of this one.

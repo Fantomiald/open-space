@@ -2535,6 +2535,11 @@ pub static FR: Dictionary = Dictionary {
                     never: "Jamais",
                     after: |days| format!("{days} jours"),
                 },
+                clean_caches: SettingsPrefsRowsCleanCaches {
+                    title: "Vider les caches des sessions fermées",
+                    hint: "node_modules et fichiers de compilation inutilisés depuis un jour. Ton code n’est pas touché.",
+                    freed: |gigabytes| format!("Dernier ménage: environ {gigabytes} Go."),
+                },
                 project_scripts: SettingsPrefsRowsProjectScripts {
                     title: "Scripts",
                     hint: "Lancés dans le dossier du worktree. Les .env et node_modules y sont déjà copiés.",
@@ -4367,28 +4372,28 @@ pub static FR: Dictionary = Dictionary {
             close: "Fermer",
             reopen: "Voir les nouveautés",
             releases: ShowcaseWhatsNewReleases {
-                _2_14: ShowcaseWhatsNewReleases214 {
-                    title: "Tes sessions en onglets",
-                    items: ShowcaseWhatsNewReleases214Items {
-                        tabs: ShowcaseWhatsNewReleases214ItemsTabs {
-                            title: "Les sessions ouvertes en onglets",
-                            text: "Toutes tes sessions dans une seule barre, rangées par section. Tu choisis entre fenêtres et onglets dans les réglages.",
+                _3_0: ShowcaseWhatsNewReleases30 {
+                    title: "Snowkite, refait en Rust",
+                    items: ShowcaseWhatsNewReleases30Items {
+                        native: ShowcaseWhatsNewReleases30ItemsNative {
+                            title: "L’app réécrite en Rust",
+                            text: "Atrium devient Snowkite, et l’app est réécrite: elle prend deux à trois fois moins de mémoire et ne se fige plus. Tes sessions, tes réglages et tes clés te suivent.",
                         },
-                        next: ShowcaseWhatsNewReleases214ItemsNext {
-                            title: "La prochaine qui t’attend",
-                            text: "⌘J, ou Ctrl+J, ouvre la prochaine session qui attend ta réponse. Un réglage peut aussi l’ouvrir dès que tu as répondu.",
+                        dictation: ShowcaseWhatsNewReleases30ItemsDictation {
+                            title: "La dictée sur ton ordinateur",
+                            text: "Parle dans un message, une nouvelle session ou une réponse: le texte s’écrit pendant que tu parles, et ta voix reste chez toi. ⌘D, ou Ctrl+D, la lance.",
                         },
-                        rail: ShowcaseWhatsNewReleases214ItemsRail {
-                            title: "Un rail à ta façon",
-                            text: "Glisse tes mods épinglés dans l’ordre que tu veux, et masque d’un clic droit les pages dont tu ne te sers pas.",
+                        list: ShowcaseWhatsNewReleases30ItemsList {
+                            title: "Réponds depuis la liste",
+                            text: "Survole une session pour lire sa dernière réponse et lui répondre, sans l’ouvrir. Chaque ligne dit où elle en est.",
                         },
-                        simulator: ShowcaseWhatsNewReleases214ItemsSimulator {
-                            title: "Le temps restant d’un lancement",
-                            text: "Le simulateur dit combien de temps il reste, d’après les derniers lancements de la même app.",
+                        prompts: ShowcaseWhatsNewReleases30ItemsPrompts {
+                            title: "Tes prompts enregistrés",
+                            text: "Tape / puis leur nom dans un message. Ils marchent avec tous les agents.",
                         },
-                        icons: ShowcaseWhatsNewReleases214ItemsIcons {
-                            title: "84 icônes de plus pour les mods",
-                            text: "Cherche un mot dans les réglages du mod: ticket, panier, café…",
+                        settings: ShowcaseWhatsNewReleases30ItemsSettings {
+                            title: "Des réglages plus clairs",
+                            text: "Chaque page est refaite, et À propos met à jour tous tes agents.",
                         },
                     },
                 },

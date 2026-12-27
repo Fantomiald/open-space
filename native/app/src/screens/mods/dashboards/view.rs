@@ -94,7 +94,7 @@ fn head(app: &Snowkite, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
         let id = shown.map(|shown| shown.id.clone());
         let name = shown.map_or(words.heading, |shown| if shown.name.is_empty() { words.first_name } else { &shown.name });
         let title = text(name.to_owned()).key("dash-title").font(TextStyle::new(15.0, sizes::SEMIBOLD)).color(c.text).truncate().role("heading");
-        let title = title.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| {
+        let title = title.cursor(Cursor::Default).on_double_press(move |app: &mut Snowkite, tx: &mut Tx| {
             if let Some(id) = &id {
                 rename(app, id, tx);
             }

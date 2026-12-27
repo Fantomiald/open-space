@@ -38,6 +38,8 @@ export interface AppPreferences {
   /** the folder that holds the worktrees, one subfolder per repository ('' : <repo>/.claude/worktrees) */
   worktreesFolder: string;
   cleanWorktreesDays: number;
+  /** the caches closed sessions leave (node_modules, build output) are emptied after a day without use */
+  cleanCaches: boolean;
   /** the user's commands for each repository, by the path of its main checkout; never a device's nor a session's to change */
   projectScripts: Record<string, ProjectScripts>;
   /** prompts and terminal commands ("!…") kept under a name */
@@ -48,10 +50,10 @@ export const DEFAULT_BRANCH_PREFIX = 'os/';
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   notifyAsks: true, notifyDone: true, notifyErrors: true, keepAwake: true, lidAwake: false, confirmQuit: true, autoUpdate: true,
   sendKey: 'enter', threadSize: 'medium', threadWidth: 'full',
-  gitModel: 'haiku', gitDraft: false, branchPrefix: DEFAULT_BRANCH_PREFIX, worktreesFolder: '', cleanWorktreesDays: 0, projectScripts: {}, snippets: [],
+  gitModel: 'haiku', gitDraft: false, branchPrefix: DEFAULT_BRANCH_PREFIX, worktreesFolder: '', cleanWorktreesDays: 7, cleanCaches: true, projectScripts: {}, snippets: [],
 };
 
-const SWITCHES = ['notifyAsks', 'notifyDone', 'notifyErrors', 'keepAwake', 'lidAwake', 'confirmQuit', 'autoUpdate', 'gitDraft'] as const;
+const SWITCHES = ['notifyAsks', 'notifyDone', 'notifyErrors', 'keepAwake', 'lidAwake', 'confirmQuit', 'autoUpdate', 'gitDraft', 'cleanCaches'] as const;
 
 export const MAX_BRANCH_PREFIX = 40;
 /** A prefix git takes in a branch name: words joined by "/", "-", "_" or ".", never "..", ".lock" nor a leading "-". */

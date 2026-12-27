@@ -21,15 +21,19 @@ impl Ink {
     pub fn color(self) -> Color {
         Color::srgb(self.0).alpha(self.1)
     }
+
+    pub fn mix(self, other: Self, at: f32) -> Color {
+        let [_, from @ ..] = self.0.to_be_bytes();
+        let [_, to @ ..] = other.0.to_be_bytes();
+        let [r, g, b] = std::array::from_fn(|channel| (f32::from(from[channel]) + (f32::from(to[channel]) - f32::from(from[channel])) * at).round() as u8);
+        Color::srgb_u8(r, g, b)
+    }
 }
 
 /// The ground of the opening, from its middle.
 pub const NIGHT: [Ink; 3] = [Ink(0x0e1015, 1.0), Ink(0x07080a, 1.0), Ink(0x040405, 1.0)];
-pub const STRAND: Ink = Ink(0xc8d4ff, 1.0);
-pub const PULSE: Ink = Ink(0xdfe6ff, 1.0);
-pub const GLOW: Ink = Ink(0xdce6ff, 1.0);
+pub const DOT: [Ink; 2] = [Ink(0xeceef2, 1.0), Ink(0x8cc2ff, 1.0)];
 pub const MARK: Ink = Ink(0xececef, 1.0);
-pub const BLOOM: [Ink; 2] = [Ink(0xd2e1ff, 0.22), Ink(0xa0b4ff, 0.06)];
 /// Round what has the keyboard.
 pub const RING: Ink = Ink(0xdce6ff, 0.6);
 

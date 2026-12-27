@@ -99,7 +99,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   snippets: [['snippets', ['snippets']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule', 'sectionsByTag']]],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
-  worktrees: [['creation', ['isolate', 'branchPrefix', 'worktreesFolder']], ['scripts', ['projectScripts']], ['cleanup', ['cleanWorktreesDays']]],
+  worktrees: [['creation', ['isolate', 'branchPrefix', 'worktreesFolder']], ['scripts', ['projectScripts']], ['cleanup', ['cleanCaches', 'cleanWorktreesDays']]],
   git: [['commits', ['gitSuggest', 'gitModel', 'gitStyle', 'gitRule']], ['pullRequests', ['gitDraft', 'gitReview', 'gitMerge', 'gitPullRule']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Snowkite (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']]],
@@ -330,7 +330,7 @@ function SettingsEditor() {
 
   const row = (id: SettingRow): ReactNode => {
     if (!rowShown(scope, id)) return null;
-    const rows = words.rows;
+    const rows = words.rows, freed = Math.round((preferences.cachesFreed ?? 0) / 1e9);
     const flash = flashRow === id;
     const hidden = !matches && !flash && ((CACHE_ROWS.has(id) && !draft.cacheTimer) || (WORKFLOW_ROWS.has(id) && !(draft.claude.enableWorkflows ?? claudeDefaults.enableWorkflows ?? true)) || (id === 'lidAwake' && !draft.keepAwake));
     if (hidden) return null;
@@ -431,6 +431,11 @@ function SettingsEditor() {
       case 'worktreesFolder': return (
         <Row key={id} id={id} flash={flash} wide icon={<FolderIcon />} title={rows.worktreesFolder.title} hint={rows.worktreesFolder.hint}>
           <input aria-labelledby={`setting-${id}-title`} value={draft.worktreesFolder} placeholder={rows.worktreesFolder.placeholder} spellCheck={false} autoCapitalize="none" onChange={(e) => change({ worktreesFolder: e.target.value })} />
+        </Row>
+      );
+      case 'cleanCaches': return (
+        <Row key={id} id={id} flash={flash} icon={<FolderIcon />} title={rows.cleanCaches.title} hint={freed ? `${rows.cleanCaches.hint} ${rows.cleanCaches.freed(freed)}` : rows.cleanCaches.hint}>
+          <Switch checked={draft.cleanCaches} onChange={(cleanCaches) => change({ cleanCaches })} label={rows.cleanCaches.title} />
         </Row>
       );
       case 'cleanWorktreesDays': return (

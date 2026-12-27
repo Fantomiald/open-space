@@ -541,7 +541,7 @@ pub(super) fn key(app: &mut Snowkite, id: &str, event: &rune::KeyEvent, tx: &mut
 
 /// Asks for the paths once the user pauses.
 pub(super) fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
-    let Some(id) = focused(app) else { return false };
+    let Some(id) = focused(app).find(|id| has_keyboard(id, tx)).map(str::to_owned) else { return false };
     let scope = field_of(app, &id).filter(|field| can(&app.state.store, "findPaths", field.machine.as_deref())).and_then(|field| field.paths);
     let query = scope.as_ref().and_then(|_| typing(app, &id)).and_then(|typing| path_typed(&typing.typed).map(str::to_owned));
     let state = &mut app.message_box.draft(&id).offers;
@@ -581,12 +581,14 @@ pub fn chosen(app: &Snowkite, id: &str) -> Option<String> {
     Some(line_key(id, app.message_box.drafts.get(id).map_or(0, |draft| draft.offers.active).min(offer.lines.len() - 1)))
 }
 
-/// Whose field has the keyboard.
-fn focused(app: &Snowkite) -> Option<String> {
-    if new_session::field(app).focused {
-        return Some(LAUNCHER_DRAFT.to_owned());
-    }
-    app.message_box.drafts.iter().find(|(_, draft)| draft.edit.focused).map(|(id, _)| id.clone())
+/// The fields that say they have the keyboard: one that went away with it still does.
+fn focused(app: &Snowkite) -> impl Iterator<Item = &str> {
+    let launcher = new_session::field(app).focused.then_some(LAUNCHER_DRAFT);
+    launcher.into_iter().chain(app.message_box.drafts.iter().filter(|(_, draft)| draft.edit.focused).map(|(id, _)| id.as_str()))
+}
+
+fn has_keyboard(id: &str, tx: &Tx) -> bool {
+    if id == LAUNCHER_DRAFT { tx.focused() == Some(new_session::FIELD) } else { tx.focus_within(&format!("s-{id}")) }
 }
 
 /// A tool's logo, as large as a session's face.
@@ -600,15 +602,17 @@ fn tool_tile(logo: &str, theme: &Theme) -> El {
 
 /// The list over the field that has the keyboard in this window, as wide as it.
 pub(super) fn list(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
-    let id = &focused(app)?;
-    let anchor = field::place_key(id);
-    let [width, _] = cx.layout_size(&anchor)?;
+    let (id, anchor, width) = focused(app).find_map(|id| {
+        let anchor = field::place_key(id);
+        let [width, _] = cx.layout_size(&anchor)?;
+        Some((id, anchor, width))
+    })?;
     let offer = offer(app, id)?;
     let theme = &app.look.theme;
     let c = &theme.colors;
     let active = app.message_box.drafts.get(id).map_or(0, |draft| draft.offers.active).min(offer.lines.len() - 1);
     let lines = offer.lines.iter().enumerate().map(|(at, line)| {
-        let (chosen, chooser) = (at == active, id.clone());
+        let (chosen, chooser) = (at == active, id.to_owned());
         let name = TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).lh(sizes::TEXT_XS * sizes::LEADING);
         let mut title = row().w_full().min_w(0.0).child(text(line.label.clone()).font(name).color(c.text).truncate().shrink().min_w(0.0));
         title = title.children(line.aside.as_ref().map(|aside| text(format!(" - {aside}")).font(sizes::SMALL).color(c.text.alpha(0.75)).truncate().shrink().min_w(0.0)));
