@@ -9,9 +9,7 @@ The server of Snowkite moved from TypeScript on Node to a program in Rust. This 
 
 ## Figures
 
-The tables are written from the result files in `scripts/bench/results/`. A test fails when the page and those files differ. MB means 1,048,576 bytes.
-
-<!-- figures -->
+MB means 1,048,576 bytes.
 
 ### macOS, Apple silicon
 
@@ -65,8 +63,6 @@ Apple M4 Pro, 14 cores, linux 7.2.12-orbstack-00394-gbecdd6130068, Node 24.24.0,
 | delay p95 | 25 ms (22 to 30) | 4 ms (3 to 6) |
 | lines received | 621 | 621 |
 
-<!-- /figures -->
-
 In short:
 
 - the Rust server starts sooner and holds less memory on both systems, idle and while the sessions write;
@@ -95,7 +91,7 @@ The server is measured from outside, by `scripts/bench/server-measures.ts`, with
 
 The computer ran nothing else heavy meanwhile.
 
-The sizes (`scripts/bench/ship-size.ts`):
+The sizes:
 
 - **app download, app installed**: the `.dmg` of the Mac app built on each side, and the `Snowkite.app` in it;
 - **server download**, for a computer without the app: before, the Node archive, the packages `npm ci` downloads and the sources; after, the archive of the server;
@@ -106,42 +102,3 @@ The sizes (`scripts/bench/ship-size.ts`):
 - **Windows**: no figure. The pull request's runner builds and tests it, nothing is measured there.
 - **x64**: the figures are from arm64 processors.
 - **Real agents**: the stand-in writes at a steady pace. What Claude Code itself takes is the same on both sides and is not counted.
-
-## Run it again
-
-The older server is the last commit where it is TypeScript: `66f7d6e5`.
-
-On a Mac, with both sides installed and built:
-
-```bash
-git worktree add ../snowkite-before 66f7d6e5
-(cd ../snowkite-before && npm ci && npm run build)
-npm ci && npm run build && node scripts/server.ts app
-node scripts/bench/server-measures.ts --base ../snowkite-before --json scripts/bench/results/server-macos-arm64.json
-```
-
-The sizes of the app, built for this processor on both sides:
-
-```bash
-(cd ../snowkite-before && npm run app -- --arm64)
-npm run app -- --arm64
-node scripts/bench/ship-size.ts scripts/bench/results/size-macos-arm64.json \
-  "base:app download=$(echo ../snowkite-before/release/*-arm64.dmg)" \
-  "branch:app download=$(echo release/*-arm64.dmg)" \
-  "base:app installed=../snowkite-before/release/mac-arm64/Snowkite.app" \
-  "branch:app installed=release/mac-arm64/Snowkite.app"
-```
-
-With the page in front of the server (it needs Chrome):
-
-```bash
-npm run speed -- --base 66f7d6e5 --json scripts/bench/results/speed-macos-arm64.json
-```
-
-In a Linux container (it needs Docker and the network, and measures what is committed):
-
-```bash
-node scripts/bench/server-measures-linux.ts --base 66f7d6e5
-```
-
-Then write the tables again with `node scripts/bench/server-page.ts`.
