@@ -398,8 +398,8 @@ fn at_the_bottom_of_the_window_it_is_whole_beside_its_row() {
     let row = served.rows().into_iter().rfind(|row| served.window.rt.presented(row).is_some_and(|shown| shown.0[1] + shown.0[3] <= 790.0)).expect("a row at the bottom");
     served.opens(&row, &row);
     let ([left, _, wide, _], [x, y, w, h]) = (served.rect(&row), served.rect(CARD));
-    assert!((x - (left + wide + 2.0)).abs() <= 1.0, "{x} beside {}", left + wide);
-    assert!((w - 368.0).abs() < 1.0 && h <= 512.0 && y >= 12.0 && y + h <= 788.5, "{:?}", [x, y, w, h]);
+    assert!((x - (left + wide + 8.0)).abs() <= 1.0, "{x} beside {}", left + wide);
+    assert!((w - 368.0).abs() < 1.0 && h <= 320.0 && y >= 12.0 && y + h <= 788.5, "{:?}", [x, y, w, h]);
     let [_, reply, _, height] = served.rect("card-reply");
     assert!(reply > y && reply + height <= y + h, "the field is always in sight");
 }
@@ -442,4 +442,39 @@ fn every_control_of_the_card_has_a_name() {
     for (role, name) in [("textbox", (words.reply_to)("Title b")), ("button", words.mark_read.to_owned())] {
         assert_eq!(served.window.rt.find_all_by_role(role, &name).len(), 1, "{role} {name}");
     }
+}
+
+#[test]
+fn over_the_title_it_opens_as_over_the_rest_of_the_row() {
+    let mut served = list(vec![says("b", 500, json!({ "title": "A title too long for the list, whatever the width it was dragged to" }))]);
+    let [x, y, w, h] = served.rect("b-title");
+    served.point(x + w / 2.0, y + h / 2.0);
+    served.pass(900);
+    assert_eq!(served.carded().as_deref(), Some("b"));
+}
+
+#[test]
+fn what_is_opened_large_from_it_takes_its_place_and_closes() {
+    use crate::screens::shared::media::{Kind, Original, Source, Viewed, open};
+    let mut served = list(vec![says("b", 500, json!({}))]);
+    served.opens("b", "b");
+    served.window.rt.update(|app, tx| {
+        let film = Viewed {
+            name: "film.mp4".into(),
+            caption: String::new(),
+            kind: Kind::Video,
+            source: Source::Server("/files/film".into()),
+            original: Original::Itself,
+            back: "card-b".into(),
+        };
+        open(app, film, tx);
+    });
+    served.pass(100);
+    assert_eq!(served.carded(), None);
+    served.over("b", 120.0);
+    served.pass(900);
+    assert_eq!(served.carded(), None, "nor does it come back over what is shown");
+    served.window.rt.click("viewer-close");
+    served.pass(500);
+    assert!(served.window.rt.presented("viewer-close").is_none());
 }

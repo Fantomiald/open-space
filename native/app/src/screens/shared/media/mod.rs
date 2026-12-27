@@ -52,6 +52,12 @@ pub struct Media {
     pub paste: Option<Paste>,
 }
 
+impl Media {
+    pub fn is_viewing(&self) -> bool {
+        self.viewer.is_some()
+    }
+}
+
 impl Place for Media {
     fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         viewer::overlay(app, cx)

@@ -18,6 +18,7 @@ pub fn dress<S>(theme: &Theme, cx: &mut Cx<S>) {
     let widest = (cx.window_width() - 2.0 * 8.0).min(320.0) - 2.0 * 9.0;
     cx.foreground(c.text);
     cx.focus_ring(2.0, 2.0, c.focus);
+    cx.press_cursor(Cursor::Pointer);
     cx.help_look(
         HelpLook::system(!theme.light)
             .fill(c.field)

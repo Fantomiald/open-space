@@ -490,7 +490,7 @@ pub fn agent_cursor(app: &Snowkite, ink: Color, em: f32, at: (f32, f32), ring: O
     let said = text(action.to_owned()).font(TextStyle::new(0.8 * em, sizes::SEMIBOLD).lh(0.8 * em * sizes::LEADING)).color(Color::WHITE).nowrap();
     let shade = app.look.theme.colors.shade_2;
     let said = row().key("action").absolute(1.17 * em + 2.0, 0.93 * em).px(0.44 * em).py(0.12 * em).radius(0.32 * em).fill(ink).shadow(2.0, 8.0, shade).child(said);
-    let cursor = el().key("cursor").absolute(0.0, 0.0).offset(at.0, at.1).offset_motion(Curve::tween(0.45, Easing::cubic(0.3, 0.7, 0.2, 1.0)));
+    let cursor = el().key("cursor").absolute(0.0, 0.0).offset(at.0, at.1).offset_motion(Curve::tween(0.45, Easing::cubic(0.3, 0.7, 0.2, 1.0))).animated_changes();
     cursor.children(ring).child(arrow).child(said)
 }
 

@@ -37,10 +37,11 @@ const CLOSE: u64 = 160;
 /// How long the list may still scroll after an arrow, in seconds: that scroll does not close the card.
 const SCROLLS: f64 = 0.6;
 const WIDTH: f32 = 368.0;
-const TALLEST: f32 = 512.0;
+const TALLEST_ASKED: f32 = 512.0;
+const TALLEST_READ: f32 = 320.0;
 /// The room left around it in the window.
 const EDGE: f32 = 12.0;
-const GAP: f32 = 2.0;
+const GAP: f32 = 8.0;
 /// Narrower, the list has no room beside it (`WIDE_LAYOUT`).
 const WIDE: f32 = 960.0;
 /// A last message this long is all on the line of its row.
@@ -232,7 +233,7 @@ pub fn enter(app: &Snowkite, tx: &mut Tx) -> bool {
 /// It still has a session to show, beside a list that is in sight.
 fn stands(app: &Snowkite, id: &str) -> bool {
     let ui = app.state.desk.ui();
-    let seen = app.sessions.card.wide.get() && !ui.list_hidden && !ui.settings_open && !ui.sessions_covered();
+    let seen = app.sessions.card.wide.get() && !ui.list_hidden && !ui.settings_open && !ui.sessions_covered() && !app.media.is_viewing();
     let keys = |session: &Session| session.permissions.first().is_some_and(|prompt| prompt.secrets.is_some());
     seen && !is_open(app, id) && session(app, id).is_some_and(|session| !keys(session))
 }
@@ -264,13 +265,15 @@ pub fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let place = shown.at.get()?;
     let c = &app.look.theme.colors;
     let shadow = |y: f32, blur: f32, color| Shadow { x: 0.0, y, blur, spread: 0.0, color, inset: false };
-    let name = session(app, &shown.session).map(|session| display_name(&session.name, session.title.as_deref()).to_owned())?;
+    let of = session(app, &shown.session)?;
+    let name = display_name(&of.name, of.title.as_deref()).to_owned();
+    let tallest = if of.permissions.is_empty() { TALLEST_READ } else { TALLEST_ASKED };
     let whole = col()
         .key(CARD)
         .role("group")
         .label(name)
         .w(WIDTH)
-        .max_h(TALLEST.min(height - 2.0 * EDGE))
+        .max_h(tallest.min(height - 2.0 * EDGE))
         .radius(sizes::RADIUS_LG)
         .clip_rounded(sizes::RADIUS_LG)
         .fill(c.field)

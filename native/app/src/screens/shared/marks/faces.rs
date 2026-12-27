@@ -140,7 +140,7 @@ pub fn session_pin(key: &str, session: &Session, seen: &Seen, resting: bool, lab
 /// title that grows is cut before the chips beside it.
 pub fn session_title<S>(key: &str, session: &Session, font: TextStyle, color: Color, lit: bool, cx: &Cx<S>) -> El {
     let name = display_name(&session.name, session.title.as_deref());
-    scrolling_name(key, name, font, color, lit, cx).w_fit().min_w(0.0).shrink_by(100.0).role("group").label(name).help(name)
+    scrolling_name(key, name, font, color, lit, cx).w_fit().min_w(0.0).shrink_by(100.0).role("group").label(name)
 }
 
 fn chip(key: &str) -> El {

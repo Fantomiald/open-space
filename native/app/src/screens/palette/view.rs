@@ -8,6 +8,7 @@ use snowkite_core::help::media::is_small;
 use snowkite_core::protocol::{Machine, MachineState, SearchAuthor, SearchHit, Session, TimeFormat};
 use snowkite_core::rules::js;
 use snowkite_core::rules::plain_formats::without_formats;
+use snowkite_core::rules::session_names::display_name;
 use snowkite_core::state::list::labels::locale;
 use snowkite_core::state::list::search::{Filter, Found, GroupId, is_command_query};
 use snowkite_core::state::list::worktrees::shown_folder;
@@ -152,7 +153,7 @@ impl Page<'_, '_> {
     fn session(&self, at: usize, session: &Session, active: bool) -> (Option<El>, Vec<El>) {
         let (theme, store) = (&self.app.look.theme, &self.app.state.store);
         let pin = session_pin(&format!("palette-pin-{at}"), session, store.seen(), session.resting, None, true, theme);
-        let title = session_title(&format!("palette-title-{at}"), session, NAME, theme.colors.text, active, self.cx);
+        let title = session_title(&format!("palette-title-{at}"), session, NAME, theme.colors.text, active, self.cx).help(display_name(&session.name, session.title.as_deref()));
         let machine = machine_badge(&format!("palette-machine-{at}"), session, store, true, theme, |machine| self.last_there(machine));
         (Some(pin), [Some(title), machine].into_iter().flatten().collect())
     }
