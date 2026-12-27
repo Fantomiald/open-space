@@ -5,18 +5,27 @@ use std::net::TcpStream;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Not a test: the process the others start. It "hears" the rate and the samples it was given, nothing in a single
-/// silent sample, and never ends on a single loud one.
+/// Not a test: the process the others start. It "hears" the rate and the samples it was given, fails on speech that
+/// begins silent, and never ends on speech that begins loud. Ending it must run no clean up of the C++ kind: the
+/// engine's, under a thread that loads or hears, crashes.
 #[test]
 #[ignore = "the stand-in the other tests start"]
 fn stand_in() {
+    #[cfg(unix)]
+    {
+        extern "C" fn crash() {
+            std::process::abort();
+        }
+        // SAFETY: a plain function, registered before anything else runs
+        unsafe { libc::atexit(crash) };
+    }
     atrium_dictation::end_with_stdin();
     atrium_dictation::run(|rate, samples| match samples {
-        [0.0] => None,
-        [1.0 | -1.0] => loop {
+        [0.0, ..] => None,
+        [first, ..] if first.abs() > 0.99 => loop {
             std::thread::sleep(Duration::from_secs(1));
         },
-        _ => Some(format!("{rate} {samples:?}")),
+        _ => Some(format!("{rate} {} {:?}", samples.len(), &samples[..2])),
     })
     .unwrap();
 }
@@ -69,6 +78,13 @@ fn ask(program: &Program, method: &str, path: &str, kind: &str, body: &[u8]) -> 
 
 const SPEECH: &str = "audio/l16;rate=16000";
 
+/// 10 ms of speech that begins with `first`, the shortest the engine is given.
+fn speech(first: &[u8]) -> Vec<u8> {
+    let mut bytes = first.to_vec();
+    bytes.resize(320, 0);
+    bytes
+}
+
 #[test]
 fn raw_speech_posted_at_its_address_is_heard() {
     let program = start();
@@ -76,8 +92,10 @@ fn raw_speech_posted_at_its_address_is_heard() {
     // 24 random bytes
     assert_eq!(program.path.len(), 1 + 48, "{}", program.path);
     // 16 384 and -32 768, little end first; the byte left over is dropped
-    let (status, body) = ask(&program, "POST", &program.path, SPEECH, &[0x00, 0x40, 0x00, 0x80, 0x07]);
-    assert_eq!((status, body.as_str()), (200, r#"{"text":"16000 [0.5, -1.0]"}"#));
+    let mut bytes = speech(&[0x00, 0x40, 0x00, 0x80]);
+    bytes.push(0x07);
+    let (status, body) = ask(&program, "POST", &program.path, SPEECH, &bytes);
+    assert_eq!((status, body.as_str()), (200, r#"{"text":"16000 160 [0.5, -1.0]"}"#));
 }
 
 #[test]
@@ -101,8 +119,19 @@ fn anything_else_is_not_found() {
 #[test]
 fn what_the_engine_cannot_hear_is_an_error_and_the_program_goes_on() {
     let program = start();
-    assert_eq!(ask(&program, "POST", &program.path, SPEECH, &[0, 0]).0, 500);
-    assert_eq!(ask(&program, "POST", &program.path, SPEECH, &[]).0, 200);
+    assert_eq!(ask(&program, "POST", &program.path, SPEECH, &speech(&[0, 0])).0, 500);
+    assert_eq!(ask(&program, "POST", &program.path, SPEECH, &speech(&[0, 1])).0, 200);
+}
+
+// the engine dies of a recording of a few samples: 10 ms of sound holds no word
+#[test]
+fn less_than_ten_milliseconds_holds_nothing_and_never_reaches_the_engine() {
+    let program = start();
+    for (kind, bytes) in [(SPEECH, 0), (SPEECH, 1), (SPEECH, 318), ("audio/l16;rate=48000", 958)] {
+        // silent: the stand-in would fail on it
+        let (status, body) = ask(&program, "POST", &program.path, kind, &vec![0; bytes]);
+        assert_eq!((status, body.as_str()), (200, r#"{"text":""}"#), "{kind} {bytes}");
+    }
 }
 
 /// Waits for the program to end, and gives its code.
@@ -120,9 +149,9 @@ fn ended(child: &mut Child) -> Option<i32> {
 #[test]
 fn the_end_of_stdin_ends_it_even_while_it_hears() {
     let mut program = start();
-    let _hearing = send(&program, "POST", &program.path, SPEECH, &[0xff, 0x7f]);
+    let _hearing = send(&program, "POST", &program.path, SPEECH, &speech(&[0xff, 0x7f]));
     // long enough for the stand-in to be deep in it
-    let mut hearing = send(&program, "POST", &program.path, SPEECH, &[0x00, 0x80]);
+    let mut hearing = send(&program, "POST", &program.path, SPEECH, &speech(&[0x00, 0x80]));
     hearing.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
     assert!(hearing.read(&mut [0; 1]).is_err(), "it answered");
     drop(program.stdin.take());

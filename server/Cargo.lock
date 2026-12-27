@@ -97,10 +97,12 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "libc",
  "ring",
  "serde_json",
  "sherpa-onnx",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

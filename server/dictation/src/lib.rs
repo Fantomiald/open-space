@@ -18,8 +18,25 @@ use tokio::net::TcpListener;
 pub fn end_with_stdin() {
     std::thread::spawn(|| {
         let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
-        std::process::exit(0);
+        leave();
     });
+}
+
+/// Ends the process where it stands. The usual way out runs the C++ clean up of the engine, which crashes under a
+/// thread that loads or hears.
+fn leave() -> ! {
+    #[cfg(unix)]
+    // SAFETY: nothing is left to write, the one line of stdout went at its end
+    unsafe {
+        libc::_exit(0)
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        // SAFETY: this process, which is there
+        unsafe { TerminateProcess(GetCurrentProcess(), 0) };
+        std::process::abort()
+    }
 }
 
 /// Serves until the process ends. `hear` is given a rate and samples, one recording at a time; none: it could not.
@@ -75,8 +92,10 @@ async fn answer(request: Request<Incoming>, path: Arc<String>, hear: Arc<impl Fn
     };
     let bytes = request.into_body().collect().await?.to_bytes();
     let samples: Vec<f32> = bytes.as_chunks::<2>().0.iter().map(|&pair| f32::from(i16::from_le_bytes(pair)) / 32_768.0).collect();
+    // under 10 ms there is no word, and the engine dies of a few samples
+    let short = samples.len() < rate as usize / 100;
     // on the only thread of the runtime: the next recording waits
-    let Some(text) = hear(rate, &samples) else { return Ok(reply(StatusCode::INTERNAL_SERVER_ERROR, String::new())) };
+    let Some(text) = (if short { Some(String::new()) } else { hear(rate, &samples) }) else { return Ok(reply(StatusCode::INTERNAL_SERVER_ERROR, String::new())) };
     let mut response = reply(StatusCode::OK, serde_json::json!({ "text": text }).to_string());
     response.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/json"));
     Ok(response)
