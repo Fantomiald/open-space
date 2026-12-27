@@ -16,7 +16,7 @@ export const programsOf = (system: string) => {
 
 export function runOf(runs: Run[], commit: string): Run | undefined {
   const own = runs.filter((run) => run.headSha === commit && (run.event === 'push' || run.event === 'workflow_dispatch'));
-  return own.find((run) => run.conclusion === 'success') ?? own.find((run) => run.status !== 'completed');
+  return own.find((run) => run.conclusion === 'success') ?? own.find((run) => run.status !== 'completed') ?? own[0];
 }
 
 export function pushedCommit(tool: Tool): { commit: string; branch: string } {
@@ -29,7 +29,7 @@ export function pushedCommit(tool: Tool): { commit: string; branch: string } {
   return { commit, branch };
 }
 
-async function finishedRun(tool: Tool, repository: string): Promise<number> {
+async function finishedRun(tool: Tool, repository: string, settle: number): Promise<number> {
   const { commit, branch } = pushedCommit(tool);
   const find = () => runOf(JSON.parse(tool('gh', ['run', 'list', '--repo', repository, '--workflow', WORKFLOW, '--commit', commit, '--json', 'databaseId,status,conclusion,event,headSha'])) as Run[], commit);
   let run = find();
@@ -42,12 +42,17 @@ async function finishedRun(tool: Tool, repository: string): Promise<number> {
   }
   if (!run) throw new Error(`GitHub started no build of ${commit}.`);
   console.log(`Built by https://github.com/${repository}/actions/runs/${run.databaseId}`);
-  if (run.status !== 'completed') tool('gh', ['run', 'watch', String(run.databaseId), '--repo', repository, '--exit-status', '--interval', '20'], true);
+  if (run.status === 'completed' && run.conclusion !== 'success') {
+    console.log('Some of its programs failed or found no free machine: they are started again.');
+    tool('gh', ['run', 'rerun', String(run.databaseId), '--repo', repository, '--failed']);
+    await sleep(settle);
+  }
+  if (run.conclusion !== 'success') tool('gh', ['run', 'watch', String(run.databaseId), '--repo', repository, '--exit-status', '--interval', '20'], true);
   return run.databaseId;
 }
 
-export async function fetchPrograms(tool: Tool, repository: string, systems: string[], root: string) {
-  const run = await finishedRun(tool, repository);
+export async function fetchPrograms(tool: Tool, repository: string, systems: string[], root: string, settle = 10_000) {
+  const run = await finishedRun(tool, repository, settle);
   const downloaded = mkdtempSync(path.join(os.tmpdir(), 'snowkite-programs-'));
   try {
     tool('gh', ['run', 'download', String(run), '--repo', repository, '--dir', downloaded, '--pattern', 'program-*']);

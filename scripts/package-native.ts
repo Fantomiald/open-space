@@ -296,7 +296,7 @@ function icns(file: string) {
 
 /** The certificate of the keychain that signs a release; `-` signs ad hoc. */
 export function identity(mode: Mode): string {
-  if (mode === 'app' || mode === 'dev') return '-';
+  if (mode !== 'release' && mode !== 'publish') return '-';
   if (process.env.CSC_NAME) return process.env.CSC_NAME;
   const found = [...said('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning']).matchAll(/"(Developer ID Application: [^"]+)"/g)].map((match) => match[1]);
   if (found.length === 1) return found[0];

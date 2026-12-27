@@ -10,7 +10,7 @@ const run = (changes: Partial<Run>): Run => ({ databaseId: 1, status: 'completed
 test('only a build of this commit, started by the repository itself, is used', () => {
   assert.equal(runOf([run({ headSha: 'other' })], 'abc'), undefined);
   assert.equal(runOf([run({ event: 'pull_request' })], 'abc'), undefined);
-  assert.equal(runOf([run({ conclusion: 'failure' })], 'abc'), undefined);
+  assert.equal(runOf([run({ conclusion: 'failure' }), run({ databaseId: 4 })], 'abc')?.databaseId, 4);
   assert.equal(runOf([run({ databaseId: 2, status: 'in_progress', conclusion: '' }), run({ databaseId: 3 })], 'abc')?.databaseId, 3);
   assert.equal(runOf([run({ databaseId: 2, status: 'queued', conclusion: '' })], 'abc')?.databaseId, 2);
 });
@@ -59,4 +59,17 @@ test('a build that lacks a program is refused', async (t) => {
   const { root, tool } = fetching(t, ['server']);
   await assert.rejects(fetchPrograms(tool, 'some/repository', ['darwin-x64'], root), /no window for darwin-x64/);
   assert.equal(existsSync(path.join(root, 'out', 'native', 'darwin-x64', 'snowkite-rune')), false);
+});
+
+test('a build that failed is started again for what failed alone, and waited for', async (t) => {
+  const { root, tool } = fetching(t, ['server', 'window']);
+  const said: string[] = [];
+  const failing: Tool = (program, args) => {
+    if (program === 'gh') said.push(args.join(' '));
+    return args[1] === 'list' ? JSON.stringify([run({ databaseId: 7, conclusion: 'failure' })]) : tool(program, args);
+  };
+  await fetchPrograms(failing, 'some/repository', ['darwin-x64'], root, 0);
+  assert.match(said[1], /^run rerun 7 .*--failed$/);
+  assert.match(said[2], /^run watch 7 .*--exit-status/);
+  assert.match(said[3], /^run download 7 /);
 });

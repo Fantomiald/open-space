@@ -17,6 +17,7 @@ jobs:
   program:
     name: ${{ matrix.part }} ${{ matrix.system }}
     strategy:
+      fail-fast: false
       matrix:
         part: [server, window]
         system: [darwin-x64, darwin-arm64, win32-x64]
