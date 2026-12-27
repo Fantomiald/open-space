@@ -69,7 +69,7 @@ La dernière ligne compte : sans elle, Snowkite s'arrête quand tu fermes SSH et
 
 `OFFICE_ROOTS` est la liste des dossiers où les sessions peuvent travailler, séparés par `:`. Les dossiers doivent exister.
 
-Le service ne lit pas les réglages de ton shell (`.bashrc`). Son `PATH` doit contenir le dossier de chaque programme qu'Snowkite lance : ton agent (`command -v claude`), et [Node.js](#ce-qui-demande-encore-nodejs) si un script, un serveur MCP ou un agent à toi l'appelle. Une variable dont une session a besoin se met dans le fichier sur une autre ligne `Environment=`, et son nom dans `OFFICE_ENV_PASSTHROUGH`. Après avoir changé le fichier, lance `systemctl --user daemon-reload`, puis `systemctl --user restart snowkite`.
+Le service ne lit pas les réglages de ton shell (`.bashrc`). Son `PATH` doit contenir le dossier de chaque programme que Snowkite lance : ton agent (`command -v claude`), et [Node.js](#ce-qui-demande-encore-nodejs) si un script, un serveur MCP ou un agent à toi l'appelle. Une variable dont une session a besoin se met dans le fichier sur une autre ligne `Environment=`, et son nom dans `OFFICE_ENV_PASSTHROUGH`. Après avoir changé le fichier, lance `systemctl --user daemon-reload`, puis `systemctl --user restart snowkite`.
 
 | Pour | Commande |
 |---|---|
@@ -219,4 +219,4 @@ Pas le serveur. Ceci, oui, et se sert du Node.js de l'ordinateur, avec l'app Sno
 
 De même pour un serveur MCP ou un agent à toi lancé avec `node` ou `npx`. Claude Code, installé avec son propre installeur, n'en demande pas.
 
-Pour ce qu'Snowkite lance lui-même (Codex, le navigateur, le simulateur iOS, la dictée), Node.js est cherché dans le `PATH` avec lequel Snowkite a été lancé (celui du service, si tu en as un ; l'app Snowkite sur Mac prend le `PATH` de ton shell de connexion), dans `/opt/homebrew/bin` et `/usr/local/bin`, puis parmi les versions installées par nvm, fnm, Volta, asdf et mise. Tu viens de l'installer ? **Vérifier à nouveau** relance la recherche. Tes scripts, serveurs MCP et agents à toi ne trouvent `node` et `npx` que dans ce `PATH`. Le Node.js des paquets de Debian et d'Ubuntu peut être trop vieux pour le navigateur ; [NodeSource](https://github.com/nodesource/distributions) en a des récents.
+Pour ce que Snowkite lance lui-même (Codex, le navigateur, le simulateur iOS, la dictée), Node.js est cherché dans le `PATH` avec lequel Snowkite a été lancé (celui du service, si tu en as un ; l'app Snowkite sur Mac prend le `PATH` de ton shell de connexion), dans `/opt/homebrew/bin` et `/usr/local/bin`, puis parmi les versions installées par nvm, fnm, Volta, asdf et mise. Tu viens de l'installer ? **Vérifier à nouveau** relance la recherche. Tes scripts, serveurs MCP et agents à toi ne trouvent `node` et `npx` que dans ce `PATH`. Le Node.js des paquets de Debian et d'Ubuntu peut être trop vieux pour le navigateur ; [NodeSource](https://github.com/nodesource/distributions) en a des récents.
