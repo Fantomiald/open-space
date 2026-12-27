@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -13,9 +13,27 @@ const SCRIPT = fileURLToPath(new URL('server.ts', import.meta.url));
 // the stand-in cargo is a shell script
 const unix = { skip: process.platform === 'win32' };
 
+const LIBRARIES: Record<string, string> = {
+  'darwin-arm64': 'osx-arm64-shared-lib', 'darwin-x64': 'osx-x64-shared-lib',
+  'linux-arm64': 'linux-aarch64-shared-cpu-lib', 'linux-x64': 'linux-x64-shared-lib',
+  'win32-arm64': 'win-arm64-shared-MT-Release-lib', 'win32-x64': 'win-x64-shared-MT-Release-lib',
+};
+/** Where the speech libraries of a system are kept under cargo's folder. */
+const speech = (target: string, system: string) => path.join(target, 'speech', `sherpa-onnx-v2.0.4-${LIBRARIES[system]}`, 'lib');
+/** A cargo folder where they all are, so that no test fetches anything. */
+function fetched(target: string): string {
+  for (const system of Object.keys(LIBRARIES)) mkdirSync(speech(target, system), { recursive: true });
+  return target;
+}
+const HERE = `${process.platform}-${process.arch}`;
+const TARGET = fetched(mkdtempSync(path.join(os.tmpdir(), 'atrium-server-test-target-')));
+process.on('exit', () => rmSync(TARGET, { recursive: true, force: true }));
+/** first in a stand-in cargo: asked only whether it is there */
+const IS_THERE = '[ "$1" = --version ] && exit 0';
+
 /** Runs one step with only `folder` to find programs in, and only the variables given. */
 function run(step: string, folder: string, env: Record<string, string> = {}) {
-  return spawnSync(process.execPath, [SCRIPT, step], { encoding: 'utf8', env: { PATH: folder, SystemRoot: process.env.SystemRoot ?? '', ...env } });
+  return spawnSync(process.execPath, [SCRIPT, step], { encoding: 'utf8', env: { PATH: folder, SystemRoot: process.env.SystemRoot ?? '', CARGO_TARGET_DIR: TARGET, ...env } });
 }
 
 function folderWith(t: import('node:test').TestContext, cargo?: string): string {
@@ -23,14 +41,16 @@ function folderWith(t: import('node:test').TestContext, cargo?: string): string 
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   if (cargo !== undefined) {
     const file = path.join(folder, 'cargo');
-    writeFileSync(file, `#!/bin/sh\n${cargo}\n`);
+    writeFileSync(file, `#!/bin/sh\n${IS_THERE}\n${cargo}\n`);
     chmodSync(file, 0o755);
   }
   return folder;
 }
 
 test('without Rust, one line says so and the rest of the checks go on', (t) => {
-  const result = run('clippy', folderWith(t));
+  const empty = folderWith(t);
+  const result = run('clippy', folderWith(t), { CARGO_TARGET_DIR: empty });
+  assert.ok(!existsSync(path.join(empty, 'speech')), 'nothing is fetched for a cargo that is not there');
   assert.equal(result.status, 0);
   assert.equal((result.stdout + result.stderr).trim().split('\n').length, 1);
   assert.match(result.stderr, /Rust is not installed/);
@@ -52,6 +72,23 @@ test('each step runs cargo on the server, with warnings refused by clippy', unix
   for (const line of lines) assert.match(line, /--manifest-path \S*server[\\/]Cargo\.toml/);
 });
 
+test('clippy and the tests are given the speech libraries of this computer', unix, (t) => {
+  const folder = folderWith(t, 'echo "$SHERPA_ONNX_LIB_DIR" >> "$SAID"');
+  const said = path.join(folder, 'said');
+  for (const step of ['clippy', 'test']) assert.equal(run(step, folder, { SAID: said }).status, 0);
+  assert.deepEqual(readFileSync(said, 'utf8').trim().split('\n'), [speech(TARGET, HERE), speech(TARGET, HERE)]);
+});
+
+test('speech libraries that cannot be fetched fail the step before cargo builds anything', unix, (t) => {
+  const folder = folderWith(t, 'echo ran >> "$SAID"');
+  const said = path.join(folder, 'said');
+  const offline = `--import data:text/javascript,${encodeURIComponent('globalThis.fetch=async()=>{throw new Error("offline")}')}`;
+  const result = run('test', folder, { SAID: said, CARGO_TARGET_DIR: folderWith(t), NODE_OPTIONS: offline });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /offline[\s\S]*speech libraries of \S+ could not be fetched/);
+  assert.ok(!existsSync(said));
+});
+
 test('a cargo that fails or is killed fails the step', unix, (t) => {
   assert.equal(run('test', folderWith(t, 'exit 101')).status, 101);
   assert.equal(run('test', folderWith(t, 'kill -9 $$')).status, 1);
@@ -65,10 +102,11 @@ test('an unknown step is refused', (t) => {
 function building(t: import('node:test').TestContext) {
   const root = folderWith(t, [
     'echo "$MACOSX_DEPLOYMENT_TARGET $@" >> "$SAID"',
+    'echo "$SHERPA_ONNX_LIB_DIR" >> "$SAID.speech"',
     'while [ "$1" != "--target" ]; do shift; done',
     'mkdir -p "$CARGO_TARGET_DIR/$2/release"',
-    'name=atrium-server; case "$2" in *windows*) name=atrium-server.exe;; esac',
-    'echo "built for $2" > "$CARGO_TARGET_DIR/$2/release/$name"',
+    'end=; case "$2" in *windows*) end=.exe;; esac',
+    'for name in atrium-server atrium-dictation; do echo "built for $2" > "$CARGO_TARGET_DIR/$2/release/$name$end"; done',
   ].join('\n'));
   const set = { CARGO: path.join(root, 'cargo'), CARGO_TARGET_DIR: path.join(root, 'target'), SAID: path.join(root, 'said'), CI: '' };
   const before = Object.fromEntries(Object.keys(set).map((name) => [name, process.env[name]]));
@@ -79,7 +117,9 @@ function building(t: import('node:test').TestContext) {
       else process.env[name] = value;
     }
   });
-  return { root, said: () => readFileSync(set.SAID, 'utf8').trim().split('\n') };
+  fetched(set.CARGO_TARGET_DIR);
+  const lines = (file: string) => readFileSync(file, 'utf8').trim().split('\n');
+  return { root, said: () => lines(set.SAID), libraries: () => lines(`${set.SAID}.speech`), target: set.CARGO_TARGET_DIR };
 }
 
 test('the program of a system is built in release and laid where the app is packaged from', unix, (t) => {
@@ -88,7 +128,16 @@ test('the program of a system is built in release and laid where the app is pack
   assert.equal(built, path.join(root, 'out', 'native', 'darwin-x64', 'atrium-server'));
   assert.equal(readFileSync(built, 'utf8'), 'built for x86_64-apple-darwin\n');
   // Rust's own default is older than any Mac the app runs on
-  assert.match(said()[0], /^12\.0 build --release --locked --manifest-path \S+Cargo\.toml --target x86_64-apple-darwin$/);
+  assert.match(said()[0], /^12\.0 build --release --locked --manifest-path \S+Cargo\.toml --workspace --target x86_64-apple-darwin$/);
+});
+
+test('the program that hears is built with it, with the libraries of that system, and laid beside it', unix, (t) => {
+  const { root, libraries, target } = building(t);
+  buildProgram('linux-arm64', root);
+  assert.equal(readFileSync(path.join(root, 'out', 'native', 'linux-arm64', 'atrium-dictation'), 'utf8'), 'built for aarch64-unknown-linux-gnu\n');
+  buildProgram('win32-x64', root);
+  assert.ok(existsSync(path.join(root, 'out', 'native', 'win32-x64', 'atrium-dictation.exe')));
+  assert.deepEqual(libraries(), [speech(target, 'linux-arm64'), speech(target, 'win32-x64')]);
 });
 
 test('the Windows program is built through cargo-xwin away from Windows', unix, (t) => {
@@ -111,7 +160,9 @@ test('a Windows program that asks for the Visual C++ runtime is refused', unix, 
   const { root } = building(t);
   const cargo = process.env.CARGO!;
   writeFileSync(cargo, readFileSync(cargo, 'utf8').replace('built for $2', 'imports VCRUNTIME140.dll'));
-  assert.throws(() => buildProgram('win32-arm64', root), /VCRUNTIME140/);
+  assert.throws(() => buildProgram('win32-arm64', root), /atrium-server\.exe.*VCRUNTIME140/);
+  writeFileSync(cargo, readFileSync(cargo, 'utf8').replace('echo "imports VCRUNTIME140.dll"', 'case $name in *dictation) echo VCRUNTIME140.dll;; *) echo ok;; esac'));
+  assert.throws(() => buildProgram('win32-arm64', root), /atrium-dictation\.exe.*VCRUNTIME140/);
 });
 
 test('the archive of the server alone holds the program, the pages, the adapter and the licences', unix, (t) => {
@@ -171,6 +222,7 @@ function serving(t: import('node:test').TestContext, then: string) {
   const { root, said } = building(t);
   writeFileSync(path.join(root, 'cargo'), [
     '#!/bin/sh',
+    IS_THERE,
     'PATH=/usr/bin:/bin',
     'echo "cargo $@" >> "$SAID"',
     '[ -e "$FAIL" ] && exit 101',

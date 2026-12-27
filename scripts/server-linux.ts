@@ -14,6 +14,7 @@ const PROCESSORS: Record<string, string> = { arm64: 'linux/arm64', x64: 'linux/a
 const OLDEST_GLIBC = '2.35';
 const SYSTEMS = ['debian:12', 'ubuntu:22.04'];
 const PROGRAM = '/target/release/atrium-server';
+const DICTATION = '/target/release/atrium-dictation';
 
 // Node is in /opt/node, away from the system's own folders, so that it can be taken off the server's PATH
 const IMAGE = `FROM node:24-bookworm-slim AS node
@@ -43,12 +44,19 @@ EOF
 chmod +x /work/without-node
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build
+# kept in the volume of CARGO_TARGET_DIR; on a line of its own so that a fetch that fails ends the run
+SHERPA_ONNX_LIB_DIR=$(node scripts/speech-engines.mjs "linux-$(node -p process.arch)")
+export SHERPA_ONNX_LIB_DIR
 cargo clippy --manifest-path server/Cargo.toml --workspace --all-targets --locked -- -D warnings
 cargo test --manifest-path server/Cargo.toml --workspace --locked --no-fail-fast
 cargo build --manifest-path server/Cargo.toml --locked
 ATRIUM_SERVER_CMD=/work/without-node npm run contract
-cargo build --manifest-path server/Cargo.toml --release --locked
+cargo build --manifest-path server/Cargo.toml --release --locked --workspace
 `;
+
+// it has no --version: without a model it ends with 1 once its libraries are loaded, where a library that cannot be is
+// 127. Its stdin is held open, as its end is another way out
+const STARTS = 'sleep 5 | "$0"; test $? = 1';
 
 /**
  * How the container runs `script`: Docker passes Ctrl+C on to its first process alone, and a shell busy with a step
@@ -98,11 +106,15 @@ function tryOn(name: string, platform: string): void {
   docker(`${name}: the tests`, [...run, '--volume', `${ROOT}:/src:ro`, '--volume', target,
     '--volume', `atrium-server-linux-cargo-${name}:/usr/local/cargo/registry`, '--volume', `atrium-server-linux-npm-${name}:/home/atrium/.npm`,
     '--env', 'CARGO_TARGET_DIR=/target', '--env', 'CARGO_PROFILE_DEV_DEBUG=0', image, ...interruptible(TESTS)]);
-  const asked = newestGlibc(docker(`${name}: reading the program`, [...run, '--volume', `${target}:ro`, image, 'objdump', '-T', PROGRAM], KEPT));
-  if (asked === null || newer(asked, OLDEST_GLIBC)) throw new Failure(`${name}: the program asks for glibc ${asked}, more than ${OLDEST_GLIBC}.`);
+  const [asked] = [PROGRAM, DICTATION].map((program) => {
+    const glibc = newestGlibc(docker(`${name}: reading ${program}`, [...run, '--volume', `${target}:ro`, image, 'objdump', '-T', program], KEPT));
+    if (glibc === null || newer(glibc, OLDEST_GLIBC)) throw new Failure(`${name}: ${program} asks for glibc ${glibc}, more than ${OLDEST_GLIBC}.`);
+    return glibc;
+  });
   for (const system of SYSTEMS) {
     const version = docker(`${name}: starting on ${system}`, [...run, '--volume', `${target}:ro`, system, PROGRAM, '--version'], KEPT).trim();
     console.log(`${name}: ${version} starts on ${system} (glibc ${asked} at most)`);
+    docker(`${name}: starting ${DICTATION} on ${system}`, [...run, '--volume', `${target}:ro`, system, 'sh', '-c', STARTS, DICTATION]);
   }
 }
 
