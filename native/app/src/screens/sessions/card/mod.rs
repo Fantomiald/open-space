@@ -78,11 +78,6 @@ impl Card {
         self.shown.as_ref().map(|shown| shown.session.as_str())
     }
 
-    /// It is beside this row.
-    pub fn beside(&self, row: &str) -> bool {
-        self.shown.as_ref().is_some_and(|shown| shown.row == row)
-    }
-
     fn held(&self) -> bool {
         self.clicked || self.keyboard
     }

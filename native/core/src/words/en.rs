@@ -4273,26 +4273,23 @@ pub static EN: Dictionary = Dictionary {
             close: "Close",
             reopen: "See what’s new",
             releases: ShowcaseWhatsNewReleases {
-                _2_14: ShowcaseWhatsNewReleases214 {
-                    title: "Your sessions in tabs",
-                    items: ShowcaseWhatsNewReleases214Items {
-                        tabs: ShowcaseWhatsNewReleases214ItemsTabs {
-                            title: "Open sessions as tabs",
-                            text: "All your sessions in one bar, sorted by section. Choose between windows and tabs in the settings.",
+                _3_0: ShowcaseWhatsNewReleases30 {
+                    title: "Snowkite, rebuilt in Rust",
+                    items: ShowcaseWhatsNewReleases30Items {
+                        native: ShowcaseWhatsNewReleases30ItemsNative {
+                            title: "The app rewritten in Rust",
+                            text: "Atrium becomes Snowkite, and the app is rewritten: it takes two to three times less memory and no longer freezes. Your sessions, settings and keys come with you.",
                         },
-                        next: ShowcaseWhatsNewReleases214ItemsNext {
-                            title: "The next one waiting for you",
-                            text: "⌘J, or Ctrl+J, opens the next session waiting for your answer. A setting can also open it as soon as you have answered.",
+                        dictation: ShowcaseWhatsNewReleases30ItemsDictation {
+                            title: "Dictation on your computer",
+                            text: "Speak in a message, a new session or an answer: the text is written as you talk, and your voice stays with you. ⌘D, or Ctrl+D, starts it.",
                         },
-                        rail: ShowcaseWhatsNewReleases214ItemsRail {
-                            title: "A rail of your own",
-                            text: "Drag your pinned mods into the order you want, and right-click to hide the pages you don’t use.",
+                        list: ShowcaseWhatsNewReleases30ItemsList {
+                            title: "Answer from the list",
+                            text: "Hover a session to read its last answer and reply, without opening it. Each row says where it is at.",
                         },
-                        simulator: ShowcaseWhatsNewReleases214ItemsSimulator {
-                            title: "Time left on a launch",
-                            text: "The simulator says how long is left, from the last launches of the same app.",
-                        },
-                        icons: ShowcaseWhatsNewReleases214ItemsIcons { title: "84 more icons for mods", text: "Look for a word in the mod’s settings: ticket, cart, coffee…" },
+                        prompts: ShowcaseWhatsNewReleases30ItemsPrompts { title: "Your saved prompts", text: "Type / then their name in a message. They work with every agent." },
+                        settings: ShowcaseWhatsNewReleases30ItemsSettings { title: "Clearer settings", text: "Every page is redone, and About updates all your agents." },
                     },
                 },
             },

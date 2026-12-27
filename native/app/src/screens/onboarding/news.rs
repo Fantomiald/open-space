@@ -8,8 +8,8 @@ use rune::{Cursor, Cx, El, ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, e
 use rune_kit::headless;
 use serde_json::json;
 use snowkite_core::state::accounts::whats_new::{MinorNotes, RELEASES, capture_of, parse_changelog, release_to_show};
+use snowkite_core::state::desk::Click;
 use snowkite_core::state::desk::SettingsSection;
-use snowkite_core::state::desk::{AddonsPage, Click};
 use snowkite_core::state::{Change, store};
 use snowkite_core::words::t;
 
@@ -64,19 +64,17 @@ struct Release {
 /// A release of `RELEASES`: the last one only.
 fn told(release: &str) -> Option<Release> {
     let words = &t().showcase.whats_new;
-    let news = &words.releases._2_14;
+    let news = &words.releases._3_0;
     let items = &news.items;
-    let tabs = Action { name: words.actions.session_tabs, opens: |desk| desk.open_settings(true, Some(SettingsSection::Office), Some("sessionLayout")) };
     let shortcuts = Action { name: words.actions.shortcuts, opens: |desk| desk.open_settings(true, Some(SettingsSection::Shortcuts), None) };
-    let mods = Action { name: words.actions.mods, opens: |desk| desk.open_addons(Some(AddonsPage::Mods)) };
-    (release == "2.14").then(|| Release {
+    (release == "3.0").then(|| Release {
         title: news.title,
         items: vec![
-            Item { id: "tabs", icon: icons::columns(), title: items.tabs.title, text: items.tabs.text, action: Some(tabs) },
-            Item { id: "next", icon: icons::message(), title: items.next.title, text: items.next.text, action: Some(shortcuts) },
-            Item { id: "rail", icon: icons::rail(), title: items.rail.title, text: items.rail.text, action: None },
-            Item { id: "simulator", icon: icons::phone(), title: items.simulator.title, text: items.simulator.text, action: None },
-            Item { id: "icons", icon: icons::mods(), title: items.icons.title, text: items.icons.text, action: Some(mods) },
+            Item { id: "native", icon: icons::columns(), title: items.native.title, text: items.native.text, action: None },
+            Item { id: "dictation", icon: icons::mic(), title: items.dictation.title, text: items.dictation.text, action: Some(shortcuts) },
+            Item { id: "list", icon: icons::message(), title: items.list.title, text: items.list.text, action: None },
+            Item { id: "prompts", icon: icons::slash_command(), title: items.prompts.title, text: items.prompts.text, action: None },
+            Item { id: "settings", icon: icons::settings(), title: items.settings.title, text: items.settings.text, action: None },
         ],
     })
 }
