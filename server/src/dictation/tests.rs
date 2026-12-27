@@ -16,7 +16,7 @@ use super::model::{Connect, ModelFile, ModelStore, Problem, Progress, Store};
 use super::*;
 use crate::computer::driver::Pipe;
 use crate::sessions::session::core::tests::local;
-use crate::simulators::host::Gone;
+use crate::simulators::host::{Gone, ProgramHost};
 
 fn content() -> Vec<u8> {
     "0123456789".repeat(100).into_bytes()
@@ -247,15 +247,15 @@ async fn hears_nothing_without_its_model_and_says_how_its_installation_goes() {
         dictation.warm();
         assert_eq!(host.started.get(), 0);
         dictation.install();
-        assert_eq!(dictation.status(true, true), DictationModel::Installing { total: Num(10.0), can_install: true, received: Num(4.0) });
+        assert_eq!(dictation.status(true), DictationModel::Installing { total: Num(10.0), can_install: true, received: Num(4.0) });
         fail.send(Problem::Disk("full".to_owned())).unwrap();
         for _ in 0..200 {
-            if matches!(dictation.status(true, true), DictationModel::Missing { .. }) {
+            if matches!(dictation.status(true), DictationModel::Missing { .. }) {
                 break;
             }
             sleep(Duration::from_millis(5)).await;
         }
-        assert_eq!(dictation.status(false, true), DictationModel::Missing { total: Num(10.0), can_install: false, problem: Some(DictationProblem::Disk) });
+        assert_eq!(dictation.status(false), DictationModel::Missing { total: Num(10.0), can_install: false, problem: Some(DictationProblem::Disk) });
     })
     .await;
 }
@@ -267,21 +267,86 @@ fn gives_its_process_none_of_the_users_keys() {
     assert_eq!(given, [("PATH".to_owned(), "/bin".to_owned()), ("DICTATION_MODEL".to_owned(), "/model".to_owned())]);
 }
 
+/// A stand-in of atrium-dictation, run as it is: see stand-in.sh.
+fn stand_in(folder: &std::path::Path, address: &str, idle: Duration) -> Rc<Dictation> {
+    let program = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/dictation/stand-in.sh");
+    let given = [("STARTS", folder.join("starts").to_string_lossy().into_owned()), ("ADDRESS", format!("{address}/hear"))];
+    let host = Rc::new(ProgramHost::new(program, folder.to_owned(), given.map(|(name, value)| (name.to_owned(), value)).to_vec()));
+    let store = Rc::new(FakeStore { ready: Cell::new(true), fails: RefCell::default() });
+    Dictation::new(store, host, Box::new(|_| {}), idle)
+}
+
+/// Run paused: the time a start is given passes at once.
+#[tokio::test(start_paused = true)]
+#[cfg_attr(windows, ignore = "asks for /bin/cat")]
+async fn names_the_program_that_never_says_where_it_listens() {
+    local(async {
+        let host = Rc::new(ProgramHost::new(PathBuf::from("/bin/cat"), PathBuf::from("/"), Vec::new()));
+        let store = Rc::new(FakeStore { ready: Cell::new(true), fails: RefCell::default() });
+        let dictation = Dictation::new(store, host, Box::new(|_| {}), IDLE);
+        let heard = dictation.hear(b"ab".to_vec(), 16_000).await;
+        assert_eq!(heard, Err(HearError::Failed("/bin/cat: stopped before it listened".to_owned())));
+        dictation.stop();
+    })
+    .await;
+}
+
+/// Waits until `done`, for two seconds.
+async fn until(done: impl Fn() -> bool) {
+    for _ in 0..200 {
+        if done() {
+            break;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert!(done());
+}
+
 #[tokio::test]
-async fn cannot_run_on_a_computer_with_no_node_and_no_app() {
+#[cfg_attr(windows, ignore = "the stand-in is a shell script")]
+async fn runs_its_program_again_after_a_crash_and_ends_it_when_nobody_talks() {
+    local(async {
+        let models = models().await;
+        *models.served.body.borrow_mut() = br#"{"text":"bonjour"}"#.to_vec();
+        let folder = tempfile::tempdir().unwrap();
+        let dictation = stand_in(folder.path(), &models.source, Duration::from_millis(500));
+        let started = || std::fs::read_to_string(folder.path().join("starts")).unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
+        let alive = |pid: &str| std::process::Command::new("kill").args(["-0", pid]).stderr(std::process::Stdio::null()).status().unwrap().success();
+        for _ in 0..2 {
+            assert_eq!(dictation.hear(b"ab".to_vec(), 16_000).await, Ok("bonjour".to_owned()));
+        }
+        let first = started();
+        assert_eq!(first.len(), 1);
+        assert!(std::process::Command::new("kill").args(["-9", &first[0]]).status().unwrap().success());
+        until(|| !alive(&first[0])).await;
+        assert_eq!(dictation.hear(b"ab".to_vec(), 16_000).await, Ok("bonjour".to_owned()));
+        let second = started().pop().unwrap();
+        assert_ne!(second, first[0]);
+        until(|| !alive(&second)).await;
+        dictation.stop();
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(windows, ignore = "asks for /usr/bin/false")]
+async fn names_the_program_that_is_not_there_or_does_not_start() {
     local(async {
         let folder = tempfile::tempdir().unwrap();
-        let env = Environment::from([("PATH".to_owned(), folder.path().to_string_lossy().into_owned())]);
-        let needs_node = || "needs Node".to_owned();
-        let host = Rc::new(NodeHost::new(folder.path().join("host.mjs"), env, folder.path().to_owned(), Vec::new(), Vec::new(), needs_node));
-        let said = Rc::new(RefCell::new(Vec::new()));
-        let told = said.clone();
-        // with its model installed: it still hears nothing, and says why rather than that it failed
-        let store = Rc::new(FakeStore { ready: Cell::new(true), fails: RefCell::default() });
-        let dictation = Dictation::new(store, host, Box::new(move |why| told.borrow_mut().push(why.to_owned())), IDLE);
-        assert!(!dictation.runs_here().await);
-        assert_eq!(dictation.status(false, false), DictationModel::Missing { total: Num(10.0), can_install: false, problem: Some(DictationProblem::Node) });
-        assert_eq!(*said.borrow(), ["dictation: needs Node"]);
+        for program in [folder.path().join("atrium-dictation"), PathBuf::from("/usr/bin/false")] {
+            let said = Rc::new(RefCell::new(Vec::new()));
+            let told = said.clone();
+            let host = Rc::new(ProgramHost::new(program.clone(), folder.path().to_owned(), Vec::new()));
+            let store = Rc::new(FakeStore { ready: Cell::new(true), fails: RefCell::default() });
+            let dictation = Dictation::new(store, host, Box::new(move |why| told.borrow_mut().push(why.to_owned())), IDLE);
+            dictation.warm();
+            until(|| !said.borrow().is_empty()).await;
+            assert!(said.borrow()[0].starts_with(&format!("dictation: cannot start: {}: ", program.display())), "{:?}", said.borrow());
+            // forgotten: asked again, it is tried again
+            let heard = dictation.hear(b"ab".to_vec(), 16_000).await;
+            assert!(matches!(&heard, Err(HearError::Failed(why)) if why.starts_with(&program.display().to_string())), "{heard:?}");
+            dictation.stop();
+        }
     })
     .await;
 }

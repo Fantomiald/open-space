@@ -91,6 +91,7 @@ pub struct AgentProgram {
 
 // ── Dictation (shared/dictation.ts) ─────────────────────────────────────────
 
+// `node` is never said by this server: it leaves with the word of the page (shared/dictation.ts), which this list matches
 words! { enum DictationProblem { Network = "network", Disk = "disk", Damaged = "damaged", Node = "node" } }
 
 /// What `GET /dictation/model` answers.

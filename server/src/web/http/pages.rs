@@ -84,8 +84,7 @@ impl Server {
         let caller = self.principal(call).filter(|caller| !self.is_computer(caller));
         let Some(caller) = caller else { return reply::empty(StatusCode::FORBIDDEN) };
         let Some(dictation) = &self.options.dictation else { return reply::empty(StatusCode::NOT_FOUND) };
-        let runs_here = dictation.runs_here().await;
-        let can_install = matches!(caller, Principal::Master) && runs_here;
+        let can_install = matches!(caller, Principal::Master);
         let path = call.url().path();
         if call.method() == "GET" {
             if path != "/dictation/model" {
@@ -103,7 +102,7 @@ impl Server {
                 _ => return reply::empty(StatusCode::NOT_FOUND),
             }
         }
-        reply::json(StatusCode::OK, &serde_json::to_value(dictation.status(can_install, runs_here)).unwrap_or_default())
+        reply::json(StatusCode::OK, &serde_json::to_value(dictation.status(can_install)).unwrap_or_default())
     }
 
     pub(super) async fn transcribe(&self, call: &mut Call) -> Handled {
