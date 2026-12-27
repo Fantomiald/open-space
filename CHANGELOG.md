@@ -1,5 +1,13 @@
 # Versions
 
+## 3.0.2
+
+- Bannière animée au choix: l'aquarium, un train japonais qui traverse le pays, ou un petit jeu de snowkite. Le train suit l'heure et la saison. Clique dans le jeu pour jouer: ton record est gardé.
+- La bannière se met en bas ou en haut de l'app, dans Réglages > Apparence.
+- Ménage automatique: les caches des sessions fermées (node_modules, fichiers de compilation) sont vidés après un jour, et les worktrees finis, déjà fusionnés, sont retirés après 7 jours. Les deux se règlent dans Réglages > Worktrees.
+- Un agent voit les autres sessions sous le nom que tu vois. Si tu le lui demandes, il peut leur mettre un tag, les relire et mettre au repos celles qui ont fini.
+- Quand tu renommes un tag ou une section, tes règles suivent.
+
 ## 3.0.1
 
 - Correction: les mentions « @ » sont de nouveau proposées dans le champ de message. Elles disparaissaient après une réponse écrite dans la fiche d'une session.

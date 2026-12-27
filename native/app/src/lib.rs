@@ -187,6 +187,7 @@ places! {
     palette: screens::palette::Palette,
     onboarding: screens::onboarding::Onboarding,
     aquarium: screens::decoration::aquarium::Aquarium,
+    banner: screens::decoration::banner::Banner,
     ground: screens::decoration::ground::Ground,
     main_window: desktop::window::MainWindow,
     background: desktop::background::Background,

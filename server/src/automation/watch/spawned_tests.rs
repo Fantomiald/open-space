@@ -48,15 +48,23 @@ fn rest_only_once_nothing_is_left() {
     assert!(may(json!({ "queued": [], "background": [], "pending": [], "scheduled": 0 })));
 }
 
-/// are put to rest by the session that started them, and by no other
+/// are put to rest by the session that started them, and once idle by one the user leads
 #[test]
-fn are_put_to_rest_by_the_session_that_started_them() {
+fn are_put_to_rest_by_the_session_that_started_them_or_once_idle() {
     let child = test_session(json!({ "id": "child", "spawnedBy": "parent" }));
-    assert_eq!(rest_refusal("parent", Some(&child)), None);
-    assert_eq!(rest_refusal("other", Some(&child)), Some(RestRefusal::NotYours));
-    assert_eq!(rest_refusal("parent", Some(&test_session(json!({ "id": "started-by-user" })))), Some(RestRefusal::NotYours));
-    assert_eq!(rest_refusal("self", Some(&test_session(json!({ "id": "self", "spawnedBy": "self" })))), Some(RestRefusal::NotYours));
-    assert_eq!(rest_refusal("parent", None), Some(RestRefusal::Unknown));
+    let of_user = |over: Value| {
+        let mut raw = json!({ "id": "started-by-user", "state": "wait" });
+        raw.as_object_mut().unwrap().extend(over.as_object().unwrap().clone());
+        test_session(raw)
+    };
+    assert_eq!(rest_refusal("parent", true, Some(&child)), None);
+    assert_eq!(rest_refusal("parent", true, Some(&of_user(json!({})))), Some(RestRefusal::NotYours));
+    assert_eq!(rest_refusal("other", false, Some(&of_user(json!({})))), None);
+    for busy in [json!({ "state": "work" }), json!({ "state": "perm" }), json!({ "queued": [{ "id": "q", "text": "next" }] })] {
+        assert_eq!(rest_refusal("other", false, Some(&of_user(busy))), Some(RestRefusal::Busy));
+    }
+    assert_eq!(rest_refusal("self", false, Some(&test_session(json!({ "id": "self", "spawnedBy": "self" })))), Some(RestRefusal::NotYours));
+    assert_eq!(rest_refusal("parent", false, None), Some(RestRefusal::Unknown));
 }
 
 /// keep the choice in the triggers and pipelines, absent from a file of before

@@ -9,8 +9,9 @@ import { TERMINAL_MODES, type TerminalKind, type TerminalMode } from '../../shar
 import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
+import { BannerPicker } from './BannerPicker.tsx';
 import { StylePicker } from './StylePicker.tsx';
-import { CLEAN_WORKTREES_DAYS, GIT_MODELS, isBranchPrefix, isWorktreesFolder, MAX_BRANCH_PREFIX, SEND_KEYS, THREAD_SIZES, THREAD_WIDTHS } from '../../shared/app-preferences.ts';
+import { BANNER_PLACES, CLEAN_WORKTREES_DAYS, GIT_MODELS, isBranchPrefix, isWorktreesFolder, MAX_BRANCH_PREFIX, SEND_KEYS, THREAD_SIZES, THREAD_WIDTHS } from '../../shared/app-preferences.ts';
 import { worktreeNames } from '../../shared/worktrees.ts';
 import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, SESSION_LAYOUTS, QUIET_TABS_DAYS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, GIT_STYLES, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
 import { matchesAll } from '../../shared/search.ts';
@@ -87,7 +88,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   ],
   office: [
     ['theme', ['windowStyle']], ['text', ['threadFont', 'threadSize', 'threadWidth', 'terminalThread', 'timestamps', 'turnDuration', 'detailedActions']],
-    ['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs']], ['motion', ['reduceMotion', 'aquarium']],
+    ['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs']], ['banner', ['aquarium', 'bannerPlace']], ['motion', ['reduceMotion']],
   ],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'agentNote']], ['running', ['maxLive', 'keepCheckpoints', 'pipelineNews']]],
   claude: [
@@ -482,8 +483,13 @@ function SettingsEditor() {
         </Row>
       );
       case 'aquarium': return (
-        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.aquarium.title} hint={rows.aquarium.hint}>
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.aquarium.title} hint={rows.aquarium.hint} below={draft.aquarium && <BannerPicker chosen={draft.banner} onChange={(banner) => change({ banner })} />}>
           <Switch checked={draft.aquarium} onChange={(aquarium) => change({ aquarium })} label={rows.aquarium.title} />
+        </Row>
+      );
+      case 'bannerPlace': return draft.aquarium && (
+        <Row key={id} id={id} flash={flash} icon={<ColumnsIcon />} title={rows.bannerPlace.title} hint={rows.bannerPlace.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.bannerPlace} onChange={(bannerPlace) => change({ bannerPlace })} options={BANNER_PLACES.map((option) => [option, rows.bannerPlace.options[option]] as const)} />
         </Row>
       );
       case 'timestamps': return (

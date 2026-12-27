@@ -24,14 +24,21 @@ pub fn may_rest_when_done(info: &SessionInfo) -> bool {
     info.rest_when_done
         && info.state == SessionState::Wait
         && info.resting != Some(true)
-        && info.permissions.is_empty()
-        && info.queued.as_ref().is_none_or(Vec::is_empty)
-        && info.subagents.is_empty()
-        && info.background.as_ref().is_none_or(Vec::is_empty)
+        && !has_work_left(info)
         && info.pending.as_ref().is_none_or(Vec::is_empty)
         && info.remote_session.as_ref().is_none_or(String::is_empty)
-        && info.scheduled.is_none_or(|scheduled| scheduled.0 == 0.0)
-        && info.paused_until.is_none()
+}
+
+/// Whether putting a session to rest would cut or drop something: a turn, a question, a message queued, background work,
+/// a wake-up or a pause of the usage limit to resume from.
+fn has_work_left(info: &SessionInfo) -> bool {
+    matches!(info.state, SessionState::Starting | SessionState::Work | SessionState::Perm)
+        || !info.permissions.is_empty()
+        || !info.queued.as_ref().is_none_or(Vec::is_empty)
+        || !info.subagents.is_empty()
+        || !info.background.as_ref().is_none_or(Vec::is_empty)
+        || info.scheduled.is_some_and(|scheduled| scheduled.0 != 0.0)
+        || info.paused_until.is_some()
 }
 
 /// Why a session may not put another to rest.
@@ -39,11 +46,21 @@ pub fn may_rest_when_done(info: &SessionInfo) -> bool {
 pub enum RestRefusal {
     Unknown,
     NotYours,
+    Busy,
 }
 
-/// Why `caller` may not put `target` to rest (rest_session from a session), or None: only a session it started itself.
-pub fn rest_refusal(caller: &str, target: Option<&SessionInfo>) -> Option<RestRefusal> {
+/// Why `caller` may not put `target` to rest (rest_session from a session), or None: one it started itself, or any that
+/// has nothing left to do; what runs without the user (`automated`) only those it started.
+pub fn rest_refusal(caller: &str, automated: bool, target: Option<&SessionInfo>) -> Option<RestRefusal> {
     let Some(target) = target else { return Some(RestRefusal::Unknown) };
-    let own = target.spawned_by.as_deref() == Some(caller) && target.id != caller;
-    (!own).then_some(RestRefusal::NotYours)
+    if target.id == caller {
+        return Some(RestRefusal::NotYours);
+    }
+    if target.spawned_by.as_deref() == Some(caller) {
+        return None;
+    }
+    if automated {
+        return Some(RestRefusal::NotYours);
+    }
+    has_work_left(target).then_some(RestRefusal::Busy)
 }

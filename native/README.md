@@ -39,6 +39,8 @@ npm ci && npm run build
 node native/tools/serve.ts        # prints a pair link; Ctrl+C removes everything (--every-change: every kind of file)
 ```
 
+`npm run app:try` does both and opens the window on it, beside the installed app: closing it removes everything.
+
 In another terminal, to get a picture and the accessibility tree without any window (macOS):
 
 ```sh
@@ -69,7 +71,7 @@ node native/tools/pictures.ts --place conversation --out <folder>
 
 The places are in `PLACES` of [tools/pictures.ts](tools/pictures.ts): a screen written in the window adds there what brings the window to it.
 
-`headless.sh` builds a release with Rune's headless tools and runs it in a sandbox that cannot reach the window server. Use it rather than `cargo run`, which opens a window: a release build without those tools ignores Rune's headless flags, which is why the program refuses `--shot` and `--tree` there.
+`headless.sh` builds the `preview` profile (a release that only compiles again what changed; a new worktree starts from the one kept in `~/Library/Caches/snowkite-preview`) with Rune's headless tools and runs it in a sandbox that cannot reach the window server. Use it rather than `cargo run`, which opens a window: a release build without those tools ignores Rune's headless flags, which is why the program refuses `--shot` and `--tree` there.
 
 ## What the installed app remembers
 

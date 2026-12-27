@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4899] = [
+pub static KEYS: [&str; 4907] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -2052,6 +2052,7 @@ pub static KEYS: [&str; 4899] = [
     "settings.prefs.groups.creation",
     "settings.prefs.groups.running",
     "settings.prefs.groups.motion",
+    "settings.prefs.groups.banner",
     "settings.prefs.groups.theme",
     "settings.prefs.groups.news",
     "settings.prefs.groups.input",
@@ -2289,6 +2290,13 @@ pub static KEYS: [&str; 4899] = [
     "settings.prefs.rows.terminalThread.hint",
     "settings.prefs.rows.aquarium.title",
     "settings.prefs.rows.aquarium.hint",
+    "settings.prefs.rows.aquarium.options.aquarium",
+    "settings.prefs.rows.aquarium.options.train",
+    "settings.prefs.rows.aquarium.options.kite",
+    "settings.prefs.rows.bannerPlace.title",
+    "settings.prefs.rows.bannerPlace.hint",
+    "settings.prefs.rows.bannerPlace.options.bottom",
+    "settings.prefs.rows.bannerPlace.options.top",
     "settings.prefs.rows.timestamps.title",
     "settings.prefs.rows.timestamps.hint",
     "settings.prefs.rows.turnDuration.title",
@@ -6999,6 +7007,7 @@ fn settings(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "settings.prefs.groups.creation" => json!(words.settings.prefs.groups.creation),
         "settings.prefs.groups.running" => json!(words.settings.prefs.groups.running),
         "settings.prefs.groups.motion" => json!(words.settings.prefs.groups.motion),
+        "settings.prefs.groups.banner" => json!(words.settings.prefs.groups.banner),
         "settings.prefs.groups.theme" => json!(words.settings.prefs.groups.theme),
         "settings.prefs.groups.news" => json!(words.settings.prefs.groups.news),
         "settings.prefs.groups.input" => json!(words.settings.prefs.groups.input),
@@ -7236,6 +7245,13 @@ fn settings(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "settings.prefs.rows.terminalThread.hint" => json!(words.settings.prefs.rows.terminal_thread.hint),
         "settings.prefs.rows.aquarium.title" => json!(words.settings.prefs.rows.aquarium.title),
         "settings.prefs.rows.aquarium.hint" => json!(words.settings.prefs.rows.aquarium.hint),
+        "settings.prefs.rows.aquarium.options.aquarium" => json!(words.settings.prefs.rows.aquarium.options.aquarium),
+        "settings.prefs.rows.aquarium.options.train" => json!(words.settings.prefs.rows.aquarium.options.train),
+        "settings.prefs.rows.aquarium.options.kite" => json!(words.settings.prefs.rows.aquarium.options.kite),
+        "settings.prefs.rows.bannerPlace.title" => json!(words.settings.prefs.rows.banner_place.title),
+        "settings.prefs.rows.bannerPlace.hint" => json!(words.settings.prefs.rows.banner_place.hint),
+        "settings.prefs.rows.bannerPlace.options.bottom" => json!(words.settings.prefs.rows.banner_place.options.bottom),
+        "settings.prefs.rows.bannerPlace.options.top" => json!(words.settings.prefs.rows.banner_place.options.top),
         "settings.prefs.rows.timestamps.title" => json!(words.settings.prefs.rows.timestamps.title),
         "settings.prefs.rows.timestamps.hint" => json!(words.settings.prefs.rows.timestamps.hint),
         "settings.prefs.rows.turnDuration.title" => json!(words.settings.prefs.rows.turn_duration.title),

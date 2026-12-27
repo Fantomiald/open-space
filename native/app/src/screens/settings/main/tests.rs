@@ -39,7 +39,7 @@ struct Desk {
 fn preferences() -> Value {
     // a text: too many for `json!`
     let all = r#"{
-        "language": "en", "timeFormat": "auto", "reduceMotion": false, "windowStyle": "classic", "threadFont": "ui", "terminalThread": false, "aquarium": false,
+        "language": "en", "timeFormat": "auto", "reduceMotion": false, "windowStyle": "classic", "threadFont": "ui", "terminalThread": false, "aquarium": true, "banner": "aquarium", "bannerPlace": "bottom",
         "notifications": false, "terminalMode": "external", "timestamps": false, "turnDuration": false, "detailedActions": false, "copyOnSelect": false,
         "maxLive": 12, "model": "opus", "effort": "", "permissionMode": "auto", "remoteByDefault": false, "agentNote": "", "absenceRecap": false, "pipelineNews": false,
         "isolate": "busy", "accountsBrowser": "shared", "keptSites": [], "autoPip": false, "agentCursor": false,
@@ -273,7 +273,7 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
             "workflows" => json!({ "enableWorkflows": false }),
             "ultracodeKeyword" => json!({ "workflowKeywordTriggerEnabled": false }),
             "artifacts" => json!({ "enableArtifact": false }),
-            "cacheTimer" | "autoTag" => json!(false),
+            "cacheTimer" | "autoTag" | "aquarium" => json!(false),
             _ => json!(true),
         });
     }
@@ -294,6 +294,7 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
         ("sendKey", "mod", json!("mod")),
         ("threadSize", "large", json!("large")),
         ("threadWidth", "narrow", json!("narrow")),
+        ("bannerPlace", "top", json!("top")),
         ("gitModel", "opus", json!("opus")),
         ("cleanWorktreesDays", "14", json!(14)),
     ];
@@ -393,6 +394,22 @@ fn each_row_sends_the_setting_the_page_sends_and_nothing_else() {
         assert_eq!(desk.changes(), [json!({ row: true })]);
     }
     assert!(tried > 67, "only {tried} rows were tried");
+}
+
+#[test]
+fn a_scene_is_chosen_by_its_picture_three_to_a_line_and_its_place_goes_with_it() {
+    let mut desk = Desk::at(SettingsSection::Office);
+    let at = |desk: &Desk, id: &str| desk.rt.presented(&format!("banner-{id}")).unwrap_or_else(|| panic!("no {id}")).0;
+    let [aquarium, train, kite] = ["aquarium", "train", "kite"].map(|id| at(&desk, id));
+    assert!(aquarium[1] == train[1] && train[1] == kite[1] && aquarium[0] < train[0] && train[0] < kite[0]);
+    desk.click("banner-train");
+    assert_eq!(desk.changes(), [json!({ "banner": "train" })]);
+    desk.click("aquarium-switch");
+    assert_eq!(desk.changes(), [json!({ "aquarium": false })]);
+    assert!(!desk.shows("banner-kite") && !desk.shows("setting-bannerPlace"));
+    desk.click("aquarium-switch");
+    assert_eq!(desk.changes(), [json!({ "aquarium": true })]);
+    assert!(desk.shows("banner-kite") && desk.shows("setting-bannerPlace"));
 }
 
 #[test]

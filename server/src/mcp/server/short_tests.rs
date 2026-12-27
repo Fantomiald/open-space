@@ -184,6 +184,21 @@ fn keeps_in_a_sessions_row_its_address_state_folder_and_waits() {
     );
 }
 
+/// names a session as the list on screen does: its title, but the role of a pipeline's agent
+#[test]
+fn names_a_session_as_the_screen_does() {
+    let titled = fake::session(json!({ "id": "s1", "name": "Session 10", "title": "Checkout bug", "state": "wait", "cwd": "/w" }));
+    let row = json!({ "id": "s1", "name": "Checkout bug", "state": "wait", "cwd": "/w" });
+    assert_eq!(short_session(&titled, Some("Checkout bug"), &[]), row);
+    let mut reached = row.clone();
+    reached["address"] = json!("Session 10");
+    assert_eq!(short_session(&titled, None, &[]), reached, "SendMessage still reaches it by its first name");
+    let team = json!({ "runId": "r1", "teamId": "t1", "name": "Ticket", "member": "m1" });
+    let agent = fake::session(json!({ "id": "s2", "name": "Dev", "title": "Checkout bug", "state": "wait", "cwd": "/w", "team": team }));
+    let row = json!({ "id": "s2", "name": "Dev", "address": "Checkout bug", "state": "wait", "cwd": "/w" });
+    assert_eq!(short_session(&agent, Some("Checkout bug"), &[]), row);
+}
+
 /// says the new order of the agents when those who stay changed places, and only then
 #[test]
 fn says_the_new_order_of_the_agents() {

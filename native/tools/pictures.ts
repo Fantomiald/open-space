@@ -16,6 +16,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { openChrome, sleep, until } from '../../scripts/bench/chrome.ts';
 import { connectDesk } from '../../scripts/bench/server.ts';
 import { type Throwaway, throwaway } from '../../scripts/bench/throwaway.ts';
+import { buildHere } from '../../scripts/server.ts';
 
 interface Place {
   /** what is clicked in the page, in turn, once it shows the session; "hover:" and "menu:" before a selector point at it, or ask for its menu */
@@ -209,7 +210,8 @@ type Server = Awaited<ReturnType<typeof serve>>;
 async function build(here: Throwaway, project: string) {
   console.error('building the page and the window');
   await done(here.run(process.execPath, [path.join(project, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'error'], { cwd: project, stdio: 'pipe' }), 'the build of the page');
-  await done(here.run('cargo', ['build', '--release', '-p', 'snowkite-rune', '--features', 'tooling'], { cwd: path.join(project, 'native'), stdio: 'inherit' }), 'the build of the window');
+  await done(here.run('/bin/sh', [path.join(project, 'native/preview.sh')], { stdio: 'inherit' }), 'the build of the window');
+  if (typeof buildHere() !== 'string') throw new Error('the server could not be built');
 }
 
 /** The page in a headless Chrome, showing the server's session: what takes its picture and lays two side by side. */

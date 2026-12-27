@@ -11,7 +11,7 @@ use rune::{Cursor, Cx, El, Key, KeyEvent, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::Part;
 use snowkite_core::help::media::{is_small, is_split_home, is_wide};
-use snowkite_core::protocol::{self, AccessState, Message};
+use snowkite_core::protocol::{self, AccessState, BannerPlace, Message};
 use snowkite_core::rules::machines::machine_of;
 use snowkite_core::state::desk::{self, AddonsPage, PanelView, ToastKind, View};
 use snowkite_core::state::layout::out::{OutTarget, out_key, parse_back_hash};
@@ -26,7 +26,7 @@ use crate::screens::board::Board;
 use crate::screens::browser::Browser;
 use crate::screens::changes::Changes;
 use crate::screens::computer;
-use crate::screens::decoration::aquarium::Aquarium;
+use crate::screens::decoration::banner::{self, Banner};
 use crate::screens::mods::dashboards::Dashboards;
 use crate::screens::mods::page::ModsPage;
 use crate::screens::mods::windows::ModWindows;
@@ -188,12 +188,12 @@ fn frame(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         whole = whole.pt(TITLE_BAR).child(el().key("title-bar").absolute(0.0, 0.0).w_full().h(DRAGGED).window_drag().a11y_hidden());
         whole = whole.children(button);
     }
-    let mut whole = whole.child(body);
-    let aquarium = app.state.store.preferences().and_then(|preferences| preferences.aquarium).unwrap_or(false);
-    if aquarium && !is_small(width) {
-        whole = whole.child(Aquarium::view(app, cx));
+    let strip = banner::shown(app).filter(|_| !is_small(width)).map(|(_, place)| (place, el().w_full().px(sizes::GAP).child(Banner::view(app, cx))));
+    match strip {
+        Some((BannerPlace::Top, strip)) => whole.child(strip.pt(if bar.is_some() { 0.0 } else { sizes::GAP })).child(body),
+        Some((_, strip)) => whole.child(body).child(strip.pb(sizes::GAP)),
+        None => whole.child(body),
     }
-    whole
 }
 
 /// The list of sessions is hidden: only where a button shows it again.

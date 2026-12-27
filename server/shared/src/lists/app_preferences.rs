@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::js;
 use super::paths::is_full_path;
-use crate::types::{AttentionKind, GitModel, Num, PartialPreferences, ProjectScripts, Record, SendKey, Snippet, ThreadSize, ThreadWidth};
+use crate::types::{AttentionKind, Banner, BannerPlace, GitModel, Num, PartialPreferences, ProjectScripts, Record, SendKey, Snippet, ThreadSize, ThreadWidth};
 
 pub const DEFAULT_BRANCH_PREFIX: &str = "os/";
 /// Days without activity after which a finished worktree goes (0: never).
@@ -87,6 +87,8 @@ pub fn parse_app_preferences(raw: &Value, found: &mut PartialPreferences) {
     found.send_key = word(&raw["sendKey"], &[SendKey::Enter, SendKey::Mod]);
     found.thread_size = word(&raw["threadSize"], &[ThreadSize::Small, ThreadSize::Medium, ThreadSize::Large, ThreadSize::Larger]);
     found.thread_width = word(&raw["threadWidth"], &[ThreadWidth::Narrow, ThreadWidth::Medium, ThreadWidth::Full]);
+    found.banner = word(&raw["banner"], &[Banner::Aquarium, Banner::Train, Banner::Kite]);
+    found.banner_place = word(&raw["bannerPlace"], &[BannerPlace::Bottom, BannerPlace::Top]);
     found.git_model = word(&raw["gitModel"], &[GitModel::Haiku, GitModel::Sonnet, GitModel::Opus]);
     found.clean_worktrees_days = raw["cleanWorktreesDays"].as_f64().filter(|days| CLEAN_WORKTREES_DAYS.contains(days)).map(Num);
     found.branch_prefix = raw["branchPrefix"].as_str().filter(|prefix| is_branch_prefix(prefix)).map(str::to_owned);

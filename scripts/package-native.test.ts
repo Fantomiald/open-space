@@ -296,5 +296,5 @@ test('the program run from the sources is laid out in a folder of its own, as de
 });
 
 test('nothing run from the sources or packed for this computer asks the keychain for a certificate', () => {
-  for (const mode of ['dev', 'app'] as const) assert.equal(identity(mode), '-', mode);
+  for (const mode of ['app', 'dev', 'window'] as const) assert.equal(identity(mode), '-', mode);
 });

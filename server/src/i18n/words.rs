@@ -931,6 +931,7 @@ pub struct TriggersMcp {
     pub tools_found: fn(&[String], &[String], &[String]) -> String,
     pub no_session: fn(&str) -> String,
     pub not_your_session: &'static str,
+    pub rest_busy: &'static str,
     pub no_text: &'static str,
     pub no_enabled: &'static str,
     pub no_mode: &'static str,

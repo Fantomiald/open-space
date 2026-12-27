@@ -55,6 +55,8 @@
   "sendKey",
   "threadSize",
   "threadWidth",
+  "banner",
+  "bannerPlace",
   "gitModel",
   "gitDraft",
   "branchPrefix",
@@ -809,7 +811,7 @@
   },
   {
    "name": "list_sessions",
-   "description": "Lists the Snowkite sessions, one short row each: state (work, perm = waits for an answer, wait = turn done) and the kinds they wait for; `address`, when given, replaces `name` in SendMessage \"to\". To read one (what it said last, what it waits for and its requestId), call it with ids: [\"its name\"]. Poll it to relay permissions.",
+   "description": "Lists the Snowkite sessions, one short row each: state (work, perm = waits for an answer, wait = turn done) and the kinds they wait for; `name` is what the user sees, say it to them; `address`, when given, replaces `name` in SendMessage \"to\". To read one (what it said last, what it waits for and its requestId), call it with ids: [\"its name\"]. Poll it to relay permissions.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -944,7 +946,7 @@
   },
   {
    "name": "rest_session",
-   "description": "Puts a session to rest (like Rest in Snowkite): its process and browser stop, freeing its place; a turn under way is cut short. Its conversation stays, and its next message wakes it up. From a session, only one it started with create_session, once done with your task.",
+   "description": "Puts a session to rest (like Rest in Snowkite): its process and browser stop, freeing its place; a turn under way is cut short. Its conversation stays, and its next message wakes it up. From a session, one it started with create_session, once done with your task, or any other the user asks you to, once it has nothing left to do.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1028,7 +1030,7 @@
   },
   {
    "name": "tag_session",
-   "description": "Puts a tag on your own session in Snowkite, as the user does by hand: one or two words naming what it is about, e.g. \"lyrics\" for a ticket on a lyrics option. Added to its tags (5 at most, 24 characters each), or taken off with remove: true; the answer lists them. sessionId tags another session instead: from a session only one it started with create_session, always given from outside a session. dismissSuggested: true drops the tag Snowkite suggests for the session, without adding one.",
+   "description": "Puts a tag on your own session in Snowkite, as the user does by hand: one or two words naming what it is about, e.g. \"lyrics\" for a ticket on a lyrics option. Added to its tags (5 at most, 24 characters each), or taken off with remove: true; the answer lists them. sessionId tags another session instead: from a session, any one the user asks you to tag; always given from outside a session. dismissSuggested: true drops the tag Snowkite suggests for the session, without adding one.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1160,7 +1162,7 @@
   },
   {
    "name": "session_messages",
-   "description": "Lists what the user asked in a session's conversation, oldest first: seq (what `before` takes in fork_session and rewind_session), when, and the start of the text. From a session: your own (sessionId left out) or one you started with create_session.",
+   "description": "Lists what the user asked in a session's conversation, oldest first: seq (what `before` takes in fork_session and rewind_session), when, and the start of the text. From a session, sessionId left out reads your own.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -4245,7 +4247,7 @@
   },
   {
    "name": "get_settings",
-   "description": "Reads Snowkite settings that are safe to change: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, gitModel, gitDraft, branchPrefix, cleanWorktreesDays, cleanCaches. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to 40), how many of them runs of triggers and pipeline agents may take (forRuns: 2 are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy).",
+   "description": "Reads Snowkite settings that are safe to change: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, banner, bannerPlace, gitModel, gitDraft, branchPrefix, cleanWorktreesDays, cleanCaches. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to 40), how many of them runs of triggers and pipeline agents may take (forRuns: 2 are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy).",
    "inputSchema": {
     "type": "object",
     "properties": {}
@@ -4261,7 +4263,7 @@
   },
   {
    "name": "update_settings",
-   "description": "Changes some of these Snowkite settings: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, gitModel, gitDraft, branchPrefix, cleanWorktreesDays, cleanCaches. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its 6 shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; railHidden: the pages taken off the rail, among pipelines, automata, tools, mods, dashboards, [] to show them all; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, 3 to 40, 2 of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.",
+   "description": "Changes some of these Snowkite settings: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, banner, bannerPlace, gitModel, gitDraft, branchPrefix, cleanWorktreesDays, cleanCaches. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its 6 shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; railHidden: the pages taken off the rail, among pipelines, automata, tools, mods, dashboards, [] to show them all; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, 3 to 40, 2 of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.",
    "inputSchema": {
     "type": "object",
     "properties": {

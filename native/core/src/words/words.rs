@@ -4882,6 +4882,7 @@ pub struct SettingsPrefsGroups {
     pub creation: &'static str,
     pub running: &'static str,
     pub motion: &'static str,
+    pub banner: &'static str,
     pub theme: &'static str,
     pub news: &'static str,
     pub input: &'static str,
@@ -4931,6 +4932,7 @@ impl SettingsPrefsGroups {
             "creation" => Some(self.creation),
             "running" => Some(self.running),
             "motion" => Some(self.motion),
+            "banner" => Some(self.banner),
             "theme" => Some(self.theme),
             "news" => Some(self.news),
             "input" => Some(self.input),
@@ -5024,6 +5026,7 @@ pub struct SettingsPrefsRows {
     pub window_style: SettingsPrefsRowsWindowStyle,
     pub terminal_thread: SettingsPrefsRowsTerminalThread,
     pub aquarium: SettingsPrefsRowsAquarium,
+    pub banner_place: SettingsPrefsRowsBannerPlace,
     pub timestamps: SettingsPrefsRowsTimestamps,
     pub turn_duration: SettingsPrefsRowsTurnDuration,
     pub detailed_actions: SettingsPrefsRowsDetailedActions,
@@ -5821,14 +5824,44 @@ impl SettingsPrefsRowsTerminalThread {
 pub struct SettingsPrefsRowsAquarium {
     pub title: &'static str,
     pub hint: &'static str,
+    pub options: SettingsPrefsRowsAquariumOptions,
 }
 
-impl SettingsPrefsRowsAquarium {
+pub struct SettingsPrefsRowsAquariumOptions {
+    pub aquarium: &'static str,
+    pub train: &'static str,
+    pub kite: &'static str,
+}
+
+impl SettingsPrefsRowsAquariumOptions {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
-            "title" => Some(self.title),
-            "hint" => Some(self.hint),
+            "aquarium" => Some(self.aquarium),
+            "train" => Some(self.train),
+            "kite" => Some(self.kite),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsBannerPlace {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsBannerPlaceOptions,
+}
+
+pub struct SettingsPrefsRowsBannerPlaceOptions {
+    pub bottom: &'static str,
+    pub top: &'static str,
+}
+
+impl SettingsPrefsRowsBannerPlaceOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "bottom" => Some(self.bottom),
+            "top" => Some(self.top),
             _ => None,
         }
     }

@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::js;
 use super::paths::is_full_path;
-use crate::protocol::{GitModel, Preferences, ProjectScripts, SendKey, Snippet, ThreadSize, ThreadWidth};
+use crate::protocol::{Banner, BannerPlace, GitModel, Preferences, ProjectScripts, SendKey, Snippet, ThreadSize, ThreadWidth};
 
 /// Days without activity after which a finished worktree goes (0: never).
 pub const CLEAN_WORKTREES_DAYS: [u64; 4] = [0, 7, 14, 30];
@@ -38,6 +38,8 @@ pub struct AppPreferences {
     pub send_key: SendKey,
     pub thread_size: ThreadSize,
     pub thread_width: ThreadWidth,
+    pub banner: Banner,
+    pub banner_place: BannerPlace,
     pub git_model: GitModel,
     pub git_draft: bool,
     pub branch_prefix: String,
@@ -61,6 +63,8 @@ impl Default for AppPreferences {
             send_key: SendKey::Enter,
             thread_size: ThreadSize::Medium,
             thread_width: ThreadWidth::Full,
+            banner: Banner::Aquarium,
+            banner_place: BannerPlace::Bottom,
             git_model: GitModel::Haiku,
             git_draft: false,
             branch_prefix: DEFAULT_BRANCH_PREFIX.to_owned(),
@@ -88,6 +92,8 @@ impl AppPreferences {
             send_key: said.send_key.clone().filter(|word| !matches!(word, SendKey::Other(_))).unwrap_or(start.send_key),
             thread_size: said.thread_size.clone().filter(|word| !matches!(word, ThreadSize::Other(_))).unwrap_or(start.thread_size),
             thread_width: said.thread_width.clone().filter(|word| !matches!(word, ThreadWidth::Other(_))).unwrap_or(start.thread_width),
+            banner: said.banner.clone().filter(|word| !matches!(word, Banner::Other(_))).unwrap_or(start.banner),
+            banner_place: said.banner_place.clone().filter(|word| !matches!(word, BannerPlace::Other(_))).unwrap_or(start.banner_place),
             git_model: said.git_model.clone().filter(|word| !matches!(word, GitModel::Other(_))).unwrap_or(start.git_model),
             git_draft: said.git_draft.unwrap_or(start.git_draft),
             branch_prefix: said.branch_prefix.clone().unwrap_or(start.branch_prefix),
@@ -153,6 +159,8 @@ pub fn parse_app_preferences(raw: &Value) -> Preferences {
         send_key: word("sendKey").map(SendKey::from).filter(|word| !matches!(word, SendKey::Other(_))),
         thread_size: word("threadSize").map(ThreadSize::from).filter(|word| !matches!(word, ThreadSize::Other(_))),
         thread_width: word("threadWidth").map(ThreadWidth::from).filter(|word| !matches!(word, ThreadWidth::Other(_))),
+        banner: word("banner").map(Banner::from).filter(|word| !matches!(word, Banner::Other(_))),
+        banner_place: word("bannerPlace").map(BannerPlace::from).filter(|word| !matches!(word, BannerPlace::Other(_))),
         git_model: word("gitModel").map(GitModel::from).filter(|word| !matches!(word, GitModel::Other(_))),
         clean_worktrees_days: raw["cleanWorktreesDays"].as_u64().filter(|days| CLEAN_WORKTREES_DAYS.contains(days)),
         branch_prefix: word("branchPrefix").filter(|prefix| is_branch_prefix(prefix)).map(str::to_owned),

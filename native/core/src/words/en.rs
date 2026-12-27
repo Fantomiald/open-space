@@ -2367,6 +2367,7 @@ pub static EN: Dictionary = Dictionary {
                 creation: "Creation",
                 running: "While they run",
                 motion: "Animations",
+                banner: "Banner",
                 theme: "Theme",
                 news: "When to tell you",
                 input: "Writing",
@@ -2619,7 +2620,16 @@ pub static EN: Dictionary = Dictionary {
                     copy_of: |name| format!("{name} (copy)"),
                 },
                 terminal_thread: SettingsPrefsRowsTerminalThread { title: "Terminal-style thread", hint: "❯ before your messages and ● before the answers." },
-                aquarium: SettingsPrefsRowsAquarium { title: "Show the aquarium", hint: "An animated scene at the bottom of the page." },
+                aquarium: SettingsPrefsRowsAquarium {
+                    title: "Show a banner",
+                    hint: "An animated strip that follows the hour and the season.",
+                    options: SettingsPrefsRowsAquariumOptions { aquarium: "Aquarium", train: "Train", kite: "Snowkite" },
+                },
+                banner_place: SettingsPrefsRowsBannerPlace {
+                    title: "Place",
+                    hint: "At the top or the bottom of the app.",
+                    options: SettingsPrefsRowsBannerPlaceOptions { bottom: "Bottom", top: "Top" },
+                },
                 turn_duration: SettingsPrefsRowsTurnDuration { title: "Turn duration", hint: "At the end of each turn, how long it took." },
                 detailed_actions: SettingsPrefsRowsDetailedActions {
                     title: "Detailed actions in the thread",

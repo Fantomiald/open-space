@@ -12,7 +12,7 @@ use crate::automation::watch::spawned::{RestRefusal, rest_refusal};
 use crate::base::json::{as_array, as_boolean, as_json};
 use crate::base::text::{slice, trim};
 use crate::i18n::st;
-use crate::mcp::server::{Caller, Filter, Listing, ToolCall, ToolResult, failure, json_text, list_answer, mode_rank, short_session, text};
+use crate::mcp::server::{Caller, Filter, Listing, ToolCall, ToolResult, address_beside, failure, json_text, list_answer, mode_rank, name_on_screen, short_session, text};
 
 /// A wait as the external program sees it; a request for keys only says so, it is answered from the page.
 fn shown_wait(wait: &PermissionPrompt) -> Value {
@@ -53,8 +53,8 @@ pub(super) async fn list(call: ToolCall<'_>) -> ToolResult {
         short_session(session, call.api.address(&session.id).as_deref(), &kinds)
     };
     let whole = |session: &SessionInfo| {
-        let mut row = json!({ "id": session.id, "name": session.name });
-        if let Some(address) = call.api.address(&session.id) {
+        let mut row = json!({ "id": session.id, "name": name_on_screen(session) });
+        if let Some(address) = address_beside(session, call.api.address(&session.id).as_deref()) {
             row["address"] = json!(address);
         }
         row["cwd"] = json!(session.cwd);
@@ -164,9 +164,10 @@ pub(super) async fn stop(call: ToolCall<'_>) -> ToolResult {
 pub(super) async fn rest(call: ToolCall<'_>) -> ToolResult {
     let id = call.string("sessionId");
     if let Some(own) = call.own_id() {
-        match rest_refusal(own, call.session_of(id).as_ref()) {
+        match rest_refusal(own, call.runs_alone(), call.session_of(id).as_ref()) {
             Some(RestRefusal::Unknown) => return Ok(failure((st().triggers.mcp.no_session)(id))),
             Some(RestRefusal::NotYours) => return Ok(failure(st().triggers.mcp.not_your_session)),
+            Some(RestRefusal::Busy) => return Ok(failure(st().triggers.mcp.rest_busy)),
             None => {}
         }
     }
@@ -185,9 +186,6 @@ pub(super) async fn remote(call: ToolCall<'_>) -> ToolResult {
 pub(super) async fn tag(call: ToolCall<'_>) -> ToolResult {
     let mcp = &st().triggers.mcp;
     let target = call.session(call.target_id())?;
-    if call.of_another(&target) {
-        return Ok(failure(mcp.not_yours));
-    }
     if call.arg("dismissSuggested").as_bool() == Some(true) {
         call.api.dismiss_suggested_tag(&target.id)?;
         return Ok(text("dismissed"));

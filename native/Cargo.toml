@@ -5,6 +5,16 @@ members = ["core", "app"]
 [profile.release]
 lto = "thin"
 
+[profile.preview]
+inherits = "release"
+lto = "off"
+incremental = true
+codegen-units = 256
+opt-level = 1
+
+[profile.preview.package."*"]
+opt-level = 3
+
 [profile.test.package."*"]
 opt-level = 2
 debug = false

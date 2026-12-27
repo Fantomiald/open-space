@@ -2151,6 +2151,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-prefs__row-control { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); }
 /* a long choice is cut rather than pushing the row's title onto more lines */
 .cp-prefs__row-control select { width: 16rem; height: var(--control-height); padding-block: 0; font-size: var(--text-sm); text-overflow: ellipsis; }
+.cp-prefs__row-below { grid-column: 1 / -1; padding-top: var(--space-2); }
 .cp-prefs__row[data-wide='true'] .cp-prefs__row-control { grid-column: 2 / -1; display: grid; justify-content: stretch; }
 .cp-prefs__row[data-wide='true'] .cp-prefs__row-control > input { width: 100%; height: var(--control-height); padding-block: 0; }
 .cp-prefs__row .cp-onboarding__folders { margin: 0; }
