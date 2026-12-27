@@ -38,7 +38,8 @@ function fetching(t: TestContext, parts: string[]) {
       const part = parts.find((each) => args.includes(`program-${each}-darwin-x64`));
       if (!part) throw new Error('no artifact of that name');
       mkdirSync(folder, { recursive: true });
-      writeFileSync(path.join(folder, part === 'server' ? 'snowkite-server' : 'snowkite-rune'), part);
+      // the server's build holds the program that hears what is dictated too
+      for (const name of part === 'server' ? ['snowkite-server', 'snowkite-dictation'] : ['snowkite-rune']) writeFileSync(path.join(folder, name), part);
     }
     return '';
   };
@@ -52,7 +53,8 @@ test('the programs fetched can be run, and take the place of older ones', async 
   writeFileSync(path.join(folder, 'snowkite-server'), 'old');
   await fetchPrograms(tool, 'some/repository', ['darwin-x64'], root);
   assert.equal(readFileSync(path.join(folder, 'snowkite-server'), 'utf8'), 'server');
-  if (process.platform !== 'win32') assert.equal(statSync(path.join(folder, 'snowkite-rune')).mode & 0o111, 0o111);
+  assert.equal(readFileSync(path.join(folder, 'snowkite-dictation'), 'utf8'), 'server');
+  if (process.platform !== 'win32') for (const name of ['snowkite-rune', 'snowkite-dictation']) assert.equal(statSync(path.join(folder, name)).mode & 0o111, 0o111, name);
 });
 
 test('a build that lacks a program is refused', async (t) => {
