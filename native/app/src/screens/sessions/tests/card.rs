@@ -478,3 +478,44 @@ fn what_is_opened_large_from_it_takes_its_place_and_closes() {
     served.pass(500);
     assert!(served.window.rt.presented("viewer-close").is_none());
 }
+
+#[test]
+fn a_mention_is_offered_in_the_conversation_after_a_word_left_in_a_card() {
+    let left = ["b", "c", "d", "e"];
+    let mut served = list(left.map(|id| says(id, 500, json!({ "title": format!("Vérification {id}") }))).to_vec());
+    for id in left {
+        served.opens(id, id);
+        served.window.rt.click("card-reply");
+        served.settle();
+        served.write("x");
+        served.window.rt.update(|app, tx| {
+            crate::screens::sessions::card::close(app, tx);
+        });
+        served.settle();
+        served.away();
+        served.pass(300);
+    }
+    served.window.rt.click("field-a");
+    served.settle();
+    served.write("va voir @Vér");
+    served.settle();
+    assert!(served.reads("@Vérification b"), "{:?}", served.window.rt.state.message_box.text("a"));
+}
+
+#[test]
+fn a_mention_is_offered_in_the_conversation_after_the_launcher_is_left_from_its_field() {
+    let mut served = list(vec![says("b", 500, json!({ "title": "Vérification b" }))]);
+    served.window.rt.update(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(snowkite_core::state::desk::NewSessionDraft::default()))));
+    served.settle();
+    served.window.rt.update(|_, tx| tx.focus(crate::screens::new_session::FIELD, false));
+    served.settle();
+    served.write("x");
+    assert!(crate::screens::new_session::field(&served.window.rt.state).focused);
+    served.window.rt.update(|app, tx| app.act(tx, |desk| desk.show_alone("a")));
+    served.settle();
+    served.window.rt.click("field-a");
+    served.settle();
+    served.write("va voir @Vér");
+    served.settle();
+    assert!(served.reads("@Vérification b"));
+}

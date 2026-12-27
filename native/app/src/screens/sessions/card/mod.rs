@@ -142,7 +142,11 @@ fn show(app: &mut Snowkite, shown: Shown, tx: &mut Tx) {
 pub fn close(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let card = &mut app.sessions.card;
     (card.next, card.clicked, card.keyboard) = (None, false, false);
-    let was = card.shown.take().is_some();
+    let gone = card.shown.take();
+    let was = gone.is_some();
+    if let Some(draft) = gone.and_then(|shown| draft_of(app, &shown.session)) {
+        app.message_box.edit_mut(&draft).focused = false;
+    }
     if was {
         app.act(tx, |desk| desk.peek(None));
     }
