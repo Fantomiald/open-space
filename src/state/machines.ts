@@ -20,6 +20,8 @@ export interface Home {
   browserAvailable: boolean;
   workerStatus: Partial<Record<WorkerCli, WorkerSignIn>>;
   workerDetails: Partial<Record<WorkerCli, WorkerDetails>>;
+  /** the agents, by id, and 'browser', that cannot run there for want of Node */
+  needsNode: string[];
   claude: ClaudeInfo | null;
   quota: Quota | null;
   preferences: Preferences | null;
@@ -31,7 +33,7 @@ export type Machines = Readonly<Record<string, Machine>>;
 
 /** A machine not heard yet offers nothing: never what this computer offers. */
 const UNHEARD: Home = {
-  models: [], commands: [], folderCommands: {}, roots: [], directories: [], browserAvailable: false, workerStatus: {}, workerDetails: {},
+  models: [], commands: [], folderCommands: {}, roots: [], directories: [], browserAvailable: false, workerStatus: {}, workerDetails: {}, needsNode: [],
   claude: null, quota: null, preferences: null,
 };
 
@@ -125,7 +127,7 @@ export function saidOfItself(home: Home, machine: string, message: ServerMessage
     case 'directories': return { directories: message.directories };
     case 'quota': return { quota: message.quota };
     case 'claude': return { claude: message.claude };
-    case 'workerStatus': return { workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}) };
+    case 'workerStatus': return { workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}), ...(message.needsNode ? { needsNode: message.needsNode } : {}) };
     case 'preferences': return { preferences: message.preferences, roots: message.roots };
     default: return null;
   }

@@ -329,6 +329,8 @@ export interface CommandPostState {
   /** the catalog's agents whose program is on the computer, by id (shared/agent-catalog-data.ts) */
   catalogFound: string[];
   workerDetails: Partial<Record<WorkerCli, WorkerDetails>>;
+  /** the agents, by id, and 'browser', that cannot run on this computer for want of Node */
+  needsNode: string[];
   /** the questions of Claude's usage limit still open (server/src/agents/specs/limit_question.rs) */
   limitQuestions: LimitQuestion[];
   /** what Claude Code runs with where Open Space sets nothing, and its output styles */
@@ -935,7 +937,7 @@ function heardSnapshot({ id, sessions, hello }: MachineSnapshot) {
   const { device, folderCommands, ...said } = hello;
   const home: Home = {
     ...said, folderCommands: Object.fromEntries(Object.entries(folderCommands).map(([cwd, commands]) => [placeOf(id, cwd), commands])),
-    directories: [], workerStatus: said.workerStatus ?? {}, workerDetails: said.workerDetails ?? {},
+    directories: [], workerStatus: said.workerStatus ?? {}, workerDetails: said.workerDetails ?? {}, needsNode: said.needsNode ?? [],
   };
   const followed = Object.keys(state.logs).filter(ofIt);
   useSessions.setState({
@@ -1145,6 +1147,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   workerStatus: {},
   catalogFound: [],
   workerDetails: {},
+  needsNode: [],
   limitQuestions: [],
   claudeDefaults: { current: {}, outputStyles: [] },
   claudeUpdate: null,
@@ -1237,7 +1240,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           ...languageState(message.preferences),
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, machines, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
-          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
+          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], needsNode: message.needsNode ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
           browsers: { ...only(s.browsers, away), ...message.browsers }, browserAvailable: message.browserAvailable ?? false, computers: message.computers ?? {}, computerSupport: message.computerSupport ?? 'notMac', simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSettings: {}, simulatorElements: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', androidSupport: message.androidSupport ?? 'noSdk', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, modCatalog: message.modCatalog ?? [], editors: message.editors ?? [],
           awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, held),
         });
@@ -1327,7 +1330,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (s.sound && s.preferences.notifyErrors && previous[message.session.id] && previous[message.session.id].state !== 'error' && message.session.state === 'error') errorChime();
         break;
       }
-      case 'workerStatus': set({ workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}), ...(message.catalogFound ? { catalogFound: message.catalogFound } : {}) }); break;
+      case 'workerStatus': set({ workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}), ...(message.catalogFound ? { catalogFound: message.catalogFound } : {}), ...(message.needsNode ? { needsNode: message.needsNode } : {}) }); break;
       case 'limitQuestions': set({ limitQuestions: message.questions }); break;
       case 'absence': {
         set({ absence: message.absence });

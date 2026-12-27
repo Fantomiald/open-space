@@ -177,13 +177,13 @@ describe('what a machine says of itself', () => {
       { t: 'commands', commands: [] },
       { t: 'claude', claude: { found: false } },
       { t: 'directories', directories: ['/srv/a'] },
-      { t: 'workerStatus', workers: { gemini: 'ready' } },
+      { t: 'workerStatus', workers: { gemini: 'ready' }, needsNode: ['browser'] },
       { t: 'limitQuestions', questions: [{ id: `${M}_q` }] },
       { t: 'crew', crew: [] },
       { t: 'devices', state: {} },
     ]) receive({ ...message, machine: M } as ServerMessage);
     const after = state();
-    for (const key of ['preferences', 'roots', 'onboarded', 'claudeDefaults', 'trustRequest', 'quota', 'models', 'commands', 'claude', 'directories', 'workerStatus', 'limitQuestions', 'crew', 'devices'] as const) {
+    for (const key of ['preferences', 'roots', 'onboarded', 'claudeDefaults', 'trustRequest', 'quota', 'models', 'commands', 'claude', 'directories', 'workerStatus', 'needsNode', 'limitQuestions', 'crew', 'devices'] as const) {
       assert.equal(after[key], before[key], key);
     }
   });
@@ -195,6 +195,21 @@ describe('what a machine says of itself', () => {
     const here = homeOf(state(), state().sessions.here);
     assert.deepEqual([here.roots, here.browserAvailable, here.models[0].value], [['/work'], true, 'local']);
     assert.equal(homeOf(state(), state().sessions[THERE]), there, 'the same object until it changes, for a selector');
+  });
+
+  it('says who needs Node there, apart from this computer’s', () => {
+    receive({ ...hello([session('here')], [info('online')]), needsNode: ['codex'] } as ServerMessage);
+    receive(snapshot([session(THERE)]));
+    const there = () => homeOf(state(), state().sessions[THERE]).needsNode;
+    assert.deepEqual(there(), [], 'a machine that says nothing of it');
+    receive({ t: 'workerStatus', workers: {}, needsNode: ['browser'], machine: M } as ServerMessage);
+    assert.deepEqual([there(), state().needsNode], [['browser'], ['codex']]);
+    receive({ t: 'workerStatus', workers: {}, machine: M } as ServerMessage);
+    assert.deepEqual(there(), ['browser'], 'kept when not said');
+    receive({ t: 'workerStatus', workers: {}, needsNode: [], machine: M } as ServerMessage);
+    assert.deepEqual([there(), state().needsNode], [[], ['codex']]);
+    receive({ t: 'machine', id: M, sessions: [session(THERE)], hello: { ...theirs, needsNode: ['codex'] } } as unknown as ServerMessage);
+    assert.deepEqual(there(), ['codex']);
   });
 
   it('keeps the commands, the repository and the branches of a folder apart from those of the same path here', () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { AddedAgent } from '../../shared/providers.ts';
-import { agentOffers, FEW_AGENTS, fewOffers, ownAgentId, withAgent, withoutAgent } from './agent-catalog.ts';
+import { agentOffers, FEW_AGENTS, fewOffers, lacksNode, ownAgentId, withAgent, withoutAgent } from './agent-catalog.ts';
 
 const goose: AddedAgent = { id: 'acp-goose', name: 'Goose', command: 'goose acp', on: false, model: 'big' };
 
@@ -23,6 +23,15 @@ describe('the agents on offer', () => {
 
   it('searches by name, whatever the case', () => {
     assert.deepEqual(agentOffers({ preferences: {}, status: {}, catalogFound: [] }, ' COPIL ').map((offer) => offer.name), ['GitHub Copilot']);
+  });
+});
+
+describe('an agent installed on a computer without Node', () => {
+  it('lacks it until it has a status, and only when the computer says so', () => {
+    assert.equal(lacksNode('codex', { status: {}, needsNode: ['codex', 'browser'] }), true);
+    assert.equal(lacksNode('codex', { status: { codex: 'signedOut' }, needsNode: ['codex'] }), false);
+    assert.equal(lacksNode('gemini', { status: {}, needsNode: ['codex'] }), false);
+    assert.equal(lacksNode('codex', { status: {}, needsNode: [] }), false);
   });
 });
 
