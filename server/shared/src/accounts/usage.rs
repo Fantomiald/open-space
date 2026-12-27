@@ -1,7 +1,6 @@
 //! shared/usage.ts and agent-usage.ts: what the sessions cost, priced at public list prices, and what Snowkite saw of the
 //! other agents.
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -10,7 +9,7 @@ use jiff::Timestamp;
 use jiff::civil::Weekday;
 use jiff::tz::TimeZone;
 
-use crate::types::{AgentBucket, AgentRow, AgentTurn, Num, Tokens};
+use crate::types::{AgentBucket, AgentTurn, Num, Tokens};
 
 pub const USAGE_DAYS: f64 = 90.0;
 pub const RECENT_HOURS: usize = 24;
@@ -166,16 +165,6 @@ pub fn cost_of(model: &str, tokens: &Tokens, fast: bool, at: Option<f64>) -> f64
     parts.input + parts.cache_write + parts.cache_read + parts.output
 }
 
-/// What the cache saved, in dollars, against paying every cached token as plain input, its writes' extra cost taken off; 0
-/// for a model without a price.
-pub fn cache_savings_of(model: &str, tokens: &Tokens, fast: bool) -> f64 {
-    let Some(price) = price_of(model) else {
-        return 0.0;
-    };
-    let saved = tokens.cache_read.0 * (price.input - price.cache_read) - (tokens.cache_write_5m.0 * 0.25 + tokens.cache_write_1h.0) * price.input;
-    (saved.max(0.0) / 1_000_000.0) * if fast { 2.0 } else { 1.0 }
-}
-
 pub fn total_tokens(tokens: &Tokens) -> f64 {
     tokens.input.0 + tokens.output.0 + tokens.cache_write_5m.0 + tokens.cache_write_1h.0 + tokens.cache_read.0
 }
@@ -188,36 +177,6 @@ pub fn add_tokens(sum: &Tokens, more: &Tokens) -> Tokens {
         cache_write_5m: add(sum.cache_write_5m, more.cache_write_5m),
         cache_write_1h: add(sum.cache_write_1h, more.cache_write_1h),
         cache_read: add(sum.cache_read, more.cache_read),
-    }
-}
-
-fn capitalised(word: &str) -> String {
-    let mut chars = word.chars();
-    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
-}
-
-/// "claude-opus-5-5" as people say it: "Opus 5.5" (an unknown id is shown as it is, without "claude-").
-pub fn model_name(model: &str) -> String {
-    static KNOWN: LazyLock<Regex> = LazyLock::new(|| regex(r"^claude-(fable|mythos|opus|sonnet|haiku)-([0-9]+)(?:-([0-9]))?(?:-[0-9]{8})?$"));
-    static LEGACY: LazyLock<Regex> = LazyLock::new(|| regex(r"^claude-([0-9])-([0-9])-(sonnet|haiku|opus)"));
-    if let Ok(Some(known)) = KNOWN.captures(model) {
-        let minor = known.get(3).map(|minor| format!(".{}", minor.as_str())).unwrap_or_default();
-        return format!("{} {}{minor}", capitalised(&known[1]), &known[2]);
-    }
-    if let Ok(Some(legacy)) = LEGACY.captures(model) {
-        return format!("{} {}.{}", capitalised(&legacy[3]), &legacy[1], &legacy[2]);
-    }
-    model.strip_prefix("claude-").unwrap_or(model).to_owned()
-}
-
-/// The model's family, for its colour in the charts.
-pub fn model_family(model: &str) -> &'static str {
-    let families = ["fable", "mythos", "opus", "sonnet", "haiku"];
-    let first = families.into_iter().filter_map(|family| model.find(family).map(|at| (at, family))).min();
-    match first {
-        Some((_, "mythos")) => "fable",
-        Some((_, family)) => family,
-        None => "other",
     }
 }
 
@@ -263,25 +222,6 @@ fn added(sum: Option<Num>, more: Option<Num>) -> Option<Num> {
 /// The buckets of the last [`USAGE_DAYS`] days, as the report shows.
 pub fn keep_recent(buckets: &[AgentBucket], now: f64) -> Vec<AgentBucket> {
     buckets.iter().filter(|bucket| bucket.hour.0 > now - (USAGE_DAYS + 1.0) * 24.0 * HOUR_MS).cloned().collect()
-}
-
-/// The buckets that pass `in_period`, added up per agent and model, the busiest first. `compare` breaks a tie as
-/// `localeCompare` does (the server's order).
-pub fn agent_rows(buckets: &[AgentBucket], in_period: impl Fn(f64) -> bool, compare: impl Fn(&str, &str) -> Ordering) -> Vec<AgentRow> {
-    let mut rows: Vec<AgentRow> = Vec::new();
-    for bucket in buckets.iter().filter(|bucket| in_period(bucket.hour.0)) {
-        let same = |row: &AgentRow| row.provider == bucket.provider && row.model == bucket.model;
-        let at = rows.iter().position(same).unwrap_or_else(|| {
-            rows.push(AgentRow { provider: bucket.provider.clone(), model: bucket.model.clone(), turns: Num(0.0), tokens: None, cost_usd: None });
-            rows.len() - 1
-        });
-        let row = &mut rows[at];
-        row.turns.0 += bucket.turns.0;
-        row.tokens = added(row.tokens, bucket.tokens);
-        row.cost_usd = added(row.cost_usd, bucket.cost_usd);
-    }
-    rows.sort_by(|a, b| b.turns.0.total_cmp(&a.turns.0).then_with(|| compare(&a.provider, &b.provider)).then_with(|| compare(&a.model, &b.model)));
-    rows
 }
 
 #[cfg(test)]
@@ -413,30 +353,8 @@ mod tests {
         assert_eq!(cost_parts("claude-unknown-9", &each, false, None), parts(0.0, 0.0, 0.0, 0.0));
     }
 
-    /// counts what the cache saved: cache reads that would have been paid as plain input
-    #[test]
-    fn counts_what_the_cache_saved() {
-        let used = tokens(M, 0.0, 0.0, 0.0, M);
-        assert!((cache_savings_of("claude-opus-5-5", &used, false) - (4.0 - 0.2)).abs() < 1e-9);
-        assert!((cache_savings_of("claude-opus-5-5", &used, true) - 2.0 * (4.0 - 0.2)).abs() < 1e-9, "fast mode doubles");
-        assert_eq!(cache_savings_of("claude-unknown-9", &used, false), 0.0);
-        let written = tokens(M, 0.0, M, 0.0, M);
-        assert!((cache_savings_of("claude-opus-5-5", &written, false) - (4.0 - 0.2 - 4.0 * 0.25)).abs() < 1e-9, "writes cost more than plain input");
-        assert_eq!(cache_savings_of("claude-opus-5-5", &tokens(0.0, 0.0, 0.0, M, 0.0), false), 0.0, "never below zero");
-    }
-
-    /// names models the way people say them
-    #[test]
-    fn names_models_as_people_do() {
-        assert_eq!(model_name("claude-opus-5-5"), "Opus 5.5");
-        assert_eq!(model_name("claude-haiku-4-5-20251001"), "Haiku 4.5");
-        assert_eq!(model_name("claude-3-5-sonnet-20241022"), "Sonnet 3.5");
-        assert_eq!(model_name("gpt-x"), "gpt-x");
-    }
-
     #[test]
     fn gives_a_model_its_family_and_adds_tokens() {
-        assert_eq!(["claude-mythos-5", "claude-opus-5", "gpt-6"].map(model_family), ["fable", "opus", "other"]);
         let sum = add_tokens(&tokens(1.0, 2.0, 3.0, 4.0, 5.0), &tokens(10.0, 20.0, 30.0, 40.0, 50.0));
         assert_eq!(sum, tokens(11.0, 22.0, 33.0, 44.0, 55.0));
         assert_eq!(total_tokens(&sum), 165.0);
@@ -492,30 +410,6 @@ mod tests {
         let before = vec![bucket(T0, "codex", "", "/work/app", 1.0, None, None)];
         let after = add_agent_turn(&before, &turn(T0, "", None, None));
         assert_eq!((before[0].turns.0, after[0].turns.0), (1.0, 2.0));
-    }
-
-    /// adds up per agent and model over a period, without a price when no cost was told
-    #[test]
-    fn adds_up_per_agent_and_model() {
-        let buckets = [
-            bucket(T0, "codex", "m1", "a", 2.0, Some(0.5), None),
-            bucket(T0 + HOUR_MS, "codex", "m1", "b", 1.0, Some(0.25), Some(10.0)),
-            bucket(T0 - 40.0 * HOUR_MS, "codex", "m1", "a", 9.0, Some(9.0), None),
-            bucket(T0, "opencode", "x/y", "a", 4.0, None, None),
-        ];
-        assert_eq!(
-            json_of(agent_rows(&buckets, |hour| hour >= T0, str::cmp)),
-            json!([{ "provider": "opencode", "model": "x/y", "turns": 4 }, { "provider": "codex", "model": "m1", "turns": 3, "costUsd": 0.75, "tokens": 10 }])
-        );
-        assert!(agent_rows(&buckets, |_| false, str::cmp).is_empty());
-    }
-
-    #[test]
-    fn breaks_a_tie_with_the_order_it_is_given() {
-        let row = |provider: &str, model: &str| bucket(T0, provider, model, "a", 1.0, None, None);
-        let rows = agent_rows(&[row("codex", "a"), row("opencode", "a"), row("codex", "b")], |_| true, |one, other| other.cmp(one));
-        let names: Vec<(&str, &str)> = rows.iter().map(|row| (row.provider.as_str(), row.model.as_str())).collect();
-        assert_eq!(names, [("opencode", "a"), ("codex", "b"), ("codex", "a")]);
     }
 
     /// keeps 90 days

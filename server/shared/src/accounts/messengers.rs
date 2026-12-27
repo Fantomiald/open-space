@@ -6,11 +6,7 @@ use serde_json::Value;
 
 use super::js;
 use super::providers::once;
-use crate::types::{FollowMode, MessengerError, MessengerInput, MessengerKind, Secret, SoonMessenger};
-
-pub const MESSENGER_KINDS: [MessengerKind; 1] = [MessengerKind::Telegram];
-/// The chat apps that can come next: they reach Snowkite without a public address (an outgoing connection), like Telegram.
-pub const SOON_MESSENGERS: [SoonMessenger; 2] = [SoonMessenger::Slack, SoonMessenger::Discord];
+use crate::types::{FollowMode, MessengerError, MessengerInput, Secret};
 
 /// How the chat hears of a session: everything, nothing, or only what it waits for.
 pub const FOLLOW_MODES: [FollowMode; 3] = [FollowMode::Follow, FollowMode::Unfollow, FollowMode::Mute];

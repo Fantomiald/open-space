@@ -188,8 +188,6 @@ pub fn agents_at_limit(sessions: &[LimitedSession], now: f64) -> Vec<WorkerCli> 
     once(held)
 }
 
-pub const CLAUDE_INSTALL: &str = "npm install -g @anthropic-ai/claude-code";
-
 const ALL_MODES: &[AskMode] = &[AskMode::Manual, AskMode::AcceptEdits, AskMode::Auto];
 
 /// The permission modes an agent can ask in; every one for Claude and for an added agent.

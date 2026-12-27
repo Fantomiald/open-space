@@ -3,7 +3,6 @@
 
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
-use url::Url;
 
 use super::js;
 use super::providers::once;
@@ -154,15 +153,6 @@ pub const MAX_MOD_STORE: usize = 256 * 1024;
 pub const PHONE_MODS_PORT: u16 = 8443;
 pub const MAX_MOD_ENV_LABEL: usize = 80;
 pub const MAX_RAIL_MODS: usize = 6;
-
-/// Where the page opens a mod: its own address on the Mac, the same path on the phone's mods port once opened through
-/// Tailscale (https). `protocol` and `hostname`: the page's.
-pub fn mod_page_url(url: &str, protocol: &str, hostname: &str) -> String {
-    match Url::parse(url) {
-        Ok(address) if protocol == "https:" => format!("https://{hostname}:{PHONE_MODS_PORT}{}", address.path()),
-        _ => url.to_owned(),
-    }
-}
 
 /// `^[\\w-]{1,64}$`
 pub fn is_mod_store_name(name: &str) -> bool {
@@ -489,20 +479,6 @@ mod tests {
         assert!(has_new_data(Some(10.0), None));
         assert!(!has_new_data(Some(10.0), Some(10.0)));
         assert!(has_new_data(Some(11.0), Some(10.0)));
-    }
-
-    const URL: &str = "http://ventes.localhost:4850/mods/abc/ventes/";
-
-    /// keeps the mod address on the Mac
-    #[test]
-    fn keeps_the_mod_address_on_the_mac() {
-        assert_eq!(mod_page_url(URL, "http:", "127.0.0.1"), URL);
-    }
-
-    /// moves it to the phone mods port through Tailscale
-    #[test]
-    fn moves_it_to_the_phone_port() {
-        assert_eq!(mod_page_url(URL, "https:", "mac.tail1.ts.net"), "https://mac.tail1.ts.net:8443/mods/abc/ventes/");
     }
 
     #[test]

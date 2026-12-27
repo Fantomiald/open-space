@@ -241,12 +241,6 @@ pub fn color_accounts(ids: &[String], known: &Record<AccountColor>) -> Record<Ac
     colors
 }
 
-/// Signed in as another email than the one the account was pinned to.
-pub fn account_moved(logged_in: bool, email: Option<&str>, pinned: Option<&str>) -> bool {
-    let (email, pinned) = (email.unwrap_or_default(), pinned.unwrap_or_default());
-    logged_in && !email.is_empty() && !pinned.is_empty() && email.to_lowercase() != pinned.to_lowercase()
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
@@ -418,15 +412,5 @@ mod tests {
         let ids: Vec<String> = (0..=ACCOUNT_COLORS.len()).map(|index| format!("a{index}")).collect();
         let worn = color_accounts(&ids, &Default::default());
         assert_eq!(worn.get(&format!("a{}", ACCOUNT_COLORS.len())), Some(&ACCOUNT_COLORS[0]));
-    }
-
-    /// is true only when signed in as another email than the pinned one
-    #[test]
-    fn tells_an_account_that_moved() {
-        assert!(account_moved(true, Some("work@example.com"), Some("me@example.com")));
-        assert!(!account_moved(true, Some("Me@Example.com"), Some("me@example.com")));
-        assert!(!account_moved(true, Some("me@example.com"), None));
-        assert!(!account_moved(false, None, Some("me@example.com")));
-        assert!(!account_moved(true, Some(""), Some("me@example.com")));
     }
 }
