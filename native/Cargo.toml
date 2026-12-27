@@ -4,3 +4,11 @@ members = ["core", "app"]
 
 [profile.release]
 lto = "thin"
+
+[profile.test.package."*"]
+opt-level = 2
+debug = false
+
+[profile.test.build-override]
+opt-level = 0
+debug = false
