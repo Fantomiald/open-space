@@ -79,9 +79,6 @@ impl TimeWords for Words {
     fn ago(&self, duration: &str) -> String {
         (t().common.ago)(duration)
     }
-    fn since(&self, duration: &str) -> String {
-        (t().common.since)(duration)
-    }
     fn today(&self) -> String {
         t().common.reset.today.to_owned()
     }
