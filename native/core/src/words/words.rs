@@ -3648,8 +3648,6 @@ pub struct ComposerComposer {
     pub model_missing: &'static str,
     pub model_help: fn(f64) -> String,
     pub model_elsewhere: &'static str,
-    pub model_node: &'static str,
-    pub model_node_help: &'static str,
     pub model_install: &'static str,
     pub model_installing: &'static str,
     pub model_progress: fn(f64, f64) -> String,

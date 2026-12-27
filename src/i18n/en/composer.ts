@@ -26,8 +26,6 @@ export const composer: Dictionary['composer'] = {
     modelMissing: 'Install dictation to talk',
     modelHelp: (size: number) => `${size} MB, only once. Your voice stays on your computer.`,
     modelElsewhere: 'To do from the computer Atrium runs on',
-    modelNode: 'Dictation needs Node',
-    modelNodeHelp: 'Install it on the computer Atrium runs on, from nodejs.org, then try again',
     modelInstall: 'Install',
     modelInstalling: 'Installing…',
     modelProgress: (received: number, total: number) => `${received} of ${total} MB`,

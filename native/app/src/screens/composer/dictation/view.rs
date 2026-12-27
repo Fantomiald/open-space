@@ -182,7 +182,6 @@ fn model(id: &str, one: &One, model: &DictationModel, theme: &Theme) -> Line {
                 Some(DictationProblem::Network) => words.model_network.to_owned(),
                 Some(DictationProblem::Disk) => (words.model_disk)(megabytes(*total)),
                 Some(DictationProblem::Damaged) => words.model_damaged.to_owned(),
-                Some(DictationProblem::Node) => words.model_node_help.to_owned(),
                 None if *can_install => (words.model_help)(megabytes(*total)),
                 None => words.model_elsewhere.to_owned(),
             };
@@ -192,11 +191,7 @@ fn model(id: &str, one: &One, model: &DictationModel, theme: &Theme) -> Line {
             Line {
                 icon: if failed { icons::alert() } else { icons::mic() },
                 ink: if failed { c.error } else { c.text_muted },
-                title: match problem {
-                    Some(DictationProblem::Node) => words.model_node,
-                    Some(_) => words.model_failed,
-                    None => words.model_missing,
-                },
+                title: if failed { words.model_failed } else { words.model_missing },
                 detail,
                 role: if failed { "alert" } else { "status" },
                 act: can_install.then(|| act.on_press(|app: &mut Atrium, tx: &mut Tx| install(app, Ask::Install, tx))),

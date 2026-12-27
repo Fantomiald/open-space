@@ -1,4 +1,4 @@
-export type DictationProblem = 'network' | 'disk' | 'damaged' | 'node';
+export type DictationProblem = 'network' | 'disk' | 'damaged';
 
 export type DictationModel =
   | { state: 'missing'; total: number; canInstall: boolean; problem?: DictationProblem }

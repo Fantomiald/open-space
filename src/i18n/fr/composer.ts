@@ -26,8 +26,6 @@ export const composer = {
     modelMissing: 'Installe la dictée pour parler',
     modelHelp: (size: number) => `${size} Mo, une seule fois. Ta voix reste sur ton ordinateur.`,
     modelElsewhere: 'À faire depuis l’ordinateur où tourne Atrium',
-    modelNode: 'La dictée demande Node',
-    modelNodeHelp: 'Installe-le depuis nodejs.org sur l’ordinateur où tourne Atrium, puis réessaie',
     modelInstall: 'Installer',
     modelInstalling: 'Installation…',
     modelProgress: (received: number, total: number) => `${received} sur ${total} Mo`,
