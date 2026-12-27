@@ -696,7 +696,11 @@ mod tests {
     fn a_long_gap_says_where_its_time_went() {
         let (mut driver, send) = driver(None);
         conversation(&send);
+        // the draws of the start take time, as on a loaded runner
+        driver.window.gpu = Duration::from_millis(2);
         ready(&mut driver);
+        // a beat takes what the draws before it waited: the start's are not the next one's
+        driver.beat(Duration::from_millis(5));
         pauses(&mut driver);
         driver.beat(Duration::from_millis(5));
         driver.window.gpu = Duration::from_millis(80);
