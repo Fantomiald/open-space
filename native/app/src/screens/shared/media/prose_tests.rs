@@ -370,3 +370,81 @@ fn every_form_reads_on_a_light_theme() {
     assert!(dim.is_empty(), "{dim:?}");
     assert_eq!(inks(&rt, "A"), [(c.text, 1.0)], "the head of a table");
 }
+
+const SENTENCES: &str = "| Part | What it does | Why it is there |\n| - | - | - |\n| first | It reads every line of the file and keeps the ones that say something new | So that nothing is read twice when the same file comes again |\n| second | It writes what was kept at the end of the page, in the order it came | So that the page can be read from its start to its end |\n";
+
+/// Left and right of these words, and how high they are.
+fn place(rt: &Runtime<Snowkite>, words: &str) -> (f32, f32, f32) {
+    let found = rt.elements().into_iter().rfind(|element| element.text.as_deref().is_some_and(|text| text.contains(words)));
+    let [x, _, width, height] = found.unwrap_or_else(|| panic!("no text {words}")).rect;
+    (x, x + width, height)
+}
+
+fn resized(rt: &mut Runtime<Snowkite>, width: f32) {
+    rt.set_viewport((width, 800.0), 1.0);
+    draw(rt);
+}
+
+#[test]
+fn a_table_of_sentences_follows_the_width_of_the_window() {
+    let mut rt = shown(SENTENCES);
+    let ends = |rt: &Runtime<Snowkite>, width: f32| {
+        let (left, _, height) = place(rt, "It reads every line");
+        let (_, right, _) = place(rt, "So that nothing");
+        assert!(left > 0.0 && right <= width, "from {left} to {right} in {width}");
+        (right, height)
+    };
+    resized(&mut rt, 1400.0);
+    let wide = ends(&rt, 1400.0);
+    resized(&mut rt, 500.0);
+    let narrow = ends(&rt, 500.0);
+    assert!(narrow.1 > 2.0 * wide.1, "wrapped: {narrow:?} after {wide:?}");
+    resized(&mut rt, 1400.0);
+    assert_eq!(ends(&rt, 1400.0), wide);
+}
+
+#[test]
+fn a_small_table_is_as_wide_as_its_words() {
+    let rt = shown("| a | b |\n| - | - |\n| left | right |");
+    assert!(place(&rt, "right").1 < 200.0, "{:?}", place(&rt, "right"));
+}
+
+#[test]
+fn a_table_of_many_columns_scrolls_to_its_last_one() {
+    let row = |word: &str| format!("|{}\n", (1..=12).map(|n| format!(" {word}{n} |")).collect::<String>());
+    let mut rt = shown(&format!("{}|{}\n{}", row("heading"), " - |".repeat(12), row("something")));
+    resized(&mut rt, 400.0);
+    assert!(place(&rt, "something12").0 > 400.0);
+    let (x, y) = rt.find("m-0-block").unwrap();
+    rt.wheel_xy(x, y, -5000.0, 0.0);
+    draw(&mut rt);
+    let (left, right, _) = place(&rt, "something12");
+    assert!(left > 0.0 && right <= 400.0, "{left} {right}");
+}
+
+#[test]
+fn a_long_line_of_code_beside_a_table_stays_one_line() {
+    let line = "let words = read(); ".repeat(20);
+    let mut rt = shown(&format!("```rs\nshort\n```\n\n```rs\n{line}\n```\n\n{SENTENCES}"));
+    resized(&mut rt, 500.0);
+    let (left, right, height) = place(&rt, "let words");
+    assert!(right - left > 1000.0, "{left} {right}");
+    assert_eq!(height, place(&rt, "short").2);
+    assert!(place(&rt, "So that nothing").1 <= 500.0);
+}
+
+#[test]
+fn a_table_fits_the_room_it_has_inside_something_else() {
+    let quoted = |before: &str| SENTENCES.lines().map(|line| format!("{before}{line}\n")).collect::<String>();
+    let sources =
+        [format!("> [!NOTE]\n{}", quoted("> ")), quoted("> "), format!("- item\n\n{}", quoted("  ")), format!("<details><summary>More</summary>\n\n{SENTENCES}\n</details>")];
+    for source in sources {
+        let mut rt = shown(&source);
+        resized(&mut rt, 500.0);
+        if source.starts_with('<') {
+            click(&mut rt, "m-section-0");
+        }
+        let (_, right, height) = place(&rt, "So that nothing");
+        assert!(right <= 500.0 && height > 40.0, "{right} {height}: {source}");
+    }
+}

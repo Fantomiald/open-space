@@ -657,6 +657,40 @@ fn long_messages_of_the_user_and_errors_wrap_inside_the_conversation() {
 }
 
 #[test]
+fn a_table_of_the_user_follows_the_window_both_ways() {
+    let table = "| Part | What it does |\n| - | - |\n| first | It reads every line of the file and keeps the ones that say something new, in the order they came, so that nothing is read twice |";
+    for (at, text) in [table.to_owned(), format!("> [!NOTE]\n> {}", table.replace('\n', "\n> "))].into_iter().enumerate() {
+        let mut rt = window(vec![start(&text)]);
+        let mut ends = |width: f32| {
+            rt.set_viewport((width, 800.0), 1.0);
+            draw(&mut rt);
+            let (area, said) = (bounds(&rt, "conversation"), bounds(&rt, "said-0"));
+            let cell = rt.elements().into_iter().rfind(|element| element.text.as_deref().is_some_and(|text| text.starts_with("It reads"))).expect("the cell").rect;
+            assert!(said[0] >= area[0] && cell[0] + cell[2] <= said[2], "{at} at {width}: {cell:?} in {said:?} in {area:?}");
+            cell[2]
+        };
+        let wide = ends(1180.0);
+        assert!(ends(700.0) < wide - 50.0, "{at}: narrower");
+        assert_eq!(ends(1180.0), wide, "{at}: as wide as before");
+    }
+}
+
+#[test]
+fn a_table_being_written_stays_in_the_conversation() {
+    let mut rt = window(vec![start("go")]);
+    let row = "| first | It reads every line of the file and keeps the ones that say something new | So that nothing is read twice when the same file comes again |\n";
+    let mut text = "| Part | What it does | Why it is there |\n| - | - | - |\n".to_owned();
+    for _ in 0..3 {
+        text.push_str(row);
+        partial(&mut rt, &text);
+        let right = bounds(&rt, "conversation")[2];
+        let cells: Vec<f32> =
+            rt.elements().into_iter().filter(|element| element.text.as_deref().is_some_and(|text| text.starts_with("So that"))).map(|cell| cell.rect[0] + cell.rect[2]).collect();
+        assert!(!cells.is_empty() && cells.iter().all(|end| *end <= right), "{cells:?} in {right}");
+    }
+}
+
+#[test]
 fn a_long_command_is_cut_and_its_counts_are_not() {
     let act = |id: &str| json!({ "k": "act", "who": "chef", "id": id, "tool": "Bash", "detail": "npm test --reporter=verbose ".repeat(20) });
     let rt = window(vec![act("1"), act("2"), json!({ "k": "act_done", "who": "chef", "id": "2", "ok": false })]);

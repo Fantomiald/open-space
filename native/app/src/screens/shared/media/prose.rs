@@ -218,6 +218,26 @@ fn diagrams<'a>(blocks: &'a [Block], found: &mut Vec<&'a str>) {
     }
 }
 
+fn table_in(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Table(_) => true,
+        Block::Quote(inside) => table_in(inside),
+        Block::List { items, .. } => items.iter().any(|item| table_in(item)),
+        _ => false,
+    })
+}
+
+/// Whether a message shows a table, one in a callout or a section too.
+pub fn has_table(source: &str) -> bool {
+    fn holds(blocks: &[markdown::Block]) -> bool {
+        blocks.iter().any(|block| match block {
+            markdown::Block::Text(source) => segments(source).iter().map(Segment::source).any(|source| !too_deep(source) && table_in(&parse_cached_with(source, dialect()))),
+            markdown::Block::Section { blocks, .. } => holds(blocks),
+        })
+    }
+    holds(&markdown::blocks(source))
+}
+
 fn texts_of(source: &str) -> Vec<String> {
     if too_deep(source) {
         return vec![source.to_owned()];
@@ -680,6 +700,11 @@ impl Draw<'_> {
             let written = text(source.to_owned()).font(font).color(ink).selectable(true).wrap().wrap_anywhere().text_highlights(marked);
             return col().key(key.to_owned()).w_full().min_w(0.0).child(written);
         }
+        let block = format!("{key}-block");
+        let table = table_in(&parse_cached_with(source, dialect()));
+        if let Some(&width) = self.app.media.widths.get(&block).filter(|_| table) {
+            style = style.text_width(width);
+        }
         let rendered = (!marks.is_empty()).then(|| Rendered::new_with(source, dialect()));
         let highlights: Vec<_> = marks
             .iter()
@@ -729,7 +754,18 @@ impl Draw<'_> {
             .render(&style)
             // each message would be a selection of its own: without that it is part of the conversation's
             .selection_group(false);
-        col().key(format!("{key}-block")).w_full().min_w(0.0).child(view)
+        let body = col().key(block.clone()).w_full().min_w(0.0).child(view);
+        if !table {
+            return body;
+        }
+        body.on_layout_tx(move |app: &mut Snowkite, [_, _, width, _], tx| {
+            // called at every scroll too: only another width draws again
+            if width > 0.0 && app.media.widths.get(&block).is_none_or(|known| (known - width).abs() > 0.5) {
+                app.media.widths.insert(block.clone(), width);
+            } else {
+                tx.live_only();
+            }
+        })
     }
 }
 
