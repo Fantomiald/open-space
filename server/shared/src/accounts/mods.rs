@@ -5,9 +5,9 @@ use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
 use super::js;
-use super::providers::once;
 use super::secrets::is_secret_name;
 use super::tools::TOOL_LOGOS;
+use crate::lists::js::once;
 use crate::types::{CatalogEnvNeed, CatalogMod, ModEnvNeed, ModIcon, ModManifest, ModOrigin, ModService, Num, Translated};
 
 /// The pictures a mod may wear in the panel and on its window.

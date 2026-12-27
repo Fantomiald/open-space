@@ -97,17 +97,6 @@ fn string<'a>(args: &'a Json, key: &str) -> &'a str {
     args.get(key).map_or("", |value| as_string(value, ""))
 }
 
-/// What JavaScript takes for true.
-fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(yes)) => *yes,
-        Some(Value::Number(number)) => number.as_f64().is_some_and(|number| number != 0.0),
-        Some(Value::String(words)) => !words.is_empty(),
-        Some(_) => true,
-    }
-}
-
 /// Whether two values say the same, `30` and `30.0` being one number.
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {

@@ -1,5 +1,6 @@
 //! list_triggers, create_trigger, update_trigger, delete_trigger and run_trigger.
 
+use crate::base::json::truthy;
 use serde_json::{Value, json};
 use shared::automation::scripts::parse_trigger_script;
 use shared::automation::triggers::{DEFAULT_HOOK_RUNS, MAX_HOOK_RUNS, default_trigger, parse_run_tune};
@@ -7,7 +8,7 @@ use shared::types::{PermissionMode, SessionInfo, Trigger, TriggerAuthor, Trigger
 
 use super::rights::{drops_user_rules, has_widened_rights, has_widened_team, run_may_start, team_needs_approval, trigger_needs_approval};
 use super::team_save::keeps_script;
-use super::{calling, cap_mode, folder, in_team, is_run, needs_approval, string, tool_account, truthy};
+use super::{calling, cap_mode, folder, in_team, is_run, needs_approval, string, tool_account};
 use crate::base::json::{Json, stringify};
 use crate::i18n::st;
 use crate::mcp::server::{
@@ -158,7 +159,7 @@ pub(super) async fn save(call: ToolCall<'_>) -> ToolResult {
     if is_run(calling.as_ref()) {
         return Err(said.not_from_run.to_owned());
     }
-    if in_team(calling.as_ref()) && truthy(args.get("team")) {
+    if in_team(calling.as_ref()) && args.get("team").is_some_and(truthy) {
         return Err(st().teams.mcp.not_from_team.to_owned());
     }
     let id = (call.name == "update_trigger").then(|| string(args, "id"));

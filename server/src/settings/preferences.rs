@@ -2,6 +2,8 @@
 //! changed later in the page. Before the onboarding, the file only holds the notifications, or does not exist
 //!.
 
+use shared::automation::triggers::is_account_id;
+use shared::lists::js::once;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -30,7 +32,6 @@ use shared::lists::tag_rules::parse_tag_rules;
 use shared::lists::tags::{TAG_FALLBACKS, parse_saved_tags};
 use shared::lists::worktrees::is_inside;
 
-use super::accounts::is_account_id;
 use crate::base::config::resolve;
 use crate::base::json::{self, Json};
 use crate::base::stored_file::{read_stored_json, write_whole};
@@ -194,13 +195,8 @@ fn short(text: &str, max: usize) -> String {
 }
 
 /// `[...new Set(list)].slice(0, max)`.
-fn once(list: impl Iterator<Item = String>, max: usize) -> Vec<String> {
-    let mut kept: Vec<String> = Vec::new();
-    for each in list {
-        if !kept.contains(&each) {
-            kept.push(each);
-        }
-    }
+fn once_up_to(list: impl Iterator<Item = String>, max: usize) -> Vec<String> {
+    let mut kept = once(list);
     kept.truncate(max);
     kept
 }
@@ -350,7 +346,7 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     found.shortcuts = raw.get("shortcuts").map(parse_shortcuts);
     found.roots = list("roots").map(|roots| {
         let full = roots.iter().filter_map(Value::as_str).filter(|root| is_full_path(root));
-        once(full.map(|root| resolved(&expand_home_path(root, home))), MAX_ROOTS)
+        once_up_to(full.map(|root| resolved(&expand_home_path(root, home))), MAX_ROOTS)
     });
     found.default_folder =
         string("defaultFolder").filter(|folder| folder.is_empty() || is_absolute(folder)).map(|folder| if folder.is_empty() { String::new() } else { resolved(folder) });
@@ -369,12 +365,12 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     found.agents = list("agents").map(|agents| parse_agents(agents));
     found.provider_fallback = flag("providerFallback");
     let known = |each: &&str| *each == "claude" || is_worker_cli(each) || each.strip_prefix("account:").is_some_and(|id| !id.is_empty() && is_account_id(id));
-    found.relays_off = list("relaysOff").map(|off| once(off.iter().filter_map(Value::as_str).filter(known).map(str::to_owned), usize::MAX));
+    found.relays_off = list("relaysOff").map(|off| once_up_to(off.iter().filter_map(Value::as_str).filter(known).map(str::to_owned), usize::MAX));
     found.provider_fallback_order = list("providerFallbackOrder").map(|order| {
         let order: Vec<&str> = order.iter().filter_map(Value::as_str).filter(known).collect();
         // an order saved before Claude was in it
         let claude = (!order.contains(&"claude")).then_some("claude");
-        once(claude.into_iter().chain(order).chain(BUILT_IN_CLIS).map(str::to_owned), usize::MAX)
+        once_up_to(claude.into_iter().chain(order).chain(BUILT_IN_CLIS).map(str::to_owned), usize::MAX)
     });
     found.image_agent = string("imageAgent").filter(|agent| *agent == "auto" || *agent == "off" || IMAGE_AGENTS.contains(agent)).map(ImageAgentChoice::from);
     found.image_relay = flag("imageRelay");
@@ -385,7 +381,8 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
         .map(|folder| expand_home_path(folder, home))
         .filter(|folder| is_absolute(folder) && text::len(folder) <= 1000)
         .map(|folder| resolved(&folder));
-    found.favorite_notes = list("favoriteNotes").map(|names| once(names.iter().filter_map(Value::as_str).filter(|name| is_note_name(name)).map(str::to_owned), MAX_FAVORITE_NOTES));
+    found.favorite_notes =
+        list("favoriteNotes").map(|names| once_up_to(names.iter().filter_map(Value::as_str).filter(|name| is_note_name(name)).map(str::to_owned), MAX_FAVORITE_NOTES));
     found.automata_folder = string("automataFolder")
         .filter(|folder| is_automata_folder(folder))
         .map(|folder| expand_home_path(text::trim(folder), home))
@@ -404,7 +401,7 @@ const MAX_HIDDEN_SERVERS: usize = 100;
 /// The servers each account's sessions start without, by account id.
 fn hidden_servers(accounts: &Json) -> HiddenServers {
     let kept = accounts.iter().filter_map(|(account, names)| {
-        let names = once(json::as_array(names).iter().filter_map(Value::as_str).filter(|name| is_server_name(name)).map(str::to_owned), MAX_HIDDEN_SERVERS);
+        let names = once_up_to(json::as_array(names).iter().filter_map(Value::as_str).filter(|name| is_server_name(name)).map(str::to_owned), MAX_HIDDEN_SERVERS);
         (is_account_id(account) && !names.is_empty()).then(|| (account.clone(), names))
     });
     kept.collect()

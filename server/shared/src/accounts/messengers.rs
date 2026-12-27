@@ -5,7 +5,7 @@
 use serde_json::Value;
 
 use super::js;
-use super::providers::once;
+use crate::lists::js::once;
 use crate::types::{FollowMode, MessengerError, MessengerInput, Secret};
 
 /// How the chat hears of a session: everything, nothing, or only what it waits for.

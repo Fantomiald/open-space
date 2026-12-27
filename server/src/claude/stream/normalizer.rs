@@ -5,6 +5,7 @@
 //! Nothing is called back while a line is read: what it says comes out as a list of [`Output`], in the order to act on it,
 //! so that acting on one may use the reader again. What the reader needs to ask is a [`Host`].
 
+use crate::base::json::truthy;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
@@ -1087,17 +1088,6 @@ fn tell_fast_mode(line: &mut Line, message: &Value) {
 
 fn string(value: &Value) -> String {
     as_string(value, "").to_owned()
-}
-
-/// `if (value)` of JavaScript.
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(value) => *value,
-        Value::Number(number) => number.as_f64() != Some(0.0),
-        Value::String(text) => !text.is_empty(),
-        _ => true,
-    }
 }
 
 fn who_of(message: &Value) -> &str {

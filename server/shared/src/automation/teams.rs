@@ -7,7 +7,6 @@ use std::sync::LazyLock;
 use fancy_regex::Regex;
 use serde_json::{Map, Value};
 
-use super::once;
 use super::scripts::{parse_script, same_script};
 use super::triggers::{
     effort_word, is_account_id, is_agent_model_name, is_restricted, is_role_name, no_restrict, parse_allow_rules, parse_restrict, permission_mode, provider_of, round,
@@ -15,6 +14,7 @@ use super::triggers::{
 };
 use crate::accounts::messengers::is_messenger_id;
 use crate::lists::js;
+use crate::lists::js::once;
 use crate::lists::mentions::Names;
 use crate::types::{
     Effort, Finish, KoPolicy, LateAction, MemberStep, Num, OrEmpty, PermissionMode, PostKind, PullRequestEvent, SpawnedPolicy, TeamError, TeamInput, TeamLead, TeamLimit,

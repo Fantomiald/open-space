@@ -3,13 +3,13 @@
 use serde_json::{Map, Value};
 
 use super::cron::is_cron;
-use super::once;
 use super::scripts::parse_trigger_script;
 use super::teams::is_team_id;
 use crate::accounts::browser::{CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER};
 use crate::accounts::messengers::parse_messenger_ids;
 use crate::accounts::providers::is_worker_cli;
 use crate::lists::js;
+use crate::lists::js::once;
 use crate::types::{
     AccountsBrowser, Effort, Num, OrEmpty, PermissionMode, RunEnd, RunTune, SpawnedPolicy, TriggerAuthor, TriggerError, TriggerInput, TriggerKind, TriggerRestrict,
     TriggerRunOutcome, TriggerRunSource, TriggerScript, WorkerCli,
@@ -268,7 +268,7 @@ pub fn default_trigger() -> TriggerInput {
 }
 
 /// `^[a-z0-9-]{0,24}$`: `ACCOUNT_ID` of shared/protocol.ts.
-pub(super) fn is_account_id(id: &str) -> bool {
+pub fn is_account_id(id: &str) -> bool {
     id.len() <= 24 && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 

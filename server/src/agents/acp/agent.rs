@@ -1,5 +1,6 @@
 //! An ACP agent as a session or a run speaks to it: what it is asked, and what it does told as the thread shows it.
 
+use crate::base::json::truthy;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
@@ -190,17 +191,6 @@ impl Incoming for Heard {
 
 fn refusal(code: i64, message: &str, data: Value) -> AcpError {
     AcpError::Agent { code, message: message.to_owned(), data }
-}
-
-/// Whether a value is true to JavaScript: the capabilities are read as the old server read them.
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(value) => *value,
-        Value::Number(number) => number.as_f64() != Some(0.0),
-        Value::String(text) => !text.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
-    }
 }
 
 impl Inner {

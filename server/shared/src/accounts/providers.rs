@@ -2,6 +2,7 @@
 //!
 //! Where the TypeScript takes the preferences, these take the fields it read of them.
 
+use crate::lists::js::once;
 use crate::types::{AddedAgent, AskMode, BuiltInCli, ImageAgentChoice, InstallCommands, LimitOrigin, Num, Provider, ProviderCapability, ProviderInfo, Record, Relay, WorkerCli};
 
 pub const BUILT_IN_CLIS: [&str; 4] = ["codex", "gemini", "kimi", "opencode"];
@@ -61,17 +62,6 @@ pub fn account_relay(id: &str) -> Relay {
 /// The account a relay runs on: "" for the main one, none for an agent.
 pub fn relay_account(relay: &str) -> Option<&str> {
     if relay == "claude" { Some("") } else { relay.strip_prefix("account:") }
-}
-
-/// Each one once, where it comes first.
-pub(super) fn once(list: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut kept: Vec<String> = Vec::new();
-    for each in list {
-        if !kept.contains(&each) {
-            kept.push(each);
-        }
-    }
-    kept
 }
 
 pub fn saved_relays(agents: &[AddedAgent], saved: &[Relay]) -> Vec<Relay> {

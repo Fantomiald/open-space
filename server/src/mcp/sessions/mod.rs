@@ -3,7 +3,6 @@
 
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
-use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{Value, json};
 use shared::automation::triggers::{CONNECT_TOOL, KEEP_SIGNED_IN, SWITCH_BROWSER, USE_MAC_APPS};
 use shared::types::{ListSection, ListSections, SessionInfo};
@@ -179,13 +178,6 @@ fn one_tag(value: &str) -> String {
 /// `value.replace(/\s+/g, ' ').trim()`.
 fn squeezed(value: &str) -> String {
     value.split(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
-}
-
-/// `randomBytes(size).toString('hex')`.
-fn random_hex(size: usize) -> String {
-    let mut bytes = vec![0_u8; size];
-    SystemRandom::new().fill(&mut bytes).expect("the system gives random bytes");
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// `{...first, ...then}` of two objects.

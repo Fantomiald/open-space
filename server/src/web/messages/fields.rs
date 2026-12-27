@@ -6,6 +6,7 @@ use shared::accounts::mods::{MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MOD
 use shared::accounts::providers::is_worker_cli;
 use shared::accounts::secrets::{MAX_SECRET_LENGTH, MAX_SECRETS, is_paste_scope, is_secret_name};
 use shared::accounts::tools::{TOOL_LOGOS, is_logo_picture};
+use shared::automation::triggers::is_account_id;
 use shared::automation::triggers::is_trigger_id;
 use shared::lists::js;
 use shared::lists::simulator::{MAX_MEDIA, MAX_SIMULATOR_TEXT, is_app_upload, is_bundle_id, is_route, is_udid, openable_url, place_of, push_payload};
@@ -61,11 +62,6 @@ pub(super) fn identifier(value: &Value) -> Option<String> {
 /// An id or a secret of `length` characters of base64url.
 pub(super) fn is_drawn(text: &str, length: usize) -> bool {
     text.len() == length && js::is_id(text, length)
-}
-
-/// `/^[a-z0-9-]{0,24}$/`: empty is the main account.
-pub(super) fn is_account_id(id: &str) -> bool {
-    id.len() <= 24 && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 pub(super) fn is_key_id(id: &str) -> bool {

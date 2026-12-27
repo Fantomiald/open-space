@@ -1,6 +1,7 @@
 //! A review must not change the folder it reads (guard.ts). Snowkite takes the folder's fingerprint before and after: when it
 //! moved, the report says so first. The chef may have written meanwhile, so it is a signal to check, not a proof.
 
+use crate::base::text::hex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read;
@@ -27,17 +28,13 @@ fn status_paths(status: &str) -> Vec<String> {
     paths
 }
 
-fn hex(hash: Sha256) -> String {
-    hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 fn content_digest(file: &Path) -> std::io::Result<String> {
     let mut file = File::open(file)?;
     let (mut hash, mut chunk) = (Sha256::new(), [0; 64 * 1024]);
     loop {
         let count = file.read(&mut chunk)?;
         if count == 0 {
-            return Ok(hex(hash));
+            return Ok(hex(&hash.finalize()));
         }
         hash.update(&chunk[..count]);
     }
@@ -119,7 +116,7 @@ pub async fn folder_fingerprint(cwd: &Path) -> String {
         for name in status_paths(&status) {
             hash.update(format!("\0{name}\0{}", file_digest(&cwd.join(&name))));
         }
-        hex(hash)
+        hex(&hash.finalize())
     });
     read.await.unwrap_or_default()
 }

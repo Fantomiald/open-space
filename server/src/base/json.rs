@@ -17,6 +17,17 @@ pub fn as_json(value: &Value) -> &Json {
     value.as_object().unwrap_or(&EMPTY)
 }
 
+/// `if (value)` of JavaScript.
+pub fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(number) => number.as_f64() != Some(0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
 /// The array `value` is, else an empty one.
 pub fn as_array(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)

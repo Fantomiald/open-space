@@ -1,5 +1,6 @@
 //! The user's own sections of the session list: pinning, filing and listing.
 
+use crate::base::random_hex;
 use std::collections::HashSet;
 
 use serde_json::{Value, json};
@@ -9,7 +10,7 @@ use shared::lists::list_sections::{
 };
 use shared::types::{ListSections, MemberStep, SessionInfo, SessionState, TeamRun};
 
-use super::{find_section, known, no_such_section, random_hex};
+use super::{find_section, known, no_such_section};
 use crate::base::json::as_boolean;
 use crate::base::text::{slice, trim};
 use crate::i18n::st;

@@ -7,7 +7,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::js;
-use super::providers::once;
+use crate::lists::js::{encode_uri_component, once};
 use crate::types::{BrowserFormat, BrowserState, CacheRule};
 
 // ── A session's browser (browser.ts) ────────────────────────────────────────
@@ -96,11 +96,6 @@ pub mod modifiers {
     pub const META: u32 = 4;
 }
 
-/// `encodeURIComponent(text)`.
-fn encoded(text: &str) -> String {
-    text.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
-}
-
 /// What the address bar opens: a web address as typed, a local one in http ("localhost:5173"), a host in https, anything
 /// else searched for. Other schemes (file:, javascript:, chrome:) are refused.
 pub fn address_of(typed: &str) -> Option<String> {
@@ -114,7 +109,7 @@ pub fn address_of(typed: &str) -> Option<String> {
     // the patterns read an address in any case
     let lower = text.to_ascii_lowercase();
     let web = ["http://", "https://"].iter().any(|start| lower.strip_prefix(start).is_some_and(|rest| rest.starts_with(|first| !js::is_space(first))));
-    let search = || Some(format!("https://www.google.com/search?q={}", encoded(text)));
+    let search = || Some(format!("https://www.google.com/search?q={}", encode_uri_component(text)));
     if web || lower == "about:blank" {
         Some(text.to_owned())
     } else if text.contains(js::is_space) {

@@ -13,7 +13,7 @@ use shared::accounts::secrets::{MAX_SECRETS, is_secret_name};
 use shared::accounts::tools::{ADDABLE_TOOLS, clean_label, is_connection_id, is_server_name, server_url};
 use shared::automation::automata::is_run_id;
 use shared::automation::teams::{MAX_TEAM_TASK, is_member_id, is_team_id, parse_team_input};
-use shared::automation::triggers::{MAX_HOOK_BODY, default_trigger, is_own_server, is_trigger_id, parse_trigger_input};
+use shared::automation::triggers::{MAX_HOOK_BODY, default_trigger, is_account_id, is_own_server, is_trigger_id, parse_trigger_input};
 use shared::lists::journal::{MAX_NOTE, is_note_name};
 use shared::lists::js::head;
 use shared::lists::tags::{MAX_TAG, stored_tags};

@@ -2,6 +2,7 @@
 //! gave and the private half of the key this computer made for it. This computer is the client here: it pairs as the
 //! devices of another computer expect, over https to the machine's Tailscale name, certificate always checked.
 
+use crate::base::{new_key, random};
 use std::cell::RefCell;
 use std::io;
 use std::path::PathBuf;
@@ -19,7 +20,6 @@ use hyper::header::{CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST, ORIG
 use hyper_util::rt::TokioIo;
 use p256::SecretKey;
 use p256::elliptic_curve::sec1::ToSec1Point as _;
-use ring::rand::{SecureRandom as _, SystemRandom};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use shared::accounts::machines::{MAX_MACHINES, is_machine_id, machine_address, parse_offer_link};
@@ -105,20 +105,6 @@ impl PrivateKey {
     /// The private key itself; None when the file holds something else.
     pub(super) fn key(&self) -> Option<SecretKey> {
         SecretKey::from_slice(&BASE64URL.decode(self.0.get("d")?.as_str()?).ok()?).ok()
-    }
-}
-
-fn random<const N: usize>() -> [u8; N] {
-    let mut bytes = [0; N];
-    SystemRandom::new().fill(&mut bytes).expect("the system gives random bytes");
-    bytes
-}
-
-fn new_key() -> SecretKey {
-    loop {
-        if let Ok(key) = SecretKey::from_slice(&random::<32>()) {
-            return key;
-        }
     }
 }
 

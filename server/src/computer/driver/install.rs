@@ -2,6 +2,7 @@
 //! the program before it is put where it runs from, nothing of it is run, and the proxy and the extra authorities of the
 //! environment are used.
 
+use crate::base::text::hex;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -235,10 +236,6 @@ pub(super) fn program_in(folder: &Path) -> PathBuf {
 
 fn program_of(app: &Path) -> PathBuf {
     app.join("CuaDriver.app").join("Contents").join("MacOS").join("cua-driver")
-}
-
-fn hex(hash: &[u8]) -> String {
-    hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn hashed(file: &Path) -> io::Result<String> {
