@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use fancy_regex::Regex;
 use serde_json::{Map, Value};
 
-use super::js::{self, SPACES};
+use shared::lists::js::{self, SPACES};
 
 /// The MCP tools whose request is shown in words (shared/triggers.ts).
 pub const SWITCH_BROWSER_TOOL: &str = "mcp__open-space__switch_browser";
@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn clips_a_long_tool_input() {
         let detail = permission_detail("mcp__x__y", &json!({ "text": "x".repeat(3000) }), "/work", false);
-        assert_eq!(crate::lists::js::len(&detail), 1500);
+        assert_eq!(shared::lists::js::len(&detail), 1500);
     }
 
     /// cuts nothing and adds no ellipsis as asked

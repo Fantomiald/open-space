@@ -1,10 +1,10 @@
 //! Checking what a page sends. Nothing from the network is trusted: an unknown or malformed message
 //! is dropped (`None`), and a string is bounded, counted in UTF-16 units as the page counts it.
 
+use crate::devices::rules::device_name;
 use serde_json::Value;
 use shared::accounts::agents::{choice_changes, is_agent_id, parse_agent};
 use shared::accounts::api::{MAX_KEY, api_key_for, is_account_color, parse_account_api};
-use shared::accounts::devices::device_name;
 use shared::accounts::machines::is_machine_id;
 use shared::accounts::messengers::{is_messenger_id, parse_messenger_input};
 use shared::accounts::mods::{GH_ACCOUNT, MAX_MOD_CALL, MAX_MOD_REQUEST, MAX_MOD_STORE, is_mod_call_name, is_mod_id, is_mod_store_name};

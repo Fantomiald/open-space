@@ -5,10 +5,10 @@ use std::io;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+use crate::devices::rules::{ACCESS_CHECK_MS, ACCESS_RETRY_MS, AccessNews, MAX_DEVICES, access_news, serve_again, tailscale_state};
 use futures_util::future::LocalBoxFuture;
 use jiff::tz::TimeZone;
 use serde_json::Value;
-use shared::accounts::devices::{ACCESS_CHECK_MS, ACCESS_RETRY_MS, AccessNews, MAX_DEVICES, access_news, serve_again, tailscale_state};
 use shared::types::{
     AccessState, AccessWait, AccessWatch, AttentionKind, ClientMessage, DeviceInfo, DeviceKind, DevicePermissions, DeviceVia, DevicesState, Glance, Hello, HelloDevice, HelloPush,
     LimitQuestion, Num, OwnMessage, PairingState, PermissionDecision, PushDetail, ServeOutcome, SessionInfo, TailscaleFacts, TailscaleSeen, ToastKind,
@@ -993,12 +993,12 @@ pub(crate) mod tests {
         .await;
     }
 
+    use crate::devices::rules::OFFER_TTL_MS;
     use base64::Engine as _;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
     use ring::rand::SystemRandom;
     use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
     use serde_json::json;
-    use shared::accounts::devices::OFFER_TTL_MS;
     use shared::types::{ClientMessage, LimitDirection, PushKeys, PushSubscription, Secret, ServeOutcome};
 
     use crate::app::App;

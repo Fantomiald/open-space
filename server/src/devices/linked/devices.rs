@@ -11,6 +11,7 @@ use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::devices::rules::{DEVICE_IDLE_MS, DEVICE_KINDS, DEVICE_VIAS, MAX_DEVICES, OFFER_TTL_MS, device_name, verification_code};
 use base64::Engine as _;
 use base64::alphabet;
 use base64::engine::DecodePaddingMode;
@@ -21,7 +22,6 @@ use ring::rand::{SecureRandom as _, SystemRandom};
 use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use shared::accounts::devices::{DEVICE_IDLE_MS, DEVICE_KINDS, DEVICE_VIAS, MAX_DEVICES, OFFER_TTL_MS, device_name, verification_code};
 use shared::types::{DeviceInfo, DeviceKind, DeviceVia, Num, PairingRequest, Secret};
 
 use crate::base::json;

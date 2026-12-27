@@ -42,7 +42,7 @@ pub fn byte_at(text: &str, units: usize) -> usize {
 }
 
 /// A regex written in this code, so one that compiles.
-pub(crate) fn regex(pattern: &str) -> fancy_regex::Regex {
+pub fn regex(pattern: &str) -> fancy_regex::Regex {
     fancy_regex::Regex::new(pattern).expect("a pattern of this code")
 }
 

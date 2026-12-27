@@ -2,8 +2,8 @@
 
 use std::future::Future;
 
+use crate::sessions::activity::{cut, permission_detail};
 use serde_json::json;
-use shared::lists::activity::{cut, permission_detail};
 use shared::types::{AttentionKind, KeysCard, OfficeEvent, PermissionDecision, PermissionPrompt, Question, QuestionOption};
 use tokio::sync::oneshot;
 

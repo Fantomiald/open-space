@@ -5,12 +5,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use crate::devices::rules::{DEVICE_IDLE_MS, MAX_DEVICES, OFFER_TTL_MS, verification_code};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use ring::rand::{SecureRandom as _, SystemRandom};
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
 use serde_json::{Value, json};
-use shared::accounts::devices::{DEVICE_IDLE_MS, MAX_DEVICES, OFFER_TTL_MS, verification_code};
 use shared::types::{ClientMessage, DeviceKind, DeviceVia, Secret};
 
 use super::NONE;

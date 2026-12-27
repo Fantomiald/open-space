@@ -4,7 +4,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use shared::lists::activity::permission_detail;
+use crate::sessions::activity::permission_detail;
 use shared::lists::js;
 use shared::types::{DiffHunk, FileDiff, Num};
 

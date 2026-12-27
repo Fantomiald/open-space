@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
+use crate::devices::rules::DEFAULT_DEVICE_PERMISSIONS;
 use serde_json::{Value, json};
-use shared::accounts::devices::DEFAULT_DEVICE_PERMISSIONS;
 use shared::types::{DevicePermissions, ServerMessage};
 
 use super::*;

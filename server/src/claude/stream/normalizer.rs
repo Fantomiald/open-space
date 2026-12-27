@@ -10,12 +10,12 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
 
+use crate::sessions::activity::{act_detail, cut, is_subagent_handback};
 use serde::Serialize;
 use shared::accounts::agents::stored_options;
 use shared::accounts::cache::cache_request;
 use shared::accounts::providers::is_worker_cli;
 use shared::accounts::usage::{add_tokens, cost_of, is_priced, model_key, total_tokens};
-use shared::lists::activity::{act_detail, cut, is_subagent_handback};
 use shared::lists::js;
 use shared::types::{
     BackgroundKind, BackgroundTask, CacheRequest, GeneratedPicture, ImageType, ImageUpload, Num, OfficeEvent, PlanItem, PlanStatus, Quota, QuotaWindow, Record, SlashCommand,

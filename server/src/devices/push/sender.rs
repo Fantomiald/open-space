@@ -8,7 +8,7 @@
 use std::{cell::RefCell, collections::HashMap, io, rc::Rc, time::Duration};
 
 use futures_util::future::{join, join_all};
-use shared::lists::{activity::cut, js::is_id};
+use shared::lists::js::is_id;
 use shared::types::{AttentionKind, Glance, LimitQuestion, PushDetail, PushPayload, SessionInfo};
 use tokio::task::{AbortHandle, spawn_local};
 
@@ -16,7 +16,7 @@ use super::{
     apns::{ApnsConfig, ApnsKind, ApnsRegistration, ApnsTokens, ApnsWire, send_apns},
     web::{PageState, PushKind, PushWire, Subscription, VapidKeys, labels, push_endpoint, push_payload, push_recipients, send_push},
 };
-use crate::{base::now_ms, i18n::st};
+use crate::{base::now_ms, i18n::st, sessions::activity::cut};
 
 /// Events of one session closer than this make one notification: the last one.
 pub const PUSH_DEBOUNCE: Duration = Duration::from_millis(1500);

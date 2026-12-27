@@ -3,15 +3,17 @@
 use fancy_regex::Regex;
 use serde::Serialize;
 use shared::{
-    lists::{
-        activity::{CONNECT_TOOL_TOOL, KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, USE_MAC_APPS_TOOL, WITH_APPROVAL_TOOL},
-        session_names::display_name,
-    },
+    lists::session_names::display_name,
     types::{PermissionDecision, PermissionPrompt, Question, SessionInfo},
 };
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-use crate::{base::text, claude::stream::diffs::WholeRequest, i18n::st};
+use crate::{
+    base::text,
+    claude::stream::diffs::WholeRequest,
+    i18n::st,
+    sessions::activity::{CONNECT_TOOL_TOOL, KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, USE_MAC_APPS_TOOL, WITH_APPROVAL_TOOL},
+};
 
 /// What a button's label is cut to; a question with a longer option lists them all in its text.
 pub const MAX_LABEL: usize = 60;

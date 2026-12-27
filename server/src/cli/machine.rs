@@ -8,10 +8,10 @@ use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::devices::rules::{OFFER_TTL_MS, spaced_code};
 use futures_util::{SinkExt, StreamExt};
 use jiff::tz::TimeZone;
 use serde_json::Value;
-use shared::accounts::devices::{OFFER_TTL_MS, spaced_code};
 use shared::lists::i18n::language_of;
 use shared::types::{AccessState, AccessWait, ClientMessage, DeviceInfo, DeviceKind, DeviceVia, DevicesState, Language, PairingRequest, PartialPreferences};
 use tokio::net::TcpStream;

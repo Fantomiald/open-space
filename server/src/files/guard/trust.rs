@@ -11,9 +11,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::sessions::activity::cut;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use shared::lists::activity::cut;
 use shared::types::FolderCode;
 
 use super::paths::{entries, utf16_order};

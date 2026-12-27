@@ -25,12 +25,13 @@ use ring::{
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use shared::lists::{activity::cut, plain_formats::without_formats, session_names::display_name};
+use shared::lists::{plain_formats::without_formats, session_names::display_name};
 use shared::types::{AttentionKind, PermissionPrompt, PushDetail, PushLabels, PushPayload, Secret, SessionInfo};
 use url::Url;
 
 use crate::base::{json::Value, stored_file::write_whole, text};
 use crate::i18n::st;
+use crate::sessions::activity::cut;
 
 /// The push services a subscription may lead to: exact names, and the domains whose subdomains are theirs.
 const PUSH_HOSTS: [&str; 2] = ["fcm.googleapis.com", "updates.push.services.mozilla.com"];

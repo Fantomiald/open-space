@@ -5,13 +5,13 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::devices::rules::{DEFAULT_DEVICE_PERMISSIONS, DEFAULT_PUSH_DETAIL, is_push_detail, parse_device_permissions};
 use serde_json::Value;
 use shared::accounts::agents::MAX_CUSTOM_COMMAND;
 use shared::accounts::app::{MAX_MAX_LIVE, MIN_MAX_LIVE};
 use shared::accounts::browser::kept_sites_of;
 use shared::accounts::cache::cache_preferences;
 use shared::accounts::claude_settings::parse_claude_settings;
-use shared::accounts::devices::{DEFAULT_DEVICE_PERMISSIONS, DEFAULT_PUSH_DETAIL, is_push_detail, parse_device_permissions};
 use shared::accounts::mods::parse_rail_mods;
 use shared::accounts::providers::{BUILT_IN_CLIS, IMAGE_AGENTS, is_added_cli, is_worker_cli, provider_order};
 use shared::accounts::tools::{NO_CONNECTION, is_connection_id, is_logo_picture, is_server_name};

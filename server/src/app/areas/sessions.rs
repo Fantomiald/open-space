@@ -38,11 +38,11 @@ use crate::files::guard::uploads::uploads_folder;
 use crate::i18n::st;
 use crate::keys::secrets::{KeyConsent, SecretStore};
 use crate::scripts::shell::{Shell, ShellRunner};
+use crate::sessions::activity::USE_MAC_APPS_TOOL;
 use crate::sessions::manager::WorktreeChoices;
 use crate::sessions::manager::{AcpFactory, BrowserLaunch, ClaudeAccounts, ManagerDeps, PipelineRun, Refused, RewindPreview, SessionManager, Started};
 use crate::sessions::session::TurnEnd;
 use crate::tools::catalog::NamedTool;
-use shared::lists::activity::USE_MAC_APPS_TOOL;
 use shared::types::PermissionDecision;
 
 const COMPACT_EVERY: Duration = Duration::from_secs(60);

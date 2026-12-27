@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::pin::pin;
 use std::time::Duration;
 
+use crate::devices::rules::{OFFER_TTL_MS, device_name, verification_code};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL;
 use bytes::Bytes;
@@ -21,7 +22,6 @@ use p256::elliptic_curve::sec1::ToSec1Point as _;
 use ring::rand::{SecureRandom as _, SystemRandom};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use shared::accounts::devices::{OFFER_TTL_MS, device_name, verification_code};
 use shared::accounts::machines::{MAX_MACHINES, is_machine_id, machine_address, parse_offer_link};
 use shared::types::Secret;
 use tokio_rustls::TlsConnector;

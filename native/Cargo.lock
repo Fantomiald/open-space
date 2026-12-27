@@ -3217,6 +3217,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "shared"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "fancy-regex",
+ "jiff",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+ "unicode-segmentation",
+ "url",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3282,6 +3296,7 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
+ "shared",
  "tungstenite",
  "unicode-normalization",
  "unicode-segmentation",
