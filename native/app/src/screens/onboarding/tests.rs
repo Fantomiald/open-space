@@ -5,7 +5,7 @@ use std::sync::mpsc::Receiver;
 
 use atrium_core::net::link::{News, Outbox};
 use atrium_core::protocol;
-use atrium_core::words;
+use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
@@ -560,4 +560,16 @@ fn what_is_not_there_or_not_chosen_is_written_in_the_muted_colour() {
     assert_eq!(inks(&desk.rt, modes.auto.title), [(c.text, 1.0)], "the one chosen");
     assert_eq!(inks(&desk.rt, modes.manual.title), [(c.text_muted, 1.0)]);
     assert_eq!(inks(&desk.rt, modes.manual.text), [(c.text_muted, 1.0)]);
+}
+
+#[test]
+fn an_agent_without_node_says_so_on_its_tile_and_in_its_help() {
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({ "needsNode": ["codex"] })));
+    desk.hears(&signed(true));
+    desk.checked();
+    assert!(desk.says(&format!("Codex, {}", t().onboarding.check.needs_node)));
+    desk.click("setup-agent-codex");
+    assert!(desk.says(&(t().common.accounts.agents.needs_node)("Codex")));
+    assert!(!desk.says("npm install"), "no install command");
 }

@@ -11,7 +11,7 @@ use atrium_core::rules::custom_command::CustomCommandError;
 use atrium_core::rules::js;
 use atrium_core::state::{Change, desk, store, teams};
 use atrium_core::words::t;
-use rune::{Cx, El, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, Link, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text};
 
 use crate::icons::marks::agent_logo;
 use crate::kit::Copied;
@@ -27,7 +27,7 @@ mod tests;
 pub use accounts::{entry, signed_in};
 #[cfg(test)]
 use catalog::open_catalog;
-pub use catalog::{catalog, grid, search, start_catalog, step};
+pub use catalog::{catalog, grid, recheck, search, start_catalog, step};
 pub use library::library;
 
 #[derive(Default)]
@@ -81,6 +81,21 @@ fn command_error(error: CustomCommandError) -> &'static str {
         CustomCommandError::Unclosed => words.unclosed,
         CustomCommandError::NoProgram => words.no_program,
     }
+}
+
+const NODE_SITE: &str = "nodejs.org";
+
+/// A sentence that may send to Node's site: its address in it opens it.
+pub fn node_text(words: &str, font: TextStyle, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let Some(at) = words.find(NODE_SITE) else { return muted(words, font, theme) };
+    let place = at..at + NODE_SITE.len();
+    let span = Span::new(place.start, place.end).color(c.accent).underline(c.accent);
+    let body = rich(words.to_owned(), vec![span]).font(font).color(c.text_muted).wrap().w_full();
+    body.link(Link::new(place, format!("https://{NODE_SITE}"))).on_link(|_: &mut Atrium, url, tx: &mut Tx| {
+        // refused by the system: the address is written there to be read
+        let _ = tx.open_url(url);
+    })
 }
 
 /// An agent's logo in a round badge: `icons::marks::agent_badge` keeps its logo small in one this large.

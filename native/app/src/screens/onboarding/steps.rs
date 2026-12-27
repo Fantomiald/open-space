@@ -16,6 +16,7 @@ use crate::desktop::background;
 use crate::icons::{self, fibre::fibre, marks};
 use crate::kit::{Opt, over, select, switch};
 use crate::screens::accounts::agents;
+use crate::screens::accounts::agents::node_text;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, kit};
 
@@ -377,8 +378,16 @@ impl Draw<'_> {
         }))
     }
 
+    /// An agent that is installed and cannot run for want of Node.
+    fn lacks_node(&self, cli: &str) -> bool {
+        cli != "claude" && self.app.state.store.home(None).lacks_node(cli)
+    }
+
     fn state_words(&self, agent: &SetupAgent) -> String {
         let words = &t().onboarding.check;
+        if self.lacks_node(&agent.cli) {
+            return words.needs_node.to_owned();
+        }
         match agent.state {
             SetupState::SignedOut => return words.signed_out.to_owned(),
             SetupState::Missing => return words.missing.to_owned(),
@@ -486,6 +495,12 @@ impl Draw<'_> {
         let words = &t().onboarding.check;
         let cli = agent.cli.as_str();
         let name = setup::name_of(self.app, cli);
+        if self.lacks_node(cli) {
+            let why = (t().common.accounts.agents.needs_node)(&name);
+            // while nothing else is ready, the foot of the page checks again
+            let again = (!self.facts.blocked()).then(|| self.allow("setup-node-again", words.again, false, false, setup::look_again));
+            return self.help_with(words.needs_node, Some(node_text(&why, TextStyle::new(HINT, sizes::REGULAR).lh(HINT * 1.5), self.theme)), again);
+        }
         if agent.state == SetupState::Missing {
             let (needs, after) = match cli {
                 "claude" => (words.needs.claude, words.after.claude),
@@ -512,21 +527,29 @@ impl Draw<'_> {
     }
 
     fn row(&self, title: &str, hint: &str, control: Option<El>) -> El {
+        let hint = (!hint.is_empty()).then(|| said(hint, HINT, self.theme.colors.text_muted).wrap());
+        self.row_with(title, hint, control)
+    }
+
+    fn row_with(&self, title: &str, hint: Option<El>, control: Option<El>) -> El {
         let c = &self.theme.colors;
         let mut words = col().min_w(0.0).shrink().child(text(title.to_owned()).font(font(13.5, sizes::MEDIUM)).color(c.text).wrap());
-        if !hint.is_empty() {
-            words = words.child(said(hint, HINT, c.text_muted).wrap().pt(2.0));
-        }
+        words = words.children(hint.map(|hint| hint.pt(2.0)));
         row().w_full().items_center().justify_between().gap(20.0).child(words).children(control)
     }
 
     fn help(&self, title: &str, hint: &str, control: Option<El>) -> El {
+        let hint = (!hint.is_empty()).then(|| said(hint, HINT, self.theme.colors.text_muted).wrap());
+        self.help_with(title, hint, control)
+    }
+
+    fn help_with(&self, title: &str, hint: Option<El>, control: Option<El>) -> El {
         let c = &self.theme.colors;
         let card = |body: El| body.w_full().min_h(70.0).px(16.0).py(12.0).radius(14.0).fill(c.nav).border(1.0, c.tint_2);
         if self.room.narrow {
-            return card(col().gap(10.0).child(self.row(title, hint, None)).children(control));
+            return card(col().gap(10.0).child(self.row_with(title, hint, None)).children(control));
         }
-        card(self.row(title, hint, control))
+        card(self.row_with(title, hint, control))
     }
 
     fn command(&self, command: &str) -> El {

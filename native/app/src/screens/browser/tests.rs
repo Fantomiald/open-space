@@ -1099,3 +1099,34 @@ fn a_browser_that_does_not_run_is_named_in_the_muted_colour() {
     settled(&mut rt);
     assert_eq!(inks(&rt, words.own), [(c.text_muted, 1.0)], "closed");
 }
+
+#[test]
+fn a_browser_its_agent_cannot_drive_says_why_and_stays_the_users() {
+    let (mut rt, fake) = window();
+    until(&mut rt, "the panel", |rt, _| rt.presented(SCREEN).is_some());
+    let words = &t().session.browser;
+    let said = |rt: &Runtime<Atrium>, text: &str| rt.accessibility_json().to_string().contains(text);
+    assert!(!said(&rt, words.needs_node));
+    says(&mut rt, json!({ "t": "workerStatus", "workers": {}, "needsNode": ["browser"] }));
+    assert!(said(&rt, words.needs_node) && said(&rt, t().common.accounts.agents.recheck));
+    assert!(rt.presented(SCREEN).is_some(), "the page below stays");
+    // a tester's browser says nothing
+    says(&mut rt, runs("a", 2, "https://example.com", json!({})));
+    lane(&mut rt, 2);
+    assert!(!said(&rt, words.needs_node));
+    lane(&mut rt, 0);
+    // a session of a linked machine says what its own computer lacks, not this one's
+    says(&mut rt, json!({ "t": "workerStatus", "workers": {}, "needsNode": [] }));
+    assert!(!said(&rt, words.needs_node));
+    let there = json!({ "id": "abcd1234_s1", "machine": "abcd1234", "name": "There", "title": null, "state": "wait" });
+    let machine = json!({ "id": "abcd1234", "name": "Studio", "state": "online", "sessions": [] });
+    says(&mut rt, json!({ "t": "hello", "browserAvailable": true, "sessions": [{ "id": "a", "name": "A", "title": null, "state": "wait" }], "machines": [machine] }));
+    let theirs = json!({ "claude": { "found": true }, "browserAvailable": true, "needsNode": ["browser"], "device": { "scope": { "messages": ["browser", "checkSetup"], "preferences": [] } } });
+    says(&mut rt, json!({ "t": "machine", "id": "abcd1234", "sessions": [there], "hello": theirs }));
+    assert!(!said(&rt, &(words.needs_node_on)("Studio")), "this computer's session says nothing of it");
+    rt.update(|app, tx| app.act(tx, |desk| desk.show("abcd1234_s1")));
+    settled(&mut rt);
+    assert!(said(&rt, &(words.needs_node_on)("Studio")));
+    assert!(!said(&rt, t().common.accounts.agents.recheck), "checked again in its own Atrium");
+    drop(fake);
+}

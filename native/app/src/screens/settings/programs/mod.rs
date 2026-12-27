@@ -21,6 +21,7 @@ use crate::desktop::{files::open_link, update as updater};
 use crate::icons::marks::{agent_logo, atrium};
 use crate::kit::shown::{Copied, copy_button, copyable};
 use crate::kit::{Button, Tone};
+use crate::screens::accounts::agents::node_text;
 use crate::screens::settings::main::{
     self as settings,
     look::{HINT, PHONE, PHONE_SIDE, heavier},
@@ -104,6 +105,8 @@ impl Health {
 struct Program {
     cli: String,
     health: Health,
+    /// installed, without the Node it runs on: said as missing, with why
+    needs_node: bool,
     name: String,
     version: Option<String>,
     update: Option<ClaudeUpdate>,
@@ -124,22 +127,23 @@ fn programs(app: &Atrium) -> Vec<Program> {
     let found = home.claude.as_ref().filter(|claude| claude.found);
     let all = setup_agents(home.claude.as_ref(), accounts.claude(), &home.worker_status, preferences).into_iter().filter_map(|agent| {
         let claude = agent.cli == "claude";
+        let needs_node = !claude && home.lacks_node(&agent.cli);
         let health = match agent.state {
             SetupState::SignedOut if claude && accounts.accounts().iter().any(|account| account.claude.logged_in) => Health::Ready,
             SetupState::Ready => Health::Ready,
             SetupState::SignedOut => Health::SignedOut,
-            SetupState::Missing if claude => Health::Missing,
+            SetupState::Missing if claude || needs_node => Health::Missing,
             SetupState::Missing => return None,
         };
         if claude {
             let run = (can(scope, "updateClaude", None) && found.is_some()).then_some(ClientMessage::UpdateClaude);
             let version = home.claude.as_ref().and_then(|claude| claude.version.clone());
-            return Some(Program { cli: agent.cli, health, name: "Claude Code".to_owned(), version, update: accounts.claude_update().cloned(), run });
+            return Some(Program { cli: agent.cli, health, needs_node, name: "Claude Code".to_owned(), version, update: accounts.claude_update().cloned(), run });
         }
         let program = accounts.setup().and_then(|setup| setup.agents.get(&agent.cli));
-        let run = (can(scope, "updateAgent", None) && program.is_some_and(|program| program.updates)).then(|| ClientMessage::UpdateAgent { cli: agent.cli.clone() });
+        let run = (!needs_node && can(scope, "updateAgent", None) && program.is_some_and(|program| program.updates)).then(|| ClientMessage::UpdateAgent { cli: agent.cli.clone() });
         let (name, version) = (agent_name(&agent.cli, preferences), program.and_then(|program| program.version.clone()));
-        Some(Program { health, name, version, update: accounts.agent_update(&agent.cli).cloned(), run, cli: agent.cli })
+        Some(Program { health, needs_node, name, version, update: accounts.agent_update(&agent.cli).cloned(), run, cli: agent.cli })
     });
     let mut all: Vec<Program> = all.collect();
     all.sort_by_key(|program| [Health::Ready, Health::SignedOut, Health::Missing].iter().position(|health| *health == program.health));
@@ -189,6 +193,8 @@ struct Tile<'a> {
     action: Option<El>,
     /// the command to copy
     fix: Option<&'a str>,
+    /// said instead of how it is, with why under it
+    lacks: Option<(&'static str, El)>,
 }
 
 impl Tile<'_> {
@@ -201,9 +207,10 @@ impl Tile<'_> {
             Health::Missing | Health::SignedOut => c.permission,
             Health::Off | Health::Checking => c.idle,
         };
+        let (lacking, why) = self.lacks.unzip();
         let said = match self.version.filter(|_| ready) {
             Some(version) => text(version.to_owned()).font(TextStyle { size: 11.5, ..HINT.mono() }),
-            None => text(self.health.words()).font(HINT),
+            None => text(lacking.unwrap_or_else(|| self.health.words())).font(HINT),
         };
         let note = self.note.filter(|_| ready).map(|note| text(format!("· {note}")).font(HINT).color(c.text_muted).truncate().shrink().min_w(0.0));
         let meta = row().gap(6.0).items_center().child(el().size(6.0, 6.0).radius(3.0).fill(dot)).child(said.color(c.text_muted)).children(note);
@@ -216,7 +223,7 @@ impl Tile<'_> {
             copyable(command, false, copy_button(&key, command, copied, returns(copied_of(&key))), theme)
         });
         let body = col().key(format!("program-{}", self.id)).role("listitem").min_h(56.0).px(12.0).py(10.0).gap(12.0).justify_center();
-        body.radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2).child(line).children(fix)
+        body.radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2).child(line).children(why).children(fix)
     }
 }
 
@@ -273,7 +280,11 @@ fn agent_tile(app: &Atrium, program: &Program) -> El {
         health: program.health,
         note: None,
         action,
-        fix: (program.health == Health::Missing).then_some(CLAUDE_INSTALL),
+        fix: (program.health == Health::Missing && !program.needs_node).then_some(CLAUDE_INSTALL),
+        lacks: program.needs_node.then(|| {
+            let why = (t().common.accounts.agents.needs_node)(&program.name);
+            (t().onboarding.check.needs_node, node_text(&why, HINT, theme))
+        }),
     }
     .build(app)
 }
@@ -406,6 +417,7 @@ pub fn tools(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
             note: None,
             action: None,
             fix: (git_health == Health::Missing).then_some(INSTALL_GIT),
+            lacks: None,
         },
         Tile {
             id: "gh",
@@ -420,6 +432,7 @@ pub fn tools(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
                 Health::Missing => Some(INSTALL_GH),
                 _ => None,
             },
+            lacks: None,
         },
     ];
     if is_limited(app.state.store.scope()) {

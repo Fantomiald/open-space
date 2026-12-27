@@ -18,7 +18,7 @@ use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 
-use super::{actions, command_error, hold, make_default, muted, preferences, set, stack, status, tag, tell};
+use super::{actions, command_error, hold, make_default, muted, node_text, preferences, set, stack, status, tag, tell};
 use crate::desktop::files::open_link;
 use crate::icons::marks::agent_logo;
 #[cfg(test)]
@@ -205,6 +205,7 @@ fn offer(app: &Atrium, cli: &str) -> El {
     let name = entry.map_or_else(|| agent_name(cli, known), |entry| entry.name.clone());
     let state = offer_state(cli, known, statuses, app.agents.found.as_deref().unwrap_or_default());
     let status = statuses.get(cli);
+    let needs_node = app.state.store.home(None).lacks_node(cli);
     let install = install_command(cli, cfg!(windows));
     let sign_in = sign_in_line(cli);
     let said = match (state, status) {
@@ -214,11 +215,16 @@ fn offer(app: &Atrium, cli: &str) -> El {
         (_, Some(_)) => words.signed_out,
         (_, None) => words.not_found,
     };
+    let why = needs_node.then(|| (words.needs_node)(&name));
 
     let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
     let logo = row().size(44.0, 44.0).center().radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge).child(agent_logo(cli, 22.0).color(c.text));
     let title = text(name.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0)).color(c.text).truncate();
-    let head = row().w_full().gap(12.0).items_center().child(logo).child(col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).child(muted(said, NOTE, theme)));
+    let head = row().w_full().gap(12.0).items_center().child(logo).child(col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).child(node_text(
+        why.as_deref().unwrap_or(said),
+        NOTE,
+        theme,
+    )));
     let head = head.children(entry.map(|entry| {
         let site = entry.site.clone();
         let words = text(words.site).font(NOTE).color(c.text_muted).group_color(c.text).a11y_hidden();
@@ -231,7 +237,7 @@ fn offer(app: &Atrium, cli: &str) -> El {
     }));
 
     let mut body = stack(16.0).child(head);
-    if state == OfferState::Missing {
+    if state == OfferState::Missing && !needs_node {
         body = if !install.is_empty() {
             body.child(copied(app, 0, words.install, &install))
         } else if entry.is_some() {
@@ -249,9 +255,7 @@ fn offer(app: &Atrium, cli: &str) -> El {
 
     let mut buttons = vec![back(theme)];
     if state == OfferState::Missing || state == OfferState::Added && status != Some(&WorkerSignIn::Ready) {
-        let checking = app.agents.offers.checking.is_some();
-        let recheck = Button::new("offer-recheck", if checking { words.checking } else { words.recheck }).icon(icons::refresh()).tone(Tone::Primary);
-        buttons.push(recheck.busy(checking).on_press(look_again).build(theme));
+        buttons.push(recheck(app, "offer-recheck").tone(Tone::Primary).build(theme));
     } else if state == OfferState::Here {
         let id = cli.to_owned();
         let add = Button::new("offer-add", (words.add_named)(&name)).tone(Tone::Primary);
@@ -273,6 +277,14 @@ fn back(theme: &Theme) -> El {
         tx.focus_when_shown("agent-search", false);
     };
     Button::new("offer-back", t().common.accounts.back).tone(Tone::Quiet).on_press(press).build(theme)
+}
+
+/// The button that looks for the agents again, held until the server answers.
+pub fn recheck(app: &Atrium, key: &str) -> Button {
+    let words = &t().common.accounts.agents;
+    let checking = app.agents.offers.checking.is_some();
+    let button = Button::new(key, if checking { words.checking } else { words.recheck }).icon(icons::refresh());
+    button.busy(checking).on_press(look_again)
 }
 
 /// Looks for the agents again, one installed or signed in to since included.
