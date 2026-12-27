@@ -3,6 +3,7 @@
 // them by itself, without checking anything: it is given this folder instead (SHERPA_ONNX_LIB_DIR).
 //
 //   node scripts/speech-engines.mjs <system>      prints the folder of the libraries
+//   node scripts/speech-engines.mjs notices       prints the third party notices of the ONNX Runtime they hold
 //
 // <system> is darwin, win32 or linux, then -x64 or -arm64. A new version of the crate in server/dictation/Cargo.toml
 // takes its own fingerprints.
@@ -21,25 +22,49 @@ const ARCHIVES = {
   'win32-arm64': ['win-arm64-shared-MT-Release-lib', 'e8da283ed187faa322fe2037822e1cb91f37a78d83e31adb1d1961b8ab52a528'],
   'win32-x64': ['win-x64-shared-MT-Release-lib', '895a0160132486804490370626028fc97eac9c2fa3fcf6284b838ebbe4d15050'],
 };
+/** of the ONNX Runtime in those archives, from its own repository: the packages carry them beside the library */
+const NOTICES = {
+  version: '1.28.2',
+  fingerprint: '0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2',
+};
 /** some 15 MB: past this, the line is as good as dead */
 const PATIENCE = 10 * 60_000;
+
+// cargo's own folder, as scripts/server.ts finds it
+const speechFolder = () => path.resolve(process.env.CARGO_TARGET_DIR || fileURLToPath(new URL('../server/target', import.meta.url)), 'speech');
+
+async function download(url, fingerprint, what) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(PATIENCE) });
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  const content = Buffer.from(await response.arrayBuffer());
+  if (createHash('sha256').update(content).digest('hex') !== fingerprint) throw new Error(`${url} is not the expected ${what} (SHA-256)`);
+  return content;
+}
+
+async function notices() {
+  const speech = speechFolder();
+  const file = path.join(speech, `onnxruntime-${NOTICES.version}.ThirdPartyNotices.txt`);
+  if (existsSync(file)) return file;
+  const content = await download(`https://raw.githubusercontent.com/microsoft/onnxruntime/v${NOTICES.version}/ThirdPartyNotices.txt`, NOTICES.fingerprint, 'file');
+  mkdirSync(speech, { recursive: true });
+  // moved there whole: a fetch cut short leaves nothing under that name
+  const part = `${file}.${process.pid}`;
+  writeFileSync(part, content);
+  renameSync(part, file);
+  return file;
+}
 
 async function libraries(system) {
   if (!Object.hasOwn(ARCHIVES, system)) throw new Error(`there is no speech library for ${system}: ${Object.keys(ARCHIVES).join(', ')}`);
   const [named, fingerprint] = ARCHIVES[system];
   const name = `sherpa-onnx-v${VERSION}-${named}`;
-  // cargo's own folder, as scripts/server.ts finds it
-  const target = process.env.CARGO_TARGET_DIR || fileURLToPath(new URL('../server/target', import.meta.url));
-  const speech = path.resolve(target, 'speech');
+  const speech = speechFolder();
   const lib = path.join(speech, name, 'lib');
   // it is moved there whole: what is there is complete
   if (existsSync(lib)) return lib;
   const url = `https://github.com/k2-fsa/sherpa-onnx/releases/download/v${VERSION}/${name}.tar.bz2`;
   console.error(`Fetching the speech libraries: ${url}`);
-  const response = await fetch(url, { signal: AbortSignal.timeout(PATIENCE) });
-  if (!response.ok) throw new Error(`${url}: ${response.status}`);
-  const archive = Buffer.from(await response.arrayBuffer());
-  if (createHash('sha256').update(archive).digest('hex') !== fingerprint) throw new Error(`${url} is not the expected archive (SHA-256)`);
+  const archive = await download(url, fingerprint, 'archive');
   mkdirSync(speech, { recursive: true });
   // a folder of its own: two builds may fetch at once
   const unpacked = mkdtempSync(path.join(speech, '.unpacking-'));
@@ -61,7 +86,8 @@ async function libraries(system) {
 }
 
 try {
-  console.log(await libraries(process.argv[2] ?? ''));
+  const asked = process.argv[2] ?? '';
+  console.log(await (asked === 'notices' ? notices() : libraries(asked)));
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

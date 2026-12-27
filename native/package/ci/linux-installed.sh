@@ -13,7 +13,7 @@ install() {
 
 libraries() {
   # ldd fails on a program that is not there, not on a library that is not
-  ldd /opt/Atrium/atrium /opt/Atrium/atrium-webview /opt/Atrium/resources/atrium-server >/tmp/libraries || return 1
+  ldd /opt/Atrium/atrium /opt/Atrium/atrium-webview /opt/Atrium/resources/atrium-server /opt/Atrium/resources/atrium-dictation >/tmp/libraries || return 1
   ! grep "not found" /tmp/libraries
 }
 

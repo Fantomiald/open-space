@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -53,4 +53,22 @@ test('a system there is no library for is refused', (t) => {
   const result = run(t, 'sunos-x64');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /sunos-x64/);
+});
+
+const noticesIn = (target: string) => path.join(target, 'speech', 'onnxruntime-1.28.2.ThirdPartyNotices.txt');
+
+test('the third party notices of ONNX Runtime already there are given without the network', (t) => {
+  const result = run(t, 'notices', NO_NETWORK, (target) => {
+    mkdirSync(path.dirname(noticesIn(target)), { recursive: true });
+    writeFileSync(noticesIn(target), 'notices');
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, `${noticesIn(result.target)}\n`);
+});
+
+test('notices with another fingerprint are refused, and nothing of them is left', (t) => {
+  const result = run(t, 'notices', 'globalThis.fetch = async () => new Response("not the notices")');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /microsoft\/onnxruntime\/v1\.28\.2\/ThirdPartyNotices\.txt is not the expected file/);
+  assert.deepEqual(result.left, []);
 });

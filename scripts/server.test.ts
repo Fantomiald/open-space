@@ -20,9 +20,19 @@ const LIBRARIES: Record<string, string> = {
 };
 /** Where the speech libraries of a system are kept under cargo's folder. */
 const speech = (target: string, system: string) => path.join(target, 'speech', `sherpa-onnx-v2.0.4-${LIBRARIES[system]}`, 'lib');
+/** The libraries atrium-dictation is linked with, as each system names them. */
+function speechFiles(system: string) {
+  if (system.startsWith('win32')) return ['onnxruntime.dll', 'sherpa-onnx-c-api.dll', 'onnxruntime_providers_shared.dll'];
+  const end = system.startsWith('darwin') ? 'dylib' : 'so';
+  return [`libonnxruntime.${end}`, `libsherpa-onnx-c-api.${end}`, `libsherpa-onnx-cxx-api.${end}`];
+}
 /** A cargo folder where they all are, so that no test fetches anything. */
 function fetched(target: string): string {
-  for (const system of Object.keys(LIBRARIES)) mkdirSync(speech(target, system), { recursive: true });
+  for (const system of Object.keys(LIBRARIES)) {
+    mkdirSync(speech(target, system), { recursive: true });
+    for (const name of speechFiles(system)) writeFileSync(path.join(speech(target, system), name), name);
+  }
+  writeFileSync(path.join(target, 'speech', 'onnxruntime-1.28.2.ThirdPartyNotices.txt'), 'notices');
   return target;
 }
 const HERE = `${process.platform}-${process.arch}`;
@@ -165,47 +175,45 @@ test('a Windows program that asks for the Visual C++ runtime is refused', unix, 
   assert.throws(() => buildProgram('win32-arm64', root), /atrium-dictation\.exe.*VCRUNTIME140/);
 });
 
-test('the archive of the server alone holds the program, the pages, the adapter and the licences', unix, (t) => {
-  const { root } = building(t);
+const LICENCES = ['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE'];
+
+/** A repository as the page's build and `npm ci` leave it, with made up files. */
+function published(root: string, more: string[] = []) {
   const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); };
   put('package.json', '{"version":"9.8.7"}');
-  put('LICENSE', 'the licence');
-  put('dist/index.html', '<p>page</p>');
-  put('dist/mod-kit/GUIDE.md', 'kit');
-  put('node_modules/@agentclientprotocol/codex-acp/dist/index.js', 'adapter');
-  put('node_modules/@agentclientprotocol/codex-acp/LICENSE', 'the adapter licence');
-  for (const file of ['native/package/dictation-host.mjs', 'native/package/licenses/sherpa-onnx.LICENSE', 'node_modules/sherpa-onnx-node/package.json', 'node_modules/sherpa-onnx-linux-arm64/package.json']) put(file, 'x');
+  for (const file of ['LICENSE', 'dist/index.html', 'dist/mod-kit/GUIDE.md', 'node_modules/@agentclientprotocol/codex-acp/dist/index.js', 'node_modules/@agentclientprotocol/codex-acp/LICENSE',
+    ...LICENCES.map((name) => `native/package/licenses/${name}`), ...more]) put(file, 'x');
+}
+
+/** The names in an archive, without its top folder. */
+const listed = (file: string) => spawnSync('/usr/bin/tar', ['-tzf', file], { encoding: 'utf8' }).stdout.split('\n').map((name) => name.replace(/^[^/]+\//, '').replace(/\/$/, '')).filter(Boolean).sort();
+
+test('the archive of the server alone holds the program, the pages, the adapter, what hears and the licences', unix, (t) => {
+  const { root } = building(t);
+  published(root);
   const file = archive('linux-arm64', root);
   assert.equal(file, path.join(root, 'release', 'atrium-server-9.8.7-linux-arm64.tar.gz'));
-  const listed = spawnSync('/usr/bin/tar', ['-tzf', file], { encoding: 'utf8' }).stdout.split('\n').map((name) => name.replace(/\/$/, '')).filter(Boolean).sort();
-  const top = 'atrium-server-9.8.7-linux-arm64';
-  assert.deepEqual(listed, ['', 'LICENSE', 'atrium-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dictation-host.mjs', 'dist', 'dist/index.html', 'dist/mod-kit', 'dist/mod-kit/GUIDE.md',
-    'node_modules', 'node_modules/sherpa-onnx-linux-arm64', 'node_modules/sherpa-onnx-linux-arm64/package.json', 'node_modules/sherpa-onnx-node', 'node_modules/sherpa-onnx-node/package.json', 'sherpa-onnx.LICENSE']
-    .map((name) => (name ? `${top}/${name}` : top)));
+  // no Node module, and of the libraries fetched only the two the program is linked with
+  assert.deepEqual(listed(file), ['LICENSE', 'atrium-dictation', 'atrium-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dist', 'dist/index.html', 'dist/mod-kit', 'dist/mod-kit/GUIDE.md',
+    'libonnxruntime.so', 'libsherpa-onnx-c-api.so', 'onnxruntime.ThirdPartyNotices.txt', ...LICENCES].sort());
 });
 
-test('the archive for Windows takes the speech engine under the name of its package', unix, (t) => {
+test('the archive for Windows holds the program that hears and its DLLs under their Windows names', unix, (t) => {
   const { root } = building(t);
-  const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); };
-  put('package.json', '{"version":"9.8.7"}');
-  for (const file of ['LICENSE', 'dist/index.html', 'node_modules/@agentclientprotocol/codex-acp/dist/index.js', 'node_modules/@agentclientprotocol/codex-acp/LICENSE',
-    'native/package/dictation-host.mjs', 'native/package/licenses/sherpa-onnx.LICENSE', 'node_modules/sherpa-onnx-node/package.json', 'node_modules/sherpa-onnx-win-x64/package.json']) put(file, 'x');
-  const listed = spawnSync('/usr/bin/tar', ['-tzf', archive('win32-x64', root)], { encoding: 'utf8' }).stdout;
-  assert.match(listed, /node_modules\/sherpa-onnx-win-x64\/package\.json/);
+  published(root);
+  const names = listed(archive('win32-x64', root));
+  for (const name of ['atrium-server.exe', 'atrium-dictation.exe', 'onnxruntime.dll', 'sherpa-onnx-c-api.dll']) assert.ok(names.includes(name), name);
 });
 
 test('the archive for a Mac with Apple Silicon also holds the simulators’ process and what it needs', unix, (t) => {
   const { root } = building(t);
-  const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); };
-  put('package.json', '{"version":"9.8.7"}');
-  for (const file of ['LICENSE', 'dist/index.html', 'node_modules/@agentclientprotocol/codex-acp/dist/index.js', 'node_modules/@agentclientprotocol/codex-acp/LICENSE',
-    'native/package/simulator-host.mjs', 'native/package/licenses/serve-sim.LICENSE', 'node_modules/serve-sim/package.json', 'node_modules/serve-sim/dist/middleware.js', 'node_modules/serve-sim/dist/serve-sim.js',
-    'node_modules/serve-sim/dist/native/serve-sim-native.node', 'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/ws/package.json', 'node_modules/ws/index.js', 'node_modules/ws/wrapper.mjs', 'node_modules/ws/lib/websocket.js',
-    'native/package/dictation-host.mjs', 'native/package/licenses/sherpa-onnx.LICENSE', 'node_modules/sherpa-onnx-node/package.json', 'node_modules/sherpa-onnx-darwin-arm64/package.json']) put(file, 'x');
-  const listed = spawnSync('/usr/bin/tar', ['-tzf', archive('darwin-arm64', root)], { encoding: 'utf8' }).stdout.split('\n').map((name) => name.replace(/^[^/]+\//, '').replace(/\/$/, ''));
+  published(root, ['native/package/simulator-host.mjs', 'native/package/licenses/serve-sim.LICENSE', 'node_modules/serve-sim/package.json', 'node_modules/serve-sim/dist/middleware.js', 'node_modules/serve-sim/dist/serve-sim.js',
+    'node_modules/serve-sim/dist/native/serve-sim-native.node', 'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/ws/package.json', 'node_modules/ws/index.js', 'node_modules/ws/wrapper.mjs', 'node_modules/ws/lib/websocket.js']);
+  const names = listed(archive('darwin-arm64', root));
   for (const file of ['simulator-host.mjs', 'serve-sim.LICENSE', 'node_modules/serve-sim/package.json', 'node_modules/serve-sim/dist/middleware.js', 'node_modules/serve-sim/dist/native/serve-sim-native.node',
-    'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/ws/package.json', 'node_modules/ws/index.js', 'node_modules/ws/wrapper.mjs', 'node_modules/ws/lib/websocket.js']) assert.ok(listed.includes(file), file);
-  assert.ok(!listed.includes('node_modules/serve-sim/dist/serve-sim.js'), 'its command line is not shipped');
+    'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/ws/package.json', 'node_modules/ws/index.js', 'node_modules/ws/wrapper.mjs', 'node_modules/ws/lib/websocket.js',
+    'libonnxruntime.dylib', 'libsherpa-onnx-c-api.dylib']) assert.ok(names.includes(file), file);
+  assert.ok(!names.includes('node_modules/serve-sim/dist/serve-sim.js'), 'its command line is not shipped');
 });
 
 test('an archive without the built pages is refused', unix, (t) => {

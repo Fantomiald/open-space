@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildEnv, infoPlist, layOut, isCode, mergeUpdates, missingVariables, devLayout, identity, options, publish } from './package-native.ts';
+import { buildEnv, infoPlist, layOut, isCode, signing, mergeUpdates, missingVariables, devLayout, identity, options, publish } from './package-native.ts';
 
 const repository = path.join(import.meta.dirname, '..');
 
@@ -142,71 +142,95 @@ test('the program is built for the macOS the app asks for, and for a Windows wit
   assert.equal(buildEnv('linux', '9.0.0', {}).RUSTFLAGS, undefined);
 });
 
+const LICENCES = ['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE'];
+
+/** A cargo folder where the speech libraries of every system are, so that no test fetches anything. */
+function fetched(t: TestContext) {
+  const target = folder(t);
+  for (const [system, named] of [['darwin-arm64', 'osx-arm64-shared-lib'], ['darwin-x64', 'osx-x64-shared-lib'], ['win32-x64', 'win-x64-shared-MT-Release-lib'], ['linux-x64', 'linux-x64-shared-lib']]) {
+    const end = system.startsWith('darwin') ? 'dylib' : 'so';
+    const names = system.startsWith('win32') ? ['onnxruntime.dll', 'sherpa-onnx-c-api.dll'] : [`libonnxruntime.${end}`, `libsherpa-onnx-c-api.${end}`];
+    for (const name of names) write(target, `speech/sherpa-onnx-v2.0.4-${named}/lib/${name}`);
+  }
+  write(target, 'speech/onnxruntime-1.28.2.ThirdPartyNotices.txt');
+  const before = process.env.CARGO_TARGET_DIR;
+  process.env.CARGO_TARGET_DIR = target;
+  t.after(() => {
+    if (before === undefined) delete process.env.CARGO_TARGET_DIR;
+    else process.env.CARGO_TARGET_DIR = before;
+  });
+}
+
 /** A repository as the page's build and `npm ci` leave it, with made up files, and a server already built. */
-function built(root: string) {
-  for (const file of ['out/dist/index.html', 'atrium-server']) write(root, file);
+function built(t: TestContext) {
+  const root = folder(t);
+  fetched(t);
+  for (const file of ['out/dist/index.html', 'atrium-server', 'atrium-dictation', 'atrium-server.exe', 'atrium-dictation.exe']) write(root, file);
   for (const file of ['dist/index.js', 'LICENSE']) write(root, `node_modules/@agentclientprotocol/codex-acp/${file}`);
-  for (const file of ['simulator-host.mjs', 'dictation-host.mjs', 'licenses/serve-sim.LICENSE', 'licenses/sherpa-onnx.LICENSE']) write(root, `native/package/${file}`);
+  for (const file of ['simulator-host.mjs', 'licenses/serve-sim.LICENSE', ...LICENCES.map((name) => `licenses/${name}`)]) write(root, `native/package/${file}`);
   for (const file of ['package.json', 'README.md', 'dist/middleware.js', 'dist/serve-sim.js', 'dist/native/serve-sim-native.node', 'dist/simduo/serve-sim-duo-hid']) write(root, `node_modules/serve-sim/${file}`);
   for (const file of ['package.json', 'wrapper.mjs', 'index.js', 'browser.js', 'lib/websocket.js']) write(root, `node_modules/ws/${file}`);
-  for (const file of ['package.json', 'sherpa-onnx.js']) write(root, `node_modules/sherpa-onnx-node/${file}`);
-  for (const engine of ['darwin-arm64', 'darwin-x64', 'win-x64', 'linux-x64']) write(root, `node_modules/sherpa-onnx-${engine}/sherpa-onnx.node`);
-  // stands for the fetch of an engine npm left out: there is none to be had
-  write(root, 'scripts/speech-engines.mjs', 'process.exit(1);');
+  return root;
 }
 
 test('the server and what it looks for are laid beside the program, and neither Node nor Electron', (t) => {
-  const root = folder(t);
-  built(root);
+  const root = built(t);
   const resources = path.join(root, 'stage', 'Resources');
   layOut(root, resources, path.join(root, 'atrium-server'), 'darwin', 'arm64');
   assert.deepEqual(tree(resources), [
-    'atrium-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dictation-host.mjs', 'dist/index.html',
+    'atrium-dictation', 'atrium-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dist/index.html',
+    'libonnxruntime.dylib', 'libsherpa-onnx-c-api.dylib',
     'node_modules/serve-sim/dist/middleware.js', 'node_modules/serve-sim/dist/native/serve-sim-native.node',
     'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/serve-sim/package.json',
-    'node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node',
-    'node_modules/sherpa-onnx-node/package.json', 'node_modules/sherpa-onnx-node/sherpa-onnx.js',
     'node_modules/ws/index.js', 'node_modules/ws/lib/websocket.js', 'node_modules/ws/package.json', 'node_modules/ws/wrapper.mjs',
-    'serve-sim.LICENSE', 'sherpa-onnx.LICENSE', 'simulator-host.mjs',
+    'serve-sim.LICENSE', 'simulator-host.mjs', 'onnxruntime.ThirdPartyNotices.txt', ...LICENCES,
   ].sort());
   // what was built may come from a file system that lost it
-  if (process.platform !== 'win32') assert.equal(statSync(path.join(resources, 'atrium-server')).mode & 0o111, 0o111);
+  if (process.platform !== 'win32') for (const program of ['atrium-server', 'atrium-dictation']) assert.equal(statSync(path.join(resources, program)).mode & 0o111, 0o111, program);
 });
 
-test('only a Mac with Apple Silicon has the simulators, and each package has the dictation engine of its own system and chip', (t) => {
-  const root = folder(t);
-  built(root);
-  write(root, 'atrium-server.exe');
-  for (const [platform, engine, program] of [['win32', 'win-x64', 'atrium-server.exe'], ['linux', 'linux-x64', 'atrium-server'], ['darwin', 'darwin-x64', 'atrium-server']]) {
+test('only a Mac with Apple Silicon has the simulators, and each package hears with the libraries of its own system', (t) => {
+  const root = built(t);
+  for (const [platform, suffix, libraries] of [
+    ['win32', '.exe', ['onnxruntime.dll', 'sherpa-onnx-c-api.dll']],
+    ['linux', '', ['libonnxruntime.so', 'libsherpa-onnx-c-api.so']],
+    ['darwin', '', ['libonnxruntime.dylib', 'libsherpa-onnx-c-api.dylib']],
+  ] as const) {
     const resources = path.join(root, platform);
-    layOut(root, resources, path.join(root, program), platform, 'x64');
+    layOut(root, resources, path.join(root, `atrium-server${suffix}`), platform, 'x64');
     const laid = tree(resources);
-    assert.ok(laid.includes(program), platform);
-    assert.deepEqual(laid.filter((file) => /serve-sim|node_modules\/ws\/|simulator-host/.test(file)), [], platform);
-    assert.deepEqual(laid.filter((file) => /sherpa-onnx-(darwin|win|linux)/.test(file)), [`node_modules/sherpa-onnx-${engine}/sherpa-onnx.node`]);
-    assert.ok(laid.includes('dictation-host.mjs'));
+    for (const name of [`atrium-server${suffix}`, `atrium-dictation${suffix}`, ...libraries]) assert.ok(laid.includes(name), `${platform} ${name}`);
+    assert.deepEqual(laid.filter((file) => /serve-sim|node_modules|simulator-host/.test(file)), [], platform);
   }
 });
 
-test('a build with no dictation engine for its system and chip is refused', (t) => {
-  const root = folder(t);
-  built(root);
-  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'atrium-server'), 'linux', 'arm64'), /speech engine of linux-arm64/);
+test('a build whose program that hears was not built, or has no libraries, is refused', (t) => {
+  const root = built(t);
+  rmSync(path.join(root, 'atrium-dictation'));
+  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'atrium-server'), 'linux', 'x64'), /atrium-dictation/);
+  write(root, 'atrium-dictation');
+  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'atrium-server'), 'linux', 'riscv64'), /speech libraries of linux-riscv64/);
 });
 
 test('a build without the built page is refused', (t) => {
-  const root = folder(t);
-  built(root);
+  const root = built(t);
   rmSync(path.join(root, 'out/dist'), { recursive: true });
   assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'atrium-server'), 'linux', 'x64'), /dist/);
 });
 
-test('what the system runs inside the app is signed, the server and the helpers of the foldable included', () => {
-  const resources = ['atrium-server', 'node_modules/serve-sim/dist/native/serve-sim-native.node',
+test('what the system runs inside the app is signed, the programs, the libraries and the helpers of the foldable included', () => {
+  const resources = ['atrium-server', 'atrium-dictation', 'node_modules/serve-sim/dist/native/serve-sim-native.node',
     'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/serve-sim/dist/simduo/serve-sim-duo-render',
-    'node_modules/sherpa-onnx-darwin-x64/libonnxruntime.dylib'];
+    'libonnxruntime.dylib', 'libsherpa-onnx-c-api.dylib'];
   assert.deepEqual(resources.filter(isCode), resources);
-  assert.deepEqual(['node_modules/serve-sim/dist/middleware.js', 'codex-acp.mjs', 'dictation-host.mjs', 'dist/index.html'].filter(isCode), []);
+  assert.deepEqual(['node_modules/serve-sim/dist/middleware.js', 'codex-acp.mjs', 'onnxruntime.LICENSE', 'dist/index.html'].filter(isCode), []);
+});
+
+test('the program that hears goes without the hardened runtime when signed ad hoc, else it refuses its libraries', () => {
+  assert.ok(!signing('atrium-dictation', '-').includes('runtime'));
+  // a certificate gives the program and its libraries one team: the hardened runtime, as notarisation asks
+  assert.ok(signing('atrium-dictation', 'Developer ID Application: Acme').includes('runtime'));
+  for (const file of ['atrium-server', 'libonnxruntime.dylib', 'Atrium.app']) assert.ok(signing(file, '-').includes('runtime'), file);
 });
 
 test('the Rust steps of the Mac are in its own workflow, the others keep Linux and Windows', () => {

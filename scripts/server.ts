@@ -49,14 +49,21 @@ const cargo = (args: string[], env = process.env, stdio: 'inherit' | 'ignore' = 
 const isMissing = (result: ReturnType<typeof cargo>) => (result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
 
 /**
- * cargo's environment to build for `system`: where the speech libraries are, fetched if they are not there yet. Without
- * Rust nothing is fetched.
+ * What scripts/speech-engines.mjs gives, fetched if it is not there yet: the folder of the speech libraries of a system,
+ * or the file of the notices.
  */
+function fetchSpeech(asked: string, what: string): string {
+  const found = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'speech-engines.mjs'), asked], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  if (found.status !== 0) throw new Error(`${what} could not be fetched`);
+  return found.stdout.trim();
+}
+
+const speechLibraries = (system: string) => fetchSpeech(system, `the speech libraries of ${system}`);
+
+/** cargo's environment to build for `system`. Without Rust nothing is fetched. */
 function withSpeech(system: string, env = process.env): NodeJS.ProcessEnv {
   if (isMissing(cargo(['--version'], env, 'ignore'))) return env;
-  const found = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'speech-engines.mjs'), system], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
-  if (found.status !== 0) throw new Error(`the speech libraries of ${system} could not be fetched`);
-  return { ...env, SHERPA_ONNX_LIB_DIR: found.stdout.trim() };
+  return { ...env, SHERPA_ONNX_LIB_DIR: speechLibraries(system) };
 }
 
 /** Runs one check and gives the exit code of the command. */
@@ -113,22 +120,30 @@ function addSimulators(root: string, folder: string) {
 }
 
 /**
- * What the server alone needs to hear what is dictated: the script the computer's own Node runs, sherpa-onnx and its
- * engine for this system, as npm installed it.
+ * What hears what is dictated: atrium-dictation as built beside `program`, the two libraries it is linked with and looks
+ * for beside itself, and their licences.
  */
-function addDictation(root: string, folder: string, system: string) {
-  // sherpa-onnx names its packages "win", not "win32"
-  const platform = system.replace('win32', 'win');
-  const engine = path.join('node_modules', `sherpa-onnx-${platform}`);
-  if (!existsSync(path.join(root, engine))) throw new Error(`the speech engine of ${system} is not in node_modules`);
-  copyFileSync(path.join(root, 'native', 'package', 'dictation-host.mjs'), path.join(folder, 'dictation-host.mjs'));
-  copyFileSync(path.join(root, 'native', 'package', 'licenses', 'sherpa-onnx.LICENSE'), path.join(folder, 'sherpa-onnx.LICENSE'));
-  for (const each of [path.join('node_modules', 'sherpa-onnx-node'), engine]) cpSync(path.join(root, each), path.join(folder, each), { recursive: true });
+function addDictation(root: string, folder: string, system: string, program: string) {
+  const windows = system.startsWith('win32');
+  const name = windows ? 'atrium-dictation.exe' : 'atrium-dictation';
+  copyFileSync(path.join(path.dirname(program), name), path.join(folder, name));
+  chmodSync(path.join(folder, name), 0o755);
+  const libraries = speechLibraries(system);
+  const suffix = system.startsWith('darwin') ? 'dylib' : 'so';
+  for (const each of ['onnxruntime', 'sherpa-onnx-c-api']) {
+    const library = windows ? `${each}.dll` : `lib${each}.${suffix}`;
+    copyFileSync(path.join(libraries, library), path.join(folder, library));
+  }
+  for (const licence of ['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE']) {
+    copyFileSync(path.join(root, 'native', 'package', 'licenses', licence), path.join(folder, licence));
+  }
+  copyFileSync(fetchSpeech('notices', 'the notices of ONNX Runtime'), path.join(folder, 'onnxruntime.ThirdPartyNotices.txt'));
 }
 
 /**
- * Lays the server in `folder` with everything it looks for beside itself: the built pages, the adapter of Codex, the
- * scripts the computer's own Node runs and their modules. The app and the server alone hold the same.
+ * Lays the server in `folder` with everything it looks for beside itself: the built pages, the adapter of Codex, what
+ * hears what is dictated, and the script the computer's own Node runs with its modules. The app and the server alone hold
+ * the same.
  */
 export function layBeside(folder: string, program: string, pages: string, system: string, root = ROOT) {
   if (!existsSync(path.join(pages, 'index.html'))) throw new Error(`no built pages in ${pages}: npm run build first.`);
@@ -141,7 +156,7 @@ export function layBeside(folder: string, program: string, pages: string, system
   copyFileSync(path.join(adapter, 'dist', 'index.js'), path.join(folder, 'codex-acp.mjs'));
   copyFileSync(path.join(adapter, 'LICENSE'), path.join(folder, 'codex-acp.LICENSE'));
   if (system === 'darwin-arm64') addSimulators(root, folder);
-  addDictation(root, folder, system);
+  addDictation(root, folder, system, program);
 }
 
 /** The server alone, for a computer without the app: the program, what it looks for beside itself and the licences. */

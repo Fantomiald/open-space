@@ -235,7 +235,7 @@ async function over() {
   screen('restarted.png');
   await stop(app, true);
   const resources = path.join(app, 'resources');
-  const wrong = ['atrium-server.exe', 'dictation-host.mjs', path.join('dist', 'index.html')].filter((file) => !existsSync(path.join(resources, file))).map((file) => `resources/${file} is not there`);
+  const wrong = ['atrium-server.exe', 'atrium-dictation.exe', 'onnxruntime.dll', 'sherpa-onnx-c-api.dll', path.join('dist', 'index.html')].filter((file) => !existsSync(path.join(resources, file))).map((file) => `resources/${file} is not there`);
   if (existsSync(path.join(resources, 'app.asar'))) wrong.push('resources/app.asar of the published app is still there');
   if (installFolder() !== app) wrong.push('the new app was installed elsewhere');
   fail([...wrong, ...losses(kept, userDataFolder(), OFFICE)]);

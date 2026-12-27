@@ -290,19 +290,26 @@ export function identity(mode: Mode): string {
 }
 
 /** What macOS wants signed among the files laid in the app: the programs and the libraries. */
-export const isCode = (file: string) => /(^atrium-server|\.node|\.dylib|serve-sim-duo-(hid|render))$/.test(file);
+export const isCode = (file: string) => /(^atrium-server|^atrium-dictation|\.node|\.dylib|serve-sim-duo-(hid|render))$/.test(file);
+
+/** codesign's arguments for `file`, signed as `by`. */
+export function signing(file: string, by: string): string[] {
+  const adHoc = by === '-';
+  // signed ad hoc, the hardened runtime refuses the libraries beside atrium-dictation: no team vouches for them
+  const hardened = adHoc && file === 'atrium-dictation' ? [] : ['--options', 'runtime'];
+  return ['--force', '--sign', by, ...hardened, adHoc ? '--timestamp=none' : '--timestamp'];
+}
 
 /** Signs what runs inside the app, then the app: macOS wants them from the inside out. */
 function sign(bundle: string, by: string) {
   const resources = path.join(bundle, 'Contents', 'Resources');
-  const common = ['--force', '--sign', by, '--options', 'runtime', by === '-' ? '--timestamp=none' : '--timestamp'];
   const inside = readdirSync(resources, { recursive: true, encoding: 'utf8' }).filter(isCode);
   for (const file of inside) {
     // the server asks the system for what the app does, and the app checks who signed it before it hands it a key
     const own = file === 'atrium-server' ? ['--identifier', `${APP_ID}.server`, '--entitlements', path.join(PACKAGE, 'entitlements.mac.plist')] : [];
-    run('/usr/bin/codesign', [...common, ...own, path.join(resources, file)]);
+    run('/usr/bin/codesign', [...signing(file, by), ...own, path.join(resources, file)]);
   }
-  run('/usr/bin/codesign', [...common, '--entitlements', path.join(PACKAGE, 'entitlements.mac.plist'), bundle]);
+  run('/usr/bin/codesign', [...signing(path.basename(bundle), by), '--entitlements', path.join(PACKAGE, 'entitlements.mac.plist'), bundle]);
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle]);
   // a release builds a chip that is not tried here: a library with no path to it would stop the app at its launch
   const lost = said('/usr/bin/otool', ['-L', path.join(bundle, 'Contents', 'MacOS', 'Atrium')]).split('\n').filter((line) => line.includes('@rpath'));
