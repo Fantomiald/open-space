@@ -1,12 +1,12 @@
 use serde_json::json;
 
 use super::read;
-use crate::protocol::{AutomataState, LibraryAgent, Logged, TeamMember};
+use crate::protocol::{AutomataState, LibraryAgent, Logged};
 use crate::state::teams::agents::*;
 
-/// a new agent gets an id the server takes, a copy a free name
+/// a new agent gets an id the server takes, and a free name
 #[test]
-fn a_new_agent_and_its_copy() {
+fn a_new_agent() {
     let mut digit = 0.0;
     let mut random = move || {
         digit += 1.0 / 17.0;
@@ -16,19 +16,9 @@ fn a_new_agent_and_its_copy() {
     assert_eq!(made.id.len(), 12);
     assert!(made.id.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()));
     let library = [LibraryAgent { agent: made.clone(), preset: true, modified: false }];
-    let copy = copy_of_agent(&library[0], &library, &mut random);
-    assert_eq!(copy.name, "Zed 2");
-    assert_ne!(copy.id, made.id);
     assert_eq!(free_agent_name(["Zed", "zed 2"], "Zed"), "Zed 3");
     assert_eq!(agent_of(&library, Some(&made.id)).map(|each| each.agent.name.as_str()), Some("Zed"));
     assert!(agent_of(&library, None).is_none());
-}
-
-/// counts the copies of an agent in a mission
-#[test]
-fn the_copies_of_an_agent() {
-    let members: Vec<TeamMember> = read(json!([{ "name": "Pico", "agent": "dev" }, { "name": "Rex", "agent": "rev" }, { "name": "Pico 2", "agent": "dev" }]));
-    assert_eq!(members.iter().map(|each| agent_copy(&members, &each.name)).collect::<Vec<_>>(), [0, 0, 1]);
 }
 
 /// reads its icon from its name, role and command

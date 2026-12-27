@@ -482,41 +482,6 @@ pub fn refusal(team: &Team, from: &str, to: &str, ko: bool) -> Option<Refusal> {
     }
 }
 
-/// The pipeline with this link, or why not.
-pub fn link(team: &Team, from: &str, to: &str, ko: bool) -> Result<Team, Refusal> {
-    if let Some(why) = refusal(team, from, to, ko) {
-        return Err(why);
-    }
-    let mut next = team.clone();
-    for member in &mut next.members {
-        if member.id == to {
-            match (ko, from) {
-                (true, _) => member.after_ko.push(from.to_owned()),
-                (false, START) => member.after.clear(),
-                (false, _) => member.after.push(from.to_owned()),
-            }
-        } else if ko && member.id == from {
-            member.on_ko = None;
-        }
-    }
-    Ok(next)
-}
-
-/// The pipeline without the link of this id (`Link::id`).
-pub fn unlink(team: &Team, id: &str) -> Team {
-    let (ko, pair) = match id.strip_prefix("ko:") {
-        Some(pair) => (true, pair),
-        None => (false, id),
-    };
-    let mut next = team.clone();
-    if let Some((from, to)) = pair.split_once('>') {
-        for member in next.members.iter_mut().filter(|member| member.id == to) {
-            if ko { &mut member.after_ko } else { &mut member.after }.retain(|each| each != from);
-        }
-    }
-    next
-}
-
 pub fn without_member(team: &Team, id: &str) -> Team {
     let mut next = team.clone();
     next.members.retain(|member| member.id != id);
@@ -582,50 +547,6 @@ pub enum Tone {
     Wait,
 }
 
-/// What a run says on the card of a step: nothing while it only waits for the steps before.
-pub fn state_of(team: &Team, run: &Run, id: &str) -> Option<(Tone, &'static str)> {
-    let live = run.member(id)?;
-    let own = team.member(id)?;
-    if !held_by_ko(team, run, id).is_empty() {
-        return Some((Tone::Held, "Held by a KO"));
-    }
-    Some(match live.step.as_str() {
-        "done" if live.verdict.as_deref() == Some("ko") => (Tone::Ko, "KO"),
-        "done" => (Tone::Ok, "OK"),
-        "started" if live.late => (Tone::Ask, "Late"),
-        "started" if own.script.is_some() => (Tone::Work, "Running"),
-        "started" => (Tone::Work, "At work"),
-        "ready" if own.wait.as_ref().is_some_and(|wait| wait.kind != "you") => (Tone::Wait, "Waits"),
-        "ready" => (Tone::Ask, "Waits for your go"),
-        "blocked" => (Tone::Ask, "Blocked"),
-        "failed" => (Tone::Ko, "Error"),
-        "interrupted" => (Tone::Ko, "Interrupted"),
-        _ => return None,
-    })
-}
-
-/// Where the whole run stands, and the step whose KO holds it with nobody on it.
-pub fn run_line(team: &Team, run: &Run) -> (&'static str, Option<String>) {
-    let finished = !run.members.is_empty() && run.members.iter().all(|member| member.step == "done" || member.step == "failed");
-    let line = if run.ended {
-        "Ended"
-    } else if run.halted {
-        "Stopped"
-    } else if finished {
-        "All done"
-    } else if run.members.iter().any(|member| member.step == "failed") {
-        "Stopped on an error"
-    } else {
-        "Under way"
-    };
-    let holding = run.members.iter().find(|member| {
-        member.verdict.as_deref() == Some("ko")
-            && !ko_taken(team, run, &member.member_id)
-            && run.members.iter().any(|other| held_by_ko(team, run, &other.member_id).contains(&member.member_id))
-    });
-    (line, holding.map(|member| member.member_id.clone()))
-}
-
 /// The side of a card a link leaves or reaches.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Side {
@@ -668,10 +589,6 @@ mod tests {
     fn with(mut value: Value, extra: Value) -> Value {
         value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         value
-    }
-
-    fn after<'a>(team: &'a Team, id: &str) -> &'a [String] {
-        &team.member(id).unwrap().after
     }
 
     #[test]
@@ -743,17 +660,6 @@ mod tests {
     }
 
     #[test]
-    fn a_link_adds_a_wait_refuses_loops_and_launch_clears_the_waits() {
-        let base = team(vec![member("a", &[]), member("b", &["a"])]);
-        for (from, to) in [("b", "a"), ("a", "b"), ("a", "a")] {
-            assert!(link(&base, from, to, false).is_err(), "{from} {to}");
-        }
-        let three = team(vec![member("a", &[]), member("b", &[]), member("c", &[])]);
-        assert_eq!(after(&link(&three, "a", "c", false).unwrap(), "c"), ["a"]);
-        assert!(after(&link(&base, START, "b", false).unwrap(), "b").is_empty());
-    }
-
-    #[test]
     fn a_refused_link_says_why() {
         let base = team(vec![member("dev", &[]), member("qa", &["dev"]), with(member("fix", &[]), json!({ "afterKo": ["qa"] })), member("ship", &[])]);
         let why = |from: &str, to: &str, ko: bool| refusal(&base, from, to, ko);
@@ -769,16 +675,6 @@ mod tests {
         assert_eq!(why("dev", "qa", false), Some(Refusal::Linked));
         assert_eq!(why("qa", "dev", false), Some(Refusal::Loop));
         assert_eq!(why("qa", "fix", false), Some(Refusal::Ko));
-    }
-
-    #[test]
-    fn a_ko_link_replaces_the_choice_made_before_and_links_are_removed_by_their_id() {
-        let base = team(vec![member("dev", &[]), with(member("qa", &["dev"]), json!({ "onKo": "continue" }))]);
-        let sent = link(&base, "qa", "dev", true).unwrap();
-        assert_eq!(sent.member("dev").unwrap().after_ko, ["qa"]);
-        assert_eq!(sent.member("qa").unwrap().on_ko, None);
-        assert!(unlink(&sent, "ko:qa>dev").member("dev").unwrap().after_ko.is_empty());
-        assert!(unlink(&sent, "dev>qa").member("qa").unwrap().after.is_empty());
     }
 
     #[test]
@@ -812,11 +708,8 @@ mod tests {
             serde_json::from_value(json!({ "id": "r", "teamId": "t", "teamName": "T", "members": [{ "memberId": "qa", "step": "done", "verdict": "ko", "reason": "red" }, { "memberId": "ship", "step": "waiting" }, { "memberId": "fix", "step": fix }] })).unwrap()
         };
         assert_eq!(held_by_ko(&shape, &run("waiting"), "ship"), ["qa"]);
-        assert_eq!(state_of(&shape, &run("waiting"), "ship"), Some((Tone::Held, "Held by a KO")));
-        assert_eq!(state_of(&shape, &run("waiting"), "qa"), Some((Tone::Ko, "KO")));
-        assert_eq!(state_of(&shape, &run("started"), "fix"), Some((Tone::Work, "At work")));
-        assert_eq!(run_line(&shape, &run("waiting")), ("Under way", Some("qa".to_owned())));
-        assert_eq!(run_line(&shape, &run("started")), ("Under way", None));
+        assert!(!ko_taken(&shape, &run("waiting"), "qa"));
+        assert!(ko_taken(&shape, &run("started"), "qa"));
     }
 
     #[test]
